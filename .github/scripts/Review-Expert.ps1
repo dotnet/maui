@@ -614,6 +614,20 @@ function Write-ExpertRulebookSlices {
     }
 }
 
+function Get-ExpertUnfinishedDimensions {
+    # The dimensions an incomplete review didn't finish, from its "Dimensions that didn't finish" line (the publication
+    # sanitizer strips HTML comments, so it is visible): an empty array for a complete review, or $null when the review
+    # assessed nothing or predates the line (the next review then covers everything).
+    param([string]$Body)
+
+    $incomplete = [regex]::Match($Body, 'Source assessment incomplete \((\d+)/(\d+) dimensions\)')
+    # Complete, or every dimension finished and only the final check of potential findings didn't.
+    if (-not $incomplete.Success -or $incomplete.Groups[1].Value -eq $incomplete.Groups[2].Value) { return ,@() }
+    $line = [regex]::Match($Body, "(?m)^Dimensions that didn't finish \(the next Autopilot review runs them again\): (.*)$")
+    if ([int]$incomplete.Groups[1].Value -eq 0 -or -not $line.Success) { return $null }
+    return ,[int[]]@([regex]::Matches($line.Groups[1].Value, '(?:^|; )(\d+) ') | ForEach-Object { [int]$_.Groups[1].Value })
+}
+
 function Get-ExpertIncrementalScope {
     param([Collections.IDictionary]$Feedback, [string[]]$Paths, [string]$Head, [int[]]$FullDimensions)
 
@@ -630,8 +644,10 @@ function Get-ExpertIncrementalScope {
         $_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith('## Expert Review') -and
         [string]$_.submitted_at -gt $loopStart
     } | Sort-Object { [string]$_.submitted_at }) | Select-Object -Last 1
-    if (-not $previous -or [string]$previous.commit_id -notmatch '^[0-9a-f]{40}$' -or $previous.commit_id -ceq $Head -or
-        ([string]$previous.body).Contains('Source assessment incomplete')) { return $null }
+    if (-not $previous -or [string]$previous.commit_id -notmatch '^[0-9a-f]{40}$' -or $previous.commit_id -ceq $Head) { return $null }
+    # A partly incomplete review keeps the re-review scoped: the dimensions it didn't finish run again.
+    $unfinished = Get-ExpertUnfinishedDimensions ([string]$previous.body)
+    if ($null -eq $unfinished) { return $null }
     $names = Get-ExpertDimensionNames
     $ids = @{}
     foreach ($id in $names.Keys) { $ids[$names[$id]] = $id }
@@ -655,7 +671,7 @@ function Get-ExpertIncrementalScope {
     } catch { return $null }
     $deltaDimensions = Get-ExpertExpectedDimensions -Paths $delta -Diff $deltaDiff
     $selected = [Collections.Generic.HashSet[int]]::new()
-    foreach ($id in @(5, 6) + @($found) + @($deltaDimensions)) {
+    foreach ($id in @(5, 6) + @($found) + @($deltaDimensions) + @($unfinished)) {
         if ($FullDimensions -contains $id) { [void]$selected.Add($id) }
     }
     if ($selected.Count -ge $FullDimensions.Count) { return $null }
@@ -876,11 +892,13 @@ function Invoke-ExpertPrepare {
     $limitations = [Collections.Generic.List[string]]::new()
     foreach ($gap in $context.gaps) { $limitations.Add([string]$gap) }
     $completed = 0
+    $unfinished = [Collections.Generic.List[int]]::new()
     $candidates = @{}
     foreach ($id in $dimensions | Sort-Object) {
         $source = Join-Path $ResultDirectory "dimensions/$id.json"
         if (-not (Test-Path -LiteralPath $source)) {
             $gaps.Add("The $($dimensionNames[$id]) check did not return a saved result.")
+            $unfinished.Add($id)
             continue
         }
         $worker = Read-ExpertJson (Copy-ExpertInput $source (Join-Path $imported "dimensions/$id.json") 1MB) 1MB
@@ -898,6 +916,7 @@ function Invoke-ExpertPrepare {
             $completed++
         } else {
             $gaps.Add("The $($dimensionNames[$id]) check did not finish.")
+            $unfinished.Add($id)
         }
     }
     if ($state.candidate_dispositions -isnot [array] -or
@@ -1084,6 +1103,11 @@ function Invoke-ExpertPrepare {
         }
         if ($gaps.Count) {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."
+            # An Autopilot re-review runs these again instead of falling back to a full review (Get-ExpertIncrementalScope).
+            if ($completed -and $unfinished.Count) {
+                $body += "`n`nDimensions that didn't finish (the next Autopilot review runs them again): " +
+                    (@($unfinished | ForEach-Object { "$_ $($dimensionNames[$_])" }) -join '; ') + '.'
+            }
         }
         if ($inline.Count) { $body += "`n`nSee inline comments for details." }
         if ($findingCount -gt $blockingCount) {

@@ -1,0 +1,81 @@
+// Round accounting for maui-expert-autopilot's state step, kept out of the inline script because GitHub limits an
+// expression value (the whole github-script body) to about 21 KB.
+'use strict';
+
+const BOT = 'github-actions[bot]';
+const isExpertReview = r => r.user?.login === BOT && (r.body || '').startsWith('## Expert Review');
+
+/** A review whose dimension workers all failed assessed nothing; it is not a clean review. */
+const unassessed = r => /Source assessment incomplete \(0\/\d+ dimensions\)/.test(r?.body || '');
+
+/** How many unassessed expert reviews the loop has received on this head since it started. */
+function unassessedTries({ reviews, head, loopStart }) {
+  return reviews.filter(r => isExpertReview(r) && r.commit_id === head && unassessed(r) && (r.submitted_at || '') >= loopStart).length;
+}
+
+/**
+ * Fix rounds since the last `/review autopilot` or the previous loop's result: every expert review with blocking
+ * findings, every failed test run (each starts a tests round), and a threads round. Counting only blocking reviews
+ * left tests rounds after a non-blocking review uncapped.
+ *
+ * The 7th round, when it is for failed tests, is triage-only: it publishes no fix, but failures the PR doesn't cause
+ * can still finish the loop as ready. Any later round is past the cap and stops.
+ *
+ * @returns {{ round: number, triageOnly: boolean, capped: boolean }}
+ */
+function countRounds({ reviews, comments, source, blocking, cap = 6 }) {
+  const since = loopSince(comments);
+  let round = reviews.filter(r => r.user?.login === BOT && (r.submitted_at || '') > since && blocking(r.body) > 0).length;
+  round += comments.filter(c => c.user?.login === BOT && (c.created_at || '') > since &&
+    /<!-- review-run-tests-head: [0-9a-f]{40} -->/.test(c.body || '') &&
+    /<!-- run-tests-result: FAILED|alt="Result FAILED"/.test(c.body || '')).length;
+  if (source === 'threads') round++;
+  const triageOnly = round === cap + 1 && source === 'tests';
+  return { round, triageOnly, since, capped: round > cap && source !== 'conflicts' && !triageOnly };
+}
+
+/** When this loop's rounds started: the last `/review autopilot` or the previous loop's result. */
+function loopSince(comments) {
+  return comments
+    .filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
+      (c.user?.login === BOT && /<!-- maui-expert-autopilot-result -->|^## MAUI Autopilot — Stopped/.test(c.body || '')))
+    .map(c => c.created_at).sort().pop() || '';
+}
+
+/**
+ * Lines the fix rounds of this loop added: non-merge commits authored by github-actions[bot] since the loop started
+ * (a rebase keeps the author date). Past MAX_ADDED the loop stops before another round: fixes that keep growing the
+ * PR (new modes, switches, special cases) are a design question for a maintainer, not more rounds. #39495 grew by
+ * 19,000 lines over its loops, #41953 by 2,000; the other PRs that stopped at the cap stayed under 1,200.
+ */
+const MAX_ADDED = 1500;
+async function fixerAdditions({ github, repo, number, since }) {
+  const commits = await github.paginate(github.rest.pulls.listCommits, { ...repo, pull_number: number, per_page: 100 });
+  let added = 0;
+  for (const c of commits.filter(c => c.parents.length === 1 && c.commit.author?.name === BOT && (c.commit.author?.date || '') > since)) {
+    added += (await github.rest.repos.getCommit({ ...repo, ref: c.sha })).data.stats?.additions || 0;
+  }
+  return added;
+}
+
+/** The loop requests the review again once; a second unassessed review on the same head stops it. */
+const unassessedNote = (requester, review, head) => `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [MAUI expert review](${review.html_url}) ` +
+  `assessed none of its dimensions twice on \`${head.slice(0, 7)}\`, so the PR is unreviewed. Comment \`/review autopilot\` to try again.`;
+
+/**
+ * The Stopped comment for a loop past the round cap or the size limit: what is left, with the review and test links.
+ * `ready` is the state step's result-comment builder; `grown` is set when the size limit stopped the loop.
+ */
+async function stopNote({ ready, expert, blocking, source, requester, tests, grown }) {
+  const n = expert ? blocking(expert.body) : 0;
+  const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests',
+    source === 'threads' && 'unanswered review threads'].filter(Boolean);
+  const why = grown ? `Stopped because this loop's fixes already add ${grown} lines` : 'Stopped after 6 fix rounds';
+  const next = grown ? 'A maintainer should check the approach before more rounds: decide how to continue' : 'Decide how to continue';
+  return (await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
+    tests ? `[${/run-tests-result: FAILED/.test(tests.body) ? 'Failed' : 'Not failed'}](${tests.html_url})` : 'Not run',
+    `@${requester} ❌ ${why}${left.length ? ` with ${left.join(' and ')} left` : ''}. ${next}, or push a fix and comment \`/review autopilot\`.`))
+    .replace('— Ready for maintainer review', '— Stopped');
+}
+
+module.exports = { stopNote,  unassessed, unassessedTries, unassessedNote, countRounds, loopSince, fixerAdditions, MAX_ADDED };

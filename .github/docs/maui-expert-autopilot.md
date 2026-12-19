@@ -41,7 +41,8 @@ head and does the next step:
 | State of the PR head | Next step |
 |---|---|
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
-| Expert review has blocking findings | **Fix round**. After 6 fix rounds the loop **stops** with `s/autopilot-needs-maintainer-decision`: its comment says what is left (blocking findings, failing tests or unanswered threads) and links the review, the test run and each open thread. Rounds count from the last `/review autopilot` or the previous loop's result, so a loop that resumes (for example after the readiness gate's test run fails) gets its own 6 rounds |
+| Expert review assessed none of its dimensions (`Source assessment incomplete (0/N dimensions)`) | It reviewed nothing, so it isn't clean: request the review again. A second such review on the same head stops the loop for a maintainer |
+| Expert review has blocking findings | **Fix round**. After 6 fix rounds the loop **stops** with `s/autopilot-needs-maintainer-decision`: its comment says what is left (blocking findings, failing tests or unanswered threads) and links the review, the test run and each open thread. Rounds count from the last `/review autopilot` or the previous loop's result, so a loop that resumes (for example after the readiness gate's test run fails) gets its own 6 rounds. Every expert review with blocking findings and every failed test run counts as a round (and a round for unanswered threads), so tests rounds after a non-blocking review are capped too |
 | Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
@@ -58,8 +59,15 @@ Each step starts `maui-expert-autopilot` again when it finishes, while the PR ha
 - `review-run-tests-results` when the run finishes,
 - `maui-expert-autopilot`'s own `next_round` after a fix is pushed.
 
-There is no fixed limit on fix rounds. Publishing a fix continues the review -> fix -> tests loop toward
-completion, even after three rounds. The scheduled quota monitor still stops running loops at 50% usage.
+A loop runs at most 6 fix rounds. When the next round would be the 7th and it is for failed tests, it runs as a
+**triage-only** round: it changes nothing, and judges each failure like any tests round. If every failure is unrelated
+to the PR (for example it also fails on the base branch or on other PRs), the loop finishes as **Ready for maintainer
+review**; otherwise it stops with the triage table. So a loop whose rounds went to review findings can still finish
+when the only failures left are not the PR's. Before each fix round the loop also adds up the lines that this
+loop's fix commits (authored by `github-actions[bot]`, merges excluded) added; past 1,500 it stops for a maintainer to
+check the approach, because fixes that keep growing the PR (new modes, switches, special cases) are a design question,
+not more rounds (#39495 grew by 1,800 lines in one loop and 19,000 over seven). The scheduled quota monitor still stops
+running loops at 50% usage.
 
 The loop stops when:
 
@@ -219,7 +227,10 @@ How the fixes are published:
   `rules/dimension-{id}.md`, so a dimension worker reads its own rules, not all 32. A re-review that Autopilot requests
   after a fix round re-runs only the dimensions with findings in the previous review plus those the changes since it
   route to (always including 5 and 6), and those workers review `delta.diff`, the change since the previous review,
-  not the whole PR again; the review says which dimensions it re-checked. The first review of a loop, the full review
+  not the whole PR again; the review says which dimensions it re-checked. When the previous review was partly incomplete (some
+  dimension workers didn't finish), it lists them under "Dimensions that didn't finish", and the re-review runs those
+  again and stays scoped. Before, any incomplete review made the next one a full review, which reopened the whole PR
+  every round (on #41953 a full review after a fix round raised 7 new blocking findings). The first review of a loop, the full review
   before the loop finishes as ready, and any review where the scope can't be worked out cover every routed dimension
   on the whole PR. Complexity Reduction (16) runs only when a PR adds 300 or more lines of shipped source, Trimming/AOT
   (18) only for `[ElementHandler]`, reflection or trimming-annotation changes, Public API (7) only for `PublicAPI.*.txt`

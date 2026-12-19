@@ -18,7 +18,7 @@ BeforeAll {
     $scriptPath = Join-Path $PSScriptRoot 'Review-Expert.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
     foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames', 'Get-ExpertSeverity', 'Test-ExpertBlocking',
-        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch') {
+        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertUnfinishedDimensions') {
         $function = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -117,6 +117,31 @@ Describe 'Test-ExpertBlocking' {
         @{ Severity = 'major'; CriticalOnly = $true; Expected = $false }
     ) {
         Test-ExpertBlocking "**[$Severity] Logic and Correctness Verification** - text" $CriticalOnly | Should -Be $Expected
+    }
+}
+
+Describe 'unfinished dimensions of an earlier review' {
+    It 'keeps a complete review scoped with nothing to re-run' {
+        $unfinished = Get-ExpertUnfinishedDimensions "## Expert Review - 2 findings (1 blocking)"
+        $null -eq $unfinished | Should -BeFalse
+        @($unfinished).Count | Should -Be 0
+    }
+    It 'keeps a review scoped when only the final check did not finish' {
+        $unfinished = Get-ExpertUnfinishedDimensions "Source assessment incomplete (8/8 dimensions); finding count is partial."
+        $null -eq $unfinished | Should -BeFalse
+        @($unfinished).Count | Should -Be 0
+    }
+    It 're-runs the dimensions a partly incomplete review names' {
+        $body = "Source assessment incomplete (9/11 dimensions); finding count is partial.`n`n" +
+            "Dimensions that didn't finish (the next Autopilot review runs them again): 9 Regression Prevention and Test Coverage; 24 XAML & Bindings."
+        $unfinished = Get-ExpertUnfinishedDimensions $body
+        $unfinished | Should -Be @(9, 24)
+    }
+    It 'falls back to a full review for <Name>' -ForEach @(
+        @{ Name = 'a review that assessed nothing'; Body = 'Source assessment incomplete (0/11 dimensions); finding count is partial.' }
+        @{ Name = 'an incomplete review without the list'; Body = 'Source assessment incomplete (10/12 dimensions); finding count is partial.' }
+    ) {
+        $null -eq (Get-ExpertUnfinishedDimensions $Body) | Should -BeTrue
     }
 }
 

@@ -307,6 +307,9 @@ on:
           const blocking = b => { const m = /\((\d+|none) blocking\)/.exec(b || ''); return m ? +m[1] || 0 : +(/^## Expert Review\s+\S+\s+(\d+)/.exec(b || '')?.[1] || 0); };
           const expertFindings = expert && blocking(expert.body) > 0;
           const expertHandled = expertFindings && threads.lastReply > (expert.submitted_at || '');
+          const rounds = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-rounds.js`);
+          // A review no dimension worker finished assessed nothing: it isn't clean.
+          const unassessedTries = expert && rounds.unassessed(expert) ? rounds.unassessedTries({ reviews, head, loopStart }) : 0;
           // null: not known yet.
           let mergeable = pr.mergeable;
           if (mergeable === null) {
@@ -319,6 +322,9 @@ on:
             stage = 'fix'; source = 'conflicts';
           } else if (!expert && !fixTests) {
             stage = 'review';
+          } else if (unassessedTries) {
+            if (unassessedTries < 2) stage = 'review';
+            else { stage = 'stop'; note = rounds.unassessedNote(requester, expert, head); }
           } else if (expertFindings && (!expertHandled || threads.open)) {
             stage = 'fix'; source = 'expert';
           } else if (threads.open) {
@@ -350,33 +356,28 @@ on:
           // Re-reviews check only what changed, so a clean finish gets one full review first.
           let full = false;
           if (stage === 'done' && !fixTests && (expert.body || '').includes('\n\nRe-checked ')) { stage = 'review'; note = ''; full = true; }
-          // Fix rounds: reviews with blocking findings, plus a failed test run.
-          let round = 0;
+          // Fix rounds (.github/scripts/autopilot-rounds.js); a resumed loop starts at round 1. The 7th, for failed
+          // tests, only triages them, so failures the PR doesn't cause can still finish the loop as ready.
+          let round = 0, triageOnly = false;
           if (stage === 'fix') {
-            // A resumed loop starts at round 1.
-            const since = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
-              .filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
-                (c.user?.login === 'github-actions[bot]' && /<!-- maui-expert-autopilot-result -->|^## MAUI Autopilot — Stopped/.test(c.body || '')))
-              .map(c => c.created_at).sort().pop() || '';
-            round = reviews.filter(r => r.user?.login === 'github-actions[bot]' && (r.submitted_at || '') > since &&
-              blocking(r.body) > 0).length;
-            if (source === 'tests' || source === 'threads') round++;
-            if (fixTests && source === 'tests') round = ft.round(await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }));
-            if (round > 6 && source !== 'conflicts') {
+            const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+            const counted = rounds.countRounds({ reviews, source, blocking, comments });
+            // fix-tests mode counts its own tests rounds (autopilot-fix-tests.js) and has no triage-only round.
+            if (fixTests && source === 'tests') { const r = ft.round(comments); Object.assign(counted, { round: r, triageOnly: false, capped: r > 6 }); }
+            ({ round, triageOnly } = counted);
+            // Fixes that keep growing the PR stop the loop before another round (MAX_ADDED in autopilot-rounds.js).
+            const grown = !counted.capped && !triageOnly && source !== 'conflicts' ? await rounds.fixerAdditions({ github, repo, number, since: counted.since }) : 0;
+            if (counted.capped || grown > rounds.MAX_ADDED) {
               // Not mergeable, so not "ready".
               stage = 'stop';
-              const n = expert ? blocking(expert.body) : 0;
-              const t = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
-                .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
-              const left = [n && `${n} blocking review finding${n === 1 ? '' : 's'}`, source === 'tests' && 'failing tests', source === 'threads' && 'unanswered review threads'].filter(Boolean);
-              note = fixTests ? ft.stopped({ pr, head, tests: t, requester }) : await ready(expert ? `[${n || 'No'} blocking finding${n === 1 ? '' : 's'}](${expert.html_url})` : 'Not reviewed',
-                t ? `[${/run-tests-result: FAILED/.test(t.body) ? 'Failed' : 'Not failed'}](${t.html_url})` : 'Not run',
-                `@${requester} ❌ Stopped after 6 fix rounds${left.length ? ` with ${left.join(' and ')} left` : ''}. Decide how to continue, or push a fix and comment \`/review autopilot\`.`)
-                .then(n => n.replace('— Ready for maintainer review', '— Stopped'));
+              const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
+              note = fixTests ? ft.stopped({ pr, head, tests, requester })
+                : await rounds.stopNote({ ready, expert, blocking, source, requester, tests, grown: counted.capped ? 0 : grown });
             }
           }
           core.setOutput('full_review', String(full));
           core.setOutput('round', String(Math.max(round, 1)));
+          core.setOutput('triage_only', String(triageOnly));
           const opusRun = /^\d+$/.test(context.payload.inputs?.opus_run || '') ? context.payload.inputs.opus_run : '';
           // On a comment, gh-aw re-checks out the PR head: dispatch the fix round.
           if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
@@ -445,6 +446,7 @@ jobs:
       autopilot_source: ${{ steps.state.outputs.source }}
       autopilot_mode: ${{ steps.state.outputs.mode }}
       autopilot_round: ${{ steps.state.outputs.round }}
+      autopilot_triage_only: ${{ steps.state.outputs.triage_only }}
       autopilot_full_review: ${{ steps.state.outputs.full_review }}
       autopilot_pr: ${{ steps.state.outputs.pr_number }}
       autopilot_head_ref: ${{ steps.state.outputs.head_ref }}
@@ -801,6 +803,7 @@ jobs:
           LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
+          TRIAGE_ONLY: ${{ needs.pre_activation.outputs.autopilot_triage_only }}
           MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
         with:
           retries: 3
@@ -890,6 +893,8 @@ jobs:
                 ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
                 : process.env.SOURCE === 'conflicts'
                 ? '❌ The merge conflicts with the base branch could not be resolved automatically. Resolve them, then comment `/review autopilot` to continue.'
+                : process.env.TRIAGE_ONLY === 'true'
+                ? '❌ Stopped after 6 fix rounds: the triage of the failing tests found failures this PR causes (see Why). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : process.env.SOURCE === 'tests'
                 ? '❌ The failing tests could not be fixed automatically (they may be unrelated to this PR). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
@@ -926,6 +931,8 @@ jobs:
             // Every failing test was judged unrelated: the PR is ready.
             const unrelated = process.env.SOURCE === 'tests' && /^MAUI_AUTOPILOT_TESTS_UNRELATED\b/.test(noop);
             const incompleteRound = async () => {
+              // The triage-only round after the cap found failures the PR causes: a completed assessment.
+              if (process.env.TRIAGE_ONLY === 'true' && /^MAUI_AUTOPILOT_TESTS_RELATED\b/.test(noop)) return '';
               if (unrelated || baseBroken || jobFailed || process.env.IS_FORK === 'true' || current.head.sha !== process.env.HEAD_SHA) return '';
               const blocked = /\b(MAUI_AUTOPILOT_INCOMPLETE|checkpoint|still pending|not (yet )?(run|finished|completed?|produced)|did not finish|could not run)\b/i;
               if (blocked.test(noop)) return noop.slice(0, 300);
@@ -1158,6 +1165,7 @@ steps:
       PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
       SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
       ROUND: ${{ needs.pre_activation.outputs.autopilot_round }}
+      TRIAGE_ONLY: ${{ needs.pre_activation.outputs.autopilot_triage_only }}
       LOOP_START: ${{ needs.pre_activation.outputs.autopilot_loop_start }}
       MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
       # The agent's GitHub tools can filter fork PRs' content, so the follow-up PR's title and author come from here.
@@ -1315,11 +1323,11 @@ steps:
       fi
       jq -n --arg pr "${PR_NUMBER}" --arg head "${HEAD_REF}" --arg base "${BASE_REF}" \
         --arg fork "${IS_FORK}" --arg branch "${WORK_BRANCH}" --arg sha "$(git rev-parse HEAD)" \
-        --arg mb "${MERGE_BASE}" --arg source "${SOURCE}" --arg round "${ROUND}" --arg loop_start "${LOOP_START}" --arg mode "${MODE}" \
+        --arg mb "${MERGE_BASE}" --arg source "${SOURCE}" --arg round "${ROUND}" --arg triage_only "${TRIAGE_ONLY}" --arg loop_start "${LOOP_START}" --arg mode "${MODE}" \
         --arg title "${PR_TITLE}" --arg author "${PR_AUTHOR}" --arg merge "${MERGE_MODE}" --arg publish "${PUBLISH}" \
         --arg pr_head "$(git rev-parse "refs/remotes/origin/pr-${PR_NUMBER}")" --arg base_sha "${BASE_SHA}" \
         --arg base_fix "${BASE_FIX_BRANCH}" \
-        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), loop_start: $loop_start, mode: $mode, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha, base_fix_branch: $base_fix}' \
+        '{pr_number: ($pr|tonumber), pr_title: $title, pr_author: $author, head_ref: $head, base_ref: $base, is_fork: ($fork == "true"), work_branch: $branch, head_sha: $sha, merge_base: $mb, source: $source, round: ($round|tonumber), triage_only: ($triage_only == "true"), loop_start: $loop_start, mode: $mode, merge_mode: ($merge == "true"), publish: $publish, pr_head_sha: $pr_head, base_sha: $base_sha, base_fix_branch: $base_fix}' \
         > /tmp/gh-aw/autopilot/context.json
       cat /tmp/gh-aw/autopilot/context.json
       # A follow-up PR is published only if the agent committed on top of this (see publish_direct).
@@ -1833,6 +1841,12 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        never `MAUI_AUTOPILOT_INCOMPLETE`; that is only for your own unfinished work (a helper failed, validation
        couldn't start). The goal is a mergeable PR: fix every `related` failure, and finish when none is left.
      - Keep the verdict and evidence per failure for your comment.
+     - **`triage_only` is `true` in the context file:** the loop already used its 6 fix rounds, and this round only
+       decides whether the PR is ready. Triage every failure as above (including **Base build-break triage**), but
+       don't change, commit or publish anything, and don't reply to or resolve review threads. If every failure is
+       `unrelated`, finish with `MAUI_AUTOPILOT_TESTS_UNRELATED:` as step 6 says. Otherwise post the triage table
+       comment (step 8) and call `noop` with a message starting `MAUI_AUTOPILOT_TESTS_RELATED:` and one line naming
+       the failures this PR causes; the loop stops for a maintainer.
      - **Before proposing fixes or concluding there are no related failures**, check for a build or restore
        error that prevented selected tests from running. Start with the first causal task error in the linked CI
        evidence, not downstream missing-TRX or test-publishing errors. Apply **Base build-break triage** below even
