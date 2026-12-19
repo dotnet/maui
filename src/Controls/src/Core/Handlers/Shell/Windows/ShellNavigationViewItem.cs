@@ -13,17 +13,21 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		public ShellNavigationViewItem()
 		{
-			// Set up in code: WinUI XAML fails to assign literal values to MAUI's internal attached properties.
 			RegisterPropertyChangedCallback(IsSelectedProperty, OnSelectionOrContentChanged);
 			RegisterPropertyChangedCallback(ContentProperty, OnSelectionOrContentChanged);
+			RegisterPropertyChangedCallback(NameProperty, OnSelectionOrContentChanged);
 		}
+
+		// Shell's flyout templates name their item instead of setting an attached property:
+		// WinUI XAML fails to assign literal values to MAUI's internal attached properties.
+		bool TracksFlyoutSelection => Name == "ShellFlyoutSelectionItem";
 
 		static void OnSelectionOrContentChanged(DependencyObject sender, DependencyProperty dp) =>
 			((ShellNavigationViewItem)sender).UpdateFlyoutSelection();
 
 		void UpdateFlyoutSelection()
 		{
-			if (Content is ShellFlyoutItemView itemView)
+			if (TracksFlyoutSelection && Content is ShellFlyoutItemView itemView)
 				TemplatePropertyValues.Set(itemView, ShellFlyoutItemView.IsSelectedProperty, IsSelected);
 		}
 
