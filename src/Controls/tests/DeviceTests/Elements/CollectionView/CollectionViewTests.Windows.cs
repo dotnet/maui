@@ -1271,7 +1271,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new Controls.DataTemplate(() => new HeightDependentGridItem())
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
 				await AssertEventually(() =>
@@ -1322,7 +1322,7 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
 				var scrollViewer = gridView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
@@ -1406,7 +1406,7 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
 				var scrollViewer = gridView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
@@ -2013,12 +2013,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LegacyHorizontalGridMeasuresItemsToPreventTextClipping()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyHorizontalGridOnlyMeasuresAllItemWidthsWhenOptedIn(bool optIn)
 		{
 			SetupBuilder();
 
-			var items = new[] { "A", "Capuchin Monkey" };
+			var items = new[] { "A", "Capuchin Monkey Squirrel Monkey" };
 			var itemsLayout = new GridItemsLayout(1, ItemsLayoutOrientation.Horizontal);
 			var collectionView = new CollectionView
 			{
@@ -2026,10 +2028,15 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 300,
 				ItemsSource = items,
 				ItemsLayout = itemsLayout,
-				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { LineBreakMode = LineBreakMode.WordWrap };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
 				await AssertEventually(() => gridView.IsLoaded &&
@@ -2053,13 +2060,35 @@ namespace Microsoft.Maui.DeviceTests
 				widthProbe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
 				var requiredWidth = widthProbe.DesiredSize.Width;
 
+				if (!optIn)
+				{
+					Assert.True(text.ActualHeight > widthProbe.DesiredSize.Height);
+					Assert.True(longerItem.ActualWidth < requiredWidth);
+					return;
+				}
+
 				await AssertEventually(() =>
 				{
 					return first.ActualWidth >= requiredWidth - 1 &&
 						longerItem.ActualWidth >= requiredWidth - 1 &&
 						first.ActualWidth < scrollViewer.ViewportWidth - 1;
 				});
-			});
+			}, optIn);
+		}
+
+		async Task RunLegacyHorizontalGridSizingTest(CollectionView view, Func<CollectionViewHandler, Task> action, bool optIn = true)
+		{
+			const string switchName = FormsGridView.MeasureAllHorizontalGridItemsSwitch;
+			AppContext.TryGetSwitch(switchName, out var previousValue);
+			AppContext.SetSwitch(switchName, optIn);
+			try
+			{
+				await CreateHandlerAndAddToWindow(view, action);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previousValue);
+			}
 		}
 
 		[Theory]
@@ -2081,7 +2110,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			await RunLegacyHorizontalGridSizingTest(collectionView, async handler =>
 			{
 				var gridView = Assert.IsType<FormsGridView>(handler.PlatformView);
 				await AssertEventually(() =>

@@ -14,6 +14,10 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal partial class FormsGridView : GridView, IEmptyView
 	{
+		internal const string MeasureAllHorizontalGridItemsSwitch = "Microsoft.Maui.Controls.Windows.LegacyCollectionView.MeasureAllHorizontalGridItems";
+
+		readonly bool _measureAllHorizontalGridItems =
+			AppContext.TryGetSwitch(MeasureAllHorizontalGridItemsSwitch, out var enabled) && enabled;
 		int _span;
 		ItemsWrapGrid _wrapGrid;
 		ContentControl _emptyViewContentControl;
@@ -27,7 +31,8 @@ namespace Microsoft.Maui.Controls.Platform
 		double _measuredItemWidth;
 
 		bool UsesMeasuredItemWidth =>
-			_orientation == Orientation.Horizontal && ItemSizingStrategy == ItemSizingStrategy.MeasureAllItems;
+			_measureAllHorizontalGridItems && _orientation == Orientation.Horizontal &&
+			ItemSizingStrategy == ItemSizingStrategy.MeasureAllItems;
 
 		public FormsGridView()
 		{
@@ -36,12 +41,15 @@ namespace Microsoft.Maui.Controls.Platform
 			DefaultStyleKey = typeof(FormsGridView);
 
 			RegisterPropertyChangedCallback(ItemsPanelProperty, ItemsPanelChanged);
-			RegisterPropertyChangedCallback(ItemsSourceProperty, ResetMeasuredItemWidth);
-			RegisterPropertyChangedCallback(ItemTemplateProperty, ResetMeasuredItemWidth);
-			RegisterPropertyChangedCallback(ItemContainerStyleProperty, ResetMeasuredItemWidth);
-
 			ChoosingItemContainer += OnChoosingItemContainer;
-			ContainerContentChanging += OnContainerContentChanging;
+
+			if (_measureAllHorizontalGridItems)
+			{
+				RegisterPropertyChangedCallback(ItemsSourceProperty, ResetMeasuredItemWidth);
+				RegisterPropertyChangedCallback(ItemTemplateProperty, ResetMeasuredItemWidth);
+				RegisterPropertyChangedCallback(ItemContainerStyleProperty, ResetMeasuredItemWidth);
+				ContainerContentChanging += OnContainerContentChanging;
+			}
 		}
 
 		public ItemSizingStrategy ItemSizingStrategy
@@ -54,12 +62,13 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 				}
 
-				_itemSizingStrategy = value;
-				ResetMeasuredItemWidth();
-				if (_wrapGrid is not null)
+				if (UsesMeasuredItemWidth)
 				{
-					UpdateItemSize();
+					ResetMeasuredItemWidth();
 				}
+
+				_itemSizingStrategy = value;
+				UpdateItemSize();
 			}
 		}
 
@@ -68,7 +77,7 @@ namespace Microsoft.Maui.Controls.Platform
 			get => _span;
 			set
 			{
-				if (_span != value)
+				if (_span != value && UsesMeasuredItemWidth)
 				{
 					ResetMeasuredItemWidth();
 				}
@@ -105,7 +114,7 @@ namespace Microsoft.Maui.Controls.Platform
 			get => _orientation;
 			set
 			{
-				if (_orientation != value)
+				if (_orientation != value && UsesMeasuredItemWidth)
 				{
 					ResetMeasuredItemWidth();
 				}
@@ -147,7 +156,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			if (wrapGridChanged || updateItemSize)
+			if (wrapGridChanged || updateItemSize || !UsesMeasuredItemWidth)
 			{
 				UpdateItemSize();
 			}
@@ -234,7 +243,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void ScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
 		{
-			UpdateItemSize(remeasureItems: false);
+			if (UsesMeasuredItemWidth)
+			{
+				UpdateItemSize(remeasureItems: false);
+			}
 		}
 
 		void MeasureItemWidth(FrameworkElement container)
@@ -317,7 +329,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (_orientation == Orientation.Horizontal)
 				{
-					var availableHeight = _scrollViewer is { ViewportHeight: > 0 }
+					var availableHeight = UsesMeasuredItemWidth && _scrollViewer is { ViewportHeight: > 0 }
 						? _scrollViewer.ViewportHeight
 						: _wrapGrid.ActualHeight;
 					var itemHeight = Math.Floor(availableHeight / Span);
@@ -359,10 +371,6 @@ namespace Microsoft.Maui.Controls.Platform
 							_wrapGrid.ClearValue(ItemsWrapGrid.ItemWidthProperty);
 						}
 						_measuredItemWidth = measuredWidth;
-					}
-					else
-					{
-						_wrapGrid.ClearValue(ItemsWrapGrid.ItemWidthProperty);
 					}
 				}
 				else if (Span > 1)
@@ -406,13 +414,13 @@ namespace Microsoft.Maui.Controls.Platform
 			var scrollViewer = GetTemplateChild("ScrollViewer") as ScrollViewer;
 			if (_scrollViewer != scrollViewer)
 			{
-				if (_scrollViewer is not null)
+				if (_measureAllHorizontalGridItems && _scrollViewer is not null)
 				{
 					_scrollViewer.SizeChanged -= ScrollViewerSizeChanged;
 				}
 
 				_scrollViewer = scrollViewer;
-				if (_scrollViewer is not null)
+				if (_measureAllHorizontalGridItems && _scrollViewer is not null)
 				{
 					_scrollViewer.SizeChanged += ScrollViewerSizeChanged;
 				}
