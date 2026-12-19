@@ -157,7 +157,6 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly WBinding? _binding = target.GetBindingExpression(property)?.ParentBinding;
 
 			internal bool WasBound => _binding is not null;
-			internal bool WasUnset => ReferenceEquals(_value, DependencyProperty.UnsetValue);
 
 			internal void Restore(FrameworkElement target, DependencyProperty property)
 			{
@@ -208,7 +207,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RestoreOpen(bool closeForNavigation = false)
 			{
-				if (closeForNavigation && !_open.WasBound && !_open.WasUnset &&
+				if (closeForNavigation && !_open.WasBound &&
 					view.GetBindingExpression(NavigationView.IsPaneOpenProperty) is null)
 					view.IsPaneOpen = false;
 				else
