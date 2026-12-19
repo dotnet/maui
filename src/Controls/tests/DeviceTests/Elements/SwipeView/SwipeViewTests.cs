@@ -1,7 +1,4 @@
 ﻿using System;
-#if WINDOWS
-using System.Linq;
-#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -46,6 +43,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if WINDOWS
+		// WinUI's SwipeItems does not implement IIterable.First, so enumerating it throws NotImplementedException.
+		static string[] GetItemTexts(Microsoft.UI.Xaml.Controls.SwipeItems items)
+		{
+			var texts = new string[items.Count];
+			for (var i = 0; i < texts.Length; i++)
+				texts[i] = items[i].Text;
+			return texts;
+		}
+
 		[Fact]
 		public async Task RightRevealActionsAreOrderedFromTheOuterEdge()
 		{
@@ -59,8 +65,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
-				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
-				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
+				Assert.Equal(new[] { "Left first", "Left second" }, GetItemTexts(handler.PlatformView.LeftItems));
+				Assert.Equal(new[] { "Delete", "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
 			});
 		}
 
@@ -82,7 +88,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 				{
-					Assert.Equal(new[] { "Favorite", "Delete" }, handler.PlatformView.RightItems.Select(item => item.Text));
+					Assert.Equal(new[] { "Favorite", "Delete" }, GetItemTexts(handler.PlatformView.RightItems));
 				});
 			}
 			finally
@@ -110,7 +116,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
-				Assert.Equal("Favorite", Assert.Single(handler.PlatformView.RightItems).Text);
+				Assert.Equal(new[] { "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
 			});
 		}
 #endif
