@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Platform
 
 		[SupportedOSPlatform("ios18.0")]
 		[SupportedOSPlatform("maccatalyst18.0")]
-		internal void Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar)
+		internal void Update(UITabBarController controller, UITabBarControllerMode? mode, bool showSidebar, bool layoutBeforeVisibilityUpdate)
 		{
 			// Earlier versions keep the same legacy tabs for every requested mode.
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
@@ -78,7 +78,7 @@ namespace Microsoft.Maui.Platform
 				}
 
 				UsingAdaptiveTabs = true;
-				bool modeChanged = controller.Mode != mode.Value;
+				bool needsImmediateLayout = layoutBeforeVisibilityUpdate && controller.Mode != mode.Value;
 				controller.Mode = mode.Value;
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
@@ -87,10 +87,10 @@ namespace Microsoft.Maui.Platform
 
 				// UIKit ignores tab bar visibility changes until it lays out a new mode, so the
 				// visibility update that follows a mode change would otherwise be lost.
-				if (modeChanged && controller.View?.Window is not null)
+				if (needsImmediateLayout && controller.View is { Window: not null } view)
 				{
-					controller.View.SetNeedsLayout();
-					controller.View.LayoutIfNeeded();
+					view.SetNeedsLayout();
+					view.LayoutIfNeeded();
 					return;
 				}
 			}

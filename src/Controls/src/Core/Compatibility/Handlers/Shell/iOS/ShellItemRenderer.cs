@@ -565,7 +565,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
+			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode, layoutBeforeVisibilityUpdate: true);
 			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
 			if (_displayMode.UsingAdaptiveTabs)
 				ApplyAdaptiveTabItemsEnabledState();
