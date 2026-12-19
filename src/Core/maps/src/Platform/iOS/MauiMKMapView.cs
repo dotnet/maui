@@ -23,6 +23,9 @@ namespace Microsoft.Maui.Maps.Platform
 
 		UILongPressGestureRecognizer? _mapLongClickedGestureRecognizer;
 		HashSet<IMapElement>? _trackedMapElements;
+		readonly Dictionary<IntPtr, IMapElement> _mapElementsByOverlay = new();
+		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
+		long _nextPinImageSourceVersion;
 		const int MaxIconCacheSize = 64;
 		readonly IconCache<UIImage> _iconCache = new(MaxIconCacheSize, image => image.Dispose());
 		WeakReference<IMap>? _clusterImageOwner;
@@ -117,6 +120,8 @@ namespace Microsoft.Maui.Maps.Platform
 
 			// Find the IMapPin associated with this annotation
 			IMapPin? pin = GetPinForAnnotation(annotation);
+			if (pin is not null)
+				EnsurePinImageSourceVersion(pin);
 
 			// Determine if we need a custom image view or the default marker view
 			bool hasCustomImage = pin?.ImageSource != null;
@@ -344,7 +349,13 @@ namespace Microsoft.Maui.Maps.Platform
 		// applies the current ImageSource when they appear.
 		internal void UpdatePinImage(IMapPin pin)
 		{
-			if (pin.MarkerId is not IMKAnnotation annotation || ViewForAnnotation(annotation) is not MKAnnotationView view)
+			var annotation = pin.MarkerId as IMKAnnotation;
+			var view = annotation is null ? null : ViewForAnnotation(annotation);
+			// An incremental mapper and a custom annotation delegate can both skip our registration.
+			if (view is not null || _pinImageSourceVersions.ContainsKey(pin))
+				_pinImageSourceVersions[pin] = ++_nextPinImageSourceVersion;
+
+			if (annotation is null || view is null)
 				return;
 
 			bool hasCustomImage = pin.ImageSource is not null;
@@ -383,20 +394,24 @@ namespace Microsoft.Maui.Maps.Platform
 		async System.Threading.Tasks.Task ApplyCustomImageAsync(MKAnnotationView annotationView, IMapPin pin)
 		{
 			_handlerRef.TryGetTarget(out IMapHandler? handler);
-			if (handler?.MauiContext == null || pin.ImageSource == null)
+			if (handler?.MauiContext == null ||
+				pin.ImageSource is not { } requestedSource ||
+				!_pinImageSourceVersions.TryGetValue(pin, out var requestedVersion))
 				return;
 
 			// Capture the annotation and requested source before the async operation, to detect both
 			// view reuse and a newer ImageSource change that started while this load was in flight.
 			var targetAnnotation = annotationView.Annotation;
-			var requestedSource = pin.ImageSource;
-
 			try
 			{
 				using var result = await requestedSource.GetPlatformImageAsync(handler.MauiContext);
 
 				// Drop this load if the view was disposed/released, reused, or the pin's ImageSource changed since.
-				if (annotationView.Handle == IntPtr.Zero || annotationView.Annotation != targetAnnotation || !ReferenceEquals(pin.ImageSource, requestedSource))
+				if (annotationView.Handle == IntPtr.Zero ||
+					annotationView.Annotation != targetAnnotation ||
+					!ReferenceEquals(pin.ImageSource, requestedSource) ||
+					!_pinImageSourceVersions.TryGetValue(pin, out var currentVersion) ||
+					requestedVersion != currentVersion)
 					return;
 
 				if (result?.Value is UIImage image)
@@ -519,14 +534,16 @@ namespace Microsoft.Maui.Maps.Platform
 			// 0 = device screen scale; URI-downloaded images decode at scale 1.0 and would render
 			// blurry on Retina if we honored CurrentScale - the rendered icon is also cached, which
 			// would freeze the blur.
-			using var format = UIGraphicsImageRendererFormat.DefaultFormat;
-			format.Opaque = false;
-			var targetScale = scale ?? image.CurrentScale;
-			if (targetScale > 0)
-				format.Scale = targetScale;
-
-			using var renderer = new UIGraphicsImageRenderer(newSize, format);
-			return renderer.CreateImage(_ => image.Draw(new CoreGraphics.CGRect(0, 0, newSize.Width, newSize.Height)));
+			UIGraphics.BeginImageContextWithOptions(newSize, false, scale ?? image.CurrentScale);
+			try
+			{
+				image.Draw(new CoreGraphics.CGRect(0, 0, newSize.Width, newSize.Height));
+				return UIGraphics.GetImageFromCurrentImageContext();
+			}
+			finally
+			{
+				UIGraphics.EndImageContext();
+			}
 		}
 
 		internal void AddPins(IList pins)
@@ -534,6 +551,13 @@ namespace Microsoft.Maui.Maps.Platform
 			_handlerRef.TryGetTarget(out IMapHandler? handler);
 			if (handler?.MauiContext == null)
 				return;
+
+			// Don't recycle generations: MapKit can reuse the view for the same annotation.
+			_pinImageSourceVersions.Clear();
+			foreach (IMapPin pin in pins)
+			{
+				EnsurePinImageSourceVersion(pin);
+			}
 
 			UpdateClusterImageVersion(handler.VirtualView);
 
@@ -550,8 +574,16 @@ namespace Microsoft.Maui.Maps.Platform
 			}
 		}
 
+		void EnsurePinImageSourceVersion(IMapPin pin)
+		{
+			if (!_pinImageSourceVersions.ContainsKey(pin))
+				_pinImageSourceVersions.Add(pin, ++_nextPinImageSourceVersion);
+		}
+
 		internal void ClearMapElements()
 		{
+			_mapElementsByOverlay.Clear();
+
 			// Clear MapElementId from tracked elements (not Handler.VirtualView.Elements,
 			// which returns an empty snapshot after ObservableCollection.Clear())
 			if (_trackedMapElements != null)
@@ -574,6 +606,7 @@ namespace Microsoft.Maui.Maps.Platform
 
 		internal void PrepareForReuse()
 		{
+			_pinImageSourceVersions.Clear();
 			ClearMapElements();
 
 			if (Annotations?.Length > 0)
@@ -585,7 +618,9 @@ namespace Microsoft.Maui.Maps.Platform
 			_clusterImageVersion = int.MinValue;
 		}
 
-		internal void AddElements(IList elements)
+		internal void AddElements(IList elements) => AddElements(elements, -1, MKOverlayLevel.AboveRoads);
+
+		internal void AddElements(IList elements, int index, MKOverlayLevel level)
 		{
 			_trackedMapElements ??= new HashSet<IMapElement>(ReferenceEqualityComparer.Instance);
 
@@ -616,7 +651,11 @@ namespace Microsoft.Maui.Maps.Platform
 				if (overlay != null)
 				{
 					element.MapElementId = overlay;
-					AddOverlay(overlay);
+					_mapElementsByOverlay[overlay.Handle] = element;
+					if (index >= 0)
+						InsertOverlay(overlay, (nuint)index++, level);
+					else
+						AddOverlay(overlay, level);
 				}
 			}
 		}
@@ -626,7 +665,10 @@ namespace Microsoft.Maui.Maps.Platform
 			foreach (IMapElement element in elements)
 			{
 				if (element.MapElementId is IMKOverlay overlay)
+				{
+					_mapElementsByOverlay.Remove(overlay.Handle);
 					RemoveOverlay(overlay);
+				}
 
 				_trackedMapElements?.Remove(element);
 				element.MapElementId = null;
@@ -814,23 +856,15 @@ namespace Microsoft.Maui.Maps.Platform
 				DeselectAnnotation(annotation, true);
 		}
 
-		T? GetMapElement<T>(IMKOverlay mkPolyline) where T : MKOverlayRenderer
+		T? GetMapElement<T>(IMKOverlay overlay) where T : MKOverlayRenderer
 		{
-			_handlerRef.TryGetTarget(out IMapHandler? handler);
-			var map = handler?.VirtualView;
-			IMapElement mapElement = default!;
-			for (int i = 0; i < map?.Elements.Count; i++)
-			{
-				var element = map.Elements[i];
-				if (ReferenceEquals(element.MapElementId, mkPolyline))
-				{
-					mapElement = element;
-					break;
-				}
-			}
-			//Make sure we Disconnect old handler we don't want to reuse that one
-			mapElement?.Handler?.DisconnectHandler();
-			return mapElement?.ToHandler(handler?.MauiContext!).PlatformView as T;
+			if (!_mapElementsByOverlay.TryGetValue(overlay.Handle, out var mapElement) ||
+				Handler?.MauiContext is not { } context)
+				return null;
+
+			// The renderer must use a new handler, not the one for the previous overlay.
+			mapElement.Handler?.DisconnectHandler();
+			return mapElement.ToHandler(context).PlatformView as T;
 		}
 
 		static bool OnShouldReceiveMapTouch(UIGestureRecognizer recognizer, UITouch touch)

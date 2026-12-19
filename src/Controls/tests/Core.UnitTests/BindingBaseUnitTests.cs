@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -801,6 +803,130 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.False(weakCollection.IsAlive);
 			Assert.False(weakContext.IsAlive);
+		}
+
+		[Fact]
+		public void CollectionSynchronizationInvokesInstanceCallbackAfterCollectionOfUnreferencedObjects()
+		{
+			var collection = new ObservableCollection<int> { 42 };
+			bool synchronized = false;
+			Register(collection, () => synchronized = true);
+
+			try
+			{
+				GC.Collect();
+
+				var list = new ListProxy(collection);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.True(synchronized);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static void Register(ObservableCollection<int> collection, Action onAccess)
+			{
+				var target = new TrackingSynchronizationTarget(onAccess);
+				BindingBase.EnableCollectionSynchronization(collection, target, target.Synchronize);
+			}
+		}
+
+		sealed class TrackingSynchronizationTarget(Action onAccess)
+		{
+			public void Synchronize(IEnumerable collection, object context, Action accessMethod, bool writeAccess)
+			{
+				Assert.Same(this, context);
+				lock (collection)
+				{
+					onAccess();
+					accessMethod();
+				}
+			}
+		}
+
+		[Fact]
+		public void CollectionSynchronizationWithStaticCallbackDoesNotRetainContext()
+		{
+			var collection = new ObservableCollection<int> { 42 };
+			var contextReference = Register(collection);
+
+			try
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(contextReference.IsAlive);
+
+				var list = new ListProxy(collection);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference Register(ObservableCollection<int> collection)
+			{
+				var context = new object();
+				BindingBase.EnableCollectionSynchronization(collection, context, static (items, _, access, _) =>
+				{
+					lock (items)
+					{
+						access();
+					}
+				});
+				return new WeakReference(context);
+			}
+		}
+
+		[Fact]
+		public void CollectionSynchronizationInvokesFallbackAfterWeakContextIsCollected()
+		{
+			var collection = new ObservableCollection<int> { 42 };
+			var list = new ListProxy(collection);
+			var fallbackCalls = 0;
+
+			try
+			{
+				var contextReference = RegisterAndRead(collection, list, (items, context, access, _) =>
+				{
+					Assert.Null(context);
+					lock (items)
+					{
+						fallbackCalls++;
+						access();
+					}
+				});
+				Assert.Equal(0, fallbackCalls);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(contextReference.IsAlive);
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.Equal(1, fallbackCalls);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(collection);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference RegisterAndRead(ObservableCollection<int> collection, ListProxy list, CollectionSynchronizationCallback fallback)
+			{
+				var primaryCalls = 0;
+				var target = new TrackingSynchronizationTarget(() => primaryCalls++);
+				BindingBase.EnableCollectionSynchronization(collection, target, target.Synchronize, fallback);
+
+				Assert.Equal(42, Assert.IsType<int>(list[0]));
+				Assert.Equal(1, primaryCalls);
+				return new WeakReference(target);
+			}
 		}
 
 		[Fact]
