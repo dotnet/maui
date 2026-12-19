@@ -1301,6 +1301,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			const int span = 4;
 			const double headerWidth = 120;
+			// Keep the wide items beyond WinUI's initial realization cache after scrolling to the anchor.
+			const double minimumItemWidth = 120;
 			var items = Enumerable.Repeat("Item", 80)
 				.Append(new string('W', 24));
 			if (growTwice)
@@ -1322,7 +1324,7 @@ namespace Microsoft.Maui.DeviceTests
 					: null,
 				ItemTemplate = new Controls.DataTemplate(() =>
 				{
-					var label = new Label { LineBreakMode = LineBreakMode.NoWrap };
+					var label = new Label { LineBreakMode = LineBreakMode.NoWrap, MinimumWidthRequest = minimumItemWidth };
 					label.SetBinding(Label.TextProperty, ".");
 					return label;
 				})
