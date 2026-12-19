@@ -1148,6 +1148,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(10, 0, 80, 20), view.Frame);
 		}
 
+		[Fact]
+		public void ExplicitCrossAxisSizeAccountsForLargerHandlerMeasurement()
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Direction = FlexDirection.Column });
+			var view = CreateHandlerBackedView(new Size(130, 32));
+			view.WidthRequest = 94;
+			view.HorizontalOptions = LayoutOptions.Start;
+			view.Margin = new Thickness(10, 0);
+			flexLayout.Add(view);
+
+			var measured = flexLayout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity);
+			Assert.Equal(new Size(150, 32), measured);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+			Assert.Equal(new Rect(10, 0, 130, 32), view.Frame);
+			Assert.Equal(130, flexLayout.GetFlexFrame(view).Width);
+
+			view.WidthRequest = 110;
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+			Assert.Equal(110, flexLayout.GetFlexFrame(view).Width);
+		}
+
 		[Theory]
 		[InlineData(FlexDirection.Row)]
 		[InlineData(FlexDirection.Column)]

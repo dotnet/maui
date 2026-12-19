@@ -513,7 +513,8 @@ namespace Microsoft.Maui.Layouts.Flex
 
 				// Call the self_sizing callback if provided. Only non-NAN values
 				// are taken into account. If the item's cross-axis align property
-				// is set to stretch, ignore the value returned by the callback.
+				// is set to stretch, ignore the value returned by the callback unless the
+				// item has an explicit cross-axis size in the opted-in layout.
 				if (child.SelfSizing != null)
 				{
 					float childWidth = child.Frame[2];
@@ -524,7 +525,8 @@ namespace Microsoft.Maui.Layouts.Flex
 					for (int j = 0; j < 2; j++)
 					{
 						int size_off = j + 2;
-						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0)
+						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0 &&
+							(!item.UseExplicitContentSize || float.IsNaN(layout.vertical ? child.Width : child.Height)))
 							continue;
 						float val = j == 0 ? childWidth : childHeight;
 						if (!float.IsNaN(val))

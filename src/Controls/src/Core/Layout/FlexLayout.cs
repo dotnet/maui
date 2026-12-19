@@ -534,6 +534,8 @@ namespace Microsoft.Maui.Controls
 			InitItemProperties(child, item);
 			if (child is not FlexLayout)
 			{
+				(float Request, float Content) measuredWidth = (float.NaN, 0);
+				(float Request, float Content) measuredHeight = (float.NaN, 0);
 				item.SelfSizing = (Flex.Item it, ref float w, ref float h, bool inMeasureMode) =>
 				{
 					Size request;
@@ -620,13 +622,25 @@ namespace Microsoft.Maui.Controls
 							request.Height = Math.Max(0, request.Height - (it.MarginTop + it.MarginBottom));
 					}
 
-					// When WidthRequest/HeightRequest is explicitly set, the Flex.Item already has
-					// the correct value. Preserve it during arrange because DesiredSize can be
-					// stale (#31109). With the switch on, preserve it during measure too so the
-					// engine does not count the margin already included in DesiredSize a second time.
-					bool preserveExplicitSize = useExplicitContentSize || !inMeasureMode;
-					w = preserveExplicitSize && !float.IsNaN(it.Width) ? float.NaN : (float)request.Width;
-					h = preserveExplicitSize && !float.IsNaN(it.Height) ? float.NaN : (float)request.Height;
+					if (useExplicitContentSize)
+					{
+						if (inMeasureMode)
+						{
+							// A handler can measure differently from the explicit request. Keep
+							// that content size, not the margin-inclusive desired size.
+							measuredWidth = (it.Width, float.IsNaN(it.Width) ? 0 : (float)Math.Max(0, request.Width - (it.MarginLeft + it.MarginRight)));
+							measuredHeight = (it.Height, float.IsNaN(it.Height) ? 0 : (float)Math.Max(0, request.Height - (it.MarginTop + it.MarginBottom)));
+						}
+
+						// If a request changed since measure, keep the current engine size (#31109).
+						w = float.IsNaN(it.Width) ? (float)request.Width : it.Width == measuredWidth.Request ? measuredWidth.Content : float.NaN;
+						h = float.IsNaN(it.Height) ? (float)request.Height : it.Height == measuredHeight.Request ? measuredHeight.Content : float.NaN;
+					}
+					else
+					{
+						w = !inMeasureMode && !float.IsNaN(it.Width) ? float.NaN : (float)request.Width;
+						h = !inMeasureMode && !float.IsNaN(it.Height) ? float.NaN : (float)request.Height;
+					}
 				};
 			}
 
