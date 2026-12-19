@@ -116,8 +116,6 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal ICrossPlatformLayout? CrossPlatformLayout => ((ICrossPlatformLayoutBacking)this).CrossPlatformLayout;
 
-		internal WeakReference<MauiRefreshIndicatorHost>? RefreshIndicatorInsetObserver { get; set; }
-
 		/// <summary>
 		/// Initializes a new instance of the MauiScrollView class.
 		/// </summary>
@@ -171,8 +169,6 @@ namespace Microsoft.Maui.Platform
 			// (keyboard, rotation, an auto-hiding bar), and the reported scroll offsets are
 			// derived from the inset, so they would go stale by the delta
 			(CrossPlatformLayout as IScrollViewportProvider)?.NotifyInsetsChanged();
-			if (RefreshIndicatorInsetObserver?.TryGetTarget(out var indicator) == true)
-				indicator.Sync();
 		}
 
 		/// <summary>
@@ -211,6 +207,11 @@ namespace Microsoft.Maui.Platform
 
 		SafeAreaRegions GetSafeAreaRegionForEdge(int edge)
 			=> View.GetSafeAreaRegionForEdge(edge);
+
+		internal bool HasSoftInputOnlyBottomEdge => SafeAreaEdges.IsOnlySoftInput(GetSafeAreaRegionForEdge(3));
+
+		internal uint KeyboardInsetSession { get; set; }
+		internal bool UsesFullKeyboardInset { get; set; }
 
 		SafeAreaEdges? _previousEdges;
 
@@ -281,13 +282,15 @@ namespace Microsoft.Maui.Platform
 				ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
 			}
 
+			KeyboardAutoManagerScroll.RefreshKeyboardInsets(this);
+
 			return true;
 		}
 
 		static nfloat GetManualInsetForEdge(SafeAreaRegions safeAreaRegion, nfloat safeAreaInset, bool isEdgeBlockedByParent)
 		{
-			// Edge-to-edge content - no safe area padding
-			if (safeAreaRegion == SafeAreaRegions.None)
+			// These insets are for the container, not the keyboard.
+			if (safeAreaRegion == SafeAreaRegions.None || SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 				return 0;
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
