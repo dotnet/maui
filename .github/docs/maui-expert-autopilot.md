@@ -193,7 +193,10 @@ How the fixes are published:
   inline anchor") instead of only in run artifacts. The fix round reads the latest review body and fixes them too.
   For older reviews that only link the run, setup appends them from that run's `expert-publication-<run>` artifact.
 - **Failed test evidence:** for a tests fix round, setup lists every failed test of each linked build (Azure DevOps
-  `resultsbybuild`, then each result's own record) with its message and the top of its stack trace.
+  `resultsbybuild`, then each result's own record) with its message and the top of its stack trace. It also adds a
+  **Failed test history** table from `.github/scripts/Get-RunTestsFailureEvidence.sh` (`HISTORY_ONLY=true`, run from
+  the trusted checkout): whether each failed test also failed in the latest builds of the PR's base branch (`net11`
+  for .NET 11 PRs) and in other PRs' failed builds, evidence that the failure isn't the PR's.
 - **One NuGet package root:** setup and the agent share `NUGET_PACKAGES` under `$DOTNET_CLI_HOME`, so the
   agent reuses the packages setup restored and MSBuild can't read a different root than restore wrote.
 - **Stalled loops:** each step starts the next with one `workflow_dispatch`. When GitHub loses that run (left queued, or
@@ -397,7 +400,7 @@ flowchart TD
 - **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
-  `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest `main` builds and
+  `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest builds of the PR's base branch (`BASE_BRANCH`, default `main`) and
   other PRs' failed builds. Two independent GPT-6.2 Sol passes judge each failure; a failure is unrelated
   only when both say so.
 - **Every verdict gets a label** and a comment laid out like Autopilot's (a headline, then collapsed
