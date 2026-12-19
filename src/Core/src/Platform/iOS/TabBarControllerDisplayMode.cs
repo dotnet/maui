@@ -91,7 +91,10 @@ namespace Microsoft.Maui.Platform
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
 				_pendingSidebarHidden = null;
-				controller.Sidebar.Hidden = !showSidebar || _hidden;
+				if (deferVisibilityUpdate && !_hidden)
+					SetSidebarVisibility(controller, !showSidebar);
+				else
+					controller.Sidebar.Hidden = !showSidebar || _hidden;
 			}
 
 			// UIKit can ignore tab bar visibility changes until it lays out the new mode.
@@ -136,21 +139,25 @@ namespace Microsoft.Maui.Platform
 			if (!visible && !controller.Sidebar.Hidden)
 				controller.Sidebar.Hidden = true;
 			else if (visible && _hidden)
-			{
-				bool sidebarHidden = !(_showSidebar || _sidebarWasVisible);
-				if (controller.Sidebar.Hidden != sidebarHidden)
-				{
-					controller.Sidebar.Hidden = sidebarHidden;
-					// UIKit can ignore the restore while the newly visible tab bar is waiting for layout.
-					if (controller.Sidebar.Hidden != sidebarHidden)
-					{
-						_pendingSidebarHidden = sidebarHidden;
-						controller.View?.SetNeedsLayout();
-					}
-				}
-			}
+				SetSidebarVisibility(controller, !(_showSidebar || _sidebarWasVisible));
 
 			_hidden = !visible;
+		}
+
+		[SupportedOSPlatform("ios18.0")]
+		[SupportedOSPlatform("maccatalyst18.0")]
+		void SetSidebarVisibility(UITabBarController controller, bool hidden)
+		{
+			if (controller.Sidebar.Hidden == hidden)
+				return;
+
+			controller.Sidebar.Hidden = hidden;
+			// UIKit can ignore the request while the newly visible tab bar is waiting for layout.
+			if (controller.Sidebar.Hidden != hidden)
+			{
+				_pendingSidebarHidden = hidden;
+				controller.View?.SetNeedsLayout();
+			}
 		}
 
 		/// <summary>

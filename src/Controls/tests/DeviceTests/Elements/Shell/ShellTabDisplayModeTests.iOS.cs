@@ -365,6 +365,15 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarIsVisible(first, true);
 				AssertVisibility("shown after an interrupted restore", hidden: false, sidebarHidden: !initiallyOpen);
 
+				if (OperatingSystem.IsMacCatalyst())
+				{
+					Shell.SetTabBarIsVisible(first, false);
+					AssertVisibility("hidden before selecting Sidebar", hidden: true, sidebarHidden: true);
+					Shell.SetTabBarIsVisible(first, true);
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+					AssertVisibility("Sidebar selected during restore", hidden: false, sidebarHidden: false);
+				}
+
 				void AssertVisibility(string step, bool hidden, bool sidebarHidden)
 				{
 					var sidebarHiddenBeforeLayout = controller.Sidebar.Hidden;
