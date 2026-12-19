@@ -48,15 +48,10 @@ Android cleanup derives its executable from the configured SDK and rejects a
 persisted executable path that differs from that SDK's adb.
 PID cleanup additionally checks the actual emulator command line for the owned
 AVD argument before waiting for or terminating a still-running process.
-The owned iOS simulator uses iPhone 11 Pro, or iPhone 16 when the runtime no
-longer supports the older profile. `latest` selects the newest installed runtime
-compatible with one of those standard-phone profiles, not a device-specific
-runtime supporting only iPhone Duo. Explicit versions remain exact and fail
-provisioning when neither profile is supported; they never fall back to another
-version. The selected runtime version, build and device type are logged and
-recorded in `device.json`. Foldable/regular-width coverage requires a separate,
-explicitly configured lane. Cleanup revalidates the individual UUID and recorded
-unique name; aggregate selectors and foreign simulator state cannot reach deletion.
+The owned iOS simulator uses an installed iPhone profile compatible with the
+selected runtime (and listed by it, for device-specific runtime builds),
+preferring the iPhone 11 Pro profile XHarness used while the runtime supports it. Cleanup revalidates its individual UUID and recorded unique
+name; aggregate selectors and foreign simulator state cannot reach deletion.
 
 `TestFilter` accepts `Category=X` or `SkipCategories=X,Y,Z`.
 `IncludeClasses` accepts comma/semicolon-separated class FQNs; `IncludeMethods`
