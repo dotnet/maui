@@ -576,9 +576,9 @@ namespace Microsoft.Maui.Layouts.Flex
 					bool constrains_shrink = keeps_desired_size || (uses_measured_content && child_margin > 0);
 					bool use_outer_size = item.UseExplicitContentSize &&
 						((uses_measured_content && child.Basis.IsAuto) ||
-						(layout.size_dim > 0 && (line_has_constrained_shrink ||
+						(layout.size_dim > 0 && (keeps_desired_size || line_has_constrained_shrink ||
 						(constrains_shrink && child.Shrink > 0) ||
-						((line_has_fixed_size || keeps_desired_size) && layout.flex_shrinks == 0 && child.Shrink == 0))));
+						(line_has_fixed_size && layout.flex_shrinks == 0 && child.Shrink == 0))));
 					bool wraps = flex_tolerance < (use_outer_size ? child_outer_size : child_size);
 					float child_shrink_limit = float.PositiveInfinity;
 					if (item.UseExplicitContentSize && child.Shrink > 0)

@@ -1047,16 +1047,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ExplicitlySizedItemKeepsItsLineOnlyWhenShrinkGoesToTheAutoSizedItem(bool explicitItemHasShrink)
+		[InlineData(false, 85, true)]
+		[InlineData(true, 85, true)]
+		[InlineData(false, 90, false)]
+		public void ExplicitlySizedItemWrapsBeforeCompressingMeasuredAutoSizedContent(
+			bool explicitItemHasShrink, double availableWidth, bool wraps)
 		{
 			var root = new Grid();
-			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Wrap = FlexWrap.Wrap });
+			var flexLayout = AttachWithExplicitContentSizing(root, new FlexLayout { Wrap = FlexWrap.Wrap, AlignItems = FlexAlignItems.Start });
 
 			var firstLine = CreateHandlerBackedView(new Size(85, 40));
 			firstLine.WidthRequest = 85;
-			var autoSized = CreateHandlerBackedView(new Size(40, 40));
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => args.ArgAt<double>(0) < 40 ? new Size(args.ArgAt<double>(0), 40) : new Size(40, 20));
+			var autoSized = new Label { Handler = handler };
 			var explicitSize = CreateHandlerBackedView(new Size(40, 40));
 			explicitSize.WidthRequest = 40;
 			explicitSize.Margin = new Thickness(10, 0, 0, 0);
@@ -1066,13 +1071,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			flexLayout.Add(autoSized);
 			flexLayout.Add(explicitSize);
 
-			var measured = flexLayout.CrossPlatformMeasure(85, double.PositiveInfinity);
-			Assert.Equal(new Size(85, explicitItemHasShrink ? 120 : 80), measured);
+			var measured = flexLayout.CrossPlatformMeasure(availableWidth, double.PositiveInfinity);
+			Assert.Equal(new Size(wraps ? 85 : 90, wraps ? 100 : 80), measured);
 
-			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measured));
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, availableWidth, measured.Height));
 
-			Assert.Equal(explicitItemHasShrink ? new Rect(0, 40, 40, 40) : new Rect(0, 40, 35, 40), autoSized.Frame);
-			Assert.Equal(explicitItemHasShrink ? new Rect(10, 80, 40, 40) : new Rect(45, 40, 40, 40), explicitSize.Frame);
+			Assert.Equal(new Rect(0, 40, 40, 20), autoSized.Frame);
+			Assert.Equal(wraps ? new Rect(10, 60, 40, 40) : new Rect(50, 40, 40, 40), explicitSize.Frame);
 		}
 
 		[Theory]
