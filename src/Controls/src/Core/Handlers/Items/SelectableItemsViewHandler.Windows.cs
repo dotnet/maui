@@ -5,7 +5,9 @@ using System.Linq;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using WASDKListViewSelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode;
 using WASDKSelectionChangedEventArgs = Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs;
 
@@ -15,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		bool _ignorePlatformSelectionChange;
 		bool _ignoreVirtualSelectionChange;
+		DependencyObject _previousFocusedElement;
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
@@ -39,6 +42,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						});
 
 				newListViewBase.SelectionChanged += PlatformSelectionChanged;
+				if (ItemsView is CollectionView)
+				{
+					newListViewBase.GettingFocus += OnPlatformGettingFocus;
+					newListViewBase.GotFocus += OnPlatformGotFocus;
+				}
 			}
 
 			UpdatePlatformSelection();
@@ -51,8 +59,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (oldListViewBase != null)
 			{
 				oldListViewBase.SelectionChanged -= PlatformSelectionChanged;
+				oldListViewBase.GettingFocus -= OnPlatformGettingFocus;
+				oldListViewBase.GotFocus -= OnPlatformGotFocus;
 				oldListViewBase.ClearValue(ListViewBase.SelectionModeProperty);
 			}
+
+			_previousFocusedElement = null;
 
 			if (ItemsView != null)
 			{
@@ -143,6 +155,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdatePlatformSelection();
 		}
 
+		void OnPlatformGettingFocus(UIElement sender, GettingFocusEventArgs args)
+		{
+			_previousFocusedElement = args.OldFocusedElement;
+		}
+
+		void OnPlatformGotFocus(object sender, RoutedEventArgs args)
+		{
+			_previousFocusedElement = null;
+		}
+
 		void PlatformSelectionChanged(object sender, WASDKSelectionChangedEventArgs args)
 		{
 			if (sender is not ListViewBase platformView)
@@ -160,6 +182,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				((IElementHandler)this).VirtualView is null)
 			{
 				return;
+			}
+
+			if (_previousFocusedElement is { } previousFocusedElement)
+			{
+				// ListViewBase changes focus before selection, but WinUI reports LostFocus asynchronously.
+				_previousFocusedElement = null;
+				UpdateIsFocusedIfFocusMoved(previousFocusedElement);
+				if (!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
+					((IElementHandler)this).VirtualView is null)
+				{
+					return;
+				}
 			}
 
 			switch (platformView.SelectionMode)
