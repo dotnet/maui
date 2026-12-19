@@ -761,6 +761,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var layoutView = Assert.IsType<DetachingScrollCollectionView>(nativeView);
 					double offsetBeforeCorrection = 0;
+					IDisposable offsetObserver = null;
+					string offsetChangeStack = null;
 					layoutView.AfterNextLayout = () =>
 					{
 						// Induce a known alignment error during self-sizing, where NativeScrolled
@@ -772,6 +774,15 @@ namespace Microsoft.Maui.DeviceTests
 						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, alignedOffset - 64), false);
 						offsetBeforeCorrection = nativeView.ContentOffset.Y;
 						Assert.InRange(offsetBeforeCorrection - alignedOffset, -65d, -63d);
+						if (startDrag.Value)
+						{
+							// Record what moves the viewport away from the induced offset (see the assertion message).
+							offsetObserver = nativeView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ =>
+							{
+								if (offsetChangeStack is null && Math.Abs((double)nativeView.ContentOffset.Y - offsetBeforeCorrection) > 1)
+									offsetChangeStack = $"{nativeView.ContentOffset.Y}:{Environment.NewLine}{string.Join(Environment.NewLine, NSThread.NativeCallStack.Take(40))}";
+							});
+						}
 					};
 					nativeView.SetNeedsLayout();
 					handler.Controller.LayoutGroupHeaderIfNeeded(nativeView);
@@ -789,9 +800,11 @@ namespace Microsoft.Maui.DeviceTests
 						await afterCorrection.Task;
 						var offsetChange = (double)nativeView.ContentOffset.Y - offsetBeforeCorrection;
 						var headerAfterCorrection = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.Y;
+						offsetObserver?.Dispose();
 						Assert.True(Math.Abs(offsetChange) <= 1,
 							$"The viewport moved by {offsetChange} after the drag started. Offset: {offsetBeforeCorrection} -> {offsetBeforeDrag} before the drag -> {offsetAfterDrag} after DraggingStarted -> {nativeView.ContentOffset.Y}. Header: {headerBeforeCorrection} -> {headerAfterCorrection}, " +
-							$"content height: {contentHeightBeforeCorrection} -> {nativeView.ContentSize.Height}, tracking: {nativeView.Tracking}, dragging: {nativeView.Dragging}.");
+							$"content height: {contentHeightBeforeCorrection} -> {nativeView.ContentSize.Height}, tracking: {nativeView.Tracking}, dragging: {nativeView.Dragging}. " +
+							$"First move to {offsetChangeStack ?? "(not observed)"}");
 						return;
 					}
 				}
@@ -2433,6 +2446,8 @@ namespace Microsoft.Maui.DeviceTests
 				selectionDelegate.ItemDeselected(platform, a);
 				Assert.Empty(collectionView.SelectedItems);
 				selectionDelegate.ItemSelected(platform, b);
+				if (!useItems2)
+					Console.WriteLine($"TEST_DIAG: legacy {change}: {DescribeLegacyLayout(platform)}");
 
 				// Drain the queue used to deliver ItemTapped, then assert the exact sequence.
 				var drained = new TaskCompletionSource();
@@ -2441,6 +2456,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new object[] { "B" }, taps);
 				Assert.Empty(collectionView.SelectedItems);
 			});
+		}
+
+		// Logged before the layout pass in which legacy Mac Catalyst runs hang in the flow layout.
+		static string DescribeLegacyLayout(UICollectionView platform)
+		{
+			var description = $"frame {platform.Frame}, content {platform.ContentSize}, offset {platform.ContentOffset}, " +
+				$"data source {platform.DataSource?.GetType().Name}, sections {platform.NumberOfSections()}";
+			for (nint section = 0; section < platform.NumberOfSections(); section++)
+				description += $", items[{section}] {platform.NumberOfItemsInSection(section)}";
+			if (platform.CollectionViewLayout is UICollectionViewFlowLayout flow)
+				description += $", layout {flow.GetType().Name} item {flow.ItemSize} estimated {flow.EstimatedItemSize} " +
+					$"inset {flow.SectionInset} spacing {flow.MinimumInteritemSpacing}/{flow.MinimumLineSpacing} direction {flow.ScrollDirection}";
+			return description;
 		}
 
 		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.

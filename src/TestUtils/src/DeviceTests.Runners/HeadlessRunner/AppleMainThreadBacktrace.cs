@@ -45,7 +45,8 @@ static class AppleMainThreadBacktrace
 		return description.ToString();
 	}
 
-	// Allocation-free between suspend and resume: the main thread can hold the allocator or a runtime lock.
+	// The thread is not suspended: suspending it while it runs managed code would deadlock with any GC that starts
+	// meanwhile. The registers are a recent snapshot, and the walk only reads within the thread's stack bounds.
 	static int Capture(Span<ulong> frames, out string? error)
 	{
 		error = null;
@@ -55,74 +56,52 @@ static class AppleMainThreadBacktrace
 		uint machThread;
 		unsafe
 		{
-			// SAFETY: pthread_main_thread_np returns the live main thread, which outlives this process' test run.
+			// SAFETY: pthread_main_thread_np returns the live main thread, which outlives the test run.
 			stackTop = (ulong)pthread_get_stackaddr_np(mainThread);
 			stackBottom = stackTop - (ulong)pthread_get_stacksize_np(mainThread);
 			machThread = pthread_mach_thread_np(mainThread);
 		}
 
+		Span<ulong> state = stackalloc ulong[ArmThreadState64Count / 2];
+		uint stateCount = ArmThreadState64Count;
 		int result;
 		unsafe
 		{
-			// SAFETY: suspending another thread of this process; it is resumed below before anything else runs here.
-			result = thread_suspend(machThread);
+			// SAFETY: state holds ARM_THREAD_STATE64_COUNT 32-bit words, and stateCount says so.
+			fixed (ulong* statePointer = state)
+				result = thread_get_state(machThread, ArmThreadState64, statePointer, &stateCount);
 		}
 		if (result != 0)
 		{
-			error = $"thread_suspend failed with {result}.";
+			error = $"thread_get_state failed with {result}.";
 			return 0;
 		}
 
+		// x0-x28, then fp (x29), lr (x30), sp and pc.
 		int count = 0;
-		int stateResult = 0;
-		try
+		ulong fp = state[29];
+		frames[count++] = state[32] & AddressMask;
+		frames[count++] = state[30] & AddressMask;
+		while (count < frames.Length && fp >= stackBottom && fp + 16 <= stackTop && (fp & 7) == 0)
 		{
-			Span<ulong> state = stackalloc ulong[ArmThreadState64Count / 2];
-			uint stateCount = ArmThreadState64Count;
+			ulong next;
+			ulong returnAddress;
 			unsafe
 			{
-				// SAFETY: state holds ARM_THREAD_STATE64_COUNT 32-bit words, and stateCount says so.
-				fixed (ulong* statePointer = state)
-					stateResult = thread_get_state(machThread, ArmThreadState64, statePointer, &stateCount);
+				// SAFETY: fp lies inside the main thread's stack bounds, which stay mapped while the thread lives.
+				// The thread keeps running, so the words can be stale; the walk only follows increasing frame pointers.
+				next = *(ulong*)fp;
+				returnAddress = *(ulong*)(fp + 8);
 			}
-			if (stateResult != 0)
-				return 0;
 
-			// x0-x28, then fp (x29), lr (x30), sp and pc.
-			ulong fp = state[29];
-			frames[count++] = state[32] & AddressMask;
-			frames[count++] = state[30] & AddressMask;
-			while (count < frames.Length && fp >= stackBottom && fp + 16 <= stackTop && (fp & 7) == 0)
-			{
-				ulong next;
-				ulong returnAddress;
-				unsafe
-				{
-					// SAFETY: fp lies inside the suspended main thread's stack bounds, so both words are mapped,
-					// and the thread cannot change them while it is suspended.
-					next = *(ulong*)fp;
-					returnAddress = *(ulong*)(fp + 8);
-				}
-
-				if (returnAddress == 0)
-					break;
-				frames[count++] = returnAddress & AddressMask;
-				if (next <= fp)
-					break;
-				fp = next;
-			}
-		}
-		finally
-		{
-			unsafe
-			{
-				// SAFETY: resumes the thread suspended above.
-				thread_resume(machThread);
-			}
+			if (returnAddress == 0)
+				break;
+			frames[count++] = returnAddress & AddressMask;
+			if (next <= fp)
+				break;
+			fp = next;
 		}
 
-		if (stateResult != 0)
-			error = $"thread_get_state failed with {stateResult}.";
 		return count;
 	}
 
@@ -175,14 +154,6 @@ static class AppleMainThreadBacktrace
 	/// <safety>The thread must be live.</safety>
 	[DllImport("/usr/lib/libSystem.dylib")]
 	static unsafe extern nuint pthread_get_stacksize_np(nint thread);
-
-	/// <safety>The caller must resume the thread and must not block on anything the thread may hold meanwhile.</safety>
-	[DllImport("/usr/lib/libSystem.dylib")]
-	static unsafe extern int thread_suspend(uint thread);
-
-	/// <safety>The thread must have been suspended by the caller.</safety>
-	[DllImport("/usr/lib/libSystem.dylib")]
-	static unsafe extern int thread_resume(uint thread);
 
 	/// <safety>state must hold count 32-bit words for the flavor.</safety>
 	[DllImport("/usr/lib/libSystem.dylib")]

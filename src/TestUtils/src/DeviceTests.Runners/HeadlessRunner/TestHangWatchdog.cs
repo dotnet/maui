@@ -89,14 +89,23 @@ sealed class TestHangWatchdog : IDisposable
 	static string DescribeBlockedMainThread()
 	{
 #if IOS || MACCATALYST
-		try
+		Console.Error.WriteLine("TEST_HANG: The main thread did not respond; sampling its native stack.");
+		Console.Error.Flush();
+		// Bounded, so a sampler that cannot finish never keeps the watchdog from ending the run.
+		var sampling = Task.Factory.StartNew(() =>
 		{
-			return AppleMainThreadBacktrace.Describe(samples: 3, TimeSpan.FromSeconds(1));
-		}
-		catch (Exception exception)
-		{
-			return $"TEST_HANG: Could not sample the main thread: {exception}";
-		}
+			try
+			{
+				return AppleMainThreadBacktrace.Describe(samples: 3, TimeSpan.FromSeconds(1));
+			}
+			catch (Exception exception)
+			{
+				return $"TEST_HANG: Could not sample the main thread: {exception}";
+			}
+		}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+		return sampling.Wait(TimeSpan.FromSeconds(20))
+			? sampling.Result
+			: "TEST_HANG: Sampling the main thread did not finish within 20 seconds.";
 #else
 		return string.Empty;
 #endif
