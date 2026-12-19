@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -9,7 +10,6 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
-using CoreGraphics;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -304,11 +304,13 @@ namespace Microsoft.Maui.DeviceTests
 			var layout = new Grid
 			{
 				Margin = Thickness.Zero,
+				SafeAreaEdges = SafeAreaEdges.None,
 				HeightRequest = 120,
 				Children =
 				{
 					new VerticalStackLayout
 					{
+						SafeAreaEdges = SafeAreaEdges.None,
 						WidthRequest = 180,
 						Spacing = 6,
 						HorizontalOptions = LayoutOptions.Center,
