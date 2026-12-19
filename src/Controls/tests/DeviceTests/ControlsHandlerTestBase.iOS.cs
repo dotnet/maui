@@ -37,7 +37,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (windowHandler is WindowHandlerStub windowHandlerStub)
 					{
 						if (windowHandlerStub.IsDisconnected)
-							await windowHandlerStub.FinishedDisconnecting;
+							await WaitForCleanup(windowHandlerStub.FinishedDisconnecting, "disconnecting the test window", nativeWindow);
 					}
 
 					if (windowHandler is not null)
@@ -51,7 +51,7 @@ namespace Microsoft.Maui.DeviceTests
 									pvh.ViewController?.ParentViewController is ModalWrapper modal &&
 									modal.PresentingViewController is not null)
 								{
-									await modal.PresentingViewController.DismissViewControllerAsync(false);
+									await WaitForCleanup(modal.PresentingViewController.DismissViewControllerAsync(false), $"dismissing modal {page}", nativeWindow);
 								}
 							}
 						}
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (!whs.IsDisconnected)
 							window.Handler.DisconnectHandler();
 
-						await whs.FinishedDisconnecting;
+						await WaitForCleanup(whs.FinishedDisconnecting, "disconnecting the test window", nativeWindow);
 					}
 					else
 						window.Handler?.DisconnectHandler();
@@ -78,15 +78,46 @@ namespace Microsoft.Maui.DeviceTests
 
 					bool dangling = false;
 
-					while (rootView?.PresentedViewController is not null)
+					for (var attempt = 0; rootView?.PresentedViewController is { } presented; attempt++)
 					{
+						if (attempt == 10)
+							throw new InvalidOperationException($"Test cleanup could not dismiss {presented.GetType().FullName}. {DescribePresentedViewControllers(nativeWindow)}");
+
 						dangling = true;
-						await rootView.DismissViewControllerAsync(false);
+						await WaitForCleanup(rootView.DismissViewControllerAsync(false), $"dismissing {presented.GetType().FullName}", nativeWindow);
 					}
 
 					Assert.False(dangling, "Test failed to cleanup modals");
 				}
 			});
+		}
+
+		// UIKit never completes some dismissals, for example when another transition is in progress. Fail the test
+		// with the presented view controllers instead of letting cleanup wait until the job times out.
+		static async Task WaitForCleanup(Task cleanup, string step, UIWindow nativeWindow)
+		{
+			try
+			{
+				await cleanup.WaitAsync(TimeSpan.FromSeconds(15));
+			}
+			catch (TimeoutException exception)
+			{
+				throw new TimeoutException($"Test cleanup did not finish {step} within 15 seconds. {DescribePresentedViewControllers(nativeWindow)}", exception);
+			}
+		}
+
+		static string DescribePresentedViewControllers(UIWindow nativeWindow)
+		{
+			var description = new System.Text.StringBuilder("Presented view controllers:");
+			for (var controller = nativeWindow?.RootViewController; controller is not null; controller = controller.PresentedViewController)
+			{
+				description.Append($" -> {controller.GetType().FullName}");
+				if (controller.IsBeingPresented)
+					description.Append(" (being presented)");
+				if (controller.IsBeingDismissed)
+					description.Append(" (being dismissed)");
+			}
+			return description.ToString();
 		}
 
 		internal ControlsModalWrapper GetModalWrapper(Page modalPage)
