@@ -98,9 +98,8 @@ namespace Microsoft.Maui.Platform
 			catch (Exception ex) when (ex is OperationCanceledException || cancellationToken.IsCancellationRequested ||
 				imageSource != image.Source || !destinationContext.IsAlive())
 			{
-				// Ignore late failures from a request that can no longer update this destination.
-				if (OwnsLoadingState(sourceManager, cancellationToken))
-					events?.LoadingCompleted(false);
+				// Report cancellation without applying a drawable or changing a newer load's state.
+				events?.LoadingCompleted(false);
 			}
 			catch (Exception ex)
 			{

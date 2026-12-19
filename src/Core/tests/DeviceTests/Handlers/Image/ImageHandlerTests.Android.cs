@@ -53,9 +53,10 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ImageHandlerTests<TImageHandler, TStub>
 	{
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task FailingLoadOnlyReportsFailureWhenNotCancelled(bool disconnectHandler)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task FailingLoadOnlyReportsFailureWhenNotCancelled(bool disconnectHandler, bool throwCancellation)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -70,7 +71,9 @@ namespace Microsoft.Maui.DeviceTests
 				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
 				var service = Assert.IsType<CountedImageSourceServiceStub>(
 					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
-				var failure = new InvalidOperationException("The image service failed.");
+				Exception failure = throwCancellation
+					? new OperationCanceledException()
+					: new InvalidOperationException("The image service failed.");
 				service.LoadException = failure;
 
 				var events = new List<string>();
