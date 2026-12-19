@@ -194,12 +194,14 @@ namespace Microsoft.Maui.DeviceTests
 					var observerField = typeof(KeyboardAutoManagerScroll).GetField("TextFieldToken", Flags);
 					var applyContentInset = typeof(KeyboardAutoManagerScroll).GetMethod("ApplyContentInset", Flags);
 					var restoreLastScrollView = typeof(KeyboardAutoManagerScroll).GetMethod("RestoreLastScrollView", Flags);
+					var refreshFocusedInsets = typeof(KeyboardAutoManagerScroll).GetMethod("RefreshKeyboardInsetsForFocusedView", Flags);
 					Assert.NotNull(lastScrollViewField);
 					Assert.NotNull(entryField);
 					Assert.NotNull(containerField);
 					Assert.NotNull(observerField);
 					Assert.NotNull(applyContentInset);
 					Assert.NotNull(restoreLastScrollView);
+					Assert.NotNull(refreshFocusedInsets);
 					var originalScrollView = lastScrollViewField.GetValue(null);
 					var originalEntry = entryField.GetValue(null);
 					var originalContainer = containerField.GetValue(null);
@@ -215,6 +217,13 @@ namespace Microsoft.Maui.DeviceTests
 					var originalStartingOffset = startingOffsetField.GetValue(null);
 					var originalStartingContentInsets = startingContentInsetsField.GetValue(null);
 					var originalStartingIndicatorInsets = startingIndicatorInsetsField.GetValue(null);
+
+					void SetBottomEdge(SafeAreaRegions bottom)
+					{
+						layout.Edges = new SafeAreaEdges(SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.All, bottom);
+						scrollView.InvalidateSafeArea();
+						scrollView.LayoutSubviews();
+					}
 
 					try
 					{
@@ -246,11 +255,14 @@ namespace Microsoft.Maui.DeviceTests
 							entryField.SetValue(null, outsideEntry);
 							restoreLastScrollView.Invoke(null, new object[] { innerScrollView });
 							Assert.Null(lastScrollViewField.GetValue(null));
+							SetBottomEdge(SafeAreaRegions.SoftInput);
 							Assert.Equal(86, (double)scrollView.ContentInset.Bottom);
+							Assert.Equal(86, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
 
 							entryField.SetValue(null, entry);
 							lastScrollViewField.SetValue(null, innerScrollView);
 							applyContentInset.Invoke(null, new object[] { innerScrollView, false, false });
+							refreshFocusedInsets.Invoke(null, null);
 						}
 
 						// Refresh compares against the receiver, not the inner view.
@@ -266,16 +278,13 @@ namespace Microsoft.Maui.DeviceTests
 							scrollView.VerticalScrollIndicatorInsets = appInsets;
 						}
 
-						layout.Edges = new SafeAreaEdges(SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.All, SafeAreaRegions.SoftInput);
-						scrollView.InvalidateSafeArea();
-						scrollView.LayoutSubviews();
+						if (outsideEntry is null)
+							SetBottomEdge(SafeAreaRegions.SoftInput);
 						var expectedSoftInputInset = disconnect ? 42 : 120;
 						Assert.Equal(expectedSoftInputInset, (double)scrollView.ContentInset.Bottom);
 						Assert.Equal(expectedSoftInputInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
 
-						layout.Edges = SafeAreaEdges.All;
-						scrollView.InvalidateSafeArea();
-						scrollView.LayoutSubviews();
+						SetBottomEdge(SafeAreaRegions.All);
 						var expectedAllInset = disconnect ? 42 : 86;
 						Assert.Equal(expectedAllInset, (double)scrollView.ContentInset.Bottom);
 						Assert.Equal(expectedAllInset, (double)scrollView.VerticalScrollIndicatorInsets.Bottom);
