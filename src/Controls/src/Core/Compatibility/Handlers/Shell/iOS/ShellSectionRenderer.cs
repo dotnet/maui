@@ -969,6 +969,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var stack = section.Stack;
 			int destination = more.GetMorePopDestinationIndex(popped, shown, root, stack);
+			Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"S.MoreCompleted popped={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(popped)} shown={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(shown)} destination={destination} stack={stack.Count} more={Microsoft.Maui.Platform.AdaptiveTabTrace.Names(more.ViewControllers)}");
 			if (destination < 0)
 				return;
 
@@ -1016,8 +1017,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_reconcilingMoreStack = true;
 			try
 			{
+				var diagBefore = Microsoft.Maui.Platform.AdaptiveTabTrace.Names(controller.MoreNavigationController?.ViewControllers);
 				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
 					return false;
+				Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"S.Reconcile useMore={useMore} stack={ShellSection.Stack.Count} more {diagBefore} -> {Microsoft.Maui.Platform.AdaptiveTabTrace.Names(controller.MoreNavigationController?.ViewControllers)} section={Microsoft.Maui.Platform.AdaptiveTabTrace.Names(ViewControllers)}");
 
 				_transferredStackToMore = useMore;
 				if (useMore)

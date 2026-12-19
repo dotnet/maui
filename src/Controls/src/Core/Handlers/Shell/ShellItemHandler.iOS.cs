@@ -544,6 +544,8 @@ namespace Microsoft.Maui.Controls.Handlers
                 }
 
                 bool isMore = ReferenceEquals(navigationController, handler._tabBarController.MoreNavigationController);
+                if (isMore)
+                    Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"H.DidShow {Microsoft.Maui.Platform.AdaptiveTabTrace.Name(viewController)} animated={animated} popSource={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(popSource)} last={(_lastShownMoreController?.TryGetTarget(out var lastShown) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(lastShown) + " nav=" + (lastShown.NavigationController is null ? "null" : lastShown.NavigationController == navigationController ? "more" : "other") : "none")} stack={Microsoft.Maui.Platform.AdaptiveTabTrace.Names(navigationController.ViewControllers)}");
                 if (isMore && handler._hasUsedAdaptiveTabs)
                 {
                     // UIKit does not ask for an animator for unanimated pops.
@@ -587,6 +589,7 @@ namespace Microsoft.Maui.Controls.Handlers
             /// </summary>
             internal void SyncUnreportedPop(UINavigationController more)
             {
+                Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"H.Sync top={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(more.TopViewController)} last={(_lastShownMoreController?.TryGetTarget(out var diagLast) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(diagLast) + " nav=" + (diagLast.NavigationController is null ? "null" : "set") : "none")} coordinator={more.GetTransitionCoordinator() is not null}");
                 if (_lastShownMoreController is null || !_lastShownMoreController.TryGetTarget(out var previous) ||
                     more.TopViewController is not { } shown || shown == previous ||
                     previous.NavigationController is not null || more.GetTransitionCoordinator() is not null)

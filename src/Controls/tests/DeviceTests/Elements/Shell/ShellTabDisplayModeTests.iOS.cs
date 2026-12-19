@@ -273,6 +273,7 @@ namespace Microsoft.Maui.DeviceTests
 			var first = new ContentPage();
 			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
 			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			Microsoft.Maui.Platform.AdaptiveTabTrace.Log = new System.Text.StringBuilder();
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				await OnNavigatedToAsync(first);
@@ -304,7 +305,10 @@ namespace Microsoft.Maui.DeviceTests
 							var actual = controller.Sidebar.Hidden;
 							// Distinguish a sidebar state the product never requested from one UIKit refuses.
 							controller.Sidebar.Hidden = sidebarHidden;
-							Assert.Fail($"{step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {actual}; " +
+							controller.View.SetNeedsLayout();
+							controller.View.LayoutIfNeeded();
+							var afterDirectLayout = controller.Sidebar.Hidden;
+							Assert.Fail($"TRACE{Microsoft.Maui.Platform.AdaptiveTabTrace.Log} || directAfterLayout={afterDirectLayout} {step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {actual}; " +
 								$"before layout {sidebarHiddenBeforeLayout}, mode {controller.Mode}, " +
 								$"size class {controller.TraitCollection.HorizontalSizeClass}, TabBar.Hidden {controller.TabBar?.Hidden}, " +
 								$"setting it directly keeps {controller.Sidebar.Hidden}.");
@@ -585,6 +589,7 @@ namespace Microsoft.Maui.DeviceTests
 					more.GetTransitionCoordinator() is null && controller.GetTransitionCoordinator() is null,
 					timeout: 5000, message: "The pushed detail must move to More when the section overflows.");
 				var list = more.ViewControllers[0];
+				Microsoft.Maui.Platform.AdaptiveTabTrace.Log = new System.Text.StringBuilder();
 				if (popToMoreList)
 				{
 					Assert.NotSame(nativeRoot, list);
@@ -679,7 +684,14 @@ namespace Microsoft.Maui.DeviceTests
 					var selectedName = ReferenceEquals(selected, navigation) ? "section" : ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
 					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
 						$"more {DescribeStack(more, known)}, section {DescribeStack(navigation, known)}, Shell stack {section.Stack.Count}, " +
-						$"current page {shell.CurrentPage?.Title}, more transition {more.GetTransitionCoordinator() is not null}.";
+						$"current page {shell.CurrentPage?.Title}, more transition {more.GetTransitionCoordinator() is not null}. TRACE " +
+						TraceTail();
+				}
+
+				static string TraceTail()
+				{
+					var text = Microsoft.Maui.Platform.AdaptiveTabTrace.Log?.ToString() ?? "";
+					return text.Length > 5000 ? "..." + text.Substring(text.Length - 5000) : text;
 				}
 
 				UIViewController[] PopMoreToList()

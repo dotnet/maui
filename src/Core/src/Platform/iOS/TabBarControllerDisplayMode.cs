@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Platform
 
 			_ = controller.View;
 			Initialize(controller);
+			AdaptiveTabTrace.Write($"UPDATE mode={mode} show={showSidebar} using={UsingAdaptiveTabs} current={controller.Mode} sidebar={controller.Sidebar.Hidden}");
 
 			bool managesHorizontalSizeClass = OperatingSystem.IsMacCatalystVersionAtLeast(18) ||
 				UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad;
@@ -122,6 +123,7 @@ namespace Microsoft.Maui.Platform
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
 
+			AdaptiveTabTrace.Write($"VIS({visible}) enter hidden={_hidden} wasVisible={_sidebarWasVisible} show={_showSidebar} sidebar={controller.Sidebar.Hidden} tabBarHidden={controller.TabBarHidden} mode={controller.Mode}");
 			if (!visible && !_hidden)
 				_sidebarWasVisible = !controller.Sidebar.Hidden;
 			_pendingSidebarHidden = null;
@@ -140,7 +142,9 @@ namespace Microsoft.Maui.Platform
 					controller.View.LayoutIfNeeded();
 				}
 				bool sidebarHidden = !(_showSidebar || _sidebarWasVisible);
+				AdaptiveTabTrace.Write($"VIS after layout sidebar={controller.Sidebar.Hidden} set={sidebarHidden}");
 				controller.Sidebar.Hidden = sidebarHidden;
+				AdaptiveTabTrace.Write($"VIS readback={controller.Sidebar.Hidden}");
 				// If UIKit still ignored it, apply it again after the next layout pass.
 				if (controller.Sidebar.Hidden != sidebarHidden)
 				{
@@ -150,6 +154,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_hidden = !visible;
+			AdaptiveTabTrace.Write($"VIS exit sidebar={controller.Sidebar.Hidden} pending={_pendingSidebarHidden}");
 		}
 
 		/// <summary>
@@ -169,6 +174,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			controller.Sidebar.Hidden = hidden;
+			AdaptiveTabTrace.Write($"PENDING applied {hidden} readback={controller.Sidebar.Hidden}");
 			if (controller.Sidebar.Hidden == hidden)
 				_pendingSidebarHidden = null;
 		}

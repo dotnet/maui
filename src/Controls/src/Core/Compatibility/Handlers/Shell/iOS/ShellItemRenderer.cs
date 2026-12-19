@@ -251,6 +251,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			bool isMore = ReferenceEquals(navigationController, MoreNavigationController);
 			if (isMore)
+				Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"R.DidShow {Microsoft.Maui.Platform.AdaptiveTabTrace.Name(viewController)} animated={animated} popSource={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(popSource)} last={(_lastShownMoreController?.TryGetTarget(out var lastShown) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(lastShown) + " nav=" + (lastShown.NavigationController is null ? "null" : lastShown.NavigationController == navigationController ? "more" : "other") : "none")} stack={Microsoft.Maui.Platform.AdaptiveTabTrace.Names(navigationController.ViewControllers)}");
+			if (isMore)
 			{
 				_moreTransitionDriver?.TransitionEnded();
 
@@ -582,6 +584,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		// source of truth and push the popped pages back, so report the pop first.
 		void SyncUnreportedMorePop()
 		{
+			if (_hasUsedAdaptiveTabs && MoreNavigationController is { } diagMore)
+				Microsoft.Maui.Platform.AdaptiveTabTrace.Write($"R.Sync top={Microsoft.Maui.Platform.AdaptiveTabTrace.Name(diagMore.TopViewController)} last={(_lastShownMoreController?.TryGetTarget(out var diagLast) == true ? Microsoft.Maui.Platform.AdaptiveTabTrace.Name(diagLast) + " nav=" + (diagLast.NavigationController is null ? "null" : "set") : "none")} coordinator={diagMore.GetTransitionCoordinator() is not null}");
 			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs || MoreNavigationController is not { } more ||
 				_lastShownMoreController is null || !_lastShownMoreController.TryGetTarget(out var previous) ||
 				more.TopViewController is not { } shown || shown == previous ||
