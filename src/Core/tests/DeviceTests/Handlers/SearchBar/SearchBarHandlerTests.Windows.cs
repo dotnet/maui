@@ -453,10 +453,11 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = handler.PlatformView;
 				await AssertEventually(() => platform.IsLoaded);
 				var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+				var button = ApplyDeleteButtonTestTemplate(editor);
+				Assert.Equal(NativeVisibility.Visible, button.Visibility);
 				Assert.True(editor.Focus(FocusState.Programmatic));
 				await AssertEventually(() => searchBar.IsFocused);
 				((IView)replacement).IsFocused = replacementAlreadyFocused;
-				var button = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
 				var property = MauiTextBox.IsDeleteButtonEnabledProperty;
 				var source = new Button { IsEnabled = false };
 				platform.SetBinding(property, new Microsoft.UI.Xaml.Data.Binding
@@ -465,7 +466,7 @@ namespace Microsoft.Maui.DeviceTests
 					Path = new PropertyPath(nameof(Button.IsEnabled)),
 					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay,
 				});
-				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform));
+				await AssertEventually(() => !MauiTextBox.GetIsDeleteButtonEnabled(platform) && button.Visibility == NativeVisibility.Collapsed);
 				Assert.NotNull(platform.GetBindingExpression(property));
 
 				bool reentered = false;
@@ -1618,13 +1619,14 @@ namespace Microsoft.Maui.DeviceTests
 				await layout.AttachAndRun(async () =>
 				{
 					await AssertEventually(() => platform.IsLoaded);
-					var deleteButton = Assert.IsAssignableFrom<Button>(platform.GetDescendantByName<Button>("DeleteButton"));
 					var editor = Assert.IsAssignableFrom<TextBox>(platform.GetFirstDescendant<TextBox>());
+					var deleteButton = ApplyDeleteButtonTestTemplate(editor);
 					Assert.True(focusTarget.Focus(FocusState.Programmatic));
-					await AssertEventually(() => !searchBar.IsFocused && deleteButton.Visibility == NativeVisibility.Collapsed);
+					await AssertEventually(() => !searchBar.IsFocused && deleteButton.Visibility == NativeVisibility.Collapsed,
+						message: "The unfocused attachment should suppress the replacement template's button.");
 					Assert.True(editor.Focus(FocusState.Programmatic));
 					await AssertEventually(() => searchBar.IsFocused && deleteButton.IsEnabled &&
-						deleteButton.Visibility == NativeVisibility.Visible);
+						deleteButton.Visibility == NativeVisibility.Visible, message: "Focusing the editor should release MAUI suppression.");
 					Assert.False(replacement.IsFocused);
 
 					var wasSuppressed = false;
@@ -1679,6 +1681,25 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(deleteButton.IsEnabled);
 				}, MauiContext);
 			});
+
+		static Button ApplyDeleteButtonTestTemplate(TextBox editor)
+		{
+			// Leave visibility to MAUI rather than the stock TextBox's visual states.
+			editor.Template = (ControlTemplate)XamlReader.Load(
+				"""
+				<ControlTemplate
+					xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					TargetType="TextBox">
+					<Grid>
+						<ScrollViewer x:Name="ContentElement" />
+						<Button x:Name="DeleteButton" />
+					</Grid>
+				</ControlTemplate>
+				""");
+			editor.ApplyTemplate();
+			return Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+		}
 
 		[Theory]
 		[InlineData(ClearButtonVisibility.WhileEditing)]
