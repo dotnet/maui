@@ -234,15 +234,19 @@ namespace Microsoft.Maui.Controls.Platform
 				var desired = _content.DesiredSize;
 				double horizontalInset = _inset.Left + _inset.Right;
 				double gap = availableSize.Width - horizontalInset;
-				if (horizontalInset > 0 && gap > 0 && desired.Width > gap && desired.Height < availableSize.Height)
+				if (horizontalInset > 0 && gap > 0 && desired.Width > gap
+					&& !(_content.Width > gap) && _content.MinWidth <= gap)
 				{
-					// A narrower slot may reflow content. Measure with unlimited height so clipping
+					// A narrower slot may reflow or scale content. Measure with unlimited height so clipping
 					// cannot make content that is too tall look as though it fits.
 					_content.Measure(new WSize(gap, double.PositiveInfinity));
-					var reflowed = _content.DesiredSize;
-					if (reflowed.Width <= gap && reflowed.Height > desired.Height && reflowed.Height <= availableSize.Height)
+					var fitted = _content.DesiredSize;
+					// WinUI can cap DesiredSize.Width at the constraint. At that width, require
+					// a height change to distinguish responsive content from clipped fixed content.
+					if (fitted.Width <= gap && fitted.Height <= availableSize.Height
+						&& (fitted.Width < gap || fitted.Height != desired.Height))
 					{
-						desired = reflowed;
+						desired = fitted;
 					}
 					else
 					{

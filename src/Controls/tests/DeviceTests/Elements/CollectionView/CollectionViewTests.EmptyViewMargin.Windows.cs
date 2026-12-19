@@ -289,9 +289,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task HorizontalEmptyViewWrapsBetweenHeaderAndFooter(bool grid)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task HorizontalEmptyViewWrapsBetweenHeaderAndFooter(bool grid, bool hasRoomToWrap)
 		{
 			SetupBuilder();
 			var empty = new Label
@@ -313,13 +314,54 @@ namespace Microsoft.Maui.DeviceTests
 
 				collection.Header = new Label { WidthRequest = 50 };
 				collection.Footer = new Label { WidthRequest = 50 };
+				if (!hasRoomToWrap)
+					collection.HeightRequest = lineHeight + 2;
+
+				await AssertEventually(() =>
+				{
+					var bounds = MarginTestBounds(native, list);
+					if (!hasRoomToWrap)
+						return Math.Abs(list.ActualHeight - lineHeight - 2) <= 1
+							&& bounds.Left > 1 && bounds.Width > list.ActualWidth - 99
+							&& Math.Abs(bounds.Height - lineHeight) <= 1;
+
+					return bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
+						&& bounds.Height > lineHeight + 1;
+				}, timeout: 2500, message: $"EmptyView did not use the expected slot (room to wrap: {hasRoomToWrap})");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalAspectFitEmptyViewScalesBetweenHeaderAndFooter(bool grid)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<Image, Microsoft.Maui.Handlers.ImageHandler>();
+			}));
+			var empty = new Image { Aspect = Aspect.AspectFit, VerticalOptions = LayoutOptions.Start };
+			var collection = MarginTestCollection(grid, true, empty);
+			collection.HeightRequest = 130;
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var list = handler.PlatformView;
+				var native = (Microsoft.UI.Xaml.Controls.Image)empty.Handler.PlatformView;
+				native.Source = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(280, 100);
+				await AssertEventually(() => native.ActualWidth > 200 && native.ActualHeight > 90);
+				double originalHeight = native.ActualHeight;
+
+				collection.Header = new Label { WidthRequest = 50 };
+				collection.Footer = new Label { WidthRequest = 50 };
 
 				await AssertEventually(() =>
 				{
 					var bounds = MarginTestBounds(native, list);
 					return bounds.Left >= 49 && bounds.Right <= list.ActualWidth - 49
-						&& bounds.Height > lineHeight + 1;
-				}, timeout: 2500, message: "EmptyView did not wrap into the gap between the decorations");
+						&& bounds.Height > 0 && bounds.Height < originalHeight - 1;
+				}, timeout: 2500, message: "AspectFit EmptyView did not scale into the gap between the decorations");
 			});
 		}
 
