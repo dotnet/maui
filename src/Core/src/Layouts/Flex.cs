@@ -562,24 +562,13 @@ namespace Microsoft.Maui.Layouts.Flex
 				if (!child.Basis.IsAuto)
 					child.Frame[layout.frame_size_i] = basis - child_margin;
 
-#if ANDROID || WINDOWS
-				// A small tolerance value used to account for floating-point precision errors
-				// when determining whether a child item fits on the current line during flex wrapping.
-				// Without this tolerance, items that should fit may be incorrectly wrapped to a new line
-				// due to minor rounding discrepancies in size calculations.
-				// 0.1f accounts for sub-pixel rounding errors introduced by DPI scaling factors
-				// (e.g., 1.25x on Windows, 2.625x density on Android). Values below 1.0f have
-				// no meaningful effect on intentional layout gaps which are always >= 1dp.
+				// Account for rounding when comparing fractional slots. Preserve the existing
+				// tolerance for legacy layouts on Android and Windows.
 				const float FlexWrapTolerance = 0.1f;
-
-				// The issue was originally reported on Windows, related to device density or
-				// scaling factor. It has also been reproduced on Android due to density variations.
-				// The tolerance is applied unconditionally across all platforms as a conservative fix;
-				// it has no adverse effects on layout behavior.
+#if ANDROID || WINDOWS
 				float flex_tolerance = layout.flex_dim + FlexWrapTolerance;
 #else
-				// On other platforms, we haven't observed the same precision issues, so we can use the actual available space as the tolerance.
-				float flex_tolerance = layout.flex_dim;
+				float flex_tolerance = layout.flex_dim + (item.UseExplicitContentSize ? FlexWrapTolerance : 0);
 #endif
 				float child_size = child.Frame[layout.frame_size_i];
 				float child_outer_size = child_size + child_margin;

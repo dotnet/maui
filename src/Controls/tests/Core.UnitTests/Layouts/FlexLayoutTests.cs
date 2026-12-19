@@ -1162,6 +1162,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(wraps ? new Rect(0, 20, 40, 20) : new Rect(40, 0, 40, 20), second.Frame);
 		}
 
+		[Theory]
+		[InlineData(96.6, false)]
+		[InlineData(96.4, true)]
+		public void FractionalExplicitSlotsWrapOnlyWhenTheyDoNotFit(double available, bool wraps)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var items = new View[3];
+			for (int i = 0; i < items.Length; i++)
+			{
+				var item = CreateHandlerBackedView(new Size(30, 20));
+				item.WidthRequest = 30;
+				item.Margin = new Thickness(1.1, 0);
+				items[i] = item;
+				flexLayout.Add(item);
+			}
+
+			var measured = flexLayout.CrossPlatformMeasure(available, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, available, measured.Height));
+
+			Assert.Equal(wraps ? 40 : 20, measured.Height);
+			Assert.Equal(wraps ? 20 : 0, items[2].Frame.Y);
+			Assert.Equal(wraps ? 1.1 : 65.5, items[2].Frame.X, 4);
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{
