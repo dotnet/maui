@@ -3549,6 +3549,17 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => platform.SelectedItems.Count() == 2, message: "The initial selection never reached the native view.");
 				await DrainSelectionQueue();
 				var reset = false;
+				var trace = new List<string>();
+				string Name(object? row) => Unwrap(row) switch
+				{
+					var x when ReferenceEquals(x, first) => "first",
+					var x when ReferenceEquals(x, replacement) => "replacement",
+					var x when ReferenceEquals(x, second) => "second",
+					var x => x?.GetType().Name ?? "null",
+				};
+				string Snapshot() => $"native=[{string.Join(",", platform.SelectedItems.Select(Name))}] managed=[{string.Join(",", collectionView.SelectedItems.Select(Name))}]";
+				platform.SelectionChanged += (_, _) => trace.Add("native SelectionChanged " + Snapshot());
+				collectionView.SelectionChanged += (_, _) => trace.Add("managed SelectionChanged " + Snapshot());
 				platform.SelectionChanged += OnNativeSelectionChanged;
 				try
 				{
@@ -3561,8 +3572,16 @@ namespace Microsoft.Maui.DeviceTests
 					platform.SelectionChanged -= OnNativeSelectionChanged;
 				}
 
-				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
-					message: "The reset dropped the pending native replacement from SelectedItems.");
+				trace.Add("after reset wait " + Snapshot());
+				try
+				{
+					await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
+						message: "The reset dropped the pending native replacement from SelectedItems.");
+				}
+				catch (Exception ex)
+				{
+					throw new Exception(ex.Message + " TRACE: " + string.Join(" | ", trace) + " | final " + Snapshot(), ex);
+				}
 				AssertSelection();
 				secondSibling.Clear();
 				await DrainSelectionQueue();
@@ -3578,7 +3597,11 @@ namespace Microsoft.Maui.DeviceTests
 					if (removeObserver)
 						collectionView.ItemTapped -= observer;
 					else
+					{
+						trace.Add("before Clear " + Snapshot());
 						firstSibling.Clear();
+						trace.Add("after Clear " + Snapshot());
+					}
 					reset = true;
 				}
 
