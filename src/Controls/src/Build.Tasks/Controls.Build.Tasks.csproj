@@ -26,6 +26,11 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<!-- Exclude MibcProfileGenerator sources from this project's compilation - it targets $(_MauiDotNetTfm) and builds separately -->
+		<Compile Remove="MibcProfileGenerator\**" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="System.CodeDom" PrivateAssets="all" GeneratePathProperty="true" />
 	</ItemGroup>
 
@@ -34,6 +39,7 @@
 		<ProjectReference Include="..\SourceGen.CodeFixes\Controls.SourceGen.CodeFixes.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="..\BindingSourceGen\Controls.BindingSourceGen.csproj" ReferenceOutputAssembly="false" />
 		<ProjectReference Include="..\..\..\Core\src\HybridWebViewSourceGen\Core.HybridWebViewSourceGen.csproj" ReferenceOutputAssembly="false" />
+		<ProjectReference Include="MibcProfileGenerator\MibcProfileGenerator.csproj" ReferenceOutputAssembly="false" OutputItemType="None" SkipGetTargetFrameworkProperties="true" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -46,6 +52,10 @@
 		<None Include="$(ArtifactsBinDir)Controls.BindingSourceGen\$(Configuration)\netstandard2.0\Microsoft.Maui.Controls.BindingSourceGen.pdb" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
 		<None Include="$(ArtifactsBinDir)Core.HybridWebViewSourceGen\$(Configuration)\netstandard2.0\Microsoft.Maui.Core.HybridWebViewSourceGen.dll" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
 		<None Include="$(ArtifactsBinDir)Core.HybridWebViewSourceGen\$(Configuration)\netstandard2.0\Microsoft.Maui.Core.HybridWebViewSourceGen.pdb" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
+		<None Include="$(ArtifactsBinDir)MibcProfileGenerator\$(Configuration)\$(_MauiDotNetTfm)\MibcProfileGenerator.dll" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
+		<None Include="$(ArtifactsBinDir)MibcProfileGenerator\$(Configuration)\$(_MauiDotNetTfm)\MibcProfileGenerator.pdb" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
+		<None Include="$(ArtifactsBinDir)MibcProfileGenerator\$(Configuration)\$(_MauiDotNetTfm)\MibcProfileGenerator.runtimeconfig.json" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
+		<None Include="$(ArtifactsBinDir)MibcProfileGenerator\$(Configuration)\$(_MauiDotNetTfm)\MibcProfileGenerator.deps.json" Visible="false" Pack="true" PackagePath="buildTransitive\netstandard2.0" />
 		<None Remove="$(OutputPath)*.xml" />
 		<None Include="nuget\**" PackagePath="" Pack="true" />
 	</ItemGroup>

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -467,6 +468,144 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 				Assert.DoesNotContain("--partial", log, StringComparison.Ordinal);
 				Assert.DoesNotContain("test.mibc", log, StringComparison.Ordinal);
 			}
+		}
+
+		class NonXamlInitializeComponent
+		{
+			NonXamlInitializeComponent InitializeComponent(NonXamlInitializeComponent other) => other;
+		}
+
+		[Fact]
+		public void AppleXamlMibcPromotesOnlyMatchingAssemblies()
+		{
+			SetUp();
+			var matching = IOPath.Combine(tempDirectory, "Matching.dll");
+			var unmatched = IOPath.Combine(tempDirectory, "Unmatched.dll");
+			File.Copy(typeof(MSBuildTests).Assembly.Location, matching);
+			File.Copy(typeof(object).Assembly.Location, unmatched);
+			// Give both matching inputs the same methods so only the R2R exclusion distinguishes them.
+			File.Copy(matching, IOPath.Combine(tempDirectory, "FullR2R.dll"));
+			var targetsPath = IOPath.Combine(tempDirectory, "Microsoft.Maui.Controls.targets");
+			File.Copy(AssemblyInfoTests.GetFilePathFromRoot(
+				"src/Controls/src/Build.Tasks/nuget/buildTransitive/netstandard2.0/Microsoft.Maui.Controls.targets"), targetsPath);
+			var tool = IOPath.Combine(tempDirectory, "MibcProfileGenerator.dll");
+			foreach (var suffix in new[] { ".dll", ".deps.json", ".runtimeconfig.json" })
+			{
+				var fileName = "MibcProfileGenerator" + suffix;
+				File.Copy(AssemblyInfoTests.GetFilePathFromRoot(IOPath.Combine(".buildtasks", fileName)),
+					IOPath.Combine(tempDirectory, fileName));
+			}
+
+			var project = XElement.Parse("""
+				<Project>
+				  <PropertyGroup>
+				    <TargetPlatformIdentifier>ios</TargetPlatformIdentifier>
+				    <FilterReadyToRunAssemblies>true</FilterReadyToRunAssemblies>
+				    <Configuration>Debug</Configuration>
+				    <IntermediateOutputPath>obj/$cache's files/</IntermediateOutputPath>
+				    <TargetName>Test</TargetName>
+				  </PropertyGroup>
+				  <ItemGroup>
+				    <MauiXaml Include="MainPage.xaml" />
+				    <ResolvedFileToPublish Include="Matching.dll" NuGetPackageId="Fixture" />
+				    <ResolvedFileToPublish Include="Unmatched.dll" />
+				    <ResolvedFileToPublish Include="FullR2R.dll" NuGetPackageId="Fixture" />
+				    <PublishReadyToRunExclude Include="NotPublished.dll;matching.DLL" />
+				  </ItemGroup>
+				  <Target Name="_SelectR2RAssemblies" BeforeTargets="ResolveReadyToRunCompilers"
+				          Condition="'$(FilterReadyToRunAssemblies)' == 'true' And '$(RuntimeIdentifiers)' == ''">
+				    <ItemGroup>
+				      <_ResolvedAssembliesToPublish Include="@(ResolvedFileToPublish)" />
+				      <_UserAssemblies Include="@(_ResolvedAssembliesToPublish)" Condition="'%(_ResolvedAssembliesToPublish.NuGetPackageId)' == ''" />
+				      <PublishReadyToRunExclude Include="@(_UserAssemblies->'%(Filename)%(Extension)')" />
+				    </ItemGroup>
+				    <PropertyGroup>
+				      <_R2RInputHashChanged>false</_R2RInputHashChanged>
+				    </PropertyGroup>
+				  </Target>
+				  <Target Name="ResolveReadyToRunCompilers" />
+				  <Target Name="_PrepareForReadyToRunCompilation" DependsOnTargets="ResolveReadyToRunCompilers">
+				    <Message Importance="High" Text="Partial=@(PublishReadyToRunPartialAssemblies)" />
+				    <Message Importance="High" Text="CompositeExclusions=@(PublishReadyToRunCompositeExclusions)" />
+				    <Message Importance="High" Text="Excluded=@(PublishReadyToRunExclude)" />
+				    <Message Importance="High" Text="Profile=@(PublishReadyToRunPgoFiles->'%(Filename)%(Extension)')" />
+				    <Message Importance="High" Text="HashChanged=$(_R2RInputHashChanged)" />
+				  </Target>
+				</Project>
+				""");
+			project.Add(new XElement("Import", new XAttribute("Project", targetsPath)));
+			var projectFile = IOPath.Combine(tempDirectory, "test.proj");
+			project.Save(projectFile);
+
+			string Run(string args = "", string target = "_PrepareForReadyToRunCompilation", bool shouldSucceed = true) =>
+				Build(projectFile, target: target, command: "msbuild", additionalArgs: args, shouldSucceed: shouldSucceed);
+			const string enable = "-p:MauiEmitPartialR2RXamlProfile=true";
+			var profile = IOPath.Combine(tempDirectory, "obj", "$cache's files", "Test.mibc");
+			var sidecar = profile + ".matched";
+			var disabledLog = Run();
+			Assert.Contains("Excluded=NotPublished.dll;matching.DLL;Unmatched.dll", disabledLog, StringComparison.Ordinal);
+			AssertDoesNotExist(profile);
+			AssertDoesNotExist(sidecar);
+
+			void AssertPromoted(string log)
+			{
+				var lines = log.Split(Environment.NewLine, StringSplitOptions.TrimEntries);
+				Assert.Equal("Partial=Matching.dll", Assert.Single(lines, line => line.StartsWith("Partial=", StringComparison.Ordinal)));
+				Assert.Equal("CompositeExclusions=Matching.dll", Assert.Single(lines, line => line.StartsWith("CompositeExclusions=", StringComparison.Ordinal)));
+				Assert.Contains("Excluded=NotPublished.dll;Unmatched.dll", log, StringComparison.Ordinal);
+				Assert.Contains("Profile=Test.mibc", log, StringComparison.Ordinal);
+				Assert.Contains("HashChanged=true", log, StringComparison.Ordinal);
+			}
+			AssertPromoted(Run(enable));
+			Assert.Equal(matching, Assert.Single(File.ReadAllLines(sidecar)));
+			using (var zip = ZipFile.OpenRead(profile))
+			{
+				var entry = Assert.Single(zip.Entries);
+				Assert.Equal(new DateTime(1980, 1, 1), entry.LastWriteTime.DateTime);
+				using var stream = new MemoryStream();
+				using var entryStream = entry.Open();
+				entryStream.CopyTo(stream);
+				stream.Position = 0;
+				using var pe = new PEReader(stream);
+				var metadata = pe.GetMetadataReader();
+				Assert.NotEmpty(metadata.MemberReferences);
+				Assert.All(metadata.MemberReferences, handle =>
+				{
+					var signature = metadata.GetBlobReader(metadata.GetMemberReference(handle).Signature);
+					Assert.True(signature.ReadSignatureHeader().IsInstance);
+					Assert.Equal(0, signature.ReadCompressedInteger());
+					Assert.Equal(SignatureTypeCode.Void, signature.ReadSignatureTypeCode());
+					Assert.Equal(0, signature.RemainingBytes);
+				});
+			}
+
+			var originalProfile = File.ReadAllBytes(profile);
+			var firstWrite = File.GetLastWriteTimeUtc(profile);
+			var unchangedLog = Run(enable);
+			AssertPromoted(unchangedLog);
+			Assert.DoesNotContain("Successfully wrote MIBC profile", unchangedLog, StringComparison.Ordinal);
+			Assert.Equal(firstWrite, File.GetLastWriteTimeUtc(profile));
+
+			File.Delete(sidecar);
+			AssertPromoted(Run(enable));
+			Assert.Equal(matching, Assert.Single(File.ReadAllLines(sidecar)));
+			Assert.Equal(originalProfile, File.ReadAllBytes(profile));
+
+			var currentWrite = File.GetLastWriteTimeUtc(profile);
+			File.SetLastWriteTimeUtc(tool, currentWrite.AddMinutes(1));
+			var toolChangedLog = Run(enable);
+			AssertPromoted(toolChangedLog);
+			Assert.Contains("Successfully wrote MIBC profile", toolChangedLog, StringComparison.Ordinal);
+
+			File.WriteAllText(IOPath.Combine(tempDirectory, "empty.rsp"), "");
+			var emptyLog = Run("-p:_MibcInputListPath=empty.rsp -p:_MauiMibcProfilePath=empty.mibc -p:_MauiMibcMatchedListPath=empty.mibc.matched",
+				target: "_MauiRunMibcProfileGenerator");
+			Assert.Contains("No input assemblies specified", emptyLog, StringComparison.Ordinal);
+			Assert.Empty(File.ReadAllLines(IOPath.Combine(tempDirectory, "empty.mibc.matched")));
+			var missingLog = Run("-p:_MibcInputListPath=missing.rsp -p:_MauiMibcProfilePath=missing.mibc -p:_MauiMibcMatchedListPath=missing.mibc.matched",
+				target: "_MauiRunMibcProfileGenerator", shouldSucceed: false);
+			Assert.Contains("Response file not found: missing.rsp", missingLog, StringComparison.Ordinal);
+			AssertDoesNotExist(IOPath.Combine(tempDirectory, "missing.mibc"));
 		}
 
 		[Theory]
