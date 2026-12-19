@@ -1,4 +1,6 @@
 #nullable enable
+override Microsoft.Maui.Handlers.SliderHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
+override Microsoft.Maui.Handlers.SliderHandler.UpdateValue(string! property) -> void
 Microsoft.Maui.IContentButton
 Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
 static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
