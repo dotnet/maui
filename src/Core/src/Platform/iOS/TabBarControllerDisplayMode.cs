@@ -129,26 +129,22 @@ namespace Microsoft.Maui.Platform
 				_pendingSidebarHidden = null;
 			}
 
-			bool tabBarVisibilityChanged = controller.TabBarHidden != !visible;
-			if (tabBarVisibilityChanged)
+			if (controller.TabBarHidden != !visible)
 				controller.TabBarHidden = !visible;
 			if (!visible && !controller.Sidebar.Hidden)
 				controller.Sidebar.Hidden = true;
 			else if (visible && _hidden)
 			{
-				// UIKit drops a sidebar change made while the tab bar it just showed is still being laid out.
-				if (tabBarVisibilityChanged && controller.View?.Window is not null)
-				{
-					controller.View.SetNeedsLayout();
-					controller.View.LayoutIfNeeded();
-				}
 				bool sidebarHidden = !(_showSidebar || _sidebarWasVisible);
-				controller.Sidebar.Hidden = sidebarHidden;
-				// If UIKit still ignored it, apply it again after the next layout pass.
 				if (controller.Sidebar.Hidden != sidebarHidden)
 				{
-					_pendingSidebarHidden = sidebarHidden;
-					controller.View?.SetNeedsLayout();
+					controller.Sidebar.Hidden = sidebarHidden;
+					// UIKit can ignore the restore while the newly visible tab bar is waiting for layout.
+					if (controller.Sidebar.Hidden != sidebarHidden)
+					{
+						_pendingSidebarHidden = sidebarHidden;
+						controller.View?.SetNeedsLayout();
+					}
 				}
 			}
 

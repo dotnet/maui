@@ -276,6 +276,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShowingTabsInTabBarModeDefersLayout(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.NotNull(controller.View.Window);
+				Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+				Shell.SetTabBarIsVisible(first, false);
+				controller.View.LayoutIfNeeded();
+				Assert.True(controller.TabBarHidden);
+
+				using var probe = new LayoutCountingView();
+				controller.View.AddSubview(probe);
+				try
+				{
+					controller.View.LayoutIfNeeded();
+					var layoutCount = probe.LayoutCount;
+					probe.SetNeedsLayout();
+
+					Shell.SetTabBarIsVisible(first, true);
+
+					Assert.Equal(layoutCount, probe.LayoutCount);
+					controller.View.LayoutIfNeeded();
+					Assert.True(probe.LayoutCount > layoutCount);
+					Assert.False(controller.TabBarHidden);
+				}
+				finally
+				{
+					probe.RemoveFromSuperview();
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
