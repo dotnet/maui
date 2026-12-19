@@ -511,6 +511,17 @@ namespace Microsoft.Maui.Layouts.Flex
 						child.Frame[layout.frame_size2_i] = (layout.vertical ? width : height) - child.MarginThickness(!layout.vertical);
 				}
 
+				float basis = float.NaN;
+				float basis_dim = layout.vertical ? height : width;
+				if (!child.Basis.IsAuto)
+				{
+					if (child.Basis.Length < 0)
+						throw new Exception("basis should >=0");
+					if (child.Basis.IsRelative && child.Basis.Length > 1)
+						throw new Exception("relative basis should be <=1");
+					basis = child.Basis.IsRelative ? child.Basis.Length * basis_dim : child.Basis.Length;
+				}
+
 				// Call the self_sizing callback if provided. Only non-NAN values
 				// are taken into account. If the item's cross-axis align property
 				// is set to stretch, ignore the value returned by the callback unless the
@@ -519,6 +530,17 @@ namespace Microsoft.Maui.Layouts.Flex
 				{
 					float childWidth = child.Frame[2];
 					float childHeight = child.Frame[3];
+
+					if (inMeasureMode && child.UsesContentSizeOnWrappingMainAxis && !child.Basis.IsAuto)
+					{
+						// Give auto-sized content the basis slot (including margins) as its
+						// measure constraint. Zero parent size represents an unbounded axis.
+						float basis_constraint = child.Basis.IsRelative && basis_dim == 0 ? float.NaN : basis;
+						if (layout.vertical && float.IsNaN(child.Height))
+							childHeight = basis_constraint;
+						else if (!layout.vertical && float.IsNaN(child.Width))
+							childWidth = basis_constraint;
+					}
 
 					child.SelfSizing(child, ref childWidth, ref childHeight, inMeasureMode);
 
@@ -534,19 +556,10 @@ namespace Microsoft.Maui.Layouts.Flex
 					}
 				}
 
-				// Honor the `basis' property which overrides the main-axis size.
 				float child_margin = child.MarginThickness(layout.vertical);
+				// Basis overrides the main-axis content size, but does not change the desired size.
 				if (!child.Basis.IsAuto)
-				{
-					if (child.Basis.Length < 0)
-						throw new Exception("basis should >=0");
-					if (child.Basis.IsRelative && child.Basis.Length > 1)
-						throw new Exception("relative basis should be <=1");
-					float basis = child.Basis.Length;
-					if (child.Basis.IsRelative)
-						basis *= (layout.vertical ? height : width);
-					child.Frame[layout.frame_size_i] = basis - child.MarginThickness(layout.vertical);
-				}
+					child.Frame[layout.frame_size_i] = basis - child_margin;
 
 #if ANDROID || WINDOWS
 				// A small tolerance value used to account for floating-point precision errors

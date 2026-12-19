@@ -1115,6 +1115,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Rect(0, 20, 40, 20), second.Frame);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AutoSizedItemMeasuresAtItsBasisContentWidth(bool relative)
+		{
+			var flexLayout = AttachWithExplicitContentSizing(new Grid(), new FlexLayout { Wrap = FlexWrap.Wrap });
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => args.ArgAt<double>(0) < 88 ? new Size(args.ArgAt<double>(0), 40) : new Size(88, 20));
+			var label = new Label { Handler = handler, Margin = new Thickness(0, 0, 10, 0) };
+			FlexLayout.SetBasis(label, relative ? new FlexBasis(0.95f, true) : new FlexBasis(95));
+			flexLayout.Add(label);
+
+			var measured = flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity);
+			flexLayout.CrossPlatformArrange(new Rect(0, 0, 100, measured.Height));
+
+			handler.Received().GetDesiredSize(85, Arg.Any<double>());
+			Assert.Equal(new Size(95, 40), measured);
+			Assert.Equal(new Rect(0, 0, 85, 40), label.Frame);
+		}
+
 		[Fact]
 		public void ExplicitSizeIsClampedByMinimumSize()
 		{

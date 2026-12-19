@@ -575,6 +575,15 @@ namespace Microsoft.Maui.Controls
 							sizeConstraints.Height = Math.Max(0, sizeConstraints.Height - (it.MarginTop + it.MarginBottom));
 						}
 
+						if (useMainAxisContentSize && !it.Basis.IsAuto)
+						{
+							// The engine passes the outer basis slot. Measure removes the margin.
+							if (mainAxisIsHorizontal && !hasExplicitWidth && !float.IsNaN(w))
+								sizeConstraints.Width = Math.Max(child.Margin.HorizontalThickness, Math.Min(sizeConstraints.Width, w));
+							else if (!mainAxisIsHorizontal && !hasExplicitHeight && !float.IsNaN(h))
+								sizeConstraints.Height = Math.Max(child.Margin.VerticalThickness, Math.Min(sizeConstraints.Height, h));
+						}
+
 						// Only cap the cross axis: the main-axis basis can still grow or shrink.
 						// Explicit requests are content sizes (the item's resolved size, clamped by
 						// its minimum and maximum), so include the margin that the child's measure
