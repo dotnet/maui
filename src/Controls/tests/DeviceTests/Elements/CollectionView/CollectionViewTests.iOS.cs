@@ -781,14 +781,16 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var headerBeforeCorrection = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.Y;
 						var contentHeightBeforeCorrection = (double)nativeView.ContentSize.Height;
+						var offsetBeforeDrag = (double)nativeView.ContentOffset.Y;
 						Assert.IsAssignableFrom<UICollectionViewDelegateFlowLayout>(nativeView.Delegate).DraggingStarted(nativeView);
+						var offsetAfterDrag = (double)nativeView.ContentOffset.Y;
 						var afterCorrection = new TaskCompletionSource<bool>();
 						DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 						await afterCorrection.Task;
 						var offsetChange = (double)nativeView.ContentOffset.Y - offsetBeforeCorrection;
 						var headerAfterCorrection = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath)?.Frame.Y;
 						Assert.True(Math.Abs(offsetChange) <= 1,
-							$"The viewport moved by {offsetChange} after the drag started. Header: {headerBeforeCorrection} -> {headerAfterCorrection}, " +
+							$"The viewport moved by {offsetChange} after the drag started. Offset: {offsetBeforeCorrection} -> {offsetBeforeDrag} before the drag -> {offsetAfterDrag} after DraggingStarted -> {nativeView.ContentOffset.Y}. Header: {headerBeforeCorrection} -> {headerAfterCorrection}, " +
 							$"content height: {contentHeightBeforeCorrection} -> {nativeView.ContentSize.Height}, tracking: {nativeView.Tracking}, dragging: {nativeView.Dragging}.");
 						return;
 					}

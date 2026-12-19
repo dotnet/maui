@@ -83,7 +83,23 @@ sealed class TestHangWatchdog : IDisposable
 
 		return probe.Task.Wait(MainThreadProbeTimeout)
 			? $"TEST_HANG: The main thread is responsive, so the test is awaiting work that never completes.{Environment.NewLine}{probe.Task.Result}"
-			: $"TEST_HANG: The main thread did not respond within {MainThreadProbeTimeout.TotalSeconds} seconds, so it is blocked or busy.";
+			: $"TEST_HANG: The main thread did not respond within {MainThreadProbeTimeout.TotalSeconds} seconds, so it is blocked or busy.{Environment.NewLine}{DescribeBlockedMainThread()}";
+	}
+
+	static string DescribeBlockedMainThread()
+	{
+#if IOS || MACCATALYST
+		try
+		{
+			return AppleMainThreadBacktrace.Describe(samples: 3, TimeSpan.FromSeconds(1));
+		}
+		catch (Exception exception)
+		{
+			return $"TEST_HANG: Could not sample the main thread: {exception}";
+		}
+#else
+		return string.Empty;
+#endif
 	}
 
 	static string DescribeUserInterface()
