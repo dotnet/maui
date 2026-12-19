@@ -31,9 +31,9 @@ public class Bugzilla43469 : TestContentPage
 			await ShowAlert("Second");
 			await ShowAlert("Three");
 #pragma warning disable CS0612, CS0618 // Preserve the original concurrent dispatch path.
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Fourth"));
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Fifth"));
-			Device.BeginInvokeOnMainThread(async () => await ShowAlert("Sixth"));
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () => await ShowAlert("Fourth"));
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () => await ShowAlert("Fifth"));
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(async () => await ShowAlert("Sixth"));
 #pragma warning restore CS0612, CS0618
 		};
 

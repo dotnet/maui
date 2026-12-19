@@ -17,15 +17,15 @@
             </CollectionView.ItemsLayout>
             <CollectionView.ItemTemplate>
                 <DataTemplate>
-                    <StackLayout Orientation="Horizontal" HorizontalOptions="FillAndExpand" BackgroundColor="Green">
+                    <StackLayout Orientation="Horizontal" HorizontalOptions="Fill" BackgroundColor="Green">
                         <Button 
                             Text="BTN 1" 
-                            HorizontalOptions="FillAndExpand" 
+                            HorizontalOptions="Fill"
                             CommandParameter="{Binding}" 
                             Command="{Binding BindingContext.Button1Command, Source={x:Reference self}}" x:DataType="local:Gh7097"/>
                         <Button 
                             Text="BTN 2" 
-                            HorizontalOptions="FillAndExpand" 
+                            HorizontalOptions="Fill"
                             CommandParameter="{Binding}" 
                             Command="{Binding BindingContext.Button2Command, Source={x:Reference self}}" x:DataType="local:Gh7097"/>
                     </StackLayout>

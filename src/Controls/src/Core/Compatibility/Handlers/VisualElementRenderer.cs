@@ -38,9 +38,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			[AutomationProperties.IsInAccessibleTreeProperty.PropertyName] = MapAutomationPropertiesIsInAccessibleTree,
 #if WINDOWS
 #pragma warning disable CS0618 // Type or member is obsolete
-			[AutomationProperties.NameProperty.PropertyName] = MapAutomationPropertiesName,
-			[AutomationProperties.HelpTextProperty.PropertyName] = MapAutomationPropertiesHelpText,
-			[AutomationProperties.LabeledByProperty.PropertyName] = MapAutomationPropertiesLabeledBy,
+			[AutomationProperties.LegacyNameProperty.PropertyName] = MapAutomationPropertiesName,
+			[AutomationProperties.LegacyHelpTextProperty.PropertyName] = MapAutomationPropertiesHelpText,
+			[AutomationProperties.LegacyLabeledByProperty.PropertyName] = MapAutomationPropertiesLabeledBy,
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
 		};

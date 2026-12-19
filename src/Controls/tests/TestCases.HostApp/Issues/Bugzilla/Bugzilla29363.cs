@@ -12,7 +12,7 @@
 			public MainPage()
 			{
 #pragma warning disable CS0618 // Type or member is obsolete
-				var layout = new StackLayout() { HorizontalOptions = LayoutOptions.FillAndExpand, VerticalOptions = LayoutOptions.FillAndExpand };
+				var layout = new StackLayout() { HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true), VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 
 				Button modal = new Button

@@ -23,7 +23,7 @@ namespace Maui.Controls.Sample.Issues
 		protected override void Init()
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
-			layout = new Microsoft.Maui.Controls.Compatibility.Grid { BackgroundColor = Colors.Red, VerticalOptions = LayoutOptions.FillAndExpand, HorizontalOptions = LayoutOptions.FillAndExpand };
+			layout = new Microsoft.Maui.Controls.Compatibility.Grid { BackgroundColor = Colors.Red, VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true), HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			layout.ColumnDefinitions.Add(new ColumnDefinition() { Width = GridLength.Star });

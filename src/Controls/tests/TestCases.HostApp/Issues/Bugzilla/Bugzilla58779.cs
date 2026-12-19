@@ -16,10 +16,10 @@ public class Bugzilla58779 : TestContentPage
 		Button button = new Button
 		{
 			Text = "Click Here",
-			FontSize = Device.GetNamedSize(NamedSize.Large, typeof(Button), false),
+			FontSize = 18,
 			BorderWidth = 1,
 			HorizontalOptions = LayoutOptions.Center,
-			VerticalOptions = LayoutOptions.CenterAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true),
 			AutomationId = ButtonId,
 		};
 #pragma warning restore CS0612 // Type or member is obsolete

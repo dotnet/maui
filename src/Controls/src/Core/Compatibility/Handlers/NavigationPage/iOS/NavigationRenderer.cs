@@ -1268,7 +1268,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_defaultAccessibilityHint = uIBarButtonItem.AccessibilityHint;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			uIBarButtonItem.AccessibilityHint = (string)element.GetValue(AutomationProperties.HelpTextProperty) ?? _defaultAccessibilityHint;
+			uIBarButtonItem.AccessibilityHint = (string)element.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? _defaultAccessibilityHint;
 #pragma warning restore CS0618 // Type or member is obsolete
 		}
 
@@ -1281,7 +1281,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_defaultAccessibilityLabel = uIBarButtonItem.AccessibilityLabel;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			uIBarButtonItem.AccessibilityLabel = (string)element.GetValue(AutomationProperties.NameProperty) ?? _defaultAccessibilityLabel;
+			uIBarButtonItem.AccessibilityLabel = (string)element.GetValue(AutomationProperties.LegacyNameProperty) ?? _defaultAccessibilityLabel;
 #pragma warning restore CS0618 // Type or member is obsolete
 		}
 

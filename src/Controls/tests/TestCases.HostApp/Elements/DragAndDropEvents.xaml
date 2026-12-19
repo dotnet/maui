@@ -11,7 +11,7 @@
                     <DragGestureRecognizer DragStarting="DragStarting" DropCompleted="DropCompleted"></DragGestureRecognizer>
                 </Label.GestureRecognizers>
             </Label>
-            <Label HeightRequest="200" HorizontalOptions="FillAndExpand" Background="Purple" AutomationId="DragTarget">
+            <Label HeightRequest="200" HorizontalOptions="Fill" Background="Purple" AutomationId="DragTarget">
                 <Label.GestureRecognizers>
                     <DropGestureRecognizer DragLeave="DragLeave" DragOver="DragOver" Drop="Drop"></DropGestureRecognizer>
                 </Label.GestureRecognizers>

@@ -7,6 +7,194 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("net12.0-android", "25")]
+	[InlineData("net12.0-ios", "25")]
+	[InlineData("net12.0-android", "{OnPlatform iOS=25}")]
+	public void SimplificationRejectsRetiredUwpArgument(string targetFramework, string uwpValue)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<Label FontSize="{OnPlatform Android=20, iOS=20, UWP={{uwpValue}}}" />
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: targetFramework);
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("mx:OnPlatform")]
+	[InlineData("local:CustomPlatform")]
+	public void SimplificationRejectsRetiredUwpInInactiveBranch(string extension)
+	{
+		var nestedExtension = $"{{{extension} Android=25, UWP=25}}";
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:mx="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml"
+			             xmlns:local="clr-namespace:Test"
+			             x:Class="Test.TestPage">
+				<Label FontSize="{OnPlatform Android=20, iOS={{nestedExtension}}}" />
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			public class CustomPlatformExtension : OnPlatformExtension { }
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("http://schemas.microsoft.com/dotnet/maui/global", "m:", "OnPlatformExtension")]
+	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatform")]
+	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatformExtension")]
+	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "", "OnPlatformExtension")]
+	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "m:", "OnPlatformExtension")]
+	[InlineData("urn:custom", "", "OnPlatformExtension")]
+	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix, string owner)
+	{
+		var propertyElement = propertyNamespace == "urn:custom"
+			? """<OnPlatformExtension.UWP xmlns="urn:custom">25</OnPlatformExtension.UWP>"""
+			: $"<m:{owner}.UWP>25</m:{owner}.UWP>";
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:m="{{propertyNamespace}}"
+			             x:Class="Test.TestPage">
+				<Label>
+					<Label.FontSize>
+						<OnPlatformExtension Android="20">
+							<OnPlatformExtension.iOS>
+								<{{extensionPrefix}}OnPlatformExtension Android="20">
+									{{propertyElement}}
+								</{{extensionPrefix}}OnPlatformExtension>
+							</OnPlatformExtension.iOS>
+						</OnPlatformExtension>
+					</Label.FontSize>
+				</Label>
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG1001");
+		Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SimplificationAllowsCustomOnPlatformUwpAttachedProperty()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:Test"
+			             x:Class="Test.TestPage">
+				<Label>
+					<Label.FontSize>
+						<OnPlatformExtension Android="20">
+							<local:OnPlatformExtension.UWP>25</local:OnPlatformExtension.UWP>
+						</OnPlatformExtension>
+					</Label.FontSize>
+				</Label>
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			public static class OnPlatformExtension
+			{
+				public static void SetUWP(Microsoft.Maui.Controls.Xaml.OnPlatformExtension target, double value) { }
+			}
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("FontSize", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("CustomView", "")]
+	[InlineData("OnPlatformExtension", "")]
+	[InlineData("OnPlatformExtension", ": Microsoft.Maui.Controls.Xaml.OnPlatformExtension")]
+	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty(string typeName, string baseType)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:Test"
+			             x:Class="Test.TestPage">
+				<Label>
+					<Label.BindingContext>
+						<local:{{typeName}} UWP="{OnPlatform Android=25}" />
+					</Label.BindingContext>
+				</Label>
+			</ContentPage>
+			""";
+
+		var code = $$"""
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			public class {{typeName}} {{baseType}}
+			{
+				public {{(baseType.Length == 0 ? "" : "new ")}}double UWP { get; set; }
+			}
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains(".UWP =", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void SimplifyOnPlatformMarkupExtension()
 	{

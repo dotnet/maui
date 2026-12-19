@@ -16,7 +16,7 @@ public class Issue9440 : TestShell
 			var label = new Label
 			{
 				TextColor = Colors.Black,
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				HorizontalTextAlignment = TextAlignment.End
 			};
 #pragma warning restore CS0618 // Type or member is obsolete

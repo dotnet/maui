@@ -22,7 +22,7 @@ public class Issue5831 : TestShell
 							"Japanese Macaque",
 						};
 #pragma warning disable CS0618 // Type or member is obsolete
-		var collectionView = new CollectionView() { VerticalOptions = LayoutOptions.FillAndExpand };
+		var collectionView = new CollectionView() { VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 		collectionView.ItemTemplate = new DataTemplate(() =>
 		{
@@ -32,7 +32,7 @@ public class Issue5831 : TestShell
 		});
 		collectionView.ItemsSource = items;
 #pragma warning disable CS0618 // Type or member is obsolete
-		var stackLayout = new StackLayout() { VerticalOptions = LayoutOptions.FillAndExpand };
+		var stackLayout = new StackLayout() { VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 		stackLayout.Children.Add(new Label { Text = "Go to the other page via the flyout, then come back. The items in the collection view should look identical when you return to this page." });
 		stackLayout.Children.Add(collectionView);

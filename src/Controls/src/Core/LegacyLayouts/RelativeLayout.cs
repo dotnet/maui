@@ -38,9 +38,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 		public RelativeLayout()
 		{
 			Hosting.CompatibilityCheck.CheckForCompatibility();
-#pragma warning disable CS0618 // Type or member is obsolete
-			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
-#pragma warning restore CS0618 // Type or member is obsolete
+			VerticalOptions = HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 			_children = new RelativeElementCollection(InternalChildren, this);
 			_children.Parent = this;
 

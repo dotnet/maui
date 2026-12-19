@@ -19,9 +19,9 @@
 
                 <Label Text="Operations:" FontAttributes="Bold" Margin="0,6,0,0" />
                 <StackLayout Orientation="Horizontal" Spacing="6">
-                    <Button Text="Load" Command="{Binding LoadFileCommand}" HorizontalOptions="FillAndExpand" />
-                    <Button Text="Save" Command="{Binding SaveFileCommand}" HorizontalOptions="FillAndExpand" />
-                    <Button Text="Delete" Command="{Binding DeleteFileCommand}" HorizontalOptions="FillAndExpand" />
+                    <Button Text="Load" Command="{Binding LoadFileCommand}" HorizontalOptions="Fill" />
+                    <Button Text="Save" Command="{Binding SaveFileCommand}" HorizontalOptions="Fill" />
+                    <Button Text="Delete" Command="{Binding DeleteFileCommand}" HorizontalOptions="Fill" />
                 </StackLayout>
 
                 <Label Text="Edit the contents of the file:" />

@@ -1524,6 +1524,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 #pragma warning disable CS0612 // Type or member is obsolete
 		[Fact]
+		[Obsolete("Exercises the retained resource provider interface for binary compatibility.")]
 		public void AttachingElementResolvesCustomSystemResourceAndSubscribesToUpdates()
 		{
 			var originalProvider = DependencyService.Get<ISystemResourcesProvider>();
@@ -1554,6 +1555,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Obsolete("Exercises the retained resource provider interface for binary compatibility.")]
 		sealed class AccentResourcesProvider : ISystemResourcesProvider
 		{
 			public ResourceDictionary Resources { get; } = new() { { "AccentColor", Colors.Red } };
@@ -1562,11 +1564,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		[Obsolete("Exercises the retained resource provider interface for binary compatibility.")]
+		public void RegisteredLegacyProviderReturningNullPreventsPlatformFallback()
+		{
+			var originalProvider = DependencyService.Get<ISystemResourcesProvider>();
+			var platform = DependencyService.Get<IPlatformSystemResourcesProvider>();
+			Assert.True(platform.GetSystemResources().TryGetValue("BodyStyle", out _));
+
+			DependencyService.RegisterSingleton<ISystemResourcesProvider>(new NullResourcesProvider());
+			try
+			{
+				var app = new MockApplication();
+				Assert.Null(app.SystemResources);
+			}
+			finally
+			{
+				DependencyService.RegisterSingleton<ISystemResourcesProvider>(originalProvider);
+			}
+		}
+
+		[Obsolete("Exercises the retained resource provider interface for binary compatibility.")]
+		sealed class NullResourcesProvider : ISystemResourcesProvider
+		{
+			public IResourceDictionary GetSystemResources() => null;
+		}
+
+		[Fact]
 		public void SystemStylesResolveWhenUsed()
 		{
 			var app = new MockApplication();
 			var label = new Label();
-			label.SetDynamicResource(VisualElement.StyleProperty, Device.Styles.TitleStyleKey);
+			label.SetDynamicResource(VisualElement.StyleProperty, "TitleStyle");
 			var page = new ContentPage { Content = label };
 
 			app.AddWindow(new Window(page));
@@ -1575,7 +1603,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.NotNull(app.SystemResourcesIfCreated);
 
 			var lateLabel = new Label();
-			lateLabel.SetDynamicResource(VisualElement.StyleProperty, Device.Styles.SubtitleStyleKey);
+			lateLabel.SetDynamicResource(VisualElement.StyleProperty, "SubtitleStyle");
 			page.Content = lateLabel;
 			Assert.Equal(40, lateLabel.FontSize);
 		}

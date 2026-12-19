@@ -19,7 +19,7 @@ public class Issue1439 : TestContentPage
 	const string lblGroup = "lblGroup";
 
 #pragma warning disable CS0618 // Type or member is obsolete
-	StackLayout _layout = new StackLayout { Spacing = 30, VerticalOptions = LayoutOptions.FillAndExpand };
+	StackLayout _layout = new StackLayout { Spacing = 30, VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 	ListView _listView;
 	Label _label1 = new Label { VerticalOptions = LayoutOptions.Start };

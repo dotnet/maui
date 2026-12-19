@@ -24,7 +24,7 @@
                             <Label 
                                 HorizontalOptions="Center"
                                 VerticalOptions="Center"
-                                FontSize="Large"
+                                FontSize="18"
                                 Text="{Binding}"/>
                             <Grid.GestureRecognizers>
                                 <TapGestureRecognizer NumberOfTapsRequired="1" Tapped="TapGestureRecognizer_Tapped"></TapGestureRecognizer>

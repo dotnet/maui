@@ -114,7 +114,7 @@ namespace Maui.Controls.Sample.Issues
 						e.FontSize = 40;
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						Device.BeginInvokeOnMainThread(() => buttonChangeFont.Text = btnChangeFontToDefault);
+						Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => buttonChangeFont.Text = btnChangeFontToDefault);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 					}
@@ -123,7 +123,7 @@ namespace Maui.Controls.Sample.Issues
 						e.FontSize = fontSizeInitial;
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						Device.BeginInvokeOnMainThread(() => buttonChangeFont.Text = btnChangeFontToLarger);
+						Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => buttonChangeFont.Text = btnChangeFontToLarger);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 					}
@@ -139,7 +139,7 @@ namespace Maui.Controls.Sample.Issues
 						e.Text = String.Join(" ", Enumerable.Range(0, 100).Select(x => "f").ToArray());
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						Device.BeginInvokeOnMainThread(() => buttonChangeText.Text = btnChangeToNoText);
+						Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => buttonChangeText.Text = btnChangeToNoText);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 					}
@@ -148,7 +148,7 @@ namespace Maui.Controls.Sample.Issues
 						e.Text = String.Empty;
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						Device.BeginInvokeOnMainThread(() => buttonChangeText.Text = btnChangeToHasText);
+						Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => buttonChangeText.Text = btnChangeToHasText);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 					}

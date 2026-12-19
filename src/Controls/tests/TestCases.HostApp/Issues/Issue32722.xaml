@@ -7,7 +7,7 @@
     <NavigationPage.TitleView>
         <Grid x:Name="TitleViewGrid" 
               BackgroundColor="LightBlue" 
-              HorizontalOptions="FillAndExpand"
+              HorizontalOptions="Fill"
               AutomationId="TitleViewGrid">
             <Label Text="TitleView Test" 
                    x:Name="TitleLabel"

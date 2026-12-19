@@ -80,7 +80,7 @@
                      Margin="0,10,0,0"
                      AutomationId="TallModeConfigurationLabel"/>
               <Label 
-                     FontSize="Small"
+                     FontSize="12"
                      TextColor="#6c757d"
                      AutomationId="TallModeConfigurationDescription"/>
               <HorizontalStackLayout>
@@ -102,7 +102,7 @@
                      Margin="0,10,0,0"
                      AutomationId="WideModeConfigurationLabel"/>
               <Label 
-                     FontSize="Small"
+                     FontSize="12"
                      TextColor="#6c757d"
                      AutomationId="WideModeConfigurationDescription"/>
               <HorizontalStackLayout>
@@ -124,7 +124,7 @@
                      Margin="0,10,0,0"
                      AutomationId="PanePriorityLabel"/>
               <Label
-                     FontSize="Small"
+                     FontSize="12"
                      TextColor="#6c757d"
                      AutomationId="PanePriorityDescription"/>
               <HorizontalStackLayout>
