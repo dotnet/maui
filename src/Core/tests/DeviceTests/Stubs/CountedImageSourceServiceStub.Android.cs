@@ -10,6 +10,8 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 	{
 		public Exception LoadException { get; set; }
 
+		public bool ReturnNullOnCancellation { get; set; }
+
 		public CancellationToken LoadCancellationToken { get; private set; }
 
 		public async Task<IImageSourceServiceResult> LoadDrawableAsync(IImageSource imageSource, global::Android.Widget.ImageView imageView, CancellationToken cancellationToken = default)
@@ -18,6 +20,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 				return null;
 
 			var loadException = LoadException;
+			var returnNullOnCancellation = ReturnNullOnCancellation;
 			LoadCancellationToken = cancellationToken;
 
 			try
@@ -34,10 +37,16 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 					if (loadException is not null)
 						throw loadException;
 
+					if (returnNullOnCancellation && cancellationToken.IsCancellationRequested)
+						return null;
+
 					var color = imageSourceStub.Color.ToPlatform();
 
 					return new ColorDrawable(color);
 				}).ConfigureAwait(false);
+
+				if (drawable is null)
+					return null;
 
 				cancellationToken.ThrowIfCancellationRequested();
 				imageView.SetImageDrawable(drawable);

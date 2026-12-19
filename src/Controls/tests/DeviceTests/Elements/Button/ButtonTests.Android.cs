@@ -1,10 +1,14 @@
 ﻿#nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.Content.Res;
+using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Widget;
+using Google.Android.Material.Button;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
@@ -43,6 +47,134 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeView = GetPlatformButton(buttonHandler);
 				return nativeView.Visibility == global::Android.Views.ViewStates.Visible;
 			});
+		}
+
+		[Fact]
+		public Task DisconnectWhileIconIsLoadingDoesNotApplyDrawable()
+		{
+			var service = new DeferredButtonIconService();
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(
+				services => services.AddService<UriImageSource>(_ => service)));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var button = new Button
+				{
+					ImageSource = new UriImageSource { Uri = new Uri("https://example.com/icon.png") }
+				};
+				var handler = CreateHandler<DeferredButtonIconHandler>(button);
+				var platformView = handler.PlatformView;
+				var request = Assert.Single(service.Requests);
+				var pending = handler.IconLoad;
+
+				try
+				{
+					Assert.False(pending.IsCompleted);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Null(button.Handler);
+					Assert.True(request.Token.IsCancellationRequested);
+					request.Complete();
+					await pending.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Null(platformView.Icon);
+				}
+				finally
+				{
+					if (request.Completion.TrySetCanceled())
+						await pending.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			});
+		}
+
+		[Fact]
+		public Task OverlappingLoadsForSameUriSourcePreserveIconLayout()
+		{
+			var service = new DeferredButtonIconService();
+			EnsureHandlerCreated(builder => builder.ConfigureImageSources(
+				services => services.AddService<UriImageSource>(_ => service)));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var source = new UriImageSource { Uri = new Uri("https://example.com/first.png") };
+				var button = new Button
+				{
+					Text = "Button",
+					ImageSource = source,
+					ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 8)
+				};
+				var handler = CreateHandler<DeferredButtonIconHandler>(button);
+				var first = handler.IconLoad;
+
+				try
+				{
+					source.Uri = new Uri("https://example.com/second.png");
+					var second = handler.IconLoad;
+					Assert.Equal(2, service.Requests.Count);
+					Assert.True(service.Requests[0].Token.IsCancellationRequested);
+					service.Requests[0].Complete();
+					await first.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(service.Requests[1].Token, handler.ImageSourceLoader.SourceManager.Token);
+
+					source.Uri = new Uri("https://example.com/third.png");
+					var third = handler.IconLoad;
+					Assert.Equal(3, service.Requests.Count);
+					Assert.True(service.Requests[1].Token.IsCancellationRequested);
+					service.Requests[1].Complete();
+					await second.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Null(handler.PlatformView.Icon);
+
+					service.Requests[2].Complete();
+					await third.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.NotNull(handler.PlatformView.Icon);
+					Assert.Equal(MaterialButton.IconGravityTop, handler.PlatformView.IconGravity);
+					Assert.Equal((int)handler.PlatformView.Context.ToPixels(button.ContentLayout.Spacing), handler.PlatformView.IconPadding);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					foreach (var request in service.Requests)
+						request.Completion.TrySetCanceled();
+				}
+			});
+		}
+
+		sealed class DeferredButtonIconHandler : ButtonHandler
+		{
+			static readonly IPropertyMapper<IButton, IButtonHandler> IconMapper =
+				new PropertyMapper<IButton, IButtonHandler>(Mapper)
+				{
+					[nameof(IImage.Source)] = static (handler, _) =>
+						((DeferredButtonIconHandler)handler).IconLoad = handler.ImageSourceLoader.UpdateImageSourceAsync()
+				};
+
+			public DeferredButtonIconHandler() : base(IconMapper) { }
+
+			public Task IconLoad { get; private set; } = Task.CompletedTask;
+		}
+
+		sealed class DeferredButtonIconService : ImageSourceService, IImageSourceService<UriImageSource>
+		{
+			public List<Request> Requests { get; } = new();
+
+			public override Task<IImageSourceServiceResult<Drawable>?> GetDrawableAsync(
+				IImageSource imageSource, global::Android.Content.Context context, CancellationToken cancellationToken = default)
+			{
+				var request = new Request(cancellationToken);
+				Requests.Add(request);
+				return request.Completion.Task;
+			}
+
+			public sealed class Request(CancellationToken token)
+			{
+				public CancellationToken Token { get; } = token;
+				public TaskCompletionSource<IImageSourceServiceResult<Drawable>?> Completion { get; } =
+					new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				public void Complete()
+				{
+					var drawable = new ColorDrawable(global::Android.Graphics.Color.Red);
+					Completion.SetResult(new ImageSourceServiceResult(drawable, drawable.Dispose));
+				}
+			}
 		}
 
 		[Theory(DisplayName = "Button Icon has Correct Position"), Category(TestCategory.Layout)]

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 
@@ -26,6 +27,9 @@ namespace Microsoft.Maui.Platform
 #endif
 
 #if ANDROID
+		IImageSourcePart? _loadingImage;
+		CancellationToken _resetToken;
+
 		// This is a temporary workaround for Android so that images don't just keep vanishing
 		// We will have a better fix in the next release that's better integrated with Glide
 		internal bool CheckForImageLoadedOnAttached { get; set; }
@@ -49,6 +53,11 @@ namespace Microsoft.Maui.Platform
 
 		public void Reset()
 		{
+#if ANDROID
+			if (_loadingImage is not null)
+				_resetToken = SourceManager.Token;
+			_loadingImage = null;
+#endif
 			SourceManager.Reset();
 		}
 
@@ -59,10 +68,27 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+#if ANDROID
+			_resetToken = default;
+#endif
 			var token = SourceManager.BeginLoad();
 			var imageSource = Setter.ImageSourcePart;
 
-			if (imageSource?.Source is not null)
+#if ANDROID
+			if (token.IsCancellationRequested)
+				return;
+
+			var previousImage = _loadingImage;
+			_loadingImage = imageSource;
+			if (previousImage != imageSource)
+			{
+				previousImage?.UpdateIsLoading(false);
+				if (token.IsCancellationRequested)
+					return;
+			}
+#endif
+
+			if (imageSource?.Source is { } source)
 			{
 #if IOS || ANDROID || WINDOWS
 				_imageSourceServiceProvider ??= handler.GetRequiredService<IImageSourceServiceProvider>();
@@ -75,16 +101,34 @@ namespace Microsoft.Maui.Platform
 
 				SourceManager.CompleteLoad(result);
 #elif ANDROID
-				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token)
-					.ConfigureAwait(false);
+				// Keep completion on the UI thread, where new Android loads start.
+				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, SourceManager);
 
-				if (token.IsCancellationRequested)
+				if (token.IsCancellationRequested || SourceManager.Token != token)
 				{
 					result?.Dispose();
+
+					if (_resetToken == token)
+					{
+						_resetToken = default;
+						if (imageSource switch
+						{
+							IElement { Handler: null } => true,
+							IElement { Handler: { } attachedHandler } => imageSource.Source == source &&
+								attachedHandler == handler &&
+								(attachedHandler.PlatformView is null || attachedHandler.PlatformView == platformView),
+							_ => imageSource.Source == source
+						})
+						{
+							imageSource.UpdateIsLoading(false);
+						}
+					}
+
 					return;
 				}
 
 				SourceManager.CompleteLoad(result);
+				_loadingImage = null;
 #else
 				await Task.CompletedTask;
 #endif
@@ -98,12 +142,19 @@ namespace Microsoft.Maui.Platform
 #if ANDROID
 				if (platformView is global::Android.Widget.ImageView imageView)
 					PlatformGlide.ClearImageView(imageView);
+
+				if (token.IsCancellationRequested)
+					return;
 #endif
 				Setter.SetImageSource(null);
 #if ANDROID
-				CheckForImageLoadedOnAttached = false;
-				SourceManager.CompleteLoad(null);
-				imageSource?.UpdateIsLoading(false);
+				if (!token.IsCancellationRequested && SourceManager.Token == token)
+				{
+					CheckForImageLoadedOnAttached = false;
+					SourceManager.CompleteLoad(null);
+					_loadingImage = null;
+					imageSource?.UpdateIsLoading(false);
+				}
 #endif
 			}
 		}

@@ -14,8 +14,12 @@ namespace Microsoft.Maui.Platform
 			View destinationContext,
 			IImageSourceServiceProvider services,
 			Action<Drawable?> setImage,
-			CancellationToken cancellationToken = default)
+			CancellationToken cancellationToken = default,
+			ImageSourceServiceResultManager? sourceManager = null)
 		{
+			if (!OwnsLoadingState(sourceManager, cancellationToken))
+				return null;
+
 			image.UpdateIsLoading(false);
 
 			var context = destinationContext.Context;
@@ -28,12 +32,18 @@ namespace Microsoft.Maui.Platform
 				return null;
 
 			var imageSource = image.Source;
-			if (imageSource == null)
+			if (imageSource == null || !OwnsLoadingState(sourceManager, cancellationToken))
 				return null;
 
 			var events = image as IImageSourcePartEvents;
 
 			events?.LoadingStarted();
+			if (!OwnsLoadingState(sourceManager, cancellationToken))
+			{
+				events?.LoadingCompleted(false);
+				return null;
+			}
+
 			image.UpdateIsLoading(true);
 
 			try
@@ -57,7 +67,13 @@ namespace Microsoft.Maui.Platform
 					else
 					{
 						result = await service.GetDrawableAsync(imageSource, context, cancellationToken);
-						if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
+						applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
+						if (!applied)
+						{
+							result?.Dispose();
+							result = null;
+						}
+						else if (setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
 							setImage.Invoke(drawableResult.Value);
 					}
 
@@ -78,18 +94,13 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 
-				events?.LoadingCompleted(applied);
+				events?.LoadingCompleted(applied && OwnsLoadingState(sourceManager, cancellationToken));
 				return result;
 			}
-			catch (OperationCanceledException)
+			catch (Exception ex) when (ex is OperationCanceledException || cancellationToken.IsCancellationRequested ||
+				imageSource != image.Source || !destinationContext.IsAlive())
 			{
-				// no-op
-				events?.LoadingCompleted(false);
-			}
-			catch (Exception) when (cancellationToken.IsCancellationRequested)
-			{
-				// The load was cancelled (for example, the handler was disconnected), but the
-				// image source service reported it as a failure; treat it as a cancellation
+				// Report cancellation without applying a drawable or changing a newer load's state.
 				events?.LoadingCompleted(false);
 			}
 			catch (Exception ex)
@@ -99,8 +110,7 @@ namespace Microsoft.Maui.Platform
 			}
 			finally
 			{
-				// only mark as finished if we are still working on the same image
-				if (imageSource == image.Source)
+				if (imageSource == image.Source && OwnsLoadingState(sourceManager, cancellationToken))
 				{
 					image.UpdateIsLoading(false);
 				}
@@ -108,5 +118,8 @@ namespace Microsoft.Maui.Platform
 
 			return null;
 		}
+
+		static bool OwnsLoadingState(ImageSourceServiceResultManager? sourceManager, CancellationToken token) =>
+			sourceManager is null || (!token.IsCancellationRequested && sourceManager.Token == token);
 	}
 }

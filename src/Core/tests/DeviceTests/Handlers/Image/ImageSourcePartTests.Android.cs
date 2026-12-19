@@ -12,7 +12,7 @@ using Xunit;
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.Image)]
-	public class ImageSourcePartTests : CoreHandlerTestBase
+	public partial class ImageSourcePartTests : CoreHandlerTestBase
 	{
 		public enum NullLoadState
 		{

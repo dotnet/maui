@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Runtime;
+using Android.Widget;
 using Bumptech.Glide;
 using Bumptech.Glide.Request;
 using Microsoft.Maui.Controls;
@@ -16,6 +17,79 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ImageTests
 	{
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task DisconnectKeepsImageLoadingUntilRequestCompletes(bool reconnect, bool completeOnCancellation, bool clearSourceOnDisconnect) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var service = new DisconnectImageSourceService(completeOnCancellation);
+				EnsureHandlerCreated(builder => builder.ConfigureImageSources(
+					services => services.AddService<UriImageSource>(_ => service)));
+
+				var image = new Image { Source = new UriImageSource { Uri = new Uri("https://example.com/image.png") } };
+				var handler = CreateHandler<PendingLoadImageHandler>(image);
+				var pending = handler.SourceLoad;
+				bool? loadingAtDisconnect = null;
+				int loadingEnded = 0;
+				image.HandlerChanged += (_, _) =>
+				{
+					if (image.Handler is null)
+					{
+						loadingAtDisconnect = image.IsLoading;
+						if (clearSourceOnDisconnect)
+							image.Source = null;
+					}
+				};
+				image.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Image.IsLoading) && !image.IsLoading)
+					{
+						loadingEnded++;
+						image.IsAnimationPlaying = true;
+					}
+				};
+
+				try
+				{
+					Assert.True(image.IsLoading);
+					Assert.False(pending.IsCompleted);
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Null(image.Handler);
+					Assert.Equal(!completeOnCancellation, loadingAtDisconnect);
+					Assert.Equal(!completeOnCancellation, image.IsLoading);
+					Assert.Equal(completeOnCancellation ? 1 : 0, loadingEnded);
+					if (clearSourceOnDisconnect)
+						Assert.Null(image.Source);
+
+					var replacement = reconnect ? CreateHandler<PendingLoadImageHandler>(image) : null;
+					var notificationsBeforeCompletion = loadingEnded;
+
+					if (!completeOnCancellation)
+						service.First.SetResult(null);
+					await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(reconnect, image.IsLoading);
+					Assert.Equal(notificationsBeforeCompletion + (reconnect || completeOnCancellation ? 0 : 1), loadingEnded);
+					if (replacement is not null)
+					{
+						Assert.False(replacement.SourceLoad.IsCompleted);
+						service.Second.SetCanceled();
+						await replacement.SourceLoad.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.False(image.IsLoading);
+					}
+				}
+				finally
+				{
+					service.First.TrySetCanceled();
+					service.Second.TrySetCanceled();
+				}
+			});
+
 		[Fact]
 		public Task DrawableResourceIsNotReplacedByTheLoadItInterrupted() =>
 			ReplacePendingGlideLoad(GlideReplacement.DrawableResource);
@@ -265,6 +339,30 @@ namespace Microsoft.Maui.DeviceTests
 				var drawable = new ColorDrawable(global::Android.Graphics.Color.Blue);
 				return Task.FromResult<IImageSourceServiceResult<Drawable>>(
 					new ImageSourceServiceResult(drawable, drawable.Dispose));
+			}
+		}
+
+		sealed class DisconnectImageSourceService(bool completeOnCancellation) : ImageSourceService, IImageSourceService<UriImageSource>
+		{
+			public TaskCompletionSource<IImageSourceServiceResult> First { get; } = new(
+				completeOnCancellation ? TaskCreationOptions.None : TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource<IImageSourceServiceResult> Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool _started;
+
+			public override Task<IImageSourceServiceResult<Drawable>> GetDrawableAsync(
+				IImageSource imageSource, Context context, CancellationToken cancellationToken = default) =>
+				throw new NotSupportedException();
+
+			public override Task<IImageSourceServiceResult> LoadDrawableAsync(
+				IImageSource imageSource, ImageView imageView, CancellationToken cancellationToken = default)
+			{
+				if (_started)
+					return Second.Task;
+
+				_started = true;
+				if (completeOnCancellation)
+					cancellationToken.Register(static state => ((TaskCompletionSource<IImageSourceServiceResult>)state).TrySetResult(null), First);
+				return First.Task;
 			}
 		}
 

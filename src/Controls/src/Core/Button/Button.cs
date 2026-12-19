@@ -498,8 +498,8 @@ namespace Microsoft.Maui.Controls
 
 		void IImageSourcePart.UpdateIsLoading(bool isLoading)
 		{
-			if (!isLoading && _wasImageLoading)
-				Handler?.UpdateValue(nameof(ContentLayout));
+			if (!isLoading && _wasImageLoading && Handler is { PlatformView: not null } handler)
+				handler.UpdateValue(nameof(ContentLayout));
 
 			_wasImageLoading = isLoading;
 		}

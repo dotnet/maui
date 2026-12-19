@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using Android.Widget;
@@ -12,6 +13,36 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ImageHandlerTests
 	{
+		[Fact]
+		public Task ClearingSourceInLoadingStartedReportsUnsuccessfulCompletion() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var image = new ImageStub { Source = new CountedImageSourceStub(Colors.Blue) };
+				var events = new List<string>();
+				CancellationToken token = default;
+				image.LoadingStarted += () =>
+				{
+					events.Add("LoadingStarted");
+					var sourceHandler = (IImageHandler)image.Handler;
+					token = sourceHandler.SourceLoader.SourceManager.Token;
+					image.Source = null;
+					sourceHandler.UpdateValue(nameof(IImage.Source));
+				};
+				image.LoadingCompleted += successful => events.Add($"LoadingCompleted({successful})");
+				image.LoadingFailed += _ => events.Add("LoadingFailed");
+
+				var handler = CreateHandler<ImageHandler>(image);
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var service = Assert.IsType<CountedImageSourceServiceStub>(
+					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
+
+				Assert.True(token.IsCancellationRequested);
+				Assert.Equal(new[] { "LoadingStarted", "LoadingCompleted(False)" }, events);
+				Assert.False(service.LoadCancellationToken.CanBeCanceled);
+				Assert.False(image.IsLoading);
+				Assert.Null(handler.PlatformView.Drawable);
+			});
+
 		[Theory]
 		[InlineData("File")]
 		[InlineData("Uri")]
@@ -53,9 +84,10 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ImageHandlerTests<TImageHandler, TStub>
 	{
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task FailingLoadOnlyReportsFailureWhenNotCancelled(bool disconnectHandler)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task FailingLoadOnlyReportsFailureWhenNotCancelled(bool disconnectHandler, bool throwCancellation)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -70,7 +102,9 @@ namespace Microsoft.Maui.DeviceTests
 				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
 				var service = Assert.IsType<CountedImageSourceServiceStub>(
 					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
-				var failure = new InvalidOperationException("The image service failed.");
+				Exception failure = throwCancellation
+					? new OperationCanceledException()
+					: new InvalidOperationException("The image service failed.");
 				service.LoadException = failure;
 
 				var events = new List<string>();
@@ -124,6 +158,53 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Fact]
+		public Task ClearingSourceReportsCompletionForCancelledNullResult() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var image = new TStub();
+				var handler = CreateHandler<CountedImageHandler>(image);
+				using var previousDrawable = new ColorDrawable(Colors.Red.ToPlatform());
+				handler.PlatformView.SetImageDrawable(previousDrawable);
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var service = Assert.IsType<CountedImageSourceServiceStub>(
+					provider.GetRequiredImageSourceService<CountedImageSourceStub>());
+				service.ReturnNullOnCancellation = true;
+
+				var events = new List<string>();
+				image.LoadingStarted += () => events.Add("LoadingStarted");
+				image.LoadingCompleted += successful => events.Add($"LoadingCompleted({successful})");
+				image.LoadingFailed += _ => events.Add("LoadingFailed");
+
+				image.Source = new CountedImageSourceStub(Colors.Blue, true);
+				var pending = handler.SourceLoader.UpdateImageSourceAsync();
+
+				try
+				{
+					Assert.False(pending.IsCompleted);
+					Assert.Equal(new[] { "LoadingStarted" }, events);
+					Assert.True(image.IsLoading);
+					Assert.Same(previousDrawable, handler.PlatformView.Drawable);
+
+					image.Source = null;
+					await handler.SourceLoader.UpdateImageSourceAsync().WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.True(service.LoadCancellationToken.IsCancellationRequested);
+					Assert.False(image.IsLoading);
+					Assert.Null(handler.PlatformView.Drawable);
+					handler.ImageEvents.Clear();
+				}
+				finally
+				{
+					service.DoWork.Set();
+					await pending.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				Assert.Equal(new[] { "LoadingStarted", "LoadingCompleted(False)" }, events);
+				Assert.False(image.IsLoading);
+				Assert.Empty(handler.ImageEvents);
+				Assert.Null(handler.PlatformView.Drawable);
+			});
 
 		[Fact]
 		public async Task CancelledLoadThatFailsDoesNotClearReplacementImage()
