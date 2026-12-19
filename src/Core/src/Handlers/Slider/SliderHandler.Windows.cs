@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Handlers
 		Size? _thumbSize;
 		PointerEventHandler? _pointerPressedHandler;
 		PointerEventHandler? _pointerReleasedHandler;
+		bool _isValueChangedSubscribed;
 		bool _updatingStepValue;
 		bool _wasStepped;
 		double? _mappedContinuousStepFrequency;
@@ -49,7 +50,11 @@ namespace Microsoft.Maui.Handlers
 
 			platformView.Loaded -= OnPlatformViewLoaded;
 			platformView.PreviewKeyDown -= OnPreviewKeyDown;
-			platformView.ValueChanged -= OnPlatformValueChanged;
+			if (_isValueChangedSubscribed)
+			{
+				platformView.ValueChanged -= OnPlatformValueChanged;
+				_isValueChangedSubscribed = false;
+			}
 
 			platformView.RemoveHandler(UIElement.PointerPressedEvent, _pointerPressedHandler);
 			platformView.RemoveHandler(UIElement.PointerReleasedEvent, _pointerReleasedHandler);
@@ -219,8 +224,12 @@ namespace Microsoft.Maui.Handlers
 				if (thumb is not null)
 					_thumbSize = new Size(thumb.Width, thumb.Height);
 
-				platformView.ValueChanged -= OnPlatformValueChanged;
-				platformView.ValueChanged += OnPlatformValueChanged;
+				// Keep the first-load subscription ahead of callbacks added by apps after loading.
+				if (!_isValueChangedSubscribed)
+				{
+					platformView.ValueChanged += OnPlatformValueChanged;
+					_isValueChangedSubscribed = true;
+				}
 			}
 		}
 

@@ -5,6 +5,10 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Xunit;
 
@@ -12,6 +16,56 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderTests
 	{
+		[Fact]
+		public Task ContinuousWindowsSliderUpdatesManagedValueBeforeNativeSubscriberAfterReload()
+		{
+			var slider = new Slider(0, 10, 3);
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, async handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				var parent = Assert.IsAssignableFrom<MauiPanel>(VisualTreeHelper.GetParent(native));
+				var children = parent.CachedChildren;
+				int index = children.IndexOf(native);
+				Assert.InRange(index, 0, children.Count - 1);
+				var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				double? observedValue = null;
+				native.ValueChanged += ObserveValue;
+				native.Unloaded += OnUnloaded;
+				native.Loaded += OnLoaded;
+				try
+				{
+					native.Value = 4;
+					Assert.Equal(4d, observedValue);
+
+					children.RemoveAt(index);
+					await unloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					children.Insert(index, native);
+					await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(handler, slider.Handler);
+					Assert.Same(native, handler.PlatformView);
+					Assert.Equal(4d, slider.Value);
+
+					observedValue = null;
+					native.Value = 6;
+					Assert.Equal(6d, observedValue);
+				}
+				finally
+				{
+					native.ValueChanged -= ObserveValue;
+					native.Unloaded -= OnUnloaded;
+					native.Loaded -= OnLoaded;
+					if (!children.Contains(native))
+						children.Insert(index, native);
+				}
+
+				void ObserveValue(object sender, RangeBaseValueChangedEventArgs args) => observedValue = slider.Value;
+				void OnUnloaded(object sender, RoutedEventArgs args) => unloaded.TrySetResult();
+				void OnLoaded(object sender, RoutedEventArgs args) => loaded.TrySetResult();
+			});
+		}
+
 		[Fact]
 		public Task SteppedWindowsCorrectionRunsCustomValueMappingOnce()
 		{
