@@ -2258,18 +2258,21 @@ namespace Microsoft.Maui.DeviceTests
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null);
 				var property = UI.Xaml.Controls.NavigationView.PaneDisplayModeProperty;
-				var source = new UI.Xaml.Controls.NavigationView
+				var source = new UI.Xaml.Controls.ContentControl
 				{
-					PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact,
+					Content = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact,
 				};
 				var binding = new UI.Xaml.Data.Binding
 				{
 					Source = source,
-					Path = new UI.Xaml.PropertyPath(nameof(source.PaneDisplayMode)),
+					Path = new UI.Xaml.PropertyPath(nameof(source.Content)),
 					Mode = UI.Xaml.Data.BindingMode.OneWay,
 				};
 				if (useBinding)
+				{
 					nav.SetBinding(property, binding);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
+				}
 				else
 					nav.ClearValue(property);
 
@@ -2280,7 +2283,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
-					source.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
+					source.Content = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
 				}
 				else
@@ -2575,6 +2578,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var covered = CreateBasicTabbedPage();
 			int mapperUpdates = 0;
+			bool customize = false;
 			WSolidColorBrush? customBackground = null;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2583,7 +2587,7 @@ namespace Microsoft.Maui.DeviceTests
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
 					mapper.AppendToMapping(useBrush ? nameof(TabbedPage.BarBackground) : nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
 					{
-						if (ReferenceEquals(view, covered) && GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top)
+						if (customize && ReferenceEquals(view, covered) && GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top)
 						{
 							mapperUpdates++;
 							customBackground ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
@@ -2606,7 +2610,7 @@ namespace Microsoft.Maui.DeviceTests
 				nav.TopNavArea.Background = changeOnlyOpacity
 					? customBackground = new WSolidColorBrush(Colors.Purple.ToWindowsColor())
 					: new WSolidColorBrush(Colors.Blue.ToWindowsColor());
-				mapperUpdates = 0;
+				customize = true;
 
 				if (useBrush)
 				{
