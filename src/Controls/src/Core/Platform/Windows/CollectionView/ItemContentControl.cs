@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		IViewHandler _handler;
 		DataTemplate _currentTemplate;
 		bool _isMeasureInvalidationPending;
+		ItemTemplateContext _templateContext;
 
 		public ItemContentControl()
 		{
@@ -34,21 +35,48 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
 		{
-			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } item } context)
+			var previousContext = _templateContext;
+			var context = args.NewValue as ItemTemplateContext;
+			_templateContext = context;
+
+			var previousContainer = previousContext?.Container;
+			if (context is null)
+			{
+				if (previousContext is not null)
+				{
+					Realize(FormsDataContext, FormsDataTemplate, FormsContainer, MauiContext, previousContainer as ItemsView);
+				}
+
+				return;
+			}
+
+			var container = context.Container;
+			if (previousContext is null ||
+				!ReferenceEquals(previousContext.Item, context.Item) ||
+				!ReferenceEquals(previousContext.FormsDataTemplate, context.FormsDataTemplate) ||
+				!ReferenceEquals(previousContainer, container) ||
+				!ReferenceEquals(previousContext.MauiContext, context.MauiContext) ||
+				previousContext.IsHeaderOrFooter != context.IsHeaderOrFooter)
+			{
+				Realize(context.Item, context.FormsDataTemplate, container, context.MauiContext,
+					previousContainer as ItemsView, context.IsHeaderOrFooter);
+			}
+
+			if (context is not { RefreshBindingsAfterReset: true, Item: { } resetItem })
 			{
 				return;
 			}
 
 			context.RefreshBindingsAfterReset = false;
 			if (_visualElement is not { } element ||
-				!ReferenceEquals(context.Container, FormsContainer) ||
-				!ReferenceEquals(context.FormsDataTemplate, FormsDataTemplate) ||
-				!ReferenceEquals(item, element.BindingContext))
+				!ReferenceEquals(context, _templateContext) ||
+				container is null || context.FormsDataTemplate is null || context.MauiContext is null ||
+				!ReferenceEquals(resetItem, element.BindingContext))
 			{
 				return;
 			}
 
-			RefreshItemBindings(element, item);
+			RefreshItemBindings(element, resetItem);
 		}
 
 		static void RefreshItemBindings(Element element, object item)
@@ -93,6 +121,8 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal object ItemDataContext => DataContext is ItemTemplateContext context ? context.Item : FormsDataContext;
+
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),
 			new PropertyMetadata(default(IMauiContext), MauiContextChanged));
@@ -105,7 +135,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var itemContentControl = (ItemContentControl)d;
-			itemContentControl.Realize();
+			itemContentControl.RealizeFromExplicitProperties();
 		}
 
 		public IMauiContext MauiContext
@@ -126,7 +156,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var itemContentControl = (ItemContentControl)d;
-			itemContentControl.Realize();
+			itemContentControl.RealizeFromExplicitProperties();
 		}
 
 		public DataTemplate FormsDataTemplate
@@ -142,7 +172,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static void FormsDataContextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
 		{
 			var formsContentControl = (ItemContentControl)d;
-			formsContentControl.Realize();
+			formsContentControl.RealizeFromExplicitProperties();
 		}
 
 		public object FormsDataContext
@@ -158,7 +188,7 @@ namespace Microsoft.Maui.Controls.Platform
 		static void FormsContainerChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
 		{
 			var formsContentControl = (ItemContentControl)d;
-			formsContentControl.Realize();
+			formsContentControl.RealizeFromExplicitProperties();
 		}
 
 		public BindableObject FormsContainer
@@ -225,18 +255,23 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		internal void Realize()
+		void RealizeFromExplicitProperties()
 		{
-			var dataContext = FormsDataContext;
-			var dataTemplate = FormsDataTemplate;
-			var container = FormsContainer;
-			var mauiContext = MauiContext;
+			// WinUI updates individual bindings before DataContextChanged, including when a row leaves a template context.
+			if (_templateContext is null && DataContext is not ItemTemplateContext)
+			{
+				Realize(FormsDataContext, FormsDataTemplate, FormsContainer, MauiContext);
+			}
+		}
 
+		void Realize(object dataContext, DataTemplate dataTemplate, BindableObject container, IMauiContext mauiContext,
+			ItemsView previousItemsView = null, bool isHeaderOrFooter = false)
+		{
 			var itemsView = container as ItemsView;
 
-			if (itemsView != null && _handler?.VirtualView is Element e)
+			if ((previousItemsView ?? itemsView) is { } realizedOwner && _handler?.VirtualView is Element e)
 			{
-				itemsView.RemoveLogicalChild(e);
+				realizedOwner.RemoveLogicalChild(e);
 			}
 
 			if (dataContext is null || dataTemplate is null || container is null || mauiContext is null)
@@ -248,7 +283,7 @@ namespace Microsoft.Maui.Controls.Platform
 			// for our recycle check below
 			dataTemplate = dataTemplate.SelectDataTemplate(dataContext, container);
 
-			if (Content is null || _currentTemplate != dataTemplate)
+			if (Content is null || _currentTemplate != dataTemplate || !ReferenceEquals(_handler?.MauiContext, mauiContext))
 			{
 				// If the content has never been realized (i.e., this is a new instance), 
 				// or if we need to switch DataTemplates (because this instance is being recycled)
@@ -295,13 +330,13 @@ namespace Microsoft.Maui.Controls.Platform
 				Content = new ContentLayoutPanel(_handler.VirtualView);
 			}
 
-			if (!IsHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
+			if (!isHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)
-					isSelected = object.Equals(selectableItemsView.SelectedItem, FormsDataContext);
+					isSelected = object.Equals(selectableItemsView.SelectedItem, dataContext);
 				else
-					isSelected = selectableItemsView.SelectedItems.Contains(FormsDataContext);
+					isSelected = selectableItemsView.SelectedItems.Contains(dataContext);
 
 				if (isSelected)
 					UpdateIsSelected(isSelected);

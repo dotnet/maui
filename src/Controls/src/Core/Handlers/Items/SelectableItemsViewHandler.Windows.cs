@@ -226,7 +226,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					continue;
 				}
 
-				bool isSelected = object.Equals(ItemsView.SelectedItem, formsItemContentControl.FormsDataContext) || ItemsView.SelectedItems.Contains(formsItemContentControl.FormsDataContext);
+				var item = formsItemContentControl.ItemDataContext;
+				bool isSelected = object.Equals(ItemsView.SelectedItem, item) || ItemsView.SelectedItems.Contains(item);
 				formsItemContentControl.UpdateIsSelected(isSelected);
 			}
 		}
