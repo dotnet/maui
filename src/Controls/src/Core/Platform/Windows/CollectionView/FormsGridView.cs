@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal bool MeasuresAllHorizontalGridItems { get; } =
 			AppContext.TryGetSwitch(MeasureAllHorizontalGridItemsSwitch, out var enabled) && enabled;
+		internal bool UsesLegacyGroupFooterBehavior { get; } = GroupFooterItemTemplateContext.UseLegacyBehavior;
 		int _span;
 		ItemsWrapGrid _wrapGrid;
 		ContentControl _emptyViewContentControl;
@@ -496,8 +497,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
 		{
-			GroupFooterItemTemplateContext.EnsureSelectionDisabled(element, item);
 			base.PrepareContainerForItemOverride(element, item);
+			if (UsesLegacyGroupFooterBehavior)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: true);
+		}
+
+		protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+		{
+			if (UsesLegacyGroupFooterBehavior)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: false);
+			base.ClearContainerForItemOverride(element, item);
 		}
 
 		void UpdateEmptyViewVisibility(WVisibility visibility)
