@@ -12,6 +12,36 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Fact]
+		public Task MinimumRequestsSurviveContentTransitions()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { MinimumWidth = 180, MinimumHeight = 75 };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				Assert.Equal(180d, native.MinWidth);
+				Assert.Equal(75d, native.MinHeight);
+
+				checkBox.Content = "Text";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal(180d, native.MinWidth);
+				Assert.Equal(75d, native.MinHeight);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal(180d, native.MinWidth);
+				Assert.Equal(75d, native.MinHeight);
+
+				checkBox.MinimumWidth = double.NaN;
+				checkBox.MinimumHeight = double.NaN;
+				handler.UpdateValue(nameof(IView.MinimumWidth));
+				handler.UpdateValue(nameof(IView.MinimumHeight));
+				Assert.Equal(0d, native.MinWidth);
+				Assert.Equal(0d, native.MinHeight);
+			});
+		}
+
+		[Fact]
 		public Task NativeCheckBoxStartsAtGlyphOnlySize()
 		{
 			return InvokeOnMainThreadAsync(() =>

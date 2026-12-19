@@ -59,6 +59,10 @@ namespace Microsoft.Maui.Handlers
 				}
 			},
 #endif
+#if WINDOWS
+			[nameof(IView.MinimumWidth)] = MapMinimumWidth,
+			[nameof(IView.MinimumHeight)] = MapMinimumHeight,
+#endif
 			[nameof(ICheckBox.IsChecked)] = MapIsChecked,
 			[nameof(ICheckBox.Foreground)] = MapForeground,
 			[nameof(ICheckBoxContent.Content)] = static (handler, view) =>
