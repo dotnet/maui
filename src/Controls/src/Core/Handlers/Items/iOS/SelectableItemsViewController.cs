@@ -183,6 +183,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		string _selectionMappingThatEnabledItemTap;
 		bool _reapplyingSelectionMappingAfterItemTap;
 		bool _itemTapOptOutPending;
+		bool _updateSelectionWhenAttached;
 
 		internal void UpdateItemTapEnabled()
 		{
@@ -255,19 +256,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (index.Section > -1 && index.Item > -1)
 			{
-				// Ensure the selected index is updated after the collection view's items generation is completed
+				// Select once the collection view is in a window. A batch update on a collection view
+				// without a window makes the flow layout compute rows before it has been sized.
 				if (!CollectionView.IsLoaded())
 				{
-					CollectionView.PerformBatchUpdates(null, _ =>
-					{
-						ValidateAndSelectItem(selectedItem, originalSource);
-					});
+					_updateSelectionWhenAttached = true;
 				}
 				else
 				{
 					ValidateAndSelectItem(selectedItem, originalSource);
 				}
 			}
+		}
+
+		private protected override void AttachingToWindow()
+		{
+			base.AttachingToWindow();
+
+			if (!_updateSelectionWhenAttached)
+			{
+				return;
+			}
+
+			_updateSelectionWhenAttached = false;
+			UpdatePlatformSelection();
 		}
 
 		void ValidateAndSelectItem(object selectedItem, object originalSource)

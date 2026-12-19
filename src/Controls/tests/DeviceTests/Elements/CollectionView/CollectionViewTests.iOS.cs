@@ -2435,16 +2435,12 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			};
 
-			if (!useItems2)
-				Console.WriteLine($"TEST_DIAG: legacy {change}: creating the handler");
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
 				var platform = useItems2
 					? ((CollectionViewHandler2)collectionView.Handler).Controller.CollectionView
 					: ((CollectionViewHandler)collectionView.Handler).Controller.CollectionView;
 #pragma warning restore CS0618
-				if (!useItems2)
-					Console.WriteLine($"TEST_DIAG: legacy {change}: in window: {DescribeLegacyLayout(platform)}");
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
 				using var a = NSIndexPath.FromItemSection(0, 0);
 				using var b = NSIndexPath.FromItemSection(1, 0);
@@ -2452,8 +2448,6 @@ namespace Microsoft.Maui.DeviceTests
 				selectionDelegate.ItemDeselected(platform, a);
 				Assert.Empty(collectionView.SelectedItems);
 				selectionDelegate.ItemSelected(platform, b);
-				if (!useItems2)
-					Console.WriteLine($"TEST_DIAG: legacy {change}: {DescribeLegacyLayout(platform)}");
 
 				// Drain the queue used to deliver ItemTapped, then assert the exact sequence.
 				var drained = new TaskCompletionSource();
@@ -2462,19 +2456,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new object[] { "B" }, taps);
 				Assert.Empty(collectionView.SelectedItems);
 			});
-		}
-
-		// Logged before the layout pass in which legacy Mac Catalyst runs hang in the flow layout.
-		static string DescribeLegacyLayout(UICollectionView platform)
-		{
-			var description = $"frame {platform.Frame}, content {platform.ContentSize}, offset {platform.ContentOffset}, " +
-				$"data source {platform.DataSource?.GetType().Name}, sections {platform.NumberOfSections()}";
-			for (nint section = 0; section < platform.NumberOfSections(); section++)
-				description += $", items[{section}] {platform.NumberOfItemsInSection(section)}";
-			if (platform.CollectionViewLayout is UICollectionViewFlowLayout flow)
-				description += $", layout {flow.GetType().Name} item {flow.ItemSize} estimated {flow.EstimatedItemSize} " +
-					$"inset {flow.SectionInset} spacing {flow.MinimumInteritemSpacing}/{flow.MinimumLineSpacing} direction {flow.ScrollDirection}";
-			return description;
 		}
 
 		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
