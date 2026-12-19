@@ -1744,10 +1744,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public async Task NonloopingAppendSwitchControlsImmediatePositionLookup(bool synchronous,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool selectTail = true)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -1787,17 +1788,19 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(synchronous ? 3 : -1, adapter.GetPositionForItem("D"));
 						Assert.Equal(synchronous ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
 						if (scrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)
-							carousel.Position = adapter.ItemCount - 1;
+							carousel.Position = selectTail ? adapter.ItemCount - 1 : adapter.GetPositionForItem("B");
 					}
 					finally
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
 
-					var expectedPosition = synchronous || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ? 3 : 2;
+					var expectedPosition = !selectTail ? 1 :
+						synchronous || scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView ? 3 : 2;
 					await AssertEventually(() => observer.Events.Count >= 2 && adapter.ItemCount == 4 &&
 						carousel.Position == expectedPosition && Equals(carousel.CurrentItem, items[expectedPosition]) &&
-						GetPlatformPosition(handler) == expectedPosition);
+						GetPlatformPosition(handler) == expectedPosition,
+						message: "The position requested using the immediate adapter lookup did not reach the native carousel.");
 					Assert.Equal(synchronous ? new[] { "insert:3:1", "change:1:1" } :
 						new[] { "change:1:1", "insert:3:1" }, observer.Events);
 				}

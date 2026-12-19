@@ -1223,9 +1223,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var request = ++_positionRequest;
 			CancelStartupIndexScroll();
 
+			// A synchronous append can leave its collection callback pending even
+			// though the new position is already in the adapter.
 			if (carouselPosition >= 0 &&
 				adapter?.CollectionChangedDispatcher is { HasPendingChanges: true } dispatcher &&
-				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges) &&
+				(carouselPosition >= itemCount || dispatcher.HasPendingMainThreadChanges || (!Carousel.Loop && _noNeedForScroll)) &&
 				adapter.ItemsSource is ObservableItemsSource { OriginalCollection: { } items })
 			{
 				if (TryGetItemAt(items, carouselPosition, out var item))
