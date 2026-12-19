@@ -85,7 +85,7 @@ namespace Microsoft.Maui
 
 			platformView.Arrange(new global::Windows.Foundation.Rect(rect.X, rect.Y, rect.Width, rect.Height));
 
-			Handlers.ViewHandler.InvokeFrame(viewHandler, rect);
+			viewHandler.Invoke(nameof(IView.Frame), rect);
 		}
 
 		static double AdjustForExplicitSize(double externalConstraint, double explicitValue)
