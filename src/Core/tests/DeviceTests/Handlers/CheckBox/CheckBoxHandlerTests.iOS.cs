@@ -75,7 +75,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public Task ClipMasksGlyphAndViewContentTogether()
 		{
-			return InvokeOnMainThreadAsync(() =>
+			return InvokeOnMainThreadAsync(async () =>
 			{
 				var content = new LabelStub { Text = "Clipped content" };
 				var checkBox = new CheckBoxStub { Content = content, Clip = new RectangleShapeStub(10, 10) };
@@ -89,6 +89,7 @@ namespace Microsoft.Maui.DeviceTests
 				var group = glyph.Superview;
 				Assert.Same(group, child.Superview);
 				Assert.Same(host, group.Superview);
+				await checkBox.AssertHasContainer(true);
 				var mask = Assert.IsAssignableFrom<CAShapeLayer>(group.Layer.Mask);
 				Assert.Equal(group.Bounds.Size, mask.Path.BoundingBox.Size);
 
@@ -101,6 +102,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(handler.ContainerView);
 				Assert.Null(glyph.Superview);
 				Assert.Null(child.Superview);
+				await checkBox.AssertHasContainer(false);
 
 				checkBox.Content = content;
 				handler.UpdateValue(nameof(ICheckBoxContent.Content));
