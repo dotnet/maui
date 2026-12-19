@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal partial class FormsGridView : GridView, IEmptyView
 	{
+		readonly bool _disableGroupFooterHitTesting = GroupFooterItemTemplateContext.DisableHitTesting;
 		int _span;
 		ItemsWrapGrid _wrapGrid;
 		ContentControl _emptyViewContentControl;
@@ -176,6 +177,20 @@ namespace Microsoft.Maui.Controls.Platform
 			_formsEmptyView?.Arrange(new Rect(0, 0, finalSize.Width, finalSize.Height));
 
 			return base.ArrangeOverride(finalSize);
+		}
+
+		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+		{
+			base.PrepareContainerForItemOverride(element, item);
+			if (_disableGroupFooterHitTesting)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: true);
+		}
+
+		protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+		{
+			if (_disableGroupFooterHitTesting)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: false);
+			base.ClearContainerForItemOverride(element, item);
 		}
 
 		void UpdateEmptyViewVisibility(WVisibility visibility)

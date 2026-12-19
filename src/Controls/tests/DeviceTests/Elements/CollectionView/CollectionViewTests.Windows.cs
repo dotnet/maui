@@ -1924,6 +1924,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyGroupFooterCompatibilitySwitchDisablesHitTesting(bool useGridLayout)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				IsGrouped = true,
+				ItemsLayout = useGridLayout
+					? new GridItemsLayout(1, ItemsLayoutOrientation.Vertical)
+					: new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = new[] { new[] { "Item" } },
+				SelectionMode = SelectionMode.Single,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" }),
+				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { Text = "Group footer" })
+			};
+
+			const string switchName = "Microsoft.Maui.Controls.Windows.DisableLegacyCollectionViewGroupFooterHitTesting";
+			AppContext.TryGetSwitch(switchName, out var previousValue);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+				{
+					var list = handler.PlatformView;
+
+					await AssertEventually(() => list.Items.Count == 2 &&
+						list.ContainerFromIndex(0) is UIElement && list.ContainerFromIndex(1) is UIElement);
+
+					var footer = Assert.Single(list.Items.OfType<GroupFooterItemTemplateContext>());
+					var row = Assert.Single(list.Items.OfType<ItemTemplateContext>().Where(item => !ReferenceEquals(item, footer)));
+
+					Assert.False(((UIElement)list.ContainerFromItem(footer)).IsHitTestVisible);
+					Assert.True(((UIElement)list.ContainerFromItem(row)).IsHitTestVisible);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previousValue);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, SelectionMode.None)]
 		[InlineData(false, SelectionMode.Single)]
 		[InlineData(false, SelectionMode.Multiple)]
