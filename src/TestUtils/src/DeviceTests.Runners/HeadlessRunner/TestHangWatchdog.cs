@@ -58,7 +58,7 @@ sealed class TestHangWatchdog : IDisposable
 			.AppendLine(DescribeMainThread());
 		Console.Error.WriteLine(report);
 #if WINDOWS
-		MauiTestApplication.CaptureWindowsTestFailureDump(name);
+		MauiTestApplication.CaptureWindowsHangDump(name);
 #endif
 		Console.Out.Flush();
 		Console.Error.Flush();
