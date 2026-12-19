@@ -147,10 +147,9 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (!string.IsNullOrEmpty(value))
 			{
-				var span = value.AsSpan();
-				Span<Range> xy = stackalloc Range[3];
-				if (span.Split(xy, ',') == 2 && float.TryParse(span[xy[0]], NumberStyles.Number, CultureInfo.InvariantCulture, out var x)
-					&& float.TryParse(span[xy[1]], NumberStyles.Number, CultureInfo.InvariantCulture, out var y))
+				string[] xy = value.Split(',');
+				if (xy.Length == 2 && float.TryParse(xy[0], NumberStyles.Number, CultureInfo.InvariantCulture, out var x)
+					&& float.TryParse(xy[1], NumberStyles.Number, CultureInfo.InvariantCulture, out var y))
 				{
 					pointF = new PointF(x, y);
 					return true;
