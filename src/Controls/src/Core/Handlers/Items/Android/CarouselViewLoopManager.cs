@@ -8,17 +8,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		public const int LoopScale = 16384;
 
-		IItemsViewSource _itemsSource;
 		readonly Queue<ScrollToRequestEventArgs> _pendingScrollTo = new Queue<ScrollToRequestEventArgs>();
 
-		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
+		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal, int itemSourceCount)
 		{
-			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
+			if (itemSourceCount == 0 || recyclerView.GetLayoutManager() is not LinearLayoutManager linearLayoutManager)
 				return;
-			if (_itemsSource is null)
-				return;
-
-			var itemSourceCount = _itemsSource.Count;
 
 			var firstCompletelyItemVisible = linearLayoutManager.FindFirstCompletelyVisibleItemPosition();
 
@@ -42,15 +37,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void AddPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo.Enqueue(args);
 
-		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
+		internal void AddPendingStartupPosition(int position) => _pendingScrollTo.Enqueue(new StartupPositionScrollRequest(position));
+
+		internal void RemovePendingStartupPositions()
+		{
+			for (var remaining = _pendingScrollTo.Count; remaining > 0; remaining--)
+			{
+				var request = _pendingScrollTo.Dequeue();
+				if (request is not StartupPositionScrollRequest)
+					_pendingScrollTo.Enqueue(request);
+			}
+		}
+
+		sealed class StartupPositionScrollRequest(int position)
+			: ScrollToRequestEventArgs(position, -1, Microsoft.Maui.Controls.ScrollToPosition.Center, false);
+
+		public int GetGoToIndex(RecyclerView recyclerView, int newPosition, int itemSourceCount)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
 				return -1;
-
-			if (_itemsSource is null || _itemsSource.Count == 0)
-				return -1;
-
-			var itemSourceCount = _itemsSource.Count;
 
 			if (newPosition < 0 || newPosition >= itemSourceCount)
 			{
@@ -67,8 +72,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return GetNearestAdapterPosition(centerPosition, newPosition, itemSourceCount, adapterCount);
 		}
-
-		public void SetItemsSource(IItemsViewSource itemsSource) => _itemsSource = itemsSource;
 
 		static int GetNearestAdapterPosition(int currentAdapterPosition, int targetItemIndex, int itemCount, int adapterCount)
 		{
