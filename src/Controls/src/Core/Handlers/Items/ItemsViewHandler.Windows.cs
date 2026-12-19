@@ -431,13 +431,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			FindScrollViewer(ListViewBase);
 
-			_defaultHorizontalScrollVisibility = null;
-			_defaultVerticalScrollVisibility = null;
+			ResetDefaultScrollBarVisibility();
 
 			UpdateItemTemplate();
 			UpdateItemsSource();
 			UpdateScrollBarVisibility();
 			UpdateEmptyView();
+		}
+
+		private protected void ResetDefaultScrollBarVisibility()
+		{
+			_defaultHorizontalScrollVisibility = null;
+			_defaultVerticalScrollVisibility = null;
+		}
+
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		{
+			_defaultHorizontalScrollVisibility = horizontal;
+			_defaultVerticalScrollVisibility = vertical;
+		}
+
+		private protected void ReleaseScrollViewer()
+		{
+			if (_scrollViewer is not null)
+			{
+				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer = null;
+			}
 		}
 
 		void RemoveEmptyView()
@@ -544,6 +565,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_scrollViewer = scrollViewer;
 			_scrollViewer.ViewChanged += ScrollViewChanged;
+			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
+			_previousVerticalOffset = scrollViewer.VerticalOffset;
 		}
 
 		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)

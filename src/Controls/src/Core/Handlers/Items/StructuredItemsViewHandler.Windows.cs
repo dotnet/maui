@@ -2,9 +2,11 @@
 using System;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WASDKApp = Microsoft.UI.Xaml.Application;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
 using WListView = Microsoft.UI.Xaml.Controls.ListView;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSetter = Microsoft.UI.Xaml.Setter;
@@ -18,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		View _currentFooter;
 		WeakNotifyPropertyChangedProxy _layoutPropertyChangedProxy;
 		PropertyChangedEventHandler _layoutPropertyChanged;
+		ItemsLayoutOrientation _listViewOrientation;
 		const string ListViewItemStyleKey = "DefaultListViewItemStyle";
 		const string GridViewItemStyleKey = "DefaultGridViewItemStyle";
 		static WStyle _listViewItemStyle;
@@ -29,6 +32,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
+			if (Layout is LinearItemsLayout linearLayout)
+				_listViewOrientation = linearLayout.Orientation;
+
 			base.ConnectHandler(platformView);
 			UpdateItemsLayoutSubscription();
 		}
@@ -104,6 +110,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void UpdateItemsLayout()
 		{
+			if (RequiresNewListViewBase())
+			{
+				ReplaceListViewBase();
+				return;
+			}
+
 			var layoutChanged = UpdateItemsLayoutSubscription();
 
 			if (layoutChanged && ListViewBase is FormsGridView gridView && Layout is GridItemsLayout gridLayout)
@@ -112,6 +124,83 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			base.UpdateItemsLayout();
+		}
+
+		// The native control type depends on the layout kind (and orientation for linear layouts), so it can't be updated in place.
+		bool RequiresNewListViewBase() =>
+			(ListViewBase, Layout) switch
+			{
+				(FormsGridView, LinearItemsLayout) => true,
+				(FormsListView, GridItemsLayout) => true,
+				(FormsListView, LinearItemsLayout linearLayout) => _listViewOrientation != linearLayout.Orientation,
+				_ => false
+			};
+
+		void ReplaceListViewBase()
+		{
+			var oldListViewBase = PlatformView;
+
+			OnDisconnectHandler(oldListViewBase);
+			ReleaseScrollViewer();
+
+			// Release content that is reassigned to the new control; a UIElement can have only one parent.
+			oldListViewBase.ItemsSource = null;
+			oldListViewBase.Header = null;
+			oldListViewBase.Footer = null;
+			(oldListViewBase as IEmptyView)?.SetEmptyView(null, null);
+			_currentHeader?.DisconnectHandlers();
+			_currentFooter?.DisconnectHandlers();
+
+			var newListViewBase = CreatePlatformView();
+			PlatformView = newListViewBase;
+			OnConnectHandler(newListViewBase);
+
+			if (ContainerView is WrapperView)
+			{
+				ReconnectContainer();
+			}
+			else
+			{
+				ReplaceInParent(oldListViewBase, newListViewBase);
+			}
+
+			// Capture the new control's native defaults before the replay applies explicit scrollbar overrides;
+			// the cached defaults belong to the old control and the ItemsLayout mapping would recapture overridden values.
+			var horizontalDefault = ScrollViewer.GetHorizontalScrollBarVisibility(newListViewBase);
+			var verticalDefault = ScrollViewer.GetVerticalScrollBarVisibility(newListViewBase);
+			ResetDefaultScrollBarVisibility();
+			_mapper.UpdateProperties(this, VirtualView);
+			SetDefaultScrollBarVisibility(horizontalDefault, verticalDefault);
+		}
+
+		static void ReplaceInParent(FrameworkElement oldView, FrameworkElement newView)
+		{
+			switch (oldView.Parent)
+			{
+				// Use the owner's Content setter so it tracks the new view and keeps it inside its clip host.
+				case ContentPanel contentPanel when ReferenceEquals(contentPanel.Content, oldView):
+					contentPanel.Content = newView;
+					break;
+				case ContentPanelClipHost clipHost when ReferenceEquals(clipHost.Owner.Content, oldView):
+					clipHost.Owner.Content = newView;
+					break;
+				case Panel panel:
+#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
+					var children = panel is MauiPanel mauiPanel ? mauiPanel.CachedChildren : panel.Children;
+#pragma warning restore RS0030 // Do not use banned APIs
+					var index = children.IndexOf(oldView);
+					if (index >= 0)
+					{
+						children[index] = newView;
+					}
+					break;
+				case ContentControl contentControl:
+					contentControl.Content = newView;
+					break;
+				case WBorder border:
+					border.Child = newView;
+					break;
+			}
 		}
 
 		protected override ListViewBase SelectListViewBase()
