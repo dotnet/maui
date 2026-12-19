@@ -478,10 +478,8 @@ namespace Microsoft.Maui.Graphics.Skia
 
 			using (var context = new SkiaBitmapExportContext((int)(pattern.Width * scale), (int)(pattern.Height * scale), scale, disposeBitmap: false))
 			{
-				var canvas = context.Canvas;
-
-				canvas.Scale(scale, scale);
-				pattern.Draw(canvas);
+				context.ScaleForRasterization(scale, scale);
+				pattern.Draw(context.Canvas);
 
 				return context.Bitmap;
 			}
@@ -509,7 +507,7 @@ namespace Microsoft.Maui.Graphics.Skia
 				{
 				}
 
-				canvas.Scale(scaleX, scaleY);
+				context.ScaleForRasterization(scaleX, scaleY);
 				pattern.Draw(canvas);
 
 				if (currentFigure != null)
