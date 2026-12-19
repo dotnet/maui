@@ -210,9 +210,6 @@ namespace Microsoft.Maui.Platform
 
 		internal bool HasSoftInputOnlyBottomEdge => SafeAreaEdges.IsOnlySoftInput(GetSafeAreaRegionForEdge(3));
 
-		internal uint KeyboardInsetSession { get; set; }
-		internal bool UsesFullKeyboardInset { get; set; }
-
 		SafeAreaEdges? _previousEdges;
 
 		/// <summary>
