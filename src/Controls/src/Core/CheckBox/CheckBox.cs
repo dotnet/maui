@@ -33,6 +33,10 @@ namespace Microsoft.Maui.Controls
 				if (oldValue is View oldView)
 				{
 					checkBox.RemoveLogicalChild(oldView);
+					if (oldView.RealParent is null)
+					{
+						oldView.DisconnectHandlers();
+					}
 				}
 
 				if (newValue is View newView)

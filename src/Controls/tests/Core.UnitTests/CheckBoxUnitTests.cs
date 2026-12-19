@@ -1,3 +1,4 @@
+using Microsoft.Maui.Handlers;
 using Xunit;
 using static Microsoft.Maui.Controls.Core.UnitTests.VisualStateTestHelpers;
 
@@ -32,6 +33,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(checkBox, second.Parent);
 			Assert.Same(context, second.BindingContext);
 			Assert.Null(first.Parent);
+		}
+
+		[Theory]
+		[InlineData(HandlerDisconnectPolicy.Automatic)]
+		[InlineData(HandlerDisconnectPolicy.Manual)]
+		public void RemovingViewContentHonorsHandlerDisconnectPolicy(HandlerDisconnectPolicy policy)
+		{
+			var child = new Switch();
+			var content = new Grid { Children = { child } };
+			var checkBox = new CheckBox { Content = content };
+			HandlerProperties.SetDisconnectPolicy(content, policy);
+			var rootHandler = new ContentViewHandlerStub();
+			var childHandler = new ContentViewHandlerStub();
+			rootHandler.SetVirtualView(content);
+			childHandler.SetVirtualView(child);
+			Assert.Same(rootHandler, content.Handler);
+			Assert.Same(childHandler, child.Handler);
+
+			checkBox.Content = "Replacement";
+
+			Assert.Null(content.Parent);
+			if (policy == HandlerDisconnectPolicy.Manual)
+			{
+				Assert.Same(rootHandler, content.Handler);
+				Assert.Same(childHandler, child.Handler);
+				content.Handler.DisconnectHandler();
+				child.Handler.DisconnectHandler();
+			}
+			else
+			{
+				Assert.Null(content.Handler);
+				Assert.Null(child.Handler);
+			}
+		}
+
+		sealed class ContentViewHandlerStub() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+		{
+			protected override object CreatePlatformView() => new object();
 		}
 
 		[Fact]
