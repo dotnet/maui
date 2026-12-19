@@ -34,6 +34,8 @@ namespace Microsoft.Maui.Handlers
 					handler.UpdateValue(nameof(IView.Opacity));
 				}
 			},
+#endif
+#if __ANDROID__
 			[nameof(IView.FlowDirection)] = static (handler, view) =>
 			{
 				ViewMapper.UpdateProperty(handler, view, nameof(IView.FlowDirection));
@@ -42,8 +44,6 @@ namespace Microsoft.Maui.Handlers
 					checkBoxHandler.UpdateContentFlowDirection(view);
 				}
 			},
-#endif
-#if __ANDROID__
 			[nameof(IView.Opacity)] = static (handler, view) =>
 			{
 				if (handler.IsConnectingHandler() && handler.ContainerView is CheckBoxContentHost host &&

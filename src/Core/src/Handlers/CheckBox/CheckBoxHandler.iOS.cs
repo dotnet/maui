@@ -14,12 +14,12 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void SetupContainer() => SetupContainer(static bounds => new CheckBoxContentHost(bounds));
 
-		void UpdateContentFlowDirection(ICheckBox check)
+		internal void UpdateContentFlowDirection()
 		{
 			if (ContainerView is CheckBoxContentHost host)
 			{
 				host.HostedViewParent.SemanticContentAttribute = PlatformView.SemanticContentAttribute;
-				if ((check as ICheckBoxContent)?.Content is IView { FlowDirection: FlowDirection.MatchParent } child)
+				if ((VirtualView as ICheckBoxContent)?.Content is IView { FlowDirection: FlowDirection.MatchParent } child)
 				{
 					child.Handler?.UpdateValue(nameof(IView.FlowDirection));
 				}
@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				var child = content as IView;
 				host.SetContent(child, child?.ToPlatform(MauiContext ?? throw new InvalidOperationException("CheckBox content requires a MAUI context.")));
-				UpdateContentFlowDirection(VirtualView);
+				UpdateContentFlowDirection();
 			}
 
 			if (hadViewContent != (ContainerView is CheckBoxContentHost { HasContent: true }))

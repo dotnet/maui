@@ -25,6 +25,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID || IOS || MACCATALYST
+#if IOS || MACCATALYST
+		[Fact]
+		public Task InheritingContentFollowsParentFlowDirectionChanges()
+		{
+			var content = new HorizontalStackLayout { Children = { new Label { Text = "Content" } } };
+			var checkBox = new CheckBox { Content = content };
+			var layout = new VerticalStackLayout { FlowDirection = FlowDirection.LeftToRight, Children = { checkBox } };
+
+			return AttachAndRun(layout, _ =>
+			{
+				Assert.Equal(FlowDirection.MatchParent, checkBox.FlowDirection);
+				Assert.Equal(FlowDirection.MatchParent, content.FlowDirection);
+				var child = Assert.IsAssignableFrom<UIKit.UIView>(content.Handler.PlatformView);
+				var glyph = Assert.IsAssignableFrom<UIKit.UIView>(checkBox.Handler.PlatformView);
+
+				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.LeftToRight, child.EffectiveUserInterfaceLayoutDirection);
+				layout.FlowDirection = FlowDirection.RightToLeft;
+				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.RightToLeft, glyph.EffectiveUserInterfaceLayoutDirection);
+				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.RightToLeft, child.EffectiveUserInterfaceLayoutDirection);
+				layout.FlowDirection = FlowDirection.LeftToRight;
+				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.LeftToRight, child.EffectiveUserInterfaceLayoutDirection);
+			});
+		}
+#endif
+
 		[Fact]
 		public Task InheritingContentFollowsCheckBoxFlowDirectionChanges()
 		{
