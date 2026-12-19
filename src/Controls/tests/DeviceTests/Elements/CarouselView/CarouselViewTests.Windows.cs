@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reflection;
@@ -554,6 +555,1683 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, false, null)]
+		[InlineData(20, false, null)]
+		[InlineData(100, true, null)]
+		[InlineData(0, false, ScrollToMode.Element)]
+		[InlineData(0, false, ScrollToMode.Position)]
+		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport, ScrollToMode? invalidRequest)
+		{
+			SetupBuilder();
+			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation);
+			carouselView.PeekAreaInsets = new Thickness(0, peek);
+			if (smallViewport)
+			{
+				carouselView.HeightRequest = carouselView.WidthRequest = 100;
+				carouselView.ItemTemplate = new DataTemplate(() => new Label
+				{
+					Text = "Item", FontSize = 24,
+					HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center
+				});
+			}
+
+			bool requestedInvalidTarget = false;
+			if (invalidRequest.HasValue)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is not CarouselViewHandler handler)
+						return;
+
+					Assert.False(handler.InitialPositionSet);
+					var list = handler.PlatformView;
+					list.LayoutUpdated += ScrollToInvalidTarget;
+
+					void ScrollToInvalidTarget(object sender, object args)
+					{
+						if (!handler.InitialPositionSet
+							|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+							|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1)
+							return;
+
+						list.LayoutUpdated -= ScrollToInvalidTarget;
+						requestedInvalidTarget = true;
+						if (invalidRequest == ScrollToMode.Position)
+							carouselView.ScrollTo(items.Length, position: ScrollToPosition.Start, animate: false);
+						else
+							carouselView.ScrollTo(new object(), position: ScrollToPosition.Start, animate: false);
+						Assert.True(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+					}
+				};
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPhysicalPosition = -1;
+				var loopReady = await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					initialPhysicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition: 0);
+					return initialPhysicalPosition > 0
+						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
+				}, timeout: 10000);
+				var loopSource = GetPrivateField<object>(handler, "_loopableCollectionView");
+				Assert.True(loopReady, $"The initial item must have preceding loop items. " +
+					$"NativeCount={handler.PlatformView.Items.Count}, " +
+					$"Loop={GetPrivateProperty<bool>(loopSource, "IsLoopingEnabled")}, " +
+					$"SourceCount={GetPrivateProperty<int>(loopSource, "Count")}, " +
+					$"Offset={GetOffset(scrollViewer, orientation)}, PhysicalPosition={initialPhysicalPosition}, " +
+					$"Initialized={GetPrivateProperty<bool>(handler, "InitialPositionSet")}.");
+				if (invalidRequest.HasValue)
+					Assert.True(requestedInvalidTarget, "The request must run before startup chooses its native target.");
+
+				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
+				var initialOffset = GetOffset(scrollViewer, orientation);
+				Assert.True(initialOffset >= itemLength, "The initial offset must allow a backwards swipe.");
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
+
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+				Assert.InRange(GetCenterError(handler, scrollViewer, initialPhysicalPosition - 1, orientation), 0, 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(SnapPointsType.None, false, 0, false)]
+		[InlineData(SnapPointsType.None, false, 20, false)]
+		[InlineData(SnapPointsType.None, true, 0, false)]
+		[InlineData(SnapPointsType.None, true, 20, false)]
+		[InlineData(SnapPointsType.Mandatory, true, 0, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true, 0, false)]
+		[InlineData(SnapPointsType.Mandatory, false, 0, false)]
+		[InlineData(SnapPointsType.MandatorySingle, false, 0, false)]
+		[InlineData(SnapPointsType.None, false, 0, true)]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(SnapPointsType snapPointsType, bool animate, double peek, bool overrideAnimation)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = new StartupScrollObserverCarousel(items.Length, overrideAnimation)
+			{
+				HeightRequest = 200,
+				WidthRequest = 400,
+				PeekAreaInsets = new Thickness(0, peek),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = snapPointsType,
+					SnapPointsAlignment = SnapPointsAlignment.Start,
+				},
+				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
+				ItemsSource = items,
+				Loop = true,
+				CurrentItem = items[1],
+			};
+			if (!animate && !overrideAnimation)
+				carouselView.IsScrollAnimated = false;
+
+			Assert.Equal(animate || overrideAnimation, carouselView.IsScrollAnimated);
+			int scrollRequests = 0;
+			carouselView.ScrollToRequested += (_, _) => scrollRequests++;
+			bool? positionChangedDuringInitialization = null;
+			int selectionNotifications = 0;
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition == 1 && carouselView.Handler is CarouselViewHandler handler)
+				{
+					selectionNotifications++;
+					positionChangedDuringInitialization ??= !handler.InitialPositionSet
+						&& GetPrivateField<int>(handler, "_initialVerticalLoopIndex") == -1;
+				}
+			};
+			int? positionAtScrolled = null;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (carouselView.IsInitialTargetScroll(args))
+					positionAtScrolled ??= carouselView.Position;
+			};
+			Assert.Equal(0, carouselView.Position);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				Assert.True(position >= items.Length);
+				var itemHeight = GetItemContainer(handler, position).ActualHeight;
+				if (peek > 0)
+					Assert.True(scrollViewer.ViewportHeight - itemHeight > 2);
+				else
+					Assert.InRange(itemHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return carouselView.PositionAtInitialScroll.HasValue
+						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
+				}));
+				Assert.Equal(animate, positionChangedDuringInitialization);
+				Assert.Equal(2, scrollRequests);
+				Assert.Equal(1, selectionNotifications);
+				Assert.Equal(1, carouselView.PositionAtInitialScroll);
+				if (animate)
+					Assert.Equal(1, positionAtScrolled);
+				else if (overrideAnimation || snapPointsType != SnapPointsType.None)
+					Assert.Equal(0, positionAtScrolled);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, 1)]
+		[InlineData(true, false, 1)]
+		[InlineData(false, true, 1)]
+		[InlineData(true, true, 1)]
+		[InlineData(false, true, 3)]
+		public async Task AnimatedVerticalLoopStartupPublishesPositionInHandlerSubscriptionOrder(bool disableLoop, bool replaceSource, int expectedPosition)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var selectedItems = replaceSource ? CreateItems() : items;
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.ItemsSource = null;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				notifications.Add($"early request {args.Index} at {carouselView.Position}");
+				if (args.Index != 1)
+					return;
+
+				if (replaceSource)
+				{
+					carouselView.ItemsSource = selectedItems;
+					if (expectedPosition != 1)
+						carouselView.CurrentItem = selectedItems[expectedPosition];
+				}
+				if (disableLoop)
+					carouselView.Loop = false;
+			};
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is CarouselViewHandler)
+				{
+					carouselView.ItemsSource = items;
+					carouselView.ScrollToRequested += (_, args) => notifications.Add($"late request {args.Index} at {carouselView.Position}");
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(disableLoop ? physicalPosition == expectedPosition : physicalPosition >= items.Length);
+				string[] expectedNotifications = expectedPosition == 1
+					? ["early request 1 at 0", "position 1", "late request 1 at 1"]
+					: ["early request 1 at 0", $"early request {expectedPosition} at 0", $"position {expectedPosition}",
+						$"late request {expectedPosition} at {expectedPosition}", $"late request 1 at {expectedPosition}"];
+				Assert.Equal(expectedNotifications, notifications);
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Same(selectedItems[expectedPosition], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(false, ScrollToMode.Position)]
+		[InlineData(false, ScrollToMode.Element)]
+		public async Task NonAnimatedCenteredVerticalLoopPublishesStartupPositionAfterNativeViewChanged(
+			bool disableLoop,
+			ScrollToMode? invalidRequest)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				list.Loaded += OnLoaded;
+				carouselView.ItemsSource = items;
+
+				void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+				{
+					list.Loaded -= OnLoaded;
+					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
+					scrollViewer.ViewChanged += OnViewChanged;
+
+					void OnViewChanged(object nativeSender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs nativeArgs)
+					{
+						if (nativeArgs.IsIntermediate || GetCenteredPhysicalPosition(handler, scrollViewer, 1) < items.Length)
+							return;
+
+						scrollViewer.ViewChanged -= OnViewChanged;
+						notifications.Add($"native {carouselView.Position}");
+						if (disableLoop)
+							carouselView.Loop = false;
+						else if (invalidRequest == ScrollToMode.Position)
+							carouselView.ScrollTo(items.Length, position: ScrollToPosition.Start, animate: false);
+						else if (invalidRequest == ScrollToMode.Element)
+							carouselView.ScrollTo(new object(), position: ScrollToPosition.Start, animate: false);
+					}
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				if (disableLoop)
+				{
+					Assert.True(await Wait(() => !carouselView.Loop && !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+					Assert.Equal(["native 0"], notifications);
+					return;
+				}
+
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, 1, items[1]);
+				Assert.True(position >= items.Length);
+				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				Assert.InRange(GetItemContainer(handler, position).ActualHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
+				Assert.Equal(["native 0", "position 1"], notifications);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop(bool animate)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var requests = 0;
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				requests++;
+				carouselView.Loop = false;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1));
+				Assert.Equal(1, requests);
+				Assert.False(carouselView.Loop);
+				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 1, false)]
+		[InlineData(true, 3, false)]
+		[InlineData(false, 1, true)]
+		public async Task VerticalLoopStartupPreservesSelectionWhenRequestReplacesSource(bool overrideSelection, int expectedPosition, bool disableLoop)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = CreateItems();
+			Assert.NotSame(items[1], replacement[1]);
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var sourceReplaced = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != 1
+					|| args.ScrollToPosition != ScrollToPosition.Center || args.IsAnimated)
+					return;
+
+				Assert.Equal(0, carouselView.Position);
+				sourceReplaced = true;
+				carouselView.ItemsSource = replacement;
+				if (disableLoop)
+					carouselView.Loop = false;
+				if (overrideSelection)
+					carouselView.CurrentItem = replacement[3];
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(sourceReplaced);
+				Assert.True(disableLoop ? position == expectedPosition : position >= replacement.Length);
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Same(replacement[expectedPosition], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task VerticalLoopStartupPreservesCenteredRedirectWhenRequestReplacesSource(bool animate, bool overrideSelection)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = CreateItems();
+			var expectedPosition = overrideSelection ? 3 : 2;
+			var carouselView = CreateCarouselView(animate ? null : items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var sourceReplaced = false;
+
+			if (animate)
+			{
+				// Register after the handler so it publishes the initial animated position first.
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+					{
+						carouselView.ScrollToRequested += RedirectStartupScroll;
+						carouselView.ItemsSource = items;
+					}
+				};
+			}
+			else
+			{
+				carouselView.ScrollToRequested += RedirectStartupScroll;
+			}
+
+			void RedirectStartupScroll(object sender, ScrollToRequestEventArgs args)
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != 1
+					|| args.ScrollToPosition != ScrollToPosition.Center || args.IsAnimated != animate)
+					return;
+
+				Assert.Equal(animate ? 1 : 0, carouselView.Position);
+				sourceReplaced = true;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				carouselView.ItemsSource = replacement;
+				if (overrideSelection)
+					carouselView.CurrentItem = replacement[expectedPosition];
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition, replacement[expectedPosition]);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(sourceReplaced);
+				Assert.True(position >= replacement.Length);
+			});
+		}
+
+		[Fact]
+		public async Task VerticalLoopStartupClampsPositionWhenRequestReplacesSourceWithFewerItems()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = new[] { new object(), new object() };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = items.Length - 1;
+			Assert.Null(carouselView.CurrentItem);
+			bool sourceReplaced = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != items.Length - 1)
+					return;
+
+				sourceReplaced = true;
+				carouselView.ItemsSource = replacement;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(sourceReplaced);
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, 1, replacement[1]);
+				Assert.True(position >= replacement.Length);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+			});
+		}
+
+		sealed class StartupScrollObserverCarousel(int itemCount, bool overrideAnimation) : CarouselView
+		{
+			public override bool AnimateCurrentItemChanges => !overrideAnimation && base.AnimateCurrentItemChanges;
+
+			public int? PositionAtInitialScroll { get; private set; }
+
+			protected override void OnScrolled(ItemsViewScrolledEventArgs args)
+			{
+				base.OnScrolled(args);
+				if (IsInitialTargetScroll(args))
+					PositionAtInitialScroll ??= Position;
+			}
+
+			public bool IsInitialTargetScroll(ItemsViewScrolledEventArgs args) =>
+				args.VerticalOffset > 0 && args.CenterItemIndex == 1
+					&& Handler is CarouselViewHandler handler
+					&& handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
+					&& panel.FirstVisibleIndex >= itemCount;
+		}
+
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(1, true)]
+		[InlineData(1, false)]
+		public async Task LoopedVerticalCarouselCentersInitialSelectionWithoutSnapPoints(int initialPosition, bool selectByItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsScrollAnimated = false;
+			var scrollRequests = new List<ScrollToRequestEventArgs>();
+			carouselView.ScrollToRequested += (_, args) => scrollRequests.Add(args);
+			bool positionChanged = false;
+			bool selectionWasVisible = false;
+			if (selectByItem)
+			{
+				carouselView.CurrentItem = items[initialPosition];
+				carouselView.PositionChanged += (_, args) =>
+				{
+					if (positionChanged || args.CurrentPosition != initialPosition)
+						return;
+
+					positionChanged = true;
+					if (carouselView.Handler is not CarouselViewHandler handler
+						|| handler.PlatformView.GetChildren<WScrollViewer>().SingleOrDefault()?.VerticalOffset is not > 0
+						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel)
+						return;
+
+					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
+					{
+						if (index >= items.Length && index % items.Length == initialPosition
+							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement { ActualHeight: > 0 })
+						{
+							selectionWasVisible = true;
+							break;
+						}
+					}
+				};
+			}
+			else
+			{
+				if (initialPosition != 0)
+					carouselView.Position = initialPosition;
+				Assert.Null(carouselView.CurrentItem);
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, initialPosition);
+				Assert.True(position >= items.Length);
+				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
+				Assert.Equal(initialPosition, carouselView.Position);
+				Assert.Same(items[initialPosition], carouselView.CurrentItem);
+				Assert.Equal(selectByItem ? 2 : 1, scrollRequests.Count);
+				Assert.All(scrollRequests, request =>
+				{
+					Assert.Equal(ScrollToMode.Position, request.Mode);
+					Assert.Equal(initialPosition, request.Index);
+					Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+					Assert.False(request.IsAnimated);
+				});
+				if (selectByItem)
+					Assert.True(selectionWasVisible, "PositionChanged must follow native scrolling to the selected item.");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HandlerChangedObserverCanRedirectVerticalLoopStartup(bool animate)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			if (!animate)
+				carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var requests = new List<int>();
+			var allRequests = new List<int>();
+			carouselView.ScrollToRequested += (_, args) => allRequests.Add(args.Index);
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is CarouselViewHandler)
+					carouselView.ScrollToRequested += OnScrollToRequested;
+			};
+
+			void OnScrollToRequested(object sender, ScrollToRequestEventArgs args)
+			{
+				requests.Add(args.Index);
+				if (args.Index == 1)
+				{
+					Assert.Equal(animate, args.IsAnimated);
+					carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				}
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]) >= items.Length);
+				Assert.Equal([1, 2], requests);
+				Assert.Equal([1, 1, 2], allRequests);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task NonCenteredAttachmentScrollUsesSizedVerticalLoopSource(bool byItem, bool animate, bool issueLaterRequest)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var expectedPosition = issueLaterRequest ? 4 : 3;
+			var redirected = false;
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				if (redirected)
+					return;
+
+				redirected = true;
+				if (animate)
+					Assert.False(Assert.IsType<CarouselViewHandler>(carouselView.Handler).PlatformView.IsLoaded);
+				if (byItem)
+					carouselView.ScrollTo(items[3], position: ScrollToPosition.Start, animate: animate);
+				else
+				{
+					carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: animate);
+					if (animate)
+						Assert.Equal(3, carouselView.Position);
+				}
+			};
+
+			if (issueLaterRequest)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+					{
+						Assert.True(redirected);
+						carouselView.ScrollTo(expectedPosition, position: ScrollToPosition.Start, animate: true);
+						Assert.Equal(expectedPosition, carouselView.Position);
+					}
+				};
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(redirected);
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					if (carouselView.Position != expectedPosition || !ReferenceEquals(carouselView.CurrentItem, items[expectedPosition])
+						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
+						|| viewer.Content is not WUIElement content)
+						return false;
+
+					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
+					{
+						if (index >= items.Length && index % items.Length == expectedPosition
+							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement container
+							&& viewer.ViewportHeight - container.ActualHeight > 2
+							&& Math.Abs(container.TransformToVisual(content).TransformPoint(new WPoint()).Y - viewer.VerticalOffset) <= 1)
+							return true;
+					}
+
+					return false;
+				}), "The requested middle-copy item did not align to the start of the viewport.");
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectFromScrollToRequestedDuringVerticalLoopStartupDoesNotCrash()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = 1;
+			var layout = new Grid { Children = { carouselView } };
+			CarouselViewHandler disconnectedHandler = null;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (args.Index != 1 || carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				disconnectedHandler = handler;
+				((IElementHandler)handler).DisconnectHandler();
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				Assert.True(await Wait(() => disconnectedHandler is not null));
+				Assert.Null(((IElementHandler)disconnectedHandler).VirtualView);
+				Assert.False(disconnectedHandler.InitialPositionSet);
+				Assert.False(GetPrivateField<bool>(disconnectedHandler, "_isCarouselViewReady"));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task LoopedVerticalCarouselHonorsSelectionFromInitialScrollRequest(bool redirectByScrollTo, bool selectByItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var snapPointsType = selectByItem ? SnapPointsType.None : SnapPointsType.MandatorySingle;
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			if (selectByItem)
+				carouselView.CurrentItem = items[1];
+			else
+				carouselView.Position = 1;
+			bool redirected = false;
+			int requestCount = 0;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				requestCount++;
+				if (redirected || args.Index != 1)
+					return;
+
+				redirected = true;
+				if (redirectByScrollTo)
+					carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				else
+				{
+					var countBeforePositionChange = requestCount;
+					carouselView.Position = 2;
+					Assert.Equal(countBeforePositionChange, requestCount);
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2, selectedItem: items[2]);
+				Assert.True(redirected);
+				Assert.True(position >= items.Length);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingCurrentItemInsideInitialScrollRequestPublishesNestedRequest(bool animate)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			var redirected = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(ScrollToMode.Position, args.Mode);
+				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
+				Assert.Equal(animate, args.IsAnimated);
+				notifications.Add($"first request {args.Index} at {carouselView.Position}");
+				if (!redirected && args.Index == 1)
+				{
+					redirected = true;
+					carouselView.CurrentItem = items[2];
+					notifications.Add($"setter returned at {carouselView.Position}");
+				}
+			};
+			carouselView.ScrollToRequested += (_, args) =>
+				notifications.Add($"second request {args.Index} at {carouselView.Position}");
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+
+			var checkedBeforeLayout = false;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is CarouselViewHandler handler)
+				{
+					string[] expected = animate
+						? ["first request 1 at 0", "first request 2 at 0", "second request 2 at 0",
+							"position 2", "setter returned at 2", "second request 1 at 2"]
+						: ["first request 1 at 0", "first request 2 at 0", "second request 2 at 0",
+							"setter returned at 0", "second request 1 at 0"];
+					Assert.Equal(expected, notifications);
+					Assert.False(handler.InitialPositionSet);
+					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
+					checkedBeforeLayout = true;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(checkedBeforeLayout);
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]) >= items.Length);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedVerticalLoopStartupHonorsCenteredRedirectBeforeHandler(bool sourceAvailableAtAttachment)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(sourceAvailableAtAttachment ? items : null,
+				SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = true;
+			carouselView.CurrentItem = items[1];
+			int? positionAtRequest = null;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (positionAtRequest.HasValue || args.Mode != ScrollToMode.Position || args.Index != 1
+					|| args.ScrollToPosition != ScrollToPosition.Center || !args.IsAnimated)
+					return;
+
+				positionAtRequest = carouselView.Position;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+			};
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (!sourceAvailableAtAttachment && carouselView.Handler is CarouselViewHandler)
+					carouselView.ItemsSource = items;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2, selectedItem: items[2]);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.Equal(0, positionAtRequest);
+				Assert.True(GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition: 2) >= items.Length);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(0, false, false)]
+		[InlineData(1, true, false)]
+		[InlineData(1, false, false)]
+		[InlineData(1, true, true)]
+		public async Task MappingCurrentItemPublishesRequestBeforePositionWithoutScrollingBeforeLayout(int selectedIndex, bool animate, bool redirect)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[selectedIndex];
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(selectedIndex, args.Index);
+				Assert.Equal(ScrollToPosition.Center, args.ScrollToPosition);
+				Assert.Equal(animate, args.IsAnimated);
+				notifications.Add($"request at {carouselView.Position}");
+			};
+			carouselView.PositionChanged += (_, args) =>
+			{
+				notifications.Add($"position {args.CurrentPosition}");
+				if (redirect && args.CurrentPosition == selectedIndex)
+					carouselView.Position = 2;
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.False(handler.InitialPositionSet);
+					string[] expectedNotifications = redirect ? ["request at 0", "position 1", "position 2"]
+						: animate && selectedIndex != 0 ? ["request at 0", $"position {selectedIndex}"] : ["request at 0"];
+					Assert.Equal(expectedNotifications, notifications);
+					Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
+					Assert.Equal(redirect ? 2 : animate ? selectedIndex : 0, carouselView.Position);
+					Assert.Same(items[redirect ? 2 : selectedIndex], carouselView.CurrentItem);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task RestoringCurrentItemAfterClearBeforeLayoutPublishesNewScrollRequest()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var requests = new List<int>();
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				carouselView.ScrollToRequested += (_, args) => requests.Add(args.Index);
+				Assert.False(handler.InitialPositionSet);
+				carouselView.CurrentItem = null;
+				Assert.Empty(requests);
+				carouselView.CurrentItem = items[1];
+				Assert.Equal(1, Assert.Single(requests));
+				handler.UpdateValue(nameof(CarouselView.CurrentItem));
+				Assert.Single(requests);
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.Single(requests);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingSelectedItemAtSameIndexBeforeLayoutPublishesOneNewScrollRequest()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacements = CreateItems();
+			const int selectedIndex = 1;
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[selectedIndex];
+			var requests = new List<(int Index, object Item)>();
+			carouselView.ScrollToRequested += (_, args) => requests.Add((args.Index, carouselView.CurrentItem));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				try
+				{
+					Assert.Equal((selectedIndex, items[selectedIndex]), Assert.Single(requests));
+					Assert.False(handler.InitialPositionSet);
+
+					carouselView.ItemsSource = replacements;
+					carouselView.CurrentItem = replacements[selectedIndex];
+					Assert.Equal([(selectedIndex, items[selectedIndex]), (selectedIndex, replacements[selectedIndex])], requests);
+
+					handler.UpdateValue(nameof(CarouselView.CurrentItem));
+					Assert.Equal(2, requests.Count);
+					Assert.False(handler.InitialPositionSet);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingCurrentItemAgainBeforeLayoutPublishesSelectionAndRetargetsVerticalLoop(bool redirectFirstRequest)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				notifications.Add($"request {args.Index} at {carouselView.Position}");
+				if (redirectFirstRequest && args.Index == 1)
+					carouselView.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+			};
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			string[] expectedNotifications = redirectFirstRequest
+				? ["request 1 at 0", "request 3 at 0", "request 2 at 0", "position 2"]
+				: ["request 1 at 0", "position 1", "request 2 at 1", "position 2"];
+
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				Assert.False(handler.PlatformView.IsLoaded);
+				Assert.Equal(redirectFirstRequest ? 0 : 1, carouselView.Position);
+				carouselView.CurrentItem = items[2];
+				Assert.Equal(2, carouselView.Position);
+				handler.UpdateValue(nameof(CarouselView.CurrentItem));
+				Assert.DoesNotContain(handler.PlatformView.GetChildren<WScrollViewer>(), viewer => viewer.VerticalOffset > 0);
+				Assert.Equal(expectedNotifications, notifications);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(physicalPosition >= items.Length);
+				Assert.Equal([.. expectedNotifications, "request 2 at 2"], notifications);
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task VerticalLoopHonorsCurrentItemAfterItemsArriveFollowingFirstLayout(bool selectBeforeSource)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(null, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return GetPrivateField<bool>(handler, "_isCarouselViewReady");
+				}));
+				Assert.False(handler.InitialPositionSet);
+
+				if (selectBeforeSource)
+					carouselView.CurrentItem = items[3];
+
+				carouselView.ItemsSource = items;
+				if (!selectBeforeSource)
+					carouselView.CurrentItem = items[3];
+
+				Assert.Equal(3, carouselView.Position);
+				Assert.True(handler.InitialPositionSet);
+
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 3, items[3]);
+				Assert.True(physicalPosition >= items.Length);
+			});
+		}
+
+		[Theory]
+		[InlineData(120, false, true)]
+		[InlineData(-120, false, true)]
+		[InlineData(-120, true, true)]
+		[InlineData(-120, false, false)]
+		public async Task LoopedVerticalCarouselStillStartsAfterWheelBeforeTheInitialJump(int delta, bool isHorizontal, bool isSwipeEnabled)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
+			(double Offset, bool ScrollDisabled, double ScrollableHeight, bool StartupPending)? wheelResult = null;
+			Microsoft.UI.Xaml.Controls.ListViewBase list = null;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (list is not null)
+					list.LayoutUpdated -= SimulateBoundaryWheel;
+
+				list = null;
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				list = handler.PlatformView;
+				list.LayoutUpdated += SimulateBoundaryWheel;
+			};
+
+			void SimulateBoundaryWheel(object sender, object args)
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler || !handler.InitialPositionSet
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+					|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1
+					|| GetPrivateField<Microsoft.UI.Xaml.Input.PointerEventHandler>(handler, "_scrollViewerPointerWheelChanged") is null
+					|| list is null || GetPrivateField<WScrollViewer>(handler, "_scrollViewer") is not { } scrollViewer)
+					return;
+
+				list.LayoutUpdated -= SimulateBoundaryWheel;
+				var offset = scrollViewer.VerticalOffset;
+				var scrollDisabled = scrollViewer.VerticalScrollMode == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+				var scrollableHeight = scrollViewer.ScrollableHeight;
+				InvokeWheelListener(handler, delta, isHorizontal);
+				wheelResult = (offset, scrollDisabled, scrollableHeight, GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.True(wheelResult.HasValue, "The wheel must run before startup chooses its native target.");
+				var (offset, scrollDisabled, scrollableHeight, startupPending) = wheelResult.Value;
+				Assert.Equal(0d, offset);
+				Assert.Equal(!isSwipeEnabled, scrollDisabled);
+				if (delta < 0)
+					Assert.True(scrollableHeight > 0, "The offset must have room to move forward if vertical wheel input is accepted.");
+				Assert.True(startupPending);
+				Assert.True(physicalPosition >= items.Length);
+				Assert.Same(items[0], carouselView.CurrentItem);
+
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				if (!isSwipeEnabled)
+				{
+					carouselView.IsSwipeEnabled = true;
+					Assert.True(await Wait(() => scrollViewer.VerticalScrollMode != Microsoft.UI.Xaml.Controls.ScrollMode.Disabled));
+				}
+				await DrainDispatcherQueueAsync(scrollViewer);
+				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
+				var initialOffset = scrollViewer.VerticalOffset;
+				Assert.True(initialOffset >= itemHeight, "The initial offset must allow backward scrolling.");
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemHeight, ItemsLayoutOrientation.Vertical);
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task LoopedVerticalCarouselStillCentersAfterNoOpWheelDuringStartup(bool isHorizontal, bool isSwipeEnabled)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
+			(int Index, bool ScrollDisabled, bool StartupPending)? wheelResult = null;
+			// The base ViewChanged listener raises Scrolled before the carousel settles startup.
+			carouselView.Scrolled += (_, _) =>
+			{
+				if (wheelResult.HasValue || carouselView.Handler is not CarouselViewHandler handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+					|| GetPrivateField<bool>(handler, "_initialVerticalLoopScrollSettled")
+					|| handler.PlatformView.GetChildren<WScrollViewer>().FirstOrDefault() is not { } scrollViewer)
+					return;
+
+				var index = GetPrivateField<int>(handler, "_initialVerticalLoopIndex");
+				var offset = scrollViewer.VerticalOffset;
+				if (index < items.Length || offset <= 0 || offset >= scrollViewer.ScrollableHeight)
+					return;
+
+				var scrollDisabled = scrollViewer.VerticalScrollMode == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
+				InvokeWheelListener(handler, -120, isHorizontal);
+				wheelResult = (index, scrollDisabled, GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return wheelResult.HasValue;
+				}, timeout: 3000), "Wheel input must reach an issued, unsettled loop target with room to scroll.");
+				var (index, scrollDisabled, startupPending) = wheelResult.Value;
+				Assert.Equal(!isSwipeEnabled, scrollDisabled);
+				Assert.True(startupPending, "No-op wheel input must leave startup pending.");
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+
+				var centeredIndex = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 0, selectedItem: items[0]);
+				Assert.Equal(index, centeredIndex);
+				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, centeredIndex).ActualHeight > 2);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 2, 2)]
+		[InlineData(true, 2, 2)]
+		[InlineData(false, 0.25, 0)]
+		public async Task LoopedVerticalCarouselTracksUserScrollThatSupersedesIssuedStartup(bool wheelInput, double itemsToScroll, int expectedPosition)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(initialIndex >= items.Length);
+
+				// Keep an issued startup target pending while native scrolling moves away from it.
+				SetPrivateField(handler, "_initialVerticalLoopIndex", initialIndex);
+				SetPrivateField(handler, "_initialVerticalLoopScrollPending", true);
+				if (wheelInput)
+				{
+					InvokeWheelListener(handler, -120);
+					Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				}
+				else
+					InvokePrivateMethod(handler, "OnScrollViewerPointerPressed", scrollViewer, null);
+				try
+				{
+					var targetOffset = scrollViewer.VerticalOffset + itemsToScroll * GetItemContainer(handler, initialIndex).ActualHeight;
+					await ChangeViewAndWaitForSettleAsync(scrollViewer, targetOffset, ItemsLayoutOrientation.Vertical, disableAnimation: false);
+				}
+				finally
+				{
+					if (!wheelInput)
+						InvokePrivateMethod(handler, "OnScrollViewerPointerReleased", scrollViewer, null);
+				}
+
+				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Same(items[expectedPosition], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselTracksNativeScrollAfterStartupViewChanged()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.Mandatory, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			var issuedReplacement = false;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				list.Loaded += OnLoaded;
+
+				void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
+				{
+					list.Loaded -= OnLoaded;
+					var viewer = list.GetChildren<WScrollViewer>().Single();
+					viewer.ViewChanged += OnViewChanged;
+
+					void OnViewChanged(object nativeSender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs nativeArgs)
+					{
+						if (nativeArgs.IsIntermediate || !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+							|| GetCenteredPhysicalPosition(handler, viewer, 0) < items.Length)
+							return;
+
+						viewer.ViewChanged -= OnViewChanged;
+						issuedReplacement = viewer.ChangeView(null, viewer.VerticalOffset + 2 * viewer.ViewportHeight, null, true);
+					}
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]);
+				Assert.True(issuedReplacement);
+				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+			});
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselCentersStartupWhilePointerIsHeldStill()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			var pressedBeforeJump = false;
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				pressedBeforeJump = GetPrivateField<int>(handler, "_initialVerticalLoopIndex") < 0;
+				InvokePrivateMethod(handler, "OnScrollViewerPointerPressed", null, null);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				try
+				{
+					var index = await WaitForCenteredPositionAsync(handler, viewer, 0, items[0]);
+					Assert.True(pressedBeforeJump);
+					Assert.True(GetPrivateField<bool>(handler, "_isPointerPressed"));
+					Assert.True(index >= items.Length);
+					Assert.True(viewer.ViewportHeight - GetItemContainer(handler, index).ActualHeight > 2);
+				}
+				finally
+				{
+					InvokePrivateMethod(handler, "OnScrollViewerPointerReleased", viewer, null);
+				}
+			});
+		}
+
+		static void InvokeWheelListener(CarouselViewHandler handler, int delta, bool isHorizontal = false)
+		{
+			// WinUI supplies the routed event args; substitute only the values read from them.
+			var previous = handler.ScrollViewerWheelInputProvider;
+			handler.ScrollViewerWheelInputProvider = (_, _) => (delta, isHorizontal);
+			try
+			{
+				var listener = GetPrivateField<Microsoft.UI.Xaml.Input.PointerEventHandler>(handler, "_scrollViewerPointerWheelChanged");
+				// Exercise the subscription without relying on the sender object's identity.
+				listener(new object(), null);
+			}
+			finally
+			{
+				handler.ScrollViewerWheelInputProvider = previous;
+			}
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselRetargetsStartupScrollAfterItemsAreAdded()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var initialItem = items[0];
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			bool appended = false;
+			bool positionChanged = false;
+			carouselView.PositionChanged += (_, _) => positionChanged = true;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (appended || args.VerticalOffset <= 0)
+					return;
+
+				appended = true;
+				items.Add(new object());
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => appended));
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 0);
+				Assert.True(position >= items.Count);
+				Assert.Equal(0, carouselView.Position);
+				Assert.Same(initialItem, carouselView.CurrentItem);
+				Assert.False(positionChanged);
+
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+				position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				Assert.True(position >= items.Count);
+				Assert.True(await Wait(() => carouselView.Position == 3 && ReferenceEquals(carouselView.CurrentItem, items[3])));
+			});
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselRetargetsStartupAfterPositionChangedAddsAnItem()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var initialItem = items[1];
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = initialItem;
+			bool appended = false;
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (!appended && args.CurrentPosition == 1)
+				{
+					appended = true;
+					items.Add(new object());
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => appended && !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				Assert.True(position >= items.Count);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(initialItem, carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselRetargetsPendingStartupScroll()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			bool redirected = false;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (redirected || args.VerticalOffset <= 0)
+					return;
+
+				redirected = true;
+				carouselView.Position = 2;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CurrentItemChangedFromStartupScrolledPublishesScrollRequest(bool redirect)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			ScrollToRequestEventArgs selectionRequest = null;
+			bool pendingAfterRequest = false;
+			double offsetBeforeRequest = 0, offsetAfterRequest = 0;
+			var changedSelection = false;
+			var expectedPosition = redirect ? 3 : 2;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (changedSelection && args.Index == 2)
+				{
+					selectionRequest = args;
+					if (redirect)
+						carouselView.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				}
+			};
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (changedSelection || args.VerticalOffset <= 0
+					|| carouselView.Handler is not CarouselViewHandler { InitialPositionSet: true } handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"))
+					return;
+
+				changedSelection = true;
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				offsetBeforeRequest = viewer.VerticalOffset;
+				carouselView.CurrentItem = items[2];
+				offsetAfterRequest = viewer.VerticalOffset;
+				pendingAfterRequest = GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, viewer, expectedPosition, items[expectedPosition]) >= items.Length);
+				Assert.NotNull(selectionRequest);
+				Assert.Equal(ScrollToPosition.Center, selectionRequest.ScrollToPosition);
+				Assert.False(selectionRequest.IsAnimated);
+				Assert.True(pendingAfterRequest);
+				Assert.Equal(offsetBeforeRequest, offsetAfterRequest);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselHonorsScrollToDuringStartup(bool scrollToEqualItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			string equalItem = null;
+			if (scrollToEqualItem)
+			{
+				const string target = "Target item";
+				items[3] = target;
+				equalItem = new string(target.ToCharArray());
+				Assert.NotSame(target, equalItem);
+			}
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			bool redirected = false;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (redirected || args.VerticalOffset <= 0
+					|| carouselView.Handler is not CarouselViewHandler handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"))
+					return;
+
+				redirected = true;
+				if (scrollToEqualItem)
+					carouselView.ScrollTo(equalItem, position: ScrollToPosition.Start, animate: false);
+				else
+					carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => redirected && carouselView.Position == 3));
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				Assert.True(position >= items.Length);
+				Assert.Equal(3, carouselView.Position);
+				Assert.Same(items[3], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task LoopedVerticalCarouselReconcilesStartupSelectionAfterSourceChanges(bool replaceImmediately, bool redirectOnReconciliation)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = replaceImmediately || redirectOnReconciliation ? CreateItems() : items;
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			carouselView.IsScrollAnimated = false;
+			bool sourceChanged = false;
+			if (redirectOnReconciliation)
+			{
+				carouselView.CurrentItemChanged += (_, args) =>
+				{
+					if (ReferenceEquals(args.CurrentItem, replacement[1]))
+						carouselView.CurrentItem = replacement[3];
+				};
+			}
+
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (!sourceChanged && args.CurrentPosition == 1)
+				{
+					sourceChanged = true;
+					carouselView.ItemsSource = replaceImmediately ? replacement : null;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() => sourceChanged));
+				if (!replaceImmediately)
+				{
+					Assert.Null(carouselView.ItemsSource);
+					await DrainDispatcherQueueAsync(handler.PlatformView);
+					carouselView.ItemsSource = replacement;
+				}
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				var selectedPosition = redirectOnReconciliation ? 3 : 1;
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, selectedPosition, replacement[selectedPosition]);
+				Assert.True(position >= replacement.Length);
+				Assert.Equal(selectedPosition, carouselView.Position);
+				Assert.Same(replacement[selectedPosition], carouselView.CurrentItem);
+
+				carouselView.CurrentItem = replacement[2];
+				position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2, selectedItem: replacement[2]);
+				Assert.True(position >= replacement.Length);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(replacement[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false, SnapPointsType.MandatorySingle)]
+		[InlineData(false, false, SnapPointsType.MandatorySingle)]
+		[InlineData(true, true, SnapPointsType.None)]
+		[InlineData(false, true, SnapPointsType.None)]
+		[InlineData(true, true, SnapPointsType.MandatorySingle)]
+		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem, bool animate, SnapPointsType snapPointsType)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			carouselView.CurrentItem = items[1];
+			var requests = new List<int>();
+			if (redirectByItem && animate)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+						carouselView.ScrollToRequested += (_, args) => requests.Add(args.Index);
+				};
+			}
+			bool redirected = false;
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (redirected || args.CurrentPosition != 1)
+					return;
+
+				redirected = true;
+				if (redirectByItem)
+					carouselView.CurrentItem = items[2];
+				else
+					carouselView.Position = 2;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				if (redirectByItem && animate)
+					Assert.Equal(2, Assert.Single(requests));
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(SnapPointsType.MandatorySingle, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true)]
+		[InlineData(SnapPointsType.None, false)]
+		[InlineData(SnapPointsType.None, true)]
+		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash(SnapPointsType snapPointsType, bool animated)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animated;
+			carouselView.CurrentItem = items[1];
+			Assert.Equal(0, carouselView.Position);
+			var layout = new Grid { Children = { carouselView } };
+			var disconnected = new TaskCompletionSource<(IElementHandler Handler, Microsoft.UI.Xaml.Controls.ListViewBase List)>(
+				TaskCreationOptions.RunContinuationsAsynchronously);
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition != 1 || carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					disconnected.TrySetResult((handler, list));
+				}
+				catch (Exception exception)
+				{
+					disconnected.TrySetException(exception);
+				}
+			};
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var (disconnectedHandler, disconnectedList) = await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+				var handler = Assert.IsType<CarouselViewHandler>(disconnectedHandler);
+				Assert.Null(disconnectedHandler.VirtualView);
+				Assert.False(handler.InitialPositionSet);
+				Assert.False(GetPrivateField<bool>(handler, "_isCarouselViewReady"));
+				Assert.Null(disconnectedList.ItemsSource);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselHonorsCurrentItemChangedOverrideDuringStartup(bool animate)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animate;
+			var requests = new List<(int Index, object CurrentItem)>();
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				Assert.Equal(animate, args.IsAnimated);
+				requests.Add((args.Index, carouselView.CurrentItem));
+			};
+			bool redirected = false;
+			carouselView.CurrentItemChanged += (_, args) =>
+			{
+				if (!redirected && ReferenceEquals(args.CurrentItem, items[0]))
+				{
+					redirected = true;
+					carouselView.CurrentItem = items[2];
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				if (animate)
+					Assert.Equal([(2, items[2])], requests);
+				else
+					Assert.Equal([(0, items[0]), (2, items[2])], requests);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(5)]
+		public async Task LoopedIndexLookupHandlesEmptyAndUnknownItems(int count)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var items = Enumerable.Range(0, count).Select(_ => new object()).ToArray();
+				var source = new Microsoft.UI.Xaml.Data.CollectionViewSource { Source = items };
+				var loop = new LoopableCollectionView(source.View) { IsLoopingEnabled = true, CenterMode = true };
+				try
+				{
+					Assert.Equal(-1, loop.IndexOf(new object()));
+					for (int index = 0; index < items.Length; index++)
+					{
+						var physicalIndex = loop.IndexOf(items[index]);
+						Assert.True(physicalIndex > count);
+						Assert.Equal(index, physicalIndex % count);
+						Assert.Same(items[index], loop[physicalIndex]);
+					}
+				}
+				finally
+				{
+					loop.CleanUp();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RepeatedScrollViewerDiscoveryDoesNotDuplicateViewChanging()
 		{
@@ -584,6 +2262,44 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(
 					nativeViewChangingEvents,
 					GetPrivateField<int>(handler, "_centerRequestVersion") - initialCenterRequestVersion);
+			});
+		}
+
+		[Fact]
+		public async Task ReplacedScrollViewerIgnoresObsoleteViewChangedCallback()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+			carouselView.RemainingItemsThreshold = 100;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				var callbackField = typeof(ItemsViewHandler<CarouselView>).GetField(
+					"_scrollViewerViewChanged",
+					BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(callbackField);
+				var obsoleteCallback = Assert.IsType<EventHandler<Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>>(
+					callbackField.GetValue(handler));
+				var replacementViewer = new WScrollViewer();
+				InvokePrivateMethod(handler, "OnScrollViewerFound", replacementViewer);
+				var currentCallback = Assert.IsType<EventHandler<Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>>(
+					callbackField.GetValue(handler));
+				Assert.NotSame(obsoleteCallback, currentCallback);
+
+				int scrolled = 0;
+				int thresholdReached = 0;
+				carouselView.Scrolled += (_, _) => scrolled++;
+				carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReached++;
+
+				obsoleteCallback(scrollViewer, null);
+				Assert.Equal(0, scrolled);
+				Assert.Equal(0, thresholdReached);
+
+				currentCallback(replacementViewer, null);
+				Assert.Equal(1, scrolled);
+				Assert.Equal(1, thresholdReached);
 			});
 		}
 
@@ -1790,6 +3506,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingItemsSourceFromScrolledSkipsRemainingItemsThreshold()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.NotNull(handler.PlatformView.ItemsSource);
+				carouselView.RemainingItemsThreshold = 0;
+				int thresholdNotifications = 0;
+				carouselView.RemainingItemsThresholdReached += (_, _) => thresholdNotifications++;
+				bool clearedSource = false;
+				carouselView.Scrolled += (_, _) =>
+				{
+					clearedSource = true;
+					carouselView.ItemsSource = null;
+				};
+
+				handler.HandleScroll(scrollViewer);
+
+				Assert.True(clearedSource);
+				Assert.Null(carouselView.ItemsSource);
+				Assert.Null(handler.PlatformView.ItemsSource);
+				Assert.Same(carouselView, ((IElementHandler)handler).VirtualView);
+				Assert.Equal(0, thresholdNotifications);
+			});
+		}
+
+		[Fact]
 		public async Task NestedNativeScrollRestoresOuterPositionAttribution()
 		{
 			SetupBuilder();
@@ -1820,8 +3567,8 @@ namespace Microsoft.Maui.DeviceTests
 				SetPrivateField(handler, "_isPositionUpdateFromCollection", true);
 				SetPrivateField(handler, "_hasCurrentItemUpdateFromScroll", true);
 				SetPrivateField(handler, "_currentItemUpdateFromScroll", new object());
-				SetPrivateField(handler, "_hasCurrentItemUpdateFromCollection", true);
-				SetPrivateField(handler, "_currentItemUpdateFromCollection", new object());
+				SetPrivateField(handler, "_hasInternalCurrentItemUpdate", true);
+				SetPrivateField(handler, "_internalCurrentItemUpdate", new object());
 				SetPrivateField(handler, "_collectionCurrentItemOverride", new object());
 				SetPrivateField(handler, "_collectionItemsSource", new ArrayList());
 				SetPrivateField(handler, "_isRecentering", true);
@@ -1854,8 +3601,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(GetPrivateField<bool>(handler, "_isPositionUpdateFromCollection"));
 				Assert.False(GetPrivateField<bool>(handler, "_hasCurrentItemUpdateFromScroll"));
 				Assert.Null(GetPrivateField<object>(handler, "_currentItemUpdateFromScroll"));
-				Assert.False(GetPrivateField<bool>(handler, "_hasCurrentItemUpdateFromCollection"));
-				Assert.Null(GetPrivateField<object>(handler, "_currentItemUpdateFromCollection"));
+				Assert.False(GetPrivateField<bool>(handler, "_hasInternalCurrentItemUpdate"));
+				Assert.Null(GetPrivateField<object>(handler, "_internalCurrentItemUpdate"));
 				Assert.Null(GetPrivateField<object>(handler, "_collectionCurrentItemOverride"));
 				Assert.Null(GetPrivateField<IList>(handler, "_collectionItemsSource"));
 				Assert.False(GetPrivateField<bool>(handler, "_isRecentering"));
@@ -1949,7 +3696,8 @@ namespace Microsoft.Maui.DeviceTests
 		static async Task<int> WaitForCenteredPositionAsync(
 			CarouselViewHandler handler,
 			WScrollViewer scrollViewer,
-			int logicalPosition)
+			int logicalPosition,
+			object selectedItem = null)
 		{
 			var orientation = handler.VirtualView.ItemsLayout.Orientation;
 			bool isReady = await Wait(
@@ -1957,11 +3705,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handler.PlatformView.UpdateLayout();
 					return GetViewportLength(scrollViewer, orientation) > 0
-						&& GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition) >= 0;
+						&& GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition) >= 0
+						&& (selectedItem is null || (handler.VirtualView.Position == logicalPosition
+							&& ReferenceEquals(handler.VirtualView.CurrentItem, selectedItem)));
 				},
 				timeout: 3000);
 
 			var physicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition);
+			if (isReady)
+				return physicalPosition;
+
 			Assert.True(
 				isReady,
 				$"CarouselView did not finish its layout and centering. " +
@@ -1980,7 +3733,9 @@ namespace Microsoft.Maui.DeviceTests
 			ItemsLayoutOrientation orientation)
 		{
 			var itemsPanel = handler.PlatformView.ItemsPanelRoot as Microsoft.UI.Xaml.Controls.ItemsStackPanel;
-			var containers = Enumerable.Range(0, handler.PlatformView.Items.Count)
+			var first = Math.Max(0, itemsPanel?.FirstVisibleIndex ?? 0);
+			var last = Math.Min(handler.PlatformView.Items.Count - 1, itemsPanel?.LastVisibleIndex ?? -1);
+			var containers = Enumerable.Range(first, Math.Max(0, Math.Min(16, last - first + 1)))
 				.Select(index =>
 				{
 					if (handler.PlatformView.ContainerFromIndex(index) is not WFrameworkElement container)
@@ -1989,7 +3744,7 @@ namespace Microsoft.Maui.DeviceTests
 					return $"{index}:length={GetItemLength(container, orientation)},center={GetCenteredOffset(handler, scrollViewer, index, orientation)}";
 				});
 
-			return $"Items={handler.PlatformView.Items.Count},Source={handler.VirtualView.ItemsSource.Cast<object>().Count()}," +
+			return $"Items={handler.PlatformView.Items.Count},Source={handler.VirtualView.ItemsSource?.Cast<object>().Count() ?? 0}," +
 				$"Visible={itemsPanel?.FirstVisibleIndex}-{itemsPanel?.LastVisibleIndex}," +
 				$"Containers=[{string.Join(";", containers)}]";
 		}

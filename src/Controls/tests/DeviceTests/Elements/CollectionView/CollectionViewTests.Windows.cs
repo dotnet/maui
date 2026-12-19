@@ -1206,6 +1206,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LegacyCollectionViewClearsNativeItemsSourceOnDisconnect()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new Controls.DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var listView = handler.PlatformView;
+				Assert.NotNull(listView.ItemsSource);
+				Assert.NotEmpty(listView.Items);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(listView.ItemsSource);
+				Assert.Empty(listView.Items);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task LegacyHeaderAndFooterTemplatesAreCleanedUpOnDisconnect()
 		{
 			SetupBuilder();
