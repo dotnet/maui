@@ -379,6 +379,47 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task LoopingIndexlessAppendRefreshesVirtualAdapter()
+		{
+			SetupBuilder();
+			var items = new LoopingReplayItems { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				Position = 1,
+				CurrentItem = "B",
+				IsScrollAnimated = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) % 3 == 1 && Equals(carousel.CurrentItem, "B"));
+
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				var virtualCount = adapter.ItemCount;
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.AppendWithoutIndex("D");
+					Assert.Equal(new[] { "reset" }, observer.Events);
+					Assert.Equal(virtualCount, adapter.ItemCount);
+					Assert.Equal("D", adapter.ItemsSource.GetItem(3));
+					await AssertEventually(() => GetPlatformPosition(handler) % 4 == 1 && Equals(carousel.CurrentItem, "B"));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, 3, -1)]
 		[InlineData(true, false, 4, 3)]
@@ -2993,6 +3034,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class LoopingReplayItems : ObservableCollection<string>
 		{
+			public void AppendWithoutIndex(string item)
+			{
+				Items.Add(item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
 			public void PrependWithReset(string item)
 			{
 				CheckReentrancy();

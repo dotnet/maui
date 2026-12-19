@@ -344,6 +344,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
+			// A recovered source index is useful for replay but cannot describe an
+			// insertion into every virtual cycle of a looping adapter.
+			if (args is MarshalingObservableCollection.RecoveredAddEventArgs &&
+				_container is CarouselView { Loop: true } && _notifier is AdapterNotifier { UsesCarouselAdapter: true })
+			{
+				_notifier.NotifyDataSetChanged(itemsInserted: true);
+				return;
+			}
+
 			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 			startIndex = AdjustPositionForHeader(startIndex);
 			var count = args.NewItems.Count;

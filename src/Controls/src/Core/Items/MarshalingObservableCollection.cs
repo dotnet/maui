@@ -94,6 +94,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal sealed class RecoveredAddEventArgs(IList items, int index)
+			: NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, items, index)
+		{
+		}
+
 		public event NotifyCollectionChangedEventHandler CollectionChanged;
 
 		void OnCollectionChanged(NotifyCollectionChangedEventArgs args)
@@ -406,7 +411,7 @@ namespace Microsoft.Maui.Controls
 						index = legacyIndex;
 				}
 			}
-			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+			return index < 0 ? null : new RecoveredAddEventArgs(added, index);
 		}
 
 		internal static int FindInsertionIndex(IList before, IList after, IList added)
