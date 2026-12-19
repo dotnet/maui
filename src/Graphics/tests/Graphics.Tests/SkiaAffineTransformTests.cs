@@ -35,15 +35,54 @@ public class SkiaAffineTransformTests
 
 		using var expectedCanvas = new SKCanvas(expected);
 		using var paint = new SKPaint { Color = SKColors.Red, IsAntialias = true };
-		expectedCanvas.Translate(3, 4);
 		expectedCanvas.Save();
-		// Specify the native matrix independently of MAUI's conversion helper.
-		expectedCanvas.Concat(new SKMatrix(m11, m21, m31, m12, m22, m32, 0, 0, 1));
+		// The existing translation is applied before the affine transform.
+		expectedCanvas.SetMatrix(new SKMatrix(m11, m21, 3 * m11 + 4 * m21 + m31, m12, m22, 3 * m12 + 4 * m22 + m32, 0, 0, 1));
 		expectedCanvas.DrawRect(10, 10, 8, 6, paint);
 		expectedCanvas.Restore();
+		expectedCanvas.Translate(3, 4);
 		paint.Color = SKColors.Blue;
 		expectedCanvas.DrawRect(60, 60, 5, 5, paint);
 
 		Assert.Equal(expected.Pixels, actual.Pixels);
+	}
+
+	[Fact]
+	public void BitmapExportConcatenationScalesGeometryOnce()
+	{
+		using var context = new SkiaBitmapExportContext(80, 60, 1);
+		var canvas = context.Canvas;
+		canvas.Antialias = false;
+		canvas.FillColor = Colors.Red;
+		canvas.ConcatenateTransform(Matrix3x2.CreateScale(2));
+		canvas.FillRectangle(0, 0, 10, 10);
+
+		Assert.Equal(SKColors.Red, context.Bitmap.GetPixel(19, 19));
+		Assert.Equal(0, context.Bitmap.GetPixel(20, 19).Alpha);
+		Assert.Equal(0, context.Bitmap.GetPixel(19, 20).Alpha);
+	}
+
+	[Theory]
+	[InlineData(1, 10)]
+	[InlineData(2, 20)]
+	public void ConcatenatedTranslationUsesDisplayScaleInsteadOfDrawableZoom(float zoom, int expectedWidth)
+	{
+		using var bitmap = new SKBitmap(80, 60);
+		bitmap.Erase(SKColors.Transparent);
+		using var native = new SKCanvas(bitmap);
+		using var skia = new SkiaCanvas { Canvas = native, DisplayTransformScale = 2 };
+		var canvas = new ScalingCanvas(skia);
+		canvas.Scale(2, 2);
+		canvas.Scale(zoom, zoom);
+		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(10, 5));
+		canvas.Antialias = false;
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(0, 0, 5, 5);
+
+		Assert.Equal(0, bitmap.GetPixel(19, 10).Alpha);
+		Assert.Equal(0, bitmap.GetPixel(20, 9).Alpha);
+		Assert.Equal(SKColors.Red, bitmap.GetPixel(20, 10));
+		Assert.Equal(SKColors.Red, bitmap.GetPixel(19 + expectedWidth, 10));
+		Assert.Equal(0, bitmap.GetPixel(20 + expectedWidth, 10).Alpha);
 	}
 }

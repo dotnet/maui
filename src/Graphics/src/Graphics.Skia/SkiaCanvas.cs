@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Graphics.Skia
 	/// <remarks>
 	/// SkiaCanvas provides a implementation of the standard canvas drawing operations using the SkiaSharp graphics library.
 	/// </remarks>
-	public class SkiaCanvas : AbstractCanvas<SkiaCanvasState>, IBlurrableCanvas
+	public class SkiaCanvas : AbstractCanvas<SkiaCanvasState>, IBlurrableCanvas, INativeAffineTransformCanvas
 	{
 		private readonly SkiaCanvasStateService _stateService;
 
@@ -45,6 +45,8 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// Gets the display scale factor used by the canvas.
 		/// </summary>
 		public override float DisplayScale => _displayScale;
+
+		internal float DisplayTransformScale { get; set; } = 1;
 
 		/// <summary>
 		/// Gets or sets the underlying SkiaSharp canvas.
@@ -830,7 +832,10 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			_canvas.Concat(transform.AsMatrix());
+			// Post-concatenation uses output coordinates, so only display density scales its offset.
+			transform.M31 *= DisplayTransformScale;
+			transform.M32 *= DisplayTransformScale;
+			_canvas.SetMatrix(SKMatrix44.Concat(_canvas.TotalMatrix44, new SKMatrix44(transform.AsMatrix())));
 		}
 
 		public override void SaveState()
