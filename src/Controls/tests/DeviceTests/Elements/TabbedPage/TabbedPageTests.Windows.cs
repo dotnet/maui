@@ -341,6 +341,35 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task TopTabTextResourcesCanBeReplacedIndividually(bool selected)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var first = selected ? "TopNavigationViewItemForegroundSelected" : "TopNavigationViewItemForeground";
+				var later = selected ? "TopNavigationViewItemForegroundSelectedPointerOver" : "TopNavigationViewItemForegroundPointerOver";
+				if (selected)
+					nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				else
+					nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Purple));
+				var resources = nav.TopNavArea.Resources;
+				var firstBrush = resources[first];
+
+				var replacement = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				resources[later] = replacement;
+
+				Assert.Same(replacement, resources[later]);
+				Assert.True(HasLocalResource(resources, first));
+				Assert.Same(firstBrush, resources[first]);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ColorReplayRestoresDefaultTabsDuringThemeRefresh(bool exitDuringIndicatorUpdate)
 		{
 			SetupBuilder();
