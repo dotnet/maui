@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -16,6 +18,143 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class XamlIncrementalHotReloadHandlerTests : BaseTestFixture
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
+		const string StrongUpdateRequestedSubscriptionsSwitch = "Microsoft.Maui.RuntimeFeature.UseStrongHotReloadUpdateRequestedSubscriptions";
+
+		[Fact]
+		public async Task UpdateRequestedDoesNotRootSubscriber()
+		{
+			var subscriber = SubscribeToUpdateRequested();
+			try
+			{
+				Assert.False(await subscriber.WaitForCollect(), "UpdateRequested should not keep its subscriber alive.");
+			}
+			finally
+			{
+				if (subscriber.Target is RequestedSubscriber target)
+					HotReloadDiagnostics.UpdateRequested -= target.OnRequested;
+			}
+		}
+
+		[Fact]
+		public async Task UpdateRequestedDeliversToLiveSubscriberAfterCollection()
+		{
+			var subscriber = new RequestedSubscriber();
+			SubscribeToUpdateRequested(subscriber);
+			try
+			{
+				await TestHelpers.Collect();
+
+				HotReloadDiagnostics.OnUpdateRequested([], []);
+
+				Assert.Equal(1, subscriber.Requests);
+			}
+			finally
+			{
+				HotReloadDiagnostics.UpdateRequested -= subscriber.OnRequested;
+			}
+		}
+
+		[Fact]
+		public async Task UpdateRequestedCompatibilitySwitchRetainsCapturingHandlerUntilRemoved()
+		{
+			var previous = AppContext.TryGetSwitch(StrongUpdateRequestedSubscriptionsSwitch, out var enabled) && enabled;
+			var requests = new List<HotReloadRequestedEventArgs>();
+			AppContext.SetSwitch(StrongUpdateRequestedSubscriptionsSwitch, true);
+			WeakReference handler;
+			try
+			{
+				handler = SubscribeCapturingUpdateRequestedHandler(requests);
+			}
+			finally
+			{
+				AppContext.SetSwitch(StrongUpdateRequestedSubscriptionsSwitch, previous);
+			}
+
+			try
+			{
+				await TestHelpers.Collect();
+
+				HotReloadDiagnostics.OnUpdateRequested([], []);
+				Assert.Single(requests);
+			}
+			finally
+			{
+				UnsubscribeCapturingUpdateRequestedHandler(handler);
+			}
+
+			HotReloadDiagnostics.OnUpdateRequested([], []);
+			Assert.Single(requests);
+			Assert.False(await handler.WaitForCollect(), "Removing the subscription should release the handler.");
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeCapturingUpdateRequestedHandler(List<HotReloadRequestedEventArgs> requests)
+		{
+			EventHandler<HotReloadRequestedEventArgs> handler = (_, args) => requests.Add(args);
+			HotReloadDiagnostics.UpdateRequested += handler;
+			return new WeakReference(handler);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void UnsubscribeCapturingUpdateRequestedHandler(WeakReference handler)
+		{
+			if (handler.Target is EventHandler<HotReloadRequestedEventArgs> callback)
+				HotReloadDiagnostics.UpdateRequested -= callback;
+		}
+
+		[Fact]
+		public void UpdateRequestedRemovesLastMulticastMatchAndIsolatesExceptions()
+		{
+			var calls = new List<int>();
+			EventHandler<HotReloadRequestedEventArgs> first = (_, _) => calls.Add(1);
+			EventHandler<HotReloadRequestedEventArgs> second = (_, _) => calls.Add(2);
+			EventHandler<HotReloadRequestedEventArgs> throwing = (_, _) =>
+			{
+				calls.Add(3);
+				throw new InvalidOperationException("Diagnostic subscriber failed.");
+			};
+			var pair = first + second;
+			HotReloadDiagnostics.UpdateRequested += pair;
+			HotReloadDiagnostics.UpdateRequested += throwing;
+			HotReloadDiagnostics.UpdateRequested += pair;
+			try
+			{
+				HotReloadDiagnostics.OnUpdateRequested([], []);
+				Assert.Equal(new[] { 1, 2, 3, 1, 2 }, calls);
+
+				calls.Clear();
+				HotReloadDiagnostics.UpdateRequested -= pair;
+				HotReloadDiagnostics.UpdateRequested += first;
+				HotReloadDiagnostics.UpdateRequested -= first;
+				HotReloadDiagnostics.OnUpdateRequested([], []);
+				Assert.Equal(new[] { 1, 2, 3 }, calls);
+			}
+			finally
+			{
+				HotReloadDiagnostics.UpdateRequested -= pair;
+				HotReloadDiagnostics.UpdateRequested -= pair;
+				HotReloadDiagnostics.UpdateRequested -= throwing;
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeToUpdateRequested()
+		{
+			var subscriber = new RequestedSubscriber();
+			SubscribeToUpdateRequested(subscriber);
+			return new WeakReference(subscriber);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void SubscribeToUpdateRequested(RequestedSubscriber subscriber)
+			=> HotReloadDiagnostics.UpdateRequested += subscriber.OnRequested;
+
+		sealed class RequestedSubscriber
+		{
+			public int Requests { get; private set; }
+
+			public void OnRequested(object? sender, HotReloadRequestedEventArgs args) => Requests++;
+		}
 
 		[Fact]
 		public void DisabledHotReloadDoesNotTrackOrUpdateInstances()
