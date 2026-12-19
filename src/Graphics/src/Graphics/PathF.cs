@@ -391,11 +391,12 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		public void Open()
 		{
-			if (_operations.Count > 0 && _operations[_operations.Count - 1] == PathOperation.Close)
+			var lastOperation = _operations.Count - 1;
+			if (lastOperation >= 0 && _operations[lastOperation] == PathOperation.Close)
 			{
-				_subPathsClosed.RemoveAt(_subPathCount - 1);
-				_subPathsClosed.Add(false);
-				_operations.RemoveAt(_operations.Count - 1);
+				if (_subPathCount > 0 && !IsEmptyClose(lastOperation))
+					_subPathsClosed[_subPathCount - 1] = false;
+				_operations.RemoveAt(lastOperation);
 			}
 
 			Invalidate();
@@ -930,12 +931,15 @@ namespace Microsoft.Maui.Graphics
 					_subPathCount++;
 					_subPathsClosed.Add(false);
 				}
-				else if (operation == PathOperation.Close && _subPathCount > 0)
+				else if (operation == PathOperation.Close && _subPathCount > 0 && !IsEmptyClose(i))
 				{
 					_subPathsClosed[_subPathCount - 1] = true;
 				}
 			}
 		}
+
+		// Deleting the only arc in a closed figure leaves its Close available to Open(), but no geometry.
+		bool IsEmptyClose(int index) => index == 0 || _operations[index - 1] == PathOperation.Close;
 
 		private void RemoveAllAfter(int pointIndex, int segmentIndex, int arcIndex, int arcClockwiseIndex)
 		{
@@ -1102,8 +1106,7 @@ namespace Microsoft.Maui.Graphics
 								segmentIndex + 1 < _operations.Count)
 							{
 								var nextOperation = _operations[segmentIndex + 1];
-								// Keep a start for Close too, so Open() cannot reopen the preceding figure.
-								keepFigureStart = nextOperation is PathOperation.Close or PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
+								keepFigureStart = nextOperation is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
 							}
 
 							if (keepFigureStart)
@@ -1282,7 +1285,7 @@ namespace Microsoft.Maui.Graphics
 				}
 				else if (operation == PathOperation.Close)
 				{
-					path.Close();
+					path?.Close();
 					path = null;
 				}
 			}
@@ -1306,8 +1309,13 @@ namespace Microsoft.Maui.Graphics
 			var arcClockwise = new List<bool>(_arcClockwise);
 			arcClockwise.Reverse();
 
-			var operations = new List<PathOperation>(_operations);
-			operations.Reverse();
+			var operations = new List<PathOperation>(_operations.Count);
+			for (var i = _operations.Count - 1; i >= 0; i--)
+			{
+				var operation = _operations[i];
+				if (operation != PathOperation.Close || !IsEmptyClose(i))
+					operations.Add(operation);
+			}
 
 			var segmentClosed = false;
 			var segmentStart = -1;
@@ -1942,6 +1950,9 @@ namespace Microsoft.Maui.Graphics
 							flattenedPath.LineTo(point);
 						break;
 					case PathOperation.Close:
+						if (IsEmptyClose(i))
+							break;
+
 						flattenedPath.Close();
 						if (!includeSubPaths)
 						{

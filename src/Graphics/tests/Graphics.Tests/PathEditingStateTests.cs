@@ -79,21 +79,44 @@ public class PathEditingStateTests
 		path.RemoveSegment(arcIndex);
 
 		var figureIndex = previousFigure ? 1 : 0;
-		Assert.Equal(arcIndex + 2, path.OperationCount);
-		Assert.Equal(PathOperation.Move, path.GetSegmentType(arcIndex));
-		Assert.Equal(new PointF(30, 20), path.LastPoint);
-		Assert.True(path.IsSubPathClosed(figureIndex));
+		Assert.Equal(arcIndex + 1, path.OperationCount);
+		Assert.Equal(PathOperation.Close, path.GetSegmentType(arcIndex));
+		Assert.Equal(figureIndex, path.SubPathCount);
+		Assert.Equal(figureIndex, path.Separate().Count);
+		Assert.Equal(arcIndex, path.Reverse().OperationCount);
 		path.Open();
 
-		Assert.Equal(arcIndex + 1, path.OperationCount);
-		Assert.Equal(figureIndex + 1, path.SubPathCount);
+		Assert.Equal(arcIndex, path.OperationCount);
+		Assert.Equal(figureIndex, path.SubPathCount);
 		Assert.False(path.IsSubPathClosed(figureIndex));
-		Assert.False(path.Closed);
+		Assert.Equal(previousFigure, path.Closed);
 		if (previousFigure)
 		{
 			Assert.Equal(PathOperation.Close, path.GetSegmentType(arcIndex - 1));
 			Assert.True(path.IsSubPathClosed(0));
+			Assert.Equal(new RectF(0, 0, 10, 10), path.GetBoundsByFlattening());
 		}
+		else
+		{
+			path.LineTo(50, 50);
+			Assert.Equal(new[] { PathOperation.Move }, path.SegmentTypes);
+			Assert.Equal(new[] { new PointF(50, 50) }, path.Points);
+		}
+	}
+
+	[Fact]
+	public void FlatteningSkipsCloseOfDeletedArcOnlyFigure()
+	{
+		var path = new PathF().AddArc(20, 20, 40, 40, 0, 90, false);
+		path.Close();
+		path.MoveTo(0, 0).LineTo(10, 10);
+		path.Close();
+
+		path.RemoveSegment(0);
+
+		var flattened = path.GetFlattenedPath();
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Close }, flattened.SegmentTypes);
+		Assert.Equal(new[] { new PointF(0, 0), new PointF(10, 10) }, flattened.Points);
 	}
 
 	[Theory]
