@@ -309,6 +309,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
+			_displayMode.ApplyPendingSidebarVisibility(this);
 			ReconcileMoreNavigationStack();
 			_appearanceTracker?.UpdateLayout(this);
 			UpdateNavBarHidden();
@@ -576,8 +577,23 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal bool UsingAdaptiveTabs => _displayMode.UsingAdaptiveTabs;
 
+		// UIKit reports an unanimated More pop (e.g. PopToViewController(..., false)) with a deferred
+		// DidShowViewController. A layout pass in between must not treat the stale Shell stack as the
+		// source of truth and push the popped pages back, so report the pop first.
+		void SyncUnreportedMorePop()
+		{
+			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs || MoreNavigationController is not { } more ||
+				_lastShownMoreController is null || !_lastShownMoreController.TryGetTarget(out var previous) ||
+				more.TopViewController is not { } shown || shown == previous ||
+				previous.NavigationController is not null || more.GetTransitionCoordinator() is not null)
+				return;
+
+			DidShowViewController(more, shown, false);
+		}
+
 		void ReconcileMoreNavigationStack()
 		{
+			SyncUnreportedMorePop();
 			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||
 				ShellItem?.CurrentItem is not { IsManagedPopPending: false } current ||
 				RendererForShellContent(current) is not ShellSectionRenderer renderer)
