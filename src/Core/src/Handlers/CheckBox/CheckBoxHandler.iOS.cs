@@ -79,6 +79,25 @@ namespace Microsoft.Maui.Handlers
 
 		protected virtual float MinimumSize => 44f;
 
+		public override void SetVirtualView(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view);
+
+			if (((IViewHandler)this).VirtualView is ICheckBoxContent { Content: IView previous } oldView &&
+				!ReferenceEquals(oldView, view) &&
+				!ReferenceEquals(previous, (view as ICheckBoxContent)?.Content))
+			{
+				if (ContainerView is CheckBoxContentHost host)
+				{
+					host.DetachContent();
+				}
+
+				previous.DisconnectHandlers();
+			}
+
+			base.SetVirtualView(view);
+		}
+
 		protected override MauiCheckBox CreatePlatformView()
 		{
 			return new MauiCheckBox
@@ -227,6 +246,14 @@ namespace Microsoft.Maui.Handlers
 				var group = new UIView(bounds);
 				group.MarkAsCrossPlatformLayoutBacking();
 				AddSubview(group);
+			}
+
+			public void DetachContent()
+			{
+				if (HostedViewParent.Subviews is [_, var child, ..])
+				{
+					child.RemoveFromSuperview();
+				}
 			}
 
 			public void SetContent(IView? content, UIView? nativeContent)

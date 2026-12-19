@@ -14,6 +14,28 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Fact]
+		public Task ReusingCheckBoxHandlerDisconnectsDiscardedSwitchContent()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var previousContent = new SwitchStub();
+				var previous = new CheckBoxStub { Content = previousContent };
+				var handler = CreateHandler(previous);
+				var oldSwitchHandler = previousContent.Handler;
+				Assert.NotNull(oldSwitchHandler.PlatformView);
+				var oldSwitchRoot = Assert.IsAssignableFrom<UIView>(oldSwitchHandler.ContainerView);
+				Assert.NotNull(oldSwitchRoot.Superview);
+
+				handler.SetVirtualView(new CheckBoxStub { Content = new SwitchStub() });
+
+				Assert.Same(previousContent, previous.Content);
+				Assert.Null(previousContent.Handler);
+				Assert.Null(oldSwitchHandler.PlatformView);
+				Assert.Null(oldSwitchRoot.Superview);
+			});
+		}
+
+		[Fact]
 		public Task ViewContentTapRecognizerFollowsNativeAttachment()
 		{
 			return InvokeOnMainThreadAsync(() =>

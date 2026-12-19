@@ -123,3 +123,4 @@ override Microsoft.Maui.Platform.WrapperView.Dispose(bool disposing) -> void
 override Microsoft.Maui.Handlers.CheckBoxHandler.NeedsContainer.get -> bool
 override Microsoft.Maui.Handlers.CheckBoxHandler.RemoveContainer() -> void
 override Microsoft.Maui.Handlers.CheckBoxHandler.SetupContainer() -> void
+override Microsoft.Maui.Handlers.CheckBoxHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
