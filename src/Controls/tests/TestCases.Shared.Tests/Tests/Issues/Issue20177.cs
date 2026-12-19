@@ -15,6 +15,7 @@ internal class Issue20177 : _IssuesUITest
 	{
 		App.WaitForMoreButton();
 		App.TapMoreButton();
-		VerifyScreenshot();
+		// The iOS overflow menu animates open; retry until the settled menu matches the baseline.
+		VerifyScreenshot(retryTimeout: TimeSpan.FromSeconds(2));
 	}
 }
