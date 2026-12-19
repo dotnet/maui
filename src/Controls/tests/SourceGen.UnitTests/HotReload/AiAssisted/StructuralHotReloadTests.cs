@@ -224,10 +224,8 @@ public class StructuralHotReloadTests
 		});
 	}
 
-	// The current XAML's type wins when an x:Name is reused with an incompatible type (#41442),
-	// so the field is retyped to Button and the update assigns it.
 	[Fact]
-	public void IncompatibleNamedElementReplacement_AssignsRetypedGeneratedField()
+	public void IncompatibleNamedElementReplacement_DoesNotAssignGeneratedField()
 	{
 		const string currentPageStub = """
 			namespace TestAiAssisted;
@@ -261,14 +259,14 @@ public class StructuralHotReloadTests
 			""";
 
 		using var harness = new XamlHotReloadTestHarness(
-			nameof(IncompatibleNamedElementReplacement_AssignsRetypedGeneratedField),
+			nameof(IncompatibleNamedElementReplacement_DoesNotAssignGeneratedField),
 			PageClass,
 			currentPageStub);
 		var generation = harness.Generate(xamlV1, xamlV2);
 		var updateComponentSource = generation[1].UpdateComponentSource;
 
 		Assert.NotNull(updateComponentSource);
-		Assert.Contains("this.NamedElement =", updateComponentSource!, StringComparison.Ordinal);
+		Assert.DoesNotContain("this.NamedElement =", updateComponentSource!, StringComparison.Ordinal);
 		Assert.True(harness.Compile(generation[1]).PeImage.Length > 0);
 	}
 
