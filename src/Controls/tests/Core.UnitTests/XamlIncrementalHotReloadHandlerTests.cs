@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class XamlIncrementalHotReloadHandlerTests : BaseTestFixture
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
+		const string StrongUpdateRequestedSubscriptionsSwitch = "Microsoft.Maui.RuntimeFeature.UseStrongHotReloadUpdateRequestedSubscriptions";
 
 		[Fact]
 		public async Task UpdateRequestedDoesNotRootSubscriber()
@@ -51,6 +52,54 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				HotReloadDiagnostics.UpdateRequested -= subscriber.OnRequested;
 			}
+		}
+
+		[Fact]
+		public async Task UpdateRequestedCompatibilitySwitchRetainsCapturingHandlerUntilRemoved()
+		{
+			var previous = AppContext.TryGetSwitch(StrongUpdateRequestedSubscriptionsSwitch, out var enabled) && enabled;
+			var requests = new List<HotReloadRequestedEventArgs>();
+			AppContext.SetSwitch(StrongUpdateRequestedSubscriptionsSwitch, true);
+			WeakReference handler;
+			try
+			{
+				handler = SubscribeCapturingUpdateRequestedHandler(requests);
+			}
+			finally
+			{
+				AppContext.SetSwitch(StrongUpdateRequestedSubscriptionsSwitch, previous);
+			}
+
+			try
+			{
+				await TestHelpers.Collect();
+
+				HotReloadDiagnostics.OnUpdateRequested([], []);
+				Assert.Single(requests);
+			}
+			finally
+			{
+				UnsubscribeCapturingUpdateRequestedHandler(handler);
+			}
+
+			HotReloadDiagnostics.OnUpdateRequested([], []);
+			Assert.Single(requests);
+			Assert.False(await handler.WaitForCollect(), "Removing the subscription should release the handler.");
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeCapturingUpdateRequestedHandler(List<HotReloadRequestedEventArgs> requests)
+		{
+			EventHandler<HotReloadRequestedEventArgs> handler = (_, args) => requests.Add(args);
+			HotReloadDiagnostics.UpdateRequested += handler;
+			return new WeakReference(handler);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void UnsubscribeCapturingUpdateRequestedHandler(WeakReference handler)
+		{
+			if (handler.Target is EventHandler<HotReloadRequestedEventArgs> callback)
+				HotReloadDiagnostics.UpdateRequested -= callback;
 		}
 
 		[Fact]

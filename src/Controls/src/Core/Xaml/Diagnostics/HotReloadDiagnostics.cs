@@ -35,13 +35,16 @@ namespace Microsoft.Maui.Controls.Xaml.Diagnostics;
 //     is complete. Keep the version stream gap-free (each increment paired with an UpdateApplied).
 public static class HotReloadDiagnostics
 {
+	const string StrongUpdateRequestedSubscriptionsSwitch = "Microsoft.Maui.RuntimeFeature.UseStrongHotReloadUpdateRequestedSubscriptions";
 	static readonly RequestedSubscriptions s_requested = new();
 	static int _version;
 
 	/// <summary>Raised when the MUH receives an update request from the runtime.</summary>
 	/// <remarks>
-	/// Instance handler targets are held weakly. For a capturing lambda, keep a strong
-	/// reference to the delegate for as long as you want to receive updates.
+	/// By default, instance handler targets are held weakly, so a capturing lambda can stop receiving
+	/// updates after garbage collection. Keep a strong reference to the delegate while updates are needed,
+	/// or set the <c>Microsoft.Maui.RuntimeFeature.UseStrongHotReloadUpdateRequestedSubscriptions</c>
+	/// AppContext switch to <see langword="true"/> before subscribing to retain handlers until removed.
 	/// </remarks>
 	public static event EventHandler<HotReloadRequestedEventArgs>? UpdateRequested
 	{
@@ -120,15 +123,16 @@ public static class HotReloadDiagnostics
 	sealed class RequestedSubscriptions
 	{
 		// The table keeps each callback callable while its target is alive, without
-		// rooting the target through the callback. Targetless callbacks never expire.
-		static readonly object s_targetless = new();
+		// rooting the target through the callback. Targetless and opted-in callbacks use a permanent key.
+		static readonly object s_processLifetime = new();
 		readonly ConditionalWeakTable<object, HashSet<Registration>> _byTarget = new();
 		readonly List<WeakReference<Registration>> _ordered = new();
 		int _untilPrune = 16;
 
-		sealed class Registration(EventHandler<HotReloadRequestedEventArgs> handler)
+		sealed class Registration(EventHandler<HotReloadRequestedEventArgs> handler, bool retainStrongly)
 		{
 			public EventHandler<HotReloadRequestedEventArgs> Handler { get; } = handler;
+			public object LifetimeKey => retainStrongly ? s_processLifetime : Handler.Target ?? s_processLifetime;
 		}
 
 		public void Add(EventHandler<HotReloadRequestedEventArgs>? handler)
@@ -136,6 +140,7 @@ public static class HotReloadDiagnostics
 			if (handler is null)
 				return;
 
+			var retainStrongly = AppContext.TryGetSwitch(StrongUpdateRequestedSubscriptionsSwitch, out var enabled) && enabled;
 			lock (_ordered)
 			{
 				foreach (var callback in Delegate.EnumerateInvocationList(handler))
@@ -143,8 +148,8 @@ public static class HotReloadDiagnostics
 					if (--_untilPrune == 0)
 						Prune();
 
-					var registration = new Registration(callback);
-					_byTarget.GetOrCreateValue(callback.Target ?? s_targetless).Add(registration);
+					var registration = new Registration(callback, retainStrongly);
+					_byTarget.GetOrCreateValue(registration.LifetimeKey).Add(registration);
 					_ordered.Add(new WeakReference<Registration>(registration));
 				}
 			}
@@ -177,11 +182,11 @@ public static class HotReloadDiagnostics
 					{
 						if (_ordered[i].TryGetTarget(out var registration))
 						{
-							var target = registration.Handler.Target ?? s_targetless;
-							if (_byTarget.TryGetValue(target, out var registrations) &&
+							var key = registration.LifetimeKey;
+							if (_byTarget.TryGetValue(key, out var registrations) &&
 								registrations.Remove(registration) && registrations.Count == 0)
 							{
-								_byTarget.Remove(target);
+								_byTarget.Remove(key);
 							}
 						}
 					}
