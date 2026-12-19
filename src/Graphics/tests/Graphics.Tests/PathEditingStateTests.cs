@@ -167,6 +167,38 @@ public class PathEditingStateTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void RemovingCloseKeepsFollowingArcInItsOwnFigure(bool firstFigureStartsWithArc)
+	{
+		var path = new PathF();
+		if (firstFigureStartsWithArc)
+			path.AddArc(0, 0, 10, 10, 15, 120, true);
+		else
+			path.MoveTo(0, 0).LineTo(10, 0).LineTo(10, 10);
+		var closeIndex = path.OperationCount;
+		var pointIndex = path.Count;
+		path.Close();
+		path.AddArc(20, 30, 40, 60, 90, 180, false);
+		path.Close();
+		var arcAngleIndex = firstFigureStartsWithArc ? 2 : 0;
+
+		path.RemoveSegment(closeIndex);
+
+		Assert.Equal(2, path.SubPathCount);
+		Assert.False(path.IsSubPathClosed(0));
+		Assert.True(path.IsSubPathClosed(1));
+		Assert.Equal(PathOperation.Move, path.GetSegmentType(closeIndex));
+		Assert.Equal(new PointF(30, 30), path[pointIndex]);
+		Assert.Equal(PathOperation.Arc, path.GetSegmentType(closeIndex + 1));
+		Assert.Equal(new PointF(20, 30), path[pointIndex + 1]);
+		Assert.Equal(new PointF(40, 60), path[pointIndex + 2]);
+		Assert.Equal(90, path.GetArcAngle(arcAngleIndex));
+		Assert.Equal(180, path.GetArcAngle(arcAngleIndex + 1));
+		Assert.False(path.GetArcClockwise(arcAngleIndex / 2));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void EmptyPathCanBeOpenedAndClosed(bool truncate)
 	{
 		var path = new PathF();
