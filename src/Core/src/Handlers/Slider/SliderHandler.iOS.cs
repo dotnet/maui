@@ -86,6 +86,9 @@ namespace Microsoft.Maui.Handlers
 
 			if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
 			{
+				if (!slider.IsEnabled)
+					return;
+
 				var track = platformSlider.TrackRectForBounds(platformSlider.Bounds);
 				if (track.Width > 0)
 				{

@@ -238,6 +238,35 @@ namespace Microsoft.Maui.DeviceTests
         }
 
         [Fact]
+        public Task DisabledSteppedSliderIgnoresTrackTaps() =>
+            InvokeOnMainThreadAsync(() =>
+            {
+                var source = new Slider(0, 10, 3);
+                var slider = new Slider(0, 10, 3) { StepSize = 3, IsEnabled = false };
+                slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+                slider.On<iOS>().SetUpdateOnTap(true);
+                var handler = CreateHandler<SliderHandler>(slider);
+                var native = handler.PlatformView;
+                Assert.Contains(native.GestureRecognizers, recognizer => recognizer is UITapGestureRecognizer);
+                native.SemanticContentAttribute = UISemanticContentAttribute.ForceLeftToRight;
+                native.Frame = new CGRect(0, 0, 200, 40);
+                var track = native.TrackRectForBounds(native.Bounds);
+                Assert.True(track.Width > 0);
+                var tap = new CGPoint(track.X + 0.9 * track.Width, track.Y + track.Height / 2);
+
+                handler.OnTrackTapped(native, tap);
+                Assert.Equal(3d, slider.Value);
+                Assert.Equal(3d, source.Value);
+                Assert.Equal(0.3f, native.Value, 5);
+
+                slider.IsEnabled = true;
+                handler.OnTrackTapped(native, tap);
+                Assert.Equal(9d, slider.Value);
+                Assert.Equal(9d, source.Value);
+                Assert.Equal(0.9f, native.Value, 5);
+            });
+
+        [Fact]
         public Task SteppedRtlTrackTapRunsValueMapperOncePerTap() =>
             InvokeOnMainThreadAsync(() =>
             {
