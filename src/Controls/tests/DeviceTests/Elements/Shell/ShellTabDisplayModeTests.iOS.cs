@@ -41,9 +41,7 @@ namespace Microsoft.Maui.DeviceTests
 				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
 
 				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				Assert.True(controller.TabBarHidden,
-					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
-					$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}.");
+				Assert.True(controller.TabBarHidden);
 			});
 		}
 
@@ -116,7 +114,6 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int InitialVisibilityMappings { get; private set; }
 			public int VisibilityMappings { get; private set; }
-			public bool? TabBarHiddenAfterOverride { get; private set; }
 
 			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
 			{
@@ -128,10 +125,7 @@ namespace Microsoft.Maui.DeviceTests
 						InitialVisibilityMappings++;
 					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
 						handler.PlatformView.NextResponder is UITabBarController controller)
-					{
 						controller.TabBarHidden = true;
-						TabBarHiddenAfterOverride = controller.TabBarHidden;
-					}
 				});
 				return mapper;
 			}
@@ -292,16 +286,9 @@ namespace Microsoft.Maui.DeviceTests
 						controller.View.LayoutIfNeeded();
 						Assert.True(hidden == controller.TabBarHidden,
 							$"{step}: expected TabBarHidden={hidden}, actual {controller.TabBarHidden}.");
-						if (sidebarHidden != controller.Sidebar.Hidden)
-						{
-							var actual = controller.Sidebar.Hidden;
-							// Distinguish a sidebar state the product never requested from one UIKit refuses.
-							controller.Sidebar.Hidden = sidebarHidden;
-							Assert.Fail($"{step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {actual}; " +
-								$"before layout {sidebarHiddenBeforeLayout}, mode {controller.Mode}, " +
-								$"size class {controller.TraitCollection.HorizontalSizeClass}, TabBar.Hidden {controller.TabBar?.Hidden}, " +
-								$"setting it directly keeps {controller.Sidebar.Hidden}.");
-						}
+						Assert.True(sidebarHidden == controller.Sidebar.Hidden,
+							$"{step} (layout pass {i}): expected Sidebar.Hidden={sidebarHidden}, actual {controller.Sidebar.Hidden}; " +
+							$"before layout {sidebarHiddenBeforeLayout}, mode {controller.Mode}.");
 					}
 				}
 			});
@@ -417,23 +404,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(destination, section.Stack[1]);
 				var more = controller.MoreNavigationController;
 				// UIKit can report the registered tab as selected while it displays the page in More.
-				await AssertEventuallyWithState(() => (controller.SelectedViewController == navigation || controller.SelectedViewController == more) &&
-					more.TopViewController == nativeDestination, "The destination must be shown in More.", DescribeState);
-				Assert.True(Array.IndexOf(more.ViewControllers, nativePopped) < 0, $"More must not retain the popped page. {DescribeState()}");
-				Assert.True(Array.IndexOf(navigation.ViewControllers, nativePopped) < 0, $"The section must not retain the popped page. {DescribeState()}");
-
-				string DescribeState()
-				{
-					var known = new (string, UIViewController?)[]
-					{
-						("root", nativeRoot), ("destination", nativeDestination), ("popped", nativePopped),
-						("section", navigation), ("more", more)
-					};
-					var selected = controller.SelectedViewController;
-					var selectedName = ReferenceEquals(selected, navigation) ? "section" : ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
-					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
-						$"more {DescribeStack(more, known)}, section {DescribeStack(navigation, known)}, Shell stack {section.Stack.Count}.";
-				}
+				await AssertEventually(() => (controller.SelectedViewController == navigation || controller.SelectedViewController == more) &&
+					more.TopViewController == nativeDestination);
+				Assert.DoesNotContain(nativePopped, more.ViewControllers);
+				Assert.DoesNotContain(nativePopped, navigation.ViewControllers);
 
 				void OnDestinationAppearing(object? sender, EventArgs e)
 				{
@@ -574,9 +548,9 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => more.TopViewController == nativeDetail &&
 					more.GetTransitionCoordinator() is null && controller.GetTransitionCoordinator() is null,
 					timeout: 5000, message: "The pushed detail must move to More when the section overflows.");
-				var list = more.ViewControllers[0];
 				if (popToMoreList)
 				{
+					var list = more.ViewControllers[0];
 					Assert.NotSame(nativeRoot, list);
 					if (disconnectDuringPop)
 					{
@@ -605,8 +579,8 @@ namespace Microsoft.Maui.DeviceTests
 						}
 					}
 					Assert.Contains(nativeDetail, PopMoreToList());
-					await AssertEventuallyWithState(() => section.Stack.Count == 1 && more.ViewControllers.Length == 1,
-						"Popping More to its list must pop the section to its root.", DescribeOverflowState, timeout: 5000);
+					await AssertEventually(() => section.Stack.Count == 1, timeout: 5000,
+						message: "Popping More to its list must pop the section to its root.");
 					controller.View.SetNeedsLayout();
 					controller.View.LayoutIfNeeded();
 					Assert.Same(list, Assert.Single(more.ViewControllers));
@@ -615,9 +589,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
-				await AssertEventuallyWithState(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
-					more.TopViewController == nativeRoot,
-					"The More back action must pop the section to its root.", DescribeOverflowState, timeout: 5000);
+				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
+					more.TopViewController == nativeRoot, timeout: 5000,
+					message: "The More back action must pop the section to its root.");
 
 				if (returnWithRootOnly)
 				{
@@ -659,27 +633,14 @@ namespace Microsoft.Maui.DeviceTests
 					navigation.TopViewController == nativeRoot, timeout: 5000,
 					message: "The retained back action must pop the returned section.");
 
-				string DescribeOverflowState()
-				{
-					var known = new (string, UIViewController?)[]
-					{
-						("list", list), ("root", nativeRoot), ("detail", nativeDetail), ("section", navigation), ("more", more)
-					};
-					var selected = controller.SelectedViewController;
-					var selectedName = ReferenceEquals(selected, navigation) ? "section" : ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
-					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
-						$"more {DescribeStack(more, known)}, section {DescribeStack(navigation, known)}, Shell stack {section.Stack.Count}, " +
-						$"current page {shell.CurrentPage?.Title}, more transition {more.GetTransitionCoordinator() is not null}.";
-				}
-
 				UIViewController[] PopMoreToList()
 				{
-					var before = more.ViewControllers;
-					Assert.True(before.Length > 1, $"More has nothing to pop. {DescribeOverflowState()}");
-
-					// UIKit returns null when it queues the pop behind pending navigation work. The callers
-					// still wait for More to reach its list, so a pop that never happens fails there.
-					return more.PopToRootViewController(true) ?? before[1..];
+					var stackLength = more.ViewControllers?.Length ?? 0;
+					var transitioning = more.GetTransitionCoordinator() is not null;
+					var popped = more.PopToRootViewController(true);
+					Assert.True(popped is not null,
+						$"More did not pop to its list: {stackLength} controllers, transition running: {transitioning}.");
+					return popped;
 				}
 			});
 		}
@@ -815,26 +776,23 @@ namespace Microsoft.Maui.DeviceTests
 
 				var more = controller.MoreNavigationController;
 				var nativeRoot = GetSectionRootController(root);
-				await AssertEventuallyWithState(() => more.TopViewController == nativeRoot,
-					"The overflow root must be shown in More.", DescribeState);
+				await AssertEventually(() => more.TopViewController == nativeRoot);
 				var detail = new ContentPage { Title = "Detail" };
 				var inserted = new ContentPage { Title = "Inserted" };
 				await root.Navigation.PushAsync(detail, false);
-				await AssertEventuallyWithState(() => detail.Handler is IPlatformViewHandler { ViewController: { } detailController } &&
-					more.TopViewController == detailController, "The pushed detail must be shown in More.", DescribeState);
+				await AssertEventually(() => detail.Handler is IPlatformViewHandler { ViewController: { } detailController } &&
+					more.TopViewController == detailController);
 
 				detail.Navigation.InsertPageBefore(inserted, detail);
-				await AssertEventuallyWithState(() => inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
-					more.ViewControllers is { Length: >= 2 } stack && stack[^2] == insertedController,
-					"The inserted page must precede the detail in More.", DescribeState);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
+					more.ViewControllers is { Length: >= 2 } stack && stack[^2] == insertedController);
 
 				detail.Navigation.RemovePage(detail);
-				await AssertEventuallyWithState(() => shell.CurrentPage == inserted &&
+				await AssertEventually(() => shell.CurrentPage == inserted &&
 					inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
-					more.TopViewController == insertedController, "Removing the detail must show the inserted page.", DescribeState);
+					more.TopViewController == insertedController);
 				await inserted.Navigation.PopToRootAsync(false);
-				await AssertEventuallyWithState(() => shell.CurrentPage == root && more.TopViewController == nativeRoot,
-					"PopToRoot must show the overflow root in More.", DescribeState);
+				await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == nativeRoot);
 
 				var destination = new ContentPage();
 				var intermediate = new ContentPage();
@@ -844,62 +802,19 @@ namespace Microsoft.Maui.DeviceTests
 				await root.Navigation.PushAsync(top, false);
 				var nativeDestination = Assert.IsAssignableFrom<IPlatformViewHandler>(destination.Handler).ViewController;
 				var nativeTop = Assert.IsAssignableFrom<IPlatformViewHandler>(top.Handler).ViewController;
-				await AssertEventuallyWithState(() => more.TopViewController == nativeTop && nativeTop.View.Window is not null,
-					"The top page must be shown in More.", DescribeState);
+				await AssertEventually(() => more.TopViewController == nativeTop && nativeTop.View.Window is not null);
 				var retainedStack = more.ViewControllers[..^2];
 				Assert.Contains(nativeTop, more.PopToViewController(nativeDestination, false));
 
 				var section = shell.CurrentItem.CurrentItem;
-				await AssertEventuallyWithState(() => section.Stack.Count == 2 && section.Stack[1] == destination,
-					"The native pop must sync the Shell stack.", DescribeState);
+				await AssertEventually(() => section.Stack.Count == 2 && section.Stack[1] == destination);
 				controller.View.SetNeedsLayout();
 				controller.View.LayoutIfNeeded();
 				Assert.Equal(retainedStack, more.ViewControllers);
 				Assert.Same(destination, shell.CurrentPage);
 				Assert.Null(intermediate.Handler);
 				Assert.Null(top.Handler);
-
-				string DescribeState()
-				{
-					var selected = controller.SelectedViewController;
-					var selectedName = ReferenceEquals(selected, more) ? "more" : selected?.GetType().Name;
-					return $"Selected {selectedName}, mode {controller.Mode}, size class {controller.TraitCollection.HorizontalSizeClass}, " +
-						$"more {DescribeStack(more, ("root", nativeRoot))}, current page {shell.CurrentPage?.Title}, " +
-						$"Shell stack {shell.CurrentItem.CurrentItem.Stack.Count}.";
-				}
 			});
-		}
-
-		static async Task AssertEventuallyWithState(Func<bool> assertion, string message, Func<string> describe, int timeout = 1000)
-		{
-			try
-			{
-				await AssertEventually(assertion, timeout: timeout, message: message);
-			}
-			catch (Xunit.Sdk.XunitException)
-			{
-				// Describe the state when the wait gives up, not when it starts.
-				throw new Xunit.Sdk.XunitException($"{message} {describe()}");
-			}
-		}
-
-		static string DescribeStack(UINavigationController? navigation, params (string Name, UIViewController? Controller)[] known)
-		{
-			if (navigation?.ViewControllers is not { } stack)
-				return "<none>";
-
-			var names = new string[stack.Length];
-			for (int i = 0; i < stack.Length; i++)
-			{
-				names[i] = stack[i].GetType().Name;
-				foreach (var (name, controller) in known)
-				{
-					if (controller is not null && ReferenceEquals(controller, stack[i]))
-						names[i] = name;
-				}
-			}
-
-			return $"[{string.Join(", ", names)}]";
 		}
 
 		static UIViewController GetSectionRootController(ContentPage page)
