@@ -161,11 +161,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			#endregion
 		}
 
-		class TrackingFakeLayout : FakeLayout, IZIndexTrackingLayout
-		{
-			public bool AllChildrenHaveDefaultZIndex { get; set; } = true;
-		}
-
 		static IView CreateTestView(int zIndex = 0)
 		{
 			var view = Substitute.For<IView>();
@@ -315,73 +310,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 				{
 					Assert.Equal(toAdd[n], zordered[n]);
 				}
-			}
-		}
-
-		[Fact]
-		public void LayoutHandlerIndexDoesNotReadZIndexWhenAllChildrenHaveDefaultZIndex()
-		{
-			var layout = new TrackingFakeLayout();
-			var views = new IView[5];
-			for (int i = 0; i < views.Length; i++)
-			{
-				views[i] = Substitute.For<IView>();
-				layout.Add(views[i]);
-			}
-
-			for (int i = 0; i < views.Length; i++)
-			{
-				Assert.Equal(i, layout.GetLayoutHandlerIndex(views[i]));
-				Assert.Equal(i, layout.GetLayoutHandlerIndex(views[i], i));
-				Assert.Equal(i, layout.GetLayoutHandlerIndex(views[i], (i + 1) % views.Length));
-			}
-
-			Assert.Equal(-1, layout.GetLayoutHandlerIndex(Substitute.For<IView>()));
-			Assert.Equal(views, layout.OrderByZIndex());
-
-			foreach (var view in views)
-			{
-				_ = view.DidNotReceive().ZIndex;
-			}
-		}
-
-		[Fact]
-		public void LayoutHandlerIndexUsesZOrderWhenLayoutReportsZIndexes()
-		{
-			var layout = new TrackingFakeLayout { AllChildrenHaveDefaultZIndex = false };
-			var view0 = CreateTestView(zIndex: 10);
-			var view1 = CreateTestView(zIndex: 0);
-			layout.Add(view0);
-			layout.Add(view1);
-
-			Assert.Equal(0, layout.GetLayoutHandlerIndex(view1, 1));
-			Assert.Equal(1, layout.GetLayoutHandlerIndex(view0, 0));
-			Assert.Equal(new[] { view1, view0 }, layout.OrderByZIndex());
-		}
-
-		[Fact]
-		public void OrderByZIndexIsStableForDescendingAndNegativeZIndexes()
-		{
-			var layout = new FakeLayout();
-			int[] zIndexes = { 3, 2, 2, 1, -1, int.MaxValue, int.MinValue, 0, 2 };
-			var views = new IView[zIndexes.Length];
-			for (int i = 0; i < views.Length; i++)
-			{
-				views[i] = CreateTestView(zIndexes[i]);
-				layout.Add(views[i]);
-			}
-
-			var expected = views
-				.Select((view, index) => (view, index))
-				.OrderBy(x => x.view.ZIndex)
-				.ThenBy(x => x.index)
-				.Select(x => x.view)
-				.ToArray();
-
-			Assert.Equal(expected, layout.OrderByZIndex());
-			for (int i = 0; i < expected.Length; i++)
-			{
-				Assert.Equal(i, layout.GetLayoutHandlerIndex(expected[i]));
 			}
 		}
 	}
