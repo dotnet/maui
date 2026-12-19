@@ -173,12 +173,26 @@ class MauiTestApplication : Application
 		}
 	}
 
-	static void WriteWindowsProcessDump(string directory)
+	/// <summary>Captures a snapshot of a hung test even if an earlier failure already captured one.</summary>
+	internal static void CaptureWindowsHangDump(string testName)
 	{
-		if (Interlocked.Exchange(ref _windowsDumpStarted, 1) != 0)
+		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);
+		if (directory is null)
 			return;
 
-		var path = Path.Combine(directory, $"native-process-{Environment.ProcessId}.dmp");
+		Console.Error.WriteLine($"Native test hang: {testName}. Capturing an owned-process snapshot.");
+		WriteWindowsProcessDump(directory, "-hang");
+	}
+
+	static void WriteWindowsProcessDump(string directory) =>
+		WriteWindowsProcessDump(directory, string.Empty);
+
+	static void WriteWindowsProcessDump(string directory, string suffix)
+	{
+		if (suffix.Length == 0 && Interlocked.Exchange(ref _windowsDumpStarted, 1) != 0)
+			return;
+
+		var path = Path.Combine(directory, $"native-process-{Environment.ProcessId}{suffix}.dmp");
 		try
 		{
 			// DbgHelp must run off the faulting UI thread; never mark the exception handled.

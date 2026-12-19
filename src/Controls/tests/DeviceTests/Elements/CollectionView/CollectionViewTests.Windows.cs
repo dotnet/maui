@@ -4573,9 +4573,46 @@ namespace Microsoft.Maui.DeviceTests
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
 					scroll.ViewChanged -= OnHeaderScrollCompleted;
+					LogContainerChains("before item scroll");
 					collectionView.ScrollTo(groupSize - 1, nextGroup - 1, ScrollToPosition.Start, animate: false);
+					LogContainerChains("after item scroll");
 					scroll.UpdateLayout();
+					LogContainerChains("after layout");
 					itemRequested.SetResult();
+				}
+
+				// Diagnostics for a hang in WinUI's ItemsView.GetElementIndex, whose ancestor walk can only
+				// spin forever if an ItemContainer's parent chain is cyclic or leaves the repeater.
+				void LogContainerChains(string stage)
+				{
+					var repeater = native.ItemsRepeaterControl;
+					if (repeater is null)
+					{
+						Console.WriteLine($"TEST_DIAG: {stage}: no repeater");
+						return;
+					}
+					var lines = new System.Text.StringBuilder($"TEST_DIAG: {stage}: {repeater.Children.Count} repeater children");
+					foreach (var child in repeater.Children)
+					{
+						var visited = new HashSet<Microsoft.UI.Xaml.DependencyObject>();
+						var chain = new List<string>();
+						for (Microsoft.UI.Xaml.DependencyObject current = child; current is not null && chain.Count < 64;
+							current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+						{
+							if (!visited.Add(current))
+							{
+								chain.Add("CYCLE");
+								break;
+							}
+							chain.Add(ReferenceEquals(current, repeater) ? "Repeater" : current.GetType().Name);
+							if (ReferenceEquals(current, repeater))
+								break;
+						}
+						var index = repeater.GetElementIndex(child);
+						if (chain.Count != 2 || chain[^1] != "Repeater" || index < 0)
+							lines.Append($"; index {index}: {string.Join(" > ", chain)}");
+					}
+					Console.WriteLine(lines);
 				}
 
 				bool IsAligned(int index) =>
