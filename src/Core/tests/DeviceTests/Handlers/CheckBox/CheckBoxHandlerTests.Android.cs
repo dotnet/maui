@@ -51,6 +51,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ReusedCheckBoxAppliesMinimumSizeToTheWholeContentRow()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new CheckBoxStub { Content = new LabelStub { Text = "First row" } });
+				var host = handler.ContainerView;
+				return host.AttachAndRun(() =>
+				{
+					var content = new LabelStub { Text = "Second row" };
+					handler.SetVirtualView(new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 });
+
+					var width = (int)host.Context.ToPixels(180);
+					var height = (int)host.Context.ToPixels(75);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost),
+						View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Same(host, handler.ContainerView);
+					Assert.Equal(width, host.MeasuredWidth);
+					Assert.Equal(height, host.MeasuredHeight);
+					Assert.True(child.Width > 0);
+					Assert.True(glyph.Width < width);
+					Assert.True(glyph.Height < height);
+				});
+			});
+		}
+
+		[Fact]
 		public Task MinimumWidthAppliesToTheWholeContentRow()
 		{
 			return InvokeOnMainThreadAsync(() =>

@@ -59,12 +59,6 @@ namespace Microsoft.Maui.Handlers
 			var hasViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
 			if (hadViewContent != hasViewContent)
 			{
-				if (hasViewContent)
-				{
-					native.SetMinimumWidth(0);
-					native.SetMinimumHeight(0);
-				}
-
 				UpdateValue(nameof(IView.MinimumWidth));
 				UpdateValue(nameof(IView.MinimumHeight));
 				UpdateValue(nameof(ICheckBox.Background));
@@ -129,7 +123,13 @@ namespace Microsoft.Maui.Handlers
 		static void MapMinimumWidth(ICheckBoxHandler handler, ICheckBox check)
 		{
 			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
+			{
+				// Batched initialization can set the minimum on the glyph again when reusing the handler.
+				if (handler.PlatformView is { MinimumWidth: not 0 } glyph)
+					glyph.SetMinimumWidth(0);
+
 				host.UpdateMinimumWidth(check);
+			}
 			else
 				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumWidth))?.Invoke(handler, check);
 		}
@@ -137,7 +137,12 @@ namespace Microsoft.Maui.Handlers
 		static void MapMinimumHeight(ICheckBoxHandler handler, ICheckBox check)
 		{
 			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
+			{
+				if (handler.PlatformView is { MinimumHeight: not 0 } glyph)
+					glyph.SetMinimumHeight(0);
+
 				host.UpdateMinimumHeight(check);
+			}
 			else
 				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumHeight))?.Invoke(handler, check);
 		}
