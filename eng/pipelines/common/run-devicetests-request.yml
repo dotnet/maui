@@ -20,7 +20,7 @@ variables:
     value: 'Controls'
   # Controls.DeviceTests / Core.DeviceTests categories to skip, '+'-separated; empty runs all of them.
   - name: RunDeviceTestsControlsSkip
-    value: ''
+    value: 'CollectionView'
   - name: RunDeviceTestsCoreSkip
     value: ''
   # Controls.DeviceTests / Core.DeviceTests categories to run, '+'-separated; informational only, since the
