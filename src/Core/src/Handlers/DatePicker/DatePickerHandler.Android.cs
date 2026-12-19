@@ -214,6 +214,7 @@ namespace Microsoft.Maui.Handlers
 				_dialog.ShowEvent += setDateLater;
 			}
 
+			_dialog.Window.InheritSecureFlag(Context);
 			_dialog.Show();
 		}
 

@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 
@@ -129,11 +130,7 @@ namespace Microsoft.Maui.Controls
 			if (collection == null)
 				throw new ArgumentNullException(nameof(collection));
 
-			if (SynchronizedCollections.TryGetValue(collection, out var synchronizationContext))
-			{
-				SynchronizedCollections.Remove(collection);
-				synchronizationContext.Release();
-			}
+			SynchronizedCollections.Remove(collection);
 		}
 
 		/// <summary>Enables synchronized (thread-safe) access to <paramref name="collection" /> using the supplied callback.</summary>
@@ -141,11 +138,13 @@ namespace Microsoft.Maui.Controls
 		/// <param name="context">A context object (optionally a lock object) passed to <paramref name="callback" />; may be <see langword="null" />.</param>
 		/// <param name="callback">Delegate invoked by the framework to perform collection access under synchronization.</param>
 		/// <remarks>
-		/// The framework holds only weak references to the collection and the context. The callback receives parameters indicating whether write access is required;
-		/// implementers should perform appropriate locking (often on <paramref name="context" />) before invoking the supplied access delegate.
-		/// When <paramref name="context" /> is not <see langword="null" />, the callback is kept alive only while both the collection and the context are alive,
-		/// so an instance-method callback does not keep its target (for example a view-model owning the context) alive. Keep the context alive for as long as
-		/// synchronization is needed, and call <see cref="DisableCollectionSynchronization(IEnumerable)" /> when the owner of the callback is done with the collection.
+		/// <para>The framework holds weak references to the collection and <paramref name="context" />, but holds the callback strongly
+		/// until the collection is collected or synchronization is disabled. An instance callback or closure that references the
+		/// context can therefore keep it alive. To avoid retaining the context through the callback, use a static callback that
+		/// uses the supplied context without capturing it. Call <see cref="DisableCollectionSynchronization(IEnumerable)" />
+		/// when the collection no longer requires synchronization.</para>
+		/// <para>The callback receives parameters indicating whether write access is required. Implementers should perform appropriate
+		/// locking (often on <paramref name="context" />) before invoking the supplied access delegate.</para>
 		/// </remarks>
 		public static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback)
 		{
@@ -155,6 +154,59 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(callback));
 
 			SynchronizedCollections.Add(collection, new CollectionSynchronizationContext(context, callback));
+		}
+
+		/// <summary>Enables synchronized access without keeping the primary callback's target alive.</summary>
+		/// <param name="collection">The collection to synchronize.</param>
+		/// <param name="context">The target of the primary callback, held weakly.</param>
+		/// <param name="callback">A single callback whose target is <paramref name="context" />.</param>
+		/// <param name="fallbackCallback">The callback used after the context is collected. It receives a null context and is held strongly.</param>
+		/// <remarks>
+		/// Both callbacks must use the same synchronization mechanism as the collection's writers.
+		/// The fallback must not reference <paramref name="context" /> directly or indirectly.
+		/// </remarks>
+		internal static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback, CollectionSynchronizationCallback fallbackCallback)
+		{
+			if (collection is null)
+			{
+				throw new ArgumentNullException(nameof(collection));
+			}
+
+			if (context is null)
+			{
+				throw new ArgumentNullException(nameof(context));
+			}
+
+			if (callback is null)
+			{
+				throw new ArgumentNullException(nameof(callback));
+			}
+
+			if (fallbackCallback is null)
+			{
+				throw new ArgumentNullException(nameof(fallbackCallback));
+			}
+
+			if (!ReferenceEquals(callback.Target, context) || callback.GetInvocationList().Length != 1)
+			{
+				throw new ArgumentException("The callback must have a single invocation that targets the synchronization context.", nameof(callback));
+			}
+
+			var callbacks = new ConditionalWeakTable<object, CollectionSynchronizationCallback>();
+			callbacks.Add(context, callback);
+			SynchronizedCollections.Add(collection, new CollectionSynchronizationContext(context, InvokeCallback));
+
+			void InvokeCallback(IEnumerable items, object currentContext, Action accessMethod, bool writeAccess)
+			{
+				if (currentContext is not null && callbacks.TryGetValue(currentContext, out var currentCallback))
+				{
+					currentCallback(items, currentContext, accessMethod, writeAccess);
+				}
+				else
+				{
+					fallbackCallback(items, null, accessMethod, writeAccess);
+				}
+			}
 		}
 
 		/// <summary>Throws <see cref="InvalidOperationException" /> if the binding has already been applied.</summary>
@@ -184,17 +236,19 @@ namespace Microsoft.Maui.Controls
 			if (value == null && TargetNullValue != null)
 				return TargetNullValue;
 
-			if (StringFormat != null && TryFormat(StringFormat, value, out var formatted))
+			if (StringFormat != null && TryFormat(StringFormat, value, StringFormatCulture, out var formatted))
 				return formatted;
 
 			return value;
 		}
 
-		internal static bool TryFormat(string format, object arg0, out string value)
+		internal virtual CultureInfo StringFormatCulture => null;
+
+		internal static bool TryFormat(string format, object arg0, IFormatProvider provider, out string value)
 		{
 			try
 			{
-				value = string.Format(format, arg0);
+				value = string.Format(provider, format, arg0);
 				return true;
 			}
 			catch (FormatException)
@@ -205,11 +259,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal static bool TryFormat(string format, object[] args, out string value)
+		internal static bool TryFormat(string format, object[] args, IFormatProvider provider, out string value)
 		{
 			try
 			{
-				value = string.Format(format, args);
+				value = string.Format(provider, format, args);
 				return true;
 			}
 			catch (FormatException)
