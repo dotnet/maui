@@ -26,6 +26,8 @@ namespace Microsoft.Maui.Platform
 #endif
 
 #if ANDROID
+		IImageSourcePart? _loadingImage;
+
 		// This is a temporary workaround for Android so that images don't just keep vanishing
 		// We will have a better fix in the next release that's better integrated with Glide
 		internal bool CheckForImageLoadedOnAttached { get; set; }
@@ -49,7 +51,14 @@ namespace Microsoft.Maui.Platform
 
 		public void Reset()
 		{
+#if ANDROID
+			var loadingImage = _loadingImage;
+			_loadingImage = null;
+#endif
 			SourceManager.Reset();
+#if ANDROID
+			loadingImage?.UpdateIsLoading(false);
+#endif
 		}
 
 		public async Task UpdateImageSourceAsync()
@@ -61,6 +70,20 @@ namespace Microsoft.Maui.Platform
 
 			var token = SourceManager.BeginLoad();
 			var imageSource = Setter.ImageSourcePart;
+
+#if ANDROID
+			if (token.IsCancellationRequested)
+				return;
+
+			var previousImage = _loadingImage;
+			_loadingImage = imageSource;
+			if (previousImage != imageSource)
+			{
+				previousImage?.UpdateIsLoading(false);
+				if (token.IsCancellationRequested)
+					return;
+			}
+#endif
 
 			if (imageSource?.Source is not null)
 			{
@@ -75,16 +98,17 @@ namespace Microsoft.Maui.Platform
 
 				SourceManager.CompleteLoad(result);
 #elif ANDROID
-				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token)
-					.ConfigureAwait(false);
+				// Keep completion on the UI thread, where new Android loads start.
+				var result = await imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, SourceManager);
 
-				if (token.IsCancellationRequested)
+				if (token.IsCancellationRequested || SourceManager.Token != token)
 				{
 					result?.Dispose();
 					return;
 				}
 
 				SourceManager.CompleteLoad(result);
+				_loadingImage = null;
 #else
 				await Task.CompletedTask;
 #endif
@@ -98,12 +122,19 @@ namespace Microsoft.Maui.Platform
 #if ANDROID
 				if (platformView is global::Android.Widget.ImageView imageView)
 					PlatformGlide.ClearImageView(imageView);
+
+				if (token.IsCancellationRequested)
+					return;
 #endif
 				Setter.SetImageSource(null);
 #if ANDROID
-				CheckForImageLoadedOnAttached = false;
-				SourceManager.CompleteLoad(null);
-				imageSource?.UpdateIsLoading(false);
+				if (!token.IsCancellationRequested && SourceManager.Token == token)
+				{
+					CheckForImageLoadedOnAttached = false;
+					SourceManager.CompleteLoad(null);
+					_loadingImage = null;
+					imageSource?.UpdateIsLoading(false);
+				}
 #endif
 			}
 		}
