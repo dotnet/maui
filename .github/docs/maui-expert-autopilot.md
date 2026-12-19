@@ -120,6 +120,7 @@ the loop moves:
 | `s/autopilot-fixing` | A fix round (GPT-6.2 Sol) is running |
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass or fail only for reasons unrelated to this PR. Autopilot never applies it otherwise; a loop that ends with anything left (round cap, tests that can't run on the base) gets `s/autopilot-needs-maintainer-decision` |
+| `s/autopilot-tests-fixed` | Fix-tests mode finished: the relevant tests (and `maui-pr`) pass, or fail only for reasons unrelated to this PR. A maintainer can start `/review autopilot` for the full loop |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
@@ -296,6 +297,43 @@ emojis in these comments are ✅ and ❌.
 There are no footers, firewall notices, or "Commit pushed" comments. Commits are pushed unsigned with plain `git push`,
 so the SHA in each reply matches the commit on the PR.
 
+## Fix-tests mode: `/review autopilot fix-tests`
+
+For PRs the readiness gate labelled `s/readiness-failed` (see below), a maintainer can comment
+`/review autopilot fix-tests` to let Autopilot make the PR's own failing tests pass before anyone reviews it. The
+loop is the same state machine with the same fixer, test runs, labels, retries, queue and watchdog, except:
+
+```mermaid
+flowchart TD
+    A["/review autopilot fix-tests<br/>(maintainer)"] --> T{"/review run-tests<br/>on the head"}
+    T -- "none yet" --> R["/review run-tests<br/>AI-selected UI and device tests + full maui-pr"]
+    R --> T
+    T -- "failed" --> F["Fix round (GPT-6.2 Sol)<br/>only failures this PR causes"]
+    F -- "pushed" --> T
+    F -- "every failure unrelated" --> D
+    T -- "passed" --> D["Done: s/autopilot-tests-fixed<br/>a maintainer can start /review autopilot"]
+    F -- "nothing fixable / 6 rounds" --> S["Stopped: s/autopilot-needs-maintainer-decision"]
+```
+
+- **No expert review and no review threads.** The fix round only triages and fixes failing tests (and resolves
+  merge conflicts first, so the tests can run). It doesn't reply to or resolve threads.
+- **It starts from the readiness gate's run.** The gate's `/review run-tests` comment on the current head is reused,
+  so the first fix round starts without a new run, and the gate's triage comment is added to the fix round's evidence.
+  The fixer still judges every failure itself: only failures this PR causes are fixed; unrelated, flaky and base
+  branch failures are never "fixed" in the PR (a base break uses the usual unblock-PR path).
+- **Each re-run also runs the whole `maui-pr` pipeline** (`origin: fix-tests`), like the readiness gate, so a
+  failure in a unit test or build that only `maui-pr` covers is verified too.
+- **Up to 6 fix rounds**: one per failed test run, counting the run the loop started from. A seventh failed run
+  stops the loop with `s/autopilot-needs-maintainer-decision`.
+- **Done** when the tests pass (or the AI finds none to run), or the fixer judges every remaining failure unrelated
+  with concrete evidence: `s/autopilot-tests-fixed` and a **Tests fixed** comment. The loop doesn't continue into the
+  full review on its own; a maintainer comments `/review autopilot` for that, which removes the label. If tests on
+  the head fail again later, the loop reopens in fix-tests mode.
+- **The mode sticks to the loop**: its **Started** comment carries `<!-- maui-expert-autopilot-mode: fix-tests -->`,
+  so steps that continue it keep the mode, and Stopped or Paused comments suggest `/review autopilot fix-tests`
+  again. A plain `/review autopilot` switches the PR to the full loop.
+- PRs by simonrozsival are skipped, as the readiness gate skips them.
+
 ## Readiness gate: `s/ready-for-autopilot-run`
 
 Before a maintainer spends an Autopilot loop on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
@@ -319,7 +357,7 @@ flowchart TD
   `workflow_dispatch`) tests any PR, draft or not. A PR with merge conflicts is skipped until a new push resolves them,
   because `/review run-tests` builds the PR's test-merge commit. Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs MAUI Autopilot has run on (any `s/autopilot-*` label or Autopilot status comment): Autopilot runs their
-  tests itself. When a maintainer comments `/review autopilot`, the gate stops its runs for the PR, removes its labels
+  tests itself. When a maintainer comments `/review autopilot` (or `/review autopilot fix-tests`), the gate stops its runs for the PR, removes its labels
   and hides its comments. A fork PR runs automatically only when its author has write access
   or `maui-pr` already ran on its head; otherwise a maintainer comments `/review readiness`.
 - **When it runs:** as soon as a PR is opened ready for review, marked ready, reopened, or gets a new commit.
@@ -361,7 +399,7 @@ flowchart TD
   only when both say so.
 - **Every verdict gets a label** and a comment laid out like Autopilot's (a headline, then collapsed
   **Results** and **Triage** sections): `ready-unrelated` → `s/ready-for-autopilot-run`; `not-ready` →
-  `s/readiness-failed` (the comment pings the author); `blocked-base` → `s/readiness-blocked`; `incomplete` →
+  `s/readiness-failed` (the comment pings the author; a maintainer can comment `/review autopilot fix-tests`); `blocked-base` → `s/readiness-blocked`; `incomplete` →
   `s/readiness-incomplete` (`/review readiness` retries). A new commit removes the verdict label.
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
   `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside

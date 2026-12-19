@@ -90,7 +90,7 @@ jobs:
             const body = context.payload.comment?.body || '';
             // /review autopilot: Autopilot takes over the PR's tests, so the gate only steps aside (no reaction;
             // maui-expert-autopilot acknowledges its own command).
-            const autopilot = /^\s*\/review\s+autopilot\s*$/i.test(body);
+            const autopilot = /^\s*\/review\s+autopilot(\s+fix-tests)?\s*$/i.test(body);
             if (!autopilot && !/^\s*\/review\s+readiness\s*$/i.test(body)) return;
             const username = context.payload.comment.user?.login || '';
             const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username }).catch(() => ({ data: {} }));
