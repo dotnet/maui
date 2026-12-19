@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+#if IOS || MACCATALYST
+using Microsoft.Maui.Handlers;
+#endif
 
 namespace Microsoft.Maui.Controls
 {
@@ -91,6 +94,31 @@ namespace Microsoft.Maui.Controls
 #nullable disable
 
 		object ICheckBoxContent.Content => Content;
+
+#if IOS || MACCATALYST
+		protected override void OnParentSet()
+		{
+			base.OnParentSet();
+
+			if (Content is not View content || Handler is not CheckBoxHandler handler)
+				return;
+
+			if (RealParent is null)
+			{
+				if (content.Handler is not null &&
+					HandlerProperties.GetDisconnectPolicy(this) != HandlerDisconnectPolicy.Manual &&
+					HandlerProperties.GetDisconnectPolicy(content) != HandlerDisconnectPolicy.Manual)
+				{
+					handler.DetachContentBeforeLogicalRemoval();
+					content.DisconnectHandlers();
+				}
+			}
+			else if (content.Handler is null)
+			{
+				handler.UpdateValue(nameof(Content));
+			}
+		}
+#endif
 
 		internal override void OnChildMeasureInvalidated(VisualElement child, InvalidationTrigger trigger)
 		{

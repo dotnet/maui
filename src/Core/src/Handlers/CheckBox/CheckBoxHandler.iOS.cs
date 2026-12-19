@@ -38,6 +38,14 @@ namespace Microsoft.Maui.Handlers
 			base.RemoveContainer();
 		}
 
+		partial void DetachPlatformContent()
+		{
+			if (ContainerView is CheckBoxContentHost host)
+			{
+				host.DetachContent();
+			}
+		}
+
 		partial void UpdateContent(object? content)
 		{
 			if (PlatformView is not { } native)
