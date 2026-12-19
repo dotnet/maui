@@ -497,28 +497,7 @@ public static class KeyboardAutoManagerScroll
 			// if there is not a current superScrollView, restore LastScrollView
 			if (superScrollView is null)
 			{
-				if (LastScrollView.ContentInset != StartingContentInsets)
-				{
-					UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, AnimateStartingLastScrollView, () => { });
-				}
-
-				if (!LastScrollView.ContentOffset.Equals(StartingContentOffset))
-				{
-					if (View.FindResponder<UIStackView>() is UIStackView)
-					{
-						LastScrollView.SetContentOffset(StartingContentOffset, UIView.AnimationsEnabled);
-					}
-					else
-					{
-						LastScrollView.ContentOffset = StartingContentOffset;
-					}
-				}
-
-				StartingContentInsets = new UIEdgeInsets();
-				StartingScrollIndicatorInsets = new UIEdgeInsets();
-				StartingContentOffset = new CGPoint(0, 0);
-				LastScrollView = null;
-				KeyboardInsetSession++;
+				RestoreLastScrollView(LastScrollView);
 			}
 		}
 
@@ -779,6 +758,31 @@ public static class KeyboardAutoManagerScroll
 
 		newscrollIndicatorInset.Bottom = bottomScrollIndicatorInset;
 		scrollView.ScrollIndicatorInsets = newscrollIndicatorInset;
+	}
+
+	static void RestoreLastScrollView(UIScrollView lastScrollView)
+	{
+		// An outer scroll view may still have its keyboard inset.
+		if (lastScrollView is MauiScrollView mauiScrollView)
+			mauiScrollView.KeyboardInsetSession = 0;
+
+		if (lastScrollView.ContentInset != StartingContentInsets)
+		{
+			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, AnimateStartingLastScrollView, () => { });
+		}
+
+		if (!lastScrollView.ContentOffset.Equals(StartingContentOffset))
+		{
+			if (View?.FindResponder<UIStackView>() is UIStackView)
+				lastScrollView.SetContentOffset(StartingContentOffset, UIView.AnimationsEnabled);
+			else
+				lastScrollView.ContentOffset = StartingContentOffset;
+		}
+
+		StartingContentInsets = new UIEdgeInsets();
+		StartingScrollIndicatorInsets = new UIEdgeInsets();
+		StartingContentOffset = new CGPoint(0, 0);
+		LastScrollView = null;
 	}
 
 	static void AnimateStartingLastScrollView()
