@@ -69,6 +69,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
 	bool _isGroupHeaderScrolling;
 	bool _isScrollInProgress;
+	bool _isRaisingViewChanged;
 
 	int _lastRemainingItemsThresholdIndex = -1;
 
@@ -1568,6 +1569,10 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		if (_scrollViewer is null || !ReferenceEquals(sender, _scrollViewer))
 			return;
 
+		// Other ViewChanged listeners run after this one, until the dispatcher next runs.
+		if (!_isRaisingViewChanged && _scrollViewer.DispatcherQueue.TryEnqueue(() => _isRaisingViewChanged = false))
+			_isRaisingViewChanged = true;
+
 		// Reset the snapping guard when the scroll animation (including our ChangeView)
 		// fully settles. This prevents re-entrant snap during our own snap animation.
 		if (!e.IsIntermediate)
@@ -1962,6 +1967,21 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
 	{
+		// While ViewChanged is being raised, the layout has not positioned the realized items yet, and
+		// bringing one into view scrolls to the wrong place. A newer request or user input supersedes this one.
+		if (_isRaisingViewChanged)
+		{
+			var request = _headerScrollRequest;
+			if (platformView.DispatcherQueue.TryEnqueue(() =>
+			{
+				if (request == _headerScrollRequest && ReferenceEquals(base.PlatformView, platformView))
+					PerformScrollTo(platformView, index, offset, animated);
+			}))
+			{
+				return;
+			}
+		}
+
 		BringItemIntoView(platformView, index, new BringIntoViewOptions()
 		{
 			AnimationDesired = animated,
