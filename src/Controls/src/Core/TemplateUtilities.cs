@@ -59,30 +59,7 @@ namespace Microsoft.Maui.Controls
 			var newElement = (Element)newValue;
 			if (self.ControlTemplate == null)
 			{
-				// Preserve the SwipeItems in logical tree during content changes
-				if (bindable is SwipeView swipeView)
-				{
-					// Remove all children except SwipeItems
-					for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
-					{
-						var child = self.InternalChildren[i];
-						bool isSwipeItems = child == swipeView.RightItems ||
-										   child == swipeView.LeftItems ||
-										   child == swipeView.TopItems ||
-										   child == swipeView.BottomItems;
-
-						if (!isSwipeItems)
-							self.RemoveAt(i);
-					}
-				}
-				else
-				{
-					// For other controls, remove all children
-					while (self.InternalChildren.Count > 0)
-					{
-						self.RemoveAt(self.InternalChildren.Count - 1);
-					}
-				}
+				RemoveContentChildren(self, bindable as SwipeView);
 
 				if (newValue != null)
 					self.AddLogicalChild(newElement);
@@ -124,11 +101,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			// Now remove all remnants of any other children just to be sure
-			while (self.InternalChildren.Count > 0)
-			{
-				self.RemoveAt(self.InternalChildren.Count - 1);
-			}
+			RemoveContentChildren(self);
 
 			ControlTemplate template = self.ControlTemplate;
 			if (template == null)
@@ -148,6 +121,28 @@ namespace Microsoft.Maui.Controls
 				controlTemplated.OnControlTemplateChanged((ControlTemplate)oldValue, (ControlTemplate)newValue);
 				controlTemplated.TemplateRoot = content;
 				controlTemplated.OnApplyTemplate();
+			}
+		}
+
+		static void RemoveContentChildren(IControlTemplated self, SwipeView swipeView = null)
+		{
+			for (int childIndex = self.InternalChildren.Count - 1; childIndex >= 0;)
+			{
+				var child = self.InternalChildren[childIndex];
+
+				// Keep attached flyouts parented so their items inherit the owner's binding context.
+				if (child is FlyoutBase ||
+					(swipeView is not null &&
+					 (child is swipeView.RightItems || child is swipeView.LeftItems ||
+					  child is swipeView.TopItems || child is swipeView.BottomItems)))
+				{
+					childIndex--;
+					continue;
+				}
+
+				self.RemoveAt(childIndex);
+				// ChildRemoved handlers can change the logical children synchronously.
+				childIndex = self.InternalChildren.Count - 1;
 			}
 		}
 
