@@ -8,14 +8,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 	{
 		#region TabsStyle
 		/// <summary>Bindable property for <see cref="TabsStyle"/>.</summary>
-		public static readonly BindableProperty TabsStyleProperty = BindableProperty<TabsStyle>.CreateCompatible("TabsStyle", typeof(TabbedPage), TabsStyle.Default);
+		public static readonly BindableProperty TabsStyleProperty = BindableProperty.Create("TabsStyle", typeof(TabsStyle), typeof(TabbedPage), TabsStyle.Default);
 
 		/// <summary>Gets the tabs display style for the tabbed page.</summary>
 		/// <param name="element">The element whose tabs style to get.</param>
 		/// <returns>The tabs style for the element.</returns>
 		public static TabsStyle GetTabsStyle(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<TabsStyle>)TabsStyleProperty);
+			return (TabsStyle)element.GetValue(TabsStyleProperty);
 		}
 
 		/// <summary>Sets the tabs display style for the tabbed page.</summary>
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 		/// <param name="value">The tabs style to apply.</param>
 		public static void SetTabsStyle(BindableObject element, TabsStyle value)
 		{
-			element.SetValue((BindableProperty<TabsStyle>)TabsStyleProperty, value);
+			element.SetValue(TabsStyleProperty, value);
 		}
 
 		/// <summary>Gets the tabs display style for the tabbed page.</summary>

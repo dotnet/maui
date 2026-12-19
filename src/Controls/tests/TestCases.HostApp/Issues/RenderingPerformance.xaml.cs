@@ -6,13 +6,7 @@ namespace Maui.Controls.Sample.Issues;
 public class MeasuredLabel : Label
 {
 	private static readonly TimeSpan ArrangedThreshold = TimeSpan.FromSeconds(1);
-	public static readonly BindableProperty IsMeasuredProperty = BindableProperty.Create(nameof(IsMeasured), typeof(bool), typeof(MeasuredLabel), false,
-		propertyChanged: static (bindable, _, newValue) =>
-		{
-			// A reused label can become the measurement target without a size-changing text update.
-			if (newValue is true)
-				((MeasuredLabel)bindable).InvalidateMeasure();
-		});
+	public static readonly BindableProperty IsMeasuredProperty = BindableProperty.Create(nameof(IsMeasured), typeof(bool), typeof(MeasuredLabel), false);
 
 	public bool IsMeasured
 	{
