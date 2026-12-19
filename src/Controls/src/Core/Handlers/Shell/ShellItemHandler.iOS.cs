@@ -167,6 +167,7 @@ namespace Microsoft.Maui.Controls.Handlers
             _defaultMoreTextLabelTextColors.Clear();
             CurrentRenderer = null;
             _hasUsedAdaptiveTabs = false;
+            _mapVisibilityAfterLayout = false;
             _currentSection = null;
             _displayedPage = null;
             _moreNavigationDelegate?.Detach();
@@ -313,11 +314,23 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
+            if (_tabManager is not { } manager || ((IElementHandler)this).VirtualView is not ShellItem item)
+                return;
+
+            manager.DisplayMode.RestoreAdaptiveSidebarAfterLayout(_tabBarController);
             ReconcileMoreNavigationStack();
+            if (!ReferenceEquals(manager, _tabManager) || !ReferenceEquals(item, ((IElementHandler)this).VirtualView))
+                return;
+
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
             UpdateMoreCellsEnabled();
+            if (_mapVisibilityAfterLayout)
+            {
+                _mapVisibilityAfterLayout = false;
+                UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+            }
         }
 
         void ITabBarManagerDelegate.OnTraitCollectionDidChange(UITraitCollection previousTraitCollection)
@@ -577,6 +590,17 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 if (IsCurrentDelegate(handler))
                     handler.UpdateMoreCellsEnabled();
+            }
+
+            internal void RecordMoreTop(UIViewController controller) =>
+                (_lastShownMoreController ??= new(controller)).SetTarget(controller);
+
+            internal void SyncCompletedMorePop(UINavigationController more)
+            {
+                if (_lastShownMoreController?.TryGetTarget(out var previous) == true &&
+                    previous.NavigationController is null && more.TopViewController is { } shown &&
+                    shown != previous && more.GetTransitionCoordinator() is null)
+                    DidShowViewController(more, shown, false);
             }
 
             bool IsCurrentDelegate(ShellItemHandler handler) =>
@@ -1175,6 +1199,8 @@ namespace Microsoft.Maui.Controls.Handlers
             handler.UpdateTabBarDisplayMode();
         }
 
+        bool _mapVisibilityAfterLayout;
+
         void UpdateTabBarDisplayMode()
         {
             if (_tabManager is null || ((IElementHandler)this).VirtualView is not ShellItem shellItem)
@@ -1192,12 +1218,27 @@ namespace Microsoft.Maui.Controls.Handlers
 
             var displayMode = _tabManager.DisplayMode;
             bool wasUsingAdaptiveTabs = displayMode.UsingAdaptiveTabs;
-            _tabBarController.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(shellItem), displayMode);
+            var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
+            bool deferVisibility = false;
+            if (OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18))
+            {
+                var previousMode = _tabBarController.Mode;
+                _tabBarController.UpdateTabBarDisplayMode(mode, displayMode);
+                if (!ReferenceEquals(displayMode, _tabManager?.DisplayMode) ||
+                    !ReferenceEquals(shellItem, ((IElementHandler)this).VirtualView))
+                    return;
+
+                // UIKit can ignore mapper overrides until the new mode has laid out.
+                deferVisibility = _tabBarController.Mode != previousMode && _tabBarController.View?.Window is not null;
+            }
             if (!wasUsingAdaptiveTabs && !displayMode.UsingAdaptiveTabs)
                 return;
 
             _hasUsedAdaptiveTabs |= displayMode.UsingAdaptiveTabs;
+            _mapVisibilityAfterLayout |= deferVisibility;
             ReconcileMoreNavigationStack();
+            if (!_mapVisibilityAfterLayout && ReferenceEquals(displayMode, _tabManager?.DisplayMode) &&
+                ReferenceEquals(shellItem, ((IElementHandler)this).VirtualView))
             UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
         }
 
@@ -1208,12 +1249,23 @@ namespace Microsoft.Maui.Controls.Handlers
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)
                 return;
 
+            if (_tabBarController.MoreNavigationController is not { } more)
+                return;
+
+            _moreNavigationDelegate?.SyncCompletedMorePop(more);
+            if (!ReferenceEquals(item, ((IElementHandler)this).VirtualView) ||
+                item.CurrentItem != current || current.IsManagedPopPending)
+                return;
+
             bool useMore = renderer.Handler.IsMoreTabIndex && _tabBarController.UsesLegacyMoreNavigation(item);
             if (renderer.Handler.ReconcileMoreNavigationStack(_tabBarController, useMore))
             {
+                if (useMore && more.TopViewController is { } top)
+                    _moreNavigationDelegate?.RecordMoreTop(top);
+
                 var selected = _tabBarController.SelectedViewController;
                 // Select the registered section, not UIKit's synthetic More controller.
-                if (selected != renderer.ViewController && (!useMore || selected != _tabBarController.MoreNavigationController))
+                if (selected != renderer.ViewController && (!useMore || selected != more))
                     SetSelectedViewController(renderer.ViewController);
             }
         }
