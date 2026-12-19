@@ -16,10 +16,6 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 		DependencyProperty.RegisterAttached("ViewModel", typeof(object), typeof(NavigationViewItemBinding),
 			new PropertyMetadata(null, OnViewModelChanged));
 
-	public static readonly DependencyProperty TrackFlyoutSelectionProperty =
-		DependencyProperty.RegisterAttached("TrackFlyoutSelection", typeof(bool), typeof(NavigationViewItemBinding),
-			new PropertyMetadata(false, OnTrackFlyoutSelectionChanged));
-
 	static readonly ConditionalWeakTable<NavigationViewItem, Observer> s_observers = new();
 
 	public static object? GetViewModel(DependencyObject target) => target.GetValue(ViewModelProperty);
@@ -28,13 +24,6 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 	static void OnViewModelChanged(DependencyObject target, DependencyPropertyChangedEventArgs args) =>
 		s_observers.GetValue((NavigationViewItem)target, static item => new Observer(item)).UpdateViewModel();
-
-	public static bool GetTrackFlyoutSelection(DependencyObject target) => (bool)target.GetValue(TrackFlyoutSelectionProperty);
-
-	public static void SetTrackFlyoutSelection(DependencyObject target, bool value) => target.SetValue(TrackFlyoutSelectionProperty, value);
-
-	static void OnTrackFlyoutSelectionChanged(DependencyObject target, DependencyPropertyChangedEventArgs args) =>
-		((ShellNavigationViewItem)target).SetTrackFlyoutSelection((bool)args.NewValue);
 
 	sealed class Observer
 	{
