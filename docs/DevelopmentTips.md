@@ -40,6 +40,13 @@ use the same 10.0.12 framework, reference, linker and compiler packs through
 overrides together once all required 10.0.15 packs are publicly available;
 the current .NET 11 and Apple SDK pins are unchanged.
 
+For .NET 11 servicing, Mono/Emscripten manifest versions use the SDK's full numeric version
+and the runtime's release suffix, matching the VMR's workload manifest versioning.
+For example, SDK `11.0.101-servicing.*` with runtime `11.0.1` requires manifest
+version `11.0.101`, while the package ID retains its `11.0.100` feature band.
+Adding a source for the older `11.0.100` manifests would restore `11.0.0`
+runtime packs rather than the servicing update.
+
 CI compiles Apple frameworks, apps and packages on the GoldenGate Aces image
 until standard hosted images provide Xcode 27. Prebuilt iOS and Mac Catalyst
 UI-test apps execute on `AcesShared` / `ACES_VM_SharedPool_Tahoe`, because the
@@ -101,6 +108,32 @@ dotnet cake --target=VS --workloads=global --android --ios
 ### Blazor Hybrid
 
 To build and run Blazor Desktop samples, check out the [Blazor Desktop](https://github.com/dotnet/maui/wiki/Blazor-Desktop) wiki topic.
+
+To render a Razor component as the host document, use `AppType="{x:Type components:App}"`
+in source-generated XAML or call `blazorWebView.SetAppType<App>()` in C#. Both
+preserve the statically specified host component for trimming. A dynamically
+assigned `AppType` or a runtime XAML assignment requires explicit preservation.
+
+When `AppType` is set, the handler renders it once for that connection and
+doesn't use `HostPage` or add generated mounts to the public `RootComponents`
+collection. To use a physical HTML host, leave `AppType` unset. A failed Razor
+host render is logged as a startup error; it doesn't fall back to a physical file.
+Static host components can read the initial navigation URI; navigating or
+handling a Blazor form submission requires an interactive component.
+
+An interactive boundary in the host can receive direct data parameters. Values
+must remain usable after the static renderer and its DI scope are disposed.
+Don't pass callbacks, child content, or component instances across this boundary;
+put them inside the interactive component instead.
+
+Generated mounts use private selectors. To reuse styles targeting `#app` from a
+previous `index.html`, set `AppRootElementId="app"` on the `BlazorWebView`. This
+sets the HTML id of the first interactive mount other than `HeadOutlet`. Ensure
+the id is not already used in the document.
+
+Use ordinary stylesheet URLs (such as `app.css`) for CSS Hot Reload.
+Fingerprinted stylesheet URLs from `@Assets` don't currently participate in
+CSS Hot Reload.
 
 # Advanced Scenarios
 

@@ -1,0 +1,76 @@
+<Project>
+  <Import Project="$(MauiBlazorTargetsPath)" />
+
+  <ItemGroup>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'ValueFirst'">
+      <EndpointProperties>[{"Value":"css/caf\u00e9.css","Name":"label"},{"Name":"integrity","Value":"sha256-abc"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'NameFirst'">
+      <EndpointProperties>[{"Name":"label","Value":"css/caf\u00e9.css"},{"Value":"sha256-abc","Name":"integrity"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'EscapedLabel'">
+      <EndpointProperties>[{"Name":"label","Value":"css/a b{c}\u00e9.css"},{"Value":"sha256-abc","Name":"integrity"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/plain.css"
+                            Condition="'$(Fixture)' == 'NoFingerprint'">
+      <EndpointProperties>[{"Name":"other","Value":"value"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/absent-metadata.css" Condition="'$(Fixture)' == 'NoFingerprint'" />
+    <StaticWebAssetEndpoint Include="css/empty-metadata.css" Condition="'$(Fixture)' == 'NoFingerprint'">
+      <Selectors>[]</Selectors>
+      <EndpointProperties>[]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'UnextractableFingerprint'">
+      <EndpointProperties>[{"Name":"fingerprint","Value":"abc123"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Fixture)' == 'DuplicateRoutes'">
+    <StaticWebAssetEndpoint Include="css/dup.abc123.css">
+      <EndpointProperties>[{"Name":"label","Value":"css/first.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/dup.abc123.css">
+      <EndpointProperties>[{"Name":"label","Value":"css/second.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Fixture)' == 'MetadataSchema'">
+    <StaticWebAssetEndpoint Include="z.css">
+      <EndpointProperties>[{"Name":"preloadas","Value":"style"},{"Name":"integrity","Value":"sha256-z"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="a.css">
+      <Selectors>[{"Name":"Content-Encoding","Value":"br","Quality":"1"}]</Selectors>
+      <EndpointProperties>[{"Name":"label","Value":"compressed.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="a.css">
+      <Selectors>[ ]</Selectors>
+      <EndpointProperties>[{"Ignored":{"Name":"label","Value":"nested.css"}},{"Name":"label","Value":42},{"Name":"l\u0061bel","Value":"normal.css"},{"Name":"preloadorder","Value":"1"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Fixture)' == 'MalformedMetadata'">
+    <StaticWebAssetEndpoint Include="not-an-array.css">
+      <EndpointProperties>{"Name":"label","Value":"not-an-array.css"}</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="invalid-properties.css">
+      <EndpointProperties>[{"Name":}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="not-a-selector-array.css">
+      <Selectors>{}</Selectors>
+      <EndpointProperties>[{"Name":"label","Value":"should-not-resolve.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="invalid-selectors.css">
+      <Selectors>[{"Name":}]</Selectors>
+      <EndpointProperties>[{"Name":"label","Value":"should-not-resolve.css"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
+  <Target Name="Generate">
+    <GenerateMauiBlazorAssetManifest Endpoints="@(StaticWebAssetEndpoint)"
+                                    OutputFile="$(ManifestOutput)" />
+  </Target>
+</Project>
