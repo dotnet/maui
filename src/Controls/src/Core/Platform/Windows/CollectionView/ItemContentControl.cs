@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal bool IsHeaderOrFooter => DataContext is ItemTemplateContext { IsHeaderOrFooter: true };
 
+		internal bool IsSelectionExcluded(bool useLegacyGroupFooterBehavior) =>
+			IsHeaderOrFooter || (!useLegacyGroupFooterBehavior && DataContext is GroupFooterItemTemplateContext);
+
 		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
 		{
 			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } item } context)
@@ -295,7 +298,9 @@ namespace Microsoft.Maui.Controls.Platform
 				Content = new ContentLayoutPanel(_handler.VirtualView);
 			}
 
-			if (!IsHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
+			if (itemsView is SelectableItemsView selectableItemsView &&
+				selectableItemsView.SelectionMode is not SelectionMode.None &&
+				!IsSelectionExcluded(GroupFooterItemTemplateContext.UsesLegacyBehavior(itemsView.Handler?.PlatformView)))
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)
