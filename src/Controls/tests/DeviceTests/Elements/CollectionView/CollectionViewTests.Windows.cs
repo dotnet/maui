@@ -1924,12 +1924,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LegacyGroupFooterCompatibilitySwitchDisablesHitTesting(bool useGridLayout)
+		[InlineData(false, SelectionMode.Single, false)]
+		[InlineData(false, SelectionMode.Single, true)]
+		[InlineData(false, SelectionMode.Multiple, false)]
+		[InlineData(false, SelectionMode.Multiple, true)]
+		[InlineData(true, SelectionMode.Single, false)]
+		[InlineData(true, SelectionMode.Single, true)]
+		[InlineData(true, SelectionMode.Multiple, false)]
+		[InlineData(true, SelectionMode.Multiple, true)]
+		public async Task LegacyGroupFooterCompatibilitySwitchRestoresLegacyBehavior(bool useGridLayout, SelectionMode selectionMode, bool useLegacyBehavior)
 		{
 			SetupBuilder();
 
+			var group = new[] { "Item" };
+			Label realizedFooter = null;
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 300,
@@ -1938,29 +1946,61 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = useGridLayout
 					? new GridItemsLayout(1, ItemsLayoutOrientation.Vertical)
 					: new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
-				ItemsSource = new[] { new[] { "Item" } },
-				SelectionMode = SelectionMode.Single,
+				ItemsSource = new[] { group },
+				SelectionMode = selectionMode,
 				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" }),
-				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { Text = "Group footer" })
+				GroupFooterTemplate = new Controls.DataTemplate(() => realizedFooter = new Label { Text = "Group footer" })
 			};
 
 			const string switchName = "Microsoft.Maui.Controls.Windows.DisableLegacyCollectionViewGroupFooterHitTesting";
 			AppContext.TryGetSwitch(switchName, out var previousValue);
-			AppContext.SetSwitch(switchName, true);
+			AppContext.SetSwitch(switchName, useLegacyBehavior);
 			try
 			{
 				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 				{
 					var list = handler.PlatformView;
 
-					await AssertEventually(() => list.Items.Count == 2 &&
+					await AssertEventually(() => realizedFooter?.IsLoaded == true && list.Items.Count == 2 &&
 						list.ContainerFromIndex(0) is UIElement && list.ContainerFromIndex(1) is UIElement);
 
 					var footer = Assert.Single(list.Items.OfType<GroupFooterItemTemplateContext>());
 					var row = Assert.Single(list.Items.OfType<ItemTemplateContext>().Where(item => !ReferenceEquals(item, footer)));
 
-					Assert.False(((UIElement)list.ContainerFromItem(footer)).IsHitTestVisible);
+					Assert.Same(group, realizedFooter.BindingContext);
+					Assert.Equal(!useLegacyBehavior, ((UIElement)list.ContainerFromItem(footer)).IsHitTestVisible);
 					Assert.True(((UIElement)list.ContainerFromItem(row)).IsHitTestVisible);
+
+					if (selectionMode == SelectionMode.Single)
+					{
+						collectionView.SelectedItem = group;
+						Assert.Same(group, collectionView.SelectedItem);
+						Assert.Same(useLegacyBehavior ? footer : null, list.SelectedItem);
+					}
+					else
+					{
+						collectionView.SelectedItems.Add(group);
+						Assert.Same(group, Assert.Single(collectionView.SelectedItems));
+						if (useLegacyBehavior)
+							Assert.Same(footer, Assert.Single(list.SelectedItems));
+						else
+							Assert.Empty(list.SelectedItems);
+					}
+
+					Assert.Equal(useLegacyBehavior, realizedFooter.IsItemSelected);
+
+					if (selectionMode == SelectionMode.Single)
+					{
+						collectionView.SelectedItem = null;
+						Assert.Null(list.SelectedItem);
+					}
+					else
+					{
+						collectionView.SelectedItems.Clear();
+						Assert.Empty(list.SelectedItems);
+					}
+
+					Assert.False(realizedFooter.IsItemSelected);
 				});
 			}
 			finally

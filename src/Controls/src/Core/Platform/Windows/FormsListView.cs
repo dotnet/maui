@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal partial class FormsListView : Microsoft.UI.Xaml.Controls.ListView, IEmptyView
 	{
-		readonly bool _disableGroupFooterHitTesting = GroupFooterItemTemplateContext.DisableHitTesting;
+		internal bool UsesLegacyGroupFooterBehavior { get; } = GroupFooterItemTemplateContext.UseLegacyBehavior;
 		ContentControl _emptyViewContentControl;
 		ScrollViewer _scrollViewer;
 		FrameworkElement _emptyView;
@@ -89,13 +89,13 @@ namespace Microsoft.Maui.Controls.Platform
 		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
 		{
 			base.PrepareContainerForItemOverride(element, item);
-			if (_disableGroupFooterHitTesting)
+			if (UsesLegacyGroupFooterBehavior)
 				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: true);
 		}
 
 		protected override void ClearContainerForItemOverride(DependencyObject element, object item)
 		{
-			if (_disableGroupFooterHitTesting)
+			if (UsesLegacyGroupFooterBehavior)
 				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: false);
 			base.ClearContainerForItemOverride(element, item);
 		}

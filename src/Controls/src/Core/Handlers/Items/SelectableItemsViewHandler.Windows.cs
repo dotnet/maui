@@ -1,7 +1,6 @@
 ﻿#nullable disable
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
@@ -77,6 +76,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdatePlatformSelection()
 		{
 			_ignorePlatformSelectionChange = true;
+			var useLegacyGroupFooterBehavior = GroupFooterItemTemplateContext.UsesLegacyBehavior(ListViewBase);
 
 			switch (ListViewBase.SelectionMode)
 			{
@@ -85,38 +85,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case WASDKListViewSelectionMode.Single:
 					if (ItemsView != null)
 					{
-						if (ItemsView.SelectedItem == null)
+						var selectedItem = ItemsView.SelectedItem;
+						object nativeSelection = null;
+						if (selectedItem != null)
 						{
-							ListViewBase.SelectedItem = null;
-						}
-						else
-						{
-							ListViewBase.SelectedItem =
-								ListViewBase.Items.FirstOrDefault(item =>
-								{
-									if (item is GroupFooterItemTemplateContext)
-									{
-										return false;
-									}
+							var items = ListViewBase.Items;
+							for (int i = 0; i < items.Count; i++)
+							{
+								var item = items[i];
+								if (!useLegacyGroupFooterBehavior && item is GroupFooterItemTemplateContext)
+									continue;
 
-									if (item is ItemTemplateContext itemPair)
-									{
-										return object.Equals(itemPair.Item, ItemsView.SelectedItem);
-									}
-									else
-									{
-										return object.Equals(item, ItemsView.SelectedItem);
-									}
-								});
+								if (object.Equals(item is ItemTemplateContext itemPair ? itemPair.Item : item, selectedItem))
+								{
+									nativeSelection = item;
+									break;
+								}
+							}
 						}
+						ListViewBase.SelectedItem = nativeSelection;
 					}
 
 					break;
 				case WASDKListViewSelectionMode.Multiple:
 					ListViewBase.SelectedItems.Clear();
-					foreach (var nativeItem in ListViewBase.Items)
+					var nativeItems = ListViewBase.Items;
+					for (int i = 0; i < nativeItems.Count; i++)
 					{
-						if (nativeItem is GroupFooterItemTemplateContext)
+						var nativeItem = nativeItems[i];
+						if (!useLegacyGroupFooterBehavior && nativeItem is GroupFooterItemTemplateContext)
 						{
 							continue;
 						}
@@ -137,7 +134,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
-			UpdateItemContentControlSelection(ListViewBase);
+			UpdateItemContentControlSelection(ListViewBase, useLegacyGroupFooterBehavior);
 			_ignorePlatformSelectionChange = false;
 		}
 
@@ -163,12 +160,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var useLegacyGroupFooterBehavior = GroupFooterItemTemplateContext.UsesLegacyBehavior(platformView);
 			switch (platformView.SelectionMode)
 			{
 				case WASDKListViewSelectionMode.None:
 					break;
 				case WASDKListViewSelectionMode.Single:
-					if (platformView.SelectedItem is GroupFooterItemTemplateContext)
+					if (!useLegacyGroupFooterBehavior && platformView.SelectedItem is GroupFooterItemTemplateContext)
 					{
 						// Restore the exact native row; equal data items can belong to different groups.
 						var removedRow = args.RemovedItems.Count > 0 ? args.RemovedItems[0] as ItemTemplateContext : null;
@@ -203,32 +201,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					UpdateVirtualSingleSelection(platformView);
 					break;
 				case WASDKListViewSelectionMode.Multiple:
-					var footerAdded = false;
-					var itemChanged = args.RemovedItems.Count > 0;
-					foreach (var item in args.AddedItems)
+					if (!useLegacyGroupFooterBehavior)
 					{
-						if (item is GroupFooterItemTemplateContext)
+						var footerAdded = false;
+						var itemChanged = args.RemovedItems.Count > 0;
+						var addedItems = args.AddedItems;
+						for (int i = 0; i < addedItems.Count; i++)
 						{
-							footerAdded = true;
-							_ignorePlatformSelectionChange = true;
-							try
+							var item = addedItems[i];
+							if (item is GroupFooterItemTemplateContext)
 							{
-								platformView.SelectedItems.Remove(item);
+								footerAdded = true;
+								_ignorePlatformSelectionChange = true;
+								try
+								{
+									platformView.SelectedItems.Remove(item);
+								}
+								finally
+								{
+									_ignorePlatformSelectionChange = false;
+								}
 							}
-							finally
+							else
 							{
-								_ignorePlatformSelectionChange = false;
+								itemChanged = true;
 							}
 						}
-						else
-						{
-							itemChanged = true;
-						}
+
+						if (footerAdded && !itemChanged)
+							return;
 					}
-
-					if (footerAdded && !itemChanged)
-						return;
-
 					UpdateVirtualMultipleSelection(platformView);
 					break;
 				default:
@@ -240,7 +242,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			UpdateItemContentControlSelection(platformView);
+			UpdateItemContentControlSelection(platformView, useLegacyGroupFooterBehavior);
 		}
 
 		void UpdateVirtualSingleSelection(ListViewBase platformView)
@@ -274,13 +276,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.SelectionChanged += VirtualSelectionChanged;
 		}
 
-		void UpdateItemContentControlSelection(ListViewBase platformView)
+		void UpdateItemContentControlSelection(ListViewBase platformView, bool useLegacyGroupFooterBehavior)
 		{
 			var formsItemContentControls = platformView.GetChildren<ItemContentControl>();
 
 			foreach (var formsItemContentControl in formsItemContentControls)
 			{
-				if (formsItemContentControl.IsSelectionExcluded)
+				if (formsItemContentControl.IsSelectionExcluded(useLegacyGroupFooterBehavior))
 				{
 					continue;
 				}
