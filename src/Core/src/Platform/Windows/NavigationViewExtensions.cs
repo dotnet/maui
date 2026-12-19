@@ -54,12 +54,12 @@ namespace Microsoft.Maui.Platform
 					// sharing one brush between keys makes later single-key updates hit the wrong entry.
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForeground"] = brush;
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPressed"] = paint.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundPressed"] = paint!.ToPlatform();
 
 					//The NavigationViewItemForeground color is applied to the Expand/Collapse Chevron icon
-					navigationView.TopNavArea.Resources["NavigationViewItemForeground"] = paint.ToPlatform();
-					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPointerOver"] = paint.ToPlatform();
-					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPressed"] = paint.ToPlatform();
+					navigationView.TopNavArea.Resources["NavigationViewItemForeground"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPointerOver"] = paint!.ToPlatform();
+					navigationView.TopNavArea.Resources["NavigationViewItemForegroundPressed"] = paint!.ToPlatform();
 				}
 
 				if ((disabledPaint?.ToPlatform() ?? paint?.ToPlatform()) is not { } disabledBrush)
@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Platform
 				{
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelected"] = brush;
 					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPressed"] = paint.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemForegroundSelectedPressed"] = paint!.ToPlatform();
 				}
 
 				if ((disabledPaint?.ToPlatform() ?? paint?.ToPlatform()) is not { } disabledBrush)
@@ -209,7 +209,7 @@ namespace Microsoft.Maui.Platform
 				{
 					navigationView.TopNavArea.Resources["NavigationViewItemBackground"] = brush;
 					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPressed"] = paint.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundPressed"] = paint!.ToPlatform();
 				}
 
 				navigationView.TopNavArea.RefreshThemeResources();
@@ -239,7 +239,7 @@ namespace Microsoft.Maui.Platform
 				{
 					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelected"] = brush;
 					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPointerOver"] = paint!.ToPlatform();
-					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPressed"] = paint.ToPlatform();
+					navigationView.TopNavArea.Resources["TopNavigationViewItemBackgroundSelectedPressed"] = paint!.ToPlatform();
 				}
 
 				navigationView.TopNavArea.RefreshThemeResources();
