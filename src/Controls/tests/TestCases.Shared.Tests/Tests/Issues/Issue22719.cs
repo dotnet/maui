@@ -11,18 +11,6 @@ public class Issue22719 : _IssuesUITest
 
 	public override string Issue => "FlyoutPage flyout disappears when maximizing the window on the mac platform";
 
-#if MACCATALYST
-	protected override void FixtureSetup()
-	{
-		// A new session runs the Notification Center Tips cleanup while no HostApp session is active,
-		// right before this full-screen snapshot that captures the top-right screen corner.
-		if (AppiumCatalystApp.ScreenshotTipsCleanupEnabled)
-			RecreateSession();
-
-		base.FixtureSetup();
-	}
-#endif
-
 	[Test]
 	[Category(UITestCategories.FlyoutPage)]
 	public void ShouldFlyoutBeVisibleAfterMaximizingWindow()
@@ -32,6 +20,7 @@ public class Issue22719 : _IssuesUITest
 		var window = ((AppiumApp)App).Driver.Manage().Window;
 		var windowedSize = window.Size;
 		App.EnterFullScreen();
+		CatalystTipsBannerCleanup.InjectBannerForValidation(); // VALIDATION ONLY (throwaway commit)
 		Exception? screenshotException = null;
 		VerifyScreenshotOrSetException(ref screenshotException, includeTitleBar: true);
 		// Exit fullscreen and tap the label to move cursor away from toolbar area and prevent unwanted hover effects for subsequent tests

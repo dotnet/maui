@@ -258,6 +258,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				var mainActivityWindow = Context?.GetActivity()?.Window;
 				var attributes = mainActivityWindow?.Attributes;
+				dialog.Window.InheritSecureFlag(Context);
 
 				if (attributes is not null)
 				{

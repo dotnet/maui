@@ -27,6 +27,67 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task RepeatedVisibilityDoesNotAwakenScrollBars()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, ScrollBarTestCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				HorizontalScrollBarVisibility = ScrollBarVisibility.Always,
+				ItemTemplate = new DataTemplate(() => new Grid { WidthRequest = 100, HeightRequest = 50 }),
+				ItemsSource = Enumerable.Range(0, 20).ToArray()
+			};
+
+			await CreateHandlerAndAddToWindow<ScrollBarTestCollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = Assert.IsType<ScrollBarTestRecyclerView>(handler.PlatformView);
+				await AssertEventually(() => recyclerView.IsAttachedToWindow && recyclerView.CanScrollHorizontally(1));
+				recyclerView.ScrollbarFadingEnabled = true;
+
+				// Exercise the same native callback as a RecyclerView reattachment, without
+				// depending on the Android version's implementation of attachViewToParent.
+				recyclerView.OnVisibilityAggregated(false);
+				recyclerView.LastScrollbarWake = null;
+				recyclerView.OnVisibilityAggregated(true);
+				Assert.True(recyclerView.LastScrollbarWake);
+
+				recyclerView.LastScrollbarWake = null;
+				recyclerView.OnVisibilityAggregated(true);
+				Assert.False(recyclerView.LastScrollbarWake);
+
+				recyclerView.LastScrollbarWake = null;
+				int offset = recyclerView.ComputeHorizontalScrollOffset();
+				recyclerView.ScrollBy(20, 0);
+				Assert.True(recyclerView.ComputeHorizontalScrollOffset() > offset);
+				Assert.True(recyclerView.LastScrollbarWake);
+			});
+		}
+
+		class ScrollBarTestCollectionViewHandler : CollectionViewHandler
+		{
+			protected override RecyclerView CreatePlatformView() => new ScrollBarTestRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		class ScrollBarTestRecyclerView(Context context,
+			System.Func<IItemsLayout> getItemsLayout, System.Func<GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>> createAdapter)
+			: MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>(context, getItemsLayout, createAdapter)
+		{
+			public bool? LastScrollbarWake { get; set; }
+
+			protected override bool AwakenScrollBars(int startDelay, bool invalidate)
+			{
+				var awakened = base.AwakenScrollBars(startDelay, invalidate);
+				LastScrollbarWake = awakened;
+				return awakened;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -2,8 +2,11 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform;
@@ -28,6 +31,185 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task FlyoutIconForegroundChangeSupersedesPendingStreamLoad(bool returnsNullOnCancellation, bool startsUntinted, bool useUriService)
+		{
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<FlyoutUriImageSource, UriImageSourceService>()));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var firstLoad = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var loadCount = 0;
+				StreamImageSource source = useUriService ? new FlyoutUriImageSource() : new StreamImageSource();
+				source.Stream = async token =>
+				{
+					if (++loadCount == 1)
+					{
+						firstLoad.SetResult(token);
+						try
+						{
+							await Task.Delay(TimeSpan.FromSeconds(10), token);
+						}
+						catch (OperationCanceledException) when (returnsNullOnCancellation && token.IsCancellationRequested)
+						{
+							return null;
+						}
+					}
+
+					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
+				};
+
+				var first = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue, cancelSupersededLoads: true);
+				var firstToken = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green, cancelSupersededLoads: true);
+				await first;
+
+				Assert.True(firstToken.IsCancellationRequested);
+				Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(
+					Assert.IsType<ImageIconSource>(icon.FallbackIconSource).ImageSource);
+			});
+		}
+
+		[Fact]
+		public Task ReplacingUntintedFlyoutIconDoesNotCancelStreamFactory()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var firstLoad = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finishLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var source = ImageSource.FromStream(async token =>
+				{
+					firstLoad.SetResult(token);
+					await finishLoad.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+					return typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+
+				var first = icon.UpdateFlyoutIconAsync(source, provider);
+				var token = await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await icon.UpdateFlyoutIconAsync(ImageSource.FromFile("red.png"), provider);
+				var replacement = Assert.IsType<ImageIconSource>(icon.FallbackIconSource);
+				var wasCancelled = token.IsCancellationRequested;
+				finishLoad.SetResult();
+				await first;
+
+				Assert.False(wasCancelled);
+				Assert.Same(replacement, icon.FallbackIconSource);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		public Task FlyoutIconDecodeFailureOnlySurfacesForCurrentRequest(bool supersede, bool startsUntinted, bool useUriService)
+		{
+			SetupBuilder(builder => builder.ConfigureImageSources(services => services.AddService<FlyoutUriImageSource, UriImageSourceService>()));
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				using var stream = new InvalidFlyoutImageStream();
+				var loadCount = 0;
+				StreamImageSource source = useUriService ? new FlyoutUriImageSource() : new StreamImageSource();
+				source.Stream = _ => Task.FromResult<Stream>(++loadCount == 1
+					? stream
+					: typeof(ShellTests).Assembly.GetManifestResourceStream("red-embedded.png"));
+				var pending = icon.UpdateFlyoutIconAsync(source, provider, startsUntinted ? null : Colors.Blue, cancelSupersededLoads: true);
+				IconSource replacement = null;
+
+				try
+				{
+					await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.False(pending.IsCompleted);
+					if (supersede && startsUntinted)
+					{
+						await icon.UpdateFlyoutIconAsync(source, provider, Colors.Green, cancelSupersededLoads: true)
+							.WaitAsync(TimeSpan.FromSeconds(10));
+						var fallback = Assert.IsType<ImageIconSource>(icon.FallbackIconSource);
+						Assert.IsType<Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap>(fallback.ImageSource);
+						replacement = fallback;
+					}
+					else if (supersede)
+					{
+						await icon.UpdateFlyoutIconAsync(null, provider);
+						replacement = Assert.IsType<FontIconSource>(icon.FallbackIconSource);
+					}
+				}
+				finally
+				{
+					stream.FinishRead.TrySetResult();
+				}
+
+				if (supersede)
+				{
+					await pending.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Same(replacement, icon.FallbackIconSource);
+				}
+				else
+				{
+					var error = await Record.ExceptionAsync(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+					Assert.NotNull(error);
+					Assert.IsNotType<TimeoutException>(error);
+					Assert.IsNotAssignableFrom<OperationCanceledException>(error);
+				}
+			});
+		}
+
+		sealed class InvalidFlyoutImageStream() : MemoryStream(new byte[64])
+		{
+			public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource FinishRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+				ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+			public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				ReadStarted.TrySetResult();
+				await FinishRead.Task.WaitAsync(cancellationToken);
+				return base.Read(buffer.Span);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FlyoutIconCurrentStreamLoadReportsMissingStream(bool tint)
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+				var icon = new AnimatedIcon();
+				var source = ImageSource.FromStream(() => null);
+
+				var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => icon.UpdateFlyoutIconAsync(source, provider, tint ? Colors.Blue : null, cancelSupersededLoads: tint));
+				Assert.Equal(tint ? "Unable to load flyout icon stream for tinting." : "Unable to load image stream.", exception.Message);
+			});
+		}
+
+		sealed class FlyoutUriImageSource : StreamImageSource, IUriImageSource
+		{
+			public Uri Uri { get; } = new("https://example.com/flyout.png");
+			public TimeSpan CacheValidity => TimeSpan.Zero;
+			public bool CachingEnabled => false;
+		}
+
 		[Fact]
 		public async Task OuterShellToolbarRestoredAfterNavigatingThroughNestedShell()
 		{
@@ -3003,18 +3185,7 @@ namespace Microsoft.Maui.DeviceTests
 		MauiNavigationView GetNavigationView(ShellHandler shellHandler) =>
 			shellHandler.PlatformView;
 
-		AnimatedIcon GetNativeAnimatedIcon(ShellHandler shellHandler)
-		{
-			var mauiNavigationView = GetNavigationView(shellHandler);
-
-			var togglePaneButton = mauiNavigationView.TogglePaneButton;
-
-			if (togglePaneButton is null)
-				return null;
-
-			var animatedIcon = togglePaneButton.GetFirstDescendant<AnimatedIcon>();
-
-			return animatedIcon;
-		}
+		internal static AnimatedIcon GetNativeAnimatedIcon(ShellHandler shellHandler) =>
+			shellHandler.PlatformView.TogglePaneButton?.GetFirstDescendant<AnimatedIcon>();
 	}
 }

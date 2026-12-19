@@ -55,10 +55,13 @@ namespace Tests
 		[Theory]
 		[InlineData(-0.1f, null, null)]
 		[InlineData(1.1f, null, null)]
+		[InlineData(float.NaN, null, null)]
 		[InlineData(null, -0.1f, null)]
 		[InlineData(null, 2.1f, null)]
+		[InlineData(null, float.NaN, null)]
 		[InlineData(null, null, 0.05f)]
 		[InlineData(null, null, 2.1f)]
+		[InlineData(null, null, float.NaN)]
 		public async Task SpeakAsync_OptionOutOfRange_ReportsRange(float? volume, float? pitch, float? rate)
 		{
 			var options = new SpeechOptions { Volume = volume, Pitch = pitch, Rate = rate };
