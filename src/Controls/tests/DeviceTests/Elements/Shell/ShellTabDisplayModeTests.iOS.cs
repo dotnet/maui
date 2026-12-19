@@ -667,15 +667,21 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var itemHandler = Assert.IsType<ShellItemHandler>(shell.CurrentItem.Handler);
 						var shellHandler = Assert.IsAssignableFrom<IElementHandler>(shell.Handler);
+						var moreDelegate = more.WeakDelegate;
 						shell.PropertyChanged += DisconnectOnCurrentStateChange;
 						try
 						{
-							Assert.Contains(nativeDetail, PopMoreToList());
-							await AssertEventually(() => ((IElementHandler)itemHandler).VirtualView is null,
-								message: "Disconnecting during the More pop must disconnect the item handler.");
+							// Leave the pop unreported until the item handler reconciles it from layout.
+							more.WeakDelegate = null;
+							Assert.Contains(nativeDetail, more.PopToRootViewController(false));
+							Assert.Same(detail, shell.CurrentPage);
+							((Microsoft.Maui.Platform.ITabBarManagerDelegate)itemHandler).OnViewDidLayoutSubviews();
+							Assert.Null(((IElementHandler)itemHandler).VirtualView);
 						}
 						finally
 						{
+							if (((IElementHandler)itemHandler).VirtualView is not null)
+								more.WeakDelegate = moreDelegate;
 							shell.PropertyChanged -= DisconnectOnCurrentStateChange;
 						}
 						return;

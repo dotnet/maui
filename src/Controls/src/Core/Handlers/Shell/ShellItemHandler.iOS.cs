@@ -313,10 +313,16 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void ITabBarManagerDelegate.OnViewDidLayoutSubviews()
         {
-            var displayMode = _tabManager?.DisplayMode;
-            bool updateVisibility = displayMode?.TakePendingVisibilityUpdate() == true;
-            displayMode?.ApplyPendingSidebarVisibility(_tabBarController);
+            if (_tabManager is not { } manager || ((IElementHandler)this).VirtualView is not ShellItem item)
+                return;
+
+            var displayMode = manager.DisplayMode;
+            bool updateVisibility = displayMode.TakePendingVisibilityUpdate();
+            displayMode.ApplyPendingSidebarVisibility(_tabBarController);
             ReconcileMoreNavigationStack();
+            if (!ReferenceEquals(manager, _tabManager) || !ReferenceEquals(item, ((IElementHandler)this).VirtualView))
+                return;
+
             _appearanceTracker?.UpdateLayout(_tabBarController);
             UpdateNavBarHidden();
             UpdateTabBarAutomationIds();
