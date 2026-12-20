@@ -225,11 +225,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateInitialPosition();
 			}
 			else if (_isCarouselViewReady && !InitialPositionSet
-				&& ((IElementHandler)this).VirtualView is CarouselView { Loop: true, CurrentItem: not null } carousel
+				&& ((IElementHandler)this).VirtualView is CarouselView { Loop: true } carousel
 				&& carousel.ItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
 			{
-				UpdateCurrentItem();
+				if (carousel.CurrentItem is not null)
+					UpdateCurrentItem();
+				else if (_loopableCollectionView?.RealCount > 0)
+				{
+					// A binding can supply CurrentItem separately after setting the source.
+					ListViewBase.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, StartVerticalLoopAfterSourceUpdate);
+				}
 			}
+		}
+
+		void StartVerticalLoopAfterSourceUpdate()
+		{
+			if (_isCarouselViewReady && !InitialPositionSet && _loopableCollectionView?.RealCount > 0
+				&& ((IElementHandler)this).VirtualView is CarouselView
+				{
+					Loop: true,
+					ItemsLayout.Orientation: ItemsLayoutOrientation.Vertical
+				})
+				UpdateInitialPosition();
 		}
 
 		protected override void UpdateItemTemplate()

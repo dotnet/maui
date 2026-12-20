@@ -1564,6 +1564,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalLoopStartsWithDefaultSelectionAfterItemsArriveFollowingFirstLayout()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
+			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, orientation);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return GetPrivateField<bool>(handler, "_isCarouselViewReady");
+				}));
+				Assert.False(handler.InitialPositionSet);
+				Assert.Null(carouselView.CurrentItem);
+
+				carouselView.ItemsSource = items;
+
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 0, items[0]);
+				Assert.True(physicalPosition >= items.Length);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+
+				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.VerticalOffset - itemHeight, orientation);
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(120, false, true)]
 		[InlineData(-120, false, true)]
