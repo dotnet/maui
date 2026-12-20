@@ -68,8 +68,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (pages.Count == 1)
 			{
 				// More may still own the root after the last detail is popped from a transferred stack.
-				if (useMore || section.TopViewController is not null)
+				if (useMore)
 					return false;
+				if (section.TopViewController is { } sectionTop)
+				{
+					// UIKit can return the root to its own stack but leave the More list selected.
+					return sectionTop == root && controller.SelectedViewController == controller.MoreNavigationController;
+				}
 			}
 			else if (pages[^1]?.Handler is IPlatformViewHandler { ViewController: { } detail })
 				top = detail;

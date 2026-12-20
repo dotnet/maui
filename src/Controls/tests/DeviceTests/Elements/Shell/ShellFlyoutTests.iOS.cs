@@ -304,11 +304,13 @@ namespace Microsoft.Maui.DeviceTests
 			var layout = new Grid
 			{
 				Margin = Thickness.Zero,
+				SafeAreaEdges = SafeAreaEdges.None,
 				HeightRequest = 120,
 				Children =
 				{
 					new VerticalStackLayout
 					{
+						SafeAreaEdges = SafeAreaEdges.None,
 						WidthRequest = 180,
 						Spacing = 6,
 						HorizontalOptions = LayoutOptions.Center,
