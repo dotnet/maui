@@ -130,6 +130,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (pr.state !== 'open') return 'the PR is not open';
     if (pr.user?.type === 'Bot' || /\[bot\]$/.test(author)) return 'the PR is from a bot';
     if (DENIED_AUTHORS.includes(author.toLowerCase())) return `PRs by @${author} are excluded`;
+    if ((pr.labels || []).some(l => l.name === 's/autopilot-superseded')) return 'MAUI Autopilot continues this PR in a replacement PR';
     if ((/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) && !FOLLOW_UP.test(pr.body || '')) return 'the PR is an Autopilot follow-up';
     if (!files.some(f => /^src\//.test(f.filename))) return 'the PR changes no files under `src/`';
     // run-tests builds the PR's test-merge commit, which GitHub doesn't create while the PR conflicts.

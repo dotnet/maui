@@ -304,25 +304,13 @@ on:
             return;
           }
 
-          // Unanswered unresolved threads from trusted reviewers, on any head.
-          const TRUSTED_BOTS = ['github-actions', 'github-actions[bot]', 'copilot-pull-request-reviewer', 'MauiBot', 'maui-bot'];
-          const openReviewThreads = async () => {
-            const { repository } = await github.graphql(`query($owner: String!, $repo: String!, $number: Int!) {
-              repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(last: 100) { nodes {
-                isResolved comments(first: 30) { nodes { body createdAt authorAssociation author { login } } } } } } } }`, { ...repo, number });
-            const threads = repository.pullRequest.reviewThreads.nodes;
-            const isAutopilot = c => ['github-actions', 'github-actions[bot]'].includes(c.author?.login) && /MAUI Autopilot/.test(c.body || '');
-            // Replies from before this loop don't count.
-            const answered = c => isAutopilot(c) && (c.createdAt || '') >= loopStart;
-            const open = threads.filter(t => {
-              const first = t.comments.nodes[0];
-              if (t.isResolved || !first || isAutopilot(first) || /doesn't block MAUI Autopilot/.test(first.body || '')) return false;
-              const trusted = TRUSTED_BOTS.includes(first.author?.login) || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(first.authorAssociation);
-              return trusted && !t.comments.nodes.slice(1).some(answered);
-            }).length;
-            const lastReply = threads.flatMap(t => t.comments.nodes.slice(1).filter(answered).map(c => c.createdAt)).sort().pop() || '';
-            return { open, lastReply };
-          };
+          // A readiness-failed PR continues in a replacement PR (autopilot-fix-tests.js), labelled with the original.
+          if (fixTests === 'readiness' && !originOf(pr) && process.env.PUSH_TOKEN) {
+            const n = await ft.replace({ github, push: getOctokit(process.env.PUSH_TOKEN), repo, pr, since: loopStart, core, comment });
+            if (n) { await stopLoop(''); await github.rest.issues.addLabels({ ...repo, issue_number: n, labels: [LABEL] }); core.setOutput('stage', 'redispatch'); return core.setOutput('pr_number', String(n)); }
+          }
+          // Unanswered unresolved threads from trusted reviewers, on any head (.github/scripts/autopilot-threads.js).
+          const openReviewThreads = () => require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-threads.js`)({ github, repo, number, loopStart });
 
           const head = pr.head.sha;
           const ready = (review, testsCell, why) => require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-ready-note.js`)({ github, core, repo, number, pr, head }, review, testsCell, why);
@@ -368,7 +356,11 @@ on:
               const states = [...tests.body.matchAll(/<!-- review-run-tests-state: ([a-z-]+) -->/g)].map(m => m[1]);
               const results = [...tests.body.matchAll(/<!-- run-tests-result: ([A-Z ]+) -->|alt="Result ([A-Z ]+)"/g)].map(m => m[1] || m[2]);
               if (states.includes('running')) stage = 'wait';
-              else if (results.includes('FAILED')) { stage = 'fix'; source = 'tests'; }
+              else if (results.includes('FAILED')) {
+                // The fix-tests phase already judged every failure on this head unrelated: don't triage it again.
+                const u = expert && ft.unrelatedAt(comments, head);
+                if (u) { stage = 'done'; note = await ready('No blocking findings', `[Failures unrelated to this PR](${u.html_url})`); } else { stage = 'fix'; source = 'tests'; }
+              }
               else if (states.includes('error') || results.some(r => /NOT QUEUED|CANCELED/.test(r))) {
                 // Tests that didn't run: retry for 3 hours, then stop.
                 if (Date.now() - Date.parse(loopStart) < 3 * 3600e3) stage = 'tests';
@@ -1101,7 +1093,7 @@ jobs:
                 await hideOld(1).catch(() => {});
                 await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Tests fixed, continuing with the full review\n\n` +
                   `Every remaining test failure on this PR is unrelated to it${t ? ` ([triage](${t.html_url}))` : ''}. The loop continues with the MAUI expert review, fix rounds and tests until the PR is ready for maintainer review.\n\n` +
-                  '<!-- maui-expert-autopilot-status -->\n<!-- maui-expert-autopilot-mode: full -->' });
+                  `<!-- maui-expert-autopilot-status -->\n<!-- maui-expert-autopilot-mode: full -->\n<!-- maui-expert-autopilot-unrelated: ${pr.head.sha} -->` });
                 await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                   ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
                 return core.info(`#${number}: failing tests are unrelated; continuing with the full loop.`);
@@ -1143,11 +1135,19 @@ jobs:
               if (pr.state === 'open') {
                 await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Superseded by #${followUp.number}\n\n` +
                   `Maintainers can't push to this PR's branch (**Allow edits by maintainers** is off), so Autopilot continues in #${followUp.number}. ` +
-                  `It carries these changes plus the fixes, and @${pr.user.login} is credited as a co-author of its commits. Thank you for the contribution! Closing in favour of #${followUp.number}.` });
+                  `It carries these changes plus the fixes, and @${pr.user.login} is credited as a co-author of its commits. Thank you for the contribution! Closing in favour of #${followUp.number}.\n\nLabel: \`s/autopilot-superseded\`` });
                 await github.rest.pulls.update({ ...context.repo, pull_number: number, state: 'closed' });
               }
               target = followUp.number;
               await github.rest.issues.addLabels({ ...context.repo, issue_number: target, labels: [LABEL] });
+              // Same labels as autopilot-follow-up.js: the original is superseded, the follow-up replaces it.
+              for (const [n, name, color, description] of [[number, 's/autopilot-superseded', 'D4C5F9', 'MAUI Autopilot continues this PR in a replacement PR'],
+                [target, 's/autopilot-replacement-pr', '0E8A16', 'MAUI Autopilot opened this PR to carry another PR forward with its fixes']]) {
+                await github.rest.issues.createLabel({ ...context.repo, name, color, description }).catch(() => {});
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: n, labels: [name] }).catch(() => {});
+              }
+              await github.rest.issues.createComment({ ...context.repo, issue_number: target, body: `## MAUI Autopilot \u2014 Replacement PR\n\n` +
+                `Autopilot opened this PR to carry #${number} forward with @${pr.user.login}'s changes plus fixes.\n\nLabel: \`s/autopilot-replacement-pr\`\n\n<!-- maui-expert-autopilot-status -->` });
             }
             await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
               ref: context.payload.repository.default_branch, inputs: { pr_number: String(target) } });
@@ -1606,11 +1606,14 @@ steps:
     continue-on-error: true
     env:
       PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
+      HEAD_REF: ${{ needs.pre_activation.outputs.autopilot_head_ref }}
       GH_TOKEN: ${{ github.token }}
     run: |
       set +e -uo pipefail
       OUT=/tmp/gh-aw/autopilot/test-failures.md
-      BODY="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" --paginate |
+      # A replacement PR (autopilot/pr-<n>) has no verdict of its own: read the original's.
+      ORIGIN="$(sed -n 's#^autopilot/pr-\([1-9][0-9]*\)$#\1#p' <<< "${HEAD_REF}")"
+      BODY="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ORIGIN:-${PR_NUMBER}}/comments?per_page=100" --paginate |
         jq -rs 'add | [.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- autopilot-readiness -->")))] | last | .body // empty')"
       if [ -n "${BODY}" ]; then
         SHA="$(sed -n 's/.*<!-- autopilot-readiness-sha: \([0-9a-f]*\) -->.*/\1/p' <<< "${BODY}" | head -n 1)"

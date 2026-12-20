@@ -130,6 +130,8 @@ the loop moves:
 | `s/autopilot-testing` | `/review run-tests` is selecting or running the relevant tests |
 | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass or fail only for reasons unrelated to this PR. Autopilot never applies it otherwise; a loop that ends with anything left (round cap, tests that can't run on the base) gets `s/autopilot-needs-maintainer-decision` |
 | `s/autopilot-tests-fixed` | `/review autopilot fix-tests` finished: the relevant tests (and `maui-pr`) pass, or fail only for reasons unrelated to this PR. A maintainer can start `/review autopilot` for the full loop |
+| `s/autopilot-replacement-pr` | Autopilot opened this PR to carry another PR forward (a readiness-failed PR, or a fork PR maintainers can't push to) with the author's changes plus fixes; its comment links the original |
+| `s/autopilot-superseded` | Autopilot continues this PR in a replacement PR (linked in its comment); the readiness gate skips it. A readiness-failed original stays open and can be closed once the replacement merges; a fork original is closed |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
@@ -330,6 +332,17 @@ failing tests the PR causes pass, then continues as the full loop. The loop star
 gate's latest verdict for the PR is not-ready and no Autopilot loop has run since. Its **Started (failing tests
 first)** comment says so. A maintainer can also ask for the phase alone with `/review autopilot fix-tests`.
 
+**The loop runs on a replacement PR.** `/review autopilot` on a readiness-failed PR always opens a new PR, whether or
+not maintainers can push to the original, and never pushes to the original. It reuses the fork follow-up machinery
+(`.github/scripts/autopilot-follow-up.js`): branch `autopilot/pr-<number>`, one commit with the PR's net change on the
+latest base (GitHub's test-merge tree), authored by the contributor with `Co-authored-by` credits, title
+`[autopilot] <title>`, body "Supersedes #N", ready for review. The new PR gets `s/autopilot-replacement-pr` and a
+**Replacement PR** comment; the original gets `s/autopilot-superseded` (its other `s/autopilot-*` and readiness labels
+are removed) and a **Continued in #M** comment: it stays open and can be closed once #M merges. The loop, in the same
+phase, continues on the new PR and reads the original's readiness triage. When no replacement can be opened (the PR
+changes files outside `src/` or a protected file, it conflicts with its base, or GitHub hasn't computed its test merge),
+a **Continuing on this PR** comment says why and the loop runs on the original as before.
+
 ```mermaid
 flowchart TD
     A["/review autopilot<br/>(readiness verdict: not ready)"] --> T{"/review run-tests<br/>on the head"}
@@ -368,9 +381,10 @@ flowchart TD
 - **The mode sticks to the loop**: the Started comment carries `<!-- maui-expert-autopilot-mode: readiness -->` or
   `<!-- maui-expert-autopilot-mode: fix-tests -->`, so steps that continue it keep the phase. A fix-tests loop's Stopped or
   Paused comments suggest `/review autopilot fix-tests` again.
-- **Fork PRs maintainers can't push to** keep the follow-up path: Autopilot opens an `[autopilot]` follow-up PR from
-  `autopilot/pr-<number>`, links it from the original ("Superseded by"), closes the original, and the same loop, in the
-  same phase, continues on the follow-up.
+- **Fork PRs maintainers can't push to** keep the follow-up path in every loop: Autopilot opens an `[autopilot]`
+  follow-up PR from `autopilot/pr-<number>`, links it from the original ("Superseded by"), closes the original, and the
+  same loop, in the same phase, continues on the follow-up. The same two labels apply: `s/autopilot-replacement-pr` on
+  the follow-up and `s/autopilot-superseded` on the original.
 - PRs by simonrozsival are skipped, as the readiness gate skips them.
 
 ## Readiness gate: `s/ready-for-autopilot-run`
