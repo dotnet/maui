@@ -1836,13 +1836,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_reconcileSupersedingScroll)
 			{
-				_reconcileSupersedingScroll = false;
-				if (itemsView.ItemsSource is not null && CollectionViewSource is not null
-					&& !ShouldCenterCarouselItem() && TryGetClosestVisibleItem(-1, out var index, out _, out _, out _))
+				if (!ShouldCenterCarouselItem())
 				{
-					SetPositionFromScroll(index);
+					QueueNativeLoopScrollReconciliation(itemsView);
 					return;
 				}
+
+				_reconcileSupersedingScroll = false;
 			}
 
 			if (_collectionScrollTargetItem is not null
@@ -1892,7 +1892,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_failedRecenteringTarget = null;
 			}
 
-			QueueCenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+			if (itemsView.Loop && _gotoPosition == -1
+				&& CarouselItemsLayout is { Orientation: ItemsLayoutOrientation.Vertical, SnapPointsType: SnapPointsType.None })
+				QueueNativeLoopScrollReconciliation(itemsView);
+			else
+				QueueCenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+		}
+
+		void QueueNativeLoopScrollReconciliation(CarouselView itemsView)
+		{
+			// A terminal ViewChanged can precede realization of the final viewport.
+			var requestVersion = ++_centerRequestVersion;
+			if (!_scrollViewer.DispatcherQueue.TryEnqueue(
+				Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Reconcile))
+				Reconcile();
+
+			void Reconcile()
+			{
+				if (requestVersion != _centerRequestVersion
+					|| !ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+					|| _initialVerticalLoopScrollPending || _gotoPosition != -1)
+					return;
+
+				_reconcileSupersedingScroll = false;
+				if (itemsView.ItemsSource is not null && CollectionViewSource is not null
+					&& TryGetClosestVisibleItem(-1, out var index, out _, out _, out _))
+					SetPositionFromScroll(index);
+			}
 		}
 
 		void OnInitialVerticalLoopScrollSettled(CarouselView itemsView)

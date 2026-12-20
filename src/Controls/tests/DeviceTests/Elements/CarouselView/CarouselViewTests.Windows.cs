@@ -1713,12 +1713,14 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.ItemsSource = items;
 
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 0, items[0]);
 				Assert.True(physicalPosition >= items.Length);
-				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 
 				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
-				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.VerticalOffset - itemHeight, orientation);
+				var centeredOffset = GetCenteredOffset(handler, scrollViewer, physicalPosition, orientation);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, centeredOffset - itemHeight, orientation);
+				Assert.Equal(physicalPosition - 1, await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
 				Assert.Equal(items.Length - 1, carouselView.Position);
 				Assert.Same(items[^1], carouselView.CurrentItem);
 			});
@@ -1788,10 +1790,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(await Wait(() => scrollViewer.VerticalScrollMode != Microsoft.UI.Xaml.Controls.ScrollMode.Disabled));
 				}
 				await DrainDispatcherQueueAsync(scrollViewer);
+				physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 0, items[0]);
 				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
-				var initialOffset = scrollViewer.VerticalOffset;
+				var initialOffset = GetCenteredOffset(handler, scrollViewer, physicalPosition, ItemsLayoutOrientation.Vertical);
 				Assert.True(initialOffset >= itemHeight, "The initial offset must allow backward scrolling.");
 				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemHeight, ItemsLayoutOrientation.Vertical);
+				Assert.Equal(physicalPosition - 1, await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
 				Assert.Equal(items.Length - 1, carouselView.Position);
 				Assert.Same(items[^1], carouselView.CurrentItem);
 			});
@@ -1885,6 +1889,8 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				if (itemsToScroll >= 1)
+					Assert.Equal(initialIndex + (int)itemsToScroll, await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition, items[expectedPosition]));
 				Assert.Equal(expectedPosition, carouselView.Position);
 				Assert.Same(items[expectedPosition], carouselView.CurrentItem);
 			});
