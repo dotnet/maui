@@ -1352,7 +1352,7 @@ public static class Layout
 		Assert.NotNull(generated);
 		Assert.Contains("GetValue(global::Microsoft.Maui.Controls.Grid.RowProperty)", generated, StringComparison.Ordinal);
 		Assert.Contains("listeners.Listen(source, \"Item\");", generated, StringComparison.Ordinal);
-		Assert.Contains("\"Row\");", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Grid.RowProperty.PropertyName);", generated, StringComparison.Ordinal);
 		Assert.Contains(".SetValue(global::Microsoft.Maui.Controls.Grid.RowProperty, value);", generated, StringComparison.Ordinal);
 	}
 
@@ -1364,7 +1364,7 @@ public static class Layout
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.Contains("GetValue(global::Test.Layout.TagProperty)", generated, StringComparison.Ordinal);
-		Assert.Contains("\"Tag\");", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Test.Layout.TagProperty.PropertyName);", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]

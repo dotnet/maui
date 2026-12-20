@@ -102,6 +102,17 @@ public partial class Maui9156 : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void BindingUsesRegisteredAttachedPropertyName(XamlInflator inflator)
+		{
+			var page = new Maui9156(inflator);
+
+			Assert.Equal(bool.TrueString, page.headerIconsLabel.Text);
+			PlatformConfiguration.WindowsSpecific.TabbedPage.SetHeaderIconsEnabled(page.label0, false);
+			Assert.Equal(bool.FalseString, page.headerIconsLabel.Text);
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void AttachedPropertyGetterExceptionIsThrownAndReported(XamlInflator inflator)
 		{
 			var page = new Maui9156(inflator);
@@ -165,6 +176,8 @@ public partial class Maui9156 : ContentPage
 				(page.tagLabel, Label.TextProperty),
 				(page.tagEntry, Entry.TextProperty),
 				(page.nestedLabel, Label.TextProperty),
+				(page.boundsXLabel, Label.TextProperty),
+				(page.headerIconsLabel, Label.TextProperty),
 				(page.nestedTagLabel, Label.TextProperty),
 				(page.untypedTagLabel, Label.TextProperty),
 			})

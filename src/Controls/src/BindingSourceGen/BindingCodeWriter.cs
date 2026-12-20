@@ -142,12 +142,11 @@ public static class BindingCodeWriter
 			statements.Add(groupStatements);
 			foreach (var position in groups[group])
 			{
-				var propertyLiteral = Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(position.PropertyName, quote: true);
 				if (position.PrefixLength == 0)
 				{
 					if (position.Listen)
 					{
-						groupStatements.Add($"listeners.Listen(source, {propertyLiteral});");
+						groupStatements.Add($"listeners.Listen(source, {position.PropertyNameExpression});");
 					}
 
 					continue;
@@ -164,13 +163,13 @@ public static class BindingCodeWriter
 
 				if (position.Listen && position.Kind == ValueKind.Value)
 				{
-					groupStatements.Add($"listeners.Listen({position.Expression}, {propertyLiteral});");
+					groupStatements.Add($"listeners.Listen({position.Expression}, {position.PropertyNameExpression});");
 				}
 				else if (position.Listen)
 				{
 					var local = $"part{++locals}";
 					groupStatements.Add($"if ({NullableExpression(position)} is not {{ }} {local}) return;");
-					groupStatements.Add($"listeners.Listen({local}, {propertyLiteral});");
+					groupStatements.Add($"listeners.Listen({local}, {position.PropertyNameExpression});");
 				}
 				else if (position.Kind == ValueKind.Value)
 				{
@@ -302,15 +301,19 @@ public static class BindingCodeWriter
 			var listen = type?.MayNotifyPropertyChanged ?? true;
 
 			// Make binding react for PropertyChanged events on indexer itself
-			if ((part is ConditionalAccess { Part: var innerPart } ? innerPart : part) is IndexAccess indexAccess)
+			var innerPart = part is ConditionalAccess conditional ? conditional.Part : part;
+			if (innerPart is IndexAccess indexAccess)
 			{
-				positions.Add(new ListenerPosition(expression, i, kind, indexAccess.DefaultMemberName, listen, guard.HasChecks));
+				positions.Add(new ListenerPosition(expression, i, kind, Quote(indexAccess.DefaultMemberName), listen, guard.HasChecks));
 			}
 
 			// Some parts don't have a property name, so they aren't observed (for example casts)
 			if (part.PropertyName is string propertyName)
 			{
-				positions.Add(new ListenerPosition(expression, i, kind, propertyName, listen, guard.HasChecks));
+				var propertyNameExpression = innerPart is AttachedPropertyAccess attached
+					? $"{attached.FieldExpression}.PropertyName"
+					: Quote(propertyName);
+				positions.Add(new ListenerPosition(expression, i, kind, propertyNameExpression, listen, guard.HasChecks));
 			}
 
 			var nextPart = forceConditionalAccess && part is MemberAccess or IndexAccess or MethodCall or AttachedPropertyAccess ? new ConditionalAccess(part) : part;
@@ -330,6 +333,8 @@ public static class BindingCodeWriter
 		}
 
 		return positions;
+
+		static string Quote(string name) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(name, quote: true);
 	}
 
 	// The type of the expression that reads a part, and whether it continues a null-conditional access.
@@ -369,7 +374,7 @@ public static class BindingCodeWriter
 		Unknown,
 	}
 
-	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyName, bool Listen, bool UsesGuard);
+	readonly record struct ListenerPosition(string Expression, int PrefixLength, ValueKind Kind, string PropertyNameExpression, bool Listen, bool UsesGuard);
 
 	public sealed class BindingInterceptorCodeBuilder : IDisposable
 	{
