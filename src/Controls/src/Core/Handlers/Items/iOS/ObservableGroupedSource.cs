@@ -103,8 +103,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// while replacing child subscriptions for groups that changed.
 			_appliedGroupSource = new ArrayList(_liveGroupSource);
 			_ignoredOuterChanges = false;
-			ReconcileDeferredGroups();
-			ResetGroupTracking(keepUnchangedSections: true);
+			ReconcileDeferredGroups(followMovedGroups: true);
+			ResetGroupTracking(keepUnchangedSections: true, followMovedGroups: true);
 			_groupCount = GroupsCount();
 		}
 
@@ -199,10 +199,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void InvalidateDeferredGroups() => _deferredGroups?.Clear();
 
-		internal void ReconcileDeferredGroups()
+		internal void ReconcileDeferredGroups() => ReconcileDeferredGroups(followMovedGroups: false);
+
+		void ReconcileDeferredGroups(bool followMovedGroups)
 		{
 			if (_deferredGroups is null)
 				return;
+
+			if (followMovedGroups)
+			{
+				// The reload shows sections that no notification has described yet, so a
+				// group that moved must keep the rows it has already displayed.
+				var previous = _deferredGroups;
+				_deferredGroups = new(previous.Count);
+				foreach (var (index, snapshot) in previous)
+				{
+					var section = FindMovedGroup(snapshot.Group, index, _deferredGroups);
+					if (section >= 0)
+						_deferredGroups.Add(section, snapshot);
+				}
+				return;
+			}
 
 			// Dictionary.Remove does not invalidate its enumerator on .NET.
 			foreach (var (index, snapshot) in _deferredGroups)
@@ -210,6 +227,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (index >= _groupSource.Count || !IsSameGroup(snapshot.Group, _groupSource[index]))
 					_deferredGroups.Remove(index);
 			}
+		}
+
+		int FindMovedGroup<T>(object group, int previousSection, Dictionary<int, T> claimed)
+		{
+			if (previousSection < _groupSource.Count && !claimed.ContainsKey(previousSection) &&
+				IsSameGroup(group, _groupSource[previousSection]))
+				return previousSection;
+
+			for (var section = 0; section < _groupSource.Count; section++)
+			{
+				if (!claimed.ContainsKey(section) && IsSameGroup(group, _groupSource[section]))
+					return section;
+			}
+
+			return -1;
 		}
 
 		void UpdateDeferredGroupIndices(NotifyCollectionChangedEventArgs args)
@@ -272,7 +304,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void ResetGroupTracking(NotifyCollectionChangedEventArgs change = null, bool keepUnchangedSections = false)
+		void ResetGroupTracking(NotifyCollectionChangedEventArgs change = null, bool keepUnchangedSections = false, bool followMovedGroups = false)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
@@ -282,6 +314,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			foreach (var (oldSection, previous) in _groups)
 			{
 				var section = change is not null ? MoveGroupIndex(oldSection, change) : keepUnchangedSections ? oldSection : -1;
+				if (followMovedGroups && previous.GroupSource is { } previousGroup)
+					section = FindMovedGroup(previousGroup, oldSection, retained ??= new());
 				if (section >= 0 && (keepUnchangedSections || _deferredGroups?.ContainsKey(section) == true))
 					(retained ??= new()).Add(section, previous);
 				else
