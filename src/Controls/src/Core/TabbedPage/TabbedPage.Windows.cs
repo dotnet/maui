@@ -582,7 +582,8 @@ namespace Microsoft.Maui.Controls
 			var snapshots = _iconForegroundsBeforeOptIn;
 			var area = navigationView.TopNavArea;
 			var foreground = _topForegroundBeforeOptIn?.Foreground;
-			var brush = color?.AsPaint().ToPlatform();
+			var paint = color?.AsPaint();
+			var brush = paint?.ToPlatform();
 			if (area is not null && part != TopTabForeground.Unselected)
 			{
 				if (replaying && (foreground is null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area)))
@@ -596,14 +597,16 @@ namespace Microsoft.Maui.Controls
 				};
 				for (int i = start; i < end; i++)
 				{
-					if (replaying && brush is not null)
-						foreground!.SetReplayedResource(i, brush);
-					else if (brush is not null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area) ||
+					// WinUI must be able to replace each resource independently, even when their colors match.
+					var resourceBrush = i == start ? brush : paint?.ToPlatform();
+					if (replaying && resourceBrush is not null)
+						foreground!.SetReplayedResource(i, resourceBrush);
+					else if (resourceBrush is not null || !ReferenceEquals(_topForegroundBeforeOptIn?.Area, area) ||
 						foreground?.ReleaseReplayedResource(i) != true)
 					{
-						if (brush is not null && ReferenceEquals(_topForegroundBeforeOptIn?.Area, area))
+						if (resourceBrush is not null && ReferenceEquals(_topForegroundBeforeOptIn?.Area, area))
 							foreground?.MarkLiveResourceMapping(i);
-						TabBarDisplayModeExtensions.SetTopForegroundResource(area, i, brush);
+						TabBarDisplayModeExtensions.SetTopForegroundResource(area, i, resourceBrush);
 					}
 					if (!StillUpdating())
 						return false;

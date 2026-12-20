@@ -280,8 +280,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(nativeSelectedText, nav.TopNavArea.Resources[selectedText]);
 				Assert.Same(nativeUnselectedText, nav.TopNavArea.Resources[unselectedText]);
 				Assert.Same(nativeIndicator, nav.TopNavArea.Resources[key]);
-				Assert.Equal(0, selectedMappings);
-				Assert.Equal(0, unselectedMappings);
+				// A nested assignment to TabBarDisplayMode is queued while its setter is active.
+				// A replay initiated through the handler can apply Default immediately instead.
+				Assert.Equal(firstReplay ? 1 : 0, selectedMappings);
+				Assert.Equal(firstReplay ? 1 : 0, unselectedMappings);
 			});
 		}
 
@@ -384,14 +386,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nav.TopNavArea is not null && nav.SelectedItem is NavigationViewItemViewModel);
 				var area = nav.TopNavArea;
 				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
-				var nativeBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
-				area.Resources[textKey] = area.Resources[indicatorKey] = nativeBrush;
-				item.UnselectedTitleColor = item.SelectedForeground = nativeBrush;
+				var nativeText = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var nativeIndicator = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				area.Resources[textKey] = item.UnselectedTitleColor = nativeText;
+				area.Resources[indicatorKey] = item.SelectedForeground = nativeIndicator;
 				var watchedKey = exitDuringIndicatorUpdate ? indicatorKey : textKey;
+				var watchedBrush = exitDuringIndicatorUpdate ? nativeIndicator : nativeText;
 				bool restored = false;
 				long token = area.RegisterPropertyChangedCallback(WFrameworkElement.RequestedThemeProperty, (_, _) =>
 				{
-					if (restored || ReferenceEquals(area.Resources[watchedKey], nativeBrush))
+					if (restored || ReferenceEquals(area.Resources[watchedKey], watchedBrush))
 						return;
 					restored = true;
 					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
@@ -402,10 +406,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(restored);
 					Assert.Equal(TabBarDisplayMode.Default, tabs.TabBarDisplayMode);
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
-					Assert.Same(nativeBrush, area.Resources[textKey]);
-					Assert.Same(nativeBrush, area.Resources[indicatorKey]);
-					Assert.Same(nativeBrush, item.UnselectedTitleColor);
-					Assert.Same(nativeBrush, item.SelectedForeground);
+					Assert.Same(nativeText, area.Resources[textKey]);
+					Assert.Same(nativeIndicator, area.Resources[indicatorKey]);
+					Assert.Same(nativeText, item.UnselectedTitleColor);
+					Assert.Same(nativeIndicator, item.SelectedForeground);
 				}
 				finally
 				{
@@ -1569,8 +1573,11 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.SelectedTabColor = Colors.Orange;
 				if (changeBarTextColor)
 					tabs.BarTextColor = Colors.Green;
+				var mappedSelectedBrush = nav.TopNavArea.Resources[selectedText];
+				Assert.NotSame(mappedSelectedBrush, nav.TopNavArea.Resources[selectedPointerOver]);
 				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
 				nav.TopNavArea.Resources[selectedPointerOver] = liveBrush;
+				Assert.Same(mappedSelectedBrush, nav.TopNavArea.Resources[selectedText]);
 				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
 				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
@@ -2251,18 +2258,21 @@ namespace Microsoft.Maui.DeviceTests
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null);
 				var property = UI.Xaml.Controls.NavigationView.PaneDisplayModeProperty;
-				var source = new UI.Xaml.Controls.NavigationView
+				var source = new UI.Xaml.Controls.ContentControl
 				{
-					PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact,
+					Content = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact,
 				};
 				var binding = new UI.Xaml.Data.Binding
 				{
 					Source = source,
-					Path = new UI.Xaml.PropertyPath(nameof(source.PaneDisplayMode)),
+					Path = new UI.Xaml.PropertyPath(nameof(source.Content)),
 					Mode = UI.Xaml.Data.BindingMode.OneWay,
 				};
 				if (useBinding)
+				{
 					nav.SetBinding(property, binding);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
+				}
 				else
 					nav.ClearValue(property);
 
@@ -2273,7 +2283,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Same(binding, nav.GetBindingExpression(property)?.ParentBinding);
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact, nav.PaneDisplayMode);
-					source.PaneDisplayMode = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
+					source.Content = UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
 					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
 				}
 				else
@@ -2568,6 +2578,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var covered = CreateBasicTabbedPage();
 			int mapperUpdates = 0;
+			bool customize = false;
 			WSolidColorBrush? customBackground = null;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2576,7 +2587,7 @@ namespace Microsoft.Maui.DeviceTests
 					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
 					mapper.AppendToMapping(useBrush ? nameof(TabbedPage.BarBackground) : nameof(TabbedPage.BarBackgroundColor), (handler, view) =>
 					{
-						if (ReferenceEquals(view, covered) && GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top)
+						if (customize && ReferenceEquals(view, covered) && GetMauiNavigationView(handler.MauiContext).TopNavArea is { } top)
 						{
 							mapperUpdates++;
 							customBackground ??= new WSolidColorBrush(Colors.Purple.ToWindowsColor());
@@ -2599,7 +2610,7 @@ namespace Microsoft.Maui.DeviceTests
 				nav.TopNavArea.Background = changeOnlyOpacity
 					? customBackground = new WSolidColorBrush(Colors.Purple.ToWindowsColor())
 					: new WSolidColorBrush(Colors.Blue.ToWindowsColor());
-				mapperUpdates = 0;
+				customize = true;
 
 				if (useBrush)
 				{
@@ -3073,6 +3084,7 @@ namespace Microsoft.Maui.DeviceTests
 			int coveredTextUpdates = 0;
 			bool coveredBySidebar = false;
 			bool itemsSawReplayedColor = false;
+			MauiNavigationView? navigationView = null;
 			WSolidColorBrush? customBrush = null;
 			var expectedIndicator = indicatorOverride switch
 			{
@@ -3116,10 +3128,10 @@ namespace Microsoft.Maui.DeviceTests
 									new WSolidColorBrush(Colors.Green.ToWindowsColor());
 						}
 					});
-					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, view) =>
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (_, view) =>
 					{
 						if (ReferenceEquals(view, covered) &&
-							GetMauiNavigationView(handler.MauiContext).TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
+							navigationView?.TopNavArea?.Resources.TryGetValue(key, out var value) == true &&
 							value is WSolidColorBrush brush && brush.Color == expectedIndicator.ToWindowsColor())
 							itemsSawReplayedColor = true;
 					});
@@ -3133,8 +3145,8 @@ namespace Microsoft.Maui.DeviceTests
 			var navigation = new NavigationPage(covered);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
+				var nav = navigationView = GetMauiNavigationView(handler.MauiContext);
 				await navigation.PushAsync(visible, false);
-				var nav = GetMauiNavigationView(handler.MauiContext);
 				var pane = nav.PaneContentGrid;
 				var selected = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
 				var icon = Assert.IsAssignableFrom<UI.Xaml.Controls.IconElement>(selected.Icon);
@@ -3498,35 +3510,55 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
 		{
 			SetupBuilder();
-			var button = new Button { Text = "Title view host" };
-			await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
-				var control = new Controls.Platform.PageControl();
-				handler.PlatformView.Content = control;
-				await control.OnLoadedAsync();
+				var control = new Controls.Platform.PageControl
+				{
+					DataContext = new ContentPage(),
+					TitleViewVisibility = Visibility.Visible,
+					Width = 320,
+					Height = 160,
+				};
 				control.ApplyTemplate();
 
-				var presenter = Assert.IsType<WContentPresenter>(control.GetDescendantByName<WContentPresenter>("TitleViewContent"));
-				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
-
-				var converter = new TestTitleViewConverter();
-				presenter.Tag = converter;
-				var view = new Label { Text = "Title" };
-				control.TitleView = view;
-				Assert.Same(view, converter.Value);
-				Assert.Same(converter.Result, presenter.Content);
-
-				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
-				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
+				var commandBar = Assert.IsAssignableFrom<UI.Xaml.Controls.CommandBar>(
+					control.GetDescendantByName<UI.Xaml.Controls.CommandBar>("CommandBar"));
+				var titleArea = Assert.IsType<UI.Xaml.Controls.Border>(commandBar.Content);
+				var presenter = Assert.IsType<WContentPresenter>(titleArea.GetDescendantByName<WContentPresenter>("TitleViewContent"));
+				// Bottom placement puts the default title presenter directly in the page's visual tree.
+				control.ToolbarPlacement = Controls.PlatformConfiguration.WindowsSpecific.ToolbarPlacement.Bottom;
+				await control.AttachAndRun(async () =>
 				{
-					Source = native,
-					Path = new UI.Xaml.PropertyPath(nameof(native.Content))
-				});
-				control.TitleView = new Label { Text = "Other title" };
-				Assert.Same(view, converter.Value);
-				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
-				native.Content = "Updated native title";
-				Assert.Equal("Updated native title", presenter.Content);
+					await presenter.OnLoadedAsync();
+					Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
+
+					var converter = new TestTitleViewConverter();
+					presenter.Tag = converter;
+					var view = new Label { Text = "Title" };
+					control.TitleView = view;
+					Assert.Same(view, converter.Value);
+					Assert.Same(converter.Result, presenter.Content);
+
+					var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+					var property = WContentPresenter.ContentProperty;
+					var binding = new UI.Xaml.Data.Binding
+					{
+						Source = native,
+						Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					};
+					// WinUI can keep a replacement binding from observing source changes unless the old binding is cleared first.
+					presenter.ClearValue(property);
+					presenter.SetBinding(property, binding);
+					native.Content = "Before TitleView change";
+					await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
+
+					control.TitleView = new Label { Text = "Other title" };
+					Assert.Same(view, converter.Value);
+					Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
+					native.Content = "Updated native title";
+					await AssertEventually(() => Equals("Updated native title", presenter.Content));
+				}, MauiContext);
 			});
 		}
 
