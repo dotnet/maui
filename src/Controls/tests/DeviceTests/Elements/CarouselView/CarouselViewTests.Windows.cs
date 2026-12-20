@@ -1339,6 +1339,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, 3)]
+		[InlineData(false, 0)]
+		public async Task VerticalLoopStartupCenteredRedirectDistinguishesIndexFromItem(bool scrollByIndex, int expectedPosition)
+		{
+			SetupBuilder();
+			var shared = new object();
+			var items = new[] { shared, new object(), new object(), shared };
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			bool redirected = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (redirected || args.Mode != ScrollToMode.Position || args.Index != 1)
+					return;
+
+				redirected = true;
+				if (scrollByIndex)
+					carouselView.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				else
+					carouselView.ScrollTo(shared, position: ScrollToPosition.Center, animate: false);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition, shared);
+				Assert.True(redirected);
+				Assert.True(position >= items.Length);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ChangingCurrentItemInsideInitialScrollRequestPublishesNestedRequest(bool animate)

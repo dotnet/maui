@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Microsoft.UI.Composition.InsetClip _loopViewportClip;
 		Size _currentSize;
 		bool _isCarouselViewReady;
-		(CollectionViewSource Source, int Position, object Item, object Target)? _initialVerticalLoopCenteredRedirect;
+		(CollectionViewSource Source, int Position, object Item, object Target, int? TargetIndex)? _initialVerticalLoopCenteredRedirect;
 		bool _initialVerticalLoopScrollPending;
 		bool _replacingStartupLoopSource;
 		CollectionViewSource _nonLoopStartupScrollSource;
@@ -196,8 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var itemsView = ItemsView;
 				if (_initialVerticalLoopReplacementSelection is null)
 				{
-					var item = GetInitialVerticalLoopSelectedItem(itemsView);
-					var position = item is not null ? GetItemPositionInCarousel(item) : -1;
+					var position = GetInitialVerticalLoopSelectedPosition(itemsView, out _);
 					if (position < 0)
 						position = itemsView.Position;
 					if (IsValidPosition(position))
@@ -217,7 +216,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& GetItemPositionInCarousel(redirect.Target) >= 0)
 			{
 				// The first layout rebuilds the source even when the redirected item is unchanged.
-				_initialVerticalLoopCenteredRedirect = (source, redirect.Position, redirect.Item, redirect.Target);
+				_initialVerticalLoopCenteredRedirect = (source, redirect.Position, redirect.Item, redirect.Target, redirect.TargetIndex);
 			}
 
 			if (_isCarouselViewReady && !InitialPositionSet && _initialVerticalLoopScrollPending)
@@ -495,7 +494,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Let the layout callback realize the requested middle copy before trying to center it.
 				_deferredInitialVerticalLoopScroll = null;
-				_initialVerticalLoopCenteredRedirect = (source, itemsView.Position, itemsView.CurrentItem, context.Item);
+				_initialVerticalLoopCenteredRedirect = (source, itemsView.Position, itemsView.CurrentItem, context.Item,
+					args.Mode == ScrollToMode.Position ? args.Index : null);
 				_initialVerticalLoopScrollAnimated = false;
 				return;
 			}
@@ -870,10 +870,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void FinishStartupWithoutLoop(CarouselView itemsView, int? positionOverride = null)
 		{
-			var selectedItem = GetInitialVerticalLoopSelectedItem(itemsView);
+			var selectedItem = itemsView.CurrentItem;
 			var reconcileCurrentItem = positionOverride.HasValue;
-			var position = positionOverride ?? (CollectionViewSource is not null && selectedItem is not null
-				? GetItemPositionInCarousel(selectedItem) : -1);
+			var position = positionOverride ?? GetInitialVerticalLoopSelectedPosition(itemsView, out selectedItem);
 			if (position < 0 && _initialVerticalLoopReplacementSelection is { } selection
 				&& ReferenceEquals(selectedItem, selection.OriginalItem)
 				&& itemsView.Position == selection.ExpectedPosition)
@@ -988,14 +987,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
 				&& ((IElementHandler)this).PlatformView is ListViewBase;
 
-		object GetInitialVerticalLoopSelectedItem(CarouselView itemsView)
+		int GetInitialVerticalLoopSelectedPosition(CarouselView itemsView, out object item)
 		{
-			var item = itemsView.CurrentItem;
-			return _initialVerticalLoopCenteredRedirect is { } redirect
+			item = itemsView.CurrentItem;
+			if (_initialVerticalLoopCenteredRedirect is { } redirect
 				&& ReferenceEquals(redirect.Source, CollectionViewSource)
-				&& redirect.Position == itemsView.Position && ReferenceEquals(redirect.Item, item)
-				? redirect.Target
-				: item;
+				&& redirect.Position == itemsView.Position && ReferenceEquals(redirect.Item, item))
+			{
+				item = redirect.Target;
+				// The requested slot disambiguates duplicate items if it still holds the target.
+				if (redirect.TargetIndex is int index && IsValidPosition(index)
+					&& GetItemAtPosition(index) is ItemTemplateContext context && ReferenceEquals(context.Item, item))
+					return index;
+			}
+
+			return CollectionViewSource is not null && item is not null ? GetItemPositionInCarousel(item) : -1;
 		}
 
 		void SendInitialVerticalLoopScrollRequest(CarouselView itemsView, int position)
@@ -1145,8 +1151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var item = GetInitialVerticalLoopSelectedItem(itemsView);
-			var position = item is not null ? GetItemPositionInCarousel(item) : -1;
+			var position = GetInitialVerticalLoopSelectedPosition(itemsView, out var item);
 			if (position < 0)
 			{
 				var currentPosition = ItemsView.Position;
