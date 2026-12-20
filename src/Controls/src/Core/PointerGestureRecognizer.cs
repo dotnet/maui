@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer wheel changes within the view. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerWheelChangedCommandProperty = BindableProperty.Create(nameof(PointerWheelChangedCommand), typeof(ICommand), typeof(PointerGestureRecognizer), null);
+		public static readonly BindableProperty PointerWheelChangedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerWheelChangedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerWheelChangedCommand. This is a bindable property.
@@ -233,8 +233,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This command is invoked on Windows, Mac Catalyst, and iPadOS 15+ (with a connected mouse or trackpad).</remarks>
 		public ICommand PointerWheelChangedCommand
 		{
-			get { return (ICommand)GetValue(PointerWheelChangedCommandProperty); }
-			set { SetValue(PointerWheelChangedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)PointerWheelChangedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerWheelChangedCommandProperty, value); }
 		}
 
 		/// <summary>
