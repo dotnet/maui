@@ -5,6 +5,9 @@ public class Issue8305 : TestShell
 {
 	protected override void Init()
 	{
+#if WINDOWS
+		var badgeProbe = new Label { AutomationId = "BadgeProbe", Text = "Not sampled" };
+#endif
 		var tab1Content = new ContentPage
 		{
 			Content = new VerticalStackLayout
@@ -13,6 +16,25 @@ public class Issue8305 : TestShell
 				Spacing = 10,
 				Children =
 				{
+#if WINDOWS
+					badgeProbe,
+					new Button
+					{
+						AutomationId = "ReadBadgeProbe",
+						Text = "Read badge probe",
+						Command = new Command(() =>
+						{
+							var nav = (Microsoft.UI.Xaml.DependencyObject)CurrentItem.Handler.PlatformView;
+							var items = Descendants(nav).OfType<Microsoft.UI.Xaml.Controls.NavigationViewItem>();
+							badgeProbe.Text = string.Join(" | ", items.Where(item => item.Content is string).Select(item =>
+							{
+								var badge = item.InfoBadge;
+								var valueLabel = badge is null ? null : Descendants(badge).OfType<Microsoft.UI.Xaml.Controls.TextBlock>().FirstOrDefault();
+								return $"{item.Content}: {badge?.Value} {badge?.Visibility} {badge?.ActualWidth}x{badge?.ActualHeight} {badge?.Background} {valueLabel?.Text} {valueLabel?.Visibility}";
+							}));
+						})
+					},
+#endif
 					new Label
 					{
 						Text = "Shell Badge Test",
@@ -84,4 +106,17 @@ public class Issue8305 : TestShell
 		tabBar.Items.Add(tab3);
 		Items.Add(tabBar);
 	}
+
+#if WINDOWS
+	static IEnumerable<Microsoft.UI.Xaml.DependencyObject> Descendants(Microsoft.UI.Xaml.DependencyObject parent)
+	{
+		for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+		{
+			var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+			yield return child;
+			foreach (var descendant in Descendants(child))
+				yield return descendant;
+		}
+	}
+#endif
 }

@@ -17,6 +17,7 @@ public class Issue8305 : _IssuesUITest
 		// Tab2 ("Messages") is initialized with BadgeText = "3" in the HostApp
 		// Verify the page loaded successfully
 		App.WaitForElement("HeaderLabel");
+		PrintBadgeProbe();
 
 		// Take a screenshot to verify the initial badge is visible on the Messages tab
 		VerifyScreenshot();
@@ -33,6 +34,7 @@ public class Issue8305 : _IssuesUITest
 
 		// Set a new badge at runtime
 		App.Tap("SetBadgeButton");
+		PrintBadgeProbe();
 
 		// Verify the badge appears with the new value
 		VerifyScreenshot();
@@ -63,5 +65,14 @@ public class Issue8305 : _IssuesUITest
 
 		// Verify both badges are visible
 		VerifyScreenshot();
+	}
+
+	void PrintBadgeProbe()
+	{
+		if (App.GetTestDevice() == TestDevice.Windows)
+		{
+			App.Tap("ReadBadgeProbe");
+			TestContext.Out.WriteLine("BADGE PROBE: " + App.FindElement("BadgeProbe").GetText());
+		}
 	}
 }
