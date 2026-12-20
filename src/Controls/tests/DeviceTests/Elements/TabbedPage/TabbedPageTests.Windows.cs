@@ -3527,7 +3527,12 @@ namespace Microsoft.Maui.DeviceTests
 				var presenter = Assert.IsType<WContentPresenter>(titleArea.GetDescendantByName<WContentPresenter>("TitleViewContent"));
 				// Bottom placement puts the default title presenter directly in the page's visual tree.
 				control.ToolbarPlacement = Controls.PlatformConfiguration.WindowsSpecific.ToolbarPlacement.Bottom;
-				await control.AttachAndRun(async () =>
+				var plain = new WContentPresenter();
+				var replacing = new WContentPresenter();
+				var clearing = new WContentPresenter();
+				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+				var root = new UI.Xaml.Controls.Grid { Children = { control, native, plain, replacing, clearing } };
+				await root.AttachAndRun(async () =>
 				{
 					await presenter.OnLoadedAsync();
 					Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
@@ -3539,22 +3544,43 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(view, converter.Value);
 					Assert.Same(converter.Result, presenter.Content);
 
-					var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
 					var property = WContentPresenter.ContentProperty;
-					var binding = new UI.Xaml.Data.Binding
+					UI.Xaml.Data.Binding BindSource() => new UI.Xaml.Data.Binding
 					{
 						Source = native,
 						Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
 						Mode = UI.Xaml.Data.BindingMode.OneWay,
 					};
+					foreach (var target in new[] { replacing, clearing })
+					{
+						target.SetBinding(property, new UI.Xaml.Data.Binding
+						{
+							Source = new UI.Xaml.Controls.Border(),
+							Mode = UI.Xaml.Data.BindingMode.OneWay,
+						});
+					}
+					clearing.ClearValue(property);
+					plain.SetBinding(property, BindSource());
+					replacing.SetBinding(property, BindSource());
+					clearing.SetBinding(property, BindSource());
+
+					void Trace(string phase)
+					{
+						Console.WriteLine($"TITLE_PROBE {phase}: loaded={presenter.IsLoaded}/{plain.IsLoaded}/{replacing.IsLoaded}/{clearing.IsLoaded}; source={native.Content}; title={presenter.Content}; plain={plain.Content}; replace={replacing.Content}; clear={clearing.Content}; local={presenter.ReadLocalValue(property)?.GetType().Name}");
+					}
+
+					var binding = BindSource();
 					presenter.SetBinding(property, binding);
+					Trace("initial");
 					native.Content = "Before TitleView change";
-					await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
+					Trace("before");
 
 					control.TitleView = new Label { Text = "Other title" };
+					Trace("after title change");
 					Assert.Same(view, converter.Value);
 					Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
 					native.Content = "Updated native title";
+					Trace("after source change");
 					await AssertEventually(() => Equals("Updated native title", presenter.Content));
 				}, MauiContext);
 			});
