@@ -184,13 +184,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (targetContainer == null)
 				return new UWPPoint(0, 0);
 
-			var transform = targetContainer.TransformToVisual(scrollViewer.Content as UIElement);
+			// Returning to the original offset can recycle the target container.
+			var target = targetContainer.TransformToVisual(scrollViewer.Content as UIElement).TransformPoint(Zero);
 
 			// Return to the original position
 			await JumpToOffsetAsync(scrollViewer, horizontalOffset, verticalOffset);
 
 			// Return the transformed point
-			return transform.TransformPoint(Zero);
+			return target;
 		}
 
 		internal static void JumpToIndexAsync(ListViewBase list, int index, ScrollToPosition scrollToPosition)
@@ -236,16 +237,32 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			var directlyAlignVisibleStart = scrollToPosition == ScrollToPosition.Start
-				&& list.ItemsPanelRoot is ItemsStackPanel { Orientation: Orientation.Vertical }
+			var isVerticalLoop = list.ItemsPanelRoot is ItemsStackPanel { Orientation: Orientation.Vertical }
 				&& list.ItemsSource is LoopableCollectionView { IsLoopingEnabled: true };
+			var directlyAlignVisibleStart = scrollToPosition == ScrollToPosition.Start && isVerticalLoop;
 			if ((directlyAlignVisibleStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
 			{
-				var position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
-				var isVertical = directlyAlignVisibleStart || IsVertical(scrollViewer);
+				var isVertical = isVerticalLoop || IsVertical(scrollViewer);
+				var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
+				UWPPoint position;
+				if (isVerticalLoop && scrollViewer.Content is UIElement content)
+				{
+					var targetOffset = targetContainer.TransformToVisual(content).TransformPoint(Zero).Y;
+					position = new UWPPoint(0, targetOffset - point.Y);
+					point.Y = targetOffset;
+				}
+				else
+				{
+					position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
+					if (isVertical)
+						point.Y += position.Y;
+					else
+						point.X += position.X;
+				}
+
 				var leadingEdge = isVertical ? position.Y : position.X;
 				var itemLength = isVertical ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
 				var viewportLength = isVertical ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
@@ -253,14 +270,10 @@ namespace Microsoft.Maui.Controls.Platform
 				// Visible items can be adjusted without relying on ScrollIntoView to raise ViewChanged.
 				if (leadingEdge < viewportLength && leadingEdge + itemLength > 0)
 				{
-					var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
-					if (isVertical)
-						point.Y += position.Y;
-					else
-						point.X += position.X;
-
 					var offset = scrollToPosition switch
 					{
+						ScrollToPosition.Center when isVerticalLoop => AdjustToCenterVertical(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.End when isVerticalLoop => AdjustToEndVertical(point, targetContainer.RenderSize, scrollViewer),
 						ScrollToPosition.Center => AdjustToCenter(point, targetContainer.RenderSize, scrollViewer),
 						ScrollToPosition.End => AdjustToEnd(point, targetContainer.RenderSize, scrollViewer),
 						_ => point
@@ -433,8 +446,8 @@ namespace Microsoft.Maui.Controls.Platform
 			try
 			{
 				scrollViewer.ViewChanged += ViewChanged;
-				scrollViewer.ChangeView(targetHorizontalOffset, targetVerticalOffset, null, false);
-				await tcs.Task;
+				if (scrollViewer.ChangeView(targetHorizontalOffset, targetVerticalOffset, null, false))
+					await tcs.Task;
 			}
 			finally
 			{

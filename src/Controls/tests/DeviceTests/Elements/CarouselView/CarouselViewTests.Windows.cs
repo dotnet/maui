@@ -298,17 +298,20 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedPhysicalPositionMapsWithoutProgrammaticFeedback()
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		public async Task LoopedPhysicalPositionMapsWithoutProgrammaticFeedback(ItemsLayoutOrientation orientation)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation);
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 				carouselView.Position = items.Length - 1;
 				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1);
 				await DrainDispatcherQueueAsync(scrollViewer);
