@@ -356,6 +356,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void SourceToTargetUpdatesOfAStringPathBindingDoNotAllocate()
+		{
+			var source = new AllocationTestSource();
+			var target = new AllocationTestTarget { BindingContext = source };
+			target.SetBinding(AllocationTestTarget.TextProperty, new Binding(nameof(AllocationTestSource.Text), BindingMode.OneWay));
+			const string first = "first";
+			const string second = "second";
+
+			source.SetText(first);
+			source.SetText(second);
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				source.SetText((i & 1) == 0 ? first : second);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal(second, target.Text);
+			GC.KeepAlive(source);
+		}
+
+		sealed class AllocationTestSource : INotifyPropertyChanged
+		{
+			static readonly PropertyChangedEventArgs s_textChanged = new(nameof(Text));
+
+			public string Text { get; private set; }
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void SetText(string value)
+			{
+				Text = value;
+				PropertyChanged?.Invoke(this, s_textChanged);
+			}
+		}
+
+		sealed class AllocationTestTarget : BindableObject
+		{
+			public static readonly BindableProperty TextProperty =
+				BindableProperty.Create(nameof(Text), typeof(string), typeof(AllocationTestTarget));
+
+			public string Text => (string)GetValue(TextProperty);
+		}
+
 		[Theory, MemberData(nameof(TryConvertWithNumbersAndCulturesCasesData))]
 		public void TryConvertWithNumbersAndCultures(object inputString, CultureInfo culture, object expected)
 		{
