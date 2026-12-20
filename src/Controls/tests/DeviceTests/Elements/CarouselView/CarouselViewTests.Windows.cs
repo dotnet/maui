@@ -1537,6 +1537,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HorizontalLoopScrollToStartAlignsPartiallyVisibleItemWhenSwipeDisabled()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.None, loop: true);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemContainer(handler, initialPosition).ActualWidth;
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, itemWidth * 1.25);
+
+				carouselView.IsSwipeEnabled = false;
+				Assert.True(await Wait(() => scrollViewer.HorizontalScrollMode == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled));
+				var target = GetItemContainer(handler, 1);
+				var leadingEdge = target.TransformToVisual(scrollViewer).TransformPoint(new WPoint()).X;
+				Assert.InRange(leadingEdge, -itemWidth + 1, -1);
+
+				carouselView.ScrollTo(1, position: ScrollToPosition.Start, animate: false);
+
+				Assert.True(await Wait(() => handler.PlatformView.ContainerFromIndex(1) is WFrameworkElement container
+					&& Math.Abs(container.TransformToVisual(scrollViewer).TransformPoint(new WPoint()).X) <= 1));
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

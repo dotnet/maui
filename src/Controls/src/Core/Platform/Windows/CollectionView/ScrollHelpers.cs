@@ -237,7 +237,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var directlyAlignVisibleStart = scrollToPosition == ScrollToPosition.Start
-				&& IsVertical(scrollViewer)
+				&& list.ItemsPanelRoot is ItemsStackPanel { Orientation: Orientation.Vertical }
 				&& list.ItemsSource is LoopableCollectionView { IsLoopingEnabled: true };
 			if ((directlyAlignVisibleStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
@@ -245,15 +245,16 @@ namespace Microsoft.Maui.Controls.Platform
 				&& targetContainer.RenderSize.Height > 0)
 			{
 				var position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
-				var leadingEdge = IsVertical(scrollViewer) ? position.Y : position.X;
-				var itemLength = IsVertical(scrollViewer) ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
-				var viewportLength = IsVertical(scrollViewer) ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
+				var isVertical = directlyAlignVisibleStart || IsVertical(scrollViewer);
+				var leadingEdge = isVertical ? position.Y : position.X;
+				var itemLength = isVertical ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
+				var viewportLength = isVertical ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
 
 				// Visible items can be adjusted without relying on ScrollIntoView to raise ViewChanged.
 				if (leadingEdge < viewportLength && leadingEdge + itemLength > 0)
 				{
 					var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
-					if (IsVertical(scrollViewer))
+					if (isVertical)
 						point.Y += position.Y;
 					else
 						point.X += position.X;
