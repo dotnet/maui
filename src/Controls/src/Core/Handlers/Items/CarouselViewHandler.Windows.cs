@@ -37,7 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(CollectionViewSource Source, int Position, object Item, object Target, int? TargetIndex)? _initialVerticalLoopCenteredRedirect;
 		bool _initialVerticalLoopScrollPending;
 		bool _replacingStartupLoopSource;
-		CollectionViewSource _nonLoopStartupScrollSource;
+		ScrollToRequestEventArgs _nonLoopStartupScrollRequest;
 		bool _initialVerticalLoopScrollAnimated;
 		ScrollToRequestEventArgs _deferredInitialVerticalLoopScroll;
 		int _initialVerticalLoopIndex = -1;
@@ -104,8 +104,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		LinearItemsLayout CarouselItemsLayout => ItemsView?.ItemsLayout;
 		private protected override bool IsInitialScrollTargetPending =>
-			_initialVerticalLoopScrollPending || _replacingStartupLoopSource
-			|| (_nonLoopStartupScrollSource is not null && ReferenceEquals(CollectionViewSource, _nonLoopStartupScrollSource))
+			_initialVerticalLoopScrollPending || _replacingStartupLoopSource || _nonLoopStartupScrollRequest is not null
 			|| (!InitialPositionSet && ((IElementHandler)this).VirtualView is CarouselView
 			{
 				Loop: true,
@@ -147,7 +146,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
-			_nonLoopStartupScrollSource = null;
+			_nonLoopStartupScrollRequest = null;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
@@ -195,7 +194,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (itemTemplate == null)
 				return;
 
-			_nonLoopStartupScrollSource = null;
+			_nonLoopStartupScrollRequest = null;
 			if (_initialVerticalLoopScrollPending && CollectionViewSource is not null)
 			{
 				var itemsView = ItemsView;
@@ -492,6 +491,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_nonLoopStartupScrollRequest is not null && !ReferenceEquals(args, _nonLoopStartupScrollRequest)
+				&& CollectionViewSource is not null && IsValidStartupScrollRequest(args))
+				_nonLoopStartupScrollRequest = null;
+
 			if (_collectionScrollTargetItem is not null
 				&& (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition))
 			{
@@ -538,7 +541,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							&& ((IElementHandler)this).PlatformView is ListViewBase
 							&& CollectionViewSource is not null && IsValidStartupScrollRequest(args))
 						{
-							await ScrollToNonLoopStartupTarget(args);
+							QueueNonLoopStartupScroll(args);
 						}
 						return;
 					}
@@ -924,8 +927,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 			}
 
-			ScrollToNonLoopStartupTarget(new ScrollToRequestEventArgs(
-				position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges)).FireAndForget(this);
+			QueueNonLoopStartupScroll(new ScrollToRequestEventArgs(
+				position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges));
 		}
 
 		void RebuildFiniteStartupSource()
@@ -946,18 +949,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		async Task ScrollToNonLoopStartupTarget(ScrollToRequestEventArgs args)
+		void QueueNonLoopStartupScroll(ScrollToRequestEventArgs args)
 		{
 			var source = CollectionViewSource;
-			_nonLoopStartupScrollSource = source;
+			var itemsView = ItemsView;
+			var list = ListViewBase;
+			_nonLoopStartupScrollRequest = args;
+
+			// A ViewChanged observer can replace the source while WinUI is still committing the old view.
+			if (!list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ScrollAfterLayout))
+				ScrollAfterLayout();
+
+			void ScrollAfterLayout()
+			{
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+					|| !ReferenceEquals(((IElementHandler)this).PlatformView, list)
+					|| !ReferenceEquals(CollectionViewSource, source)
+					|| !ReferenceEquals(_nonLoopStartupScrollRequest, args))
+					return;
+
+				list.UpdateLayout();
+				if (ReferenceEquals(CollectionViewSource, source) && ReferenceEquals(_nonLoopStartupScrollRequest, args))
+					ScrollToNonLoopStartupTarget(args).FireAndForget(this);
+			}
+		}
+
+		async Task ScrollToNonLoopStartupTarget(ScrollToRequestEventArgs args)
+		{
 			try
 			{
 				await ScrollTo(args);
 			}
 			finally
 			{
-				if (ReferenceEquals(_nonLoopStartupScrollSource, source))
-					_nonLoopStartupScrollSource = null;
+				if (ReferenceEquals(_nonLoopStartupScrollRequest, args))
+					_nonLoopStartupScrollRequest = null;
 			}
 		}
 
