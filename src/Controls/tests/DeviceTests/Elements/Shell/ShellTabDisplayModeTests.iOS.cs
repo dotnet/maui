@@ -623,15 +623,23 @@ namespace Microsoft.Maui.DeviceTests
 
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
-				await AssertEventuallyWithState(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
-					(more.TopViewController == nativeRoot ||
-						(returnWithRootOnly && OperatingSystem.IsMacCatalyst() && navigation.TopViewController == nativeRoot &&
-							more.TopViewController == list && more.GetTransitionCoordinator() is null)),
-					"The More back action must pop the section to its root.", DescribeOverflowState, timeout: 5000);
+				// Mac Catalyst can move the root back to the section after the pop, leaving More's list shown.
+				bool rootReturnedToSection = false;
+				await AssertEventuallyWithState(() =>
+				{
+					if (shell.CurrentPage != root || section.Stack.Count != 1)
+						return false;
+					if (more.TopViewController == nativeRoot)
+						return true;
+
+					rootReturnedToSection = OperatingSystem.IsMacCatalyst() && navigation.TopViewController == nativeRoot &&
+						more.TopViewController == list && more.GetTransitionCoordinator() is null;
+					return rootReturnedToSection;
+				}, "The More back action must pop the section to its root.", DescribeOverflowState, timeout: 5000);
 				Assert.DoesNotContain(nativeDetail, more.ViewControllers);
 				Assert.DoesNotContain(nativeDetail, navigation.ViewControllers);
 
-				if (returnWithRootOnly)
+				if (returnWithRootOnly || rootReturnedToSection)
 				{
 					if (resizeAutomatic)
 						controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
