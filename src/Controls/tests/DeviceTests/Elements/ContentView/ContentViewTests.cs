@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -21,6 +22,7 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<Entry, EntryHandler>();
 					handlers.AddHandler<IContentView, ContentViewHandler>();
 					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<HorizontalStackLayout, LayoutHandler>();
 					handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
 #if IOS || MACCATALYST
 					handlers.AddHandler<FocusableContentView, FocusableContentViewHandler>();
@@ -80,5 +82,39 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(child.BindingContext == bindingContext);
 			});
 		}
+
+#if !WINDOWS
+		// WinUI measures a natively Collapsed element as zero, and the label's native visibility
+		// follows its hidden ancestor, so this native measurement cannot apply on Windows.
+		[Fact]
+		public async Task HiddenContainerMeasuresVisibleLabel()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new Label { Text = "Category: 3" };
+				var layout = new HorizontalStackLayout { label };
+				var container = new Microsoft.Maui.Controls.ContentView { IsVisible = false, Content = layout };
+
+				CreateHandler<LabelHandler>(label);
+				CreateHandler<LayoutHandler>(layout);
+				CreateHandler<ContentViewHandler>(container);
+
+				Assert.Equal(Visibility.Collapsed, ((IView)label).Visibility);
+				var measure = (ICrossPlatformLayout)container;
+				var size = measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity);
+				Assert.True(size.Width > 0);
+				Assert.True(size.Height > 0);
+
+				label.IsVisible = false;
+				Assert.Equal(Size.Zero, measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+
+				label.IsVisible = true;
+				Assert.Equal(size, measure.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+				Assert.Equal(Visibility.Collapsed, ((IView)label).Visibility);
+			});
+		}
+#endif
 	}
 }
