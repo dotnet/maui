@@ -156,9 +156,17 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 			var all = string.IsNullOrEmpty(property);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeValue))
-				TemplatePropertyValues.Set(badge, InfoBadge.ValueProperty, model?.BadgeValue ?? -1);
+			{
+				var value = model?.BadgeValue ?? -1;
+				if (badge.Value != value)
+					SetBadgeProperty(badge, InfoBadge.ValueProperty, value);
+			}
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeVisibility))
-				TemplatePropertyValues.Set(badge, UIElement.VisibilityProperty, model?.BadgeVisibility ?? WVisibility.Collapsed);
+			{
+				var visibility = model?.BadgeVisibility ?? WVisibility.Collapsed;
+				if (badge.Visibility != visibility)
+					SetBadgeProperty(badge, UIElement.VisibilityProperty, visibility);
+			}
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeBackground))
 			{
 				if (model?.BadgeBackground is { } background)
@@ -173,6 +181,13 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 				else
 					TemplatePropertyValues.Clear(badge, Control.ForegroundProperty);
 			}
+		}
+
+		static void SetBadgeProperty(InfoBadge badge, DependencyProperty property, object value)
+		{
+			// WinUI can keep the old effective value when SetBinding replaces a live badge binding.
+			TemplatePropertyValues.Clear(badge, property);
+			TemplatePropertyValues.Set(badge, property, value);
 		}
 	}
 }
