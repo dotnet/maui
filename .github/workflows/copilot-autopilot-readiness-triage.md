@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "MAUI Autopilot readiness triage #${{ github.event.issue.number || inputs.pr_number }}"
 description: |
   The MAUI Autopilot readiness gate's AI triage. When `/review run-tests` on a PR's latest commit fails,
   Two independent GPT-6.2 Sol passes classify each failure as caused by the PR or not (flaky, already

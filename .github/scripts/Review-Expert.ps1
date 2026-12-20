@@ -174,6 +174,14 @@ function Get-ExpertContext {
     return $context
 }
 
+function Test-ExpertRunTestsResult {
+    # `/review run-tests` result comments are CI test tables (often 25-30 KB each, re-posted on every run). The
+    # review doesn't compare CI outcomes, and on a long Autopilot loop they were ~90% of prior-feedback.json, which
+    # the reviewer and every dimension worker re-read on each model call.
+    param($Item)
+    return $Item.user.type -ceq 'Bot' -and ([string]$Item.body).TrimStart().StartsWith('<!-- review-run-tests')
+}
+
 function Get-ExpertFeedback {
     # Keep what the review and the publication checks read. Full API objects repeat dozens of URLs per comment,
     # and each diff_hunk repeats the file from its hunk start, so a long-running PR's feedback outgrew the bound.
@@ -197,7 +205,9 @@ function Get-ExpertFeedback {
     return @{
         reviews = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/reviews")) { & $project $item })
         inline = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/comments")) { & $project $item })
-        comments = @(foreach ($item in (Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments")) { & $project $item })
+        comments = @(foreach ($item in (Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments")) {
+            if (-not (Test-ExpertRunTestsResult $item)) { & $project $item }
+        })
     }
 }
 
