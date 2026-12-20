@@ -255,7 +255,8 @@ How the fixes are published:
   about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
   `AUTOPILOT_PUSH_TOKEN`. The loop then runs again on the new head and posts an Updated comment. This happens at most
-  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. A fork PR maintainers can't push
+  twice per `/review autopilot`, so a busy base doesn't keep restarting the review. A head that already has a failed
+  test run isn't updated: the fix round uses that result instead of discarding it and running every test again. A fork PR maintainers can't push
   to (**Allow edits by maintainers** is off) continues in an `[autopilot]` follow-up PR from `autopilot/pr-<number>`
   instead: one commit with its net change on the latest base (GitHub's test-merge tree), authored by the contributor
   with `Co-authored-by` credits. The original gets a "Superseded by" comment and is closed, and the loop moves to the
@@ -350,7 +351,7 @@ flowchart TD
 - **Up to 6 fix rounds**, counted from the command (or the loop's last result): branch updates, retries and test
   runs don't count. Tests still failing after the sixth round stop the loop with `s/autopilot-needs-maintainer-decision`.
 - **Done** when the tests pass (or the AI finds none to run), or the fixer judges every remaining failure unrelated
-  with concrete evidence: `s/autopilot-tests-fixed` and a **Tests fixed** comment. The loop doesn't continue into the
+  with concrete evidence: `s/autopilot-tests-fixed` and a **Tests fixed** comment, which says when updating the branch to the latest base is what cleared the failures. The loop doesn't continue into the
   full review on its own; a maintainer comments `/review autopilot` for that, which removes the label. If tests on
   the head fail again later, the loop reopens in fix-tests mode.
 - **The mode sticks to the loop**: its **Started** comment carries `<!-- maui-expert-autopilot-mode: fix-tests -->`,

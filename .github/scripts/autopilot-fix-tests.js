@@ -43,8 +43,18 @@ const done = ({ pr, head, tests, results, comments }) => {
   const none = results.length && results.every(r => r === 'NOTHING TO RUN');
   const selectionOnly = results.includes('SELECTION ONLY');
   const fixed = fixRounds(comments);
+  const from = since(comments);
+  // Autopilot rebased (or merged) the branch onto its latest base during this loop.
+  const update = comments.find(c => isBot(c) && (c.created_at || '') > from && (c.body || '').includes('<!-- maui-expert-autopilot-updated -->'));
+  const updated = !!update;
+  // A failed test run before the update (usually the readiness gate's) is what the update cleared.
+  const cleared = updated && comments.some(c => isBot(c) && (c.created_at || '') < update.created_at && /<!-- review-run-tests-head: [0-9a-f]{40} -->/.test(c.body || '') &&
+    /<!-- run-tests-result: FAILED -->|alt="Result FAILED"/.test(c.body || ''));
+  const base = `\`${pr.base?.ref || 'base'}\``;
   const headline = fixed
-    ? `The tests that failed on this PR now pass, after ${fixed} fix round${fixed === 1 ? '' : 's'}.`
+    ? `The tests that failed on this PR now pass, after ${fixed} fix round${fixed === 1 ? '' : 's'}${updated ? ` and an update of the branch to the latest ${base}` : ''}.`
+    : cleared
+    ? `The tests pass after Autopilot updated the branch to the latest ${base}, which cleared the earlier failures; no fix round was needed.`
     : 'The relevant tests already pass on this PR; nothing needed fixing.';
   return ['## MAUI Autopilot — Tests fixed', '', `${headline} A maintainer can now start \`/review autopilot\` for the full MAUI expert review loop.`, '',
     '<details><summary>Results</summary>', '', '| | |', '|---|---|',
