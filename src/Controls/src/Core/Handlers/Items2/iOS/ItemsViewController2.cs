@@ -15,7 +15,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2
 {
-	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener
+	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener, ILayoutInvalidationListener
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		nint? _finishingScrollToEnd;
 		int _forcedLayouts;
 		int _scrollLayoutDepth;
+		int _layoutInvalidationDepth;
 
 		// Counts the scroll requests (see StartScrollRequest).
 		int _scrollRequests;
@@ -325,7 +326,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		internal bool IsInScrollLayout =>
-			_scrollLayoutDepth > 0 || CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+			_scrollLayoutDepth > 0 || _layoutInvalidationDepth > 0 ||
+			CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+
+		void ILayoutInvalidationListener.LayoutInvalidating() => _layoutInvalidationDepth++;
+
+		void ILayoutInvalidationListener.LayoutInvalidated()
+		{
+			_layoutInvalidationDepth--;
+			OnLayoutInvalidated();
+		}
+
+		private protected virtual void OnLayoutInvalidated()
+		{
+		}
 
 		internal void LayoutGroupHeaderIfNeeded(UICollectionView collectionView)
 		{
