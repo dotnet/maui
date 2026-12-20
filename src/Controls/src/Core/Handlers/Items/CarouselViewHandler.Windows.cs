@@ -603,8 +603,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Startup owns the native scroll, but application code can change its target.
 			if ((handler.InitialPositionSet || handler._initialVerticalLoopScrollPending)
-				&& !(handler._initialVerticalLoopScrollPending
-					&& (handler._isInternalPositionUpdate || handler._isSettingUnanimatedInitialCurrentItem)))
+				&& !(handler._initialVerticalLoopScrollPending && handler._isInternalPositionUpdate))
 			{
 				handler.UpdatePosition();
 			}

@@ -2272,6 +2272,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(redirected);
 				if (redirectByItem && animate)
 					Assert.Equal(2, Assert.Single(requests));
+				Assert.True(await Wait(() => carouselView.Position == 2 && ReferenceEquals(carouselView.CurrentItem, items[2])));
 				Assert.Equal(2, carouselView.Position);
 				Assert.Same(items[2], carouselView.CurrentItem);
 			});
