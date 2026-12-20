@@ -3083,7 +3083,8 @@ namespace Microsoft.Maui.DeviceTests
 				await drained.Task;
 				var tap = Assert.Single(taps);
 				if (valueTypeGroup)
-					Assert.Equal(group, Assert.IsType<GeneratingGroup>(tap.Group));
+					// Assert.Equal compares enumerables by their items, which this group generates anew.
+					Assert.True(group.Equals(Assert.IsType<GeneratingGroup>(tap.Group)));
 				else
 					Assert.Same(((IList)collectionView.ItemsSource)[1], tap.Group);
 				Assert.Same(displayedItem, tap.Item);
@@ -3854,7 +3855,8 @@ namespace Microsoft.Maui.DeviceTests
 				items.Move(moveSelectedRow ? 0 : 1, 2);
 
 				var selectedPosition = moveSelectedRow ? third : first;
-				Assert.Equal(moveSelectedRow ? "Item 0" : "Item 1", source[second].ToString());
+				// [2, 0, 1] becomes [0, 1, 2] or [2, 1, 0]: either move leaves Item 1 in the middle.
+				Assert.Equal("Item 1", source[second].ToString());
 				Assert.Same(selected, source[selectedPosition]);
 				selectionDelegate.ItemDeselected(platform, selectedPosition);
 				Assert.Empty(view.SelectedItems);
