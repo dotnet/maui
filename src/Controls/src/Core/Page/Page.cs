@@ -79,7 +79,8 @@ namespace Microsoft.Maui.Controls
 		internal View TitleView;
 
 		readonly List<Action> _pendingActions = new List<Action>();
-		bool _waitingForPendingActionsLoad;
+		EventHandler _rootPageLoadedHandler;
+		bool _hasLoadedAsRootPage;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Page"/> class.
@@ -489,26 +490,57 @@ namespace Microsoft.Maui.Controls
 			return args.Result.Task;
 		}
 
-		bool IsWaitingForRootPageLoad => Window?.Page == this && !IsLoaded;
+		bool IsWaitingForRootPageLoad => !_hasLoadedAsRootPage && Window?.Page == this && !IsLoaded;
 
 		void QueuePendingDialog(Action action)
 		{
 			_pendingActions.Add(action);
 			if (IsPlatformEnabled && IsWaitingForRootPageLoad)
 			{
-				FlushPendingActionsWhenLoaded();
+				WatchForRootPageLoad();
 			}
 		}
 
-		internal void FlushPendingActionsWhenLoaded()
+		internal void WatchForRootPageLoad()
 		{
-			if (_pendingActions.Count == 0 || _waitingForPendingActionsLoad)
+			if (_rootPageLoadedHandler is not null || (_hasLoadedAsRootPage && _pendingActions.Count == 0))
 			{
 				return;
 			}
 
-			_waitingForPendingActionsLoad = true;
-			Loaded += FlushPendingActions;
+			_rootPageLoadedHandler = OnRootPageLoaded;
+			Loaded += _rootPageLoadedHandler;
+		}
+
+		internal void ResetRootPageLoad()
+		{
+			_hasLoadedAsRootPage = false;
+			StopWatchingRootPageLoad();
+		}
+
+		void OnRootPageLoaded(object sender, EventArgs e)
+		{
+			if (_rootPageLoadedHandler is null || Window?.Page != this)
+			{
+				return;
+			}
+
+			_hasLoadedAsRootPage = true;
+			StopWatchingRootPageLoad();
+
+			if (_pendingActions.Count != 0)
+			{
+				FlushPendingActions(sender, e);
+			}
+		}
+
+		void StopWatchingRootPageLoad()
+		{
+			if (_rootPageLoadedHandler is { } handler)
+			{
+				_rootPageLoadedHandler = null;
+				Loaded -= handler;
+			}
 		}
 
 		void FlushPendingActions(object sender, EventArgs e)
@@ -519,12 +551,6 @@ namespace Microsoft.Maui.Controls
 			}
 
 			NavigatedTo -= FlushPendingActions;
-			if (_waitingForPendingActionsLoad)
-			{
-				_waitingForPendingActionsLoad = false;
-				Loaded -= FlushPendingActions;
-			}
-
 			if (_pendingActions.Count == 0)
 			{
 				return;
