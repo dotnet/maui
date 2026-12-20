@@ -169,6 +169,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(contentHandler, content.Handler);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingPreservedContentAfterSwitchingToTemplateWithoutPresenter(bool radioButton)
+		{
+			using var cleanup = SetDisconnectRemovedViews();
+			var content = new CheckBox { Handler = new HandlerStub() };
+			var handler = content.Handler;
+			var presenter = new ContentPresenter();
+			IContentView container = radioButton
+				? new RadioButton { Content = content }
+				: new ContentView { Content = content };
+			var templated = (IControlTemplated)container;
+			templated.ControlTemplate = new ControlTemplate(() => presenter);
+			Assert.Same(content, presenter.Content);
+
+			templated.ControlTemplate = new ControlTemplate(() => new Label { Text = "Loading" });
+			Assert.Null(content.RealParent);
+			Assert.Same(handler, content.Handler);
+
+			switch (container)
+			{
+				case RadioButton radio:
+					radio.Content = new Label();
+					break;
+				case ContentView contentView:
+					contentView.Content = new Label();
+					break;
+			}
+
+			Assert.Null(content.Handler);
+		}
+
+		[Fact]
+		public void ChangingControlTemplateDisconnectsPresenterOwnedContent()
+		{
+			using var cleanup = SetDisconnectRemovedViews();
+			var presenterContent = new Button { Handler = new HandlerStub() };
+			var presenter = new ContentPresenter();
+			presenter.RemoveBinding(ContentPresenter.ContentProperty);
+			var container = new ContentView
+			{
+				Content = new Label(),
+				ControlTemplate = new ControlTemplate(() => presenter)
+			};
+			presenter.Content = presenterContent;
+			Assert.Same(presenter, presenterContent.RealParent);
+
+			container.ControlTemplate = new ControlTemplate(() => new Label());
+
+			Assert.Null(presenterContent.Handler);
+		}
+
 		[Fact]
 		public void ReplacingContentViewContentSkipsReparentedOldContent()
 		{

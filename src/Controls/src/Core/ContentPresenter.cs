@@ -113,15 +113,9 @@ namespace Microsoft.Maui.Controls
 
 			var oldView = (View)oldValue;
 			var newView = (View)newValue;
-			// A template change can reuse view content, but labels generated from strings belong to this presenter.
-			bool replacedTemplatedContent = false;
-			if (oldView?.RealParent == self && oldView.ParentOverride is IContentView templatedParent)
-			{
-				var content = templatedParent.Content;
-				replacedTemplatedContent = ReferenceEquals(content, newView)
-					|| (content is string && newView is ContentConverter.ContentLabel)
-					|| (content is not View && oldView is ContentConverter.ContentLabel);
-			}
+			var owner = TemplateUtilities.DisconnectRemovedViewsEnabled && oldView?.RealParent == self
+				? oldView.ParentOverride
+				: null;
 
 			if (oldView is not null)
 			{
@@ -129,8 +123,15 @@ namespace Microsoft.Maui.Controls
 				oldView.ParentOverride = null;
 			}
 
-			if (replacedTemplatedContent)
-				TemplateUtilities.DisconnectRemovedView(oldView);
+			if (owner is IContentView templatedParent)
+			{
+				// Only the owner's actual view can be reused by its next template.
+				var ownerContent = owner is RadioButton radioButton ? radioButton.Content : templatedParent.Content;
+				if (ReferenceEquals(ownerContent, oldView))
+					TemplateUtilities.PreserveRemovedContent(owner, oldView);
+				else
+					TemplateUtilities.DisconnectRemovedView(oldView);
+			}
 
 			if (newView is not null)
 			{

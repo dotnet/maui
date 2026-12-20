@@ -80,7 +80,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Content"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty ContentProperty =
-			BindableProperty.Create(nameof(Content), typeof(object), typeof(RadioButton), null);
+			BindableProperty.Create(nameof(Content), typeof(object), typeof(RadioButton), null,
+				propertyChanged: static (bindable, oldValue, _) => TemplateUtilities.DisconnectPreservedContent(bindable, oldValue));
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty ValueProperty =

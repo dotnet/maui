@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 
@@ -88,6 +89,29 @@ namespace Microsoft.Maui.Controls
 				{
 					BindableObject.SetInheritedBindingContext(newElement, bindable.BindingContext);
 				}
+			}
+
+			DisconnectPreservedContent(bindable, oldValue);
+		}
+
+		static readonly ConditionalWeakTable<BindableObject, View> s_preservedContent = new();
+
+		internal static void PreserveRemovedContent(Element owner, View content)
+		{
+			if (content.RealParent is null && content.Handler is not null)
+			{
+				s_preservedContent.Remove(owner);
+				s_preservedContent.Add(owner, content);
+			}
+		}
+
+		internal static void DisconnectPreservedContent(BindableObject owner, object oldValue)
+		{
+			if (oldValue is View oldContent && s_preservedContent.TryGetValue(owner, out var preserved)
+				&& ReferenceEquals(oldContent, preserved))
+			{
+				s_preservedContent.Remove(owner);
+				DisconnectRemovedView(preserved);
 			}
 		}
 
