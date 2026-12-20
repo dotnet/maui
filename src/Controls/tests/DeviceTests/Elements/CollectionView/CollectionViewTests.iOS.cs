@@ -510,6 +510,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// Foundation returns one native NSIndexPath per index, and .NET one managed wrapper per native object, so the path a
+		// scroll request resolves to can be the very instance the app holds.
+		[Fact]
+		public async Task ScrollToDoesNotDisposeAnIndexPathTheAppHolds()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 250,
+				ItemsSource = Enumerable.Range(0, 50).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56 }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				await AssertEventually(() => nativeView.Window is not null && nativeView.IndexPathsForVisibleItems.Length > 0);
+
+				using var itemPath = NSIndexPath.FromItemSection(30, 0);
+				collectionView.ScrollTo(30, animate: false);
+
+				Assert.NotEqual(IntPtr.Zero, (IntPtr)itemPath.Handle);
+				await AssertEventually(() => nativeView.IndexPathsForVisibleItems.Any(path => path.Equals(itemPath)),
+					message: "The scrolled-to item must be found through the index path the app holds.");
+			});
+		}
+
 		[Theory]
 		[InlineData(0, true, false, false)]
 		[InlineData(12, true, false, false)]
