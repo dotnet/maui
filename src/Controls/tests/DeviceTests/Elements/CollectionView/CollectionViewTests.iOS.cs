@@ -1105,6 +1105,30 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// A hidden or unsized legacy CollectionView still gets cells prepared (for example by the focus system), and
+		// UIKit then passes the layout's invalidation context straight to invalidateLayoutWithContext:, which throws for nil.
+		[Fact]
+		public async Task LegacyLayoutReturnsFlowInvalidationContextForPreferredItemAttributesWhileUnsized()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+				var layout = new ListViewLayout(new LinearItemsLayout(ItemsLayoutOrientation.Vertical), ItemSizingStrategy.MeasureAllItems);
+#pragma warning restore CS0618
+				using var collectionView = new UICollectionView(CGRect.Empty, layout);
+				using var indexPath = NSIndexPath.FromItemSection(0, 0);
+				using var originalAttributes = UICollectionViewLayoutAttributes.CreateForCell(indexPath);
+				using var preferredAttributes = UICollectionViewLayoutAttributes.CreateForCell(indexPath);
+				preferredAttributes.Frame = new CGRect(0, 0, 100, 40);
+
+				Assert.True(layout.ShouldInvalidateLayout(preferredAttributes, originalAttributes));
+				var context = layout.GetInvalidationContext(preferredAttributes, originalAttributes);
+
+				Assert.IsAssignableFrom<UICollectionViewFlowLayoutInvalidationContext>(context);
+				layout.InvalidateLayout(context);
+			});
+		}
+
 		[Fact]
 		public async Task ScrolledCallsLegacyVisibleItemsHooks()
 		{
