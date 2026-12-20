@@ -868,6 +868,12 @@ namespace Microsoft.Maui.DeviceTests
 						expectedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - 64;
 						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
 						Assert.NotNull(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+
+						// The new offset reveals rows that UIKit self-sizes in the next layout pass, and UIKit
+						// moves the offset to keep the visible rows in place. Only the queued correction
+						// must not move it after that.
+						nativeView.LayoutIfNeeded();
+						expectedOffset = (double)nativeView.ContentOffset.Y;
 					}
 					else
 					{
@@ -879,6 +885,13 @@ namespace Microsoft.Maui.DeviceTests
 					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 					await afterCorrection.Task;
 					Assert.InRange((double)nativeView.ContentOffset.Y - expectedOffset, -1d, 1d);
+					if (directNativeScroll)
+					{
+						var header = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
+						Assert.NotNull(header);
+						Assert.True((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top - nativeView.ContentOffset.Y) > 1,
+							"The superseded correction must not align the header with the top of the viewport.");
+					}
 					return;
 				}
 
