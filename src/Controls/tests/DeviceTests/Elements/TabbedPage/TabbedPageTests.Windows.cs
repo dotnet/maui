@@ -3377,6 +3377,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(UI.Xaml.Visibility.Visible, item.InfoBadge.Visibility);
 					Assert.Same(badgeBackground, item.InfoBadge.Background);
 					Assert.Same(badgeForeground, item.InfoBadge.Foreground);
+					// Collecting the managed InfoBadge wrapper must not lose framework ownership of its brushes.
+					await AssertionExtensions.Collect();
 					model.BadgeBackground = null;
 					model.BadgeForeground = null;
 					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
