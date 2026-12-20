@@ -912,6 +912,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalLoopStartupKeepsPositionOverrideWhenPositionChangedDisablesLoop()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition == 1 && carouselView.Loop)
+				{
+					carouselView.Loop = false;
+					carouselView.Position = 2;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.Equal(2, await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]));
+				Assert.False(carouselView.Loop);
+				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, 1, false)]
 		[InlineData(true, 3, false)]

@@ -868,18 +868,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void FinishStartupWithoutLoop(CarouselView itemsView)
+		void FinishStartupWithoutLoop(CarouselView itemsView, int? positionOverride = null)
 		{
 			var selectedItem = GetInitialVerticalLoopSelectedItem(itemsView);
-			var position = CollectionViewSource is not null && selectedItem is not null
-				? GetItemPositionInCarousel(selectedItem) : -1;
-			var useReplacementIndex = false;
+			var reconcileCurrentItem = positionOverride.HasValue;
+			var position = positionOverride ?? (CollectionViewSource is not null && selectedItem is not null
+				? GetItemPositionInCarousel(selectedItem) : -1);
 			if (position < 0 && _initialVerticalLoopReplacementSelection is { } selection
 				&& ReferenceEquals(selectedItem, selection.OriginalItem)
 				&& itemsView.Position == selection.ExpectedPosition)
 			{
 				position = selection.Index;
-				useReplacementIndex = true;
+				reconcileCurrentItem = true;
 			}
 
 			CancelInitialVerticalLoopScroll();
@@ -893,7 +893,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			// A scroll to an unchanged Position won't run its mapper.
-			if (useReplacementIndex && position == itemsView.Position)
+			if (reconcileCurrentItem && position == itemsView.Position)
 			{
 				var source = CollectionViewSource;
 				var requestVersion = _centerRequestVersion;
@@ -1246,7 +1246,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!itemsView.Loop)
 			{
-				FinishStartupWithoutLoop(itemsView);
+				// The Position mapper was suppressed while the startup selection was published.
+				var positionOverride = ReferenceEquals(CollectionViewSource, source)
+					&& collectionChangeVersion == _collectionChangeVersion
+					&& ReferenceEquals(itemsView.CurrentItem, expectedItem)
+					&& itemsView.Position != position && IsValidPosition(itemsView.Position)
+					? itemsView.Position : (int?)null;
+				FinishStartupWithoutLoop(itemsView, positionOverride);
 				return;
 			}
 
