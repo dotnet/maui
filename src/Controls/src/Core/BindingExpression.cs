@@ -635,20 +635,26 @@ namespace Microsoft.Maui.Controls
 
 		internal sealed class WeakPropertyChangedProxy : WeakEventProxy<INotifyPropertyChanged, PropertyChangedEventHandler>
 		{
-			public WeakPropertyChangedProxy() { }
+			readonly PropertyChangedEventHandler _propertyChangedHandler;
+			EventHandler _bindingContextChangedHandler;
+
+			public WeakPropertyChangedProxy() => _propertyChangedHandler = OnPropertyChanged;
 
 			public WeakPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler listener)
+				: this()
 			{
 				Subscribe(source, listener);
 			}
 
-
-
 			public override void Subscribe(INotifyPropertyChanged source, PropertyChangedEventHandler listener)
 			{
-				source.PropertyChanged += OnPropertyChanged;
+				// Detach from a previous source without clearing the weak references, so resubscribing reuses them.
+				if (TryGetSource(out var oldSource))
+					DetachFrom(oldSource);
+
+				source.PropertyChanged += _propertyChangedHandler;
 				if (source is BindableObject bo)
-					bo.BindingContextChanged += OnBCChanged;
+					bo.BindingContextChanged += _bindingContextChangedHandler ??= OnBCChanged;
 
 				base.Subscribe(source, listener);
 			}
@@ -656,11 +662,26 @@ namespace Microsoft.Maui.Controls
 			public override void Unsubscribe()
 			{
 				if (TryGetSource(out var source))
-					source.PropertyChanged -= OnPropertyChanged;
-				if (source is BindableObject bo)
-					bo.BindingContextChanged -= OnBCChanged;
+					DetachFrom(source);
 
 				base.Unsubscribe();
+			}
+
+			/// <summary>Unsubscribes, keeping the weak references for the next <see cref="Subscribe"/>.</summary>
+			/// <remarks>Do not use during finalizer cleanup; use <see cref="Unsubscribe"/> instead.</remarks>
+			public void Detach()
+			{
+				if (TryGetSource(out var source))
+					DetachFrom(source);
+
+				ClearTargets();
+			}
+
+			void DetachFrom(INotifyPropertyChanged source)
+			{
+				source.PropertyChanged -= _propertyChangedHandler;
+				if (source is BindableObject bo && _bindingContextChangedHandler is not null)
+					bo.BindingContextChanged -= _bindingContextChangedHandler;
 			}
 
 			void OnPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -685,10 +706,11 @@ namespace Microsoft.Maui.Controls
 			static object[] s_pairSetterArguments;
 
 			readonly BindingExpression _expression;
-			readonly PropertyChangedEventHandler _changeHandler;
+			// The proxy holds the handler weakly, so this field keeps it alive while the part is.
+			PropertyChangedEventHandler _changeHandler;
 			WeakPropertyChangedProxy _listener;
-
-			~BindingExpressionPart() => _listener?.Unsubscribe();
+			// Unsubscribes _listener once this part is collected; created only for parts that subscribe.
+			WeakEventProxyFinalizer _listenerFinalizer;
 
 			public BindingExpressionPart(BindingExpression expression, string content, bool isIndexer = false)
 			{
@@ -696,32 +718,27 @@ namespace Microsoft.Maui.Controls
 				IsSelf = content == Maui.Controls.Binding.SelfPath;
 				Content = content;
 				IsIndexer = isIndexer;
-
-				_changeHandler = PropertyChanged;
 			}
 
 			public void Subscribe(INotifyPropertyChanged handler)
 			{
-				INotifyPropertyChanged source;
-				if (_listener != null && _listener.TryGetSource(out source) && ReferenceEquals(handler, source))
+				var listener = _listener;
+				if (listener is null)
+				{
+					_listener = listener = new WeakPropertyChangedProxy();
+					WeakEventProxyFinalizer.Track(ref _listenerFinalizer, listener);
+				}
+				else if (listener.TryGetSource(out var source) && ReferenceEquals(handler, source))
+				{
 					// Already subscribed
 					return;
-
-				// Clear out the old subscription if necessary
-				Unsubscribe();
-
-				_listener = new WeakPropertyChangedProxy(handler, _changeHandler);
-			}
-
-			public void Unsubscribe()
-			{
-				var listener = _listener;
-				if (listener != null)
-				{
-					listener.Unsubscribe();
-					_listener = null;
 				}
+
+				// Subscribe detaches the proxy from any previous source.
+				listener.Subscribe(handler, _changeHandler ??= PropertyChanged);
 			}
+
+			public void Unsubscribe() => _listener?.Detach();
 
 			public object[] Arguments { get; set; }
 

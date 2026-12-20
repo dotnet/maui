@@ -157,6 +157,14 @@ namespace Microsoft.Maui.Controls
 			_source = null;
 			_handler = null;
 		}
+
+		/// <summary>Clears the source and handler, keeping the weak references for the next <see cref="Subscribe"/>.</summary>
+		/// <remarks>Do not use during finalizer cleanup; the weak-reference handles may already be finalized.</remarks>
+		protected void ClearTargets()
+		{
+			WeakReferenceExtensions.SetWeakTarget(ref _source, null);
+			WeakReferenceExtensions.SetWeakTarget(ref _handler, null);
+		}
 	}
 
 	/// <summary>
