@@ -1539,6 +1539,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HiddenAncestorDoesNotRealizeAllItems()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					handlers.AddHandler<Microsoft.Maui.Controls.ContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			const int itemCount = 300;
+			int created = 0;
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				VerticalOptions = LayoutOptions.Start,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					created++;
+					var label = new Label { Padding = new Thickness(8, 12) };
+					label.SetBinding(Label.TextProperty, ".");
+					return new Microsoft.Maui.Controls.ContentView { Content = label };
+				})
+			};
+			var panel = new Microsoft.Maui.Controls.ContentView { Content = collectionView };
+			var root = new Grid { WidthRequest = 300, HeightRequest = 400 };
+			root.Add(panel);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(root, async _ =>
+			{
+				await Task.Delay(500);
+				panel.IsVisible = false;
+				await Task.Delay(500);
+
+				collectionView.ItemsSource = Enumerable.Range(1, itemCount).Select(i => $"Item {i}").ToList();
+				await Task.Delay(1000);
+				int createdWhileHidden = created;
+
+				panel.IsVisible = true;
+				await Task.Delay(1000);
+
+				Assert.InRange(createdWhileHidden, 0, 50);
+				Assert.InRange(created, 1, 50);
+			});
+		}
+
 		class CollectionViewStringGroup : ObservableCollection<string>
 		{
 			public string GroupHeader { get; private set; }
