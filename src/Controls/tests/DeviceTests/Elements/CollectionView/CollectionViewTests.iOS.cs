@@ -276,7 +276,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ThresholdNativeScrollSupersedesGroupHeaderCorrection() =>
 			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: false, fromThreshold: true);
 
-		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false)
+		[Fact]
+		public Task ReentrantNativeScrollInLayoutBeforeQueuedCorrectionSupersedesIt() =>
+			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: true, layoutBeforeCorrection: true);
+
+		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false,
+			bool layoutBeforeCorrection = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -341,8 +346,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.InRange((double)native.ContentOffset.Y - alignedOffset, -1d, 1d);
 						native.AfterNextLayout = () =>
 						{
-							// The hook runs after base.LayoutSubviews. Only the queued correction should
-							// still have the controller's layout scope active.
+							// The hook runs after base.LayoutSubviews, inside the controller's layout scope:
+							// either the queued correction's layout or one UIKit runs before it.
 							if (!handler.Controller.IsInScrollLayout ||
 								native.Delegate is not UICollectionViewDelegateFlowLayout delegator ||
 								native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path) is not { Frame.IsEmpty: false } currentHeader)
@@ -363,6 +368,12 @@ namespace Microsoft.Maui.DeviceTests
 							}
 						};
 						native.SetNeedsLayout();
+						if (layoutBeforeCorrection)
+						{
+							// UIKit can run its layout pass before the queued correction.
+							native.LayoutIfNeeded();
+							Assert.True(replaced, "The native replacement must occur in the layout before the queued correction.");
+						}
 					}
 					else
 					{
