@@ -3515,7 +3515,7 @@ namespace Microsoft.Maui.DeviceTests
 				var control = new Controls.Platform.PageControl
 				{
 					DataContext = new ContentPage(),
-					TitleViewVisibility = UI.Xaml.Visibility.Visible,
+					TitleViewVisibility = Visibility.Visible,
 				};
 				handler.PlatformView.Content = control;
 				control.ApplyTemplate();
