@@ -448,6 +448,21 @@
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiAssets;ProcessMauiSplashScreens"
         Condition="'$(_ResizetizerIsCompatibleApp)' != 'True' And '$(ResizetizerPlatformType)' != ''" />
 
+    <Target Name="_CheckMauiFontOutputs"
+        BeforeTargets="ProcessMauiFonts"
+        Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
+        <ItemGroup>
+            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
+        </ItemGroup>
+        <!-- Batch by output name only. Reading FullPath in a transform preserves each source's case. -->
+        <Warning
+            Code="MAUI1004"
+            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And
+                ('@(_MauiFontForOutputCheck->'%(FullPath)'->Distinct()->Count())' &gt; '1' Or
+                 (!$([MSBuild]::IsOSPlatform('Windows')) And '@(_MauiFontForOutputCheck->'%(FullPath)'->DistinctWithCase()->Count())' &gt; '1'))"
+            Text="Different MauiFont sources map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck->DistinctWithCase(), ', '). Give these fonts distinct filenames." />
+    </Target>
+
     <Target Name="_PrepareExternalMauiImages"
         BeforeTargets="ResizetizeImages"
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiSplashScreens;_ReadResizetizeImagesOutputs"
@@ -588,6 +603,8 @@
         <GetMauiAssetPath
             ProjectDirectory="$(MSBuildProjectDirectory)"
             ItemMetadata="$(_MauiAssetItemMetadata)"
+            UseAppleBundleResourcePaths="$([System.String]::Equals('$(_ResizetizerIsiOSApp)', 'True'))"
+            AppleResourcePrefix="$(_ResourcePrefix)"
             Input="@(_MauiAssetWithLinkMetadata)">
             <Output ItemName="_MauiAssetItemWithMetadata" TaskParameter="Output" />
         </GetMauiAssetPath>
@@ -659,11 +676,6 @@
             ErrorMessage="$(_ResizetizerDefaultInvalidFilenamesErrorMessage)"
         />
 
-        <Warning
-            Condition="'$(_MauiHasSplashScreens)' == 'true' and '@(MauiSplashScreen->Count())' &gt; '1'"
-            Text="More than one 'MauiSplashScreen' is defined; only the first will be used."
-        />
-
         <!-- Android -->
         <GenerateSplashAndroidResources
             Condition="'$(_ResizetizerIsAndroidApp)' == 'True' and '$(_MauiHasSplashScreens)' == 'true'"
@@ -696,6 +708,19 @@
               Exclude="@(_MauiSplashScreenWithHashesInFilename)"
               Link="%(Filename)_%(InputsFileHash)%(Extension)" />
         </ItemGroup>
+        <PropertyGroup Condition="'@(MauiSplashScreen->Count())' &gt; '1'">
+            <_MauiSelectedSplashScreen Condition="'$(_ResizetizerIsAndroidApp)' == 'True' Or '$(_ResizetizerIsWindowsAppSdk)' == 'True'">$(_MauiFirstSplashScreenIdentity)</_MauiSelectedSplashScreen>
+            <_MauiAppleSplashScreenIdentities>@(_MauiSplashScreenWithHashesInFilename->'%(Identity)', '|')</_MauiAppleSplashScreenIdentities>
+            <_MauiSelectedSplashScreen Condition="'$(_MauiAppleSplashScreenIdentities)' != '' And ('$(_ResizetizerIsiOSSpecificApp)' == 'True' Or '$(_MauiShouldUseThemedAppleSplashScreen)' == 'true')">$(_MauiAppleSplashScreenIdentities.Split('|')[0])</_MauiSelectedSplashScreen>
+        </PropertyGroup>
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' != ''"
+            Text="More than one 'MauiSplashScreen' is defined; only '$(_MauiSelectedSplashScreen)' will be used. Remove additional Include entries or use Update to change metadata on the existing item."
+        />
+        <Warning
+            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' == ''"
+            Text="More than one 'MauiSplashScreen' is defined. No splash screen will be generated for this target."
+        />
         <GenerateSplashStoryboard
             Condition="'$(_ResizetizerIsiOSSpecificApp)' == 'True' and '$(_MauiShouldGenerateSplashScreen)' == 'true' and '$(_MauiShouldUseThemedAppleSplashScreen)' != 'true'"
             IntermediateOutputPath="$(_MauiIntermediateSplashScreen)"

@@ -189,19 +189,22 @@ namespace Microsoft.Maui.Media
 
 			if (options?.Volume.HasValue ?? false)
 			{
-				if (options.Volume.Value < VolumeMin || options.Volume.Value > VolumeMax)
+				var volume = options.Volume.Value;
+				if (float.IsNaN(volume) || volume < VolumeMin || volume > VolumeMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Volume must be >= {VolumeMin} and <= {VolumeMax}");
 			}
 
 			if (options?.Pitch.HasValue ?? false)
 			{
-				if (options.Pitch.Value < PitchMin || options.Pitch.Value > PitchMax)
+				var pitch = options.Pitch.Value;
+				if (float.IsNaN(pitch) || pitch < PitchMin || pitch > PitchMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Pitch must be >= {PitchMin} and <= {PitchMax}");
 			}
 
 			if (options?.Rate.HasValue ?? false)
 			{
-				if (options.Rate.Value < RateMin || options.Rate.Value > RateMax)
+				var rate = options.Rate.Value;
+				if (float.IsNaN(rate) || rate < RateMin || rate > RateMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Rate must be >= {RateMin} and <= {RateMax}");
 			}
 

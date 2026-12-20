@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml;
 using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -104,8 +105,22 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static object Convert(object target, object value, BindableProperty property)
+		static object Convert(object target, string value, BindableProperty property)
 		{
+			// Functional CSS colors used to ignore the priority marker. Preserve that
+			// behavior here without changing cascade precedence or standalone color parsing.
+			if (property.ReturnType == typeof(Color) || property.ReturnType == typeof(Brush))
+			{
+				var declaration = value.AsSpan();
+				int marker = declaration.LastIndexOf('!');
+				if (marker >= 0 && declaration.Slice(marker + 1).Trim().Equals("important".AsSpan(), StringComparison.OrdinalIgnoreCase))
+				{
+					var function = declaration.Slice(0, marker).TrimEnd();
+					if (function.EndsWith(")".AsSpan()) && function.IndexOf('(') >= 0)
+						value = function.ToString();
+				}
+			}
+
 			var serviceProvider = new StyleSheetServiceProvider(target, property);
 			Func<MemberInfo> minforetriever =
 				() =>

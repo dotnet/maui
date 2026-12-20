@@ -212,6 +212,7 @@ namespace Microsoft.Maui.Handlers
 
 				_dialog.DismissEvent += OnDialogDismiss;
 
+				_dialog.Window.InheritSecureFlag(Context);
 				_dialog.Show();
 
 				VirtualView.IsOpen = true;

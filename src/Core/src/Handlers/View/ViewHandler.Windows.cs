@@ -14,16 +14,18 @@ public partial class ViewHandler
 {
 	readonly static ConditionalWeakTable<PlatformView, ViewHandler> FocusManagerMapping = new();
 
-	static ViewHandler()
+	static readonly Lazy<bool> FocusManagerEventsSubscribed = new(() =>
 	{
 		FocusManager.GotFocus += FocusManager_GotFocus;
 		FocusManager.LostFocus += FocusManager_LostFocus;
-	}
+		return true;
+	});
 
 	partial void ConnectingHandler(PlatformView? platformView)
 	{
 		if (platformView is not null)
 		{
+			_ = FocusManagerEventsSubscribed.Value;
 			FocusManagerMapping.Add(platformView, this);
 		}
 	}
@@ -244,6 +246,25 @@ public partial class ViewHandler
 	static void FocusManager_LostFocus(object? sender, FocusManagerLostFocusEventArgs e)
 	{
 		if (e.OldFocusedElement is PlatformView platformView && FocusManagerMapping.TryGetValue(platformView, out ViewHandler? handler))
+		{
+			handler.UpdateIsFocused(false);
+		}
+	}
+
+	/// <summary>
+	/// Updates <see cref="IView.IsFocused"/> for <paramref name="element"/> if WinUI has already moved focus away from it.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="FocusManager.LostFocus"/> is raised asynchronously, so state published from the same input
+	/// (for example a CollectionView selection) can otherwise reach the virtual view before Unfocused.
+	/// The later LostFocus notification is a no-op because IsFocused is already false.
+	/// </remarks>
+	internal static void UpdateIsFocusedIfFocusMoved(DependencyObject? element)
+	{
+		if (element is PlatformView platformView &&
+			platformView.XamlRoot is { } xamlRoot &&
+			!ReferenceEquals(FocusManager.GetFocusedElement(xamlRoot), platformView) &&
+			FocusManagerMapping.TryGetValue(platformView, out ViewHandler? handler))
 		{
 			handler.UpdateIsFocused(false);
 		}

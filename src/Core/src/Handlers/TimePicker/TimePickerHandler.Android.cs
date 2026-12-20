@@ -172,6 +172,7 @@ namespace Microsoft.Maui.Handlers
 			var minute = time?.Minutes ?? 0;
 
 			_dialog = CreateTimePickerDialog(hour, minute);
+			_dialog.Window.InheritSecureFlag(Context);
 			_dialog.Show();
 
 			if (VirtualView is not null)
