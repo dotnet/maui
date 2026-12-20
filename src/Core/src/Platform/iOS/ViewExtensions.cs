@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Platform
 					view.Handler?.UpdateValue(nameof(ITextAlignment.HorizontalTextAlignment));
 				}
 
-				PropagateFlowDirection(updateValue, view);
+				PropagateFlowDirection(view);
 			}
 		}
 
@@ -222,15 +222,8 @@ namespace Microsoft.Maui.Platform
 			return UISemanticContentAttribute.Unspecified;
 		}
 
-		static void PropagateFlowDirection(UISemanticContentAttribute semanticContentAttribute, IView view)
+		static void PropagateFlowDirection(IView view)
 		{
-			if (semanticContentAttribute != UISemanticContentAttribute.ForceLeftToRight
-				&& semanticContentAttribute != UISemanticContentAttribute.ForceRightToLeft)
-			{
-				// If the current view isn't using an explicit LTR/RTL value, there's nothing to propagate
-				return;
-			}
-
 			// If this view has any child/content views, we'll need to call UpdateFlowDirection on them
 			// because they _may_ need to update their FlowDirection to match this view
 

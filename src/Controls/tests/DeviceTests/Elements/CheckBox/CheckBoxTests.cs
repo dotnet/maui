@@ -31,21 +31,26 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var content = new HorizontalStackLayout { Children = { new Label { Text = "Content" } } };
 			var checkBox = new CheckBox { Content = content };
-			var layout = new VerticalStackLayout { FlowDirection = FlowDirection.LeftToRight, Children = { checkBox } };
+			var layout = new VerticalStackLayout { Children = { checkBox } };
+			var parent = new VerticalStackLayout { Children = { layout } };
 
-			return AttachAndRun(layout, _ =>
+			return AttachAndRun(parent, _ =>
 			{
 				Assert.Equal(FlowDirection.MatchParent, checkBox.FlowDirection);
 				Assert.Equal(FlowDirection.MatchParent, content.FlowDirection);
 				var child = Assert.IsAssignableFrom<UIKit.UIView>(content.Handler.PlatformView);
 				var glyph = Assert.IsAssignableFrom<UIKit.UIView>(checkBox.Handler.PlatformView);
+				var nativeParent = Assert.IsAssignableFrom<UIKit.UIView>(parent.Handler.PlatformView);
+				Assert.Equal(UIKit.UISemanticContentAttribute.Unspecified, nativeParent.SemanticContentAttribute);
+				var originalDirection = child.EffectiveUserInterfaceLayoutDirection;
 
-				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.LeftToRight, child.EffectiveUserInterfaceLayoutDirection);
 				layout.FlowDirection = FlowDirection.RightToLeft;
 				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.RightToLeft, glyph.EffectiveUserInterfaceLayoutDirection);
 				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.RightToLeft, child.EffectiveUserInterfaceLayoutDirection);
-				layout.FlowDirection = FlowDirection.LeftToRight;
-				Assert.Equal(UIKit.UIUserInterfaceLayoutDirection.LeftToRight, child.EffectiveUserInterfaceLayoutDirection);
+				layout.FlowDirection = FlowDirection.MatchParent;
+				Assert.Equal(UIKit.UISemanticContentAttribute.Unspecified, glyph.SemanticContentAttribute);
+				Assert.Equal(UIKit.UISemanticContentAttribute.Unspecified, child.SemanticContentAttribute);
+				Assert.Equal(originalDirection, child.EffectiveUserInterfaceLayoutDirection);
 			});
 		}
 #endif
