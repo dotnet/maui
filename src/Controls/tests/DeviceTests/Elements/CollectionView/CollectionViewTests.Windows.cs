@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
@@ -2531,8 +2532,19 @@ namespace Microsoft.Maui.DeviceTests
 				verticalScrollViewer.ChangeView(null, 500, null, true);
 				await AssertEventually(() => verticalScrollViewer.VerticalOffset > 400 && scrolledEvents.Count > 0 && scrolledEvents[^1].VerticalOffset > 400);
 
+				var callbackField = typeof(ItemsViewHandler<ReorderableItemsView>).GetField(
+					"_scrollViewerViewChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(callbackField);
+				var obsoleteCallback = Assert.IsType<EventHandler<UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>>(
+					callbackField.GetValue(handler));
+
 				collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal);
 				var horizontalList = handler.PlatformView;
+				Assert.NotSame(verticalList, horizontalList);
+				var eventCountAfterReplacement = scrolledEvents.Count;
+				obsoleteCallback(verticalScrollViewer, null);
+				Assert.Equal(eventCountAfterReplacement, scrolledEvents.Count);
+
 				await AssertEventually(() => horizontalList.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>() is { ScrollableWidth: > 100 });
 				scrolledEvents.Clear();
 

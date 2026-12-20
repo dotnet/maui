@@ -63,13 +63,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				items.VectorChanged -= OnItemsVectorChanged;
 			}
-			if (_scrollViewer is not null)
-			{
-				_scrollViewerSubscriptionVersion++;
-				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
-				_scrollViewer = null;
-				_scrollViewerViewChanged = null;
-			}
+			ReleaseScrollViewer();
 			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
@@ -496,8 +490,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_scrollViewer is not null)
 			{
-				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewerSubscriptionVersion++;
+				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
 				_scrollViewer = null;
+				_scrollViewerViewChanged = null;
 			}
 
 			// The replacement control's ScrollViewer starts at the origin; don't report deltas relative to the old one.
