@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "Copilot Review Run Tests #${{ github.event.issue.number || inputs.pr_number }}"
 description: "/review run-tests (both), /review run-ui-tests and /review run-device-tests: GPT-6.2 Sol and MAI Code 2 each pick the UI tests (maui-pr-uitests) and/or device tests (maui-pr-devicetests) a PR affects; only the union of their selections runs."
 
 imports:
