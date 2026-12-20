@@ -20,6 +20,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _outerSnapshotVersion;
 		volatile bool _observeChanges = true;
 		volatile bool _ignoredOuterChanges;
+		// Set when a native reload applied live groups this source hasn't been notified of yet.
+		bool _reloadAppliedUnnotifiedGroups;
 		IList _groupSource => _ignoredOuterChanges ? _liveGroupSource : _appliedGroupSource ?? _liveGroupSource;
 		WeakReference<ObservableGroupedSource> _weakSelf;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
@@ -124,6 +126,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			RefreshAppliedGroupsForReload();
+			_reloadAppliedUnnotifiedGroups = true;
 		}
 
 		public NSIndexPath GetIndexForItem(object item)
@@ -348,6 +351,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var reloadAppliedChange = _reloadAppliedUnnotifiedGroups;
+			_reloadAppliedUnnotifiedGroups = false;
 			var snapshotVersion = Volatile.Read(ref _outerSnapshotVersion);
 			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
@@ -372,8 +377,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else
 			{
 				if (_appliedGroupSource is not null)
+				{
+					// A reload in an earlier subscriber of this notification has already shown its sections.
+					if (reloadAppliedChange && AppliedGroupsMatchLive())
+						return;
+
+					SyncNativeCountsBeforeChange(args);
 					_appliedGroupSource = new ArrayList(_liveGroupSource);
+				}
 				CollectionChanged(args);
+			}
+		}
+
+		bool AppliedGroupsMatchLive()
+		{
+			var applied = _appliedGroupSource;
+			if (applied.Count != _liveGroupSource.Count)
+				return false;
+
+			for (var index = 0; index < applied.Count; index++)
+			{
+				if (!IsSameGroup(applied[index], _liveGroupSource[index]))
+					return false;
+			}
+
+			return true;
+		}
+
+		// A reload leaves UICollectionView's counts to be read again. Read them while the applied
+		// sections are still those before the change, so the batch update starts from them.
+		void SyncNativeCountsBeforeChange(NotifyCollectionChangedEventArgs args)
+		{
+			if (args.Action != NotifyCollectionChangedAction.Remove && args.Action != NotifyCollectionChangedAction.Reset &&
+				_collectionViewController.TryGetTarget(out var controller))
+			{
+				UpdateSection(controller.CollectionView);
 			}
 		}
 
@@ -384,6 +422,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_disposed || snapshotVersion != _outerSnapshotVersion)
 					return;
 
+				SyncNativeCountsBeforeChange(args);
 				_appliedGroupSource = groups;
 				CollectionChanged(args);
 			}
