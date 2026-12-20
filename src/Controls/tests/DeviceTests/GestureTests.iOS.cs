@@ -1,6 +1,7 @@
 ﻿using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -29,6 +30,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(handler.PlatformView.UserInteractionEnabled);
 			});
 		}
+
+		[Fact]
+		public Task WheelPositionInParentAccountsForChildScale() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var parent = new Grid();
+				var nativeParent = CreateHandler<LayoutHandler>(parent).PlatformView;
+				using var nativeChild = new UIView(new CGRect(0, 0, 100, 100));
+				nativeParent.AddSubview(nativeChild);
+				nativeChild.Center = new CGPoint(100, 100);
+				nativeChild.Transform = CGAffineTransform.MakeScale(2, 2);
+
+				var position = GesturePlatformManager.GetPointerWheelPosition(nativeChild, new CGPoint(25, 30), parent);
+
+				Assert.Equal(new Graphics.Point(50, 60), position);
+			});
 
 #if MACCATALYST
 		[Fact(

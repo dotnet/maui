@@ -677,11 +677,11 @@ namespace Microsoft.Maui.Controls.Platform
 					return;
 				}
 
-				var originPoint = pan.LocationInView(eventTracker.PlatformView);
+				var originPoint = pan.LocationInView(nativeView);
 
 				// Negate UIKit's horizontal content movement to match Windows: positive DeltaX means scrolling right.
 				pointerGestureRecognizer.SendPointerWheelChanged(view,
-					(relativeTo) => CalculatePosition(relativeTo, originPoint, weakRecognizer, weakEventTracker),
+					(relativeTo) => GetPointerWheelPosition(nativeView, originPoint, relativeTo),
 					new PlatformPointerEventArgs(nativeView, pan),
 					-deltaX,
 					deltaY);
@@ -701,6 +701,15 @@ namespace Microsoft.Maui.Controls.Platform
 			ReferenceEquals(otherGestureRecognizer, scrollView.PanGestureRecognizer) &&
 			gestureRecognizer.View is UIView view &&
 			view.IsDescendantOfView(scrollView);
+
+		internal static Point? GetPointerWheelPosition(UIView nativeView, CGPoint originPoint, IElement? relativeTo)
+		{
+			if (relativeTo is not null && relativeTo.Handler is null)
+				return null;
+
+			var position = nativeView.ConvertPointToView(originPoint, relativeTo?.ToPlatform());
+			return new Point(position.X, position.Y);
+		}
 
 		UITapGestureRecognizer? CreateTapRecognizer(
 			WeakReference weakEventTracker,
