@@ -30,6 +30,7 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 		readonly NavigationViewItem _item;
 		readonly DispatcherQueue _dispatcher;
 		NavigationViewItemViewModel? _model;
+		NavigationBadgeBindingSource? _badgeSource;
 		bool _updating;
 
 		public Observer(NavigationViewItem item)
@@ -155,10 +156,27 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 				return;
 
 			var all = string.IsNullOrEmpty(property);
-			if (all || property == nameof(NavigationViewItemViewModel.BadgeValue))
-				TemplatePropertyValues.Set(badge, InfoBadge.ValueProperty, model?.BadgeValue ?? -1);
-			if (all || property == nameof(NavigationViewItemViewModel.BadgeVisibility))
-				TemplatePropertyValues.Set(badge, UIElement.VisibilityProperty, model?.BadgeVisibility ?? WVisibility.Collapsed);
+			if (all || property == nameof(NavigationViewItemViewModel.BadgeValue) ||
+				property == nameof(NavigationViewItemViewModel.BadgeVisibility))
+			{
+				if (model is not null)
+				{
+					var source = _badgeSource ??= new NavigationBadgeBindingSource();
+					source.Update(model.BadgeValue, model.BadgeVisibility);
+					if (all)
+					{
+						// Keep the native bindings stable as the count and visibility change.
+						TemplatePropertyValues.Bind(badge, InfoBadge.ValueProperty, source, nameof(NavigationBadgeBindingSource.Value));
+						TemplatePropertyValues.Bind(badge, UIElement.VisibilityProperty, source, nameof(NavigationBadgeBindingSource.Visibility));
+					}
+				}
+				else if (all)
+				{
+					TemplatePropertyValues.Clear(badge, InfoBadge.ValueProperty);
+					TemplatePropertyValues.Clear(badge, UIElement.VisibilityProperty);
+					TemplatePropertyValues.Set(badge, UIElement.VisibilityProperty, WVisibility.Collapsed);
+				}
+			}
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeBackground))
 			{
 				if (model?.BadgeBackground is { } background)
@@ -173,6 +191,33 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 				else
 					TemplatePropertyValues.Clear(badge, Control.ForegroundProperty);
 			}
+		}
+	}
+}
+
+[WinRT.GeneratedBindableCustomProperty([nameof(Value), nameof(Visibility)], [])]
+internal sealed partial class NavigationBadgeBindingSource : INotifyPropertyChanged
+{
+	static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+	static readonly PropertyChangedEventArgs s_visibilityChanged = new(nameof(Visibility));
+
+	public event PropertyChangedEventHandler? PropertyChanged;
+
+	public int Value { get; private set; } = -1;
+	public WVisibility Visibility { get; private set; } = WVisibility.Collapsed;
+
+	internal void Update(int value, WVisibility visibility)
+	{
+		if (Value != value)
+		{
+			Value = value;
+			PropertyChanged?.Invoke(this, s_valueChanged);
+		}
+
+		if (Visibility != visibility)
+		{
+			Visibility = visibility;
+			PropertyChanged?.Invoke(this, s_visibilityChanged);
 		}
 	}
 }

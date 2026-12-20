@@ -43,6 +43,22 @@ internal static partial class TemplatePropertyValues
 	public static void SetText(TextBlock target, string? text) =>
 		Set(target, TextBlock.TextProperty, text ?? string.Empty);
 
+	public static void Bind(FrameworkElement target, DependencyProperty property, object source, string path)
+	{
+		var values = s_values.GetOrCreateValue(target);
+		if (!CanSet(target, property, values, initialValue: null, out var previous))
+			return;
+
+		if (previous.Binding is not null && ReferenceEquals(previous.Value, source))
+			return;
+
+		var binding = new Binding { Source = source, Path = new PropertyPath(path), Mode = BindingMode.OneWay };
+		if (previous.Binding is not null)
+			target.ClearValue(property);
+		values[property] = new PropertyState(binding, source);
+		target.SetBinding(property, binding);
+	}
+
 	public static void Clear(FrameworkElement target, DependencyProperty property)
 	{
 		var values = s_values.GetOrCreateValue(target);
