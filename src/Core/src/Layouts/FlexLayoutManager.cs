@@ -50,6 +50,10 @@ namespace Microsoft.Maui.Layouts
 			double measuredHeight = 0;
 			double measuredWidth = 0;
 
+			bool isRow = FlexLayout.Direction == FlexDirection.Row || FlexLayout.Direction == FlexDirection.RowReverse;
+			bool unboundedCrossAxis = FlexLayout.Wrap == FlexWrap.NoWrap
+				&& double.IsPositiveInfinity(isRow ? availableHeight : availableWidth);
+
 			FlexLayout.Layout(availableWidth, availableHeight);
 
 			foreach (var child in FlexLayout)
@@ -60,8 +64,19 @@ namespace Microsoft.Maui.Layouts
 				}
 
 				var frame = FlexLayout.GetFlexFrame(child);
-				measuredHeight = Math.Max(measuredHeight, frame.Bottom);
-				measuredWidth = Math.Max(measuredWidth, frame.Right);
+				bool centered = false;
+				if (unboundedCrossAxis)
+				{
+					var alignSelf = FlexLayout.GetAlignSelf(child);
+					centered = alignSelf == FlexAlignSelf.Center
+						|| (alignSelf == FlexAlignSelf.Auto && FlexLayout.AlignItems == FlexAlignItems.Center);
+				}
+
+				// The engine centers against zero on an unbounded cross axis. A negative alignment
+				// offset must not reduce the child's contribution, but a positive one (e.g. from an
+				// asymmetric margin) must still be reserved.
+				measuredHeight = Math.Max(measuredHeight, centered && isRow ? Math.Max(frame.Height, frame.Bottom) : frame.Bottom);
+				measuredWidth = Math.Max(measuredWidth, centered && !isRow ? Math.Max(frame.Width, frame.Right) : frame.Right);
 			}
 
 			var finalHeight = LayoutManager.ResolveConstraints(heightConstraint, FlexLayout.Height, measuredHeight + padding.VerticalThickness,

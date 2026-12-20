@@ -35,8 +35,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			ViewController?.DraggingStarted(scrollView);
 
-			PreviousHorizontalOffset = (float)scrollView.ContentOffset.X;
-			PreviousVerticalOffset = (float)scrollView.ContentOffset.Y;
+			var contentInset = scrollView.AdjustedContentInset;
+			PreviousHorizontalOffset = (float)(scrollView.ContentOffset.X + contentInset.Left);
+			PreviousVerticalOffset = (float)(scrollView.ContentOffset.Y + contentInset.Top);
 		}
 
 		public override void DraggingEnded(UIScrollView scrollView, bool willDecelerate)

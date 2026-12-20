@@ -47,6 +47,41 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void ClearingHandlerBeforePlatformTeardownDisconnectsOnce()
+		{
+			var button = new Button();
+			var handler = new ReentrantDisconnectHandler();
+			handler.SetVirtualView(button);
+			handler.HasContainer = true;
+
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView;
+			handler.RemovingContainer = () =>
+			{
+				button.Handler = null;
+				Assert.Same(platformView, elementHandler.PlatformView);
+			};
+
+			elementHandler.DisconnectHandler();
+
+			Assert.Equal(1, handler.DisconnectHandlerCount);
+			Assert.Null(button.Handler);
+			Assert.Null(elementHandler.PlatformView);
+			Assert.Null(elementHandler.VirtualView);
+		}
+
+		class ReentrantDisconnectHandler : HandlerStub
+		{
+			public Action RemovingContainer { get; set; }
+
+			protected override void RemoveContainer()
+			{
+				RemovingContainer?.Invoke();
+				base.RemoveContainer();
+			}
+		}
+
+		[Fact]
 		public void GetRequiredServiceThrowsOnNoContext()
 		{
 			HandlerStub handlerStub = new HandlerStub();

@@ -25,6 +25,23 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 #endif
 		}
 
+#if WINDOWS
+		[Fact]
+		public Task PackagingModel_FirstRead_IsCorrectAndDoesNotThrowFirstChanceExceptions() => Utils.OnMainThread(() =>
+		{
+#if UNPACKAGED
+			const AppPackagingModel expected = AppPackagingModel.Unpackaged;
+#else
+			const AppPackagingModel expected = AppPackagingModel.Packaged;
+#endif
+			var app = Assert.IsType<WinUI.App>(UI.Xaml.Application.Current);
+			var (actual, exception) = app.StartupPackaging;
+
+			Assert.Null(exception);
+			Assert.Equal(expected, actual);
+		});
+#endif
+
 		[Fact]
 		public Task App_Theme_Is_Correct() => Utils.OnMainThread(() =>
 		{

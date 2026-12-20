@@ -91,67 +91,6 @@ namespace UITest.Appium
 			}
 		}
 
-		internal static void DismissScreenshotTipsAlert(Uri remoteAddress)
-		{
-			const string title = "Learn how to take a screenshot";
-			const string tip = $"//*[contains(@label,'{title}') or contains(@value,'{title}')]";
-			const string alert = $"{tip}/ancestor-or-self::*[@identifier='AXNotificationCenterAlert' or self::XCUIElementTypeWindow][1]";
-			const string close = $"{alert}//*[self::XCUIElementTypeButton or self::XCUIElementTypeMenuButton]"
-				+ "[@label='Close' or @label='Close Notification' or @label='Dismiss' or @identifier='close' or @identifier='close-button' or @identifier='xmark']";
-			var notificationCenter = new Dictionary<string, object> { ["bundleId"] = "com.apple.notificationcenterui" };
-
-			// A separate session keeps Notification Center out of the HostApp's lifecycle.
-			var options = new AppiumOptions { PlatformName = "mac", AutomationName = "mac2" };
-			options.AddAdditionalAppiumOption("skipAppKill", true);
-			options.AddAdditionalAppiumOption("showServerLogs", true);
-
-			try
-			{
-				using var driver = new MacDriver(remoteAddress, options);
-				if (Convert.ToInt32(driver.ExecuteScript("macos: queryAppState", notificationCenter)) is not (2 or 3 or 4))
-				{
-					Console.WriteLine("Catalyst Tips cleanup: Notification Center is not running.");
-					return;
-				}
-
-				driver.ExecuteScript("macos: activateApp", notificationCenter);
-				var tipLabel = driver.FindElements(By.XPath(tip)).LastOrDefault();
-				if (tipLabel is null)
-				{
-					Console.WriteLine("Catalyst Tips cleanup: screenshot tip not found.");
-					return;
-				}
-
-				var gesture = new Dictionary<string, object> { ["elementId"] = tipLabel.Id };
-				driver.ExecuteScript("macos: hover", gesture);
-				var buttons = driver.FindElements(By.XPath(close));
-				if (buttons.Count == 1)
-				{
-					buttons[0].Click();
-				}
-				else
-				{
-					// The hovering close control may not appear in the accessibility tree.
-					gesture["direction"] = "right";
-					driver.ExecuteScript("macos: swipe", gesture);
-				}
-
-				var wait = new OpenQA.Selenium.Support.UI.WebDriverWait(driver, TimeSpan.FromSeconds(2));
-				if (wait.Until(d => d.FindElements(By.XPath(tip)).Count == 0))
-				{
-					Console.WriteLine("Catalyst Tips cleanup: screenshot tip dismissed (verified in Notification Center).");
-				}
-			}
-			catch (WebDriverTimeoutException)
-			{
-				Console.WriteLine("Catalyst Tips cleanup: timed out waiting for the screenshot tip to disappear.");
-			}
-			catch (WebDriverException ex)
-			{
-				Console.WriteLine($"Catalyst Tips cleanup failed: {ex.Message}");
-			}
-		}
-
 		private static AppiumOptions GetOptions(IConfig config)
 		{
 			config.SetProperty("PlatformName", "mac");

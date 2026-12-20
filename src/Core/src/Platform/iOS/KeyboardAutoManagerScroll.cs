@@ -6,6 +6,7 @@
  */
 
 using System;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -21,6 +22,7 @@ public static class KeyboardAutoManagerScroll
 	internal static bool IsKeyboardAutoScrollHandling;
 	static UIScrollView? LastScrollView;
 	static UIScrollView? ScrolledView;
+	static readonly ConditionalWeakTable<UIScrollView, KeyboardInsets> InsetReceivers = new();
 	static CGPoint StartingContentOffset;
 	static UIEdgeInsets StartingScrollIndicatorInsets;
 	static UIEdgeInsets StartingContentInsets;
@@ -42,6 +44,12 @@ public static class KeyboardAutoManagerScroll
 	internal static bool ShouldDisconnectLifecycle;
 	internal static bool ShouldIgnoreSafeAreaAdjustment;
 	internal static bool ShouldScrollAgain;
+
+	sealed class KeyboardInsets
+	{
+		internal bool UsesFullKeyboardInset;
+		internal (nfloat Content, nfloat Indicator)? StartingBottomInsets;
+	}
 
 	/// <summary>
 	/// Enables automatic scrolling with keyboard interactions on iOS devices.
@@ -108,6 +116,7 @@ public static class KeyboardAutoManagerScroll
 		}
 
 		IsKeyboardAutoScrollHandling = false;
+		InsetReceivers.Clear();
 	}
 
 	static void DidUITextBeginEditing(NSNotification notification)
@@ -185,23 +194,20 @@ public static class KeyboardAutoManagerScroll
 	{
 		notification.UserInfo?.SetAnimationDuration();
 
-		if (LastScrollView?.Window is not null)
-		{
-			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, AnimateHidingKeyboard, () => { });
-		}
+		var wasKeyboardShowing = IsKeyboardShowing;
+		IsKeyboardShowing = false;
+		UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, AnimateHidingKeyboard, static () => { });
 
-		if (IsKeyboardShowing)
+		if (wasKeyboardShowing)
 		{
 			RestorePosition();
 		}
 
-		IsKeyboardShowing = false;
 		View = null;
 		LastScrollView = null;
 		KeyboardFrame = CGRect.Empty;
 		StartingContentInsets = new UIEdgeInsets();
 		StartingScrollIndicatorInsets = new UIEdgeInsets();
-		StartingContentInsets = new UIEdgeInsets();
 	}
 
 	static void DidHideKeyboard(NSNotification notification)
@@ -231,11 +237,9 @@ public static class KeyboardAutoManagerScroll
 
 	static void AnimateHidingKeyboard()
 	{
-		if (LastScrollView is not null && LastScrollView.ContentInset != StartingContentInsets)
-		{
-			LastScrollView.ContentInset = StartingContentInsets;
-			LastScrollView.ScrollIndicatorInsets = StartingScrollIndicatorInsets;
-		}
+		RestoreKeyboardInsets();
+		if (LastScrollView?.Window is null)
+			return;
 
 		var superScrollView = LastScrollView;
 		while (superScrollView is not null)
@@ -494,27 +498,7 @@ public static class KeyboardAutoManagerScroll
 			// if there is not a current superScrollView, restore LastScrollView
 			if (superScrollView is null)
 			{
-				if (LastScrollView.ContentInset != StartingContentInsets)
-				{
-					UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, AnimateStartingLastScrollView, () => { });
-				}
-
-				if (!LastScrollView.ContentOffset.Equals(StartingContentOffset))
-				{
-					if (View.FindResponder<UIStackView>() is UIStackView)
-					{
-						LastScrollView.SetContentOffset(StartingContentOffset, UIView.AnimationsEnabled);
-					}
-					else
-					{
-						LastScrollView.ContentOffset = StartingContentOffset;
-					}
-				}
-
-				StartingContentInsets = new UIEdgeInsets();
-				StartingScrollIndicatorInsets = new UIEdgeInsets();
-				StartingContentOffset = new CGPoint(0, 0);
-				LastScrollView = null;
+				RestoreLastScrollView(LastScrollView);
 			}
 		}
 
@@ -524,8 +508,7 @@ public static class KeyboardAutoManagerScroll
 			StartingContentInsets = superScrollView.ContentInset;
 			StartingContentOffset = superScrollView.ContentOffset;
 
-			StartingScrollIndicatorInsets = OperatingSystem.IsIOSVersionAtLeast(11, 1) ?
-				superScrollView.VerticalScrollIndicatorInsets : superScrollView.ScrollIndicatorInsets;
+			StartingScrollIndicatorInsets = GetVerticalIndicatorInsets(superScrollView);
 		}
 
 		// Calculate the move for the ScrollViews
@@ -699,20 +682,20 @@ public static class KeyboardAutoManagerScroll
 			// Adjust the parent's ContentInset.Bottom so we can still scroll to the top with the keyboard showing
 			if (forceSetContentInsets && superScrollView is not null)
 			{
-				ApplyContentInset(superScrollView, LastScrollView, false, false);
+				ApplyContentInset(superScrollView, false, false);
 				// if our View is an editor, we can adjust the ContentInset.Bottom so that the text cursor will stay above the keyboard
 				if (superScrollView != View && View is UITextView textView)
 				{
-					ApplyContentInset(textView, textView, false, true);
+					ApplyContentInset(textView, false, true);
 				}
 			}
 			else
 			{
-				ApplyContentInset(ScrolledView, LastScrollView, true, false);
+				ApplyContentInset(ScrolledView, true, false);
 				// if our View is an editor, we can adjust the ContentInset.Bottom so that the text cursor will stay above the keyboard
 				if (ScrolledView != View && View is UITextView textView)
 				{
-					ApplyContentInset(textView, textView, true, true);
+					ApplyContentInset(textView, true, true);
 				}
 			}
 		}
@@ -734,7 +717,7 @@ public static class KeyboardAutoManagerScroll
 				// where the keyboard will be. We need to scroll the ContainerView and add ContentInsets to the scrollview.
 				if (LastScrollView is not null)
 				{
-					ApplyContentInset(LastScrollView, LastScrollView, false, false);
+					ApplyContentInset(LastScrollView, false, false);
 				}
 			}
 		}
@@ -752,38 +735,79 @@ public static class KeyboardAutoManagerScroll
 				UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateRootView(rect), () => { });
 			}
 		}
+
+		RefreshKeyboardInsetsForFocusedView();
 	}
 
-	static void AnimateInset(UIScrollView? scrollView, UIEdgeInsets movedInsets, nfloat bottomScrollIndicatorInset)
+	static UIEdgeInsets GetVerticalIndicatorInsets(UIScrollView scrollView) =>
+		OperatingSystem.IsIOSVersionAtLeast(11, 1) ? scrollView.VerticalScrollIndicatorInsets : scrollView.ScrollIndicatorInsets;
+
+	static void SetVerticalIndicatorInsets(UIScrollView scrollView, UIEdgeInsets insets)
 	{
-		if (scrollView is null)
-		{
-			return;
-		}
-
-		scrollView.ContentInset = movedInsets;
-		UIEdgeInsets newscrollIndicatorInset;
-
-		if (OperatingSystem.IsIOSVersionAtLeast(11, 0))
-		{
-			newscrollIndicatorInset = scrollView.VerticalScrollIndicatorInsets;
-		}
+		if (OperatingSystem.IsIOSVersionAtLeast(11, 1))
+			scrollView.VerticalScrollIndicatorInsets = insets;
 		else
-		{
-			newscrollIndicatorInset = scrollView.ScrollIndicatorInsets;
-		}
-
-		newscrollIndicatorInset.Bottom = bottomScrollIndicatorInset;
-		scrollView.ScrollIndicatorInsets = newscrollIndicatorInset;
+			scrollView.ScrollIndicatorInsets = insets;
 	}
 
-	static void AnimateStartingLastScrollView()
+	static void AnimateInset(UIScrollView scrollView, UIEdgeInsets movedInsets, nfloat bottomScrollIndicatorInset)
 	{
-		if (LastScrollView is not null)
+		scrollView.ContentInset = movedInsets;
+		var indicatorInsets = GetVerticalIndicatorInsets(scrollView);
+		indicatorInsets.Bottom = bottomScrollIndicatorInset;
+		SetVerticalIndicatorInsets(scrollView, indicatorInsets);
+	}
+
+	static void RestoreKeyboardInsets()
+	{
+		foreach (var receiver in InsetReceivers)
+			RestoreKeyboardInsets(receiver.Key, receiver.Value);
+
+		InsetReceivers.Clear();
+	}
+
+	static void RestoreKeyboardInsets(UIScrollView scrollView, KeyboardInsets original)
+	{
+		if (original.StartingBottomInsets is not { } starting || scrollView.Handle == IntPtr.Zero)
+			return;
+
+		var contentInsets = scrollView.ContentInset;
+		if (contentInsets.Bottom != starting.Content)
 		{
-			LastScrollView.ContentInset = StartingContentInsets;
-			LastScrollView.ScrollIndicatorInsets = StartingScrollIndicatorInsets;
+			contentInsets.Bottom = starting.Content;
+			scrollView.ContentInset = contentInsets;
 		}
+
+		var indicatorInsets = GetVerticalIndicatorInsets(scrollView);
+		if (indicatorInsets.Bottom != starting.Indicator)
+		{
+			indicatorInsets.Bottom = starting.Indicator;
+			SetVerticalIndicatorInsets(scrollView, indicatorInsets);
+		}
+	}
+
+	static void RestoreLastScrollView(UIScrollView lastScrollView)
+	{
+		// Other receivers keep their original insets until the keyboard is dismissed.
+		if (InsetReceivers.TryGetValue(lastScrollView, out var original))
+		{
+			InsetReceivers.Remove(lastScrollView);
+			if (original.StartingBottomInsets.HasValue)
+				UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => RestoreKeyboardInsets(lastScrollView, original), static () => { });
+		}
+
+		if (!lastScrollView.ContentOffset.Equals(StartingContentOffset))
+		{
+			if (View?.FindResponder<UIStackView>() is UIStackView)
+				lastScrollView.SetContentOffset(StartingContentOffset, UIView.AnimationsEnabled);
+			else
+				lastScrollView.ContentOffset = StartingContentOffset;
+		}
+
+		StartingContentInsets = new UIEdgeInsets();
+		StartingScrollIndicatorInsets = new UIEdgeInsets();
+		StartingContentOffset = new CGPoint(0, 0);
+		LastScrollView = null;
 	}
 
 	static void AnimateRootView(CGRect rect)
@@ -794,10 +818,35 @@ public static class KeyboardAutoManagerScroll
 		}
 	}
 
-	// Adjusts the ContentInset of our view that Scrolled so that we can still scroll to the top and bottom with the keyboard showing.
-	static void ApplyContentInset(UIScrollView? scrolledView, UIScrollView? lastScrollView, bool didMove, bool isInnerEditor)
+	static void RefreshKeyboardInsetsForFocusedView()
 	{
-		if (scrolledView is null || lastScrollView is null || ContainerView is null)
+		if (TextFieldToken is null || !IsKeyboardShowing)
+			return;
+
+		// Moving focus may only update the inner scroll view's inset. Retry any
+		// policy change that was skipped while focus was outside an outer receiver.
+		for (var ancestor = View?.Superview; ancestor is not null; ancestor = ancestor.Superview)
+		{
+			if (ancestor is MauiScrollView scrollView)
+				RefreshKeyboardInsets(scrollView);
+		}
+	}
+
+	internal static void RefreshKeyboardInsets(MauiScrollView scrollView)
+	{
+		if (TextFieldToken is not null && IsKeyboardShowing
+			&& InsetReceivers.TryGetValue(scrollView, out var original)
+			&& original.UsesFullKeyboardInset != ShouldUseFullKeyboardInset(scrollView)
+			&& View?.IsDescendantOfView(scrollView) == true)
+		{
+			ApplyContentInset(scrollView, didMove: false, isInnerEditor: false);
+		}
+	}
+
+	// Adjusts the ContentInset of our view that Scrolled so that we can still scroll to the top and bottom with the keyboard showing.
+	static void ApplyContentInset(UIScrollView? scrolledView, bool didMove, bool isInnerEditor)
+	{
+		if (scrolledView is null || ContainerView is null || !IsKeyboardShowing || TextFieldToken is null)
 		{
 			return;
 		}
@@ -825,13 +874,11 @@ public static class KeyboardAutoManagerScroll
 		bottomInset = isMauiTextViewInCV ? bottomInset : nfloat.Max(StartingContentInsets.Bottom, bottomInset);
 		bottomScrollIndicatorInset = nfloat.Max(StartingScrollIndicatorInsets.Bottom, bottomScrollIndicatorInset);
 
-		if (OperatingSystem.IsIOSVersionAtLeast(11, 0))
-		{
-			bottomInset -= scrolledView.SafeAreaInsets.Bottom;
-			bottomScrollIndicatorInset -= scrolledView.SafeAreaInsets.Bottom;
-		}
+		var useFullKeyboardInset = ShouldUseFullKeyboardInset(scrolledView);
+		(bottomInset, bottomScrollIndicatorInset) = AdjustKeyboardBottomInsets(scrolledView, bottomInset, bottomScrollIndicatorInset, useFullKeyboardInset);
 
-		var movedInsets = scrolledView.ContentInset;
+		var currentInsets = scrolledView.ContentInset;
+		var movedInsets = currentInsets;
 		movedInsets.Bottom = bottomInset;
 
 		// if we are in an editor that is inside a scrollView and are below where the keyboard will appear,
@@ -849,10 +896,51 @@ public static class KeyboardAutoManagerScroll
 			}
 		}
 
-		if (lastScrollView.ContentInset != movedInsets)
+		bool insetsChanged = currentInsets != movedInsets;
+		if (insetsChanged || scrolledView is MauiScrollView)
+		{
+			// Track MauiScrollView even if the inset matches so a policy change can refresh it.
+			if (!InsetReceivers.TryGetValue(scrolledView, out var original))
+			{
+				original = new KeyboardInsets();
+				InsetReceivers.Add(scrolledView, original);
+			}
+
+			original.UsesFullKeyboardInset = useFullKeyboardInset;
+			if (insetsChanged)
+				original.StartingBottomInsets ??= (currentInsets.Bottom, GetVerticalIndicatorInsets(scrolledView).Bottom);
+		}
+
+		if (insetsChanged)
 		{
 			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(scrolledView, movedInsets, bottomScrollIndicatorInset), () => { });
 		}
+	}
+
+	internal static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
+		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset)
+		=> AdjustKeyboardBottomInsets(scrollView, contentInset, scrollIndicatorInset, ShouldUseFullKeyboardInset(scrollView));
+
+	static bool ShouldUseFullKeyboardInset(UIScrollView scrollView) =>
+		// In Never mode a SoftInput-only bottom edge does not reserve the container inset.
+		!OperatingSystem.IsIOSVersionAtLeast(11, 0)
+		|| scrollView is MauiScrollView
+		{
+			ContentInsetAdjustmentBehavior: UIScrollViewContentInsetAdjustmentBehavior.Never,
+			HasSoftInputOnlyBottomEdge: true
+		};
+
+	static (nfloat Content, nfloat ScrollIndicator) AdjustKeyboardBottomInsets(
+		UIScrollView scrollView, nfloat contentInset, nfloat scrollIndicatorInset, bool useFullKeyboardInset)
+	{
+		if (!OperatingSystem.IsIOSVersionAtLeast(11, 0))
+		{
+			return (contentInset, scrollIndicatorInset);
+		}
+
+		var safeAreaBottom = scrollView.SafeAreaInsets.Bottom;
+		// The native indicator does not use the scroll content's container padding.
+		return (useFullKeyboardInset ? contentInset : contentInset - safeAreaBottom, scrollIndicatorInset - safeAreaBottom);
 	}
 
 	static UIScrollView? FindParentScroll(UIScrollView? view)
@@ -956,16 +1044,6 @@ public static class KeyboardAutoManagerScroll
 
 				UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateRootView(rect), () => { });
 			}
-		}
-
-		if (ScrolledView is not null && ScrolledView.ContentInset != UIEdgeInsets.Zero)
-		{
-			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(ScrolledView, UIEdgeInsets.Zero, 0), () => { });
-		}
-
-		if (View is not null && View is UIScrollView editorScrollView && editorScrollView.ContentInset != UIEdgeInsets.Zero && View is UITextView textView)
-		{
-			UIView.Animate(AnimationDuration, 0, UIViewAnimationOptions.CurveEaseOut, () => AnimateInset(editorScrollView, UIEdgeInsets.Zero, 0), () => { });
 		}
 
 		ScrolledView = null;

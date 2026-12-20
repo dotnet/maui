@@ -44,6 +44,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		ScrollBarVisibility _defaultHorizontalScrollVisibility = ScrollBarVisibility.Default;
 		ScrollBarVisibility _defaultVerticalScrollVisibility = ScrollBarVisibility.Default;
+		bool _isAggregatedVisible;
+		bool _suppressVisibilityScrollBarWake;
 
 		ItemDecoration _itemDecoration;
 
@@ -92,6 +94,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void OnDetachedFromWindow()
 		{
+			_isAggregatedVisible = false;
+
 			// Clean up AppBar listener while the ViewTreeObserver is still valid.
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
@@ -123,6 +127,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ClearAppBarLiftTargetAndPendingPost();
 			}
+		}
+
+		/// <inheritdoc />
+		public override void OnVisibilityAggregated(bool isVisible)
+		{
+			// Android redispatches visibility when RecyclerView reattaches children during layout.
+			// A CollectionView that was already visible should not flash its scrollbars again.
+			var previousSuppression = _suppressVisibilityScrollBarWake;
+			_suppressVisibilityScrollBarWake = isVisible && _isAggregatedVisible && ItemsView is CollectionView;
+			_isAggregatedVisible = isVisible;
+
+			try
+			{
+				base.OnVisibilityAggregated(isVisible);
+			}
+			finally
+			{
+				_suppressVisibilityScrollBarWake = previousSuppression;
+			}
+		}
+
+		protected override bool AwakenScrollBars(int startDelay, bool invalidate)
+		{
+			return !_suppressVisibilityScrollBarWake && base.AwakenScrollBars(startDelay, invalidate);
 		}
 
 		void PostTrySetAppBarLiftTargetIfOnScreen()
