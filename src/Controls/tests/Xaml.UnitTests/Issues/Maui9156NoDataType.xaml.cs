@@ -35,6 +35,18 @@ public partial class Maui9156NoDataType : ContentPage
 		}
 
 		[Theory]
+		[InlineData(XamlInflator.SourceGen)]
+		internal void InferredAttachedBindingUsesFallbackForIncompatibleReceiver(XamlInflator inflator)
+		{
+			var page = new Maui9156NoDataType(inflator);
+
+			page.visualStatesLabel.BindingContext = new Span();
+
+			Assert.Equal("missing", page.visualStatesLabel.Text);
+			Assert.IsAssignableFrom<TypedBindingBase>(page.visualStatesLabel.GetContext(Label.TextProperty).Bindings.GetValue());
+		}
+
+		[Theory]
 		[XamlInflatorData]
 		internal void PrefixedAttachedPropertyWithoutAnyDataType(XamlInflator inflator)
 		{

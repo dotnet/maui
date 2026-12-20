@@ -266,7 +266,7 @@ internal struct CompiledBindingMarkup
 			return false;
 
 		if (!TryParsePath(
-			sourceType,
+			ref sourceType,
 			out ITypeSymbol? propertyType,
 			out SetterOptions? setterOptions,
 			out EquatableArray<IPathPart>? parsedPath,
@@ -649,7 +649,7 @@ internal struct CompiledBindingMarkup
 	}
 
 	bool TryParsePath(
-		ITypeSymbol sourceType,
+		ref ITypeSymbol sourceType,
 		out ITypeSymbol? propertyType,
 		out SetterOptions? setterOptions,
 		out EquatableArray<IPathPart>? bindingPath,
@@ -700,11 +700,14 @@ internal struct CompiledBindingMarkup
 			if (p.Length > 2 && p[0] == '(' && p[p.Length - 1] == ')')
 			{
 				if (!TryResolveAttachedProperty(p.Substring(1, p.Length - 2), previousPartType, InferredAttachedPropertySource && bindingPathParts.Count == 0,
-					out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable))
+					out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable, out var narrowerSourceType))
 				{
 					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
 					return false;
 				}
+
+				// Let TypedBinding reject incompatible contexts before reading or observing the property.
+				sourceType = narrowerSourceType ?? sourceType;
 
 				var attachedIsNullable = attachedType.IsTypeNullable(enabledNullable: true);
 				isNullable |= attachedIsNullable;
@@ -1192,11 +1195,13 @@ internal struct CompiledBindingMarkup
 		out INamedTypeSymbol ownerType,
 		out string propertyName,
 		out ITypeSymbol propertyType,
-		out bool isWritable)
+		out bool isWritable,
+		out ITypeSymbol? narrowerReceiverType)
 	{
 		ownerType = null!;
 		propertyType = null!;
 		isWritable = false;
+		narrowerReceiverType = null;
 
 		member = member.Trim();
 		var lastDot = member.LastIndexOf('.');
@@ -1232,10 +1237,12 @@ internal struct CompiledBindingMarkup
 			receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type));
 		if (getter is null && inferredReceiver)
 		{
-			// The emitted GetValue call works on BindableObject; the accessor only supplies the value type.
 			var narrowerGetters = getters.Where(m => !m.IsGenericMethod && m.Parameters[0].Type.InheritsFrom(bindableObjectType, context)).Take(2).ToArray();
 			if (narrowerGetters.Length == 1)
+			{
 				getter = narrowerGetters[0];
+				narrowerReceiverType = getter.Parameters[0].Type;
+			}
 		}
 		if (getter is null)
 			return false;
