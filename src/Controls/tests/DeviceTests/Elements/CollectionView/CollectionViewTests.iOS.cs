@@ -61,26 +61,42 @@ namespace Microsoft.Maui.DeviceTests
 				var platformView = handler.Controller.CollectionView;
 				await AssertEventually(() => platformView.VisibleCells.Length > 0);
 				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
+				var visibleItems = new Dictionary<UICollectionViewCell, nint>();
 				var reusedCell = false;
 
 				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
 				{
 					collectionView.ScrollTo(index, position: ScrollToPosition.Start, animate: false);
-					await AssertEventually(
-						() => platformView.IndexPathsForVisibleItems.Any(path => path.Item == index),
-						message: $"Item {index} should be visible after scrolling.");
-
-					foreach (var path in platformView.IndexPathsForVisibleItems)
+					await AssertEventually(() =>
 					{
-						var cell = Assert.IsAssignableFrom<UICollectionViewCell>(platformView.CellForItem(path));
-						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != path.Item)
-							reusedCell = true;
-						displayedItems[cell] = path.Item;
+						var paths = platformView.IndexPathsForVisibleItems;
+						if (!paths.Any(path => path.Item == index))
+							return false;
 
-						var root = Assert.Single(cell.ContentView.Subviews);
-						var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
-						Assert.False(indicator.Hidden, $"The spinner for item {path.Item} should be visible.");
-						Assert.True(indicator.IsAnimating, $"The spinner for item {path.Item} should be animating.");
+						visibleItems.Clear();
+						foreach (var path in paths)
+						{
+							var cell = platformView.CellForItem(path);
+							// A partially visible cell can have its centered spinner outside the viewport.
+							if (cell?.Window is null || cell.Frame.IsEmpty || !platformView.Bounds.Contains(cell.Frame))
+								continue;
+
+							var root = Assert.Single(cell.ContentView.Subviews);
+							var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
+							if (indicator.Hidden || !indicator.IsAnimating)
+								return false;
+
+							visibleItems.Add(cell, path.Item);
+						}
+
+						return visibleItems.Count > 0;
+					}, message: $"Item {index} should be visible and spinners in fully visible cells should be animating and not hidden.");
+
+					foreach (var (cell, item) in visibleItems)
+					{
+						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != item)
+							reusedCell = true;
+						displayedItems[cell] = item;
 					}
 				}
 
