@@ -656,6 +656,27 @@ namespace Microsoft.Maui.DeviceTests
 				.ToArray();
 			bool mutated = false;
 			bool showedSibling = false;
+
+			// The preflight measures a fresh header, but the realized header can be a recycled one that
+			// is already loaded and only rebinds to the target group, so Loaded alone never fires for it.
+			// The root's BindingContextChanged is raised after the context reached all of its children,
+			// so the action can change them there.
+			void WhenLoadedForTarget(VisualElement root, VisualElement element, Action action)
+			{
+				bool applied = false;
+				void TryApply()
+				{
+					if (!applied && element.IsLoaded && ReferenceEquals(element.BindingContext, groups[targetIndex]))
+					{
+						applied = true;
+						action();
+					}
+				}
+
+				element.Loaded += (_, _) => TryApply();
+				root.BindingContextChanged += (_, _) => TryApply();
+			}
+
 			var collectionView = new CollectionView
 			{
 				HeightRequest = 320,
@@ -670,25 +691,19 @@ namespace Microsoft.Maui.DeviceTests
 					if (!addSibling)
 						layout.Children.Add(sibling);
 
-					first.Loaded += (_, _) =>
+					WhenLoadedForTarget(layout, first, () =>
 					{
-						if (ReferenceEquals(first.BindingContext, groups[targetIndex]))
-						{
-							mutated = true;
-							if (addSibling)
-								layout.Children.Add(sibling);
-							if (removeFirst)
-								layout.Children.Remove(first);
-						}
-					};
-					sibling.Loaded += (_, _) =>
+						mutated = true;
+						if (addSibling)
+							layout.Children.Add(sibling);
+						if (removeFirst)
+							layout.Children.Remove(first);
+					});
+					WhenLoadedForTarget(layout, sibling, () =>
 					{
-						if (ReferenceEquals(sibling.BindingContext, groups[targetIndex]))
-						{
-							showedSibling = true;
-							sibling.IsVisible = true;
-						}
-					};
+						showedSibling = true;
+						sibling.IsVisible = true;
+					});
 					return layout;
 				})
 			};
