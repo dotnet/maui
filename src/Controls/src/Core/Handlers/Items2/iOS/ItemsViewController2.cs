@@ -15,7 +15,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2
 {
-	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener
+	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener, Items.ILayoutInvalidationListener
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		nint? _finishingScrollToEnd;
 		int _forcedLayouts;
 		int _scrollLayoutDepth;
+		int _layoutInvalidationDepth;
 
 		// Counts the scroll requests (see StartScrollRequest).
 		int _scrollRequests;
@@ -119,6 +120,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				ItemsSource?.Dispose();
 
 				((IUIViewLifeCycleEvents)CollectionView).MovedToWindow -= MovedToWindow;
+				if (CollectionView is Items.MauiCollectionView invalidatedView)
+				{
+					invalidatedView.LayoutInvalidationListener = null;
+				}
 #if MACCATALYST
 				if (CollectionView is Items.MauiCollectionView mauiCollectionView)
 				{
@@ -260,6 +265,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.LoadView();
 			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
+			collectionView.LayoutInvalidationListener = this;
 			CollectionView = collectionView;
 		}
 
@@ -325,7 +331,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		internal bool IsInScrollLayout =>
-			_scrollLayoutDepth > 0 || CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+			_scrollLayoutDepth > 0 || _layoutInvalidationDepth > 0 ||
+			CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+
+		void Items.ILayoutInvalidationListener.LayoutInvalidating() => _layoutInvalidationDepth++;
+
+		void Items.ILayoutInvalidationListener.LayoutInvalidated()
+		{
+			_layoutInvalidationDepth--;
+			OnLayoutInvalidated();
+		}
+
+		private protected virtual void OnLayoutInvalidated()
+		{
+		}
 
 		internal void LayoutGroupHeaderIfNeeded(UICollectionView collectionView)
 		{
