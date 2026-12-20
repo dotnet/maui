@@ -18,7 +18,7 @@ BeforeAll {
     $scriptPath = Join-Path $PSScriptRoot 'Review-Expert.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
     foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames', 'Get-ExpertSeverity', 'Test-ExpertBlocking',
-        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch') {
+        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertFindings', 'Assert-ExpertPath', 'Get-ExpertUnfinishedDimensions') {
         $function = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -120,6 +120,46 @@ Describe 'Test-ExpertBlocking' {
     }
 }
 
+Describe 'unfinished dimensions of an earlier review' {
+    It 'keeps a complete review scoped with nothing to re-run' {
+        $unfinished = Get-ExpertUnfinishedDimensions "## Expert Review - 2 findings (1 blocking)"
+        $null -eq $unfinished | Should -BeFalse
+        @($unfinished).Count | Should -Be 0
+    }
+    It 'keeps a review scoped when only the final check did not finish' {
+        $unfinished = Get-ExpertUnfinishedDimensions "Source assessment incomplete (8/8 dimensions); finding count is partial."
+        $null -eq $unfinished | Should -BeFalse
+        @($unfinished).Count | Should -Be 0
+    }
+    It 're-runs the dimensions a partly incomplete review names' {
+        $body = "Source assessment incomplete (9/11 dimensions); finding count is partial.`n`n" +
+            "Dimensions that didn't finish (the next Autopilot review runs them again): 9 Regression Prevention and Test Coverage; 24 XAML & Bindings."
+        $unfinished = Get-ExpertUnfinishedDimensions $body
+        $unfinished | Should -Be @(9, 24)
+    }
+    It 'falls back to a full review for <Name>' -ForEach @(
+        @{ Name = 'a review that assessed nothing'; Body = 'Source assessment incomplete (0/11 dimensions); finding count is partial.' }
+        @{ Name = 'an incomplete review without the list'; Body = 'Source assessment incomplete (10/12 dimensions); finding count is partial.' }
+    ) {
+        $null -eq (Get-ExpertUnfinishedDimensions $Body) | Should -BeTrue
+    }
+}
+
+Describe 'finding severity caps' {
+    BeforeAll {
+        $paths = [Collections.Generic.HashSet[string]]::new([string[]]@('src/A.cs'))
+        $finding = { param($Body) ,@(@{ path = 'src/A.cs'; line = 3; body = $Body }) }
+    }
+    It 'accepts a <Severity> Behavioral Change Disclosure finding' -ForEach @(
+        @{ Severity = 'major' }, @{ Severity = 'moderate' }, @{ Severity = 'minor' }
+    ) {
+        @(Get-ExpertFindings (& $finding "**[$Severity] Behavioral Change Disclosure** - x") $paths).Count | Should -Be 1
+    }
+    It 'rejects a critical Behavioral Change Disclosure finding' {
+        { Get-ExpertFindings (& $finding '**[critical] Behavioral Change Disclosure** - x') $paths } | Should -Throw '*major severity cap*'
+    }
+}
+
 Describe 'declined findings' {
     BeforeAll {
         $bot = @{ login = 'github-actions[bot]' }
@@ -129,12 +169,14 @@ Describe 'declined findings' {
             @{ id = 2; user = $bot; in_reply_to_id = 1; body = $notChanged }
             @{ id = 3; user = $bot; path = 'src/B.cs'; line = 10; body = '**[major] Logic and Correctness Verification** - y' }
             @{ id = 4; user = $bot; in_reply_to_id = 3; body = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x2705) Fixed in abc." }
+            @{ id = 5; user = $bot; path = 'src/D.cs'; line = 40; body = '**[major] Behavioral Change Disclosure** - z' }
+            @{ id = 6; user = $bot; in_reply_to_id = 5; body = "**MAUI Autopilot** $([char]0x00B7) round 2`n`n$([char]0x274C) Needs a maintainer decision. Opt-in on net11?" }
         )
         $declined = Get-ExpertDeclinedThreads $inline
     }
-    It 'finds only threads a fix round answered Not changed' {
-        @($declined).Count | Should -Be 1
-        $declined[0].path | Should -Be 'src/A.cs'
+    It 'finds only threads a fix round answered Not changed or left for a maintainer decision' {
+        @($declined).Count | Should -Be 2
+        @($declined.path) | Should -Be @('src/A.cs', 'src/D.cs')
     }
     It 'matches a reworded <Severity> finding at <Path>:<Line>: <Expected>' -ForEach @(
         @{ Severity = 'moderate'; Path = 'src/A.cs'; Line = 370; Expected = $true }

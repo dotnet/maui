@@ -17,6 +17,7 @@ It is intended for Microsoft maintainers and community contributors who want to 
 | `/review` | Repository users with write, maintain, or admin access | Queues the existing full MAUI Copilot PR review pipeline. | Updates the PR with an `AI Summary` comment. |
 | `/review <platform>` | Repository users with write, maintain, or admin access | Runs the full review on `android`, `ios`, `catalyst`, or `windows`. | Updates the PR with an `AI Summary` comment. |
 | `/review expert-review` | Repository users with write, maintain, or admin access | Runs only the read-only MAUI expert reviewer on GitHub, with independent GPT dimension passes. | Posts one consolidated COMMENT review with inline findings and an `Expert Review` summary. |
+| `/review autopilot` | Repository users with write, maintain, or admin access | Starts MAUI Autopilot: expert review, fix rounds and the relevant tests until the PR is ready for maintainer review. On a PR the readiness gate labelled `s/readiness-failed`, it opens a replacement PR (`s/autopilot-replacement-pr`; the original gets `s/autopilot-superseded`), first fixes the failing tests the PR causes there (the readiness triage, plus `maui-pr`), then continues with the full loop. `/review autopilot fix-tests` runs only that test-fixing phase. See [maui-expert-autopilot.md](maui-expert-autopilot.md). | `MAUI Autopilot` status comments, fix commits, and a result label (`s/autopilot-waiting-for-maintainer-review`, `s/autopilot-tests-fixed` or `s/autopilot-needs-maintainer-decision`). |
 | `/evaluate-tests` | Repository users with write, maintain, or admin access | Evaluates test quality and coverage on an open PR with test source changes. | Posts one test evaluation report. |
 | `/issue triage` | Repository users with write, maintain, or admin access | Applies evidence-backed manual labels to an open issue. | Labels only; explanation retained in Actions artifacts, not a public report. |
 | `/issue trace-regression` | Repository users with write, maintain, or admin access | Traces an issue's reported regression through release boundaries and source history to candidate introducing commits or PRs. | Posts one expandable `Regression Trace` comment on the issue and hides older reports. |
@@ -323,9 +324,9 @@ its generated `.lock.yml`. The hosted adapter
 the canonical [`maui-expert-reviewer.md`](../agents/maui-expert-reviewer.md);
 the 32-dimension rulebook is not duplicated. The primary expert, its fresh
 single-level dimension workers, and the separately configured threat detector
-all use **`gpt-6.1-sol`**. The primary review sandbox's inference-proxy
+all use **`gpt-6.2-sol`**. The primary review sandbox's inference-proxy
 allowlist rejects other model IDs, including worker requests. The shared
-[`gpt-6.1-sol.md`](../workflows/shared/gpt-6.1-sol.md) import supplies pricing
+[`gpt-6.2-sol.md`](../workflows/shared/gpt-6.2-sol.md) import supplies pricing
 for the pinned runtime. The pinned
 gh-aw version does not propagate that allowlist to the separate detector:
 its model is explicitly pinned and delegation is forbidden by its prompt.

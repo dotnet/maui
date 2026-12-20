@@ -410,6 +410,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return _emptyUIView.Frame.Size.ToSize();
 			}
 
+			// A measure can run after the frame changes but before this controller lays out again. Constrain the
+			// items to the current bounds first so the content size isn't computed from a stale (possibly zero)
+			// item width; UIKit's flow layout doesn't finish a row of zero-width self-sizing items.
+			ConstrainItemsToBounds();
+
 			var contentSize = CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
 
 			// For horizontal layouts, items use the CollectionView frame height as their height

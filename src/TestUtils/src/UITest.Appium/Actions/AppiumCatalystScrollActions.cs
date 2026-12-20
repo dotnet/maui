@@ -9,7 +9,7 @@ namespace UITest.Appium
 		public AppiumCatalystScrollActions(AppiumApp appiumApp) : base(appiumApp) { }
 		protected override void PerformActions(AppiumDriver driver, int startX, int startY, int endX, int endY, ScrollStrategy strategy, int swipeSpeed, string? elementId = "")
 		{
-			if (strategy == ScrollStrategy.Gesture)
+			if (strategy == ScrollStrategy.Drag)
 			{
 				var pointer = new PointerInputDevice(PointerKind.Mouse);
 				var drag = new ActionSequence(pointer, 0);

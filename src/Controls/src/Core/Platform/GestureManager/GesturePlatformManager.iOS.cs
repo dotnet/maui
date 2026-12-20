@@ -622,6 +622,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			};
 
+			if (OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15))
+			{
+				result.Add(CreatePointerWheelRecognizer(weakRecognizer, weakEventTracker));
+			}
+
 			// For Mac Catalyst, add context menu interaction to detect right-clicks for PointerGestureRecognizer
 			// since right-click events don't come through the normal Presses* events
 			if (OperatingSystem.IsMacCatalyst() &&
@@ -634,6 +639,68 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			return result;
+		}
+
+		// UIKit delivers wheel and trackpad scroll input as a pan with zero touches.
+		[SupportedOSPlatform("ios15.0")]
+		[SupportedOSPlatform("maccatalyst15.0")]
+		static UIPanGestureRecognizer CreatePointerWheelRecognizer(WeakReference weakRecognizer, WeakReference weakEventTracker)
+		{
+			CGPoint lastTranslation = CGPoint.Empty;
+
+			return new UIPanGestureRecognizer((UIPanGestureRecognizer pan) =>
+			{
+				if (pan.State == UIGestureRecognizerState.Began)
+				{
+					lastTranslation = CGPoint.Empty;
+				}
+				else if (pan.State != UIGestureRecognizerState.Changed)
+				{
+					return;
+				}
+
+				if (weakRecognizer.Target is not PointerGestureRecognizer pointerGestureRecognizer ||
+					weakEventTracker.Target is not GesturePlatformManager eventTracker ||
+					eventTracker._handler?.VirtualView is not View view ||
+					pan.View is not UIView nativeView)
+				{
+					return;
+				}
+
+				var translation = pan.TranslationInView(eventTracker.PlatformView);
+				var deltaX = translation.X - lastTranslation.X;
+				var deltaY = translation.Y - lastTranslation.Y;
+				lastTranslation = translation;
+
+				if (deltaX == 0 && deltaY == 0)
+				{
+					return;
+				}
+
+				var originPoint = pan.LocationInView(nativeView);
+
+				// Negate UIKit's horizontal content movement to match Windows: positive DeltaX means scrolling right.
+				pointerGestureRecognizer.SendPointerWheelChanged(view,
+					(relativeTo) => GetPointerWheelPosition(nativeView, originPoint, relativeTo),
+					new PlatformPointerEventArgs(nativeView, pan),
+					-deltaX,
+					deltaY);
+			})
+			{
+				AllowedScrollTypesMask = UIScrollTypeMask.All,
+				MaximumNumberOfTouches = 0,
+				ShouldBegin = (g) => weakRecognizer.Target is PointerGestureRecognizer pgr && pgr.HasPointerWheelChangedSubscribers,
+				ShouldRecognizeSimultaneously = _alwaysRecognizeSimultaneously
+			};
+		}
+
+		internal static Point? GetPointerWheelPosition(UIView nativeView, CGPoint originPoint, IElement? relativeTo)
+		{
+			if (relativeTo is not null && relativeTo.Handler is null)
+				return null;
+
+			var position = nativeView.ConvertPointToView(originPoint, relativeTo?.ToPlatform());
+			return new Point(position.X, position.Y);
 		}
 
 		UITapGestureRecognizer? CreateTapRecognizer(

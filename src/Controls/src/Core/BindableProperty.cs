@@ -265,8 +265,11 @@ namespace Microsoft.Maui.Controls
 		internal int ImplicitStyleRemovalOrder { get; set; }
 
 		internal bool AcceptsNullResourceUpdates { get; set; }
+		internal bool RecoerceAfterPropertyChanging { get; set; }
 
 		internal CoerceValueDelegate CoerceValue { get; private set; }
+		internal Func<BindableObject, object, SetterSpecificity, object> CoerceValueForSet { get; private protected set; }
+		internal Func<BindableObject, bool> KeepHandlerValueOnShadowedWrite { get; private protected set; }
 
 		internal CreateDefaultValueDelegate DefaultValueCreator { get; private set; }
 

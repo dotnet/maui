@@ -915,10 +915,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						_suppressNotifications = false;
 					}
 					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-				}, restoreTemplatedSelection: updateProjectedRows);
+				});
 			else if (e.Action == NotifyCollectionChangedAction.Move)
-				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId),
-					restoreTemplatedSelection: group is not IList && updateProjectedRows);
+				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId));
 			else
 				ApplyIndexedGroupItemsChange(group, subscription.Occurrences, e, changeId);
 
@@ -1419,7 +1418,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
 			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
-		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null;
 		var reconcileQueuedGroupChanges = outerChange?.Action == NotifyCollectionChangedAction.Reset ||
 			pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true;
 		var reconcilePartialGroupChanges = outerChange?.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace ||
@@ -1452,12 +1450,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 			UpdateGroupSubscriptions(currentGroups);
 			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-		}, restoreTemplatedSelection);
+		});
 	}
 
-	void UpdateGroupedRows(Action notifyChange, bool restoreTemplatedSelection = false)
+	void UpdateGroupedRows(Action notifyChange)
 	{
-		if ((_itemTemplate is null || restoreTemplatedSelection) && _container.TryGetTarget(out var container) &&
+		// A rebuild clears the native selection of templated and untemplated rows alike; the handler restores it.
+		if (_container.TryGetTarget(out var container) &&
 			container is CollectionView { Handler: CollectionViewHandler2 handler })
 		{
 			handler.UpdateGroupedRows(this, notifyChange);

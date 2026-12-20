@@ -12,6 +12,8 @@ const READY_LABEL = 's/ready-for-autopilot-run';
 // Must stay outside s/autopilot-*: every Autopilot stop path removes all of those labels.
 const TESTING_LABEL = 's/readiness-testing';
 const MARK = '<!-- autopilot-readiness -->';
+// Body marker of a follow-up PR the gate opened for a fork PR it couldn't rebase.
+const FOLLOW_UP = /<!-- autopilot-readiness-follow-up: ([1-9][0-9]*) -->/;
 const DENIED_AUTHORS = ['simonrozsival'];
 const RUN_TESTS_WORKFLOW = 'copilot-review-run-tests.lock.yml';
 const TRIAGE_WORKFLOW = 'copilot-autopilot-readiness-triage.lock.yml';
@@ -37,7 +39,7 @@ const field = (body, name) => (new RegExp(`<!-- autopilot-readiness-${name}: ([^
 const minutesSince = iso => (Date.now() - Date.parse(iso)) / 60000;
 const neutralize = text => String(text || '').replace(/@(?=[A-Za-z0-9])/g, '@\u200b');
 
-module.exports = async ({ github, context, core }) => {
+module.exports = async ({ github, context, core, getOctokit }) => {
   const repo = context.repo;
   const env = process.env;
   const dryRun = env.DRY_RUN === 'true';
@@ -126,11 +128,13 @@ module.exports = async ({ github, context, core }) => {
   const ineligible = async (pr, files) => {
     const author = pr.user?.login || '';
     if (pr.state !== 'open') return 'the PR is not open';
-    if (pr.draft) return 'the PR is a draft';
     if (pr.user?.type === 'Bot' || /\[bot\]$/.test(author)) return 'the PR is from a bot';
     if (DENIED_AUTHORS.includes(author.toLowerCase())) return `PRs by @${author} are excluded`;
-    if (/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) return 'the PR is an Autopilot follow-up';
+    if ((pr.labels || []).some(l => l.name === 's/autopilot-superseded')) return 'MAUI Autopilot continues this PR in a replacement PR';
+    if ((/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) && !FOLLOW_UP.test(pr.body || '')) return 'the PR is an Autopilot follow-up';
     if (!files.some(f => /^src\//.test(f.filename))) return 'the PR changes no files under `src/`';
+    // run-tests builds the PR's test-merge commit, which GitHub doesn't create while the PR conflicts.
+    if (pr.mergeable === false && pr.mergeable_state === 'dirty') return `the PR has merge conflicts with \`${pr.base.ref}\`; resolve them and push`;
     if (!(await baseSupportsRunTests(pr.base.ref))) return `\`/review run-tests\` can't run on PRs that target \`${pr.base.ref}\` yet`;
     return '';
   };
@@ -196,7 +200,66 @@ module.exports = async ({ github, context, core }) => {
     }
   };
 
+  // How many commits the PR head is behind its target branch.
+  const behindBy = async pr => (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${pr.head.sha}` })
+    .catch(() => null))?.data.behind_by ?? 0;
+
+  // Tests must run on the latest target branch, which may already fix failures the PR would otherwise hit. Like MAUI
+  // Autopilot: a branch maintainers can push to is updated in place (rebased and force-pushed, or merged when the
+  // rebase conflicts) with AUTOPILOT_PUSH_TOKEN; a fork PR with "Allow edits by maintainers" off is replaced by an
+  // [autopilot] follow-up PR on the latest target branch and closed. Returns { pr, note } with the PR to test, or
+  // { pending, note } when its new head is tested by the next readiness check.
+  const rebaseOntoBase = async (number, pr) => {
+    const behind = await behindBy(pr);
+    if (!behind) return { pr, note: '' };
+    const target = `\`${pr.base.ref}\``;
+    if (!env.PUSH_TOKEN || !getOctokit) return { pr, note: `The branch is ${behind} commit(s) behind ${target} and could not be updated (no push token); the tests run on GitHub's merge with the latest ${target}.` };
+    if (pr.head.repo?.full_name !== `${repo.owner}/${repo.repo}` && !pr.maintainer_can_modify) return openFollowUp(number, pr, behind);
+    if (dryRun) { core.info(`[dry run] #${number}: rebase onto ${pr.base.ref} (${behind} behind)`); return { pr, note: '' }; }
+    const push = getOctokit(env.PUSH_TOKEN);
+    let method = '';
+    for (const m of ['REBASE', 'MERGE']) {
+      try {
+        await push.graphql('mutation($id: ID!, $oid: GitObjectID!, $m: PullRequestBranchUpdateMethod!) { updatePullRequestBranch(input: { pullRequestId: $id, expectedHeadOid: $oid, updateMethod: $m }) { clientMutationId } }',
+          { id: pr.node_id, oid: pr.head.sha, m });
+        method = m;
+        break;
+      } catch (e) { core.warning(`#${number}: ${m} onto ${pr.base.ref} failed: ${e.message}`); }
+    }
+    if (!method) return { pr, note: `The branch is ${behind} commit(s) behind ${target} and conflicts with it, so it could not be updated. Resolve the conflicts, or comment \`/review autopilot\` to let MAUI Autopilot resolve them.` };
+    const done = `${method === 'REBASE' ? 'Rebased the branch onto the latest' : 'Merged the latest'} ${target} ${method === 'REBASE' ? '' : 'into the branch '}(${behind} commit(s) behind${method === 'REBASE' ? ') and force-pushed it' : '; it could not be rebased without conflicts)'}, so the tests run against it.`;
+    // The update is asynchronous; wait for the new head before selecting tests for it.
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const { data: next } = await github.rest.pulls.get({ ...repo, pull_number: number });
+      if (next.head.sha !== pr.head.sha) {
+        core.info(`#${number}: ${method} onto ${pr.base.ref} (${behind} behind): ${pr.head.sha.slice(0, 7)} -> ${next.head.sha.slice(0, 7)}`);
+        return { pr: next, note: done };
+      }
+    }
+    return { pending: true, note: `${done} GitHub had not updated the PR head yet; the new commit is tested next.` };
+  };
+
+  // A fork PR maintainers can't push to continues in an [autopilot] follow-up PR (autopilot-follow-up.js).
+  const openFollowUp = async (number, pr, behind) => {
+    const target = `\`${pr.base.ref}\``;
+    const result = await require('./autopilot-follow-up.js')({ github, push: dryRun ? null : getOctokit(env.PUSH_TOKEN), repo, pr, behind,
+      title: 'MAUI Autopilot readiness', why: 'its tests', marker: `<!-- autopilot-readiness-follow-up: ${number} -->`, dryRun, core });
+    if (result.pending) return { pending: true, note: `GitHub is still computing the merge of \`${pr.head.sha.slice(0, 7)}\`; the next readiness check opens the follow-up PR.` };
+    if (result.reason) return { pr, note: `The branch is ${behind} commit(s) behind ${target}, and maintainers can't push to it ("Allow edits by maintainers" is off): ${result.reason}. The tests run on GitHub's merge with the latest ${target}.` };
+    if (!result.followUp) return { pr, note: '' };
+    for (const name of [TESTING_LABEL, ...VERDICT_LABELS].filter(n => pr.labels.some(l => l.name === n))) await removeLabel(number, name);
+    const { data: next } = await github.rest.pulls.get({ ...repo, pull_number: result.followUp.number });
+    return { pr: next, note: `Continues #${number}, rebased on the latest ${target} (${behind} commit(s) behind): maintainers can't push to that PR's branch.`, moved: true };
+  };
+
   const startRunTests = async (number, pr, record, attempts) => {
+    const rebase = await rebaseOntoBase(number, pr);
+    // Its push starts a new readiness check for the new head (autopilot-readiness-trigger.yml).
+    if (rebase.pending) return core.info(`#${number}: ${rebase.note}`);
+    pr = rebase.pr;
+    // The tests continue in the follow-up PR, with its own readiness record.
+    if (rebase.moved) { number = pr.number; record = getRecord(await listComments(number)); }
     const runId = await dispatchWorkflow(RUN_TESTS_WORKFLOW, { pr_number: String(number), suite: 'all', origin: 'readiness' });
     dispatched++;
     if (inFlight !== null) inFlight++;
@@ -205,7 +268,7 @@ module.exports = async ({ github, context, core }) => {
       sha: pr.head.sha, state: 'testing', runs: runId ? [runId] : [], attempts, own: true,
       title: 'Testing',
       text: `Running \`/review run-tests\` on \`${pr.head.sha.slice(0, 7)}\` to check whether this PR is ready for \`/review autopilot\`.`,
-      details: 'A new commit stops this run and tests the new commit instead. A maintainer can comment `/review readiness` to do that right away.',
+      details: `${rebase.note ? `${rebase.note}\n\n` : ''}A new commit stops this run and tests the new commit instead. A maintainer can comment \`/review readiness\` to do that right away.`,
     });
   };
 
@@ -306,6 +369,8 @@ module.exports = async ({ github, context, core }) => {
     if (!tracked && !force) {
       // Cheap checks first: most PRs stop here without reading their comments.
       if (skip) return core.info(`#${number}: skipped (${skip}).`);
+      // Drafts run only when a maintainer asks: /review readiness or a forced dispatch.
+      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (autopilot) return core.info(`#${number}: Autopilot has run on this PR.`);
       const wait = await notYet();
       if (wait) return core.info(`#${number}: ${wait}.`);
@@ -330,8 +395,8 @@ module.exports = async ({ github, context, core }) => {
     if (!current || !ACTIVE_STATES.includes(current.state) || force) {
       if (labels.includes(TESTING_LABEL)) await act(`#${number}: remove ${TESTING_LABEL}`, () => removeLabel(number, TESTING_LABEL));
     }
-    // A verdict label only applies to the head it was given for.
-    const currentLabel = current && Object.values(VERDICTS).find(v => v.state === current.state)?.label;
+    // A verdict label only applies to the head it was given for, and a forced rerun replaces it.
+    const currentLabel = current && !(force && !skip) && Object.values(VERDICTS).find(v => v.state === current.state)?.label;
     for (const name of VERDICT_LABELS.filter(n => labels.includes(n) && n !== currentLabel))
       await act(`#${number}: remove ${name}`, () => removeLabel(number, name));
 
@@ -353,9 +418,10 @@ module.exports = async ({ github, context, core }) => {
     }
     if (current && force && ACTIVE_STATES.includes(current.state)) await stopPrevious(number, current, comments);
 
-    // A maintainer already ran /review run-tests on this head: use its results.
+    // A maintainer already ran /review run-tests on this head: use its results, unless the head is behind its target
+    // branch (then the tests run again after a rebase, on the latest target branch).
     const existing = runTestsResult(comments)(head);
-    if (existing && !force) {
+    if (existing && !force && !(await behindBy(pr))) {
       await act(`#${number}: add ${TESTING_LABEL}`, () => addLabel(number, TESTING_LABEL));
       const next = { sha: head, state: 'testing', runs: [], attempts: 0, title: 'Testing',
         text: `Using the existing [\`/review run-tests\` results](${existing.comment.html_url}) for \`${head.slice(0, 7)}\`.` };
@@ -364,6 +430,7 @@ module.exports = async ({ github, context, core }) => {
       return checkTests(number, pr, { ...next, comment: written, at: new Date(0).toISOString() }, comments);
     }
     if (!force) {
+      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (tracked) { const wait = await notYet(); if (wait) return core.info(`#${number}: ${wait}.`); }
       if (dispatched >= maxDispatch) return core.info(`#${number}: dispatch cap reached for this sweep.`);
       if ((await countInFlight()) >= maxInFlight) return core.info(`#${number}: ${maxInFlight} readiness runs already in flight.`);

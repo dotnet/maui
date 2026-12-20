@@ -418,7 +418,7 @@ namespace Microsoft.Maui.Handlers
 				return true;
 			}
 
-			public void OnNavigationComplete(UINavigationController navigationController, UIViewController viewController)
+			public void OnNavigationComplete(UINavigationController navigationController, UIViewController? viewController)
 			{
 				if (!_handlerRef.TryGetTarget(out var handler))
 				{
