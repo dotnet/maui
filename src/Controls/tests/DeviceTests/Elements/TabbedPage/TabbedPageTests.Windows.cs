@@ -3377,7 +3377,11 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(UI.Xaml.Visibility.Visible, item.InfoBadge.Visibility);
 					Assert.Same(badgeBackground, item.InfoBadge.Background);
 					Assert.Same(badgeForeground, item.InfoBadge.Foreground);
+					var (badgeReference, bindingReference) = CaptureBadgeOwnership(item);
+					await AssertionExtensions.Collect();
+					Console.WriteLine($"BADGE_PROBE before clear: loaded={item.IsLoaded}; badgeAlive={badgeReference.TryGetTarget(out var originalBadge)}; sameBadge={ReferenceEquals(originalBadge, item.InfoBadge)}; bindingAlive={bindingReference.TryGetTarget(out var originalBinding)}; sameBinding={ReferenceEquals(originalBinding, item.InfoBadge.GetBindingExpression(UI.Xaml.Controls.Control.BackgroundProperty)?.ParentBinding)}");
 					model.BadgeBackground = null;
+					Console.WriteLine($"BADGE_PROBE after clear: local={item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.BackgroundProperty)?.GetType().FullName}");
 					model.BadgeForeground = null;
 					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
 						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.BackgroundProperty));
@@ -3464,6 +3468,14 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(20, badge.Value);
 				}
 			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference<UI.Xaml.Controls.InfoBadge>, WeakReference<UI.Xaml.Data.Binding>) CaptureBadgeOwnership(UI.Xaml.Controls.NavigationViewItem item)
+		{
+			var badge = item.InfoBadge;
+			var binding = badge.GetBindingExpression(UI.Xaml.Controls.Control.BackgroundProperty).ParentBinding;
+			return (new(badge), new(binding));
 		}
 
 		[Fact]

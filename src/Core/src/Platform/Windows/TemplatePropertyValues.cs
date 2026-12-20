@@ -62,11 +62,17 @@ internal static partial class TemplatePropertyValues
 	public static void Clear(FrameworkElement target, DependencyProperty property)
 	{
 		var values = s_values.GetOrCreateValue(target);
-		if (!CanSet(target, property, values, initialValue: null, out var previous) || previous.Binding is null)
+		var canSet = CanSet(target, property, values, initialValue: null, out var previous);
+		var probe = target is InfoBadge && property == Control.BackgroundProperty;
+		if (probe)
+			Console.WriteLine($"BADGE_CLEAR canSet={canSet}; owned={previous.Binding is not null}; binding={target.GetBindingExpression(property) is not null}; local={target.ReadLocalValue(property)?.GetType().Name}");
+		if (!canSet || previous.Binding is null)
 			return;
 
 		values.Remove(property);
 		target.ClearValue(property);
+		if (probe)
+			Console.WriteLine($"BADGE_CLEAR after ClearValue: local={target.ReadLocalValue(property)?.GetType().Name}");
 	}
 
 	public static bool CanSet(FrameworkElement target, DependencyProperty property) =>
