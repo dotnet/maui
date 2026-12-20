@@ -1,4 +1,5 @@
-﻿using AView = Android.Views.View;
+﻿using Microsoft.Maui.Handlers;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Platform
 {
@@ -57,13 +58,16 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateAnchorX(this AView platformView, IView view)
 		{
-			var pivotX = (float)(view.AnchorX * platformView.ToPixels(view.Frame.Width));
+			// A page's MAUI frame can exclude native padding, but its pivot is relative to the whole view.
+			var width = view.Handler is IPageHandler ? platformView.Width : platformView.ToPixels(view.Frame.Width);
+			var pivotX = (float)(view.AnchorX * width);
 			PlatformInterop.SetPivotXIfNeeded(platformView, pivotX);
 		}
 
 		public static void UpdateAnchorY(this AView platformView, IView view)
 		{
-			var pivotY = (float)(view.AnchorY * platformView.ToPixels(view.Frame.Height));
+			var height = view.Handler is IPageHandler ? platformView.Height : platformView.ToPixels(view.Frame.Height);
+			var pivotY = (float)(view.AnchorY * height);
 			PlatformInterop.SetPivotYIfNeeded(platformView, pivotY);
 		}
 	}
