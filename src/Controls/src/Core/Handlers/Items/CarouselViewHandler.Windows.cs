@@ -1227,6 +1227,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!IsInitialVerticalLoopSelectionActive(itemsView))
 				return;
 
+			if (!itemsView.Loop)
+			{
+				FinishStartupWithoutLoop(itemsView);
+				return;
+			}
+
 			// Keep the layout callback registered when a mutation or replacement invalidates the target.
 			if (!ReferenceEquals(CollectionViewSource, source)
 				|| collectionChangeVersion != _collectionChangeVersion || targetIndex != _initialVerticalLoopIndex)

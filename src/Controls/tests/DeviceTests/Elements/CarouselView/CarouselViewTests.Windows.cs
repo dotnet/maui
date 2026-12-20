@@ -778,12 +778,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, null)]
-		[InlineData(true, null)]
-		[InlineData(false, ScrollToMode.Position)]
-		[InlineData(false, ScrollToMode.Element)]
+		[InlineData(false, false, null)]
+		[InlineData(true, false, null)]
+		[InlineData(false, true, null)]
+		[InlineData(false, false, ScrollToMode.Position)]
+		[InlineData(false, false, ScrollToMode.Element)]
 		public async Task NonAnimatedCenteredVerticalLoopPublishesStartupPositionAfterNativeViewChanged(
-			bool disableLoop,
+			bool disableLoopOnNativeViewChanged,
+			bool disableLoopOnPositionChanged,
 			ScrollToMode? invalidRequest)
 		{
 			SetupBuilder();
@@ -792,7 +794,12 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.IsScrollAnimated = false;
 			carouselView.CurrentItem = items[1];
 			var notifications = new List<string>();
-			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			carouselView.PositionChanged += (_, args) =>
+			{
+				notifications.Add($"position {args.CurrentPosition}");
+				if (disableLoopOnPositionChanged && args.CurrentPosition == 1)
+					carouselView.Loop = false;
+			};
 			carouselView.HandlerChanged += (_, _) =>
 			{
 				if (carouselView.Handler is not CarouselViewHandler handler)
@@ -815,7 +822,7 @@ namespace Microsoft.Maui.DeviceTests
 
 						scrollViewer.ViewChanged -= OnViewChanged;
 						notifications.Add($"native {carouselView.Position}");
-						if (disableLoop)
+						if (disableLoopOnNativeViewChanged)
 							carouselView.Loop = false;
 						else if (invalidRequest == ScrollToMode.Position)
 							carouselView.ScrollTo(items.Length, position: ScrollToPosition.Start, animate: false);
@@ -828,7 +835,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				if (disableLoop)
+				if (disableLoopOnNativeViewChanged || disableLoopOnPositionChanged)
 				{
 					Assert.True(await Wait(() => !carouselView.Loop && !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 					Assert.Equal("native 0", notifications[0]);
