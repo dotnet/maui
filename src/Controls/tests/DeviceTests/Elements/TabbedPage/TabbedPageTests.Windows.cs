@@ -3355,7 +3355,12 @@ namespace Microsoft.Maui.DeviceTests
 					item.IsEnabled = false;
 					UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(item, UI.Xaml.Automation.Peers.AccessibilityView.Raw);
 					await Task.Run(() => model.BadgeText = "7");
-					await AssertionExtensions.AssertEventually(() => item.InfoBadge.Value == 7);
+					// Drain the UI work posted by the worker-thread property notifications before checking the badge.
+					var badgeUpdateDispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(item.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+						() => badgeUpdateDispatched.TrySetResult()));
+					await badgeUpdateDispatched.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(7, item.InfoBadge.Value);
 					Assert.Same(nativeBackground, item.Background);
 					Assert.False(item.IsEnabled);
 					Assert.Equal(UI.Xaml.Automation.Peers.AccessibilityView.Raw,
