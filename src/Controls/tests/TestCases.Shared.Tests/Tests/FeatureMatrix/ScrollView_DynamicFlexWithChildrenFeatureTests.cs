@@ -88,23 +88,31 @@ public class ScrollView_DynamicFlexWithChildrenFeatureTests : _GalleryUITest
 	[Test, Order(6)]
 	public void VerifyFlexWithResizesCorrectly_AfterAddingAndRemovingWithColumnDirection()
 	{
-		App.WaitForElement("ScrollViewWithDynamicFlexLayout");
+		const string scrollView = "ScrollViewWithDynamicFlexLayout";
+		App.WaitForElement(scrollView);
 		App.WaitForElement("ColumnButton");
 		App.Tap("ColumnButton");
 		App.WaitForElement("AddButton");
+		var initialHeight = App.FindElement(scrollView).GetRect().Height;
 
 		for (int i = 0; i < 8; i++)
 		{
 			App.Tap("AddButton");
 		}
 
+		App.WaitForElement("Label 4");
+		Assert.That(() => App.FindElement(scrollView).GetRect().Height,
+			Is.GreaterThan(initialHeight).After(2000, 100));
 		App.WaitForElement("RemoveButton");
 
 		for (int i = 0; i < 8; i++)
 		{
 			App.Tap("RemoveButton");
 		}
-		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+
+		App.WaitForNoElement("Label 4");
+		Assert.That(() => App.FindElement(scrollView).GetRect().Height,
+			Is.EqualTo(initialHeight).After(2000, 100));
 	}
 #endif
 }
