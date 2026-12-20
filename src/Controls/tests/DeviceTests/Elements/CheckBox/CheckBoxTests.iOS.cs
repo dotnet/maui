@@ -1,10 +1,7 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
-using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -12,49 +9,56 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(RunInNewWindowCollection)]
 	public partial class CheckBoxTests
 	{
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task RemovingCheckBoxDisconnectsHostedSwitchUnlessDisconnectIsManual(bool manualDisconnect)
+		[Fact]
+		public Task HostedSwitchStopsObservingWindowNotificationsWhenItsLayoutIsRemoved()
 		{
 			var content = new Switch();
-			if (manualDisconnect)
-				HandlerProperties.SetDisconnectPolicy(content, HandlerDisconnectPolicy.Manual);
-
 			var checkBox = new CheckBox { Content = content };
-			var layout = new VerticalStackLayout { Children = { checkBox } };
+			var inner = new VerticalStackLayout { Children = { checkBox } };
+			var layout = new VerticalStackLayout { Children = { inner } };
 
 			return AttachAndRun(layout, _ =>
 			{
+				var handler = Assert.IsType<SwitchHandler>(content.Handler);
 				for (var i = 0; i < 3; i++)
 				{
-					var oldHandler = Assert.IsType<SwitchHandler>(content.Handler);
-					var oldRoot = Assert.IsAssignableFrom<UIView>(oldHandler.ContainerView);
-					Assert.NotNull(oldRoot.Superview);
+					Assert.True(handler.IsObservingWindowNotifications);
+					Assert.True(layout.Remove(inner));
+					Assert.Same(inner, checkBox.Parent);
+					Assert.False(handler.IsObservingWindowNotifications);
 
-					Assert.True(layout.Remove(checkBox));
-					Assert.Same(checkBox, content.Parent);
-					if (manualDisconnect)
-					{
-						Assert.Same(oldHandler, content.Handler);
-						Assert.NotNull(oldHandler.PlatformView);
-					}
-					else
-					{
-						Assert.Null(content.Handler);
-						Assert.Null(oldHandler.PlatformView);
-						Assert.Null(oldRoot.Superview);
-					}
-
-					layout.Add(checkBox);
-					var currentHandler = Assert.IsType<SwitchHandler>(content.Handler);
-					Assert.NotNull(Assert.IsAssignableFrom<UIView>(currentHandler.ContainerView).Superview);
-					if (!manualDisconnect)
-						Assert.NotSame(oldHandler, currentHandler);
+					layout.Add(inner);
+					Assert.Same(handler, content.Handler);
 				}
 
-				if (manualDisconnect)
-					HandlerProperties.SetDisconnectPolicy(content, HandlerDisconnectPolicy.Automatic);
+				Assert.True(handler.IsObservingWindowNotifications);
+				checkBox.Content = null;
+				Assert.Null(content.Handler);
+				Assert.False(handler.IsObservingWindowNotifications);
+			});
+		}
+
+		[Fact]
+		public Task MovingCheckBoxBetweenLayoutsPreservesHostedWebView()
+		{
+			var content = new WebView { Source = new HtmlWebViewSource { Html = "<p>Content</p>" } };
+			var checkBox = new CheckBox { Content = content };
+			var source = new VerticalStackLayout { Children = { checkBox } };
+			var destination = new VerticalStackLayout();
+			var layout = new VerticalStackLayout { Children = { source, destination } };
+
+			return AttachAndRun(layout, _ =>
+			{
+				var native = Assert.IsAssignableFrom<WebKit.WKWebView>(content.Handler.PlatformView);
+				Assert.NotNull(native.Window);
+
+				Assert.True(source.Remove(checkBox));
+				destination.Add(checkBox);
+
+				Assert.Same(checkBox, content.Parent);
+				Assert.Same(destination, checkBox.Parent);
+				Assert.Same(native, content.Handler.PlatformView);
+				Assert.NotNull(native.Window);
 			});
 		}
 
