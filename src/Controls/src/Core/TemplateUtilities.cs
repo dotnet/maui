@@ -133,8 +133,8 @@ namespace Microsoft.Maui.Controls
 				// Keep attached flyouts parented so their items inherit the owner's binding context.
 				if (child is FlyoutBase ||
 					(swipeView is not null &&
-					 (child is swipeView.RightItems || child is swipeView.LeftItems ||
-					  child is swipeView.TopItems || child is swipeView.BottomItems)))
+					 (child == swipeView.RightItems || child == swipeView.LeftItems ||
+					  child == swipeView.TopItems || child == swipeView.BottomItems)))
 				{
 					childIndex--;
 					continue;
