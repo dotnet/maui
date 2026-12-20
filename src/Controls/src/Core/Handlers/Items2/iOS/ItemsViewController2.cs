@@ -15,7 +15,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2
 {
-	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener, ILayoutInvalidationListener
+	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener, Items.ILayoutInvalidationListener
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -120,6 +120,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				ItemsSource?.Dispose();
 
 				((IUIViewLifeCycleEvents)CollectionView).MovedToWindow -= MovedToWindow;
+				if (CollectionView is Items.MauiCollectionView invalidatedView)
+				{
+					invalidatedView.LayoutInvalidationListener = null;
+				}
 #if MACCATALYST
 				if (CollectionView is Items.MauiCollectionView mauiCollectionView)
 				{
@@ -261,6 +265,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.LoadView();
 			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
+			collectionView.LayoutInvalidationListener = this;
 			CollectionView = collectionView;
 		}
 
@@ -329,9 +334,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollLayoutDepth > 0 || _layoutInvalidationDepth > 0 ||
 			CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
 
-		void ILayoutInvalidationListener.LayoutInvalidating() => _layoutInvalidationDepth++;
+		void Items.ILayoutInvalidationListener.LayoutInvalidating() => _layoutInvalidationDepth++;
 
-		void ILayoutInvalidationListener.LayoutInvalidated()
+		void Items.ILayoutInvalidationListener.LayoutInvalidated()
 		{
 			_layoutInvalidationDepth--;
 			OnLayoutInvalidated();

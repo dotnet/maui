@@ -603,7 +603,7 @@ internal static class LayoutFactory2
 
 		public override void InvalidateLayout(UICollectionViewLayoutInvalidationContext context)
 		{
-			var listener = CollectionView?.DataSource as ILayoutInvalidationListener;
+			var listener = (CollectionView as MauiCollectionView)?.LayoutInvalidationListener;
 			listener?.LayoutInvalidating();
 			try
 			{
