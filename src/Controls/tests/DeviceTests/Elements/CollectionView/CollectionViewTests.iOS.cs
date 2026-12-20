@@ -1207,11 +1207,13 @@ namespace Microsoft.Maui.DeviceTests
 				Header = onlyHeaderVisible ? new BoxView { HeightRequest = 2000 } : null,
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var nativeView = handler.Controller.CollectionView;
 				Assert.True(Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate).CanSkipVisibleItems);
-				Assert.Equal(onlyHeaderVisible, nativeView.IndexPathsForVisibleItems.Length == 0);
+				// The first layout can still use the header's estimated size and show items below it.
+				await AssertEventually(() => onlyHeaderVisible == (nativeView.IndexPathsForVisibleItems.Length == 0),
+					message: "The header should hide the items once it is laid out at its measured size.");
 
 				nativeView.SetContentOffset(new CGPoint(0, 500), false);
 
