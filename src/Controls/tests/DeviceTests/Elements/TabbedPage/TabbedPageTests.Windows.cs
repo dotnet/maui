@@ -3541,20 +3541,37 @@ namespace Microsoft.Maui.DeviceTests
 
 					var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
 					var property = WContentPresenter.ContentProperty;
-					var binding = new UI.Xaml.Data.Binding
+					UI.Xaml.Data.Binding BindSource() => new UI.Xaml.Data.Binding
 					{
 						Source = native,
 						Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
 						Mode = UI.Xaml.Data.BindingMode.OneWay,
 					};
+					var plain = new WContentPresenter();
+					var replacing = new WContentPresenter();
+					var grid = Assert.IsType<UI.Xaml.Controls.Grid>(titleArea.Child);
+					grid.Children.Add(native);
+					grid.Children.Add(plain);
+					grid.Children.Add(replacing);
+					await replacing.OnLoadedAsync();
+					plain.SetBinding(property, BindSource());
+					replacing.SetBinding(property, new UI.Xaml.Data.Binding
+					{
+						Source = new UI.Xaml.Controls.Border(),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					});
+					replacing.SetBinding(property, BindSource());
+					var binding = BindSource();
 					presenter.SetBinding(property, binding);
 					native.Content = "Before TitleView change";
+					Console.WriteLine($"TITLE_PROBE before: title={presenter.Content}; plain={plain.Content}; replacing={replacing.Content}");
 					await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
 
 					control.TitleView = new Label { Text = "Other title" };
 					Assert.Same(view, converter.Value);
 					Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
 					native.Content = "Updated native title";
+					Console.WriteLine($"TITLE_PROBE after: title={presenter.Content}; plain={plain.Content}; replacing={replacing.Content}");
 					await AssertEventually(() => Equals("Updated native title", presenter.Content));
 				}, MauiContext);
 			});
