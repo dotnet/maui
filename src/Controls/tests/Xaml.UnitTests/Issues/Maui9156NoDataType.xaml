@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             xmlns:maui="http://schemas.microsoft.com/dotnet/2021/maui"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui9156NoDataType">
+    <VerticalStackLayout>
+        <Label x:Name="source" local:Maui9156Layout.Tag="initial" />
+        <Label x:Name="tagLabel" Text="{Binding (local:Maui9156Layout.Tag)}" />
+        <Label x:Name="backButtonLabel" Text="{Binding (maui:NavigationPage.HasBackButton), FallbackValue=missing}" />
+        <Label x:Name="visualStatesLabel" Text="{Binding (maui:VisualStateManager.VisualStateGroups), FallbackValue=missing}" />
+    </VerticalStackLayout>
+</ContentPage>

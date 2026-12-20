@@ -81,6 +81,10 @@ public sealed record Setter(
 					AddPatternMatchingExpression("{}");
 				}
 
+				// A terminal attached property is assigned on its receiver, not on its value.
+				if (isLastPart && innerPart is AttachedPropertyAccess)
+					continue;
+
 				var copyBackTarget = accessAccumulator;
 				accessAccumulator = Extend(accessAccumulator, innerPart);
 
@@ -146,6 +150,7 @@ public sealed record Setter(
 		{
 			MemberAccess { IsValueType: true, Kind: not AccessorKind.Field } => true,
 			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
+			AttachedPropertyAccess { PropertyType.IsValueType: true } => true,
 			_ => false,
 		};
 	}
@@ -156,6 +161,8 @@ public sealed record Setter(
 			MemberAccess { Kind: AccessorKind.Field, IsSetterAccessible: false } memberAccess => $"{CreateUnsafeFieldAccessorMethodName(memberAccess.MemberName)}({accessAccumulator}) = {assignedValueExpression};",
 			MemberAccess { Kind: AccessorKind.Property, IsSetterAccessible: false } memberAccess => $"{CreateUnsafePropertyAccessorSetMethodName(memberAccess.MemberName)}({accessAccumulator}, {assignedValueExpression});",
 			MemberAccess memberAccess => $"{accessAccumulator}.{memberAccess.MemberName} = {assignedValueExpression};",
+			AttachedPropertyAccess attached => $"{accessAccumulator}.SetValue({attached.FieldExpression}, {assignedValueExpression});",
+			ConditionalAccess { Part: AttachedPropertyAccess attached } => $"{accessAccumulator}.SetValue({attached.FieldExpression}, {assignedValueExpression});",
 			IndexAccess indexAccess => $"{AccessExpressionBuilder.ExtendExpression(accessAccumulator, indexAccess)} = {assignedValueExpression};",
 			_ => $"{accessAccumulator} = {assignedValueExpression};",
 		};
