@@ -906,7 +906,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1));
+				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, 1, items[1]));
 				Assert.Equal(1, requests);
 				Assert.False(carouselView.Loop);
 				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
@@ -973,7 +973,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition, replacement[expectedPosition]);
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 				Assert.True(sourceReplaced);
 				Assert.True(disableLoop ? position == expectedPosition : position >= replacement.Length);

@@ -146,7 +146,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
-			_nonLoopStartupScrollRequest = null;
+			CancelNonLoopStartupScroll();
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
@@ -194,7 +194,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (itemTemplate == null)
 				return;
 
-			_nonLoopStartupScrollRequest = null;
+			CancelNonLoopStartupScroll();
 			if (_initialVerticalLoopScrollPending && CollectionViewSource is not null)
 			{
 				var itemsView = ItemsView;
@@ -493,7 +493,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_nonLoopStartupScrollRequest is not null && !ReferenceEquals(args, _nonLoopStartupScrollRequest)
 				&& CollectionViewSource is not null && IsValidStartupScrollRequest(args))
-				_nonLoopStartupScrollRequest = null;
+				CancelNonLoopStartupScroll();
 
 			if (_collectionScrollTargetItem is not null
 				&& (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition))
@@ -934,14 +934,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void RebuildFiniteStartupSource()
 		{
 			// Windows doesn't map Loop changes, so replace the looping source before scrolling.
-			if (_loopableCollectionView?.IsLoopingEnabled != true)
+			if (_loopableCollectionView?.IsLoopingEnabled != true
+				|| ((IElementHandler)this).PlatformView is not ListViewBase list
+				|| ((IElementHandler)this).VirtualView is not CarouselView itemsView)
 				return;
 
 			_replacingStartupLoopSource = true;
 			try
 			{
 				_loopableCollectionView.CleanUp();
-				UpdateLoop();
+				// Detach the repeating projection before its backing view is cleared.
+				list.ItemsSource = null;
+				if (ReferenceEquals(((IElementHandler)this).PlatformView, list)
+					&& ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+					UpdateLoop();
 			}
 			finally
 			{
@@ -951,27 +957,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void QueueNonLoopStartupScroll(ScrollToRequestEventArgs args)
 		{
-			var source = CollectionViewSource;
-			var itemsView = ItemsView;
+			CancelNonLoopStartupScroll();
 			var list = ListViewBase;
 			_nonLoopStartupScrollRequest = args;
 
 			// A ViewChanged observer can replace the source while WinUI is still committing the old view.
-			if (!list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ScrollAfterLayout))
-				ScrollAfterLayout();
+			list.LayoutUpdated += OnNonLoopStartupLayoutUpdated;
+			list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+				() =>
+				{
+					if (ReferenceEquals(_nonLoopStartupScrollRequest, args))
+						OnNonLoopStartupLayoutUpdated(null, null);
+				});
+		}
 
-			void ScrollAfterLayout()
-			{
-				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
-					|| !ReferenceEquals(((IElementHandler)this).PlatformView, list)
-					|| !ReferenceEquals(CollectionViewSource, source)
-					|| !ReferenceEquals(_nonLoopStartupScrollRequest, args))
-					return;
+		void OnNonLoopStartupLayoutUpdated(object sender, object args)
+		{
+			if (_nonLoopStartupScrollRequest is not { } request
+				|| ((IElementHandler)this).PlatformView is not ListViewBase { IsLoaded: true } list
+				|| _scrollViewer?.ViewportHeight is not > 0
+				|| list.ItemsPanelRoot is not ItemsStackPanel { FirstVisibleIndex: >= 0 } panel
+				|| list.ContainerFromIndex(panel.FirstVisibleIndex) is not FrameworkElement { ActualHeight: > 0 })
+				return;
 
-				list.UpdateLayout();
-				if (ReferenceEquals(CollectionViewSource, source) && ReferenceEquals(_nonLoopStartupScrollRequest, args))
-					ScrollToNonLoopStartupTarget(args).FireAndForget(this);
-			}
+			list.LayoutUpdated -= OnNonLoopStartupLayoutUpdated;
+			ScrollToNonLoopStartupTarget(request).FireAndForget(this);
+		}
+
+		void CancelNonLoopStartupScroll()
+		{
+			if (_nonLoopStartupScrollRequest is null)
+				return;
+
+			_nonLoopStartupScrollRequest = null;
+			if (ListViewBase is { } list)
+				list.LayoutUpdated -= OnNonLoopStartupLayoutUpdated;
 		}
 
 		async Task ScrollToNonLoopStartupTarget(ScrollToRequestEventArgs args)
