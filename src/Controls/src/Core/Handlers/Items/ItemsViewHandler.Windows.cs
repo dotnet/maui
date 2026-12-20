@@ -464,6 +464,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_scrollViewer.ViewChanged -= ScrollViewChanged;
 				_scrollViewer = null;
 			}
+
+			// The replacement control's ScrollViewer starts at the origin; don't report deltas relative to the old one.
+			_previousHorizontalOffset = 0;
+			_previousVerticalOffset = 0;
 		}
 
 		void RemoveEmptyView()
@@ -570,8 +574,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_scrollViewer = scrollViewer;
 			_scrollViewer.ViewChanged += ScrollViewChanged;
-			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
-			_previousVerticalOffset = scrollViewer.VerticalOffset;
 		}
 
 		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
