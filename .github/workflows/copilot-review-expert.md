@@ -46,6 +46,7 @@ on:
       id: command
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         script: |
           core.setOutput('authorized', 'false');
           if (process.env.GITHUB_RUN_ATTEMPT !== '1') {
@@ -222,6 +223,7 @@ jobs:
           PR_NUMBER: ${{ github.event.inputs.pr_number }}
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -279,14 +281,14 @@ jobs:
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
             const errors = await collectErrors();
             const rateLimited = errors.rateLimited;
             const requester = process.env.REQUESTED_BY;
             const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
-            const loopStart = comments.filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
+            const loopStart = comments.filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot(\s+fix-tests)?\s*$/i.test(c.body || '')) ||
               (c.user?.login === 'github-actions[bot]' && (c.body || '').startsWith('## MAUI Autopilot — Started'))).map(c => c.created_at).sort().pop() || '';
             // A rate limit or a model outage is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (errors.modelDown && !rateLimited && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
@@ -353,12 +355,13 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.pre_activation.outputs.review_pr }}
         with:
+          retries: 3
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running')) {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return core.info(`#${number}: maui-expert-autopilot is not running.`);
             }
             if (labels.some(l => l.name === 's/autopilot-retrying'))
@@ -581,7 +584,9 @@ mounted read-only by the firewall, separately from writable runtime scratch.
 Finish and record your independent code-first briefing before opening
 `narrative.json`. Then reconcile PR intent, linked issues, and the complete
 `prior-feedback.json`: review bodies, inline review comments, and issue
-comments. Do not truncate review text. Historical evidence is in
+comments. Do not truncate review text. A `Behavioral Change Disclosure` finding whose change the PR description
+(`narrative.json` `body`) already discloses, with its before → after behavior and the configuration that triggers
+it, is at most `moderate`; whether it needs an opt-in or opt-out is a maintainer decision. Historical evidence is in
 `regression-check/risks.json` when collection succeeded; its absence or a
 context gap is not CLEAN. Verify suspected reverts against source/history.
 Missing historical cross-reference data is a disclosed context limitation, not

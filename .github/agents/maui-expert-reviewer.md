@@ -490,7 +490,7 @@ Changes that make existing, working apps look or behave differently without any 
 
 **Every finding in this dimension MUST name the before → after observable behavior** (what a user sees or what app code observes), the configuration that triggers it (for example "every Android `ScrollView` that receives safe-area padding"), and the opt-in or opt-out mechanism the PR is missing. No before → after statement → no finding.
 
-Report all findings at `[major]`. This dimension does not escalate to `[critical]`.
+Report an undisclosed change at `[major]`. This dimension does not escalate to `[critical]`. A change the PR description already discloses, naming its before → after behavior and the configuration that triggers it (for example in the `Behavioral changes` section MAUI Autopilot maintains), is at most `[moderate]`: whether it also needs an opt-in or opt-out is a maintainer decision, so name the missing mechanism as a suggestion.
 
 - CHECK: A handler's `CreatePlatformView`/`ConnectHandler`, or a platform view's constructor, does not unconditionally override a native platform default (clipping such as `SetClipToPadding`/`SetClipChildren`/`ClipsToBounds`, inset adjustment, over-scroll, focusability, accessibility importance, and similar) without tying it to a cross-platform property or an explicit opt-in. Example: `scrollView.SetClipToPadding(false)` in `ScrollViewHandler.Android.cs` changed rendering for every Android `ScrollView` (#40389, reverted by #40539)
 - CHECK: Changed default values (`BindableProperty.Create` defaults, mapper-applied defaults, layout/measure defaults) are called out as behavioral changes
@@ -667,7 +667,7 @@ For each potential finding from Wave 1:
 - `major` — incorrect behavior visible to users, memory leak, performance regression on hot path
 - `moderate` — suboptimal pattern, missing edge case, API design concern
 - `minor` — style, simplification opportunity, documentation gap
-- When a dimension defines an explicit severity cap (e.g. Input and Path Correctness (#31) and Behavioral Change Disclosure (#32) report every finding at `[major]` and do not escalate to `[critical]`), that per-dimension cap takes precedence over the general rubric above for findings in that dimension.
+- When a dimension defines an explicit severity cap (e.g. Input and Path Correctness (#31) reports every finding at `[major]`, and Behavioral Change Disclosure (#32) reports undisclosed changes at `[major]` and disclosed ones at most at `[moderate]`; neither escalates to `[critical]`), that per-dimension cap takes precedence over the general rubric above for findings in that dimension.
 
 ### Wave 3 — Record and Post Findings
 
@@ -694,7 +694,7 @@ Each entry has exactly 3 fields matching the GitHub Pull Request Review API:
 
 Rules:
 - Group related findings on adjacent lines into a single entry
-- Behavioral Change Disclosure (#32) findings are counted as breaking changes in the review's summary comment, which links their locations; a finding counts only when its `**[major] Behavioral Change Disclosure**` label starts a line, so in a grouped entry start the #32 part on its own line
+- Behavioral Change Disclosure (#32) findings are counted as breaking changes in the review's summary comment, which links their locations; a finding counts only when its `**[major] Behavioral Change Disclosure**` label (or `[moderate]` for a disclosed change) starts a line, so in a grouped entry start the #32 part on its own line
 - Limit to ≤15 findings — prioritize by severity; at equal severity keep Behavioral Change Disclosure (#32) findings first
 - Exception to the ≤15 cap: from Input and Path Correctness (#31), if present among validated findings, retain at least one representative committed-credential finding and one archive/path-escape finding — these are posted **in addition to** the top-15 (the set may reach 17); they are never swapped in for, and never displace, a higher-severity finding from another dimension
 - Exclude findings already present in existing PR comments (checked in Wave 0 step 5)

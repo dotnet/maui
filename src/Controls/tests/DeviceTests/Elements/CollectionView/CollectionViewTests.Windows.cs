@@ -2393,9 +2393,17 @@ namespace Microsoft.Maui.DeviceTests
 				var scroller = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
 				Assert.NotNull(scroller);
 				double GetOffset() => horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset;
-				await AssertEventually(() => (horizontal ? scroller.ScrollableWidth : scroller.ScrollableHeight) > 400);
-				Assert.True(scroller.ChangeView(horizontal ? 400 : null, horizontal ? null : 400, null, disableAnimation: true));
-				await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+				var initialOffset = GetOffset();
+				handler.PlatformView.StartBringItemIntoView(20, new UI.Xaml.BringIntoViewOptions
+				{
+					AnimationDesired = false,
+					HorizontalAlignmentRatio = 0,
+					VerticalAlignmentRatio = 0
+				});
+				await AssertEventually(() => GetOffset() > initialOffset + 100);
+				await DrainLayout();
+				var offsetBeforeObservationChange = GetOffset();
+				Assert.True(offsetBeforeObservationChange > initialOffset + 100);
 
 				foreach (var enable in new[] { true, false })
 				{
@@ -2408,15 +2416,19 @@ namespace Microsoft.Maui.DeviceTests
 						collectionView.ItemTapped -= OnTap;
 					Assert.NotSame(rows, handler.PlatformView.ItemsSource);
 
-					// Observe the settled view, not the offset before WinUI lays out the replacement source.
+					await DrainLayout();
+					await AssertEventually(() => Math.Abs(GetOffset() - offsetBeforeObservationChange) < 1);
+					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+				}
+
+				async Task DrainLayout()
+				{
 					handler.PlatformView.UpdateLayout();
 					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 					Assert.True(scroller.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
 					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
-					await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
-					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
-					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
-					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
 				}
 			});
 		}
@@ -3534,7 +3546,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				await AssertEventually(() => platform.SelectedItems.Count() == 2, message: "The initial selection never reached the native view.");
 				await DrainSelectionQueue();
 				var reset = false;
 				platform.SelectionChanged += OnNativeSelectionChanged;
@@ -3542,14 +3554,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					platform.Deselect(0);
 					platform.Select(1);
-					await AssertEventually(() => reset);
+					await AssertEventually(() => reset, message: "The native replacement was never selected.");
 				}
 				finally
 				{
 					platform.SelectionChanged -= OnNativeSelectionChanged;
 				}
 
-				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement));
+				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
+					message: "The reset dropped the pending native replacement from SelectedItems.");
 				AssertSelection();
 				secondSibling.Clear();
 				await DrainSelectionQueue();
@@ -4556,7 +4569,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 				{
-					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - 1)
+					// Realizing the header can first shift the offset by a few pixels inside ScrollToGroup's own layout;
+					// wait for the scroll to the header, which moves the view left by more than a viewport.
+					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - scroll.ViewportWidth)
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.

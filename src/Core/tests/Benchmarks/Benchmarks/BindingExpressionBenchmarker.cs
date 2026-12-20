@@ -13,6 +13,12 @@ namespace Microsoft.Maui.Benchmarks
 		Entry _indexedWriteTarget;
 		Label _contextTarget;
 		Label _indexTarget;
+		Source _parentSource;
+		Label _childTarget;
+		Label _applyTarget;
+		Label _contextChangeTarget;
+		readonly Source[] _parents = { new() { Child = new() { Value = "value" } }, new() { Child = new() { Value = "value" } } };
+		readonly Source[] _children = { new() { Value = "value" }, new() { Value = "value" } };
 		readonly object[] _contexts = { new(), new() };
 
 		[GlobalSetup]
@@ -29,6 +35,12 @@ namespace Microsoft.Maui.Benchmarks
 			_writeTarget.SetBinding(Entry.TextProperty, new Binding(nameof(Source.Value), BindingMode.TwoWay, source: new Source()));
 			_indexedWriteTarget = new Entry();
 			_indexedWriteTarget.SetBinding(Entry.TextProperty, new Binding("[0]", BindingMode.TwoWay, source: new Source()));
+			_parentSource = new Source { Child = _children[0] };
+			_childTarget = new Label();
+			_childTarget.SetBinding(Label.TextProperty, new Binding("Child.Value", source: _parentSource));
+			_applyTarget = new Label();
+			_contextChangeTarget = new Label();
+			_contextChangeTarget.SetBinding(Label.TextProperty, new Binding("Child.Value"));
 		}
 
 		[GlobalCleanup]
@@ -39,6 +51,43 @@ namespace Microsoft.Maui.Benchmarks
 		{
 			for (int i = 0; i < Iterations; i++)
 				BindableObject.SetInheritedBindingContext(_source, _contexts[i & 1]);
+		}
+
+		[Benchmark(OperationsPerInvoke = Iterations)]
+		public void SetAndRemoveBinding()
+		{
+			for (int i = 0; i < Iterations; i++)
+			{
+				_applyTarget.SetBinding(Label.TextProperty, new Binding(nameof(Source.Value), source: _source));
+				_applyTarget.RemoveBinding(Label.TextProperty);
+			}
+		}
+
+		[Benchmark(OperationsPerInvoke = Iterations)]
+		public void SetAndRemoveNestedBinding()
+		{
+			for (int i = 0; i < Iterations; i++)
+			{
+				_applyTarget.SetBinding(Label.TextProperty, new Binding("Child.Value", source: _parentSource));
+				_applyTarget.RemoveBinding(Label.TextProperty);
+			}
+		}
+
+		[Benchmark(OperationsPerInvoke = Iterations)]
+		public void ChangeTargetBindingContext()
+		{
+			for (int i = 0; i < Iterations; i++)
+				_contextChangeTarget.BindingContext = _parents[i & 1];
+		}
+
+		[Benchmark(OperationsPerInvoke = Iterations)]
+		public void ChangeIntermediateSource()
+		{
+			for (int i = 0; i < Iterations; i++)
+			{
+				_parentSource.Child = _children[i & 1];
+				_parentSource.Raise(nameof(Source.Child));
+			}
 		}
 
 		[Benchmark(OperationsPerInvoke = Iterations)]
@@ -74,6 +123,8 @@ namespace Microsoft.Maui.Benchmarks
 			readonly string[] _values = new string[2];
 
 			public string Value { get; set; }
+
+			public Source Child { get; set; }
 
 			public string this[int index]
 			{

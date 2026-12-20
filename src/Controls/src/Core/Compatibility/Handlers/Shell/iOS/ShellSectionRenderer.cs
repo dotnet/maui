@@ -956,7 +956,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetMoreNavigationBackAction(UIViewController controller)
 		{
-			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+			if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
+				controller.NavigationItem.BackAction is null)
 				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
 		}
 
@@ -1234,7 +1235,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tasks = self._completionTasks;
 				var popTask = self._popCompletionTask;
 
-				if (tasks.TryGetValue(viewController, out var source))
+				// UIKit can report a nil controller when the stack moved into the tab bar's More controller mid-transition.
+				if (viewController is not null && tasks.TryGetValue(viewController, out var source))
 				{
 					source.TrySetResult(true);
 					tasks.Remove(viewController);

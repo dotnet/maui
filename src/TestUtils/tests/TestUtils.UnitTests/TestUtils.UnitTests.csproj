@@ -9,8 +9,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- The linked headless runner falls back to Controls' application dispatcher; this project only references Core. -->
+    <DefineConstants>$(DefineConstants);MAUI_HEADLESS_RUNNER_WITHOUT_CONTROLS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../Core/src/Core.csproj" />
     <ProjectReference Include="../../src/UITest.Appium/UITest.Appium.csproj" />
     <ProjectReference Include="../ProcessTestHelper/ProcessTestHelper.csproj" />
   </ItemGroup>
@@ -21,6 +24,7 @@
     <Compile Include="../../src/DeviceTests/RepeatAttribute.cs" Link="RepeatAttribute.cs" />
     <Compile Include="../../src/DeviceTests.Runners/NativeTestArguments.cs" Link="NativeTestArguments.cs" />
     <Compile Include="../../src/DeviceTests.Runners/HeadlessRunner/HeadlessTestRunner.cs" Link="HeadlessTestRunner.cs" />
+    <Compile Include="../../src/DeviceTests.Runners/HeadlessRunner/TestHangWatchdog.cs" Link="TestHangWatchdog.cs" />
     <Compile Include="../../src/DeviceTests.Runners/HeadlessRunnerOptions.cs" Link="HeadlessRunnerOptions.cs" />
     <Compile Include="../../src/DeviceTests.Runners/TestOptions.cs" Link="TestOptions.cs" />
     <Compile Include="../../src/DeviceTests.Runners/WindowsUiTestFramework.Windows.cs" Link="WindowsUiTestFramework.cs" />

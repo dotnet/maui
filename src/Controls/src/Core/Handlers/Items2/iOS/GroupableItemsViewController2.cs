@@ -254,8 +254,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 
 			var layout = collectionView.CollectionViewLayout;
-			using var initialPath = NSIndexPath.FromItemSection(0, section);
-			var targetGroup = source.Group(initialPath);
+			// UIKit can return a shared index path. Disposing its managed peer invalidates
+			// it for other consumers, including a reentrant layout for the same header.
+			var path = NSIndexPath.FromItemSection(0, section);
+			var targetGroup = source.Group(path);
 			var template = ItemsView.GroupHeaderTemplate;
 			const int maxCorrections = 16;
 			int corrections = 0;
@@ -313,7 +315,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				frame = default;
 				LayoutGroupHeaderIfNeeded(collectionView);
 
-				using var path = NSIndexPath.FromItemSection(0, section);
 				if (!IsCurrentTarget(path))
 					return false;
 
@@ -478,12 +479,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal override void NativeScrolled(bool reenteredScrolled)
 		{
 			// Both preflight and correction layout can raise Scrolled. A scroll from that callback
-			// takes precedence, unlike the layout notification that raised it.
+			// takes precedence, unlike the layout notification that raised it. That includes a layout
+			// UIKit runs before the queued correction.
 			if ((reenteredScrolled && _groupHeaderLookup is { } lookup &&
 				 lookup.Request == CurrentScrollRequest && ScrolledNotificationDepth > lookup.ScrolledDepth) ||
-				(!IsInScrollLayout &&
-				 ((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
-				  (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))))
+				(_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest &&
+				 (!IsInScrollLayout || reenteredScrolled)) ||
+				(!IsInScrollLayout && reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))
 				CancelGroupHeaderScroll();
 		}
 
