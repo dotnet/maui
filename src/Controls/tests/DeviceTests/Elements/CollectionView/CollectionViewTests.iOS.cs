@@ -2083,8 +2083,14 @@ namespace Microsoft.Maui.DeviceTests
 			collectionView.SelectionMode = SelectionMode.Single;
 			collectionView.ItemTappedCommand = new Command(() => { });
 			platform.SelectItem(index, false, UICollectionViewScrollPosition.None);
+			// A tap also reports the selection to the delegate, so SelectedItem owns this row.
+			((UICollectionViewDelegate)platform.Delegate).ItemSelected(platform, index);
+			Assert.Equal("A", collectionView.SelectedItem);
 			collectionView.IsEnabled = false;
-			Assert.Equal(index, Assert.Single(platform.GetIndexPathsForSelectedItems()));
+			// A disabled view turns native selection off (#27749), and UIKit then shows no selected row.
+			// Disabling must still keep the app's selection.
+			Assert.False(platform.AllowsSelection);
+			Assert.Equal("A", collectionView.SelectedItem);
 			collectionView.SelectionMode = SelectionMode.None;
 			Assert.False(platform.AllowsSelection);
 			collectionView.IsEnabled = true;

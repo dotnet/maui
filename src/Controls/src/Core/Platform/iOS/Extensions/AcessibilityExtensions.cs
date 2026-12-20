@@ -71,7 +71,10 @@ internal static class AccessibilityExtensions
 
 		if (!traitState.HasResolvedAccessibilityTarget)
 		{
-			traitState.AccessibilityTarget = FindAccessibilityElement(accessibilityRoot);
+			// UIKit can report a default cell's label as not being an accessibility element until
+			// accessibility is active. The label is still the element that reads the item.
+			traitState.AccessibilityTarget = FindAccessibilityElement(accessibilityRoot) ??
+				(isDefaultItemCell ? GetDefaultCellLabel(cell) : null);
 			traitState.HasResolvedAccessibilityTarget = true;
 		}
 
@@ -101,6 +104,15 @@ internal static class AccessibilityExtensions
 #pragma warning disable CS0618 // The legacy handler remains supported.
 	static bool IsDefaultItemCell(UICollectionViewCell cell) =>
 		cell is (Handlers.Items.DefaultCell or Handlers.Items2.DefaultCell2) && !IsSupplementaryView(cell);
+#pragma warning restore CS0618
+
+#pragma warning disable CS0618 // The legacy handler remains supported.
+	static UILabel? GetDefaultCellLabel(UICollectionViewCell cell) => cell switch
+	{
+		Handlers.Items.DefaultCell defaultCell => defaultCell.Label,
+		Handlers.Items2.DefaultCell2 defaultCell => defaultCell.Label,
+		_ => null
+	};
 #pragma warning restore CS0618
 
 	static bool IsSupplementaryView(UICollectionViewCell cell) =>
