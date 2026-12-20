@@ -391,10 +391,11 @@ on:
           }
           // Bring a branch behind its base up to date, at most twice per loop: rebase (or merge) it, or for a fork maintainers
           // can't push to, continue in a follow-up PR on the latest base (.github/scripts/autopilot-follow-up.js).
+          // Not when the head already has a failed test run: fix it rather than discard the result and rerun every test.
           const MARK = '<!-- maui-expert-autopilot-updated -->';
           const updates = (await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 }))
             .filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(MARK) && c.created_at >= loopStart).length;
-          if ((['review', 'tests', 'fix'].includes(stage) || source === 'tests') && !conflicting && process.env.PUSH_TOKEN && updates < 2) {
+          if (['review', 'tests', 'fix'].includes(stage) && source !== 'tests' && !conflicting && process.env.PUSH_TOKEN && updates < 2) {
             const u = await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-follow-up.js`).update({ github, push: getOctokit(process.env.PUSH_TOKEN), repo, pr, head, core });
             if (u.followUp) {
               await stopLoop('');
