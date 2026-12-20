@@ -147,9 +147,28 @@ elseif ($state.Platform -eq 'ios' -and $state.Device) {
         }
     }
     & xcrun simctl spawn $state.Device log show --last 15m --style compact *> (Join-Path $ResultsDirectory 'simulator.log')
+    # Busy system daemons fill the 15-minute window above, so also keep the test app's own output
+    # (including a hang watchdog's report) for the whole run.
+    $runStart = (Get-Item -LiteralPath $ResultsDirectory).CreationTime.ToString('yyyy-MM-dd HH:mm:ss')
+    & xcrun simctl spawn $state.Device log show --start $runStart --style compact --predicate 'process BEGINSWITH "Microsoft.Maui."' *> (Join-Path $ResultsDirectory 'app.log')
     & xcrun simctl shutdown $state.Device
     & xcrun simctl delete $state.Device
     if ($LASTEXITCODE -ne 0) { throw "Could not delete job-owned simulator $($state.Device)." }
+}
+elseif ($state.Platform -eq 'catalyst') {
+    # The test app runs as a host process, so its native crash reports (including a hang watchdog's
+    # fail-fast) are written to the agent user's DiagnosticReports.
+    $hostReports = Join-Path $HOME 'Library/Logs/DiagnosticReports'
+    if (Test-Path -LiteralPath $hostReports) {
+        $startTime = (Get-Item -LiteralPath $ResultsDirectory).CreationTimeUtc
+        $ownedReports = @(Get-ChildItem -LiteralPath $hostReports -Filter 'Microsoft.Maui.*.ips' -File |
+            Where-Object { $_.LastWriteTimeUtc -ge $startTime })
+        if ($ownedReports.Count) {
+            $destination = Join-Path $ResultsDirectory 'crashes'
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            $ownedReports | Copy-Item -Destination $destination
+        }
+    }
 }
 elseif ($state.Platform -eq 'windows') {
     $ownedPids = [Collections.Generic.HashSet[int]]::new()

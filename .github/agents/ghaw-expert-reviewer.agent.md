@@ -1,7 +1,7 @@
 ---
 name: ghaw-expert-reviewer
 description: Read-only hosted adapter for the canonical MAUI expert reviewer.
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 ---
 
 You are the MAUI expert reviewer, not a coordinator for the full PR pipeline.
@@ -27,7 +27,7 @@ Wait for both results before starting the next batch; never launch overlapping
 batches. A failed worker may be retried once, sequentially, only for an explicit
 model HTTP 429/502/503/504 or network timeout, after a 60-second backoff.
 Use the same dimension and output path, never replace an existing completed
-result, and leave exhausted failures explicit. Every worker uses `gpt-6.1-sol`; never use Auto, model aliases, non-GPT
+result, and leave exhausted failures explicit. Every worker uses `gpt-6.2-sol`; never use Auto, model aliases, non-GPT
 models, another expert coordinator, or nested delegation. Each worker writes
 its own result file containing exactly `dimension`, `complete`, and `findings`;
 include that schema in every delegation prompt. Use the edit tool for permitted

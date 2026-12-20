@@ -309,7 +309,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
+			_displayMode.RestoreAdaptiveSidebarAfterLayout(this);
 			ReconcileMoreNavigationStack();
+			if (_disposed || _disconnected)
+				return;
+
 			_appearanceTracker?.UpdateLayout(this);
 			UpdateNavBarHidden();
 			RegisterVisibleTabViews();
@@ -583,12 +587,29 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				RendererForShellContent(current) is not ShellSectionRenderer renderer)
 				return;
 
+			if (MoreNavigationController is not { } more)
+				return;
+
+			if (_lastShownMoreController?.TryGetTarget(out var previous) == true &&
+				previous.NavigationController is null && more.TopViewController is { } shown &&
+				shown != previous && more.GetTransitionCoordinator() is null)
+			{
+				// Reconcile a completed UIKit pop before the old managed stack can restore it.
+				DidShowViewController(more, shown, false);
+				if (_disposed || _disconnected || ShellItem?.CurrentItem != current || current.IsManagedPopPending)
+					return;
+			}
+
 			bool useMore = renderer.IsMoreTabIndex && this.UsesLegacyMoreNavigation(ShellItem);
 			if (renderer.ReconcileMoreNavigationStack(this, useMore))
 			{
-				var destination = useMore ? MoreNavigationController : (UINavigationController)renderer;
-				if (SelectedViewController != destination)
-					SelectedViewController = destination;
+				if (useMore && more.TopViewController is { } top)
+					(_lastShownMoreController ??= new(top)).SetTarget(top);
+
+				var selected = SelectedViewController;
+				// Select the registered section, not UIKit's synthetic More controller.
+				if (selected != renderer && (!useMore || selected != more))
+					SelectedViewController = renderer;
 			}
 		}
 

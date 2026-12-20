@@ -5,6 +5,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
+using WinRT;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using NativeButton = Microsoft.UI.Xaml.Controls.Button;
@@ -165,7 +166,9 @@ namespace Microsoft.Maui.DeviceTests
 				var flyout = Assert.IsType<NativeMenuFlyout>(native.Flyout);
 				var nativeItem = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(flyout.Items));
 				var nativeClicks = 0;
+				var closed = 0;
 				nativeItem.Click += (_, _) => nativeClicks++;
+				flyout.Closed += (_, _) => closed++;
 				try
 				{
 					invokeButton.Invoke();
@@ -176,16 +179,18 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(item.IsEnabled);
 					Assert.True(peer.IsEnabled());
 					Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
-					await AssertEventually(() => nativeClicks == 1 && !flyout.IsOpen);
+					// WinUI can report IsOpen == false before completing the native close.
+					await AssertEventually(() => nativeClicks == 1 && closed == 1);
 					Assert.Equal(0, commands);
 					Assert.Equal(0, clicks);
 
 					SetEnabled(true);
+					Assert.True(native.IsEnabled);
 					invokeButton.Invoke();
 					await AssertEventually(() => flyout.IsOpen && nativeItem.IsLoaded);
 					peer = FrameworkElementAutomationPeer.CreatePeerForElement(nativeItem);
 					Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
-					await AssertEventually(() => nativeClicks == 2 && !flyout.IsOpen);
+					await AssertEventually(() => nativeClicks == 2 && closed == 2);
 					Assert.Equal(1, commands);
 					Assert.Equal(1, clicks);
 				}
@@ -427,13 +432,14 @@ namespace Microsoft.Maui.DeviceTests
 
 						var disabledSubmenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(disabledSubmenu);
 						Assert.False(disabledSubmenuPeer.IsEnabled());
-						var disabledExpand = Assert.IsAssignableFrom<IExpandCollapseProvider>(disabledSubmenuPeer.GetPattern(PatternInterface.ExpandCollapse));
+						// WinRT can project the submenu peer as its base automation peer type.
+						var disabledExpand = disabledSubmenuPeer.GetPattern(PatternInterface.ExpandCollapse).As<IExpandCollapseProvider>();
 						Assert.Equal(ExpandCollapseState.Collapsed, disabledExpand.ExpandCollapseState);
 						Assert.False(Assert.Single(disabledSubmenu.Items).IsLoaded);
 
 						item = Assert.IsType<NativeMenuFlyoutItem>(Assert.Single(submenu.Items));
 						var submenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(submenu);
-						var expand = Assert.IsAssignableFrom<IExpandCollapseProvider>(submenuPeer.GetPattern(PatternInterface.ExpandCollapse));
+						var expand = submenuPeer.GetPattern(PatternInterface.ExpandCollapse).As<IExpandCollapseProvider>();
 						expand.Expand();
 						await AssertEventually(() => expand.ExpandCollapseState == ExpandCollapseState.Expanded && item.IsLoaded);
 					}

@@ -59,6 +59,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int Section => _section;
 
+		internal IEnumerable GroupSource => _grouped ? _itemsSource : null;
+
 		internal bool TryReuseGroup(IEnumerable group, int section, bool keepUnchangedSections)
 		{
 			if (!_grouped || (!keepUnchangedSections && _itemsSource is IList) ||

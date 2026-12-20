@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		bool _showSidebar;
 		bool _sidebarWasVisible;
 		bool _hidden;
+		bool _restoreSidebarAfterLayout;
 
 		internal bool UsingAdaptiveTabs { get; private set; }
 
@@ -52,6 +53,7 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				UsingAdaptiveTabs = false;
+				_restoreSidebarAfterLayout = false;
 				controller.Mode = _defaultMode;
 				if (managesHorizontalSizeClass)
 					SetHorizontalSizeClassOverride(controller, _defaultHorizontalSizeClassOverride);
@@ -79,6 +81,7 @@ namespace Microsoft.Maui.Platform
 				controller.Mode = mode.Value;
 				_showSidebar = showSidebar;
 				_sidebarWasVisible = showSidebar;
+				_restoreSidebarAfterLayout = false;
 				controller.Sidebar.Hidden = !showSidebar || _hidden;
 			}
 
@@ -109,17 +112,37 @@ namespace Microsoft.Maui.Platform
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
 
-			if (!visible && !_hidden)
-				_sidebarWasVisible = !controller.Sidebar.Hidden;
+			var wasHidden = _hidden;
+			if (!visible && !wasHidden)
+			{
+				_sidebarWasVisible = _restoreSidebarAfterLayout || !controller.Sidebar.Hidden;
+				_restoreSidebarAfterLayout = false;
+			}
 
+			// UIKit can synchronously re-enter the visibility mapper during layout.
+			_hidden = !visible;
 			if (controller.TabBarHidden != !visible)
 				controller.TabBarHidden = !visible;
 			if (!visible && !controller.Sidebar.Hidden)
 				controller.Sidebar.Hidden = true;
-			else if (visible && _hidden)
+			else if (visible && wasHidden)
+			{
 				controller.Sidebar.Hidden = !(_showSidebar || _sidebarWasVisible);
+				_restoreSidebarAfterLayout = (_showSidebar || _sidebarWasVisible) && controller.Sidebar.Hidden;
+				if (_restoreSidebarAfterLayout)
+					controller.View?.SetNeedsLayout();
+			}
+		}
 
-			_hidden = !visible;
+		internal void RestoreAdaptiveSidebarAfterLayout(UITabBarController controller)
+		{
+			if (!_restoreSidebarAfterLayout ||
+				(!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18)))
+				return;
+
+			_restoreSidebarAfterLayout = false;
+			if (UsingAdaptiveTabs && !_hidden)
+				controller.Sidebar.Hidden = false;
 		}
 
 		[SupportedOSPlatform("ios18.0")]

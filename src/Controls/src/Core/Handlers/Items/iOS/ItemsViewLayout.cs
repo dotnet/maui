@@ -416,7 +416,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (OperatingSystem.IsIOSVersionAtLeast(12) || OperatingSystem.IsTvOSVersionAtLeast(12))
 				{
-					return base.GetInvalidationContext(preferredAttributes, originalAttributes);
+					// ShouldInvalidateLayout can ask for an invalidation the flow layout itself would not make (MeasureAllItems
+					// with changed bounds), for example while the collection view is hidden or has no size. UIKit's flow
+					// layout then returns nil, and passing nil back to invalidateLayoutWithContext: throws.
+					return base.GetInvalidationContext(preferredAttributes, originalAttributes)
+						?? new UICollectionViewFlowLayoutInvalidationContext();
 				}
 
 				try
