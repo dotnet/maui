@@ -9,18 +9,18 @@ variables:
   - name: RunTestsMode
     value: 'none'
   - name: RunTestsPullRequest
-    value: ''
+    value: '42018'
   - name: RunTestsHeadSha
     value: ''
   # Pipeline platform ids, comma-separated: android, ios, catalyst, windows.
   - name: RunDeviceTestsPlatforms
-    value: ''
+    value: 'catalyst,ios'
   # Device test scenarios (eng/pipelines/arcade/stage-device-tests.yml project scenario), '+'-separated.
   - name: RunDeviceTestsProjects
-    value: ''
+    value: 'controls'
   # Controls.DeviceTests / Core.DeviceTests categories to skip, '+'-separated; empty runs all of them.
   - name: RunDeviceTestsControlsSkip
-    value: ''
+    value: 'Accessibility+Animations+Application+Behavior+Border+BoxView+Button+CheckBox+Compatibility+ContentView+DatePicker+Dispatcher+Editor+Element+Entry+FlexLayout+FlyoutPage+Frame+Gesture+HybridWebView+Image+Label+Layout+Lifecycle+Map+Mapper+Memory+MenuFlyout+Modal+NavigationPage+Page+PageTransitions+Path+Picker+RadioButton+RefreshView+ScrollView+SearchBar+Shape+Shell+Slider+StyleSheet+SwipeView+Switch+TabbedPage+TemplatedView+TextInput+Toolbar+View+VisualElement+VisualElementTree+WebView+Window+WindowOverlay+Xaml'
   - name: RunDeviceTestsCoreSkip
     value: ''
   # Controls.DeviceTests / Core.DeviceTests categories to run, '+'-separated; informational only, since the

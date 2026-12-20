@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
@@ -13,6 +13,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (element is IActivityIndicator activityIndicator)
 			{
+				if (AppContext.GetData("AIDIAG") is true && activityIndicator.Handler?.PlatformView is MauiActivityIndicator di)
+					Console.WriteLine($"AIDIAG Resume h={di.GetHashCode()} hidden={di.Hidden} anim={di.IsAnimating} win={di.Window is not null}");
 				if (activityIndicator is { IsRunning: true, Visibility: Visibility.Visible } &&
 					activityIndicator.Handler is { PlatformView: MauiActivityIndicator indicator } handler &&
 					(!indicator.IsAnimating || indicator.Hidden))

@@ -62,6 +62,8 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => platformView.VisibleCells.Length > 0);
 				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
 				var reusedCell = false;
+				var failures = new List<(MauiActivityIndicator, string)>();
+				AppContext.SetData("AIDIAG", true);
 
 				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
 				{
@@ -79,11 +81,17 @@ namespace Microsoft.Maui.DeviceTests
 
 						var root = Assert.Single(cell.ContentView.Subviews);
 						var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
-						Assert.False(indicator.Hidden, $"The spinner for item {path.Item} should be visible.");
-						Assert.True(indicator.IsAnimating, $"The spinner for item {path.Item} should be animating.");
+						if (indicator.Hidden || !indicator.IsAnimating)
+							failures.Add((indicator, $"step={index} item={path.Item} h={indicator.GetHashCode()} hidden={indicator.Hidden} anim={indicator.IsAnimating} win={indicator.Window is not null} cellHidden={cell.Hidden} frame={cell.Frame} visibleBounds={platformView.Bounds} offset={platformView.ContentOffset}"));
 					}
 				}
 
+				AppContext.SetData("AIDIAG", false);
+				if (failures.Count > 0)
+				{
+					await Task.Delay(500);
+					Assert.Fail(string.Join("\n", failures.Select(f => $"{f.Item2} -> after500ms hidden={f.Item1.Hidden} anim={f.Item1.IsAnimating} win={f.Item1.Window is not null}")));
+				}
 				Assert.True(reusedCell, "At least one native cell should have displayed two different items.");
 			});
 		}

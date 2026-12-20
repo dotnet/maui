@@ -41,6 +41,32 @@ namespace Microsoft.Maui.Platform
 				StopAnimating();
 		}
 
+		static bool Diag => AppContext.GetData("AIDIAG") is true;
+
+		void Log(string what)
+		{
+			if (Diag)
+				Console.WriteLine($"AIDIAG {what} h={GetHashCode()} hidden={base.Hidden} anim={IsAnimating} win={Window is not null} vv={(IsRunningAndVisible)}\n{Environment.StackTrace}");
+		}
+
+		public override bool Hidden
+		{
+			get => base.Hidden;
+			set { if (value && !base.Hidden) Log("SetHiddenTrue"); base.Hidden = value; }
+		}
+
+		public override void StopAnimating()
+		{
+			Log("StopAnimating");
+			base.StopAnimating();
+		}
+
+		public override void WillMoveToWindow(UIWindow? window)
+		{
+			Log($"WillMoveToWindow({window is not null})");
+			base.WillMoveToWindow(window);
+		}
+
 		protected override void Dispose(bool disposing)
 		{
 			base.Dispose(disposing);
@@ -57,6 +83,7 @@ namespace Microsoft.Maui.Platform
 		public override void MovedToWindow()
 		{
 			base.MovedToWindow();
+			Log("MovedToWindow");
 			_movedToWindow?.Invoke(this, EventArgs.Empty);
 		}
 	}

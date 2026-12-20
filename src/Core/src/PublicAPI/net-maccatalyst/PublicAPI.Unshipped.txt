@@ -5,3 +5,7 @@ override Microsoft.Maui.Platform.WrapperView.HitTest(CoreGraphics.CGPoint point,
 override Microsoft.Maui.Platform.WrapperView.SubviewAdded(UIKit.UIView! uiview) -> void
 override Microsoft.Maui.Platform.WrapperView.WillRemoveSubview(UIKit.UIView! uiview) -> void
 override Microsoft.Maui.Platform.MauiTextField.CanBecomeFirstResponder.get -> bool
+override Microsoft.Maui.Platform.MauiActivityIndicator.Hidden.get -> bool
+override Microsoft.Maui.Platform.MauiActivityIndicator.Hidden.set -> void
+override Microsoft.Maui.Platform.MauiActivityIndicator.StopAnimating() -> void
+override Microsoft.Maui.Platform.MauiActivityIndicator.WillMoveToWindow(UIKit.UIWindow? window) -> void
