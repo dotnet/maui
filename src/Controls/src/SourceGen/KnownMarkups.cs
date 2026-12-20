@@ -659,6 +659,7 @@ internal class KnownMarkups
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
 					InlinedValues = inlinedValues,
+					InferredAttachedPropertySource = inferredAttachedPropertySource,
 				};
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{

@@ -19,6 +19,23 @@ public partial class Maui9156NoDataType : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void AttachedGetterCanTakeANarrowerTypeThanInferredSource(XamlInflator inflator)
+		{
+			var page = new Maui9156NoDataType(inflator);
+			var source = new ContentPage();
+			NavigationPage.SetHasBackButton(source, false);
+			page.backButtonLabel.BindingContext = source;
+
+			Assert.Equal(bool.FalseString, page.backButtonLabel.Text);
+			NavigationPage.SetHasBackButton(source, true);
+			Assert.Equal(bool.TrueString, page.backButtonLabel.Text);
+
+			if (inflator is XamlInflator.SourceGen)
+				Assert.IsAssignableFrom<TypedBindingBase>(page.backButtonLabel.GetContext(Label.TextProperty).Bindings.GetValue());
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void PrefixedAttachedPropertyWithoutAnyDataType(XamlInflator inflator)
 		{
 			var page = new Maui9156NoDataType(inflator);

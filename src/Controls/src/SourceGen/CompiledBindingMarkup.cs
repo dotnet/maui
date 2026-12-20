@@ -30,6 +30,7 @@ internal struct CompiledBindingMarkup
 		IsParentContextBinding = false;
 		IsSourceSelfPath = false;
 		InlinedValues = null;
+		InferredAttachedPropertySource = false;
 	}
 
 	/// <summary>
@@ -94,6 +95,8 @@ internal struct CompiledBindingMarkup
 	public bool IsParentContextBinding { get; set; }
 
 	public bool IsSourceSelfPath { get; set; }
+
+	internal bool InferredAttachedPropertySource { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -696,7 +699,8 @@ internal struct CompiledBindingMarkup
 
 			if (p.Length > 2 && p[0] == '(' && p[p.Length - 1] == ')')
 			{
-				if (!TryResolveAttachedProperty(p.Substring(1, p.Length - 2), previousPartType, out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable))
+				if (!TryResolveAttachedProperty(p.Substring(1, p.Length - 2), previousPartType, InferredAttachedPropertySource && bindingPathParts.Count == 0,
+					out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable))
 				{
 					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
 					return false;
@@ -1184,6 +1188,7 @@ internal struct CompiledBindingMarkup
 	bool TryResolveAttachedProperty(
 		string member,
 		ITypeSymbol receiverType,
+		bool inferredReceiver,
 		out INamedTypeSymbol ownerType,
 		out string propertyName,
 		out ITypeSymbol propertyType,
@@ -1217,11 +1222,22 @@ internal struct CompiledBindingMarkup
 		var context = _context;
 		var field = owner.GetAllFields($"{name}Property", context).FirstOrDefault(f =>
 			f.IsStatic && f.DeclaredAccessibility == Accessibility.Public && SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyType));
+		if (field is null)
+			return false;
+
 		// Attached properties expose their value type through the static Get{Name} accessor.
-		var getter = owner.GetAllMethods($"Get{name}", context).FirstOrDefault(m =>
-			m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public, ReturnsVoid: false, Parameters.Length: 1 }
-			&& (receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type)));
-		if (field is null || getter is null)
+		var getters = owner.GetAllMethods($"Get{name}", context).Where(m =>
+			m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public, ReturnsVoid: false, Parameters.Length: 1 });
+		var getter = getters.FirstOrDefault(m =>
+			receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type));
+		if (getter is null && inferredReceiver)
+		{
+			// The emitted GetValue call works on BindableObject; the accessor only supplies the value type.
+			var narrowerGetters = getters.Where(m => !m.IsGenericMethod && m.Parameters[0].Type.InheritsFrom(bindableObjectType, context)).Take(2).ToArray();
+			if (narrowerGetters.Length == 1)
+				getter = narrowerGetters[0];
+		}
+		if (getter is null)
 			return false;
 
 		ownerType = owner;
