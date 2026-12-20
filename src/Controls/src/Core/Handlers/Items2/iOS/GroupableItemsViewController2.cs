@@ -479,12 +479,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal override void NativeScrolled(bool reenteredScrolled)
 		{
 			// Both preflight and correction layout can raise Scrolled. A scroll from that callback
-			// takes precedence, unlike the layout notification that raised it.
+			// takes precedence, unlike the layout notification that raised it. That includes a layout
+			// UIKit runs before the queued correction.
 			if ((reenteredScrolled && _groupHeaderLookup is { } lookup &&
 				 lookup.Request == CurrentScrollRequest && ScrolledNotificationDepth > lookup.ScrolledDepth) ||
-				(!IsInScrollLayout &&
-				 ((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
-				  (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))))
+				(_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest &&
+				 (!IsInScrollLayout || reenteredScrolled)) ||
+				(!IsInScrollLayout && reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))
 				CancelGroupHeaderScroll();
 		}
 
