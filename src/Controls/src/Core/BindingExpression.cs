@@ -131,6 +131,7 @@ namespace Microsoft.Maui.Controls
 
 			object current = sourceObject;
 			BindingExpressionPart part = null;
+			List<(BindingExpressionPart Part, object Receiver)> structWriteBack = null;
 
 			for (var i = 0; i < _parts.Count; i++)
 			{
@@ -146,13 +147,37 @@ namespace Microsoft.Maui.Controls
 
 					if (i < _parts.Count - 1)
 					{
+						var receiver = current;
+						bool found;
 						try
 						{
-							part.TryGetValue(current, out current);
+							found = part.TryGetValue(receiver, out current);
 						}
 						catch (Exception ex) when (ReportException(ex, GetterExceptionErrorMessage, current, target, property))
 						{
 							throw;
+						}
+
+						if (needsSetter && (structWriteBack is { Count: > 0 } || part.AttachedProperty?.ReturnType.IsValueType == true))
+						{
+							if (!found)
+							{
+								if (current != null && RuntimeFeature.EnableMauiDiagnostics)
+									BindingDiagnostics.SendBindingFailure(Binding, receiver, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, receiver, target.GetType(), property.PropertyName);
+								return;
+							}
+
+							if (current != null && (part.AttachedProperty?.ReturnType ?? part.LastGetter.ReturnType).IsValueType)
+							{
+								// Don't mutate a box that the getter may have returned from storage.
+								current = RuntimeHelpers.GetObjectValue(current);
+								(structWriteBack ??= new()).Add((part, receiver));
+							}
+							else
+							{
+								// Changes beyond a reference boundary don't require rewriting the outer struct.
+								structWriteBack?.Clear();
+							}
 						}
 					}
 				}
@@ -216,6 +241,19 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
+				if (structWriteBack != null)
+				{
+					foreach (var (writeBackPart, receiver) in structWriteBack)
+					{
+						if (writeBackPart.LastSetter != null)
+							continue;
+
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(Binding, receiver, target, property, "Binding", PropertyNotFoundErrorMessage, writeBackPart.Content, receiver, target.GetType(), property.PropertyName);
+						return;
+					}
+				}
+
 				object value;
 				try
 				{
@@ -240,6 +278,13 @@ namespace Microsoft.Maui.Controls
 				try
 				{
 					part.InvokeSetter(current, value);
+					for (var i = (structWriteBack?.Count ?? 0) - 1; i >= 0; i--)
+					{
+						var (writeBackPart, receiver) = structWriteBack[i];
+						var modifiedValue = current;
+						current = receiver;
+						writeBackPart.InvokeSetter(current, modifiedValue);
+					}
 				}
 				catch (Exception ex) when (ReportException(ex, SetterExceptionErrorMessage, current, target, property))
 				{

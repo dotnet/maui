@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -195,6 +196,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			target.Text = "2";
 
 			Assert.Equal(2, Grid.GetRow(source));
+		}
+
+		[Theory]
+		[InlineData("(AbsoluteLayout.LayoutBounds).X")]
+		[InlineData("(AbsoluteLayout.LayoutBounds).Location.X")]
+		public void TwoWayBindingThroughAttachedStructUpdatesSource(string path)
+		{
+			var source = new Label();
+			AbsoluteLayout.SetLayoutBounds(source, new Rect(1, 2, 10, 20));
+			var target = new Entry();
+			target.SetBinding(Entry.TextProperty, new Binding(path, BindingMode.TwoWay, source: source));
+			var observer = new Label();
+			observer.SetBinding(Label.TextProperty, new Binding(path, source: source));
+			Assert.Equal("1", target.Text);
+
+			target.Text = "3";
+
+			Assert.Equal(new Rect(3, 2, 10, 20), AbsoluteLayout.GetLayoutBounds(source));
+			Assert.Equal("3", observer.Text);
 		}
 
 		[Fact]
