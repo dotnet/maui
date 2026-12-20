@@ -3547,6 +3547,8 @@ namespace Microsoft.Maui.DeviceTests
 						Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
 						Mode = UI.Xaml.Data.BindingMode.OneWay,
 					};
+					// WinUI can keep a replacement binding from observing source changes unless the old binding is cleared first.
+					presenter.ClearValue(property);
 					presenter.SetBinding(property, binding);
 					native.Content = "Before TitleView change";
 					await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
