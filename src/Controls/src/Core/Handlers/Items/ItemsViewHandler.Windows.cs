@@ -261,12 +261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
-			var detachLoopBeforeClearing = disconnecting && VirtualView is CarouselView
-			{
-				Loop: true,
-				ItemsLayout.Orientation: ItemsLayoutOrientation.Vertical
-			};
-			if (!detachLoopBeforeClearing)
+			if (!disconnecting)
 				ClearCollectionViewSource();
 
 			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
@@ -292,8 +287,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disconnecting || VirtualView?.ItemsSource is null)
 				platformView.ItemsSource = null;
 
-			// A startup observer can disconnect while WinUI still uses the source projection.
-			if (detachLoopBeforeClearing)
+			// WinUI can still read the projection while detaching it from the list.
+			if (disconnecting)
 				ClearCollectionViewSource();
 		}
 

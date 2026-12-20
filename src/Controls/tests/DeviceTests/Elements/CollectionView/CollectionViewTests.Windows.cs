@@ -1207,15 +1207,18 @@ namespace Microsoft.Maui.DeviceTests
 			public void RaiseReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 		}
 
-		[Fact]
-		public async Task LegacyCollectionViewClearsNativeItemsSourceOnDisconnect()
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LegacyCollectionViewClearsNativeItemsSourceOnDisconnect(ItemsLayoutOrientation orientation)
 		{
 			SetupBuilder();
 
 			var collectionView = new CollectionView
 			{
 				ItemsSource = new[] { "Item" },
-				ItemTemplate = new Controls.DataTemplate(() => new Label())
+				ItemTemplate = new Controls.DataTemplate(() => new Label { Text = "Item" }),
+				ItemsLayout = new GridItemsLayout(2, orientation)
 			};
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
