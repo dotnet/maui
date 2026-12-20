@@ -38,6 +38,8 @@ internal static partial class TemplatePropertyValues
 		};
 		values[property] = new PropertyState(replacement, value);
 		target.SetBinding(property, replacement);
+		if (target is InfoBadge && property == Control.BackgroundProperty)
+			Console.WriteLine($"BADGE_ID set: target={RuntimeHelpers.GetHashCode(target)}; values={RuntimeHelpers.GetHashCode(values)}; binding={RuntimeHelpers.GetHashCode(replacement)}; parent={RuntimeHelpers.GetHashCode(target.GetBindingExpression(property)?.ParentBinding!)}; value={value?.GetType().Name}");
 	}
 
 	public static void SetText(TextBlock target, string? text) =>
@@ -64,6 +66,8 @@ internal static partial class TemplatePropertyValues
 		var values = s_values.GetOrCreateValue(target);
 		var canSet = CanSet(target, property, values, initialValue: null, out var previous);
 		var probe = target is InfoBadge && property == Control.BackgroundProperty;
+		if (probe)
+			Console.WriteLine($"BADGE_ID clear: target={RuntimeHelpers.GetHashCode(target)}; values={RuntimeHelpers.GetHashCode(values)}; has={values.ContainsKey(property)}; stored={(previous.Binding is null ? 0 : RuntimeHelpers.GetHashCode(previous.Binding))}; parent={(target.GetBindingExpression(property)?.ParentBinding is { } pb ? RuntimeHelpers.GetHashCode(pb) : 0)}");
 		if (probe)
 			Console.WriteLine($"BADGE_CLEAR canSet={canSet}; owned={previous.Binding is not null}; binding={target.GetBindingExpression(property) is not null}; local={target.ReadLocalValue(property)?.GetType().Name}");
 		if (!canSet || previous.Binding is null)
@@ -93,6 +97,8 @@ internal static partial class TemplatePropertyValues
 		// Only local values replace the old template binding; styles and visual states don't.
 		if (!ownsLocalValue)
 		{
+			if (target is InfoBadge && property == Control.BackgroundProperty)
+				Console.WriteLine($"BADGE_ID disown: target={RuntimeHelpers.GetHashCode(target)}; had={previous.Binding is not null}; stored={(previous.Binding is null ? 0 : RuntimeHelpers.GetHashCode(previous.Binding))}; parent={(binding is null ? 0 : RuntimeHelpers.GetHashCode(binding))}; local={current?.GetType().Name}\n{Environment.StackTrace}");
 			values[property] = default;
 			return false;
 		}
