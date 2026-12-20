@@ -857,6 +857,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalLoopStartupScrollRequestUsesFiniteSourceWhenPositionChangedDisablesLoop()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition == 1 && carouselView.Loop)
+				{
+					carouselView.Loop = false;
+					carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => !carouselView.Loop));
+				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+				Assert.Equal(2, await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

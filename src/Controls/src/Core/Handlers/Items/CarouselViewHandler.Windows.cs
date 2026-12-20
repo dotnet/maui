@@ -520,6 +520,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// Requests made by a startup observer take over from native loop initialization.
 					InitialPositionSet = true;
 					CancelInitialVerticalLoopScroll();
+					if (!itemsView.Loop && _loopableCollectionView?.IsLoopingEnabled == true)
+					{
+						RebuildFiniteStartupSource();
+						if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+							&& ((IElementHandler)this).PlatformView is ListViewBase
+							&& CollectionViewSource is not null && IsValidStartupScrollRequest(args))
+						{
+							await ScrollToNonLoopStartupTarget(args);
+						}
+						return;
+					}
 				}
 			}
 
@@ -872,20 +883,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			CancelInitialVerticalLoopScroll();
-			// Windows doesn't map Loop changes, so replace the looping source before scrolling.
-			if (_loopableCollectionView?.IsLoopingEnabled == true)
-			{
-				_replacingStartupLoopSource = true;
-				try
-				{
-					_loopableCollectionView.CleanUp();
-					UpdateLoop();
-				}
-				finally
-				{
-					_replacingStartupLoopSource = false;
-				}
-			}
+			RebuildFiniteStartupSource();
 
 			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 				return;
@@ -916,16 +914,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 			}
 
-			ScrollToNonLoopStartupTarget(position, itemsView.AnimateCurrentItemChanges).FireAndForget(this);
+			ScrollToNonLoopStartupTarget(new ScrollToRequestEventArgs(
+				position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges)).FireAndForget(this);
 		}
 
-		async Task ScrollToNonLoopStartupTarget(int position, bool animate)
+		void RebuildFiniteStartupSource()
+		{
+			// Windows doesn't map Loop changes, so replace the looping source before scrolling.
+			if (_loopableCollectionView?.IsLoopingEnabled != true)
+				return;
+
+			_replacingStartupLoopSource = true;
+			try
+			{
+				_loopableCollectionView.CleanUp();
+				UpdateLoop();
+			}
+			finally
+			{
+				_replacingStartupLoopSource = false;
+			}
+		}
+
+		async Task ScrollToNonLoopStartupTarget(ScrollToRequestEventArgs args)
 		{
 			var source = CollectionViewSource;
 			_nonLoopStartupScrollSource = source;
 			try
 			{
-				await ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, animate));
+				await ScrollTo(args);
 			}
 			finally
 			{
