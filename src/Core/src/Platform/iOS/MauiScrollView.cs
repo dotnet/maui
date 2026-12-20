@@ -208,8 +208,6 @@ namespace Microsoft.Maui.Platform
 		SafeAreaRegions GetSafeAreaRegionForEdge(int edge)
 			=> View.GetSafeAreaRegionForEdge(edge);
 
-		internal bool HasSoftInputOnlyBottomEdge => SafeAreaEdges.IsOnlySoftInput(GetSafeAreaRegionForEdge(3));
-
 		SafeAreaEdges? _previousEdges;
 
 		/// <summary>
@@ -279,15 +277,13 @@ namespace Microsoft.Maui.Platform
 				ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
 			}
 
-			KeyboardAutoManagerScroll.RefreshKeyboardInsets(this);
-
 			return true;
 		}
 
 		static nfloat GetManualInsetForEdge(SafeAreaRegions safeAreaRegion, nfloat safeAreaInset, bool isEdgeBlockedByParent)
 		{
-			// These insets are for the container, not the keyboard.
-			if (safeAreaRegion == SafeAreaRegions.None || SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			// Edge-to-edge content - no safe area padding
+			if (safeAreaRegion == SafeAreaRegions.None)
 				return 0;
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
