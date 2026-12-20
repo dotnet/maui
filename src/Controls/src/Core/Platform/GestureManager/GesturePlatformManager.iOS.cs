@@ -690,17 +690,9 @@ namespace Microsoft.Maui.Controls.Platform
 				AllowedScrollTypesMask = UIScrollTypeMask.All,
 				MaximumNumberOfTouches = 0,
 				ShouldBegin = (g) => weakRecognizer.Target is PointerGestureRecognizer pgr && pgr.HasPointerWheelChangedSubscribers,
-				ShouldRecognizeSimultaneously = (g, o) => !IsAncestorScrollViewPan(g, o),
-				// Wheel input over this view belongs to it, so enclosing scroll views wait for this recognizer to fail.
-				ShouldBeRequiredToFailBy = IsAncestorScrollViewPan
+				ShouldRecognizeSimultaneously = _alwaysRecognizeSimultaneously
 			};
 		}
-
-		static bool IsAncestorScrollViewPan(UIGestureRecognizer gestureRecognizer, UIGestureRecognizer otherGestureRecognizer) =>
-			otherGestureRecognizer.View is UIScrollView scrollView &&
-			ReferenceEquals(otherGestureRecognizer, scrollView.PanGestureRecognizer) &&
-			gestureRecognizer.View is UIView view &&
-			view.IsDescendantOfView(scrollView);
 
 		internal static Point? GetPointerWheelPosition(UIView nativeView, CGPoint originPoint, IElement? relativeTo)
 		{
