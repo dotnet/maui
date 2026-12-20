@@ -16,8 +16,9 @@ public class Issue3139 : _IssuesUITest
 	[Category(UITestCategories.ActionSheet)]
 	public void Issue3139Test()
 	{
-		App.TapDisplayAlertButton("Yes", buttonIndex: 2);
-		App.TapDisplayAlertButton("Yes", buttonIndex: 2);
+		App.WaitForElement("Page option").Tap();
+		App.WaitForElement("Root option").Tap();
+		App.WaitForElement("CLOSE STARTUP ALERT").Tap();
 		Assert.That(App.WaitForElementTillPageNavigationSettled("StatusLabel")?.GetText(), Is.EqualTo("Test passed"));
 	}
 }
