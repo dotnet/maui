@@ -10,6 +10,10 @@ namespace Microsoft.Maui.Controls
 {
 	internal static class TemplateUtilities
 	{
+#if PLATFORM
+		static readonly ConditionalWeakTable<Element, PendingUnload> s_pendingUnloads = new();
+#endif
+
 		internal const string DisconnectRemovedViewsSwitch = RuntimeFeature.DisconnectRemovedViewsSwitch;
 
 		internal static bool DisconnectRemovedViewsEnabled =>
@@ -238,27 +242,76 @@ namespace Microsoft.Maui.Controls
 				return;
 
 #if PLATFORM
+			if (s_pendingUnloads.TryGetValue(element, out _))
+				return;
+
 			// The logical removal happens before the native parent detaches the view,
 			// so wait for the platform unload to keep Handler available during Unloaded.
 			if (element.IsLoadedOnPlatform())
 			{
-				DisconnectAfterUnload(element, view, handler);
+				var pending = new PendingUnload(element, view, handler);
+				s_pendingUnloads.Add(element, pending);
+				pending.Subscribe();
 				return;
 			}
 #endif
 
 			view.DisconnectHandlers();
+		}
 
 #if PLATFORM
-			static void DisconnectAfterUnload(Element element, IView view, IElementHandler handler)
+		sealed class PendingUnload(Element element, IView view, IElementHandler handler)
+		{
+			IDisposable _subscription;
+			bool _active = true;
+
+			internal void Subscribe()
 			{
-				element.OnUnloaded(() =>
-				{
-					if (element.RealParent is null && view.Handler == handler)
-						view.DisconnectHandlers();
-				});
+				element.ParentSet += OnParentSet;
+				element.HandlerChanging += OnHandlerChanging;
+				var subscription = element.OnUnloaded(OnUnloaded);
+				if (_active)
+					_subscription = subscription;
+				else
+					subscription.Dispose();
 			}
-#endif
+
+			static void OnParentSet(object sender, EventArgs args)
+			{
+				if (sender is Element { RealParent: not null } parented
+					&& s_pendingUnloads.TryGetValue(parented, out var pending))
+					pending.Cancel();
+			}
+
+			static void OnHandlerChanging(object sender, HandlerChangingEventArgs args)
+			{
+				if (sender is Element changing && s_pendingUnloads.TryGetValue(changing, out var pending))
+					pending.Cancel();
+			}
+
+			void OnUnloaded()
+			{
+				if (!_active)
+					return;
+
+				Cancel();
+				if (element.RealParent is null && element.Handler == handler)
+					view.DisconnectHandlers();
+			}
+
+			void Cancel()
+			{
+				if (!_active)
+					return;
+
+				_active = false;
+				s_pendingUnloads.Remove(element);
+				element.ParentSet -= OnParentSet;
+				element.HandlerChanging -= OnHandlerChanging;
+				_subscription?.Dispose();
+				_subscription = null;
+			}
 		}
+#endif
 	}
 }
