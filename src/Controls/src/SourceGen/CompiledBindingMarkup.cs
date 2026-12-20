@@ -30,6 +30,7 @@ internal struct CompiledBindingMarkup
 		IsParentContextBinding = false;
 		IsSourceSelfPath = false;
 		InlinedValues = null;
+		InferredAttachedPropertySource = false;
 	}
 
 	/// <summary>
@@ -94,6 +95,8 @@ internal struct CompiledBindingMarkup
 	public bool IsParentContextBinding { get; set; }
 
 	public bool IsSourceSelfPath { get; set; }
+
+	internal bool InferredAttachedPropertySource { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -263,7 +266,7 @@ internal struct CompiledBindingMarkup
 			return false;
 
 		if (!TryParsePath(
-			sourceType,
+			ref sourceType,
 			out ITypeSymbol? propertyType,
 			out SetterOptions? setterOptions,
 			out EquatableArray<IPathPart>? parsedPath,
@@ -646,7 +649,7 @@ internal struct CompiledBindingMarkup
 	}
 
 	bool TryParsePath(
-		ITypeSymbol sourceType,
+		ref ITypeSymbol sourceType,
 		out ITypeSymbol? propertyType,
 		out SetterOptions? setterOptions,
 		out EquatableArray<IPathPart>? bindingPath,
@@ -694,7 +697,38 @@ internal struct CompiledBindingMarkup
 				p = p.Trim();
 			}
 
-			if (p.EndsWith(")", StringComparison.Ordinal))
+			if (p.Length > 2 && p[0] == '(' && p[p.Length - 1] == ')')
+			{
+				if (!TryResolveAttachedProperty(p.Substring(1, p.Length - 2), previousPartType, InferredAttachedPropertySource && bindingPathParts.Count == 0,
+					out var attachedOwner, out var attachedName, out var attachedType, out var attachedIsWritable, out var narrowerSourceType))
+				{
+					propertyNotFoundDiagnostic = Diagnostic.Create(Descriptors.BindingPropertyNotFound, GetLocation(_node), p, previousPartType.ToFQDisplayString());
+					return false;
+				}
+
+				// Let TypedBinding reject incompatible contexts before reading or observing the property.
+				sourceType = narrowerSourceType ?? sourceType;
+
+				var attachedIsNullable = attachedType.IsTypeNullable(enabledNullable: true);
+				isNullable |= attachedIsNullable;
+
+				IPathPart attachedAccess = new AttachedPropertyAccess(
+					attachedOwner.CreateTypeDescription(enabledNullable: false),
+					attachedName,
+					attachedType.CreateTypeDescription(enabledNullable: true));
+				if (previousPartIsNullable)
+				{
+					attachedAccess = new ConditionalAccess(attachedAccess);
+					isNullable = true;
+				}
+
+				bindingPathParts.Add(attachedAccess);
+				setterOptions = new SetterOptions(IsWritable: attachedIsWritable, AcceptsNullValue: attachedIsNullable);
+
+				previousPartType = attachedType;
+				previousPartIsNullable = attachedType.CanBeNullAtRuntime();
+			}
+			else if (p.EndsWith(")", StringComparison.Ordinal))
 			{
 				MethodCall? parsedMethod;
 				ITypeSymbol? resultType;
@@ -1153,6 +1187,73 @@ internal struct CompiledBindingMarkup
 		};
 	}
 
+	// Resolves "(Type.Property)" or "(prefix:Type.Property)" to an attached bindable property readable on receiverType.
+	bool TryResolveAttachedProperty(
+		string member,
+		ITypeSymbol receiverType,
+		bool inferredReceiver,
+		out INamedTypeSymbol ownerType,
+		out string propertyName,
+		out ITypeSymbol propertyType,
+		out bool isWritable,
+		out ITypeSymbol? narrowerReceiverType)
+	{
+		ownerType = null!;
+		propertyType = null!;
+		isWritable = false;
+		narrowerReceiverType = null;
+
+		member = member.Trim();
+		var lastDot = member.LastIndexOf('.');
+		propertyName = lastDot < 0 ? string.Empty : member.Substring(lastDot + 1).Trim();
+		if (lastDot <= 0 || !SyntaxFacts.IsValidIdentifier(propertyName))
+			return false;
+
+		var typeName = member.Substring(0, lastDot).Trim();
+		var colon = typeName.IndexOf(':');
+		var prefix = colon < 0 ? string.Empty : typeName.Substring(0, colon);
+		typeName = typeName.Substring(colon + 1);
+		if (_node.NamespaceResolver?.LookupNamespace(prefix) is not string namespaceUri
+			|| !new XmlType(namespaceUri, typeName, null).TryResolveTypeSymbol(null, _context.Compilation, _context.XmlnsCache, _context.TypeCache, out var owner)
+			|| owner is null)
+			return false;
+
+		var bindableObjectType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+		var bindablePropertyType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
+		if (bindableObjectType is null || !receiverType.InheritsFrom(bindableObjectType, _context))
+			return false;
+
+		var name = propertyName;
+		var context = _context;
+		var field = owner.GetAllFields($"{name}Property", context).FirstOrDefault(f =>
+			f.IsStatic && f.DeclaredAccessibility == Accessibility.Public && SymbolEqualityComparer.Default.Equals(f.Type, bindablePropertyType));
+		if (field is null)
+			return false;
+
+		// Attached properties expose their value type through the static Get{Name} accessor.
+		var getters = owner.GetAllMethods($"Get{name}", context).Where(m =>
+			m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public, ReturnsVoid: false, Parameters.Length: 1 });
+		var getter = getters.FirstOrDefault(m =>
+			receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type));
+		if (getter is null && inferredReceiver)
+		{
+			var narrowerGetters = getters.Where(m => !m.IsGenericMethod && m.Parameters[0].Type.InheritsFrom(bindableObjectType, context)).Take(2).ToArray();
+			if (narrowerGetters.Length == 1)
+			{
+				getter = narrowerGetters[0];
+				narrowerReceiverType = getter.Parameters[0].Type;
+			}
+		}
+		if (getter is null)
+			return false;
+
+		ownerType = owner;
+		propertyType = getter.ReturnType;
+		// Read-only attached properties are created from a BindablePropertyKey and can't be set through SetValue.
+		isWritable = !owner.GetAllFields($"{name}PropertyKey", _context).Any();
+		return true;
+	}
+
 	// Parameterless non-generic calls do not need a semantic probe.
 	IMethodSymbol? FindBindableMethod(ITypeSymbol type, string name)
 	{
@@ -1195,7 +1296,8 @@ internal struct CompiledBindingMarkup
 			// By calling BindingCodeWriter.GenerateBindingMethod(...), we are ensuring that the unsafe accessors are available.
 			var access = MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart);
 			expression = argumentGuard?.Extend(expression, access) ?? AccessExpressionBuilder.ExtendExpression(expression, access);
-			forceConditionalAccessToNextPart = part is Cast;
+			// A cast or a parenthesized attached-property read ends the conditional chain.
+			forceConditionalAccessToNextPart = part is Cast or ConditionalAccess { Part: AttachedPropertyAccess };
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}
 
@@ -1220,6 +1322,7 @@ internal struct CompiledBindingMarkup
 				(true, MemberAccess memberAccess) => new ConditionalAccess(memberAccess),
 				(true, IndexAccess indexAccess) => new ConditionalAccess(indexAccess),
 				(true, MethodCall methodCall) => new ConditionalAccess(methodCall),
+				(true, AttachedPropertyAccess attached) => new ConditionalAccess(attached),
 				_ => part,
 			};
 	}
