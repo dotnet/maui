@@ -1294,6 +1294,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectWithPendingFiniteVerticalLoopStartupScrollCompletesCleanup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = 1;
+			var layout = new Grid { Children = { carouselView } };
+			var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (args.Index != 1 || !carouselView.Loop || carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				try
+				{
+					var list = handler.PlatformView;
+					carouselView.Loop = false;
+					carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
+					Assert.NotNull(GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest"));
+
+					IElementHandler elementHandler = handler;
+					elementHandler.DisconnectHandler();
+
+					Assert.Null(elementHandler.VirtualView);
+					Assert.Null(list.ItemsSource);
+					Assert.Null(GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest"));
+					disconnected.TrySetResult();
+				}
+				catch (Exception exception)
+				{
+					disconnected.TrySetException(exception);
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
+				disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]

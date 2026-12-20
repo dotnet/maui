@@ -135,18 +135,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			DetachScrollViewer();
 
-			ResetScrollState();
+			ResetScrollState(platformView);
 			base.DisconnectHandler(platformView);
 		}
 
-		void ResetScrollState()
+		void ResetScrollState(ListViewBase platformView)
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
-			CancelNonLoopStartupScroll();
+			CancelNonLoopStartupScroll(platformView);
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
 			_deferredInitialVerticalLoopScroll = null;
@@ -984,13 +984,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ScrollToNonLoopStartupTarget(request).FireAndForget(this);
 		}
 
-		void CancelNonLoopStartupScroll()
+		void CancelNonLoopStartupScroll(ListViewBase list = null)
 		{
 			if (_nonLoopStartupScrollRequest is null)
 				return;
 
 			_nonLoopStartupScrollRequest = null;
-			if (ListViewBase is { } list)
+			list ??= ((IElementHandler)this).PlatformView as ListViewBase;
+			if (list is not null)
 				list.LayoutUpdated -= OnNonLoopStartupLayoutUpdated;
 		}
 
