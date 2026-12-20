@@ -26,7 +26,11 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			EnsureHandlerCreated(builder =>
 			{
-				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Window, WindowHandlerStub>());
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Window, WindowHandlerStub>();
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+				});
 				builder.Services.AddKeyedSingleton<Func<Page, AlertArguments, Task<bool>>>(
 					AlertManager.DisplayAlertServiceKey, static (_, _) => static (_, _) => Task.FromResult(true));
 			});
@@ -35,6 +39,7 @@ namespace Microsoft.Maui.DeviceTests
 			var window = new Window(root);
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
 			{
+				await OnLoadedAsync(root);
 				var rootHandler = root.Handler;
 				await window.Navigation.PushModalAsync(new ContentPage(), animated: false);
 				try
