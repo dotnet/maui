@@ -29,7 +29,6 @@
             x:Name="ItemContentControl" 
             MauiContext="{Binding MauiContext}" 
 			FormsDataTemplate="{Binding FormsDataTemplate}" 
-            FormsDataContext="{Binding Item}"
             FormsContainer="{Binding Container}"
             ItemHeight="{Binding ItemHeight}"
             ItemWidth="{Binding ItemWidth}"
