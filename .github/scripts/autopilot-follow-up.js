@@ -6,9 +6,22 @@
 // credits. The original PR gets a "Superseded by" comment and is closed. Only PRs that change nothing outside src/
 // (and no protected file) get a follow-up, so PR code never puts workflow or build changes onto a branch of this repo.
 //
+// With `replace`, maui-expert-autopilot opens the same kind of PR for any PR whose readiness tests failed, pushable or
+// not: Autopilot fixes the tests there and never pushes to the original, which stays open until the replacement merges.
+// Both paths label the replacement s/autopilot-replacement-pr and the original s/autopilot-superseded, each with a
+// comment that explains it.
+//
 // Returns { followUp } (the new or existing follow-up PR, already open), { pending } (GitHub is still computing the
 // test-merge; try again later), or { reason } (why no follow-up was opened). Never throws for an expected refusal.
 'use strict';
+
+const REPLACEMENT = ['s/autopilot-replacement-pr', '0E8A16', 'MAUI Autopilot opened this PR to carry another PR forward with its fixes'];
+const SUPERSEDED = ['s/autopilot-superseded', 'D4C5F9', 'MAUI Autopilot continues this PR in a replacement PR'];
+const label = async (github, repo, number, [name, color, description], remove = []) => {
+  await github.rest.issues.createLabel({ ...repo, name, color, description }).catch(() => {});
+  for (const l of remove) await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l }).catch(() => {});
+  await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [name] }).catch(() => {});
+};
 
 const PROTECTED = /^(package\.json|global\.json|NuGet\.Config|Directory\.Packages\.props|package-lock\.json|yarn\.lock|CODEOWNERS|README\.md|CONTRIBUTING\.md|CHANGELOG\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|DESIGN\.md)$/;
 
@@ -23,9 +36,10 @@ const PROTECTED = /^(package\.json|global\.json|NuGet\.Config|Directory\.Package
  * @param {string} o.why     What continues in the follow-up, e.g. "its tests" or "Autopilot".
  * @param {string} o.marker  Hidden marker for the follow-up PR body.
  * @param {boolean} [o.dryRun]
+ * @param {boolean} [o.replace]  Readiness replacement: keep the original open (see above).
  * @param {object} o.core
  */
-module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dryRun = false, core }) => {
+module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dryRun = false, replace = false, core }) => {
   const number = pr.number;
   const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
   const outside = files.filter(f => [f.filename, f.previous_filename].filter(Boolean).some(n => !/^src\//.test(n) || PROTECTED.test(n.split('/').pop())));
@@ -35,7 +49,7 @@ module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dr
   const { data: merge } = await github.rest.git.getCommit({ ...repo, commit_sha: pr.merge_commit_sha });
   if (merge.parents.length !== 2 || merge.parents[1].sha !== pr.head.sha) return { pending: true };
   const branch = `autopilot/pr-${number}`;
-  if (dryRun) { core.info(`[dry run] #${number}: open a follow-up PR from ${branch} and close #${number}`); return { followUp: null }; }
+  if (dryRun) { core.info(`[dry run] #${number}: open a follow-up PR from ${branch}${replace ? '' : ` and close #${number}`}`); return { followUp: null }; }
 
   const commits = await github.paginate(github.rest.pulls.listCommits, { ...repo, pull_number: number, per_page: 100 });
   const first = commits[0]?.commit.author || { name: pr.user.login, email: `${pr.user.id}+${pr.user.login}@users.noreply.github.com` };
@@ -51,19 +65,36 @@ module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dr
   if (!followUp) {
     ({ data: followUp } = await push.rest.pulls.create({ ...repo, head: branch, base: pr.base.ref,
       title: `[autopilot] ${pr.title.replace(/^\s*\[autopilot\]\s*/i, '')}`,
-      body: `Finishes #${number} by @${pr.user.login}, rebased on the latest \`${pr.base.ref}\`. @${pr.user.login} is credited as a co-author.\n\n` +
+      body: `${replace ? 'Supersedes' : 'Finishes'} #${number} by @${pr.user.login}, rebased on the latest \`${pr.base.ref}\`. @${pr.user.login} is credited as a co-author.\n\n` +
         `- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**\n\n${marker}` }));
     await github.rest.issues.addLabels({ ...repo, issue_number: followUp.number, labels: ['agentic-workflows'] }).catch(() => {});
+    await label(github, repo, followUp.number, REPLACEMENT);
+    await github.rest.issues.createComment({ ...repo, issue_number: followUp.number, body: `## ${title} \u2014 Replacement PR\n\n` +
+      `Autopilot opened this PR to carry #${number} forward with @${pr.user.login}'s changes plus fixes.\n\nLabel: \`${REPLACEMENT[0]}\`\n\n<!-- maui-expert-autopilot-status -->` });
+  }
+  // The original keeps no Autopilot or readiness state: the replacement carries it.
+  const stale = (pr.labels || []).map(l => l.name).filter(n => /^s\/(autopilot-|readiness-|ready-for-autopilot-run$)/.test(n) && n !== SUPERSEDED[0]);
+  await label(github, repo, number, SUPERSEDED, stale);
+  if (replace) {
+    await github.rest.issues.createComment({ ...repo, issue_number: number, body: `## ${title} \u2014 Continued in #${followUp.number}\n\n` +
+      `Autopilot continued this PR in #${followUp.number} with the test fixes; it can be closed once #${followUp.number} merges. ` +
+      `#${followUp.number} carries these changes on the latest \`${pr.base.ref}\`, and @${pr.user.login} is credited as a co-author of its commit. Thank you for the contribution!\n\n` +
+      `Label: \`${SUPERSEDED[0]}\`\n\n<!-- maui-expert-autopilot-status -->` });
+    core.info(`#${number}: continued in replacement #${followUp.number}.`);
+    return { followUp };
   }
   await github.rest.issues.createComment({ ...repo, issue_number: number, body: `## ${title} \u2014 Superseded by #${followUp.number}\n\n` +
     `This branch is ${behind} commit(s) behind \`${pr.base.ref}\`, and maintainers can't push to it (**Allow edits by maintainers** is off), so ${why} continue in #${followUp.number}. ` +
-    `It carries these changes on the latest \`${pr.base.ref}\`, and @${pr.user.login} is credited as a co-author of its commit. Thank you for the contribution! Closing in favour of #${followUp.number}.` });
+    `It carries these changes on the latest \`${pr.base.ref}\`, and @${pr.user.login} is credited as a co-author of its commit. Thank you for the contribution! Closing in favour of #${followUp.number}.\n\nLabel: \`${SUPERSEDED[0]}\`` });
   await github.rest.pulls.update({ ...repo, pull_number: number, state: 'closed' });
   core.info(`#${number}: superseded by follow-up #${followUp.number}.`);
   return { followUp };
 };
 
 module.exports.PROTECTED = PROTECTED;
+module.exports.REPLACEMENT = REPLACEMENT;
+module.exports.SUPERSEDED = SUPERSEDED;
+module.exports.label = label;
 
 /**
  * Brings a PR that is behind its target branch up to date, for maui-expert-autopilot: rebases it (or merges the
