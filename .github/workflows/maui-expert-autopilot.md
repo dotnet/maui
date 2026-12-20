@@ -155,6 +155,32 @@ on:
           </details>
 
           <!-- maui-expert-autopilot-mode: fix-tests -->
+        READINESS_NOTE: |-
+          ## MAUI Autopilot — Started (failing tests first)
+
+          The readiness gate found test failures this PR causes, so the loop fixes those first, using its triage: the relevant tests and the whole `maui-pr` pipeline, without the MAUI expert review. Once they pass, the same loop continues with the expert review, fix rounds and tests until the PR is ready for maintainer review.
+
+          <details><summary>Models</summary>
+
+          - Fix: GPT-6.2 Sol, for up to 6 rounds on the failing tests, then up to 6 rounds in the full loop
+          - Review: GPT-6.2 Sol (MAUI expert reviewer)
+          - Test selection: GPT-6.2 Sol and MAI Code 2
+
+          </details>
+
+          <details><summary>Info</summary>
+
+          | Label | Meaning |
+          |---|---|
+          | `s/autopilot-fixing` | Fixing failing tests, then blocking review findings |
+          | `s/autopilot-testing` | Running the relevant UI and device tests (and `maui-pr` while fixing the readiness failures) |
+          | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR, once the tests pass |
+          | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass (or fail only for reasons unrelated to this PR) |
+          | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
+
+          </details>
+
+          <!-- maui-expert-autopilot-mode: readiness -->
       with:
         retries: 3
         script: |
@@ -175,7 +201,7 @@ on:
           // Only the newest Autopilot comment stays visible.
           const comment = async (body, marker = 'maui-expert-autopilot-status') => {
             // Restarting a stopped fix-tests loop keeps its mode; the Started note and result name the full loop on purpose.
-            if (fixTests && marker !== 'maui-expert-autopilot-result' && !body.includes(ft.MARK)) body = body.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
+            if (fixTests === 'fix-tests' && marker !== 'maui-expert-autopilot-result' && !body.includes(ft.MARK)) body = body.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
             const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
               pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
             const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
@@ -230,7 +256,7 @@ on:
             // A loop started by dispatch has no command comment, but always posts "Started".
             const started = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').startsWith('## MAUI Autopilot — Started')).pop();
             const at = [start?.created_at || '', started?.created_at || ''].sort().pop();
-            return { login: start?.user.login || '', at, fixTests: ft.isFixTests(comments) };
+            return { login: start?.user.login || '', at, fixTests: ft.mode(comments) };
           };
 
           // Each /review autopilot starts fresh: only replies posted since it count as answered.
@@ -241,7 +267,8 @@ on:
             if (!command) return;
             requester = context.payload.comment.user.login;
             loopStart = context.payload.comment.created_at;
-            fixTests = !!command[1];
+            // fix-tests, or the readiness gate's latest verdict is not-ready (autopilot-fix-tests.js).
+            fixTests = (await ownerOf(number)).fixTests || false;
             // Hide the command as resolved, like the other /review commands.
             await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }',
               { id: context.payload.comment.node_id }).catch(e => core.warning(`Could not hide the command: ${e.message}`));
@@ -252,8 +279,9 @@ on:
             }
           } else if (kicked) {
             let owner = await ownerOf(number);
-            if (!owner.login && originOf(pr)) owner = await ownerOf(originOf(pr));
-            fixTests = owner.fixTests;
+            // A follow-up PR continues its original's loop, in the mode it has switched to since.
+            if (!owner.login && originOf(pr)) owner = { ...(await ownerOf(originOf(pr))), ...(owner.fixTests !== null && { fixTests: owner.fixTests }) };
+            fixTests = owner.fixTests || false;
             if (!hasLabel) {
               // Removed mid-loop: leave a trace.
               const mid = [...current].some(n => /^s\/autopilot-(rev|fix|tes|ret|rat|wai.*y$)/.test(n));
@@ -347,7 +375,7 @@ on:
                 else { stage = 'stop'; note = `## MAUI Autopilot — Stopped\n\n@${requester} ❌ The [tests](${tests.html_url}) could not run for 3 hours. Comment \`/review autopilot\` to try again.`; }
               } else {
                 stage = 'done';
-                note = fixTests ? ft.done({ pr, head, tests, results, comments }) : await ready('No blocking findings', results.length && results.every(r => r === 'NOTHING TO RUN')
+                note = fixTests ? ft.done({ pr, head, tests, results, comments, full: fixTests === 'readiness' }) : await ready('No blocking findings', results.length && results.every(r => r === 'NOTHING TO RUN')
                   ? `[No UI or device tests affected](${tests.html_url})`
                   : results.includes('SELECTION ONLY') ? `[Selected](${tests.html_url}); this repository can't run them` : `[Passed](${tests.html_url})`);
               }
@@ -371,7 +399,7 @@ on:
               // Not mergeable, so not "ready".
               stage = 'stop';
               const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
-              note = fixTests ? ft.stopped({ pr, head, tests, requester })
+              note = fixTests ? ft.stopped({ pr, head, tests, requester, ...(fixTests === 'readiness' && { command: '/review autopilot' }) })
                 : await rounds.stopNote({ ready, expert, blocking, source, requester, tests, grown: counted.capped ? 0 : grown });
             }
           }
@@ -383,12 +411,17 @@ on:
           if (stage === 'fix' && context.eventName === 'issue_comment') stage = 'redispatch';
           core.setOutput('opus_run', opusRun);
           core.info(`#${number} @ ${head.slice(0, 7)}: ${stage}${source ? ` (${source}, round ${Math.max(round, 1)})` : ''}, on behalf of @${requester}.`);
+          // The readiness failures are fixed: the same loop continues as the full loop (the note marks the switch).
+          const toFull = stage === 'done' && fixTests === 'readiness';
+          if (toFull) stage = 'redispatch';
           if (!current.has(LABEL) && stage !== 'done' && stage !== 'stop') {
             await github.rest.issues.createLabel({ ...repo, name: LABEL, color: '5319E7', description: 'MAUI Autopilot loop is running; remove this label to stop it' }).catch(() => {});
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [LABEL] });
             current.add(LABEL);
-            await comment(fixTests ? process.env.FIX_TESTS_NOTE : process.env.STARTED_NOTE);
+            await comment(process.env[{ 'fix-tests': 'FIX_TESTS_NOTE', readiness: 'READINESS_NOTE' }[fixTests] || 'STARTED_NOTE']);
           }
+          // After the Started note, so the switch is the newest loop start.
+          if (toFull) await comment(note);
           // Bring a branch behind its base up to date, at most twice per loop: rebase (or merge) it, or for a fork maintainers
           // can't push to, continue in a follow-up PR on the latest base (.github/scripts/autopilot-follow-up.js).
           // Not when the head already has a failed test run: fix it rather than discard the result and rerun every test.
@@ -426,6 +459,7 @@ on:
           core.setOutput('stage', stage);
           core.setOutput('source', source);
           core.setOutput('mode', fixTests ? 'fix-tests' : '');
+          core.setOutput('then_full', String(fixTests === 'readiness'));
           core.setOutput('requested_by', requester);
           core.setOutput('loop_start', loopStart);
           core.setOutput('pr_number', String(number));
@@ -446,6 +480,7 @@ jobs:
       autopilot_stage: ${{ steps.state.outputs.stage }}
       autopilot_source: ${{ steps.state.outputs.source }}
       autopilot_mode: ${{ steps.state.outputs.mode }}
+      autopilot_then_full: ${{ steps.state.outputs.then_full }}
       autopilot_round: ${{ steps.state.outputs.round }}
       autopilot_triage_only: ${{ steps.state.outputs.triage_only }}
       autopilot_full_review: ${{ steps.state.outputs.full_review }}
@@ -806,10 +841,13 @@ jobs:
           SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
           TRIAGE_ONLY: ${{ needs.pre_activation.outputs.autopilot_triage_only }}
           MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
+          # The readiness fix-tests phase continues with the full loop instead of stopping.
+          THEN_FULL: ${{ needs.pre_activation.outputs.autopilot_then_full }}
         with:
           retries: 3
           script: |
             const fixTests = process.env.MODE === 'fix-tests';
+            const thenFull = fixTests && process.env.THEN_FULL === 'true';
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
@@ -846,7 +884,7 @@ jobs:
               const details = wrapped ? `\n\n<details><summary>Error</summary>\n\n\`\`\`\n${wrapped}\n\`\`\`\n\n</details>` : '';
               // The Run link goes on the headline: after a <details> block GitHub shows it as raw markdown.
               // Restarting a stopped fix-tests loop keeps its mode.
-              if (fixTests) message = message.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
+              if (fixTests && !thenFull) message = message.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
               const [headline, ...more] = message.split('\n\n');
               const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
               // A repeated wait updates its comment instead of pinging again.
@@ -1055,6 +1093,18 @@ jobs:
                 await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                   ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
+              }
+              // The readiness failures are all unrelated to the PR: the same loop continues as the full loop.
+              if (pr.state === 'open' && unrelated && !failed && thenFull && labels.some(l => l.name === LABEL)) {
+                const t = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 }))
+                  .filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
+                await hideOld(1).catch(() => {});
+                await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Tests fixed, continuing with the full review\n\n` +
+                  `Every remaining test failure on this PR is unrelated to it${t ? ` ([triage](${t.html_url}))` : ''}. The loop continues with the MAUI expert review, fix rounds and tests until the PR is ready for maintainer review.\n\n` +
+                  '<!-- maui-expert-autopilot-status -->\n<!-- maui-expert-autopilot-mode: full -->' });
+                await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                  ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+                return core.info(`#${number}: failing tests are unrelated; continuing with the full loop.`);
               }
               await stop();
               if (pr.state === 'open' && unrelated && !failed) {

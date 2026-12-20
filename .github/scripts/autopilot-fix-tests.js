@@ -1,24 +1,41 @@
-// MAUI Autopilot fix-tests mode: `/review autopilot fix-tests` (.github/workflows/maui-expert-autopilot.md).
-// The loop skips the MAUI expert review and review threads and only makes the PR's failing tests pass:
-// tests -> fix -> tests ... until they pass, then labels the PR s/autopilot-tests-fixed so a maintainer can start
-// the full `/review autopilot`. Kept out of the workflow's inline script, which is near GitHub's 21 KB limit.
-// See .github/docs/maui-expert-autopilot.md.
+// MAUI Autopilot fix-tests phase (.github/workflows/maui-expert-autopilot.md). The loop skips the MAUI expert review
+// and review threads and only makes the PR's failing tests pass: tests -> fix -> tests ... until they pass. Modes:
+// - 'readiness': `/review autopilot` on a PR whose latest readiness verdict is not-ready (s/readiness-failed). Once the
+//   tests pass, the same loop continues with the full expert review loop.
+// - 'fix-tests': `/review autopilot fix-tests`. Once the tests pass, the loop stops with s/autopilot-tests-fixed.
+// Kept out of the workflow's inline script, which is near GitHub's 21 KB limit. See .github/docs/maui-expert-autopilot.md.
 
 // Group 1 is set for the fix-tests mode.
 const COMMAND = /^\s*\/review\s+autopilot(?:\s+(fix-tests))?\s*$/i;
-// On the loop's Started comment, so steps dispatched without a command comment keep the mode.
+// On the loop's Started comment (fix-tests, readiness) or its switch to the full loop (full), so steps dispatched
+// without a command comment keep the mode.
 const MARK = '<!-- maui-expert-autopilot-mode: fix-tests -->';
+const FULL_MARK = '<!-- maui-expert-autopilot-mode: full -->';
+const MODE = /<!-- maui-expert-autopilot-mode: ([a-z-]+) -->/;
 const LABEL = 's/autopilot-tests-fixed';
 const ROUNDS = 6;
 
 const isBot = c => c.user?.login === 'github-actions[bot]';
 const isStart = c => (c.user?.type === 'User' && COMMAND.test(c.body || '')) ||
-  (isBot(c) && (c.body || '').startsWith('## MAUI Autopilot — Started'));
+  (isBot(c) && ((c.body || '').startsWith('## MAUI Autopilot — Started') || MODE.test(c.body || '')));
+const byTime = (a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
 
-// Whether the newest loop start (a /review autopilot command or a Started comment) is fix-tests.
-const isFixTests = comments => {
-  const start = comments.filter(isStart).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)).pop();
-  return !!start && (!!COMMAND.exec(start.body || '')?.[1] || (isBot(start) && (start.body || '').includes(MARK)));
+// Whether the readiness gate's latest verdict before `at` is not-ready, and no Autopilot loop ran since: a loop that
+// already ran owns the PR's tests, so a later /review autopilot is the full loop.
+const readinessFailed = (comments, at) => {
+  const verdict = comments.filter(c => isBot(c) && (c.body || '').includes('<!-- autopilot-readiness -->') && (c.created_at || '') <= at).pop();
+  if (!verdict || !(verdict.body || '').includes('<!-- autopilot-readiness-state: not-ready -->')) return false;
+  const decided = verdict.updated_at || verdict.created_at;
+  return !comments.some(c => isBot(c) && (c.body || '').startsWith('## MAUI Autopilot — Started') && c.created_at > decided && c.created_at < at);
+};
+
+// The mode of the newest loop start (a /review autopilot command, a Started or mode-switch comment): 'fix-tests',
+// 'readiness' or '' (full loop); null when the PR has no loop start (a follow-up PR continues its original's loop).
+const mode = comments => {
+  const start = comments.filter(isStart).sort(byTime).pop();
+  if (!start) return null;
+  if (isBot(start)) { const m = MODE.exec(start.body || '')?.[1] || ''; return m === 'full' ? '' : m; }
+  return COMMAND.exec(start.body || '')?.[1] ? 'fix-tests' : readinessFailed(comments, start.created_at) ? 'readiness' : '';
 };
 
 // The loop's rounds count from the last command, result or Stopped comment, as in the full loop, so a loop that
@@ -39,7 +56,8 @@ const round = comments => fixRounds(comments) + 1;
 const commitLink = (pr, head) => `[\`${head.slice(0, 7)}\`](${pr.html_url}/commits/${head})`;
 
 // Result comment when every selected test passes (or the AI found none to run) on the head.
-const done = ({ pr, head, tests, results, comments }) => {
+// `full`: the readiness mode continues with the full loop instead of stopping.
+const done = ({ pr, head, tests, results, comments, full = false }) => {
   const none = results.length && results.every(r => r === 'NOTHING TO RUN');
   const selectionOnly = results.includes('SELECTION ONLY');
   const fixed = fixRounds(comments);
@@ -56,20 +74,21 @@ const done = ({ pr, head, tests, results, comments }) => {
     : cleared
     ? `The tests pass after Autopilot updated the branch to the latest ${base}, which cleared the earlier failures; no fix round was needed.`
     : 'The relevant tests already pass on this PR; nothing needed fixing.';
-  return ['## MAUI Autopilot — Tests fixed', '', `${headline} A maintainer can now start \`/review autopilot\` for the full MAUI expert review loop.`, '',
+  return [`## MAUI Autopilot — Tests fixed${full ? ', continuing with the full review' : ''}`, '',
+    `${headline} ${full ? 'The loop continues with the MAUI expert review, fix rounds and tests until the PR is ready for maintainer review.' : 'A maintainer can now start `/review autopilot` for the full MAUI expert review loop.'}`, '',
     '<details><summary>Results</summary>', '', '| | |', '|---|---|',
     `| Tests | ${none ? `[No UI or device tests affected](${tests.html_url})` : selectionOnly ? `[Selected](${tests.html_url}); this repository can't run them` : `[Passed](${tests.html_url})`} on ${commitLink(pr, head)} |`,
     `| Fix rounds | ${fixed} |`,
-    '| Expert review | Not run in this mode |',
-    '', '</details>'].join('\n');
+    `| Expert review | ${full ? 'Next' : 'Not run in this mode'} |`,
+    '', '</details>', ...(full ? ['', FULL_MARK] : [])].join('\n');
 };
 
 // Result comment after ROUNDS fix rounds with tests still failing.
-const stopped = ({ pr, head, tests, requester }) => ['## MAUI Autopilot — Stopped', '',
-  `@${requester} ❌ Stopped after ${ROUNDS} fix rounds with failing tests left. Decide how to continue, or push a fix and comment \`/review autopilot fix-tests\`.`, '',
+const stopped = ({ pr, head, tests, requester, command = '/review autopilot fix-tests' }) => ['## MAUI Autopilot — Stopped', '',
+  `@${requester} ❌ Stopped after ${ROUNDS} fix rounds with failing tests left. Decide how to continue, or push a fix and comment \`${command}\`.`, '',
   '<details><summary>Results</summary>', '', '| | |', '|---|---|',
   `| Tests | ${tests ? `[Failed](${tests.html_url})` : 'Not run'} on ${commitLink(pr, head)} |`,
   `| Fix rounds | ${ROUNDS} |`,
   '', '</details>'].join('\n');
 
-module.exports = { COMMAND, MARK, LABEL, ROUNDS, isFixTests, round, done, stopped };
+module.exports = { COMMAND, MARK, FULL_MARK, LABEL, ROUNDS, mode, round, done, stopped };

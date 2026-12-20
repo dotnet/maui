@@ -34,11 +34,12 @@ function countRounds({ reviews, comments, source, blocking, cap = 6 }) {
   return { round, triageOnly, since, capped: round > cap && source !== 'conflicts' && !triageOnly };
 }
 
-/** When this loop's rounds started: the last `/review autopilot` or the previous loop's result. */
+/** When this loop's rounds started: the last `/review autopilot`, the previous loop's result, or the switch from the
+ * fix-tests phase to the full loop (autopilot-fix-tests.js). */
 function loopSince(comments) {
   return comments
     .filter(c => (c.user?.type === 'User' && /^\s*\/review\s+autopilot\s*$/i.test(c.body || '')) ||
-      (c.user?.login === BOT && /<!-- maui-expert-autopilot-result -->|^## MAUI Autopilot — Stopped/.test(c.body || '')))
+      (c.user?.login === BOT && /<!-- maui-expert-autopilot-(result|mode: full) -->|^## MAUI Autopilot — Stopped/.test(c.body || '')))
     .map(c => c.created_at).sort().pop() || '';
 }
 
