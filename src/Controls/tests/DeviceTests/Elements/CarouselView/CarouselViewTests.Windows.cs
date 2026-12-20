@@ -831,7 +831,14 @@ namespace Microsoft.Maui.DeviceTests
 				if (disableLoop)
 				{
 					Assert.True(await Wait(() => !carouselView.Loop && !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
-					Assert.Equal(["native 0"], notifications);
+					Assert.Equal("native 0", notifications[0]);
+					Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+					Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, 1, items[1]));
+
+					await WaitForSettleAsync(scrollViewer, () => handler.PlatformView.ScrollIntoView(
+						handler.PlatformView.Items[2], Microsoft.UI.Xaml.Controls.ScrollIntoViewAlignment.Leading));
+					Assert.Equal(2, carouselView.Position);
+					Assert.Same(items[2], carouselView.CurrentItem);
 					return;
 				}
 
