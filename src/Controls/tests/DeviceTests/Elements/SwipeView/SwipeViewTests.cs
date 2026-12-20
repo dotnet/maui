@@ -13,7 +13,7 @@ using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.DeviceTests
 {
-#if WINDOWS
+#if WINDOWS || ANDROID
 	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
 	public class SwipeViewTestsCollection { }
 
@@ -39,6 +39,46 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ReplacingMountedButtonContentHonorsCleanupSwitch(bool cleanupEnabled)
+		{
+			SetupBuilder();
+			var outgoing = new Button { Text = "Outgoing" };
+			var replacement = new Button { Text = "Replacement" };
+			var swipeView = new SwipeView { Content = outgoing };
+
+			await AttachAndRun<SwipeViewHandler>(swipeView, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() => outgoing.IsLoaded);
+				var outgoingHandler = Assert.IsAssignableFrom<ButtonHandler>(outgoing.Handler);
+				var nativeButton = outgoingHandler.PlatformView;
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, cleanupEnabled);
+					swipeView.Content = replacement;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Equal(!cleanupEnabled, nativeButton.IsDisposed());
+				if (cleanupEnabled)
+					await AssertHelpers.AssertEventually(() => outgoing.Handler is null);
+				else
+					Assert.Same(outgoingHandler, outgoing.Handler);
+
+				await AssertHelpers.AssertEventually(() => replacement.IsLoaded);
+			});
+		}
+#endif
 
 #if WINDOWS
 		[Fact]
