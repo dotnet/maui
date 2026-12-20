@@ -87,6 +87,8 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 		void OnPropertyChanged(object? sender, PropertyChangedEventArgs args)
 		{
+			if (args.PropertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
+				System.Console.WriteLine($"BADGE_CLEAR notification: loaded={_item.IsLoaded}; ui={_dispatcher.HasThreadAccess}; sameModel={ReferenceEquals(sender, _model)}; background={_model?.BadgeBackground is not null}");
 			if (_dispatcher.HasThreadAccess)
 				UpdateCurrentItem();
 			else
