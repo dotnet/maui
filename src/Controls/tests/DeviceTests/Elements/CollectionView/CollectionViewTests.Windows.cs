@@ -3546,7 +3546,7 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var platform = handler.PlatformView;
-				await AssertEventually(() => platform.SelectedItems.Count() == 2);
+				await AssertEventually(() => platform.SelectedItems.Count() == 2, message: "The initial selection never reached the native view.");
 				await DrainSelectionQueue();
 				var reset = false;
 				platform.SelectionChanged += OnNativeSelectionChanged;
@@ -3554,14 +3554,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					platform.Deselect(0);
 					platform.Select(1);
-					await AssertEventually(() => reset);
+					await AssertEventually(() => reset, message: "The native replacement was never selected.");
 				}
 				finally
 				{
 					platform.SelectionChanged -= OnNativeSelectionChanged;
 				}
 
-				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement));
+				await AssertEventually(() => collectionView.SelectedItems.Contains(replacement),
+					message: "The reset dropped the pending native replacement from SelectedItems.");
 				AssertSelection();
 				secondSibling.Clear();
 				await DrainSelectionQueue();
@@ -4568,7 +4569,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 				{
-					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - 1)
+					// Realizing the header can first shift the offset by a few pixels inside ScrollToGroup's own layout;
+					// wait for the scroll to the header, which moves the view left by more than a viewport.
+					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - scroll.ViewportWidth)
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.

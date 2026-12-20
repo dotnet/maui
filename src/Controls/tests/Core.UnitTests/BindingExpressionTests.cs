@@ -174,6 +174,80 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ResubscribingToNewIntermediateSourceDoesNotAllocate()
+		{
+			var children = new[]
+			{
+				new NotificationSource { Value = "value" },
+				new NotificationSource { Value = "value" },
+			};
+			var source = new NotificationSource { Child = children[0] };
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("Child.Value", BindingMode.OneWay, source: source));
+			for (int i = 1; i <= 2; i++)
+			{
+				source.Child = children[i & 1];
+				source.Raise(nameof(NotificationSource.Child));
+			}
+
+			// Re-applying the binding for an unchanged child is the baseline; switching the child also resubscribes.
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 1; i <= 100; i++)
+				source.Raise(nameof(NotificationSource.Child));
+			long reapplied = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 1; i <= 100; i++)
+			{
+				source.Child = children[i & 1];
+				source.Raise(nameof(NotificationSource.Child));
+			}
+			long resubscribed = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(reapplied, resubscribed);
+			Assert.Equal("value", target.Text);
+
+			// The binding now observes children[0] only.
+			children[1].Value = "stale";
+			children[1].Raise(nameof(NotificationSource.Value));
+			Assert.Equal("value", target.Text);
+			children[0].Value = "changed";
+			children[0].Raise(nameof(NotificationSource.Value));
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Fact]
+		public void ReapplyingAfterBindingContextChangeDoesNotAllocate()
+		{
+			var contexts = new[]
+			{
+				new NotificationSource { Child = new NotificationSource { Value = "value" } },
+				new NotificationSource { Child = new NotificationSource { Value = "value" } },
+			};
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("Child.Value", BindingMode.OneWay));
+			target.BindingContext = contexts[0];
+			target.BindingContext = contexts[1];
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				target.BindingContext = contexts[i & 1];
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal("value", target.Text);
+
+			// The binding now observes contexts[1] only.
+			contexts[0].Child.Value = "stale";
+			contexts[0].Child.Raise(nameof(NotificationSource.Value));
+			contexts[0].Raise(nameof(NotificationSource.Child));
+			Assert.Equal("value", target.Text);
+			contexts[1].Child.Value = "changed";
+			contexts[1].Child.Raise(nameof(NotificationSource.Value));
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Fact]
 		public void UnrelatedIndexedNotificationsDoNotAllocate()
 		{
 			var source = new NotificationSource { [0] = "initial" };
@@ -221,6 +295,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			readonly string[] _values = new string[2];
 
 			public string Value { get; set; }
+
+			public NotificationSource Child { get; set; }
 
 			[IndexerName("Entry")]
 			public string this[int index]

@@ -1,6 +1,8 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.StyleSheets;
@@ -12,6 +14,9 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty("Text")]
 	public class Span : GestureElement, IFontElement, IStyleElement, ITextElement, ILineHeightElement, IDecorableTextElement, IStyleSelectable
 	{
+		// Each label shares one weak reference across its spans. Only shared spans need a list.
+		object _gestureListeners;
+
 		// Created on first use: most spans never get an explicit, implicit or class style.
 		internal MergedStyle _mergedStyle;
 
@@ -223,13 +228,118 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnBindingContextChanged()
 		{
-			var gestureRecognizers = GestureRecognizers;
-			if (gestureRecognizers.Count > 0)
+			if (GestureRecognizersOrNull is { Count: > 0 } gestureRecognizers)
 			{
 				this.PropagateBindingContext(gestureRecognizers);
 			}
 
 			base.OnBindingContextChanged();
+		}
+
+		internal void AddGestureListener(WeakReference<Label> listener)
+		{
+			switch (_gestureListeners)
+			{
+				case GestureListenerList listeners:
+					listeners.AddListener(listener);
+					break;
+				case WeakReference<Label> existing when existing.TryGetTarget(out _):
+					_gestureListeners = new GestureListenerList { existing, listener };
+					break;
+				default:
+					_gestureListeners = listener;
+					break;
+			}
+		}
+
+		internal void RemoveGestureListener(WeakReference<Label> listener)
+		{
+			if (ReferenceEquals(_gestureListeners, listener))
+				_gestureListeners = null;
+			else if (_gestureListeners is GestureListenerList listeners)
+			{
+				for (int i = listeners.Count - 1; i >= 0; i--)
+				{
+					var entry = listeners[i];
+					if (ReferenceEquals(entry, listener))
+					{
+						listeners.RemoveAt(i);
+						break;
+					}
+					if (!entry.TryGetTarget(out _))
+						listeners.RemoveAt(i);
+				}
+				OnGestureListenersRemoved(listeners);
+			}
+		}
+
+		void OnGestureListenersRemoved(GestureListenerList listeners)
+		{
+			if (listeners.Count < 2)
+				_gestureListeners = listeners.Count == 0 ? null : listeners[0];
+			else
+				listeners.ResetCleanupBudget();
+		}
+
+		internal override void OnGestureRecognizersChanged(NotifyCollectionChangedEventArgs args)
+		{
+			if (_gestureListeners is WeakReference<Label> listener)
+			{
+				if (listener.TryGetTarget(out var label))
+					label.OnSpanGestureRecognizersCollectionChanged(args);
+				else
+					_gestureListeners = null;
+			}
+			else if (_gestureListeners is GestureListenerList listeners)
+			{
+				// A callback can detach or attach labels while notifications are in flight.
+				var snapshot = ArrayPool<Label>.Shared.Rent(listeners.Count);
+				int count = 0;
+				try
+				{
+					for (int i = 0; i < listeners.Count; i++)
+					{
+						var weakLabel = listeners[i];
+						if (weakLabel.TryGetTarget(out var target))
+						{
+							if (count != i)
+								listeners[count] = weakLabel;
+							snapshot[count++] = target;
+						}
+					}
+
+					if (count < listeners.Count)
+					{
+						listeners.RemoveRange(count, listeners.Count - count);
+						OnGestureListenersRemoved(listeners);
+					}
+
+					for (int i = 0; i < count; i++)
+						snapshot[i].OnSpanGestureRecognizersCollectionChanged(args);
+				}
+				finally
+				{
+					Array.Clear(snapshot, 0, count);
+					ArrayPool<Label>.Shared.Return(snapshot);
+				}
+			}
+		}
+
+		sealed class GestureListenerList : List<WeakReference<Label>>
+		{
+			int _untilPrune = 8;
+
+			public void ResetCleanupBudget() => _untilPrune = Math.Min(_untilPrune, Math.Max(8, Count));
+
+			public void AddListener(WeakReference<Label> listener)
+			{
+				if (--_untilPrune == 0)
+				{
+					RemoveAll(static entry => !entry.TryGetTarget(out _));
+					_untilPrune = Math.Max(8, Count);
+				}
+				Add(listener);
+			}
 		}
 
 		void IFontElement.OnFontFamilyChanged(string oldValue, string newValue)

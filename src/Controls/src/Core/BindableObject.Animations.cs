@@ -48,8 +48,8 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
-			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			var request = value;
+			value = CoerceAnimationFrame(property, value);
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
 				return AnimationWriteResult.Refused;
@@ -62,9 +62,9 @@ namespace Microsoft.Maui.Controls
 			context.AnimationOwner = owner;
 
 			if (IsSameValue(property, value, top.Value))
-				context.Values.SetValue(SetterSpecificity.Animation, value);
+				StoreAnimationValue(context, value, request);
 			else
-				RaiseAnimationChange(context, top.Value, value, AnimationMutation.Store, owner);
+				RaiseAnimationChange(context, top.Value, value, AnimationMutation.Store, owner, request: request);
 
 			// Either way, a previous owner has lost the property.
 			if (previousOwner is not null && !ReferenceEquals(previousOwner, owner))
@@ -72,6 +72,62 @@ namespace Microsoft.Maui.Controls
 
 			// The owner's own handler may have ended the hold it just stored; leave nothing behind.
 			return ReferenceEquals(context.AnimationOwner, owner) ? AnimationWriteResult.Written : AnimationWriteResult.Lost;
+		}
+
+		// Reprojects an already-owned frame after a related property changes the presentation grid. Ordinary animation
+		// writes still refuse to run inside notifications, but this owner-checked write is replayed after the current
+		// notification unless the held frame was released meanwhile.
+		internal void ReprojectAnimationValue(BindableProperty property, object value, IAnimationHoldOwner owner)
+		{
+			var context = GetContextForUpdate(property);
+			if (context is null || !ReferenceEquals(context.AnimationOwner, owner))
+				return;
+			if ((context.Attributes & BindableContextAttributes.IsBeingSet) == 0)
+			{
+				SetAnimationValue(property, value, owner);
+				return;
+			}
+
+			if (!property.TryConvert(ref value))
+				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
+			if (property.ValidateValue != null && !property.ValidateValue(this, value))
+				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
+			value = CoerceAnimationFrame(property, value);
+			if (!ReferenceEquals(context.AnimationOwner, owner))
+				return;
+
+			var pending = new SetValueArgs(property, context, value, _applying, SetValueFlags.None,
+				SetterSpecificity.Animation, coerceOnReplay: false, styleRequest: null, animationOwner: owner);
+			context.EnqueueValueProjection(pending);
+		}
+
+		object CoerceAnimationFrame(BindableProperty property, object value)
+		{
+			// Pass the animation rank so projected properties can keep the underlying setter's request.
+			if (property.CoerceValueForSet is { } coerceForSet)
+				return coerceForSet(this, value, SetterSpecificity.Animation);
+
+			return property.CoerceValue is { } coerce ? coerce(this, value) : value;
+		}
+
+		bool TryApplyAnimationProjection(SetValueArgs setter, IAnimationHoldOwner owner)
+		{
+			var context = setter.Context;
+			var shown = context.Values.GetSpecificityAndValue();
+			if (!ReferenceEquals(context.AnimationOwner, owner) || !shown.Key.IsAnimation)
+				return false;
+
+			// The frame stored after the grid change was queued may have a different raw request.
+			var value = context.AnimationRequest is { } request
+				? CoerceAnimationFrame(setter.Property, request)
+				: setter.Value;
+			if (!IsSameValue(setter.Property, shown.Value, value))
+			{
+				// A queued base projection now corrects the first animation frame instead.
+				setter.AnimationOwner = owner;
+				RaiseAnimationChange(context, shown.Value, value, AnimationMutation.Store, owner, setter);
+			}
+			return true;
 		}
 
 		/// <summary>
@@ -90,12 +146,9 @@ namespace Microsoft.Maui.Controls
 
 			var animated = context.Values.GetValue();
 			var animatedVersion = context.AnimationVersion;
-			var shown = context.Values.GetClearedValue();
 			try
 			{
-				//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
-				property.CoerceValue?.Invoke(this, shown);
-
+				var shown = CoerceRevealedAnimationBase(context);
 				if (IsSameValue(property, shown, animated))
 					context.Values.Remove(SetterSpecificity.Animation);
 				else
@@ -109,6 +162,27 @@ namespace Microsoft.Maui.Controls
 				if (context.Values.GetSpecificity() == SetterSpecificity.Animation && context.AnimationVersion == animatedVersion)
 					context.Values.Remove(SetterSpecificity.Animation);
 			}
+		}
+
+		object CoerceRevealedAnimationBase(BindablePropertyContext context)
+		{
+			var property = context.Property;
+			var specificity = context.Values.GetClearedSpecificity();
+			var shown = context.Values.GetClearedValue();
+			var request = context.GetStyleRequest(specificity) ?? shown;
+			// Coercion can have side effects even for properties that do not retain a projection (e.g. IsEnabled).
+			if (property.CoerceValue is { } coerce)
+			{
+				var projected = coerce(this, request);
+				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true && !IsSameValue(property, projected, shown))
+				{
+					context.Values.SetValue(specificity, projected);
+					context.RecordStyleRequest(specificity, projected, request);
+					return projected;
+				}
+			}
+
+			return shown;
 		}
 
 		/// <summary>
@@ -131,7 +205,9 @@ namespace Microsoft.Maui.Controls
 			var held = context.Values.GetSpecificity() == SetterSpecificity.Animation;
 
 			// Never promote: the commit replaces the base value at its own rank (default stays default).
-			var baseSpecificity = held ? context.Values.GetClearedSpecificity() : context.Values.GetSpecificity();
+			var top = context.Values.GetSpecificity();
+			var baseSpecificity = held || (top.IsHandler && context.HasValueProjection)
+				? context.Values.GetClearedSpecificity() : top;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0 || !held)
 			{
@@ -146,7 +222,7 @@ namespace Microsoft.Maui.Controls
 
 				try
 				{
-					SetValueCore(property, value, SetValueFlags.None, SetValuePrivateFlags.Converted, baseSpecificity);
+					SetValueCore(property, value, SetValueFlags.None, SetValuePrivateFlags.Converted | SetValuePrivateFlags.AnimationCommit, baseSpecificity);
 				}
 				catch when (outerWrite)
 				{
@@ -159,10 +235,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var request = value;
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
 			context.Values.SetValue(baseSpecificity, value);
+			if (RetainsStyleRequest(property, baseSpecificity, animationCommit: true))
+				context.RecordStyleRequest(baseSpecificity, value, request);
 			ClearAnimationValue(property, owner);
 		}
 
@@ -185,6 +264,10 @@ namespace Microsoft.Maui.Controls
 				return true;
 
 			context.AnimationOwner = owner;
+			// Claiming retains the frame; any pending correction to it belongs to the new owner.
+			if (context.PendingValueProjection is { AnimationOwner: not null, IsCanceled: false } projection &&
+				ReferenceEquals(projection.AnimationOwner, previousOwner))
+				projection.AnimationOwner = owner;
 			previousOwner?.OnHoldLost(this, property, AnimationHoldLossReason.TakenOver);
 			return true;
 		}
@@ -245,7 +328,7 @@ namespace Microsoft.Maui.Controls
 
 		static bool IsExcludedFromAnimation(BindablePropertyContext context, SetterSpecificity top)
 		{
-			if (top == SetterSpecificity.FromHandler)
+			if (top.IsHandler && !context.HasValueProjection)
 				return true;
 
 			var binding = context.Bindings.GetValue();
@@ -259,7 +342,7 @@ namespace Microsoft.Maui.Controls
 		// A write at a lower rank while the property is held: stored, not displayed, no notification. Its side
 		// effects are evaluated against the value beneath the hold, so that after release the property shows
 		// exactly what the same writes produce without an animation.
-		void SetValueBeneathAnimation(BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+		void SetValueBeneathAnimation(BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, object styleRequest)
 		{
 			var property = context.Property;
 			var baseSpecificity = context.Values.GetClearedSpecificity();
@@ -273,6 +356,8 @@ namespace Microsoft.Maui.Controls
 			}
 
 			context.Values.SetValue(specificity, value);
+			if (styleRequest != null)
+				context.RecordStyleRequest(specificity, value, styleRequest);
 
 			if (specificity < baseSpecificity)
 				return;
@@ -321,12 +406,32 @@ namespace Microsoft.Maui.Controls
 			Remove,
 		}
 
+		static void StoreAnimationValue(BindablePropertyContext context, object value, object frameRequest)
+		{
+			var values = context.Values;
+			if (context.HasValueProjection && values.GetSpecificity().IsHandler)
+			{
+				// Move the displayed base beneath the new hold without losing its unprojected request.
+				var projected = values.GetValue();
+				var baseSpecificity = values.GetClearedSpecificity();
+				var request = context.GetStyleRequest(SetterSpecificity.FromHandler) ??
+					context.GetStyleRequest(baseSpecificity) ?? values.GetClearedValue();
+				values.Remove(SetterSpecificity.FromHandler);
+				context.Attributes &= ~BindableContextAttributes.IsValueProjection;
+				values.SetValue(baseSpecificity, projected);
+				context.RecordStyleRequest(baseSpecificity, projected, request);
+			}
+			values.SetValue(SetterSpecificity.Animation, value);
+			if (context.Property.KeepHandlerValueOnShadowedWrite is not null)
+				context.Rare.AnimationRequest = frameRequest;
+		}
+
 		// Raises a change made by the animation layer. The store is mutated between PropertyChanging and
 		// PropertyChanged, so observers of PropertyChanging still read the old value. The property is marked as being
 		// set while its handlers run, so writes they make are queued and applied afterwards, as for any write, and the
 		// queue stays attached while it drains so writes queued by the drain itself are applied too. The mark is
 		// cleared even when a handler throws, so the property stays usable (the stock path leaves it set).
-		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner)
+		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null, object request = null)
 		{
 			var property = context.Property;
 			bool notifyAfterSet = false;
@@ -338,8 +443,23 @@ namespace Microsoft.Maui.Controls
 			try
 			{
 				var beforeChanging = property.RecoerceAfterPropertyChanging ? context.Values.GetValue() : null;
-				property.PropertyChanging?.Invoke(this, oldValue, newValue);
-				NotifyPropertyChanging(property);
+				bool reprojectOnRelease = mutation == AnimationMutation.Remove &&
+					property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
+				var addedClearFlag = reprojectOnRelease &&
+					(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) == 0;
+				if (addedClearFlag)
+					context.Attributes |= BindableContextAttributes.IsNotifyingProjectedClear;
+				try
+				{
+					property.PropertyChanging?.Invoke(this, oldValue, newValue);
+					NotifyPropertyChanging(property);
+				}
+				finally
+				{
+					if (addedClearFlag)
+						context.Attributes &= ~BindableContextAttributes.IsNotifyingProjectedClear;
+				}
+				bool canceled = projection?.IsCanceled == true;
 
 				if (property.RecoerceAfterPropertyChanging)
 				{
@@ -351,15 +471,20 @@ namespace Microsoft.Maui.Controls
 
 				if (mutation == AnimationMutation.Remove)
 				{
+					if (reprojectOnRelease)
+						newValue = CoerceRevealedAnimationBase(context);
 					context.Values.Remove(SetterSpecificity.Animation);
 					if (property.RecoerceAfterPropertyChanging)
 						newValue = context.Values.GetValue();
 				}
-				else if (ReferenceEquals(context.AnimationOwner, owner))
+				else if (ReferenceEquals(context.AnimationOwner, projection?.AnimationOwner ?? owner))
 				{
-					if (property.RecoerceAfterPropertyChanging)
-						newValue = property.CoerceValue(this, newValue);
-					context.Values.SetValue(SetterSpecificity.Animation, newValue);
+					if (!canceled)
+					{
+						if (property.RecoerceAfterPropertyChanging)
+							newValue = property.CoerceValue(this, newValue);
+						StoreAnimationValue(context, newValue, projection is null ? request : context.AnimationRequest);
+					}
 				}
 				else
 				{
@@ -375,19 +500,15 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				var changed = !IsSameValue(property, newValue, oldValue);
-				OnBindablePropertySet(property, oldValue, newValue, changed, changed || !property.RecoerceAfterPropertyChanging);
+				// A superseded projection never changed the value; only publish its replacement.
+				bool didChange = !canceled && !IsSameValue(property, newValue, oldValue);
+				OnBindablePropertySet(property, oldValue, newValue, didChange,
+					!canceled && (didChange || (!reprojectOnRelease && !property.RecoerceAfterPropertyChanging)));
 
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null && s.TryPrepareWrite())
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, onlyIfNull: s.OnlyIfNull);
-					}
-
+					ApplyDelayedSetters(delayQueue);
 					context.DelayedSetters = null;
 				}
 			}

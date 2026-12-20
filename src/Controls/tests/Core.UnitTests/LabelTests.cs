@@ -1,7 +1,9 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Xunit;
@@ -323,8 +325,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void SharedFormattedStringWithGestureSpansDoesNotPreventLabelGC()
 		{
-			// Spans with gesture recognizers create an additional per-span retention path
-			// via GestureRecognizersCollectionChanged. This test verifies that chain is also broken.
+			// Span gesture notifications must not keep a label alive through a shared span.
 			var sharedFs = new FormattedString();
 			var span = new Span { Text = "Tap me" };
 			span.GestureRecognizers.Add(new TapGestureRecognizer());
@@ -410,6 +411,88 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				refs[i] = new WeakReference(label);
 			}
 			return refs;
+		}
+
+		[Fact]
+		public void PlainFormattedTextDoesNotCreateSpanGestureCollections()
+		{
+			var collection = typeof(GestureElement).GetField("_gestureRecognizers", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(collection);
+			var span = new Span { Text = "plain" };
+			var label = new Label { FormattedText = new FormattedString { Spans = { span } }, BindingContext = new object() };
+
+			Assert.False(label.HasSpanGestureRecognizers());
+			Assert.Empty(label.GetChildElements(Point.Zero));
+			Assert.Null(collection.GetValue(span));
+
+			var recognizers = span.GestureRecognizers;
+			var tap = new TapGestureRecognizer();
+			recognizers.Add(tap);
+			Assert.Same(recognizers, collection.GetValue(span));
+			Assert.Same(label.BindingContext, tap.BindingContext);
+			Assert.Same(tap, Assert.IsType<ChildGestureRecognizer>(Assert.Single(((IGestureController)label).CompositeGestureRecognizers)).GestureRecognizer);
+		}
+
+		[Fact]
+		public void DetachingFromSharedSpanPrunesCollectedListeners()
+		{
+			var span = new Span();
+			var formatted = new FormattedString { Spans = { span } };
+			var label = new Label { FormattedText = formatted };
+			var collectedLabels = CreateMultipleLabelsWithSharedFormattedString(formatted, count: 3);
+
+			RunGCLoop();
+			Assert.All(collectedLabels, weakRef => Assert.False(weakRef.IsAlive));
+
+			label.FormattedText = null;
+			var listeners = typeof(Span).GetField("_gestureListeners", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(listeners);
+			Assert.Null(listeners.GetValue(span));
+			GC.KeepAlive(formatted);
+		}
+
+		[Fact]
+		public void CanClearFirstFormattedTextDuringPropertyChanged()
+		{
+			var label = new Label();
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.FormattedText) && label.FormattedText is not null)
+					label.ClearValue(Label.FormattedTextProperty);
+			};
+
+			label.FormattedText = new FormattedString { Spans = { new Span() } };
+
+			Assert.Null(label.FormattedText);
+		}
+
+		[Fact]
+		public void SharedSpanGestureChangesReachEachAttachedLabel()
+		{
+			var span = new Span();
+			var formatted = new FormattedString { Spans = { span } };
+			var first = new Label { FormattedText = formatted };
+			var second = new Label { FormattedText = formatted };
+			var third = new Label { FormattedText = new FormattedString { Spans = { span } } };
+			var firstGestures = ((IGestureController)first).CompositeGestureRecognizers;
+			var secondGestures = ((IGestureController)second).CompositeGestureRecognizers;
+			var thirdGestures = ((IGestureController)third).CompositeGestureRecognizers;
+
+			span.GestureRecognizers.Add(new TapGestureRecognizer());
+			Assert.Single(firstGestures);
+			Assert.Single(secondGestures);
+			Assert.Single(thirdGestures);
+
+			first.FormattedText = null;
+			var replacement = new TapGestureRecognizer();
+			span.GestureRecognizers[0] = replacement;
+			Assert.Empty(firstGestures);
+			Assert.Same(replacement, Assert.IsType<ChildGestureRecognizer>(Assert.Single(secondGestures)).GestureRecognizer);
+			Assert.Same(replacement, Assert.IsType<ChildGestureRecognizer>(Assert.Single(thirdGestures)).GestureRecognizer);
+
+			span.GestureRecognizers.Clear();
+			Assert.Empty(secondGestures);
+			Assert.Empty(thirdGestures);
 		}
 
 		[Fact]

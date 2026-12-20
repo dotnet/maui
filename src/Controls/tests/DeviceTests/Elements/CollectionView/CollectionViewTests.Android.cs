@@ -5103,7 +5103,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
 			{
-				var recyclerView = await GetLaidOutRecyclerView(collectionView);
+				var recyclerView = await GetLaidOutRecyclerView(Assert.IsType<RecyclingCollectionViewHandler>(collectionView.Handler));
 				Assert.Equal(keepParented, Assert.IsAssignableFrom<IItemViewRecycling>(recyclerView).KeepItemViewsParented);
 				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
 
@@ -5705,9 +5705,12 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView)
+		static Task<RecyclerView> GetLaidOutRecyclerView(CollectionView collectionView) =>
+			GetLaidOutRecyclerView(Assert.IsType<CollectionViewHandler>(collectionView.Handler));
+
+		static async Task<RecyclerView> GetLaidOutRecyclerView(CollectionViewHandler handler)
 		{
-			var recyclerView = Assert.IsType<CollectionViewHandler>(collectionView.Handler).PlatformView;
+			var recyclerView = handler.PlatformView;
 			await AssertEventually(() => recyclerView.IsAttachedToWindow && recyclerView.ChildCount > 2);
 
 			// Let the initial layout passes settle

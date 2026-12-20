@@ -49,6 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _usingOwnedPool;
 		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
 		readonly PoolResetObserver _poolResetObserver;
+		Adapter _poolWatchedAdapter;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -99,17 +100,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void SetAdapter(Adapter adapter)
 		{
-			StopWatchingPoolResets();
 			base.SetAdapter(adapter);
-			StartWatchingPoolResets(adapter);
+			WatchPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
 		public override void SwapAdapter(Adapter adapter, bool removeAndRecycleExistingViews)
 		{
-			StopWatchingPoolResets();
 			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
-			StartWatchingPoolResets(adapter);
+			WatchPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
@@ -124,20 +123,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void StopWatchingPoolResets()
+		// The empty view stands in for the items adapter, so the items adapter stays watched while it shows.
+		// The swap to the empty view runs from the items adapter's own change notification, which walks its
+		// observers by index: unregistering this observer there as well as RecyclerView's would skip past the end.
+		void WatchPoolResets(Adapter adapter)
 		{
-			if (_poolResetObserver is not null)
+			if (_poolResetObserver is null || (adapter is not null && adapter == _emptyViewAdapter) || adapter == _poolWatchedAdapter)
 			{
-				GetAdapter()?.UnregisterAdapterDataObserver(_poolResetObserver);
+				return;
 			}
-		}
 
-		void StartWatchingPoolResets(Adapter adapter)
-		{
-			if (_poolResetObserver is not null)
+			if (_poolWatchedAdapter is { Handle: var handle } && handle != IntPtr.Zero)
 			{
-				adapter?.RegisterAdapterDataObserver(_poolResetObserver);
+				_poolWatchedAdapter.UnregisterAdapterDataObserver(_poolResetObserver);
 			}
+
+			_poolWatchedAdapter = adapter;
+			adapter?.RegisterAdapterDataObserver(_poolResetObserver);
 		}
 
 		void ClearOwnedPool()
@@ -446,6 +448,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				SetAdapter(null);
 
 				SwapAdapter(ItemsViewAdapter, true);
+			}
+			else
+			{
+				WatchPoolResets(ItemsViewAdapter);
 			}
 
 			UpdateEmptyView();

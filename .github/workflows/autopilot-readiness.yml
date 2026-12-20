@@ -67,6 +67,8 @@ jobs:
       (github.event_name != 'issue_comment' ||
        (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/review readiness') || startsWith(github.event.comment.body, '/review autopilot'))))
     runs-on: ubuntu-latest
+    # AUTOPILOT_PUSH_TOKEN (used to rebase PR branches) is an environment secret, as for MAUI Autopilot.
+    environment: copilot-pat-pool
     timeout-minutes: 30
     permissions:
       # Dispatches /review run-tests and the triage workflow, and cancels runs for superseded commits.
@@ -88,7 +90,7 @@ jobs:
             const body = context.payload.comment?.body || '';
             // /review autopilot: Autopilot takes over the PR's tests, so the gate only steps aside (no reaction;
             // maui-expert-autopilot acknowledges its own command).
-            const autopilot = /^\s*\/review\s+autopilot\s*$/i.test(body);
+            const autopilot = /^\s*\/review\s+autopilot(\s+fix-tests)?\s*$/i.test(body);
             if (!autopilot && !/^\s*\/review\s+readiness\s*$/i.test(body)) return;
             const username = context.payload.comment.user?.login || '';
             const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username }).catch(() => ({ data: {} }));
@@ -140,8 +142,10 @@ jobs:
           SUMMARY: ${{ inputs.summary }}
           MAX_DISPATCH: ${{ vars.AUTOPILOT_READINESS_MAX_DISPATCH || '5' }}
           MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
+          # Rebases PR branches that are behind their target branch before testing (as MAUI Autopilot does).
+          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
           QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '0' }}
         with:
           retries: 3
           script: |
-            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core });
+            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-readiness.js`)({ github, context, core, getOctokit });

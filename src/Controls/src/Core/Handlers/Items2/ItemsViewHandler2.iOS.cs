@@ -185,48 +185,47 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			UICollectionViewScrollPosition scrollPosition = UICollectionViewScrollPosition.None;
 			animating = false;
 
-			using (var indexPath = DetermineIndex(args))
+			// Don't dispose this path: Foundation hands out one native NSIndexPath per index and .NET one managed wrapper per
+			// native object, so disposing it would also dispose any equal NSIndexPath the app still holds.
+			var indexPath = DetermineIndex(args);
+			if (!IsIndexPathValid(indexPath))
 			{
-				if (!IsIndexPathValid(indexPath))
-				{
-					// Specified path wasn't valid, or item wasn't found
-					return false;
-				}
+				// Specified path wasn't valid, or item wasn't found
+				return false;
+			}
 
-				var scrollDirection = Controller.GetScrollDirection();
-				scrollPosition = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, scrollDirection);
+			var scrollDirection = Controller.GetScrollDirection();
+			scrollPosition = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, scrollDirection);
 
-				// Capture section and item as ints before the using block disposes the indexPath
-				section = (int)indexPath.Section;
-				item = (int)indexPath.Item;
+			section = (int)indexPath.Section;
+			item = (int)indexPath.Item;
 
-				// A newer request: what an earlier scroll left for when its animation ends, or for the next layout, no longer
-				// applies. A request for an item the view doesn't have scrolls nowhere, and returned above, leaving it.
-				request = Controller.StartScrollRequest();
-				Controller.ScrollingToEdge(null);
+			// A newer request: what an earlier scroll left for when its animation ends, or for the next layout, no longer
+			// applies. A request for an item the view doesn't have scrolls nowhere, and returned above, leaving it.
+			request = Controller.StartScrollRequest();
+			Controller.ScrollingToEdge(null);
 
-				// Clear any previously armed restore before issuing the new scroll. Otherwise the
-				// synchronous KVO contentOffset notification fired by this ScrollToItem call could be
-				// evaluated against a stale armed target and queue a restore back to the old position.
+			// Clear any previously armed restore before issuing the new scroll. Otherwise the
+			// synchronous KVO contentOffset notification fired by this ScrollToItem call could be
+			// evaluated against a stale armed target and queue a restore back to the old position.
 #if MACCATALYST
-				if (Controller?.CollectionView is MauiCollectionView mauiCVBeforeScroll)
-				{
-					mauiCVBeforeScroll.ClearPendingScrollRestore();
-				}
+			if (Controller?.CollectionView is MauiCollectionView mauiCVBeforeScroll)
+			{
+				mauiCVBeforeScroll.ClearPendingScrollRestore();
+			}
 #endif
 
-				// A scroll the app requests is judged by where it lands: the anchor doesn't scroll it back to the end. An animated
-				// one is judged once UIKit reports that it ended.
-				var scrollAnchor = Controller.ScrollAnchor;
-				scrollAnchor?.ScrollRequesting();
-				try
-				{
-					animating = Controller.ScrollToItem(indexPath, scrollPosition, args.IsAnimated);
-				}
-				finally
-				{
-					scrollAnchor?.ScrollRequested(Controller.CollectionView, Controller.IsLatestScrollRequest(request), animating);
-				}
+			// A scroll the app requests is judged by where it lands: the anchor doesn't scroll it back to the end. An animated
+			// one is judged once UIKit reports that it ended.
+			var scrollAnchor = Controller.ScrollAnchor;
+			scrollAnchor?.ScrollRequesting();
+			try
+			{
+				animating = Controller.ScrollToItem(indexPath, scrollPosition, args.IsAnimated);
+			}
+			finally
+			{
+				scrollAnchor?.ScrollRequested(Controller.CollectionView, Controller.IsLatestScrollRequest(request), animating);
 			}
 
 			// A newer request the app made from the Scrolled event the scroll raised wins: this one doesn't keep its item in
