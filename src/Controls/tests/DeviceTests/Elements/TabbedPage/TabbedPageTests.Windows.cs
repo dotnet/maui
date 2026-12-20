@@ -3510,49 +3510,53 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
 		{
 			SetupBuilder();
-			await CreateHandlerAndAddToWindow<ContentViewHandler>(new ContentView(), async handler =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var control = new Controls.Platform.PageControl
 				{
 					DataContext = new ContentPage(),
 					TitleViewVisibility = Visibility.Visible,
+					Width = 320,
+					Height = 160,
 				};
-				handler.PlatformView.Content = control;
 				control.ApplyTemplate();
-				await control.OnLoadedAsync();
 
 				var commandBar = Assert.IsAssignableFrom<UI.Xaml.Controls.CommandBar>(
 					control.GetDescendantByName<UI.Xaml.Controls.CommandBar>("CommandBar"));
-				commandBar.Visibility = UI.Xaml.Visibility.Visible;
 				var titleArea = Assert.IsType<UI.Xaml.Controls.Border>(commandBar.Content);
 				var presenter = Assert.IsType<WContentPresenter>(titleArea.GetDescendantByName<WContentPresenter>("TitleViewContent"));
-				await presenter.OnLoadedAsync();
-				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
-
-				var converter = new TestTitleViewConverter();
-				presenter.Tag = converter;
-				var view = new Label { Text = "Title" };
-				control.TitleView = view;
-				Assert.Same(view, converter.Value);
-				Assert.Same(converter.Result, presenter.Content);
-
-				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
-				var property = WContentPresenter.ContentProperty;
-				var binding = new UI.Xaml.Data.Binding
+				// Bottom placement puts the default title presenter directly in the page's visual tree.
+				control.ToolbarPlacement = Controls.PlatformConfiguration.WindowsSpecific.ToolbarPlacement.Bottom;
+				await control.AttachAndRun(async () =>
 				{
-					Source = native,
-					Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
-					Mode = UI.Xaml.Data.BindingMode.OneWay,
-				};
-				presenter.SetBinding(property, binding);
-				native.Content = "Before TitleView change";
-				await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
+					await presenter.OnLoadedAsync();
+					Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
 
-				control.TitleView = new Label { Text = "Other title" };
-				Assert.Same(view, converter.Value);
-				Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
-				native.Content = "Updated native title";
-				await AssertEventually(() => Equals("Updated native title", presenter.Content));
+					var converter = new TestTitleViewConverter();
+					presenter.Tag = converter;
+					var view = new Label { Text = "Title" };
+					control.TitleView = view;
+					Assert.Same(view, converter.Value);
+					Assert.Same(converter.Result, presenter.Content);
+
+					var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+					var property = WContentPresenter.ContentProperty;
+					var binding = new UI.Xaml.Data.Binding
+					{
+						Source = native,
+						Path = new UI.Xaml.PropertyPath(nameof(native.Content)),
+						Mode = UI.Xaml.Data.BindingMode.OneWay,
+					};
+					presenter.SetBinding(property, binding);
+					native.Content = "Before TitleView change";
+					await AssertEventually(() => Equals("Before TitleView change", presenter.Content));
+
+					control.TitleView = new Label { Text = "Other title" };
+					Assert.Same(view, converter.Value);
+					Assert.Same(binding, presenter.GetBindingExpression(property)?.ParentBinding);
+					native.Content = "Updated native title";
+					await AssertEventually(() => Equals("Updated native title", presenter.Content));
+				}, MauiContext);
 			});
 		}
 
