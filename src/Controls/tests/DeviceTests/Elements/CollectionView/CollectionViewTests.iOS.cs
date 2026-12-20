@@ -31,6 +31,25 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
 			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ResumeActivityIndicatorsSkipsSwipeActions(bool clearUnusedDirection) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var swipeView = new SwipeView { Content = new Label(), BindingContext = new object() };
+				if (clearUnusedDirection)
+					swipeView.LeftItems = null;
+
+				TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+			});
+
 		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

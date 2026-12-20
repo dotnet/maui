@@ -27,6 +27,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (element is ItemsView)
 				return;
 
+			if (element is SwipeView swipeView)
+			{
+				// Swipe actions are not part of the displayed row content.
+				if (((IContentView)swipeView).PresentedContent is IVisualTreeElement content)
+					ResumeActivityIndicators(content);
+
+				return;
+			}
+
 			var children = element.GetVisualChildren();
 			for (var i = 0; i < children.Count; i++)
 				ResumeActivityIndicators(children[i]);
