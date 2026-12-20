@@ -588,6 +588,11 @@ namespace Microsoft.Maui.Controls.Handlers
                     section.Handler.OnMoreNavigationCompleted(navigationController, popSource, viewController);
                 }
 
+                if (isMore && IsCurrentDelegate(handler) &&
+                    ((IElementHandler)handler).VirtualView is ShellItem { CurrentItem: { } shownSection } &&
+                    handler.RendererForShellContent(shownSection) is ShellSectionHandler.ShellSectionHandlerAdapter { Handler.IsAwaitingRootInMore: true })
+                    handler.ReconcileMoreNavigationStack();
+
                 if (IsCurrentDelegate(handler))
                     handler.UpdateMoreCellsEnabled();
             }

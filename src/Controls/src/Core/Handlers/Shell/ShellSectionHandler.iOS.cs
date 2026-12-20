@@ -180,6 +180,7 @@ namespace Microsoft.Maui.Controls.Handlers
             _shellContext = null;
             _rootViewController = null;
             _transferredStackToMore = false;
+            _moreListAwaitingRoot = null;
             _header = null;
             _rootTracker = null;
             _currentContent = null;
@@ -903,6 +904,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void OnNavigationRequested(object? sender, NavigationRequestedEventArgs e)
         {
+            _moreListAwaitingRoot = null;
             switch (e.RequestType)
             {
                 case NavigationRequestType.Push:
@@ -955,6 +957,8 @@ namespace Microsoft.Maui.Controls.Handlers
                 var destination = stack.Length > 1 ? stack[^2] : null;
                 bool returningToCatalystRoot = OperatingSystem.IsMacCatalyst() && stack.Length == 3 &&
                     destination is not null && destination == _rootViewController;
+                if (returningToCatalystRoot)
+                    _moreListAwaitingRoot = stack[0];
                 NavigateInMore(
                     navigationController,
                     UINavigationControllerOperation.Pop,
@@ -986,8 +990,14 @@ namespace Microsoft.Maui.Controls.Handlers
                         tabs.SelectedViewController == navigationController && _navigationController.TopViewController == destination &&
                         navigationController.ViewControllers is { Length: 1 } moreStack && moreStack[0] == stack[0])
                     {
+                        _moreListAwaitingRoot = null;
                         _navigationController.SetViewControllers([], false);
                         navigationController.SetViewControllers([moreStack[0], destination], false);
+                    }
+                    else if (_moreListAwaitingRoot is not null && _navigationController.ParentViewController is UITabBarController parent)
+                    {
+                        // UIKit may still return the root to the section; the tab controller's layout reconciles it.
+                        parent.View?.SetNeedsLayout();
                     }
 
                     popSource.TrySetResult(true);
@@ -1745,6 +1755,11 @@ namespace Microsoft.Maui.Controls.Handlers
         bool _reconcilingMoreStack;
         bool _transferredStackToMore;
 
+        // The More list of a managed Mac Catalyst pop to the section root, until the root is shown in More.
+        UIViewController? _moreListAwaitingRoot;
+
+        internal bool IsAwaitingRootInMore => _moreListAwaitingRoot is not null;
+
         void SetMoreNavigationBackAction(UIViewController controller)
         {
             if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
@@ -1764,6 +1779,10 @@ namespace Microsoft.Maui.Controls.Handlers
             if (_reconcilingMoreStack || _rootViewController is not { } root ||
                 ((IElementHandler)this).VirtualView is not ShellSection section)
                 return;
+
+            // A native pop that leaves More off the section root (e.g. back to its list) supersedes the managed one.
+            if (shown != root)
+                _moreListAwaitingRoot = null;
 
             int destination = more.GetMorePopDestinationIndex(popped, shown, root, section.Stack);
             if (destination < 0)
@@ -1785,7 +1804,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _reconcilingMoreStack = true;
             try
             {
-                if (!controller.ReconcileMoreNavigationStack(_navigationController, root, section.Stack, useMore))
+                if (!(useMore && TryReturnRootToMore(controller, section, root)) &&
+                    !controller.ReconcileMoreNavigationStack(_navigationController, root, section.Stack, useMore))
                     return false;
 
                 _transferredStackToMore = useMore;
@@ -1806,6 +1826,34 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 _reconcilingMoreStack = false;
             }
+        }
+
+        /// <summary>
+        /// On Mac Catalyst, UIKit can return the root to the section only after a managed pop to it under More has
+        /// finished, leaving More's list selected. Shows the root in More again, as the pop requested.
+        /// </summary>
+        bool TryReturnRootToMore(UITabBarController controller, ShellSection section, UIViewController root)
+        {
+            if (_moreListAwaitingRoot is not { } list)
+                return false;
+
+            var more = controller.MoreNavigationController;
+            if (more.ViewControllers is not { Length: > 0 } moreStack || moreStack[0] != list ||
+                section.Stack.Count != 1 || section.Parent is not ShellItem item || item.CurrentItem != section)
+            {
+                _moreListAwaitingRoot = null;
+                return false;
+            }
+
+            if (moreStack.Length != 1 || controller.SelectedViewController != more ||
+                more.GetTransitionCoordinator() is not null || _navigationController.GetTransitionCoordinator() is not null ||
+                _navigationController.ViewControllers is not { Length: 1 } sectionStack || sectionStack[0] != root)
+                return false;
+
+            _moreListAwaitingRoot = null;
+            _navigationController.SetViewControllers([], false);
+            more.SetViewControllers([list, root], false);
+            return true;
         }
 
         #endregion
