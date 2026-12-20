@@ -1,0 +1,82 @@
+# Daily AI-credit and token usage report for the repository's gh-aw agentic workflows (MAUI Autopilot, the
+# expert review, /review run-tests, readiness triage, issue triage, CI fixers, ...).
+#
+# Deterministic and agent-free, so the report itself spends no AI credits. It reads the `usage` artifact each
+# gh-aw run uploads, opens the issue "[MAUI token usage] YYYY-MM-DD" (label s/token-usage-report), closes the
+# previous one, and keeps a daily snapshot on the memory/token-usage branch for trends.
+# No PR code is checked out or executed. See .github/docs/token-usage-report.md.
+
+name: Token usage report
+
+on:
+  schedule:
+    # 06:30 UTC: the report window is the 24 hours ending at 06:00 UTC, so late uploads are included.
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: Report day (YYYY-MM-DD); the window is the 24 hours ending at 06:00 UTC that day. Empty = today
+        required: false
+        type: string
+      publish:
+        description: Create or update the issue and store the snapshot (off = artifact only)
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: token-usage-report-${{ inputs.date || 'scheduled' }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'dotnet/maui' || vars.TOKEN_USAGE_REPORT_TEST_REPO == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      # Lists runs and downloads their usage artifacts.
+      actions: read
+      # Writes the daily snapshot to the memory/token-usage branch.
+      contents: write
+      # Creates the report issue, its label, and closes the previous report.
+      issues: write
+      # Reads the Autopilot result labels on the PRs the runs worked on.
+      pull-requests: read
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/token-usage-report.js
+            .github/workflows
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Build the report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPORT_DATE: ${{ inputs.date }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          args=(--out "$RUNNER_TEMP/token-usage-report")
+          if [ -n "$REPORT_DATE" ]; then args+=(--date "$REPORT_DATE"); fi
+          if [ "$PUBLISH" = "true" ]; then args+=(--publish --store); fi
+          node .github/scripts/token-usage-report.js "${args[@]}"
+          cat "$RUNNER_TEMP/token-usage-report/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the snapshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: token-usage-report
+          path: ${{ runner.temp }}/token-usage-report
+          retention-days: 90
+          if-no-files-found: ignore
