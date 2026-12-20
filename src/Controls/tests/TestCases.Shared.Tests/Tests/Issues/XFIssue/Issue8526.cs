@@ -12,12 +12,22 @@ public class Issue8526 : _IssuesUITest
 
 	public override string Issue => "[Bug] DisplayPromptAsync hangs app, doesn't display when called in page load";
 
-	//[Test]
-	//[Category(UITestCategories.DisplayPrompt)]
-	//[FailsOnIOS]
-	//public void DisplayPromptShouldWorkInPageLoad()
-	//{
-	//	App.WaitForElement(Success);
-	//	App.Tap("Cancel");
-	//}
+	[Test]
+	[Category(UITestCategories.DisplayPrompt)]
+	public void StartupPromptReturnsSubmittedValue()
+	{
+		const string submit = "Submit startup prompt";
+		if (App is AppiumCatalystApp)
+		{
+			var button = AppiumQuery.ByXPath($"//XCUIElementTypeButton[@title='{submit}']");
+			App.WaitForElement(button);
+			App.Tap(button);
+		}
+		else
+		{
+			App.TapDisplayAlertButton(submit);
+		}
+
+		Assert.That(App.WaitForTextEqualToElement("PromptResult", "Startup value"), Is.True);
+	}
 }
