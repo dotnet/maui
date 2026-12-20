@@ -148,7 +148,12 @@ namespace Microsoft.Maui.Controls
 		PropertyChangingEventHandler _onFormattedTextChanging;
 		PropertyChangedEventHandler _onFormattedTextChanged;
 		WeakNotifyPropertyChangingProxy _formattedStringPropertyChangingProxy;
-		WeakNotifyPropertyChangedProxy _formattedStringPropertyChangedProxy;
+		FormattedStringPropertyChangedProxy _formattedStringPropertyChangedProxy;
+
+		sealed class FormattedStringPropertyChangedProxy : WeakNotifyPropertyChangedProxy
+		{
+			public WeakReference<Label> SpanGestureListener;
+		}
 
 		void SubscribeFormattedStringPropertyEvents(FormattedString formattedString)
 		{
@@ -361,8 +366,9 @@ namespace Microsoft.Maui.Controls
 		{
 			foreach (Span span in spans)
 			{
-				span.GestureRecognizersCollectionChanged += Span_GestureRecognizer_CollectionChanged;
-				SetupSpanGestureRecognizers(span.GestureRecognizers);
+				span.AddGestureListener(_formattedStringPropertyChangedProxy.SpanGestureListener ??= new WeakReference<Label>(this));
+				if (span.GestureRecognizersOrNull is { Count: > 0 } recognizers)
+					SetupSpanGestureRecognizers(recognizers);
 			}
 		}
 
@@ -374,11 +380,13 @@ namespace Microsoft.Maui.Controls
 
 		void RemoveSpans(IEnumerable spans)
 		{
+			var listener = _formattedStringPropertyChangedProxy?.SpanGestureListener;
 			foreach (Span span in spans)
 			{
-
-				RemoveSpanGestureRecognizers(span.GestureRecognizers);
-				span.GestureRecognizersCollectionChanged -= Span_GestureRecognizer_CollectionChanged;
+				if (span.GestureRecognizersOrNull is { Count: > 0 } recognizers)
+					RemoveSpanGestureRecognizers(recognizers);
+				if (listener is not null)
+					span.RemoveGestureListener(listener);
 			}
 		}
 
@@ -411,7 +419,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void Span_GestureRecognizer_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+		internal void OnSpanGestureRecognizersCollectionChanged(NotifyCollectionChangedEventArgs e)
 		{
 
 			switch (e.Action)
@@ -449,7 +457,7 @@ namespace Microsoft.Maui.Controls
 
 			for (int i = 0; i < spans.Count; i++)
 			{
-				if (spans[i].GestureRecognizers.Count > 0)
+				if (spans[i].GestureRecognizersOrNull is { Count: > 0 })
 				{
 					return true;
 				}
@@ -516,7 +524,7 @@ namespace Microsoft.Maui.Controls
 			for (int i = 0; i < FormattedText.Spans.Count; i++)
 			{
 				Span span = FormattedText.Spans[i];
-				if (span.GestureRecognizers.Count > 0 && (((ISpatialElement)span).Region.Contains(point) || point.IsEmpty))
+				if (span.GestureRecognizersOrNull is { Count: > 0 } && (((ISpatialElement)span).Region.Contains(point) || point.IsEmpty))
 					spans.Add(span);
 			}
 
