@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Reflection;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
@@ -34,6 +35,47 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nativeView = GetNativeBoxView(boxViewHandler);
 				return !nativeView.Hidden;
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task BoxViewDrawsWhenInitiallyHiddenParentBecomesVisible(bool useBackground)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<BoxView, RecordingBoxViewHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+				handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
+			}));
+
+			var boxView = new BoxView { WidthRequest = 100, HeightRequest = 50 };
+
+			if (useBackground)
+				boxView.Background = Brush.Red;
+			else
+				boxView.Color = Colors.Red;
+
+			var parent = new Grid { IsVisible = false, Children = { boxView } };
+			var layout = new VerticalStackLayout { WidthRequest = 200, HeightRequest = 200, Children = { parent } };
+
+			await AttachAndRun<LayoutHandler>(layout, async _ =>
+			{
+				var platformView = (RecordingShapeView)GetNativeBoxView((ShapeViewHandler)boxView.Handler);
+
+				CATransaction.Flush();
+				await Task.Yield();
+
+				parent.IsVisible = true;
+
+				// Observe UIKit's draw pass before taking a snapshot, which can itself force drawing.
+				await AssertHelpers.AssertEventually(() =>
+					platformView.LastDrawBounds is CGRect bounds &&
+					bounds.Width == 100 && bounds.Height == 50,
+					message: $"BoxView did not draw after its parent became visible (background={useBackground}).");
+
+				await platformView.AssertContainsColor(Colors.Red, MauiContext);
 			});
 		}
 
