@@ -431,17 +431,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			// Moving the layout moves its clip; keep ClipBounds at the caller's rectangle.
+			WRect? clipBounds = null;
 			if (adjustToDrawBounds && textFlow == TextFlow.ClipBounds)
 			{
 				textLayout.Options = CanvasDrawTextOptions.Default;
-				using var layer = _session.CreateLayer(1f, new WRect(x, y, width, height));
-				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
-					(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+				clipBounds = new WRect(x, y, width, height);
 			}
-			else
+
+			Draw(ctx => DrawGlyphs(ctx, CurrentState.PlatformFontBrush),
+				(ctx, brush) => DrawGlyphs(ctx, brush));
+
+			void DrawGlyphs(CanvasDrawingSession session, ICanvasBrush brush)
 			{
-				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
-					(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+				// Clip the glyphs in each session, not the composited effects.
+				using var layer = clipBounds is WRect bounds ? session.CreateLayer(1f, bounds) : null;
+				session.DrawTextLayout(textLayout, _point1, brush);
 			}
 		}
 

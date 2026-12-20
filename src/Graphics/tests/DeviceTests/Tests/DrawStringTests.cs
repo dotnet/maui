@@ -50,6 +50,82 @@ public class DrawStringTests
 		Assert.True(bottom <= frameY + frameHeight - 1, $"Ink was drawn below the caller's rectangle: {bottom}");
 		Assert.True(bottom >= frameY + frameHeight - 2, $"Ink was clipped inside the caller's rectangle: {bottom}");
 	}
+
+	[Fact]
+	public void CenterClipBoundsClipsClearBlendCoverage()
+	{
+		const int frameY = 60;
+		const int frameHeight = 40;
+		var pixels = RenderWindows(canvas =>
+		{
+			canvas.BlendMode = BlendMode.Clear;
+			canvas.DrawString("14", 0, frameY, Width, frameHeight, HorizontalAlignment.Center, VerticalAlignment.Center);
+		});
+
+		var clearedInside = false;
+		for (var y = 0; y < Height; y++)
+		{
+			for (var x = 0; x < Width; x++)
+			{
+				var alpha = pixels[(y * Width + x) * 4 + 3];
+				if (y >= frameY && y < frameY + frameHeight)
+					clearedInside |= alpha == 0;
+				else if (alpha != 255)
+					Assert.Fail($"Clear changed the alpha outside the caller's rectangle at ({x}, {y}): {alpha}");
+			}
+		}
+
+		Assert.True(clearedInside, "Clear did not remove any pixels inside the caller's rectangle.");
+	}
+
+	[Fact]
+	public void CenterClipBoundsLetsShadowExtendOutsideCallersRectangle()
+	{
+		const int frameY = 30;
+		const int frameHeight = 40;
+		const int shadowOffset = 100;
+		var pixels = RenderWindows(canvas =>
+		{
+			canvas.SetShadow(new SizeF(0, shadowOffset), 3, Colors.Red);
+			canvas.DrawString("14", 0, frameY, Width, frameHeight, HorizontalAlignment.Center, VerticalAlignment.Center);
+		});
+
+		var shadowTop = Height;
+		var shadowBottom = -1;
+		for (var y = 0; y < Height; y++)
+		{
+			for (var x = 0; x < Width; x++)
+			{
+				var i = (y * Width + x) * 4;
+				if (pixels[i + 2] > 200 && pixels[i + 1] < 128)
+				{
+					shadowTop = Math.Min(shadowTop, y);
+					shadowBottom = y;
+				}
+			}
+		}
+
+		Assert.True(shadowBottom >= shadowTop, "No red shadow was drawn.");
+		Assert.True(shadowTop >= frameY + shadowOffset - 3, $"Shadow contains ink clipped from the top of the rectangle: {shadowTop}");
+		Assert.True(shadowBottom < frameY + shadowOffset + frameHeight + 3, $"Shadow contains ink clipped from the bottom of the rectangle: {shadowBottom}");
+	}
+
+	static byte[] RenderWindows(Action<ICanvas> draw)
+	{
+		using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), Width, Height, 96);
+		using (var session = target.CreateDrawingSession())
+		{
+			using var canvas = new W2DCanvas { Session = session, CanvasSize = new global::Windows.Foundation.Size(Width, Height) };
+			canvas.FillColor = Colors.White;
+			canvas.FillRectangle(0, 0, Width, Height);
+			canvas.Font = Microsoft.Maui.Graphics.Font.Default;
+			canvas.FontSize = FontSize;
+			canvas.FontColor = Colors.Black;
+			draw(canvas);
+		}
+
+		return target.GetPixelBytes();
+	}
 #endif
 
 	static (float Top, float Bottom) RenderAndGetInkBounds(Action<ICanvas> draw)
@@ -107,20 +183,7 @@ public class DrawStringTests
 		}
 #endif
 #elif WINDOWS
-		var device = CanvasDevice.GetSharedDevice();
-		using var target = new CanvasRenderTarget(device, Width, Height, 96);
-		using (var session = target.CreateDrawingSession())
-		{
-			var canvas = new W2DCanvas { Session = session };
-			canvas.FillColor = Colors.White;
-			canvas.FillRectangle(0, 0, Width, Height);
-			canvas.Font = Microsoft.Maui.Graphics.Font.Default;
-			canvas.FontSize = FontSize;
-			canvas.FontColor = Colors.Black;
-			draw(canvas);
-		}
-
-		var pixels = target.GetPixelBytes();
+		var pixels = RenderWindows(draw);
 		for (var y = 0; y < Height; y++)
 		{
 			for (var x = 0; x < Width; x++)
