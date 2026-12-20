@@ -1780,8 +1780,8 @@ namespace Microsoft.Maui.Controls.Handlers
                 ((IElementHandler)this).VirtualView is not ShellSection section)
                 return;
 
-            // A native pop that leaves More off the section root (e.g. back to its list) supersedes the managed one.
-            if (shown != root)
+            // A native pop of the root itself (e.g. back to the More list) supersedes the managed return to it.
+            if (popped == root && shown != root)
                 _moreListAwaitingRoot = null;
 
             int destination = more.GetMorePopDestinationIndex(popped, shown, root, section.Stack);
