@@ -2083,6 +2083,10 @@ namespace Microsoft.Maui.DeviceTests
 			collectionView.SelectionMode = SelectionMode.Single;
 			collectionView.ItemTappedCommand = new Command(() => { });
 			platform.SelectItem(index, false, UICollectionViewScrollPosition.None);
+			// A tap also reports the selection to the delegate. Single mode keeps native selection in sync with
+			// SelectedItem, so a native-only selection would be cleared by any selection remap, not by IsEnabled.
+			((UICollectionViewDelegate)platform.Delegate).ItemSelected(platform, index);
+			Assert.Equal("A", collectionView.SelectedItem);
 			collectionView.IsEnabled = false;
 			Assert.Equal(index, Assert.Single(platform.GetIndexPathsForSelectedItems()));
 			collectionView.SelectionMode = SelectionMode.None;
