@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "maui-expert-autopilot #${{ github.event.issue.number || inputs.pr_number }}"
 name: "maui-expert-autopilot"
 description: |
   One `/review autopilot` command from a maintainer drives a pull request toward a mergeable

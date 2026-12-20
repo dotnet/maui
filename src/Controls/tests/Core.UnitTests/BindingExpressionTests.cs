@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -104,8 +105,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("Foo [ 1 ]", ".|Foo|[ 1 ]")]
 		[InlineData("Foo\t[Key]", ".|Foo|[Key]")]
 		[InlineData("Foo[1][2]", ".|Foo|[1][2]")]
+		[InlineData("Foo[key(].Bar", ".|Foo|[key(]|Bar")]
 		[InlineData("Foo]", ".|Foo]")]
-		[InlineData("(Grid.Row)", ".|(Grid|Row)")]
+		[InlineData("(Grid.Row)", ".|(Grid.Row)")]
+		[InlineData("Foo.(local:MyLayout.Altitude).Bar", ".|Foo|(local:MyLayout.Altitude)|Bar")]
+		[InlineData("(Grid.Row)[0]", ".|(Grid.Row)|[0]")]
 		public void ParsedPathParts(string path, string expected)
 		{
 			var be = new BindingExpression(new Binding(path), path);
@@ -134,6 +138,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("Foo[1]Bar")]
 		[InlineData("Foo[a.b]")]
 		[InlineData(" [] ")]
+		[InlineData("(Grid.Row")]
+		[InlineData("(Row)")]
 		public void InvalidPathsThrowFormatException(string path)
 		{
 			Assert.Throws<FormatException>(() => new BindingExpression(new Binding(path), path));
@@ -145,6 +151,80 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void EmptyPathThrowsIndexOutOfRange(string path)
 		{
 			Assert.Throws<IndexOutOfRangeException>(() => new BindingExpression(new Binding(), path));
+		}
+
+		[Fact]
+		public void BindingToAttachedPropertyTracksChanges()
+		{
+			var source = new Label();
+			Grid.SetRow(source, 1);
+			var target = new Label();
+			target.SetBinding(Label.TextProperty, new Binding("(Grid.Row)", source: source));
+
+			Assert.Equal("1", target.Text);
+
+			Grid.SetRow(source, 3);
+			Assert.Equal("3", target.Text);
+		}
+
+		[Fact]
+		public void BindingToAttachedPropertyInPathTracksChanges()
+		{
+			var item = new Label();
+			Grid.SetColumn(item, 2);
+			var target = new Label { BindingContext = new AttachedPropertyItemHolder { Item = item } };
+			target.SetBinding(Label.TextProperty, "Item.(Grid.Column)");
+
+			Assert.Equal("2", target.Text);
+
+			Grid.SetColumn(item, 4);
+			Assert.Equal("4", target.Text);
+		}
+
+		public class AttachedPropertyItemHolder
+		{
+			public Label Item { get; set; }
+		}
+
+		[Fact]
+		public void TwoWayBindingToAttachedPropertyUpdatesSource()
+		{
+			var source = new Label();
+			var target = new Entry();
+			target.SetBinding(Entry.TextProperty, new Binding("(Grid.Row)", BindingMode.TwoWay, source: source));
+
+			target.Text = "2";
+
+			Assert.Equal(2, Grid.GetRow(source));
+		}
+
+		[Theory]
+		[InlineData("(AbsoluteLayout.LayoutBounds).X")]
+		[InlineData("(AbsoluteLayout.LayoutBounds).Location.X")]
+		public void TwoWayBindingThroughAttachedStructUpdatesSource(string path)
+		{
+			var source = new Label();
+			AbsoluteLayout.SetLayoutBounds(source, new Rect(1, 2, 10, 20));
+			var target = new Entry();
+			target.SetBinding(Entry.TextProperty, new Binding(path, BindingMode.TwoWay, source: source));
+			var observer = new Label();
+			observer.SetBinding(Label.TextProperty, new Binding(path, source: source));
+			Assert.Equal("1", target.Text);
+
+			target.Text = "3";
+
+			Assert.Equal(new Rect(3, 2, 10, 20), AbsoluteLayout.GetLayoutBounds(source));
+			Assert.Equal("3", observer.Text);
+		}
+
+		[Fact]
+		public void BindingToUnresolvedAttachedPropertyUsesFallback()
+		{
+			var source = new Label();
+			var target = new Label();
+			target.SetBinding(Label.TextProperty, new Binding("(local:Unknown.Row)", source: source) { FallbackValue = "fallback" });
+
+			Assert.Equal("fallback", target.Text);
 		}
 
 		[Fact]
