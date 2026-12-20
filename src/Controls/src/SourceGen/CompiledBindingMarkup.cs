@@ -1273,7 +1273,8 @@ internal struct CompiledBindingMarkup
 			// By calling BindingCodeWriter.GenerateBindingMethod(...), we are ensuring that the unsafe accessors are available.
 			var access = MaybeWrapInConditionalAccess(part, forceConditionalAccessToNextPart);
 			expression = argumentGuard?.Extend(expression, access) ?? AccessExpressionBuilder.ExtendExpression(expression, access);
-			forceConditionalAccessToNextPart = part is Cast;
+			// A cast or a parenthesized attached-property read ends the conditional chain.
+			forceConditionalAccessToNextPart = part is Cast or ConditionalAccess { Part: AttachedPropertyAccess };
 			hasConditionalAccess |= forceConditionalAccessToNextPart || part is ConditionalAccess;
 		}
 

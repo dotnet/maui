@@ -10,6 +10,7 @@
         <Label x:Name="tagLabel" Text="{Binding (local:Maui9156Layout.Tag), Source={x:Reference label0}}" />
         <Entry x:Name="tagEntry" Text="{Binding (local:Maui9156Layout.Tag), Source={x:Reference label0}, Mode=TwoWay}" />
         <Label x:Name="nestedLabel" Text="{Binding Item.(Grid.Row)}" />
+        <Label x:Name="boundsXLabel" Text="{Binding Item.(AbsoluteLayout.LayoutBounds).X}" />
         <Label x:Name="nestedTagLabel" Text="{Binding Item.(local:Maui9156Layout.Tag), Mode=OneTime}" />
         <Label x:Name="untypedRowLabel" x:DataType="{x:Null}" Text="{Binding Item.(Grid.Row)}" />
         <Label x:Name="untypedTagLabel" x:DataType="{x:Null}" BindingContext="{x:Reference label0}" Text="{Binding (local:Maui9156Layout.Tag)}" />

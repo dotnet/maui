@@ -325,7 +325,7 @@ public static class BindingCodeWriter
 			}
 
 			expression = guard.Extend(expression, nextPart);
-			forceConditionalAccess = part is Cast;
+			forceConditionalAccess = part is Cast or ConditionalAccess { Part: AttachedPropertyAccess };
 			(type, kind, lifted) = GetResult(nextPart, lifted);
 		}
 

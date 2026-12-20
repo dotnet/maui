@@ -86,6 +86,22 @@ public partial class Maui9156 : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
+		internal void BindingThroughAttachedStructProperty(XamlInflator inflator)
+		{
+			var page = new Maui9156(inflator);
+			page.BindingContext = new Maui9156ViewModel();
+
+			var item = new Label();
+			AbsoluteLayout.SetLayoutBounds(item, new Graphics.Rect(2, 0, 10, 10));
+			page.BindingContext = new Maui9156ViewModel { Item = item };
+			Assert.Equal("2", page.boundsXLabel.Text);
+
+			AbsoluteLayout.SetLayoutBounds(item, new Graphics.Rect(5, 0, 10, 10));
+			Assert.Equal("5", page.boundsXLabel.Text);
+		}
+
+		[Theory]
+		[XamlInflatorData]
 		internal void AttachedPropertyGetterExceptionIsThrownAndReported(XamlInflator inflator)
 		{
 			var page = new Maui9156(inflator);
