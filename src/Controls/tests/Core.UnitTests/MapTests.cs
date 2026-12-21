@@ -115,6 +115,86 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingMapPinsDoesNotDetachPinsOwnedByAnotherMap()
+		{
+			var firstMap = new Map();
+			var secondMap = new Map();
+			var pin = new Pin { Label = "Shared" };
+
+			firstMap.Pins.Add(pin);
+			secondMap.Pins.Add(pin);
+
+			firstMap.Pins.Clear();
+
+			Assert.Same(secondMap, pin.Parent);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingMapPinsAllowsReentrantPinAddition(bool wasInClearedCollection)
+		{
+			var context = new object();
+			var map = new Map { BindingContext = context };
+			var pin = new Pin { Label = "Original" };
+			var replacement = new Pin { Label = "Replacement" };
+			map.Pins.Add(pin);
+			if (wasInClearedCollection)
+				map.Pins.Add(replacement);
+
+			bool addedReplacement = false;
+			pin.BindingContextChanged += (_, _) =>
+			{
+				if (!addedReplacement && pin.Parent is null)
+				{
+					addedReplacement = true;
+					map.Pins.Add(replacement);
+				}
+			};
+
+			map.Pins.Clear();
+
+			Assert.True(addedReplacement);
+			Assert.Same(replacement, Assert.Single(map.Pins));
+			Assert.Same(map, replacement.Parent);
+			Assert.Same(context, replacement.BindingContext);
+			Assert.Null(pin.Parent);
+		}
+
+		[Fact]
+		public void RemovingDuplicatePinKeepsParentAndImageBindingUntilFinalRemoval()
+		{
+			var item = new PinTests.PinItem();
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinTests.PinItem.Color));
+			var pin = new Pin { Label = "Duplicate", ImageSource = source };
+			var map = new Map { BindingContext = item };
+
+			map.Pins.Add(pin);
+			map.Pins.Add(pin);
+
+			map.Pins.Remove(pin);
+
+			Assert.Single(map.Pins);
+			Assert.Same(map, pin.Parent);
+			Assert.Same(item, pin.BindingContext);
+			Assert.Same(item, source.BindingContext);
+			Assert.Equal(Colors.Blue, source.Color);
+			item.Select();
+			Assert.Equal(Colors.Red, source.Color);
+
+			map.Pins.Remove(pin);
+
+			Assert.Empty(map.Pins);
+			Assert.Null(pin.Parent);
+			Assert.Null(pin.BindingContext);
+			Assert.Null(source.BindingContext);
+			var finalColor = source.Color;
+			item.SetSelected(false);
+			Assert.Equal(finalColor, source.Color);
+		}
+
+		[Fact]
 		public void VisibleRegionDoubleSetShouldntTriggerChange()
 		{
 			var map = new Map();
@@ -1311,6 +1391,75 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void AppendingMapElementsUpdatesCustomHandler()
+		{
+			var map = new Map();
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			handler.UpdatedProperties.Clear();
+			handler.InvokedCommands.Clear();
+
+			var circles = Enumerable.Range(0, 1000).Select(_ => new Circle()).ToArray();
+			foreach (var circle in circles)
+				map.MapElements.Add(circle);
+
+			Assert.Equal(circles.Length, handler.UpdatedProperties.Count);
+			Assert.All(handler.UpdatedProperties, property => Assert.Equal(nameof(IMap.Elements), property));
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Theory]
+		[InlineData("Insert")]
+		[InlineData("Remove")]
+		[InlineData("Replace")]
+		[InlineData("Clear")]
+		public void OtherMapElementCollectionChangesResynchronizeElements(string action)
+		{
+			var map = new Map();
+			map.MapElements.Add(new Circle());
+			map.MapElements.Add(new Circle());
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			handler.UpdatedProperties.Clear();
+			handler.InvokedCommands.Clear();
+
+			switch (action)
+			{
+				case "Insert":
+					map.MapElements.Insert(0, new Circle());
+					break;
+				case "Remove":
+					map.MapElements.RemoveAt(0);
+					break;
+				case "Replace":
+					map.MapElements[0] = new Circle();
+					break;
+				case "Clear":
+					map.MapElements.Clear();
+					break;
+			}
+
+			Assert.Single(handler.UpdatedProperties, nameof(IMap.Elements));
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Fact]
+		public void EditingClearedMapElementDoesNotUpdateHandler()
+		{
+			var map = new Map();
+			var circle = new Circle();
+			map.MapElements.Add(circle);
+			var handler = new UpdateValueTrackingHandlerStub();
+			map.Handler = handler;
+			map.MapElements.Clear();
+			handler.InvokedCommands.Clear();
+
+			circle.StrokeColor = Colors.Red;
+
+			Assert.Empty(handler.InvokedCommands);
+		}
+
+		[Fact]
 		public void SettingItemsSourceUpdatesPinsOnce()
 		{
 			// The pins mapper rebuilds every native marker, so one update per created pin was quadratic.
@@ -1732,11 +1881,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	class UpdateValueTrackingHandlerStub : IViewHandler
 	{
 		public List<string> UpdatedProperties { get; } = new();
+		public List<(string Command, object? Args)> InvokedCommands { get; } = new();
 
 		public void SetMauiContext(IMauiContext mauiContext) { }
 		public void SetVirtualView(IElement view) { }
 		public void UpdateValue(string property) => UpdatedProperties.Add(property);
-		public void Invoke(string command, object? args = null) { }
+		public void Invoke(string command, object? args = null) => InvokedCommands.Add((command, args));
 		public void DisconnectHandler() { }
 		public object? PlatformView => null;
 		public IElement? VirtualView { get; set; }

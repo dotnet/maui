@@ -772,38 +772,6 @@ public class MemoryTests : ControlsHandlerTestBase
 		await AssertionExtensions.WaitForGC(viewReference, handlerReference);
 	}
 
-#if IOS || MACCATALYST
-	// https://github.com/dotnet/maui/issues/34461
-	[Fact("CollectionView Header Bound To Its Page Does Not Leak")]
-	public async Task CollectionViewHeaderBoundToItsPageDoesNotLeak()
-	{
-		SetupBuilder();
-
-		WeakReference pageReference = null;
-		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
-
-		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
-		{
-			var page = new ContentPage
-			{
-				Content = new CollectionView
-				{
-					Header = new Label { Text = "Header" },
-					ItemsSource = new[] { "One", "Two", "Three" },
-				}
-			};
-			// The header inherits the page as its BindingContext, like a XAML page with BindingContext = this
-			page.BindingContext = page;
-			pageReference = new WeakReference(page);
-
-			await navPage.Navigation.PushAsync(page);
-			await navPage.Navigation.PopAsync();
-		});
-
-		await AssertionExtensions.WaitForGC(pageReference);
-	}
-#endif
-
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -819,63 +787,6 @@ public class MemoryTests : ControlsHandlerTestBase
 
 		Assert.True(alive);
 		GC.KeepAlive(view);
-	}
-#if IOS || MACCATALYST
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task CollectionView2ReorderingDoesNotLeakAfterNavigationPop(bool canReorderItems)
-	{
-		SetupBuilder();
-
-		var navPage = new NavigationPage(new ContentPage { Title = "Root" });
-		await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async _ =>
-		{
-			var references = new List<WeakReference>();
-			for (var visit = 0; visit < 5; visit++)
-			{
-				references.AddRange(await PushReorderableCollectionView(navPage, canReorderItems));
-				await Task.Delay(700);
-				await navPage.Navigation.PopAsync(animated: true);
-				await Task.Delay(700);
-			}
-
-			await AssertionExtensions.WaitForGC(references.ToArray());
-		}, timeOut: TimeSpan.FromSeconds(60));
-	}
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> PushReorderableCollectionView(NavigationPage navPage, bool canReorderItems)
-	{
-		var collectionView = new CollectionView
-		{
-			CanReorderItems = canReorderItems,
-			ItemsSource = new ObservableCollection<string> { "One", "Two", "Three" },
-			ItemTemplate = new DataTemplate(static () =>
-			{
-				var label = new Label { HeightRequest = 40 };
-				label.SetBinding(Label.TextProperty, ".");
-				return label;
-			})
-		};
-		var page = new ContentPage { Content = collectionView };
-		await navPage.Navigation.PushAsync(page, animated: true);
-		await OnLoadedAsync(collectionView, TimeSpan.FromSeconds(10));
-		await Task.Delay(300);
-
-		var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
-		var controller = Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(handler.Controller);
-		var nativeView = controller.CollectionView;
-		Assert.NotNull(nativeView.CollectionViewLayout);
-		Assert.NotNull(nativeView.Delegate);
-
-		return
-		[
-			new(controller),
-			new(nativeView),
-			new(nativeView.CollectionViewLayout),
-			new(nativeView.Delegate)
-		];
 	}
 
 	// https://github.com/dotnet/maui/issues/35472
@@ -1013,13 +924,13 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 #endif
 
-		[Fact("BindableLayout Does Not Leak")]
-		public async Task BindableLayoutDoesNotLeak()
-		{
-			SetupBuilder();
+	[Fact("BindableLayout Does Not Leak")]
+	public async Task BindableLayoutDoesNotLeak()
+	{
+		SetupBuilder();
 
-			var references = new List<WeakReference>();
-			var observable = new ObservableCollection<object>
+		var references = new List<WeakReference>();
+		var observable = new ObservableCollection<object>
 		{
 			new { Name = "One" },
 			new { Name = "Two" },
@@ -1027,120 +938,162 @@ public class MemoryTests : ControlsHandlerTestBase
 			new { Name = "Four" },
 		};
 
-			var layout = new VerticalStackLayout();
+		var layout = new VerticalStackLayout();
 
+		{
+			BindableLayout.SetItemsSource(layout, observable);
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
 			{
-				BindableLayout.SetItemsSource(layout, observable);
-				BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+				var radio = new RadioButton
 				{
-					var radio = new RadioButton
+					ControlTemplate = new ControlTemplate(() =>
 					{
-						ControlTemplate = new ControlTemplate(() =>
+						var radio = new RadioButton
 						{
-							var radio = new RadioButton
+							ControlTemplate = new ControlTemplate(() =>
 							{
-								ControlTemplate = new ControlTemplate(() =>
-								{
-									var ellipse = new Ellipse();
-									references.Add(new(ellipse));
+								var ellipse = new Ellipse();
+								references.Add(new(ellipse));
 
-									return new HorizontalStackLayout
+								return new HorizontalStackLayout
+								{
+									Children =
 									{
-										Children =
-										{
 										ellipse,
 										new ContentPresenter(),
-										}
-									};
-								})
-							};
-							radio.SetBinding(RadioButton.ContentProperty, "Name");
-							return radio;
-						})
-					};
-					radio.SetBinding(RadioButton.ContentProperty, "Name");
-					return radio;
-				}));
-				var page = new ContentPage { Content = layout };
-				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), async _ =>
-				{
-					await OnLoadedAsync(page);
-					BindableLayout.SetItemsSource(layout, new ObservableCollection<object>(observable.Take(2)));
-					page.Content = null;
-				});
-			}
-
-			// 4 Ellipses total: last 2 should not leak, first 2 should still be in the layout & alive
-			Assert.Equal(4, references.Count);
-			await AssertionExtensions.WaitForGC(references[2], references[3]);
-		}
-
-		[Fact("Window Does Not Leak")]
-		public async Task WindowDoesNotLeak()
-		{
-			SetupBuilder();
-
-			var references = await CreateWindowLeakReferencesAsync();
-
-			await AssertionExtensions.WaitForGC([.. references]);
-		}
-
-		// Extracted into a non-inlineable method so the `window`/`page` locals aren't hoisted into the
-		// caller's async state machine, which could keep them rooted past the WaitForGC await below.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		async Task<List<WeakReference>> CreateWindowLeakReferencesAsync()
-		{
-			var references = new List<WeakReference>();
-
-			var page = new ContentPage();
-			var window = new Window(page);
-			await CreateHandlerAndAddToWindow(window, async () =>
+									}
+								};
+							})
+						};
+						radio.SetBinding(RadioButton.ContentProperty, "Name");
+						return radio;
+					})
+				};
+				radio.SetBinding(RadioButton.ContentProperty, "Name");
+				return radio;
+			}));
+			var page = new ContentPage { Content = layout };
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), async _ =>
 			{
 				await OnLoadedAsync(page);
-				references.Add(new(window));
-				references.Add(new(window.Handler));
-
-				// NOTE: the PlatformView in this case remains alive in the test application:
-				// Activity on Android, Microsoft.UI.Xaml.Window on Windows, etc.
-				//references.Add(new(window.Handler.PlatformView));
-
-				if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
-				{
-					app.SetWindow(null);
-				}
+				BindableLayout.SetItemsSource(layout, new ObservableCollection<object>(observable.Take(2)));
+				page.Content = null;
 			});
-
-			return references;
 		}
 
-		[Fact("VisualDiagnosticsOverlay Does Not Leak"
+		// 4 Ellipses total: last 2 should not leak, first 2 should still be in the layout & alive
+		Assert.Equal(4, references.Count);
+		await AssertionExtensions.WaitForGC(references[2], references[3]);
+	}
+
+	[Fact("Window Does Not Leak")]
+	public async Task WindowDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = await CreateWindowLeakReferencesAsync();
+
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
+
+	// Extracted into a non-inlineable method so the `window`/`page` locals aren't hoisted into the
+	// caller's async state machine, which could keep them rooted past the WaitForGC await below.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<List<WeakReference>> CreateWindowLeakReferencesAsync()
+	{
+		var references = new List<WeakReference>();
+
+		var page = new ContentPage();
+		var window = new Window(page);
+		await CreateHandlerAndAddToWindow(window, async () =>
+		{
+			await OnLoadedAsync(page);
+			references.Add(new(window));
+			references.Add(new(window.Handler));
+
+			// NOTE: the PlatformView in this case remains alive in the test application:
+			// Activity on Android, Microsoft.UI.Xaml.Window on Windows, etc.
+			//references.Add(new(window.Handler.PlatformView));
+
+			if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
+			{
+				app.SetWindow(null);
+			}
+		});
+
+		return references;
+	}
+
+#if IOS || MACCATALYST
+	// Only the iOS window stub destroys the window when the test ends.
+	[Fact("Destroyed Window With Initialized Overlay Does Not Leak")]
+	public async Task DestroyedWindowWithInitializedOverlayDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = await CreateWindowWithInitializedOverlayReferencesAsync();
+
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<List<WeakReference>> CreateWindowWithInitializedOverlayReferencesAsync()
+	{
+		var references = new List<WeakReference>();
+
+		var page = new ContentPage();
+		var window = new Window(page);
+		await CreateHandlerAndAddToWindow(window, async () =>
+		{
+			await OnLoadedAsync(page);
+
+			// WindowHandler initializes the overlay as it maps content, the stub doesn't (a no-op with diagnostics disabled).
+			window.VisualDiagnosticsOverlay.Initialize();
+			references.Add(new(window));
+			references.Add(new(window.Handler));
+			references.Add(new(window.VisualDiagnosticsOverlay));
+
+			if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
+			{
+				app.SetWindow(null);
+			}
+		});
+
+		Assert.True(window.IsDestroyed);
+		Assert.False(window.VisualDiagnosticsOverlay.IsPlatformViewInitialized);
+
+		return references;
+	}
+#endif
+
+	[Fact("VisualDiagnosticsOverlay Does Not Leak"
 #if IOS || MACCATALYST
 		, Skip = "Fails with 'MauiContext should have been set on parent.'"
 #endif
-		)]
-		public async Task VisualDiagnosticsOverlayDoesNotLeak()
+	)]
+	public async Task VisualDiagnosticsOverlayDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var window = new WindowStub();
+		var overlay = new VisualDiagnosticsOverlay(window);
+		var references = new List<WeakReference>();
+
+		await InvokeOnMainThreadAsync(async () =>
 		{
-			SetupBuilder();
+			var page = new ContentPage();
+			window.Content = page;
+			await CreateHandlerAsync(page);
+			overlay.Initialize();
+			references.Add(new(page));
+			references.Add(new(page.Handler));
+			references.Add(new(page.Handler.PlatformView));
 
-			var window = new WindowStub();
-			var overlay = new VisualDiagnosticsOverlay(window);
-			var references = new List<WeakReference>();
+			window.Content = null;
+		});
 
-			await InvokeOnMainThreadAsync(async () =>
-			{
-				var page = new ContentPage();
-				window.Content = page;
-				await CreateHandlerAsync(page);
-				overlay.Initialize();
-				references.Add(new(page));
-				references.Add(new(page.Handler));
-				references.Add(new(page.Handler.PlatformView));
-
-				window.Content = null;
-			});
-
-			await AssertionExtensions.WaitForGC([.. references]);
-		}
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
 
 #if IOS
 	[Fact]
@@ -1162,93 +1115,182 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 #endif
 
-		[Fact]
-		public async Task TweenersWillNotLeakDuringInfiniteAnimation()
-		{
-			SetupBuilder();
-			WeakReference animationReference = null;
-			WeakReference weak = null;
-
-			var page = new NavigationPage(new ContentPage { Title = "Page 1" });
-
-
-			await CreateHandlerAndAddToWindow(new Window(page), async () =>
-			{
-				var page2 = new AnimationPage(shouldCreateClosureAnimation: false);
-				animationReference = new WeakReference(page2);
-				await OnLoadedAsync(page);
-				await page.Navigation.PushAsync(page2);
-				await OnLoadedAsync(page2);
-				weak = page2.Animation;
-				await Task.Delay(2_000);
-				await page2.Navigation.PopToRootAsync();
-				await OnUnloadedAsync(page2);
-				page2 = null;
-			});
-
-			Assert.True(AnimationExtensions.TweenersCounter <= 2);
-		}
-
-		[Fact]
-		public async Task ShouldThrowTrueException()
-		{
-			var page = new ContentPage { Title = "Page 1" };
-
-			await CreateHandlerAndAddToWindow(new Window(page), async () =>
-			{
-				await OnLoadedAsync(page);
-
-			});
-
-			await Assert.ThrowsAsync<TrueException>(async () => await AssertionExtensions.WaitForGC(new WeakReference(page)));
-
-			GC.KeepAlive(page);
-		}
-
-		[Fact]
-		public async Task ShouldPassAlways()
-		{
-			await AssertionExtensions.WaitForGC(new WeakReference(new object()));
-		}
-	}
-
-	sealed class AnimationPage : ContentPage
+	[Fact]
+	public async Task TweenersWillNotLeakDuringInfiniteAnimation()
 	{
-		Button CounterBtn { get; } = new();
+		SetupBuilder();
+		WeakReference animationReference = null;
+		WeakReference weak = null;
 
-		public WeakReference Animation { get; private set; }
+		var page = new NavigationPage(new ContentPage { Title = "Page 1" });
 
-		bool _shouldCreateClosureAnimation;
 
-		public AnimationPage(bool shouldCreateClosureAnimation) => _shouldCreateClosureAnimation = shouldCreateClosureAnimation;
-
-		void CreateClosureAnimation()
+		await CreateHandlerAndAddToWindow(new Window(page), async () =>
 		{
-			var animation = new Animation(v =>
-			{
-				int r = new Random().Next();
-				CounterBtn.Text = (r).ToString();
-			}, 0, 0);
-			Animation = new WeakReference(animation);
-			animation.Commit(this, "animation", 16, 250, null, null, () => true);
-		}
+			var page2 = new AnimationPage(shouldCreateClosureAnimation: false);
+			animationReference = new WeakReference(page2);
+			await OnLoadedAsync(page);
+			await page.Navigation.PushAsync(page2);
+			await OnLoadedAsync(page2);
+			weak = page2.Animation;
+			await Task.Delay(2_000);
+			await page2.Navigation.PopToRootAsync();
+			await OnUnloadedAsync(page2);
+			page2 = null;
+		});
 
-		void CreateNonClosureAnimatino()
-		{
-			var animation = new Animation(static v =>
-			{
-				int r = new Random().Next();
-			}, 0, 0);
-			Animation = new WeakReference(animation);
-			animation.Commit(this, "animation", 16, 250, null, null, () => true);
-		}
-
-		protected override void OnAppearing()
-		{
-			if (_shouldCreateClosureAnimation)
-				CreateClosureAnimation();
-			else
-				CreateNonClosureAnimatino();
-
-		}
+		Assert.True(AnimationExtensions.TweenersCounter <= 2);
 	}
+
+	[Fact]
+	public async Task ShouldThrowTrueException()
+	{
+		var page = new ContentPage { Title = "Page 1" };
+
+		await CreateHandlerAndAddToWindow(new Window(page), async () =>
+		{
+			await OnLoadedAsync(page);
+
+		});
+
+		await Assert.ThrowsAsync<TrueException>(async () => await AssertionExtensions.WaitForGC(new WeakReference(page)));
+
+		GC.KeepAlive(page);
+	}
+
+	[Fact]
+	public async Task ShouldPassAlways()
+	{
+		await AssertionExtensions.WaitForGC(new WeakReference(new object()));
+	}
+
+#if IOS || MACCATALYST
+	// https://github.com/dotnet/maui/issues/34461
+	[Fact("CollectionView Header Bound To Its Page Does Not Leak")]
+	public async Task CollectionViewHeaderBoundToItsPageDoesNotLeak()
+	{
+		SetupBuilder();
+
+		WeakReference pageReference = null;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var page = new ContentPage
+			{
+				Content = new CollectionView
+				{
+					Header = new Label { Text = "Header" },
+					ItemsSource = new[] { "One", "Two", "Three" },
+				}
+			};
+			// The header inherits the page as its BindingContext, like a XAML page with BindingContext = this
+			page.BindingContext = page;
+			pageReference = new WeakReference(page);
+
+			await navPage.Navigation.PushAsync(page);
+			await navPage.Navigation.PopAsync();
+		});
+
+		await AssertionExtensions.WaitForGC(pageReference);
+	}
+
+#if IOS || MACCATALYST
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionView2ReorderingDoesNotLeakAfterNavigationPop(bool canReorderItems)
+	{
+		SetupBuilder();
+
+		var navPage = new NavigationPage(new ContentPage { Title = "Root" });
+		await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async _ =>
+		{
+			var references = new List<WeakReference>();
+			for (var visit = 0; visit < 5; visit++)
+			{
+				references.AddRange(await PushReorderableCollectionView(navPage, canReorderItems));
+				await Task.Delay(700);
+				await navPage.Navigation.PopAsync(animated: true);
+				await Task.Delay(700);
+			}
+
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}, timeOut: TimeSpan.FromSeconds(60));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference[]> PushReorderableCollectionView(NavigationPage navPage, bool canReorderItems)
+	{
+		var collectionView = new CollectionView
+		{
+			CanReorderItems = canReorderItems,
+			ItemsSource = new ObservableCollection<string> { "One", "Two", "Three" },
+			ItemTemplate = new DataTemplate(static () =>
+			{
+				var label = new Label { HeightRequest = 40 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			})
+		};
+		var page = new ContentPage { Content = collectionView };
+		await navPage.Navigation.PushAsync(page, animated: true);
+		await OnLoadedAsync(collectionView, TimeSpan.FromSeconds(10));
+		await Task.Delay(300);
+
+		var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+		var controller = Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(handler.Controller);
+		var nativeView = controller.CollectionView;
+		Assert.NotNull(nativeView.CollectionViewLayout);
+		Assert.NotNull(nativeView.Delegate);
+
+		return
+		[
+			new(controller),
+			new(nativeView),
+			new(nativeView.CollectionViewLayout),
+			new(nativeView.Delegate)
+		];
+	}
+}
+
+sealed class AnimationPage : ContentPage
+{
+	Button CounterBtn { get; } = new();
+
+	public WeakReference Animation { get; private set; }
+
+	bool _shouldCreateClosureAnimation;
+
+	public AnimationPage(bool shouldCreateClosureAnimation) => _shouldCreateClosureAnimation = shouldCreateClosureAnimation;
+
+	void CreateClosureAnimation()
+	{
+		var animation = new Animation(v =>
+		{
+			int r = new Random().Next();
+			CounterBtn.Text = (r).ToString();
+		}, 0, 0);
+		Animation = new WeakReference(animation);
+		animation.Commit(this, "animation", 16, 250, null, null, () => true);
+	}
+
+	void CreateNonClosureAnimatino()
+	{
+		var animation = new Animation(static v =>
+		{
+			int r = new Random().Next();
+		}, 0, 0);
+		Animation = new WeakReference(animation);
+		animation.Commit(this, "animation", 16, 250, null, null, () => true);
+	}
+
+	protected override void OnAppearing()
+	{
+		if (_shouldCreateClosureAnimation)
+			CreateClosureAnimation();
+		else
+			CreateNonClosureAnimatino();
+
+	}
+}

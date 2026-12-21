@@ -3,11 +3,11 @@
 Its comments are titled **MAUI Autopilot**.
 
 Contributors can let the MAUI agent finish their pull request instead of going through more rounds of review
-themselves. The PR template has one checkbox:
+themselves. The PR template has one checkbox, ticked by default:
 
-> - [ ] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**
+> - [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**
 
-Ticking it tells maintainers the author wants this. **One `/review autopilot` comment from a maintainer** drives any PR,
+Leaving it ticked tells maintainers the author wants this; authors who prefer to address feedback themselves untick it. **One `/review autopilot` comment from a maintainer** drives any PR,
 ticked or not, until the MAUI expert reviewer has
 no findings and the relevant tests pass. Maintainers still decide whether the PR is merged.
 

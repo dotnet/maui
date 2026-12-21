@@ -607,6 +607,53 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if IOS || MACCATALYST
+		HashSet<Page> _pagesAddedDuringNavigation;
+
+		void TrackQueuedPageAddition(Page page)
+		{
+			if (_currentNavigationCompletionSource is not null && Handler is NavigationViewHandler)
+				(_pagesAddedDuringNavigation ??= new()).Add(page);
+		}
+
+		void ReconcileNativePopsInQueuedNavigation(IReadOnlyList<IView> poppedPages, Page nativeRoot, bool retainedNativeRoot)
+		{
+			// NavigationFinished preserves the speculative stack while requests are queued.
+			// Remove only the pages that UIKit popped, not the queued requests' changes.
+			if (_waitingCount <= 1)
+				return;
+
+			bool restoreNativeRoot = retainedNativeRoot && !InternalChildren.Contains(nativeRoot);
+			for (int i = 0; i < poppedPages.Count; i++)
+			{
+				var poppedPage = (Page)poppedPages[i];
+				// This page may have been removed and re-added since the active request took its snapshot.
+				if (_pagesAddedDuringNavigation?.Contains(poppedPage) == true)
+					continue;
+
+				int index = restoreNativeRoot ? InternalChildren.IndexOf(poppedPage) : -1;
+				if (index >= 0)
+				{
+					// Replace the popped page in place so queued inserts and pushes keep their order.
+					InternalChildren.Insert(index, nativeRoot);
+					restoreNativeRoot = false;
+				}
+				else if (InternalChildren.Count == 1 && InternalChildren[0] == poppedPage)
+					InternalChildren.Insert(0, nativeRoot);
+
+				RemoveFromInnerChildren(poppedPage);
+			}
+
+			if (restoreNativeRoot)
+				InternalChildren.Insert(0, nativeRoot);
+
+			if (RootPage != InternalChildren[0])
+				RootPage = (Page)InternalChildren[0];
+			if (!InternalChildren.Contains(CurrentPage))
+				CurrentPage = (Page)InternalChildren[InternalChildren.Count - 1];
+		}
+#endif
+
 		IView Content => this.CurrentPage;
 
 		IReadOnlyList<IView> NavigationStack => this.Navigation.NavigationStack;
@@ -813,6 +860,9 @@ namespace Microsoft.Maui.Controls
 			}
 			finally
 			{
+#if IOS || MACCATALYST
+				_pagesAddedDuringNavigation = null;
+#endif
 				if (Interlocked.Decrement(ref _waitingCount) == 0)
 				{
 					_allPendingNavigationCompletionSource.SetResult(new object());
@@ -942,6 +992,9 @@ namespace Microsoft.Maui.Controls
 					{
 						Owner.NavigationType = NavigationType.Insert;
 						int index = Owner.InternalChildren.IndexOf(before);
+#if IOS || MACCATALYST
+						Owner.TrackQueuedPageAddition(page);
+#endif
 						Owner.InternalChildren.Insert(index, page);
 
 						if (index == 0)
@@ -1048,6 +1101,9 @@ namespace Microsoft.Maui.Controls
 						// Move the SendNavigating here so that it's fired prior to the stack being modified
 						// This ensures consistent event ordering across all platforms (iOS, Catalyst, Android, Windows)
 						Owner.SendNavigating(navigationType, previousPage, root);
+#if IOS || MACCATALYST
+						Owner.TrackQueuedPageAddition(root);
+#endif
 						Owner.PushPage(root);
 					},
 					() =>
@@ -1080,7 +1136,10 @@ namespace Microsoft.Maui.Controls
 				if (!Owner.InternalChildren.Contains(page))
 					throw new ArgumentException("Page to remove must be contained on this Navigation Page");
 
-				Owner.SendHandlerUpdateAsync(false,
+#if IOS || MACCATALYST
+				bool deferDisconnect = page == Owner.RootPage && Owner.Handler is NavigationViewHandler;
+#endif
+				var removal = Owner.SendHandlerUpdateAsync(false,
 					() =>
 					{
 						Owner.NavigationType = NavigationType.Remove;
@@ -1088,6 +1147,9 @@ namespace Microsoft.Maui.Controls
 
 						// Disconnect handlers for the removed non-visible page.
 						// Note: When the current page is removed, PopAsync() is called instead.
+#if IOS || MACCATALYST
+						if (!deferDisconnect)
+#endif
 						page?.DisconnectHandlers();
 
 						if (Owner.RootPage == page)
@@ -1106,7 +1168,27 @@ namespace Microsoft.Maui.Controls
 						// RemovePage changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					});
+
+#if IOS || MACCATALYST
+				if (deferDisconnect)
+					removal = DisconnectRemovedRootAsync(removal);
+
+				async Task DisconnectRemovedRootAsync(Task completion)
+				{
+					try
+					{
+						await completion;
+					}
+					finally
+					{
+						// A concurrent native pop may have left this page as the only live root.
+						if (page.Parent is null)
+							page.DisconnectHandlers();
+					}
+				}
+#endif
+				removal.FireAndForget();
 			}
 		}
 	}

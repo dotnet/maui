@@ -364,6 +364,65 @@ namespace Microsoft.Maui.Platform
 			return base.OnTouchEvent(ev);
 		}
 
+		// A CollectionView or CarouselView that can scroll keeps a drag or fling to itself, as it does on iOS:
+		// once the list reaches its edge, the remaining distance must not scroll this ScrollView. A list whose
+		// items all fit has no scroll range, so dragging it still scrolls the page. The distance is still handed
+		// to our own nested scrolling parent (for example a RefreshView), which sees the same delta it would
+		// have seen if this ScrollView had been unable to scroll.
+		public override void OnNestedScroll(View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed)
+		{
+			if (dyUnconsumed != 0 && ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				ForwardScrollableListNestedScroll(dyUnconsumed, type, consumed);
+				return;
+			}
+
+			base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+		}
+
+		public override void OnNestedScroll(View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type)
+		{
+			if (dyUnconsumed != 0 && ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				ForwardScrollableListNestedScroll(dyUnconsumed, type, null);
+				return;
+			}
+
+			base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type);
+		}
+
+		public override void OnNestedScroll(View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed)
+		{
+			if (dyUnconsumed != 0 && ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				ForwardScrollableListNestedScroll(dyUnconsumed, ViewCompat.TypeTouch, null);
+				return;
+			}
+
+			base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed);
+		}
+
+		void ForwardScrollableListNestedScroll(int dyUnconsumed, int type, int[]? consumed)
+		{
+			ScrollableListNestedScroll.BeginForwarding(this);
+
+			try
+			{
+				if (consumed is null)
+				{
+					DispatchNestedScroll(0, 0, 0, dyUnconsumed, null, type);
+				}
+				else
+				{
+					DispatchNestedScroll(0, 0, 0, dyUnconsumed, null, type, consumed);
+				}
+			}
+			finally
+			{
+				ScrollableListNestedScroll.EndForwarding();
+			}
+		}
+
 		void IScrollBarView.AwakenScrollBars()
 		{
 			base.AwakenScrollBars();

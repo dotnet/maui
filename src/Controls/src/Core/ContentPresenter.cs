@@ -113,10 +113,24 @@ namespace Microsoft.Maui.Controls
 
 			var oldView = (View)oldValue;
 			var newView = (View)newValue;
+			var owner = TemplateUtilities.DisconnectRemovedViewsEnabled && oldView?.RealParent == self
+				? oldView.ParentOverride
+				: null;
+
 			if (oldView is not null)
 			{
 				self.RemoveLogicalChild(oldView);
 				oldView.ParentOverride = null;
+			}
+
+			if (owner is IContentView templatedParent)
+			{
+				// Only the owner's actual view can be reused by its next template.
+				var ownerContent = owner is RadioButton radioButton ? radioButton.Content : templatedParent.Content;
+				if (ReferenceEquals(ownerContent, oldView))
+					TemplateUtilities.PreserveRemovedContent(owner, oldView);
+				else
+					TemplateUtilities.DisconnectRemovedView(oldView);
 			}
 
 			if (newView is not null)

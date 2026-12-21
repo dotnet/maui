@@ -7,11 +7,15 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WColor = Windows.UI.Color;
 using WPoint = Windows.Foundation.Point;
+using WRenderTargetBitmap = Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap;
 using WScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
 using WSize = Windows.Foundation.Size;
 using WSnapPointsAlignment = Microsoft.UI.Xaml.Controls.Primitives.SnapPointsAlignment;
@@ -23,39 +27,78 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
-		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, false)]
-		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, true)]
-		[InlineData(ItemsLayoutOrientation.Horizontal, false, true, false)]
-		[InlineData(ItemsLayoutOrientation.Horizontal, true, false, false)]
-		[InlineData(ItemsLayoutOrientation.Vertical, false, false, false)]
-		public async Task BoundPositionScrollsWithoutReverting(
-			ItemsLayoutOrientation orientation, bool isScrollAnimated, bool isSwipeEnabled, bool hasPeekArea)
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task TemplatedSourcesCrossWinRTBoundary(int sourceKind)
 		{
 			SetupBuilder();
-			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false, orientation);
-			carouselView.IsScrollAnimated = isScrollAnimated;
-			carouselView.IsSwipeEnabled = isSwipeEnabled;
-			if (hasPeekArea)
-				carouselView.PeekAreaInsets = new Thickness(40, 0);
-			var source = new PositionBindingSource();
-			carouselView.SetBinding(CarouselView.PositionProperty, new Binding(nameof(PositionBindingSource.Position), source: source));
+			var items = new ObservableCollection<string> { "First", "Second" };
+			IEnumerable source = sourceKind switch
+			{
+				0 => items,
+				1 => new[] { "First", "Second" },
+				_ => items.Where(static _ => true)
+			};
+			var carousel = new CarouselView
+			{
+				ItemsSource = source,
+				Loop = false,
+				WidthRequest = 320,
+				HeightRequest = 240,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, static (string item) => item);
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "First"));
+				if (sourceKind == 0)
+				{
+					items[0] = "Replaced";
+					await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+						.Any(block => block.Text == "Replaced"));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		public async Task LoopingCarouselUsesDefaultSizeForUnrealizedItems(ItemsLayoutOrientation orientation)
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.Mandatory, loop: true, orientation: orientation);
+			var horizontal = orientation == ItemsLayoutOrientation.Horizontal;
+			var expected = horizontal ? 88 : 32;
+			var availableSize = horizontal ? new WSize(double.PositiveInfinity, 100) : new WSize(100, double.PositiveInfinity);
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
-				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				await WaitForInitialPositionAsync(handler, scrollViewer);
+				var list = handler.PlatformView;
+				await AssertEventually(() => list.GetChildren<ItemContentControl>().Any(item =>
+					item.Content is not null && item.DesiredSize.Width > 0 && item.DesiredSize.Height > 0 &&
+					Math.Abs((horizontal ? item.DesiredSize.Width : item.DesiredSize.Height) - expected) > 1));
 
-				foreach (var target in new[] { 1, 2, 0 })
+				var placeholder = new ItemContentControl();
+				list.Header = placeholder;
+				try
 				{
-					source.Position = target;
-					await WaitForCenteredPositionAsync(handler, scrollViewer, target);
-					await Task.Delay(200);
-					await DrainDispatcherQueueAsync(scrollViewer);
-
-					Assert.Equal(target, source.Position);
-					Assert.Equal(target, carouselView.Position);
-					Assert.Same(items[target], carouselView.CurrentItem);
+					await AssertEventually(() => placeholder.IsLoaded);
+					Assert.Null(placeholder.Content);
+					placeholder.InvalidateMeasure();
+					placeholder.Measure(availableSize);
+					var size = horizontal ? placeholder.DesiredSize.Width : placeholder.DesiredSize.Height;
+					Assert.InRange(size, expected - 1, expected + 1);
+				}
+				finally
+				{
+					list.Header = null;
 				}
 			});
 		}
@@ -282,6 +325,170 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, positionChanges);
 				Assert.Equal(0, scrollToRequests);
 			});
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LoopedCarouselWithPeekAreaInsetsShowsTrailingPeekWithoutOverflow(ItemsLayoutOrientation orientation)
+		{
+			SetupBuilder();
+			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
+			Color[] itemColors = [Colors.Red, Colors.Blue, Colors.Lime, Colors.Yellow, Colors.Magenta];
+			// Horizontal items must be at least WinUI's 88 DIP ListViewItem MinWidth to occupy exactly the snapped area.
+			double length = vertical ? 100 : 200;
+
+			// The looping facade's extent exceeds the size WinUI's ScrollViewer clip honors; without an
+			// explicit viewport clip, items beyond the trailing peek area render outside the CarouselView.
+			var carouselView = new CarouselView
+			{
+				HeightRequest = vertical ? length : 100,
+				WidthRequest = vertical ? 100 : length,
+				Loop = true,
+				PeekAreaInsets = vertical ? new Thickness(0, 25) : new Thickness(25, 0),
+				ItemsLayout = new LinearItemsLayout(orientation)
+				{
+					SnapPointsAlignment = SnapPointsAlignment.Center,
+					SnapPointsType = SnapPointsType.MandatorySingle,
+				},
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var grid = new Grid();
+					grid.BindingContextChanged += (_, _) => grid.BackgroundColor = grid.BindingContext as Color;
+					return grid;
+				}),
+				ItemsSource = itemColors,
+			};
+
+			var container = new Grid
+			{
+				BackgroundColor = Colors.White,
+				HeightRequest = vertical ? length * 3 : 100,
+				WidthRequest = vertical ? 100 : length * 3,
+			};
+
+			if (vertical)
+			{
+				container.RowDefinitions.Add(new RowDefinition(length));
+				container.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+			}
+			else
+			{
+				container.ColumnDefinitions.Add(new ColumnDefinition(length));
+				container.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+			}
+
+			container.Add(carouselView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async layoutHandler =>
+			{
+				// Initial layout already jumps into the middle of the looping extent.
+				await AssertInitialItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length);
+			});
+		}
+
+		static async Task AssertInitialItemAndTrailingPeekAsync(
+			WFrameworkElement container,
+			CarouselView carouselView,
+			Color[] itemColors,
+			bool vertical,
+			double length)
+		{
+			var expectedCentered = itemColors[0].ToWindowsColor();
+			var expectedTrailing = itemColors[1].ToWindowsColor();
+			byte[] pixels = [];
+			int width = 0, height = 0;
+
+			// RenderTargetBitmap is used directly because the shared ToBitmap helper does not complete for this looped carousel.
+			await AssertEventually(async () =>
+			{
+				var renderTarget = new WRenderTargetBitmap();
+				await renderTarget.RenderAsync(container);
+				pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(
+					await renderTarget.GetPixelsAsync());
+				width = renderTarget.PixelWidth;
+				height = renderTarget.PixelHeight;
+
+				// Wait for initial layout to center the first item and realize its trailing neighbor.
+				return width > 0 && height > 0
+					&& carouselView.Position == 0
+					&& IsClose(ColorAtCarouselOffset(length / 2), expectedCentered)
+					&& IsClose(ColorAtCarouselOffset(length - 12.5), expectedTrailing);
+			}, timeout: 5000, message: "CarouselView did not settle with item 0 centered and item 1 in the trailing peek area.");
+
+			// Item content must stay inside the CarouselView: the remaining two thirds of the container
+			// (allowing a pixel of anti-aliasing at the boundary) must still show the white background.
+			int itemPixelsOutsideCarousel = 0;
+			for (int y = 0; y < height; y++)
+			{
+				for (int x = 0; x < width; x++)
+				{
+					bool outside = vertical ? y >= height / 3 + 2 : x >= width / 3 + 2;
+					int i = (y * width + x) * 4;
+					if (outside && (pixels[i] < 200 || pixels[i + 1] < 200 || pixels[i + 2] < 200))
+						itemPixelsOutsideCarousel++;
+				}
+			}
+
+			Assert.Equal(0, itemPixelsOutsideCarousel);
+
+			// Samples the middle of the carousel's cross axis at the given main-axis DIP offset; the container is three carousels long.
+			WColor ColorAtCarouselOffset(double offset)
+			{
+				int x = vertical ? width / 2 : (int)(width * offset / (length * 3));
+				int y = vertical ? (int)(height * offset / (length * 3)) : height / 2;
+				int i = (y * width + x) * 4;
+				return WColor.FromArgb(pixels[i + 3], pixels[i + 2], pixels[i + 1], pixels[i]);
+			}
+
+			static bool IsClose(WColor actual, WColor expected) =>
+				Math.Abs(actual.R - expected.R) <= 30
+				&& Math.Abs(actual.G - expected.G) <= 30
+				&& Math.Abs(actual.B - expected.B) <= 30;
+		}
+
+		[Fact]
+		public async Task LoopViewportClipFollowsLoopingSourceAndPreservesReplacementClip()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(scrollViewer);
+
+				// Non-looping carousels keep their original, unclipped ScrollViewer.
+				Assert.Null(visual.Clip);
+
+				// Loop is not mapped on Windows; it takes effect when the items source is rebuilt.
+				SetLoop(true);
+				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
+
+				SetLoop(false);
+				Assert.Null(visual.Clip);
+
+				SetLoop(true);
+				var replacementClip = visual.Compositor.CreateInsetClip();
+				visual.Clip = replacementClip;
+
+				SetLoop(false);
+				Assert.Same(replacementClip, visual.Clip);
+
+				visual.Clip = null;
+				SetLoop(true);
+				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(visual.Clip);
+			});
+
+			void SetLoop(bool loop)
+			{
+				carouselView.Loop = loop;
+				carouselView.ItemsSource = CreateItems();
+			}
 		}
 
 		[Fact]
@@ -918,6 +1125,83 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionOverrideScrollLandingBetweenItemsKeepsOverride()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPhysicalPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemLength(
+					GetItemContainer(handler, initialPhysicalPosition),
+					ItemsLayoutOrientation.Horizontal);
+
+				// Leave the override item partly visible and off center, as after a collection change.
+				carouselView.ItemsLayout.SnapPointsAlignment = SnapPointsAlignment.Start;
+				scrollViewer.HorizontalSnapPointsType = WSnapPointsType.None;
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, itemWidth * 2.6);
+				carouselView.ItemsLayout.SnapPointsAlignment = SnapPointsAlignment.Center;
+				scrollViewer.HorizontalSnapPointsType = WSnapPointsType.None;
+
+				SetPrivateField(handler, "_isPositionUpdateFromCollection", true);
+				try
+				{
+					carouselView.Position = 3;
+				}
+				finally
+				{
+					SetPrivateField(handler, "_isPositionUpdateFromCollection", false);
+				}
+
+				SetPrivateField(handler, "_isInternalPositionUpdate", true);
+				try
+				{
+					carouselView.CurrentItem = items[3];
+				}
+				finally
+				{
+					SetPrivateField(handler, "_isInternalPositionUpdate", false);
+				}
+
+				// Stale native geometry makes the centered scroll land between items 1 and 2.
+				int overrideScrollToRequests = 0;
+				carouselView.ScrollToRequested += (_, args) =>
+				{
+					if (args.Mode == ScrollToMode.Position && args.Index == 3)
+					{
+						overrideScrollToRequests++;
+						Assert.True(scrollViewer.ChangeView(itemWidth * 1.44, null, null, true));
+					}
+				};
+
+				SetPrivateField(handler, "_collectionCurrentItemOverride", items[3]);
+				InvokePrivateMethod(
+					handler,
+					"QueueCollectionCurrentItemOverrideScroll",
+					items[3],
+					3,
+					GetPrivateField<int>(handler, "_collectionChangeVersion"));
+
+				await AssertEventually(
+					() => overrideScrollToRequests == 1,
+					timeout: 2000,
+					message: "The current-item override did not request its centered scroll.");
+				await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				await AssertEventually(
+					() => GetPrivateField<object>(handler, "_collectionCurrentItemOverride") is null,
+					timeout: 2000,
+					message: "The current-item override was not released after its item was centered.");
+
+				Assert.Equal(3, carouselView.Position);
+				Assert.Same(items[3], carouselView.CurrentItem);
+				Assert.Equal(1, overrideScrollToRequests);
+			});
+		}
+
+		[Fact]
 		public async Task CollectionChangePreservesPositionOverrideFromCurrentItemChanged()
 		{
 			SetupBuilder();
@@ -1322,10 +1606,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(sharedItem, carouselView.CurrentItem);
 
 				items.RemoveAt(2);
-				await DrainDispatcherQueueAsync(scrollViewer);
+				// Recentering is queued only after the native ViewChanged that follows the removal,
+				// so a single dispatcher drain can observe the pre-recenter offset.
+				var centeredPhysicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
 
 				Assert.Equal(1, carouselView.Position);
 				Assert.Same(sharedItem, carouselView.CurrentItem);
+				Assert.Equal(initialPhysicalPosition + 1, centeredPhysicalPosition);
 				Assert.InRange(GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1), 0, 1);
 			});
 		}
@@ -1687,24 +1974,6 @@ namespace Microsoft.Maui.DeviceTests
 		static object[] CreateItems() =>
 			[new object(), new object(), new object(), new object(), new object()];
 
-		sealed class PositionBindingSource : BindableObject
-		{
-			int _position;
-
-			public int Position
-			{
-				get => _position;
-				set
-				{
-					if (_position == value)
-						return;
-
-					_position = value;
-					OnPropertyChanged();
-				}
-			}
-		}
-
 		sealed class ResettableObservableCollection<T> : ObservableCollection<T>
 		{
 			public ResettableObservableCollection(IEnumerable items)
@@ -1831,6 +2100,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			int terminalViewChangedVersion = 0;
+			int viewChangingVersion = 0;
+
+			void OnViewChanging(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangingEventArgs args) =>
+				viewChangingVersion++;
 
 			void OnViewChanged(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 			{
@@ -1838,17 +2111,25 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 
 				int observedVersion = ++terminalViewChangedVersion;
-				_ = CompleteAfterQuietPeriodAsync(observedVersion);
+				_ = CompleteAfterQuietPeriodAsync(observedVersion, viewChangingVersion);
 			}
 
-			async Task CompleteAfterQuietPeriodAsync(int observedVersion)
+			async Task CompleteAfterQuietPeriodAsync(int observedVersion, int observedViewChangingVersion)
 			{
 				await Task.Delay(100);
 				await DrainDispatcherQueueAsync(scrollViewer);
-				if (observedVersion == terminalViewChangedVersion)
+
+				// The handler recenters from a low-priority callback that can run at the end of the quiet
+				// period. Its ChangeView raises ViewChanging synchronously, so a newer ViewChanging means a
+				// scroll is still in flight; its terminal ViewChanged restarts the quiet period.
+				if (observedVersion == terminalViewChangedVersion
+					&& observedViewChangingVersion == viewChangingVersion)
+				{
 					settled.TrySetResult(true);
+				}
 			}
 
+			scrollViewer.ViewChanging += OnViewChanging;
 			scrollViewer.ViewChanged += OnViewChanged;
 			try
 			{
@@ -1857,6 +2138,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				scrollViewer.ViewChanging -= OnViewChanging;
 				scrollViewer.ViewChanged -= OnViewChanged;
 			}
 		}
@@ -2028,5 +2310,61 @@ namespace Microsoft.Maui.DeviceTests
 				$"ScrollToRequests={scrollToRequests}.";
 		}
 
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, true)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, true, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, true, false, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false, false, false)]
+		public async Task BoundPositionScrollsWithoutReverting(
+			ItemsLayoutOrientation orientation, bool isScrollAnimated, bool isSwipeEnabled, bool hasPeekArea)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false, orientation);
+			carouselView.IsScrollAnimated = isScrollAnimated;
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
+			if (hasPeekArea)
+				carouselView.PeekAreaInsets = new Thickness(40, 0);
+			var source = new PositionBindingSource();
+			carouselView.SetBinding(CarouselView.PositionProperty, new Binding(nameof(PositionBindingSource.Position), source: source));
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				foreach (var target in new[] { 1, 2, 0 })
+				{
+					source.Position = target;
+					await WaitForCenteredPositionAsync(handler, scrollViewer, target);
+					await Task.Delay(200);
+					await DrainDispatcherQueueAsync(scrollViewer);
+
+					Assert.Equal(target, source.Position);
+					Assert.Equal(target, carouselView.Position);
+					Assert.Same(items[target], carouselView.CurrentItem);
+				}
+			});
+		}
+
+		sealed class PositionBindingSource : BindableObject
+		{
+			int _position;
+
+			public int Position
+			{
+				get => _position;
+				set
+				{
+					if (_position == value)
+						return;
+
+					_position = value;
+					OnPropertyChanged();
+				}
+			}
+		}
 	}
 }

@@ -81,6 +81,8 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 
 	public string XamlPath { get; }
 
+	public ImmutableArray<MetadataReference> AdditionalReferences { get; init; } = [];
+
 	public XamlHotReloadGeneration Generate(params string[] xamlVersions)
 		=> Generate(CreateMainPageSnapshots(xamlVersions), pageSources: null, allowDiagnostics: false);
 
@@ -272,7 +274,8 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 		XamlHotReloadGeneratedVersion? generatedVersion = null,
 		string? pageSource = null)
 	{
-		var compilation = (CSharpCompilation)SourceGeneratorDriver.CreateMauiCompilation(AssemblyName);
+		var compilation = ((CSharpCompilation)SourceGeneratorDriver.CreateMauiCompilation(AssemblyName))
+			.AddReferences(AdditionalReferences);
 		var trees = ImmutableArray.CreateBuilder<SyntaxTree>();
 		trees.Add(ParseSource(pageSource ?? generatedVersion?.PageSource ?? _pageSource, "Page.cs"));
 

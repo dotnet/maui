@@ -14,6 +14,60 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
+		{
+			var changing = new EditorStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EditorStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = GetNativeEditor(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEditor(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
+
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEditor(changingHandler).CurrentTextColor);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LongInitialTextSurvivesInputTypeChanges(bool material3, bool isReadOnly)
+		{
+			var text = new string('1', 6000);
+			var editor = new EditorStub { Text = text, IsReadOnly = isReadOnly };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateEditorHandler(editor, material3);
+				var editText = (AppCompatEditText)handler.PlatformView;
+
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
+
+				editText.SetSelection(5500, 5900);
+				editor.Keyboard = Keyboard.Numeric;
+				handler.UpdateValue(nameof(IEditor.Keyboard));
+				editor.IsReadOnly = !isReadOnly;
+				handler.UpdateValue(nameof(IEditor.IsReadOnly));
+
+				Assert.Equal(text, editText.Text);
+				Assert.Equal(text, editor.Text);
+				Assert.Equal((5500, 5900), (editText.SelectionStart, editText.SelectionEnd));
+			});
+		}
+
 		[Fact(DisplayName = "InputType Keeps MultiLine Flag")]
 		public async Task InputTypeKeepsMultiLineFlag()
 		{

@@ -53,6 +53,16 @@ namespace Microsoft.Maui.Platform
 
 		bool CanUseContentFrameAsPadding => CrossPlatformLayout is not null && _contentView?.IsLaidOut == true;
 
+		public override void BringChildToFront(AView? child)
+		{
+			if (child is not null && ChildCount > 0 && ReferenceEquals(child, GetChildAt(ChildCount - 1)))
+			{
+				return;
+			}
+	
+			base.BringChildToFront(child);
+		}
+
 		public override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
 			// Always call base.OnMeasure — unlike ContentViewGroup/LayoutViewGroup,
@@ -152,6 +162,29 @@ namespace Microsoft.Maui.Platform
 				return base.CanChildScrollUp();
 
 			return CanScrollUp(_contentView);
+		}
+
+		// SwipeRefreshLayout passes the distance on to its own parent before using the rest for the refresh pull.
+		// If the distance comes from a scrollable CollectionView, an enclosing ScrollView sees this layout as the
+		// target, so mark the dispatch to keep that ScrollView from scrolling (see ScrollableListNestedScroll).
+		public override void OnNestedScroll(AView? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed)
+		{
+			if (dyUnconsumed == 0 || !ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+				return;
+			}
+
+			ScrollableListNestedScroll.BeginForwarding(this);
+
+			try
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+			}
+			finally
+			{
+				ScrollableListNestedScroll.EndForwarding();
+			}
 		}
 
 		public override bool OnInterceptTouchEvent(MotionEvent? ev)

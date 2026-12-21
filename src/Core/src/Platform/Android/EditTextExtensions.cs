@@ -63,11 +63,8 @@ namespace Microsoft.Maui.Platform
 
 					if (cs is not null)
 					{
-						int[] DisabledState = [-global::Android.Resource.Attribute.StateEnabled];
-						int[] EnabledState = [global::Android.Resource.Attribute.StateEnabled];
-						var state = editText.Enabled ? EnabledState : DisabledState;
-						var color = new global::Android.Graphics.Color(cs.GetColorForState(state, Colors.Black.ToPlatform()));
-						editText.SetTextColor(color);
+						// Keep the whole list, so the color follows later changes to IsEnabled
+						editText.SetTextColor(cs);
 					}
 				}
 			}
@@ -374,6 +371,14 @@ namespace Microsoft.Maui.Platform
 			var previousCursorPosition = editText.SelectionStart;
 			var previousSelectionEnd = editText.SelectionEnd;
 			var keyboard = textInput.Keyboard;
+
+			// Android can install its 5000-character single-line filter before the Editor's
+			// MaxLength is mapped. Keep any existing limit, otherwise prevent native truncation.
+			if (textInput is IEditor && OperatingSystem.IsAndroidVersionAtLeast(31) &&
+				!Array.Exists(editText.GetFilters() ?? [], static filter => filter is InputFilterLengthFilter))
+			{
+				editText.SetLengthFilter(-1);
+			}
 
 			editText.InputType = keyboard.ToInputType();
 

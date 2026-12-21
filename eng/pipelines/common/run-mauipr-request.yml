@@ -1,0 +1,14 @@
+# Readiness-gate request for the full maui-pr pipeline (eng/pipelines/ci.yml).
+#
+# GitHub Actions cannot queue Azure DevOps builds, so .github/scripts/Invoke-RunTests.ps1 pushes a
+# dispatch commit to a refs/heads/run-mauipr/* branch and the CI trigger of maui-pr builds it. That
+# commit is the PR's test-merge tree with eng/pipelines and .github taken from the PR's target branch,
+# and this file rewritten to name the PR. maui-pr has no test selection: the whole pipeline runs.
+# It is only read for run-mauipr/* branches; this checked-in copy runs nothing.
+variables:
+  - name: RunTestsMode
+    value: 'none'
+  - name: RunTestsPullRequest
+    value: ''
+  - name: RunTestsHeadSha
+    value: ''

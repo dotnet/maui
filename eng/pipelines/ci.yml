@@ -8,6 +8,8 @@ trigger:
     - release/*
     - inflight/*
     - candidate/*
+    # Readiness-gate dispatch commits (see eng/pipelines/common/run-mauipr-request.yml).
+    - run-mauipr/*
   paths:
     include:
     - '*'
@@ -52,6 +54,9 @@ variables:
 - template: /eng/common/templates/variables/pool-providers.yml@self
 - template: /eng/pipelines/common/variables.yml@self
 - template: /eng/pipelines/arcade/variables.yml@self
+# A readiness-gate dispatch branch names the PR it builds (RunTests* variables).
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/run-mauipr/') }}:
+  - template: /eng/pipelines/common/run-mauipr-request.yml@self
 
 parameters:
 
@@ -128,7 +133,7 @@ parameters:
   default:
     name: MAUI-DNCENG
     demands:
-      - ImageOverride -equals 1ESPT-Ubuntu22.04
+      - ImageOverride -equals 1ESPT-Ubuntu24.04
 
 # Condition for MacOSPool comparison lanes (non-ARM64)
 # Additional comparison lanes remain disabled; the build, pack and ARM64

@@ -1154,6 +1154,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FlyoutItemIsVisibleBindingRemainsActiveAfterChangingToFalse()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			var visibilitySource = new Label();
+			content.BindingContext = visibilitySource;
+			content.SetBinding(Shell.FlyoutItemIsVisibleProperty, nameof(VisualElement.IsVisible));
+			shell.Items.Add(content);
+
+			var shellController = (IShellController)shell;
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = false;
+			Assert.False(content.FlyoutItemIsVisible);
+			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = true;
+			Assert.True(content.FlyoutItemIsVisible);
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+		}
+
+		[Fact]
+		public void FlyoutItemIsVisibleBindingUpdatesAttachedVisibilityAndFlyout()
+		{
+			var shell = new Shell();
+			var content = CreateShellContent();
+			var visibilitySource = new Label();
+			content.BindingContext = visibilitySource;
+			content.SetBinding(BaseShellItem.FlyoutItemIsVisibleProperty, nameof(VisualElement.IsVisible));
+			shell.Items.Add(content);
+
+			var shellController = (IShellController)shell;
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = false;
+			Assert.False(Shell.GetFlyoutItemIsVisible(content));
+			Assert.DoesNotContain(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+
+			visibilitySource.IsVisible = true;
+			Assert.True(Shell.GetFlyoutItemIsVisible(content));
+			Assert.Contains(content, shellController.GenerateFlyoutGrouping().SelectMany(group => group));
+		}
+
+		[Fact]
 		public async Task ShellContentCollectionClear()
 		{
 			var shell = new Shell();

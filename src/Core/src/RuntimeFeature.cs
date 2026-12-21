@@ -17,6 +17,11 @@ namespace Microsoft.Maui
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
 		internal const string WindowsAutomaticStackClippingSwitch = $"{FeatureSwitchPrefix}.{nameof(IsWindowsAutomaticStackClippingEnabled)}";
 
+		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
+
+		internal static bool DisconnectRemovedViewsEnabled =>
+			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
+
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsQueryPropertyAttributeSupportedByDefault = true;
@@ -33,6 +38,7 @@ namespace Microsoft.Maui
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
 		const bool UseMauiAndroidSystemBarBackgroundsByDefault = false;
+		const bool IsAndroidScrollableListNestedScrollIsolationEnabledByDefault = false;
 		const bool IsiOSIdleWrapperViewRetentionEnabledByDefault = false;
 
 #pragma warning disable IL4000 // Return value does not match FeatureGuardAttribute 'System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute'. 
@@ -169,6 +175,26 @@ namespace Microsoft.Maui
 		internal static bool IsWindowsAutomaticStackClippingEnabled =>
 			AppContext.TryGetSwitch(WindowsAutomaticStackClippingSwitch, out bool enabled) && enabled;
 
+		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}", out bool isEnabled)
+				|| isEnabled;
+
+#if NET9_0_OR_GREATER
+		// Trimming disables arbitrary Move lookups, not the known ObservableCollection<T> method.
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#endif
+		internal static bool IsWindowsCollectionViewUnrestrictedReflectiveMoveEnabled =>
+			IsWindowsCollectionViewReflectiveMoveEnabled;
+
+		// Adapters allow groups without WinRT projection metadata to render, but
+		// change the native group objects exposed to application templates.
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsListViewGroupWrappingEnabled)}")]
+#endif
+		internal static bool IsWindowsListViewGroupWrappingEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsListViewGroupWrappingEnabled)}", out bool isEnabled)
+				&& isEnabled;
+
 #if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
 #endif
@@ -223,5 +249,14 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsCssEnabledByDefault;
+
+		// On Android, a CollectionView or CarouselView with its own scroll range keeps a drag or fling to itself
+		// instead of scrolling an enclosing ScrollView once it reaches its edge (dotnet/maui#9827).
+		// Set "Microsoft.Maui.RuntimeFeature.IsAndroidScrollableListNestedScrollIsolationEnabled" to true
+		// (a RuntimeHostConfigurationOption, or AppContext.SetSwitch at startup) to opt in.
+		internal static bool IsAndroidScrollableListNestedScrollIsolationEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAndroidScrollableListNestedScrollIsolationEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsAndroidScrollableListNestedScrollIsolationEnabledByDefault;
 	}
 }

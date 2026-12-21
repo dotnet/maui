@@ -9,7 +9,7 @@ using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls
 {
-	internal sealed class ListProxy : IReadOnlyList<object>, IListProxy, INotifyCollectionChanged
+	internal sealed partial class ListProxy : IReadOnlyList<object>, IListProxy, INotifyCollectionChanged
 	{
 		readonly IDispatcher _dispatcher;
 		readonly ICollection _collection;
@@ -360,7 +360,7 @@ namespace Microsoft.Maui.Controls
 			return _items.TryGetValue(index, out value);
 		}
 
-		class ProxyEnumerator : IEnumerator<object>
+		partial class ProxyEnumerator : IEnumerator<object>
 		{
 			readonly ListProxy _proxy;
 			readonly int _version;

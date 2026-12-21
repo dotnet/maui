@@ -754,7 +754,8 @@ internal static class LayoutFactory2
 			base.PrepareForCollectionViewUpdates(updateItems);
 
 			// CollectionView supplies grouping info even for ungrouped layouts. CarouselView handles its own positioning.
-			_keepFirstItemInViewDuringUpdate = KeepsFirstItemInView;
+			// An update without items is only a remeasure, so it must not move the scroll position.
+			_keepFirstItemInViewDuringUpdate = KeepsFirstItemInView && updateItems.Length > 0;
 		}
 
 		internal UICompletionHandler BeginFirstItemUpdate()

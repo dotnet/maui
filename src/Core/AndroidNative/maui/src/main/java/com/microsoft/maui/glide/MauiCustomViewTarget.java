@@ -9,8 +9,11 @@ import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
+
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
+import com.bumptech.glide.request.Request;
 import com.bumptech.glide.request.target.CustomViewTarget;
 import com.bumptech.glide.request.transition.Transition;
 
@@ -23,9 +26,15 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
     private static final PlatformLogger logger = new PlatformLogger("MauiCustomViewTarget");
 
     @IdRes private static final int RUNNING_CALLBACKS_TAG = R.id.maui_custom_view_target_running_callbacks_tag;
+    @IdRes private static final int DEFERRED_LOADS_TAG = R.id.maui_deferred_glide_loads_tag;
+
+    private static final class DeferredLoads {
+        final ArrayList<MauiCustomViewTarget> targets = new ArrayList<>();
+    }
 
     private final ImageLoaderCallback callback;
     private final String resourceLogIdentifier;
+    private Request submittedRequest;
     private boolean completed;
 
     public MauiCustomViewTarget(@NonNull ImageView view, ImageLoaderCallback callback, Object model) {
@@ -68,11 +77,85 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
         // This use case is covered by `LoadDrawableAsyncReturnsWithSameImageAndDoesNotHang` core device test.
         if (getIsInvokingCallbacks()) {
             if (logger.isVerboseLoggable) logger.v("defer load: " + resourceLogIdentifier);
-            this.view.post(() -> load(builder));
+            deferLoad(builder);
             return;
         }
 
+        this.view.setTag(R.id.maui_pending_glide_target_tag, null);
         builder.into(this);
+        if (!completed) {
+            submittedRequest = getRequest();
+            this.view.setTag(R.id.maui_pending_glide_target_tag, this);
+        }
+    }
+
+    private void deferLoad(RequestBuilder<Drawable> builder) {
+        DeferredLoads pending = (DeferredLoads) this.view.getTag(DEFERRED_LOADS_TAG);
+        if (pending == null) {
+            pending = new DeferredLoads();
+            this.view.setTag(DEFERRED_LOADS_TAG, pending);
+        }
+
+        DeferredLoads deferred = pending;
+        deferred.targets.add(this);
+        this.view.post(() -> {
+            if (completed) {
+                return;
+            }
+
+            deferred.targets.remove(this);
+            if (deferred.targets.isEmpty()) {
+                this.view.setTag(DEFERRED_LOADS_TAG, null);
+            }
+            load(builder);
+        });
+    }
+
+    public static void cancelDeferredLoads(@NonNull ImageView view) {
+        DeferredLoads deferred = (DeferredLoads) view.getTag(DEFERRED_LOADS_TAG);
+        if (deferred == null) {
+            return;
+        }
+
+        view.setTag(DEFERRED_LOADS_TAG, null);
+        for (MauiCustomViewTarget target : deferred.targets) {
+            if (target.markCompleted()) {
+                target.postClearedCompletion();
+            }
+        }
+        deferred.targets.clear();
+    }
+
+    public static void finishClearedLoad(@NonNull ImageView view, @NonNull Object clearedRequest) {
+        Object tag = view.getTag(R.id.maui_pending_glide_target_tag);
+        if (!(tag instanceof MauiCustomViewTarget)) {
+            return;
+        }
+
+        MauiCustomViewTarget target = (MauiCustomViewTarget) tag;
+        if (target.submittedRequest != clearedRequest || !target.markCompleted()) {
+            return;
+        }
+
+        target.postClearedCompletion();
+    }
+
+    private void postClearedCompletion() {
+        // Let the replacement finish before managed continuations can start another load.
+        new Handler(Looper.getMainLooper()).post(() -> callback.onComplete(false, null, null));
+    }
+
+    private boolean markCompleted() {
+        if (completed) {
+            return false;
+        }
+
+        completed = true;
+        if (this.view.getTag(R.id.maui_pending_glide_target_tag) == this) {
+            this.view.setTag(R.id.maui_pending_glide_target_tag, null);
+        }
+        submittedRequest = null;
+        return true;
     }
 
     @Override
@@ -84,10 +167,8 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onLoadFailed(@Nullable Drawable errorDrawable) {
-        if (completed)
+        if (!markCompleted())
             return;
-
-        this.completed = true;
 
         if (logger.isVerboseLoggable) logger.v("onLoadFailed: " + resourceLogIdentifier);
 
@@ -102,9 +183,8 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-        if (completed)
+        if (!markCompleted())
             return;
-        this.completed = true;
 
         if (logger.isVerboseLoggable) logger.v("onResourceReady: " + resourceLogIdentifier);
 

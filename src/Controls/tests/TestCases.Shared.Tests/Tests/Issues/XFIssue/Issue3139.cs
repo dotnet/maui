@@ -16,8 +16,24 @@ public class Issue3139 : _IssuesUITest
 	[Category(UITestCategories.ActionSheet)]
 	public void Issue3139Test()
 	{
-		App.TapDisplayAlertButton("Yes", buttonIndex: 2);
-		App.TapDisplayAlertButton("Yes", buttonIndex: 2);
+		TapActionSheetOption("Page option");
+		TapActionSheetOption("Root option");
+		App.TapDisplayAlertButton("CLOSE STARTUP ALERT");
 		Assert.That(App.WaitForElementTillPageNavigationSettled("StatusLabel")?.GetText(), Is.EqualTo("Test passed"));
+	}
+
+	void TapActionSheetOption(string title)
+	{
+		if (App is AppiumCatalystApp)
+		{
+			var option = AppiumQuery.ByXPath($"//XCUIElementTypeButton[@title='{title}']");
+			App.WaitForElement(option);
+			App.Tap(option);
+		}
+		else
+		{
+			App.WaitForElement(title);
+			App.Tap(title);
+		}
 	}
 }

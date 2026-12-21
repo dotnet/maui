@@ -24,25 +24,32 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
 		LongPressGestureHandler? _longPressGestureHandler;
 		bool _keepTouchListenerForPendingButtonClick;
+		readonly bool _subscribeToElementChanges;
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
 		bool? _focusableDefaultValue;
 		bool? _contextClickableDefaultValue;
 		GestureItemTouchListener? _recyclerViewTouchListener;
+		readonly SwipeGestureHandler _childSwipeHandler;
+		(float X, float Y)? _childSwipeStart;
 		protected virtual VisualElement? Element => _handler?.VirtualView as VisualElement;
 
 		View? View => Element as View;
 		WeakReference<AView>? _control;
 
-		public GesturePlatformManager(IViewHandler handler)
+		public GesturePlatformManager(IViewHandler handler, bool subscribeToElementChanges = true)
 		{
 			_handler = handler;
-			_control = new WeakReference<AView>(_handler.ToPlatform());
+			_subscribeToElementChanges = subscribeToElementChanges;
+			// A GraphicsView handles touch on its native view, bypassing the wrapper's touch listener.
+			var platformView = handler.PlatformView is PlatformTouchGraphicsView graphicsView ? graphicsView : handler.ToPlatform();
+			_control = new WeakReference<AView>(platformView);
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
 			_dragAndDropGestureHandler = new Lazy<DragAndDropGestureHandler>(InitializeDragAndDropHandler);
 			_pointerGestureHandler = new Lazy<PointerGestureHandler>(InitializePointerHandler);
+			_childSwipeHandler = new SwipeGestureHandler(() => View);
 			SetupElement(null, Element);
 		}
 
@@ -197,6 +204,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (platformView == null)
 				return;
 
+			_childSwipeStart = null;
 			bool shouldAddTouchEvent = false;
 
 			// This change is probably not 100 percent correct.
@@ -231,10 +239,19 @@ namespace Microsoft.Maui.Controls.Platform
 			ClearRecyclerViewTouchListener(platformView);
 			platformView.Touch -= OnPlatformViewTouched;
 			platformView.KeyPress -= OnKeyPress;
+			if (platformView is LayoutViewGroup layoutViewGroup)
+			{
+				layoutViewGroup.ChildTouch = null;
+			}
 
 
 			if (shouldAddTouchEvent)
 			{
+				if (platformView is LayoutViewGroup layout && HasRecognizer<SwipeGestureRecognizer>(View.GestureRecognizers))
+				{
+					layout.ChildTouch = OnChildTouched;
+				}
+
 				// For RecyclerView-based views (e.g., CollectionView), use AddOnItemTouchListener
 				// instead of the Touch event. Child item views (made clickable by SelectableViewHolder's
 				// SetOnClickListener) consume touch events, preventing them from reaching the
@@ -280,8 +297,8 @@ namespace Microsoft.Maui.Controls.Platform
 			if (Control is not AView platformView)
 				return;
 
-			// A disabled clickable view still consumes touches, which would block the parent's gestures
-			if (_isEnabled && platformView is not RecyclerView && ViewConsumesTouchSequence())
+			// Native clickability can consume touches that should pass through to the parent.
+			if (_isEnabled && !_inputTransparent && platformView is not RecyclerView && ViewConsumesTouchSequence())
 			{
 				_contextClickableDefaultValue ??= platformView.ContextClickable;
 				platformView.ContextClickable = true;
@@ -351,6 +368,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnPlatformViewTouched(object? sender, AView.TouchEventArgs e)
 		{
+			if (sender is LayoutViewGroup layout)
+			{
+				layout.TouchReceived = true;
+			}
+
+			if (e.Event?.ActionMasked is MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel)
+			{
+				_childSwipeStart = null;
+			}
+
 			if (_disposed)
 			{
 				var platformView = Control;
@@ -361,7 +388,29 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (e.Event != null)
-				e.Handled = OnTouchEvent(e.Event);
+			{
+				if (sender is PlatformTouchGraphicsView graphicsView)
+				{
+					var wasProcessingGestureTouch = graphicsView.IsProcessingGestureTouch;
+					var wasEnabledDuringRelease = graphicsView.IsEnabledDuringRelease;
+					graphicsView.IsProcessingGestureTouch = true;
+					try
+					{
+						if (OnTouchEvent(e.Event))
+							graphicsView.MarkGestureHandled();
+						graphicsView.RecordGestureEnabledChange(wasEnabledDuringRelease);
+					}
+					finally
+					{
+						graphicsView.IsProcessingGestureTouch = wasProcessingGestureTouch;
+					}
+					e.Handled = false;
+				}
+				else
+				{
+					e.Handled = OnTouchEvent(e.Event);
+				}
+			}
 
 			if (_keepTouchListenerForPendingButtonClick && _longPressGestureHandler?.HasPendingButtonClickCancellation != true)
 			{
@@ -370,6 +419,32 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					platformView.Touch -= OnPlatformViewTouched;
 				}
+			}
+		}
+
+		void OnChildTouched(MotionEvent e)
+		{
+			if (_disposed || !_isEnabled || _inputTransparent)
+			{
+				return;
+			}
+
+			switch (e.ActionMasked)
+			{
+				case MotionEventActions.Down:
+					_childSwipeStart = (e.RawX, e.RawY);
+					break;
+				case MotionEventActions.Up when _childSwipeStart is { } endStart:
+					_childSwipeStart = null;
+					if (!LayoutViewGroup.SwipeRecognized &&
+						_childSwipeHandler.CompleteSwipe(e.RawX - endStart.X, e.RawY - endStart.Y))
+					{
+						LayoutViewGroup.NotifySwipeRecognized(e);
+					}
+					break;
+				case MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel:
+					_childSwipeStart = null;
+					break;
 			}
 		}
 
@@ -385,10 +460,15 @@ namespace Microsoft.Maui.Controls.Platform
 				ClearRecyclerViewTouchListener(platformView);
 				platformView.Touch -= OnPlatformViewTouched;
 				platformView.KeyPress -= OnKeyPress;
+				if (platformView is LayoutViewGroup layout)
+				{
+					layout.ChildTouch = null;
+				}
 			}
 
+			_childSwipeStart = null;
 			_handler = null;
-			if (oldElement != null)
+			if (_subscribeToElementChanges && oldElement != null)
 			{
 				if (oldElement is View ov &&
 					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
@@ -402,13 +482,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (newElement != null)
 			{
 				_handler = newElement.Handler;
-				if (newElement is View ov &&
-					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+				if (_subscribeToElementChanges)
 				{
-					incc.CollectionChanged += GestureCollectionChanged;
-				}
+					if (newElement is View ov &&
+						ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+					{
+						incc.CollectionChanged += GestureCollectionChanged;
+					}
 
-				newElement.PropertyChanged += OnElementPropertyChanged;
+					newElement.PropertyChanged += OnElementPropertyChanged;
+				}
 			}
 
 			UpdateInputTransparent();
@@ -418,7 +501,10 @@ namespace Microsoft.Maui.Controls.Platform
 			SetupGestures();
 		}
 
-		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+			UpdateGestureRecognizers();
+
+		internal void UpdateGestureRecognizers()
 		{
 			UpdateDragAndDrop();
 			UpdatePointer();
@@ -432,21 +518,42 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDrop()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_dragAndDropGestureHandler.IsValueCreated || HasRecognizer<DropGestureRecognizer>(View?.GestureRecognizers))
 				_dragAndDropGestureHandler.Value.SetupHandlerForDrop();
 		}
 
 		void UpdatePointer()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_pointerGestureHandler.IsValueCreated || HasRecognizer<PointerGestureRecognizer>(View?.GetCompositeGestureRecognizers()))
 				_pointerGestureHandler.Value.SetupHandlerForPointer();
 		}
 
-		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		static bool HasRecognizer<T>(IList<IGestureRecognizer>? recognizers)
+			where T : IGestureRecognizer
 		{
-			if (e.PropertyName == VisualElement.InputTransparentProperty.PropertyName)
+			if (recognizers is null)
+				return false;
+
+			for (var i = 0; i < recognizers.Count; i++)
+			{
+				if (recognizers[i] is T)
+					return true;
+			}
+
+			return false;
+		}
+
+		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+			UpdateProperty(e.PropertyName);
+
+		internal void UpdateProperty(string? propertyName)
+		{
+			if (propertyName == VisualElement.InputTransparentProperty.PropertyName)
+			{
 				UpdateInputTransparent();
-			else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
+				UpdateContextClickable();
+			}
+			else if (propertyName == VisualElement.IsEnabledProperty.PropertyName)
 				UpdateIsEnabled();
 		}
 

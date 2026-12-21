@@ -161,6 +161,23 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
+		{
+			var flyoutView = GetFlyoutPlatformView(shellRenderer);
+			shellRenderer.Shell.FlyoutIsPresented = true;
+
+			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
+
+			return;
+		}
+
+		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
+		{
+			var vcs = shellRenderer.ViewController;
+			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
+			return flyoutContent.View;
+		}
+
 #if !MACCATALYST
 		[Fact(DisplayName = "Page Adjust When Top Tabs Are Present")]
 		public async Task PageAdjustsWhenTopTabsArePresent()
@@ -402,6 +419,39 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					navigatingFired++;
 				}
+			});
+		}
+
+		[Fact(DisplayName = "Pushing While a Pop Is Animating Keeps the Pushed and Root Pages")]
+		public async Task PushDuringPopKeepsPushedAndRootPages()
+		{
+			SetupBuilder();
+			var rootPage = new ContentPage() { Content = new Label() { Text = "Root" } };
+			var shell = await CreateShellAsync((shell) =>
+			{
+				shell.Items.Add(rootPage);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async (handler) =>
+			{
+				var poppedPage = new ContentPage();
+				var pushedPage = new ContentPage();
+				await shell.Navigation.PushAsync(poppedPage).WaitAsync(TimeSpan.FromSeconds(2));
+
+				var popTask = shell.Navigation.PopAsync();
+				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1);
+				Assert.False(popTask.IsCompleted);
+
+				var pushTask = shell.Navigation.PushAsync(pushedPage);
+				await Task.WhenAll(popTask, pushTask).WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(pushedPage);
+				await OnUnloadedAsync(rootPage.Content);
+
+				Assert.Equal(new[] { null, pushedPage }, shell.Navigation.NavigationStack);
+				Assert.NotNull(rootPage.Handler);
+
+				await shell.Navigation.PopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(rootPage.Content);
 			});
 		}
 
@@ -841,16 +891,6 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
-		{
-			var flyoutView = GetFlyoutPlatformView(shellRenderer);
-			shellRenderer.Shell.FlyoutIsPresented = true;
-
-			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
-
-			return;
-		}
-
 		internal Graphics.Rect GetFrameRelativeToFlyout(ShellRenderer shellRenderer, IView view)
 		{
 			var platformView = (view.Handler as IPlatformViewHandler).PlatformView;
@@ -862,13 +902,6 @@ namespace Microsoft.Maui.DeviceTests
 			var platformView = GetFlyoutPlatformView(renderer);
 			Assert.Equal(result, platformView.Frame.X == 0);
 			return Task.CompletedTask;
-		}
-
-		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
-		{
-			var vcs = shellRenderer.ViewController;
-			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
-			return flyoutContent.View;
 		}
 
 		internal Graphics.Rect GetFlyoutFrame(ShellRenderer shellRenderer)
