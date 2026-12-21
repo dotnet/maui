@@ -254,56 +254,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(-0.75f, InputSourceType.Touchscreen | InputSourceType.Stylus)]
-		[InlineData(-0.02f, InputSourceType.Touchscreen | InputSourceType.Stylus)]
-		[InlineData(0f, InputSourceType.Touchscreen | InputSourceType.Stylus)]
-		[InlineData(-0.75f, InputSourceType.Mouse)]
-		[InlineData(-0.02f, InputSourceType.Mouse)]
-		[InlineData(0f, InputSourceType.Mouse)]
-		public Task MouseWheelTouchFallbackDoesNotChangeValue(float verticalTravel, InputSourceType source)
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var slider = new SliderStub { Maximum = 1, Value = 0.25 };
-				var platformSlider = GetNativeSlider(CreateHandler(slider));
-				var size = (int)platformSlider.Context!.ToPixels(320);
-				var height = size / 4;
-				platformSlider.Measure(
-					View.MeasureSpec.MakeMeasureSpec(size, MeasureSpecMode.Exactly),
-					View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
-				platformSlider.Layout(0, 0, size, height);
-
-				var initialValue = slider.Value;
-				var initialProgress = platformSlider.Progress;
-				var downTime = SystemClock.UptimeMillis();
-				var x = size / 2f;
-				var startY = height / 2f;
-				var endY = startY + verticalTravel * height;
-
-				Dispatch(MotionEventActions.Down, 0, x, startY);
-				Dispatch(MotionEventActions.Move, 16, x, endY);
-				Dispatch(MotionEventActions.Up, 32, x, endY);
-
-				Assert.Equal(initialValue, slider.Value);
-				Assert.Equal(initialProgress, platformSlider.Progress);
-
-				void Dispatch(MotionEventActions action, int elapsed, float x, float y)
-				{
-					using var motion = CreatePointerEvent(
-						downTime,
-						downTime + elapsed,
-						action,
-						[0],
-						[(x, y)],
-						MotionEventToolType.Mouse,
-						source);
-					Assert.True(platformSlider.DispatchTouchEvent(motion));
-				}
-			});
-		}
-
-		[Fact]
-		public Task MouseClickWithPressedButtonChangesValue()
+		[InlineData(MotionEventButtonState.Primary)]
+		[InlineData((MotionEventButtonState)0)]
+		public Task MouseTapChangesValue(MotionEventButtonState buttonState)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -321,49 +274,31 @@ namespace Microsoft.Maui.DeviceTests
 				var startX = size / 2f;
 				var startY = height / 2f;
 
-				Dispatch(
-					MotionEventActions.Down,
-					0,
-					startX,
-					startY,
-					MotionEventButtonState.Primary);
-				Dispatch(
-					MotionEventActions.Move,
-					16,
-					startX + size / 4f,
-					startY,
-					MotionEventButtonState.Primary);
-				Dispatch(MotionEventActions.Up, 32, startX + size / 4f, startY);
+				Dispatch(MotionEventActions.Down, 0, buttonState);
+				Dispatch(MotionEventActions.Up, 16, 0);
 
 				Assert.NotEqual(initialValue, slider.Value);
 
-				void Dispatch(
-					MotionEventActions action,
-					int elapsed,
-					float x,
-					float y,
-					MotionEventButtonState buttonState = (MotionEventButtonState)0)
+				void Dispatch(MotionEventActions action, int elapsed, MotionEventButtonState buttons)
 				{
 					using var motion = CreatePointerEvent(
 						downTime,
 						downTime + elapsed,
 						action,
 						[0],
-						[(x, y)],
+						[(startX, startY)],
 						MotionEventToolType.Mouse,
 						InputSourceType.Mouse,
-						buttonState);
+						buttons);
 					Assert.True(platformSlider.DispatchTouchEvent(motion));
 				}
 			});
 		}
 
 		[Theory]
-		[InlineData(Axis.Vscroll, InputSourceType.Mouse)]
-		[InlineData(Axis.Hscroll, InputSourceType.Mouse)]
-		[InlineData(Axis.Vscroll, InputSourceType.Touchscreen)]
-		[InlineData(Axis.Hscroll, InputSourceType.Touchscreen)]
-		public Task ScrollGenericMotionDoesNotChangeValue(Axis scrollAxis, InputSourceType source)
+		[InlineData(Axis.Vscroll)]
+		[InlineData(Axis.Hscroll)]
+		public Task MouseScrollIsNotConsumedAndDoesNotChangeValue(Axis scrollAxis)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -407,10 +342,10 @@ namespace Microsoft.Maui.DeviceTests
 					1,
 					0,
 					(Edge)0,
-					source,
+					InputSourceType.Mouse,
 					MotionEventFlags.None)!;
 
-				Assert.True(platformSlider.DispatchGenericMotionEvent(motion));
+				Assert.False(platformSlider.DispatchGenericMotionEvent(motion));
 				Assert.Equal(initialValue, slider.Value);
 				Assert.Equal(initialProgress, platformSlider.Progress);
 			});

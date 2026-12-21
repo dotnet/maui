@@ -137,22 +137,10 @@ namespace Microsoft.Maui.Handlers
 			float _maximumVerticalMovement;
 			int _primaryPointerId = InvalidPointerId;
 			bool _ignoreTouchGesture;
-			bool _ignoreMouseWheelFallback;
 
 			public MauiSeekBar(Context context) : base(context)
 			{
 				_touchSlop = ViewConfiguration.Get(context)!.ScaledTouchSlop;
-			}
-
-			public override bool OnGenericMotionEvent(MotionEvent? e)
-			{
-				if (e is not null &&
-					e.ActionMasked == MotionEventActions.Scroll)
-				{
-					return true;
-				}
-
-				return base.OnGenericMotionEvent(e);
 			}
 
 			public override bool OnTouchEvent(MotionEvent? e)
@@ -167,15 +155,6 @@ namespace Microsoft.Maui.Handlers
 				{
 					ClearPendingDown();
 					_ignoreTouchGesture = false;
-					_ignoreMouseWheelFallback =
-						Enabled &&
-						e.GetToolType(0) == MotionEventToolType.Mouse &&
-						(int)e.ButtonState == 0;
-
-					if (_ignoreMouseWheelFallback)
-					{
-						return true;
-					}
 
 					if (!Enabled || e.GetToolType(0) == MotionEventToolType.Mouse)
 					{
@@ -184,16 +163,6 @@ namespace Microsoft.Maui.Handlers
 
 					_pendingDown = MotionEvent.Obtain(e);
 					_primaryPointerId = e.GetPointerId(0);
-					return true;
-				}
-
-				if (_ignoreMouseWheelFallback)
-				{
-					if (action is MotionEventActions.Up or MotionEventActions.Cancel)
-					{
-						_ignoreMouseWheelFallback = false;
-					}
-
 					return true;
 				}
 
