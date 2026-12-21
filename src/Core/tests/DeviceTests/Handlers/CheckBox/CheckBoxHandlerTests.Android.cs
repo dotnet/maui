@@ -89,10 +89,15 @@ namespace Microsoft.Maui.DeviceTests
 				var checkBox = new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 };
 				var handler = CreateHandler(checkBox);
 				var host = handler.ContainerView;
-				return host.AttachAndRun(() =>
+				// AttachAndRun sets a test minimum on the root it attaches.
+				var root = new global::Android.Widget.FrameLayout(host.Context);
+				root.AddView(host);
+				return root.AttachAndRun(() =>
 				{
 					var width = (int)host.Context.ToPixels(180);
 					var height = (int)host.Context.ToPixels(75);
+					Assert.Equal(width, host.MinimumWidth);
+					Assert.Equal(height, host.MinimumHeight);
 					var unbounded = View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
 					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost), unbounded);
 					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
