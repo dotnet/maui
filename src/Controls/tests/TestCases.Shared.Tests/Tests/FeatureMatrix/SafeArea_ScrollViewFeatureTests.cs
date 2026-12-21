@@ -1371,29 +1371,62 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("SafeAreaSoftInputButton");
 			App.Tap("SafeAreaSoftInputButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
-
-			var top = App.WaitForElement("TopEdgeIndicator").GetRect().Y;
+			Assert.That(App.WaitForElement("TopEdgeIndicator").GetRect().Y, Is.EqualTo(0), "Portrait: top label Y");
 
 			try
 			{
+				App.Tap("SafeAreaContainerButton");
+				Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
+
 				App.SetOrientationLandscape();
-				Thread.Sleep(1000);
+				WaitForScrollViewOrientation(landscape: true);
 
 				var (screenWidth, _) = GetScreenSize();
-				var left = App.WaitForElement("LeftEdgeIndicator").GetRect();
-				var right = App.WaitForElement("RightEdgeIndicator").GetRect();
+				WaitForLandscapeSideInsets(screenWidth, expectInset: true);
 
-				Assert.Multiple(() =>
-				{
-					Assert.That(top, Is.EqualTo(0), "Portrait: top label Y");
-					Assert.That(left.X, Is.EqualTo(0), "Landscape: left label X");
-					Assert.That(right.X + right.Width, Is.EqualTo(screenWidth).Within(1), "Landscape: right label edge");
-				});
+				App.Tap("SafeAreaSoftInputButton");
+				Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+				WaitForLandscapeSideInsets(screenWidth, expectInset: false);
 			}
 			finally
 			{
 				App.SetOrientationPortrait();
-				Thread.Sleep(1000);
+				WaitForScrollViewOrientation(landscape: false);
+			}
+
+			void WaitForScrollViewOrientation(bool landscape)
+			{
+				App.WaitForElement(() =>
+				{
+					var scrollView = App.FindElement("TestScrollView");
+					if (scrollView is null)
+						return null;
+
+					var rect = scrollView.GetRect();
+					return (landscape ? rect.Width > rect.Height : rect.Height > rect.Width) ? scrollView : null;
+				}, $"ScrollView did not lay out in {(landscape ? "landscape" : "portrait")}.");
+			}
+
+			void WaitForLandscapeSideInsets(int screenWidth, bool expectInset)
+			{
+				App.WaitForElement(() =>
+				{
+					var left = App.FindElement("LeftEdgeIndicator");
+					var right = App.FindElement("RightEdgeIndicator");
+					if (left is null || right is null)
+						return null;
+
+					var leftInset = left.GetRect().X;
+					var rightInset = screenWidth - right.GetRect().Right;
+					if (!expectInset)
+						return leftInset == 0 && Math.Abs(rightInset) <= 1 ? left : null;
+
+					var insets = GetSafeAreaInsets();
+					return (leftInset > 1 || rightInset > 1) &&
+						leftInset == insets.Left && Math.Abs(rightInset - insets.Right) <= 1 ? left : null;
+				}, expectInset
+					? "Container must apply a landscape side inset greater than one point to exercise the regression."
+					: "SoftInput must remove the landscape side insets.");
 			}
 		}
 #endif
