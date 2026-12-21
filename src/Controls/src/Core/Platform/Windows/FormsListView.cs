@@ -268,7 +268,8 @@ namespace Microsoft.Maui.Controls.Platform
 				double gap = (horizontal ? availableSize.Width : availableSize.Height) - inset;
 				if (inset > 0 && gap > 0 && (horizontal ? desired.Width : desired.Height) > gap
 					&& !((horizontal ? _content.Width : _content.Height) > gap)
-					&& (horizontal ? _content.MinWidth : _content.MinHeight) <= gap)
+					&& (horizontal ? _content.MinWidth : _content.MinHeight) <= gap
+					&& HasRoomForLabelText(gap, horizontal))
 				{
 					// Constrain the scroll axis only, so clipping on the other axis cannot masquerade as a fit.
 					_content.Measure(horizontal ? new WSize(gap, double.PositiveInfinity) : new WSize(double.PositiveInfinity, gap));
@@ -292,6 +293,18 @@ namespace Microsoft.Maui.Controls.Platform
 				return new WSize(
 					Math.Min(availableSize.Width, desired.Width + horizontalInset),
 					Math.Min(availableSize.Height, desired.Height + verticalInset));
+			}
+
+			bool HasRoomForLabelText(double gap, bool horizontal)
+			{
+				if (!horizontal || _formsContent is not ILabel label)
+				{
+					return true;
+				}
+
+				// WinUI can report a clipped desired width even when the gap cannot hold the label's padding.
+				var margin = _content.Margin;
+				return gap - margin.Left - margin.Right > label.Padding.HorizontalThickness;
 			}
 
 			bool FitsStackChildren(double gap, bool horizontal)

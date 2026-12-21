@@ -173,6 +173,7 @@ namespace Microsoft.Maui.DeviceTests
 				Padding = 6,
 				BackgroundColor = Microsoft.Maui.Graphics.Colors.Red,
 			};
+			bool requiresHorizontalFallback = horizontal && viewportExtent - headerExtent - footerExtent <= empty.Padding.HorizontalThickness;
 			var collection = MarginTestCollection(grid, horizontal, empty);
 			void SetViewport(double extent)
 			{
@@ -220,8 +221,10 @@ namespace Microsoft.Maui.DeviceTests
 						var content = (FrameworkElement)(empty.Handler.ContainerView ?? empty.Handler.PlatformView);
 						var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(content);
 						double available = horizontal ? slot.Width : slot.Height;
-						return Start() >= 0 && Extent() > 0 && Start() + Extent() <= Viewport() + 1
+						double end = Start() + Extent();
+						return Start() >= 0 && Extent() > 0 && end <= Viewport() + 1
 							&& available >= Extent() - 1
+							&& (!requiresHorizontalFallback || Start() < headerExtent - 1 || end > Viewport() - footerExtent + 1)
 							&& (expectedExtent is null || Math.Abs(Extent() - expectedExtent.Value) <= 1);
 					}, timeout: 2500);
 					Assert.True(fits, $"Expected EmptyView to fit with extent {expectedExtent}; bounds: {bounds}, viewport: {Viewport()}.");
