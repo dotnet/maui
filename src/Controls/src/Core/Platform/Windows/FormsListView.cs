@@ -393,8 +393,15 @@ namespace Microsoft.Maui.Controls.Platform
 					&& presenter is not null && list.ItemsPanelRoot is { } itemsPanel)
 				{
 					var desired = _content.DesiredSize;
-					if (UsesFallback(RenderSize.Width, desired.Width, _inset.Left + _inset.Right)
-						|| UsesFallback(RenderSize.Height, desired.Height, _inset.Top + _inset.Bottom))
+					var viewport = RenderSize;
+					bool widthFallback = NeedsFallback(viewport.Width, desired.Width, _inset.Left + _inset.Right);
+					bool heightFallback = NeedsFallback(viewport.Height, desired.Height, _inset.Top + _inset.Bottom);
+					bool useFallback = (widthFallback && desired.Width < viewport.Width)
+						|| (heightFallback && desired.Height < viewport.Height);
+					var viewportLayout = !useFallback && (widthFallback || heightFallback) && _formsContent is ILayout { Count: > 0 }
+						? _content as LayoutPanel : null;
+
+					if (useFallback || viewportLayout is not null)
 					{
 						if (_onPaintPropertyChanged is null)
 						{
@@ -403,6 +410,20 @@ namespace Microsoft.Maui.Controls.Platform
 							list.Unloaded += static (sender, _) => ((FormsListView)sender)._emptyViewLayout.TrimPaintObservers(0);
 						}
 
+						if (viewportLayout is not null)
+						{
+							// Observe opaque layouts too: clearing the background can let covered children paint in front.
+							if (list.IsLoaded)
+							{
+								ObservePaintProperty(viewportLayout, Panel.BackgroundProperty, observed++);
+							}
+
+							useFallback = viewportLayout.Background is null or WSolidColorBrush { Color.A: 0 } or WSolidColorBrush { Opacity: 0 };
+						}
+					}
+
+					if (useFallback)
+					{
 						if (list.IsLoaded)
 						{
 							ObserveContentOpacity(_formsContent, _content, ref observed);
@@ -428,12 +449,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			bool UsesFallback(double available, double desired, double inset) =>
-				inset > 0 && desired > 0 && desired > available - inset
-				&& (desired < available || (desired == available
-					// A transparent layout can reveal covered children without painting over the decorations.
-					&& _formsContent is ILayout { Count: > 0 }
-					&& _content is LayoutPanel { Background: null or WSolidColorBrush { Color.A: 0 } or WSolidColorBrush { Opacity: 0 } }));
+			static bool NeedsFallback(double available, double desired, double inset) =>
+				inset > 0 && desired > 0 && desired > available - inset && desired <= available;
 
 			void ObserveContentOpacity(IView view, FrameworkElement nativeView, ref int observed)
 			{

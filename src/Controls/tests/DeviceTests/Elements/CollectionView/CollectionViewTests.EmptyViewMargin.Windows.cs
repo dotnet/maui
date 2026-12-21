@@ -308,6 +308,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop, bool changeAppearance)
 		{
 			SetupBuilder();
+			const double viewportHeight = 200;
 			var retry = new Button
 			{
 				Text = "Retry",
@@ -325,7 +326,7 @@ namespace Microsoft.Maui.DeviceTests
 				Opacity = changeAppearance ? 0.5 : 1,
 			};
 			var collection = MarginTestCollection(false, false, empty);
-			collection.HeightRequest = 200;
+			collection.HeightRequest = viewportHeight;
 			collection.Header = header;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
@@ -362,6 +363,15 @@ namespace Microsoft.Maui.DeviceTests
 				int offset = (y * bitmap.PixelWidth + x) * 4;
 				var color = global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
 				Assert.Equal(global::Microsoft.UI.Colors.Red, color);
+
+				if (emptyHeight == viewportHeight)
+				{
+					Assert.Equal(1, WCanvas.GetZIndex(host));
+					empty.BackgroundColor = Microsoft.Maui.Graphics.Colors.Red;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 0, message: "An opaque viewport-sized EmptyView should not paint over the header");
+					empty.BackgroundColor = Microsoft.Maui.Graphics.Colors.Transparent;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 1, message: "A transparent viewport-sized EmptyView should reveal the covered Retry button");
+				}
 
 				if (changeAppearance)
 				{
