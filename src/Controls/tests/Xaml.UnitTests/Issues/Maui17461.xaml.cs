@@ -1,4 +1,5 @@
 using System;
+using Microsoft.CodeAnalysis;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Xunit;
@@ -26,7 +27,10 @@ public partial class Maui17461 : ContentPage
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var result = MockSourceGenerator.RunMauiSourceGenerator(MockSourceGenerator.CreateMauiCompilation(), typeof(Maui17461), targetFramework);
-				Assert.Empty(result.Diagnostics);
+				var diagnostic = Assert.Single(result.Diagnostics);
+				Assert.Equal("MAUIG2065", diagnostic.Id);
+				Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+				Assert.Contains("LightSmoke", diagnostic.GetMessage(), StringComparison.Ordinal);
 			}
 		}
 	}
