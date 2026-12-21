@@ -395,8 +395,12 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			static bool UsesFallback(double available, double desired, double inset) =>
-				inset > 0 && desired > 0 && desired < available && desired > available - inset;
+			bool UsesFallback(double available, double desired, double inset) =>
+				inset > 0 && desired > 0 && desired > available - inset
+				&& (desired < available || (desired == available
+					// A transparent layout can reveal covered children without painting over the decorations.
+					&& _formsContent is ILayout { Count: > 0 }
+					&& _content is LayoutPanel { Background: null or WSolidColorBrush { Color.A: 0 } or WSolidColorBrush { Opacity: 0 } }));
 
 			static bool IsContentCovered(IView view, FrameworkElement nativeView, FormsListView list, ItemsPresenter presenter, Panel itemsPanel)
 			{

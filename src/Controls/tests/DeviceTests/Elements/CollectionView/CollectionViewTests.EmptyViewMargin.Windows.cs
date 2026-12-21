@@ -300,8 +300,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt()
+		[Theory]
+		[InlineData(140, 60)]
+		[InlineData(200, 0)]
+		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop)
 		{
 			SetupBuilder();
 			var retry = new Button
@@ -313,7 +315,7 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Start,
 			};
-			var empty = new Controls.Grid { HeightRequest = 140, Children = { retry } };
+			var empty = new Controls.Grid { HeightRequest = emptyHeight, Children = { retry } };
 			var header = new Controls.Grid { HeightRequest = 150, BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue };
 			var collection = MarginTestCollection(false, false, empty);
 			collection.HeightRequest = 200;
@@ -333,7 +335,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					bounds = MarginTestBounds(button, list);
 					var headerBounds = MarginTestBounds(decoration, list);
-					return Math.Abs(bounds.Top - 60) <= 1 && bounds.Height >= 39 && bounds.Bottom < headerBounds.Bottom;
+					return Math.Abs(bounds.Top - buttonTop) <= 1 && bounds.Height >= 39 && bounds.Bottom < headerBounds.Bottom;
 				});
 
 				var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
