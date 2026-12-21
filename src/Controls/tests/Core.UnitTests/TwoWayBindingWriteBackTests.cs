@@ -24,6 +24,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			"Coerced", typeof(string), typeof(TwoWayBindingWriteBackTests), null,
 			coerceValue: (_, value) => (value as string)?.ToUpperInvariant());
 
+		static readonly BindableProperty CoercedTypedProperty = BindableProperty<string?>.Create(
+			"CoercedTyped", typeof(MockBindable), coerceValue: (_, value) => value?.ToUpperInvariant());
+
 		static BindingBase CreateNameBinding(Kind kind, BindingMode mode = BindingMode.TwoWay, IValueConverter? converter = null, object? targetNullValue = null) => kind switch
 		{
 			Kind.Reflection => new Binding(nameof(ViewModel.Name), mode, converter) { TargetNullValue = targetNullValue },
@@ -154,6 +157,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("b", entry.Text);
 			Assert.Equal("b", vm.Name);
 			Assert.Equal(new[] { "c", "b" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection, false)]
+		[InlineData(Kind.Reflection, true)]
+		[InlineData(Kind.CompiledHandlers, false)]
+		[InlineData(Kind.CompiledHandlers, true)]
+		[InlineData(Kind.CompiledSubscriber, false)]
+		[InlineData(Kind.CompiledSubscriber, true)]
+		public void SourceUpdateQueuedByTextChangedIsNotWrittenBack(Kind kind, bool useConverter)
+		{
+			var converter = useConverter ? new SuffixConverter() : null;
+			var vm = new ViewModel("initial");
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, converter: converter));
+
+			entry.TextChanged += (_, args) =>
+			{
+				if (args.NewTextValue == (useConverter ? "first!" : "first"))
+					vm.UpdateName("Second");
+			};
+
+			vm.UpdateName("first");
+
+			Assert.Equal(useConverter ? "Second!" : "Second", entry.Text);
+			Assert.Equal("Second", vm.Name);
+			Assert.Empty(vm.NameWrites);
+			if (converter is not null)
+				Assert.Equal(0, converter.ConvertBackCount);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void CoercedSourceUpdateQueuedByPropertyChangedIsWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("INITIAL");
+			var bindable = new MockBindable { BindingContext = vm };
+			bindable.SetBinding(CoercedTypedProperty, CreateNameBinding(kind));
+
+			bindable.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == CoercedTypedProperty.PropertyName && (string?)bindable.GetValue(CoercedTypedProperty) == "FIRST")
+					vm.UpdateName("second");
+			};
+
+			vm.UpdateName("FIRST");
+
+			Assert.Equal("SECOND", bindable.GetValue(CoercedTypedProperty));
+			Assert.Equal("SECOND", vm.Name);
+			Assert.Equal(new[] { "SECOND" }, vm.NameWrites);
 		}
 
 		[Theory]

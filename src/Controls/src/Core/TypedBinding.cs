@@ -114,10 +114,6 @@ namespace Microsoft.Maui.Controls.Internals
 		bool _skipConvert; // true when TProperty matches property.ReturnType
 		private protected TypedBindingSubscriptions _subscriptions;
 
-		// The value that a TwoWay binding is writing to the target, until the target reports the change.
-		bool _isUpdatingTarget;
-		object _targetUpdate;
-
 		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
 		// apply it to another source or unapply it, which supersedes the running apply.
 		private protected int _version;
@@ -161,9 +157,6 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 			}
 #endif
-			if (fromTarget && IsTargetUpdate(target, _targetProperty))
-				return;
-
 			object source;
 			if (_weakSource.TryGetTarget(out source) && source != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
@@ -456,36 +449,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			if (_cachedMode != BindingMode.TwoWay)
-			{
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
-				return;
-			}
-
-			var wasUpdatingTarget = _isUpdatingTarget;
-			var previousUpdate = _targetUpdate;
-			_isUpdatingTarget = true;
-			_targetUpdate = value;
-			try
-			{
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
-			}
-			finally
-			{
-				_isUpdatingTarget = wasUpdatingTarget;
-				_targetUpdate = previousUpdate;
-			}
-		}
-
-		// Whether the target reports the value that the binding is writing to it. A value that the target coerced is different,
-		// and is written back to the source.
-		private protected virtual bool IsTargetUpdate(BindableObject target, BindableProperty property)
-		{
-			if (!_isUpdatingTarget)
-				return false;
-
-			_isUpdatingTarget = false;
-			return BindableObject.IsSameValue(property, target.GetValue(property), _targetUpdate);
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
+				_cachedMode == BindingMode.TwoWay ? (this, value) : default);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -767,10 +732,6 @@ namespace Microsoft.Maui.Controls.Internals
 		// Created with the handlers constructor without handlers: nothing describes the path that the getter reads.
 		readonly bool _undescribedPath;
 
-		// The unboxed counterpart of the value that UpdateTarget is writing to the target.
-		bool _isUpdatingTypedTarget;
-		TProperty _typedTargetUpdate;
-
 		/// <summary>Creates a binding that observes the objects returned by <paramref name="handlers"/>.</summary>
 		/// <param name="getter">Reads the value of the binding path.</param>
 		/// <param name="setter">Writes the value of the binding path, or <see langword="null"/> when the path is read-only.</param>
@@ -1035,34 +996,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			if (mode != BindingMode.TwoWay)
-			{
-				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
-				return;
-			}
-
-			var wasUpdatingTarget = _isUpdatingTypedTarget;
-			var previousUpdate = _typedTargetUpdate;
-			_isUpdatingTypedTarget = true;
-			_typedTargetUpdate = value;
-			try
-			{
-				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
-			}
-			finally
-			{
-				_isUpdatingTypedTarget = wasUpdatingTarget;
-				_typedTargetUpdate = previousUpdate;
-			}
-		}
-
-		private protected override bool IsTargetUpdate(BindableObject target, BindableProperty property)
-		{
-			if (!_isUpdatingTypedTarget)
-				return base.IsTargetUpdate(target, property);
-
-			_isUpdatingTypedTarget = false;
-			return BindableObject.IsSameValue(property, target.GetValue((BindableProperty<TProperty>)property), _typedTargetUpdate);
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity,
+				sourceBinding: mode == BindingMode.TwoWay ? this : null);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
