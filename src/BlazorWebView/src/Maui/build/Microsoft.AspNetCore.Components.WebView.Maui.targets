@@ -31,7 +31,7 @@
 
   <Target Name="_RemoveDuplicateAppleMauiAssetContent"
       BeforeTargets="AssignTargetPaths;_CollectBundleResources;_CollectHotRestartBundleResources"
-      Condition="'$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst')">
+      Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst')">
     <ItemGroup>
       <!-- Keep Razor's default content from copying MAUI assets a second time without their logical names. -->
       <_MauiNonWebAssets Include="@(MauiAsset)" Exclude="wwwroot\**" />

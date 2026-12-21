@@ -39,16 +39,23 @@ public class MacTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
-	[Fact]
-	public void BuildBlazorWithRawJsonAssetOnIOS()
+	[Theory]
+	[InlineData("ios", true)]
+	[InlineData("maccatalyst", true)]
+	[InlineData("maccatalyst", false)]
+	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing)
 	{
-		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building iOS templates requires macOS.");
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building Apple templates requires macOS.");
 
+		SetTestIdentifier(platform, enableMauiAssetProcessing);
 		var projectDir = TestDirectory;
 		var projectName = Path.GetFileName(projectDir);
 		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
-		var framework = $"{DotNetCurrent}-ios";
-		var runtimeIdentifier = TestEnvironment.IOSSimulatorRuntimeIdentifier;
+		var framework = $"{DotNetCurrent}-{platform}";
+		var isMacCatalyst = platform == "maccatalyst";
+		var runtimeIdentifier = isMacCatalyst
+			? $"maccatalyst-{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
+			: TestEnvironment.IOSSimulatorRuntimeIdentifier;
 
 		Assert.True(DotnetInternal.New("maui-blazor", projectDir, DotNetCurrent, output: _output),
 			"Unable to create the Blazor Hybrid template.");
@@ -57,14 +64,33 @@ public class MacTemplateTest : BaseTemplateTests
 		File.WriteAllText(Path.Combine(projectDir, "Resources", "Raw", "appsettings.json"), json);
 		File.WriteAllText(Path.Combine(projectDir, "wwwroot", "settings.json"), json);
 
-		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: framework, properties: BuildProps,
+		var buildProps = BuildProps;
+		if (!enableMauiAssetProcessing)
+		{
+			buildProps.Add("EnableMauiAssetProcessing=false");
+			FileUtilities.ReplaceInFile(projectFile, "</Project>",
+				"""
+				  <ItemGroup>
+				    <Content Update="Resources\Raw\appsettings.json" Link="config\appsettings.json" />
+				  </ItemGroup>
+				</Project>
+				""");
+		}
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: framework, properties: buildProps,
 			msbuildWarningsAsErrors: true, runtimeIdentifier: runtimeIdentifier, output: _output),
 			"Unable to build the Blazor Hybrid app with a raw JSON asset.");
 
 		var bundle = Path.Combine(projectDir, "bin", "Debug", framework, runtimeIdentifier, $"{projectName}.app");
-		Assert.False(Directory.Exists(Path.Combine(bundle, "Resources")));
-		Assert.Equal(json, File.ReadAllText(Path.Combine(bundle, "appsettings.json")));
-		Assert.Equal(json, File.ReadAllText(Path.Combine(bundle, "wwwroot", "settings.json")));
+		var resourceDirectory = isMacCatalyst ? Path.Combine(bundle, "Contents", "Resources") : bundle;
+		var expectedFile = enableMauiAssetProcessing
+			? Path.Combine(resourceDirectory, "appsettings.json")
+			: Path.Combine(resourceDirectory, "config", "appsettings.json");
+		Assert.Equal(expectedFile, Assert.Single(Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories)));
+		Assert.Equal(json, File.ReadAllText(expectedFile));
+		Assert.False(Directory.Exists(Path.Combine(resourceDirectory, "Resources")));
+		if (enableMauiAssetProcessing)
+			Assert.Equal(json, File.ReadAllText(Path.Combine(resourceDirectory, "wwwroot", "settings.json")));
 	}
 
 	//[Theory]
