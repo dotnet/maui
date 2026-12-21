@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Controls.Platform
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
 		PointerEventHandler? _handledPanPointerPressedHandler;
 		PointerEventHandler? _handledPanPointerReleasedHandler;
+		PointerEventHandler? _panPointerInterruptedHandler;
 		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
@@ -417,6 +418,13 @@ namespace Microsoft.Maui.Controls.Platform
 						_handledPanPointerPressedHandler = null;
 						_handledPanPointerReleasedHandler = null;
 					}
+
+					if (_panPointerInterruptedHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerCanceledEvent, _panPointerInterruptedHandler);
+						_container.RemoveHandler(UIElement.PointerCaptureLostEvent, _panPointerInterruptedHandler);
+						_panPointerInterruptedHandler = null;
+					}
 				}
 
 				if (Element is View && ElementGestureRecognizers is { } gestureRecognizers)
@@ -718,7 +726,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnHandledPanPointerPressed(object sender, PointerRoutedEventArgs e)
 		{
-			if (e.Handled && IsInsideCollectionViewItem(_container, e.OriginalSource, out _))
+			if (e.Handled && IsInsideLegacyCollectionViewItem(e))
 			{
 				OnPointerPressed(sender, e);
 			}
@@ -726,9 +734,21 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnHandledPanPointerReleased(object sender, PointerRoutedEventArgs e)
 		{
-			if (e.Handled && _fingers.Contains(e.Pointer.PointerId))
+			if (e.Handled && _fingers.Contains(e.Pointer.PointerId) && IsInsideLegacyCollectionViewItem(e))
 			{
 				OnPointerReleased(sender, e);
+			}
+		}
+
+		bool IsInsideLegacyCollectionViewItem(PointerRoutedEventArgs e) =>
+			IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost) && itemHost is ListViewBase;
+
+		void OnPanPointerInterrupted(object sender, PointerRoutedEventArgs e)
+		{
+			// A normal cancellation or release may already have cleared this pointer.
+			if (_fingers.Contains(e.Pointer.PointerId))
+			{
+				OnPointerCanceled(sender, e);
 			}
 		}
 
@@ -1264,12 +1284,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (hasPanGesture)
 			{
-				// Native item selection can handle press/release before the parent sees them.
-				// Observe them for pan tracking without changing native or MAUI pointer dispatch.
+				// Legacy ListViewBase rows can handle press/release before the parent sees them.
 				_handledPanPointerPressedHandler = OnHandledPanPointerPressed;
 				_handledPanPointerReleasedHandler = OnHandledPanPointerReleased;
 				_container.AddHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler, true);
 				_container.AddHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler, true);
+
+				// Cancellation and capture loss can replace the release, even when marked handled.
+				_panPointerInterruptedHandler = OnPanPointerInterrupted;
+				_container.AddHandler(UIElement.PointerCanceledEvent, _panPointerInterruptedHandler, true);
+				_container.AddHandler(UIElement.PointerCaptureLostEvent, _panPointerInterruptedHandler, true);
 			}
 		}
 
