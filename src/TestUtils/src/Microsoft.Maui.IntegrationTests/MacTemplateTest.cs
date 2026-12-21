@@ -40,14 +40,15 @@ public class MacTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
-	[InlineData("ios", true)]
-	[InlineData("maccatalyst", true)]
-	[InlineData("maccatalyst", false)]
-	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing)
+	[InlineData("ios", true, false)]
+	[InlineData("ios", true, true)]
+	[InlineData("maccatalyst", true, false)]
+	[InlineData("maccatalyst", false, false)]
+	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing, bool publishContentToBundleRoot)
 	{
 		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building Apple templates requires macOS.");
 
-		SetTestIdentifier(platform, enableMauiAssetProcessing);
+		SetTestIdentifier(platform, enableMauiAssetProcessing, publishContentToBundleRoot);
 		var projectDir = TestDirectory;
 		var projectName = Path.GetFileName(projectDir);
 		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
@@ -66,12 +67,15 @@ public class MacTemplateTest : BaseTemplateTests
 
 		var buildProps = BuildProps;
 		if (!enableMauiAssetProcessing)
-		{
 			buildProps.Add("EnableMauiAssetProcessing=false");
+
+		if (!enableMauiAssetProcessing || publishContentToBundleRoot)
+		{
+			var publishFolderType = publishContentToBundleRoot ? " PublishFolderType=\"RootDirectory\"" : "";
 			FileUtilities.ReplaceInFile(projectFile, "</Project>",
-				"""
+				$"""
 				  <ItemGroup>
-				    <Content Update="Resources\Raw\appsettings.json" Link="config\appsettings.json" />
+				    <Content Update="Resources\Raw\appsettings.json" Link="config/appsettings.json"{publishFolderType} />
 				  </ItemGroup>
 				</Project>
 				""");
@@ -83,11 +87,16 @@ public class MacTemplateTest : BaseTemplateTests
 
 		var bundle = Path.Combine(projectDir, "bin", "Debug", framework, runtimeIdentifier, $"{projectName}.app");
 		var resourceDirectory = isMacCatalyst ? Path.Combine(bundle, "Contents", "Resources") : bundle;
-		var expectedFile = enableMauiAssetProcessing
-			? Path.Combine(resourceDirectory, "appsettings.json")
-			: Path.Combine(resourceDirectory, "config", "appsettings.json");
-		Assert.Equal(expectedFile, Assert.Single(Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories)));
-		Assert.Equal(json, File.ReadAllText(expectedFile));
+		var expectedFiles = new List<string>();
+		if (enableMauiAssetProcessing)
+			expectedFiles.Add(Path.Combine(resourceDirectory, "appsettings.json"));
+		if (!enableMauiAssetProcessing || publishContentToBundleRoot)
+			expectedFiles.Add(Path.Combine(publishContentToBundleRoot ? bundle : resourceDirectory, "config", "appsettings.json"));
+
+		Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
+			Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+		foreach (var expectedFile in expectedFiles)
+			Assert.Equal(json, File.ReadAllText(expectedFile));
 		Assert.False(Directory.Exists(Path.Combine(resourceDirectory, "Resources")));
 		if (enableMauiAssetProcessing)
 			Assert.Equal(json, File.ReadAllText(Path.Combine(resourceDirectory, "wwwroot", "settings.json")));

@@ -33,10 +33,12 @@
       BeforeTargets="AssignTargetPaths;_CollectBundleResources;_CollectHotRestartBundleResources"
       Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst')">
     <ItemGroup>
-      <!-- Keep Razor's default content from copying MAUI assets a second time without their logical names. -->
+      <!-- Content Update retains the Razor SDK origin, so also check for an explicitly configured destination. -->
       <_MauiNonWebAssets Include="@(MauiAsset)" Exclude="wwwroot\**" />
       <Content Remove="@(_MauiNonWebAssets)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike"
-               Condition="'%(Content.DefiningProjectName)' == 'Sdk.StaticWebAssets.StaticAssets.ProjectSystem'" />
+               Condition="'%(Content.DefiningProjectName)' == 'Sdk.StaticWebAssets.StaticAssets.ProjectSystem'
+                          and '%(Content.Link)' == '' and '%(Content.TargetPath)' == ''
+                          and '%(Content.LogicalName)' == '' and '%(Content.PublishFolderType)' == ''" />
     </ItemGroup>
   </Target>
   
