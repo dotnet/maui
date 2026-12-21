@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
 		bool _initialVerticalLoopLayoutQueued;
+		bool _initialVerticalLoopRealizationRetried;
 		bool _initialVerticalLoopAlignmentRetried;
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
 		ScrollToRequestEventArgs _initialVerticalLoopScrollRequest;
@@ -152,6 +153,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
 			_initialVerticalLoopLayoutQueued = false;
+			_initialVerticalLoopRealizationRetried = false;
 			_initialVerticalLoopAlignmentRetried = false;
 			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
@@ -1086,7 +1088,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var anchorIndex = index;
-			if (ListViewBase.ContainerFromIndex(index) is not FrameworkElement { ActualHeight: > 0 } anchor)
+			var anchor = ListViewBase.ContainerFromIndex(index) as FrameworkElement;
+			if (index < panel.FirstVisibleIndex || index > panel.LastVisibleIndex || anchor is not { ActualHeight: > 0 })
 			{
 				if (panel.FirstVisibleIndex < 0 || panel.LastVisibleIndex < panel.FirstVisibleIndex)
 					return false;
@@ -1094,7 +1097,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// For fixed-size templates, extrapolate from the nearest realized slot rather than
 				// the estimated loop extent. Let WinUI realize a distant loop target itself.
 				anchorIndex = Math.Clamp(index, panel.FirstVisibleIndex, panel.LastVisibleIndex);
-				if (Math.Abs(index - anchorIndex) > 1
+				if (Math.Abs(index - anchorIndex) > 2
 					|| ListViewBase.ContainerFromIndex(anchorIndex) is not FrameworkElement { ActualHeight: > 0 } visible
 					|| Math.Abs(visible.ActualHeight - GetItemHeight()) > CenteringTolerance)
 					return false;
@@ -1262,6 +1265,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_initialVerticalLoopRealizationRetried = false;
 			_initialVerticalLoopAlignmentRetried = false;
 			_deferredInitialVerticalLoopScroll = null;
 			_lastInitialVerticalLoopRequest = default;
@@ -1279,6 +1283,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_initialVerticalLoopRealizationRetried = false;
 			_initialVerticalLoopAlignmentRetried = false;
 			OnInitialVerticalLoopLayoutUpdated(null, null);
 		}
@@ -1344,16 +1349,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_initialVerticalLoopScrollSettled)
 				{
-					if (panel.FirstVisibleIndex <= _initialVerticalLoopIndex && _initialVerticalLoopIndex <= panel.LastVisibleIndex)
-						CompleteInitialVerticalLoopScroll();
-					else if (!_initialVerticalLoopAlignmentRetried && _initialVerticalLoopIndex < ListViewBase.Items.Count)
+					var index = _initialVerticalLoopIndex;
+					var targetVisible = panel.FirstVisibleIndex <= index && index <= panel.LastVisibleIndex
+						&& ListViewBase.ContainerFromIndex(index) is FrameworkElement { ActualHeight: > 0 };
+					var hasOffset = TryGetVerticalStartupOffset(panel, index, GetInitialVerticalLoopAlignment(), out var retryOffset);
+					if (targetVisible)
 					{
-						// A settled layout can initially land on a neighboring repeated slot.
-						_initialVerticalLoopAlignmentRetried = true;
+						// The estimate used to realize the target can be stale. Correct its alignment
+						// once more using the actual container before completing startup.
+						if (!_initialVerticalLoopAlignmentRetried && hasOffset
+							&& Math.Abs(_scrollViewer.VerticalOffset - retryOffset) > CenteringTolerance)
+						{
+							_initialVerticalLoopAlignmentRetried = true;
+							if (_scrollViewer.ChangeView(null, retryOffset, null, true))
+								return;
+						}
+
+						CompleteInitialVerticalLoopScroll();
+					}
+					else if (!_initialVerticalLoopRealizationRetried && index < ListViewBase.Items.Count)
+					{
+						// The initial jump can land on a neighboring repeated slot.
+						_initialVerticalLoopRealizationRetried = true;
 						_initialVerticalLoopScrollSettled = false;
-						if (!TryGetVerticalStartupOffset(panel, _initialVerticalLoopIndex, ScrollToPosition.Center, out var offset)
-							|| !_scrollViewer.ChangeView(null, offset, null, true))
-							ListViewBase.ScrollIntoView(ListViewBase.Items[_initialVerticalLoopIndex], ScrollIntoViewAlignment.Leading);
+						if (!hasOffset || !_scrollViewer.ChangeView(null, retryOffset, null, true))
+							ListViewBase.ScrollIntoView(ListViewBase.Items[index], ScrollIntoViewAlignment.Leading);
 					}
 				}
 				return;
@@ -1383,14 +1403,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var target = GetItemAtPosition(position);
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
 			if (!itemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
-				&& TryGetVerticalStartupOffset(panel, _initialVerticalLoopIndex, ScrollToPosition.Start, out var leadingOffset))
+				&& TryGetVerticalStartupOffset(panel, _initialVerticalLoopIndex, GetInitialVerticalLoopAlignment(), out var offset))
 			{
-				var currentOffset = _scrollViewer.VerticalOffset;
-				var isAligned = Math.Abs(currentOffset - leadingOffset) <= CenteringTolerance
-					|| ((ShouldCenterCarouselItem() || CarouselItemsLayout.SnapPointsType == SnapPointsType.None)
-						&& TryGetVerticalStartupOffset(panel, _initialVerticalLoopIndex, ScrollToPosition.Center, out var centeredOffset)
-						&& Math.Abs(currentOffset - centeredOffset) <= CenteringTolerance);
-				if (isAligned && ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is FrameworkElement { ActualHeight: > 0 })
+				if (panel.FirstVisibleIndex <= _initialVerticalLoopIndex && _initialVerticalLoopIndex <= panel.LastVisibleIndex
+					&& ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is FrameworkElement { ActualHeight: > 0 }
+					&& Math.Abs(_scrollViewer.VerticalOffset - offset) <= CenteringTolerance)
 				{
 					// WinUI need not raise ViewChanged when the new target is already aligned.
 					_initialVerticalLoopScrollSettled = true;
@@ -1399,12 +1416,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				// ScrollIntoView can leave a visible but unaligned item in place.
-				if (_scrollViewer.ChangeView(null, leadingOffset, null, true))
+				if (_scrollViewer.ChangeView(null, offset, null, true))
 					return;
 			}
 
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
+
+		ScrollToPosition GetInitialVerticalLoopAlignment() =>
+			CarouselItemsLayout.SnapPointsType == SnapPointsType.None
+				? ScrollToPosition.Center
+				: CarouselItemsLayout.SnapPointsAlignment switch
+				{
+					SnapPointsAlignment.Center => ScrollToPosition.Center,
+					SnapPointsAlignment.End => ScrollToPosition.End,
+					_ => ScrollToPosition.Start,
+				};
 
 		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null)
 		{
@@ -1423,7 +1450,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var position = targetIndex % _loopableCollectionView.RealCount;
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
 			var deferCompletion = scrolledPosition.HasValue
-				&& Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance;
+				&& (Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance
+					|| !TryGetVerticalStartupOffset(panel, targetIndex, GetInitialVerticalLoopAlignment(), out var offset)
+					|| Math.Abs(_scrollViewer.VerticalOffset - offset) > CenteringTolerance);
 			if (scrolledPosition is int reportedPosition && reportedPosition != position)
 				return;
 
@@ -1479,7 +1508,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemOverridden = !ReferenceEquals(itemsView.CurrentItem, expectedItem)
 				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0;
 			var positionOverridden = itemsView.Position != position && IsValidPosition(itemsView.Position);
-			// Publish before Scrolled, but let the native scroll settle before centering a shorter item.
+			// Publish before Scrolled, but let the layout pass finish aligning the viewport.
 			if (deferCompletion && !itemOverridden && !positionOverridden)
 				return;
 
@@ -2129,7 +2158,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_initialVerticalLoopScrollSettled = true;
-			CompleteInitialVerticalLoopScroll();
 			OnInitialVerticalLoopLayoutUpdated(null, null);
 		}
 

@@ -564,6 +564,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(100, true, null)]
 		[InlineData(0, false, ScrollToMode.Element)]
 		[InlineData(0, false, ScrollToMode.Position)]
+		[InlineData(20, false, ScrollToMode.Position)]
 		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport, ScrollToMode? invalidRequest)
 		{
 			SetupBuilder();
