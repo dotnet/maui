@@ -9,6 +9,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.UI.Xaml;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using WCanvas = Microsoft.UI.Xaml.Controls.Canvas;
 using WContentControl = Microsoft.UI.Xaml.Controls.ContentControl;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 using WListViewBase = Microsoft.UI.Xaml.Controls.ListViewBase;
@@ -301,9 +302,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(140, 60)]
-		[InlineData(200, 0)]
-		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop)
+		[InlineData(140, 60, false)]
+		[InlineData(200, 0, false)]
+		[InlineData(140, 60, true)]
+		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop, bool changeOpacity)
 		{
 			SetupBuilder();
 			var retry = new Button
@@ -316,7 +318,12 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 			};
 			var empty = new Controls.Grid { HeightRequest = emptyHeight, Children = { retry } };
-			var header = new Controls.Grid { HeightRequest = 150, BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue };
+			var header = new Controls.Grid
+			{
+				HeightRequest = 150,
+				BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue,
+				Opacity = changeOpacity ? 0.5 : 1,
+			};
 			var collection = MarginTestCollection(false, false, empty);
 			collection.HeightRequest = 200;
 			collection.Header = header;
@@ -338,6 +345,15 @@ namespace Microsoft.Maui.DeviceTests
 					return Math.Abs(bounds.Top - buttonTop) <= 1 && bounds.Height >= 39 && bounds.Bottom < headerBounds.Bottom;
 				});
 
+				var host = FindMarginTestHost(list);
+				Assert.NotNull(host);
+				if (changeOpacity)
+				{
+					Assert.Equal(0, WCanvas.GetZIndex(host));
+					header.Opacity = 1;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 1);
+				}
+
 				var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
 				await bitmap.RenderAsync(list);
 				var pixels = (await bitmap.GetPixelsAsync()).ToArray();
@@ -346,6 +362,12 @@ namespace Microsoft.Maui.DeviceTests
 				int offset = (y * bitmap.PixelWidth + x) * 4;
 				var color = global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
 				Assert.Equal(global::Microsoft.UI.Colors.Red, color);
+
+				if (changeOpacity)
+				{
+					header.Opacity = 0.5;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 0);
+				}
 			});
 		}
 
