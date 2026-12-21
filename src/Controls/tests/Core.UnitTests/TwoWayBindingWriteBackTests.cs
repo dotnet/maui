@@ -214,6 +214,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var vm = new ViewModel("a");
 			var entry = new Entry { BindingContext = vm };
+			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
 			BindingDiagnostics.BindingFailed += OnBindingFailed;
 			try
 			{
@@ -232,6 +234,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			finally
 			{
 				BindingDiagnostics.BindingFailed -= OnBindingFailed;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
 			}
 		}
 
