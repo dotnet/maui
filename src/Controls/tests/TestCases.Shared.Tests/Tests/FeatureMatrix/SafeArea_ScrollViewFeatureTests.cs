@@ -1482,6 +1482,37 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 #endif
 
+#if TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/36770
+		[Test, Order(25)]
+		[Description("SoftInput: landscape left/right are edge-to-edge")]
+		public void Validate_ScrollView_Orientation_SoftInput_Landscape_HorizontalEdges()
+		{
+			ClickScrollViewSafeAreaButton();
+
+			App.WaitForElement("SafeAreaSoftInputButton");
+			App.Tap("SafeAreaSoftInputButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+
+			App.SetOrientationLandscape();
+			Thread.Sleep(1000);
+
+			var (screenWidth, _) = GetScreenSize();
+
+			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftRect.X, Is.EqualTo(0),
+				$"SoftInput: left X ({leftRect.X}) should be 0 (edge-to-edge)");
+
+			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			var rightEdge = rightRect.X + rightRect.Width;
+			Assert.That(rightEdge, Is.EqualTo(screenWidth).Within(1),
+				$"SoftInput: right edge ({rightEdge}) should be = screenWidth ({screenWidth})");
+
+			App.SetOrientationPortrait();
+			Thread.Sleep(1000);
+			ScrollToTop();
+		}
+#endif
+
 #if TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/36863
 
 		[Test, Order(26)]

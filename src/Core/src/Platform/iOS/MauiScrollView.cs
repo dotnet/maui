@@ -286,13 +286,10 @@ namespace Microsoft.Maui.Platform
 			if (safeAreaRegion == SafeAreaRegions.None)
 				return 0;
 
-#if !MACCATALYST
-			// SoftInput alone does not reserve system safe area on non-bottom edges.
-			if (edge != 3 && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
-			{
+			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
+			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
+				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 				return 0;
-			}
-#endif
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
 			// edge, defer to it and don't double-apply here (#33595, #32586). Edges are checked
