@@ -167,7 +167,9 @@ namespace Microsoft.Maui.DeviceTests
 			if (cancelButton is null)
 				return null;
 
-			if (OperatingSystem.IsMacCatalyst() || cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+			// Catalyst can use either a titled UIKit button or a Mac-style icon.
+			if (string.IsNullOrEmpty(cancelButton.CurrentTitle) && cancelButton.CurrentAttributedTitle is null &&
+				(OperatingSystem.IsMacCatalyst() || cancelButton.TraitCollection.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac))
 				return cancelButton.TintColor?.ToColor();
 
 			return cancelButton.TitleColor(UIControlState.Normal)?.ToColor();
