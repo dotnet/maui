@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -3373,16 +3374,27 @@ namespace Microsoft.Maui.DeviceTests
 					model.IsSelected = true;
 					Assert.Equal("Updated", item.Content);
 					Assert.Equal("UpdatedId", Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(item));
-					Assert.Equal(7, item.InfoBadge.Value);
-					Assert.Equal(UI.Xaml.Visibility.Visible, item.InfoBadge.Visibility);
-					Assert.Same(badgeBackground, item.InfoBadge.Background);
-					Assert.Same(badgeForeground, item.InfoBadge.Foreground);
+					var (originalWrapper, nativeBadgeTag) = TrackBadgeWrapper(item, badgeBackground, badgeForeground);
+					try
+					{
+						await AssertionExtensions.Collect();
+						Assert.Null(originalWrapper.Target);
+					}
+					finally
+					{
+						originalWrapper.Free();
+					}
+
+					var recreatedBadge = item.InfoBadge;
+					Assert.Equal(nativeBadgeTag, Assert.IsType<string>(recreatedBadge.Tag));
+					var backgroundProperty = UI.Xaml.Controls.Control.BackgroundProperty;
+					var foregroundProperty = UI.Xaml.Controls.Control.ForegroundProperty;
+					Assert.NotNull(recreatedBadge.GetBindingExpression(backgroundProperty));
+					Assert.NotNull(recreatedBadge.GetBindingExpression(foregroundProperty));
 					model.BadgeBackground = null;
 					model.BadgeForeground = null;
-					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
-						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.BackgroundProperty));
-					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
-						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.ForegroundProperty));
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, recreatedBadge.ReadLocalValue(backgroundProperty));
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, recreatedBadge.ReadLocalValue(foregroundProperty));
 					await AssertEventually(() => item.InfoBadge.Width == 123d &&
 						item.InfoBadge.Background is not null && item.InfoBadge.Foreground is not null);
 					Assert.False(item.IsEnabled);
@@ -3464,6 +3476,22 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(20, badge.Value);
 				}
 			});
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (GCHandle Wrapper, string NativeBadgeTag) TrackBadgeWrapper(
+			UI.Xaml.Controls.NavigationViewItem item, WSolidColorBrush background, WSolidColorBrush foreground)
+		{
+			var badge = item.InfoBadge;
+			Assert.Equal(7, badge.Value);
+			Assert.Equal(UI.Xaml.Visibility.Visible, badge.Visibility);
+			Assert.Same(background, badge.Background);
+			Assert.Same(foreground, badge.Foreground);
+
+			var nativeBadgeTag = Guid.NewGuid().ToString();
+			badge.Tag = nativeBadgeTag;
+			// A weak GC handle tracks only the managed wrapper, without WinRT weak-reference rehydration.
+			return (GCHandle.Alloc(badge, GCHandleType.Weak), nativeBadgeTag);
 		}
 
 		[Fact]
