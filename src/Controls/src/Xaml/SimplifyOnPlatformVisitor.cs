@@ -194,7 +194,10 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 		{
 			if (onNode is ElementNode elementNode && elementNode.Properties.TryGetValue(new XmlName("", "Platform"), out var platform))
 			{
-				var splits = ((platform as ValueNode).Value as string).Split(',');
+				if (platform is not ValueNode { Value: string platforms })
+					throw new XamlParseException("On.Platform requires a string literal for platform selection.", elementNode);
+
+				var splits = platforms.Split(',');
 				foreach (var split in splits)
 				{
 					if (string.IsNullOrWhiteSpace(split))

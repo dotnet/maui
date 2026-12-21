@@ -107,15 +107,18 @@ public class MissingStaticResourceTests
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == WarningId);
 	}
 
-	[Fact]
-	public void MalformedUnrelatedFileDoesNotStopMissingKeyDiagnostic()
+	[Theory]
+	[InlineData("""<Color x:Key="One" old:Key="Two">Red</Color>""", null)]
+	[InlineData("""<OnPlatform x:Key="One" x:TypeArguments="Color" Default="{undeclared:Color}" />""", "net12.0-android")]
+	[InlineData("""<OnPlatform x:Key="One" x:TypeArguments="Color"><On Platform="{x:Static x:String.Empty}" Value="Red" /></OnPlatform>""", "net12.0-android")]
+	public void MalformedUnrelatedFileDoesNotStopMissingKeyDiagnostic(string content, string? targetFramework)
 	{
-		var malformed = File("Malformed.xaml", """
+		var malformed = File("Malformed.xaml", $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:old="http://schemas.microsoft.com/winfx/2006/xaml">
-				<Color x:Key="One" old:Key="Two">Red</Color>
+				{{content}}
 			</ResourceDictionary>
-			""");
+			""") with { TargetFramework = targetFramework };
 		var result = RunGenerator<XamlGenerator>(Compilation(), [File("Page.xaml", Page(Reference)), malformed]);
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "CS8785");

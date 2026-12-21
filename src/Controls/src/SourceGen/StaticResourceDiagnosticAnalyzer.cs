@@ -112,8 +112,12 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 				var baseType = Resolve(root);
 				if ((type ?? baseType) is not { } rootType)
 					return null;
-				var context = new SourceGenContext(null!, compilation, output, xmlns, _types, rootType, baseType, item.ProjectItem, static _ => { });
+				var hasErrors = false;
+				var context = new SourceGenContext(null!, compilation, output, xmlns, _types, rootType, baseType, item.ProjectItem,
+					diagnostic => hasErrors |= diagnostic.Severity == DiagnosticSeverity.Error);
 				InitializeComponentCodeWriter.PrepareTree(root, context);
+				if (hasErrors)
+					return null;
 			}
 			else
 			{

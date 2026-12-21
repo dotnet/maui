@@ -350,9 +350,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 
 			var namespaceuri = nsResolver.LookupNamespace(prefix) ?? "";
 			if (!string.IsNullOrEmpty(prefix) && string.IsNullOrEmpty(namespaceuri))
-				//FIXME report error properly
-				throw new Exception();
-			//throw new BuildException(BuildExceptionCode.XmlnsUndeclared, xmlLineInfo, null, prefix);
+				throw new XamlParseException($"No xmlns declaration for prefix '{prefix}'.", xmlLineInfo);
 
 			IList<XmlType>? typeArguments = null;
 			var childnodes = new List<(XmlName, INode)>();
