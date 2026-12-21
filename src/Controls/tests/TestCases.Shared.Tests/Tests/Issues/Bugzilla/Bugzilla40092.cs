@@ -22,7 +22,12 @@ public class Bugzilla40092 : _IssuesUITest
 	{
 		// The page shows its instruction alert from OnAppearing on every platform; dismiss it before capturing.
 		App.TapDisplayAlertButton(Ok);
+#if WINDOWS
+		// The BoxView isn't exposed in the Windows UI Automation tree; wait for its parent layout instead.
+		App.WaitForElement("white");
+#else
 		App.WaitForElement("black");
+#endif
 		VerifyScreenshot();
 	}
 }

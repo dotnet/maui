@@ -286,8 +286,9 @@ namespace Microsoft.Maui.Platform
 			if (safeAreaRegion == SafeAreaRegions.None)
 				return 0;
 
-			// SoftInput alone only avoids the keyboard, which never occupies the left/right edges (matches MauiView).
-			if ((edge == 0 || edge == 2) && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
+			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
+				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 				return 0;
 
 			// If an ancestor already applies a real, non-zero safe area inset for this exact
