@@ -237,15 +237,16 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			var isVerticalCarousel = list.ItemsPanelRoot is ItemsStackPanel { Orientation: Orientation.Vertical }
-				&& list.ItemsSource is LoopableCollectionView;
-			var directlyAlignStart = scrollToPosition == ScrollToPosition.Start && isVerticalCarousel;
+			var carouselPanel = list.ItemsSource is LoopableCollectionView ? list.ItemsPanelRoot as ItemsStackPanel : null;
+			var isCarousel = carouselPanel is not null;
+			var isVerticalCarousel = carouselPanel?.Orientation == Orientation.Vertical;
+			var directlyAlignStart = scrollToPosition == ScrollToPosition.Start && isCarousel;
 			if ((directlyAlignStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
 			{
-				var isVertical = isVerticalCarousel || IsVertical(scrollViewer);
+				var isVertical = isCarousel ? isVerticalCarousel : IsVertical(scrollViewer);
 				var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
 				UWPPoint position;
 				if (isVerticalCarousel && scrollViewer.Content is UIElement content)
