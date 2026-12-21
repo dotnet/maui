@@ -5,6 +5,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using UwpApp = Microsoft.UI.Xaml.Application;
+using UwpBorder = Microsoft.UI.Xaml.Controls.Border;
+using UwpContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using UwpControlTemplate = Microsoft.UI.Xaml.Controls.ControlTemplate;
 using UwpScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WRect = global::Windows.Foundation.Rect;
@@ -449,8 +451,8 @@ namespace Microsoft.Maui.Controls.Platform
 				var background = element switch
 				{
 					Panel panel => panel.Background,
-					Border border => border.Background,
-					ContentPresenter presenter => presenter.Background,
+					UwpBorder border => border.Background,
+					UwpContentPresenter presenter => presenter.Background,
 					_ => null,
 				};
 				if (background is WSolidColorBrush { Color.A: 255, Opacity: 1 })
