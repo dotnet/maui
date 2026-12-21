@@ -31,7 +31,7 @@
 
   <Target Name="_RemoveDuplicateAppleMauiAssetContent"
       BeforeTargets="AssignTargetPaths;_CollectBundleResources;_CollectHotRestartBundleResources"
-      Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst')">
+      Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst') and ('$(OutputType)' == 'Exe' or '$(IsAppExtension)' == 'True')">
     <ItemGroup>
       <!-- Content Update retains the Razor SDK origin, so also check for an explicitly configured destination. -->
       <_MauiNonWebAssets Include="@(MauiAsset)" Exclude="wwwroot\**" />

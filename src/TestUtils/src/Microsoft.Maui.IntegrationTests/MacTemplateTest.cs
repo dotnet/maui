@@ -77,6 +77,14 @@ public class MacTemplateTest : BaseTemplateTests
 				  <ItemGroup>
 				    <Content Update="Resources\Raw\appsettings.json" Link="config/appsettings.json"{publishFolderType} />
 				  </ItemGroup>
+				  {(publishContentToBundleRoot ? """
+				  <Target Name="_AssertConfiguredContentSurvivesMauiCleanup" AfterTargets="_RemoveDuplicateAppleMauiAssetContent">
+				    <ItemGroup>
+				      <_ConfiguredContent Include="@(Content)" Condition="'%(Content.Link)' == 'config/appsettings.json' and '%(Content.PublishFolderType)' == 'RootDirectory'" />
+				    </ItemGroup>
+				    <Error Condition="'@(_ConfiguredContent)' == ''" Text="MAUI asset cleanup must preserve explicitly configured Content items." />
+				  </Target>
+				  """ : "")}
 				</Project>
 				""");
 		}
@@ -90,8 +98,8 @@ public class MacTemplateTest : BaseTemplateTests
 		var expectedFiles = new List<string>();
 		if (enableMauiAssetProcessing)
 			expectedFiles.Add(Path.Combine(resourceDirectory, "appsettings.json"));
-		if (!enableMauiAssetProcessing || publishContentToBundleRoot)
-			expectedFiles.Add(Path.Combine(publishContentToBundleRoot ? bundle : resourceDirectory, "config", "appsettings.json"));
+		else
+			expectedFiles.Add(Path.Combine(resourceDirectory, "config", "appsettings.json"));
 
 		Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
 			Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
@@ -100,6 +108,47 @@ public class MacTemplateTest : BaseTemplateTests
 		Assert.False(Directory.Exists(Path.Combine(resourceDirectory, "Resources")));
 		if (enableMauiAssetProcessing)
 			Assert.Equal(json, File.ReadAllText(Path.Combine(resourceDirectory, "wwwroot", "settings.json")));
+	}
+
+	[Theory]
+	[InlineData("ios")]
+	[InlineData("maccatalyst")]
+	public void BuildBlazorClassLibraryWithRawJsonContent(string platform)
+	{
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building Apple templates requires macOS.");
+
+		SetTestIdentifier(platform, "class-library");
+		var projectDir = TestDirectory;
+		var projectName = Path.GetFileName(projectDir);
+		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
+		var framework = $"{DotNetCurrent}-{platform}";
+		var runtimeIdentifier = platform == "maccatalyst"
+			? $"maccatalyst-{System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
+			: TestEnvironment.IOSSimulatorRuntimeIdentifier;
+
+		Assert.True(DotnetInternal.New("maui-blazor", projectDir, DotNetCurrent, output: _output),
+			"Unable to create the Blazor Hybrid template.");
+		FileUtilities.ReplaceInFile(projectFile, "<OutputType>Exe</OutputType>", "<OutputType>Library</OutputType>");
+
+		const string json = """{"test":17078}""";
+		File.WriteAllText(Path.Combine(projectDir, "Resources", "Raw", "appsettings.json"), json);
+		FileUtilities.ReplaceInFile(projectFile, "</Project>",
+			"""
+			  <Target Name="_AssertRawJsonContentSurvivesMauiCleanup" AfterTargets="_RemoveDuplicateAppleMauiAssetContent">
+			    <ItemGroup>
+			      <_RawJsonContent Include="@(Content)" Condition="'%(Content.Filename)' == 'appsettings' and '%(Content.Extension)' == '.json'" />
+			    </ItemGroup>
+			    <Error Condition="'@(_RawJsonContent)' == ''" Text="A MAUI class library must retain its Razor Content item when no app bundle replacement is created." />
+			  </Target>
+			</Project>
+			""");
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: framework, properties: BuildProps,
+			msbuildWarningsAsErrors: true, runtimeIdentifier: runtimeIdentifier, output: _output),
+			"Unable to build the Blazor Hybrid class library with a raw JSON asset.");
+
+		var expectedFile = Path.Combine(projectDir, "bin", "Debug", framework, runtimeIdentifier, "Resources", "Raw", "appsettings.json");
+		Assert.Equal(json, File.ReadAllText(expectedFile));
 	}
 
 	//[Theory]
