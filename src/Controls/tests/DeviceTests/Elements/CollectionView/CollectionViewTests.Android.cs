@@ -21,7 +21,10 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using MotionEvent = Android.Views.MotionEvent;
+using MotionEventActions = Android.Views.MotionEventActions;
 using ScrollView = Microsoft.Maui.Controls.ScrollView;
+using ViewConfiguration = Android.Views.ViewConfiguration;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -209,6 +212,134 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(root.Handler);
 					Assert.Null(child.Handler);
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, SelectionMode.Single, 1)]
+		[InlineData(1, SelectionMode.Single, 1)]
+		[InlineData(2, SelectionMode.Single, 1)]
+		[InlineData(1, SelectionMode.Multiple, 1)]
+		[InlineData(2, SelectionMode.Multiple, 1)]
+		[InlineData(1, SelectionMode.None, 1)]
+		[InlineData(2, SelectionMode.None, 1)]
+		[InlineData(1, SelectionMode.Multiple, 2)]
+		[InlineData(2, SelectionMode.Multiple, 2)]
+		[InlineData(1, SelectionMode.Multiple, 2, "DragOut")]
+		[InlineData(2, SelectionMode.Multiple, 2, "DragBack")]
+		[InlineData(2, SelectionMode.Multiple, 2, "ReleaseOutside")]
+		[InlineData(1, SelectionMode.Multiple, 1, "FirstReleaseOutside")]
+		[InlineData(2, SelectionMode.Multiple, 2, "LongPress")]
+		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string pressScenario = "")
+		{
+			SetupBuilder();
+
+			var item = new object();
+			int selectionChanges = 0;
+			int taps = 0;
+			int longPresses = 0;
+			var items = pressScenario.Length == 0 ? new[] { item } : Enumerable.Range(0, 100).Select(_ => new object()).Prepend(item).ToArray();
+			var collectionView = new CollectionView
+			{
+				SelectionMode = selectionMode,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var root = new Grid { HeightRequest = 70 };
+					root.Add(new Label { Text = "Item" });
+					VisualStateManager.SetVisualStateGroups(root, new VisualStateGroupList
+					{
+						new VisualStateGroup
+						{
+							Name = "CommonStates",
+							States =
+							{
+								new VisualState
+								{
+									Name = "Normal",
+									Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } }
+								},
+								new VisualState
+								{
+									Name = "Selected",
+									Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Green } }
+								}
+							}
+						}
+					});
+					if (requiredTaps > 0)
+					{
+						var gesture = new TapGestureRecognizer { NumberOfTapsRequired = requiredTaps };
+						gesture.Tapped += (_, _) => taps++;
+						root.GestureRecognizers.Add(gesture);
+					}
+					if (pressScenario == "LongPress")
+					{
+						var gesture = new LongPressGestureRecognizer();
+						gesture.LongPressed += (_, _) => longPresses++;
+						root.GestureRecognizers.Add(gesture);
+					}
+					return root;
+				})
+			};
+			collectionView.SelectionChanged += (_, _) => selectionChanges++;
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+				var recyclerView = handler.PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+				float x = holder.ItemView.Left + holder.ItemView.Width / 2f;
+				float y = holder.ItemView.Top + holder.ItemView.Height / 2f;
+				float outsideX = holder.ItemView.Right + 1;
+				if (pressScenario.Length != 0)
+				{
+					Assert.True(recyclerView.CanScrollVertically(1));
+					Assert.False(recyclerView.CanScrollHorizontally(1));
+					if (pressScenario is "ReleaseOutside" or "FirstReleaseOutside")
+						x = holder.ItemView.Right - 1;
+				}
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				for (int i = 0; i < tapCount; i++)
+				{
+					long tapTime = downTime + i * 100;
+					bool isSecondPress = i == 1;
+					float releaseX = pressScenario == "FirstReleaseOutside" ||
+						(isSecondPress && pressScenario is ("DragOut" or "ReleaseOutside")) ? outsideX : x;
+					using var down = MotionEvent.Obtain(tapTime, tapTime, MotionEventActions.Down, x, y, 0);
+					recyclerView.DispatchTouchEvent(down);
+					if (isSecondPress && pressScenario is ("DragOut" or "DragBack"))
+					{
+						using var move = MotionEvent.Obtain(tapTime, tapTime + 25, MotionEventActions.Move, outsideX, y, 0);
+						recyclerView.DispatchTouchEvent(move);
+					}
+					long releaseTime = tapTime + 50;
+					if (isSecondPress && pressScenario == "LongPress")
+					{
+						await AssertEventually(() => longPresses == 1, timeout: ViewConfiguration.LongPressTimeout + 1500);
+						releaseTime = global::Android.OS.SystemClock.UptimeMillis();
+					}
+					using var up = MotionEvent.Obtain(tapTime, releaseTime, MotionEventActions.Up, releaseX, y, 0);
+					recyclerView.DispatchTouchEvent(up);
+				}
+
+				int expectedChanges = selectionMode == SelectionMode.None || pressScenario == "FirstReleaseOutside"
+					? 0 : pressScenario.Length != 0 ? 1 : tapCount;
+				if (expectedChanges > 0)
+					await AssertEventually(() => selectionChanges >= expectedChanges);
+
+				Assert.Equal(expectedChanges, selectionChanges);
+				Assert.Equal(requiredTaps == 1 ? tapCount : requiredTaps == 2 && tapCount == 2 ? 1 : 0, taps);
+				Assert.Equal(selectionMode == SelectionMode.Single ? item : null, collectionView.SelectedItem);
+				if (selectionMode == SelectionMode.Multiple && expectedChanges == 1)
+					Assert.Same(item, Assert.Single(collectionView.SelectedItems));
+				else
+					Assert.Empty(collectionView.SelectedItems);
+				bool isSelected = expectedChanges == 1;
+				Assert.Equal(isSelected, holder.View.IsItemSelected);
+				Assert.Equal(isSelected ? Colors.Green : Colors.Red, holder.View.BackgroundColor);
 			});
 		}
 

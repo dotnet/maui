@@ -22,6 +22,11 @@ namespace Microsoft.Maui.Controls.Platform
 		float _lastY;
 		bool _disposed;
 		bool _singleTapFiredInSequence;
+		bool _isSecondaryTap;
+		readonly int _touchSlopSquared;
+		float _secondTapX;
+		float _secondTapY;
+		bool _secondTapWithinSlop;
 
 		Func<float, float, bool> _swipeDelegate;
 		Func<bool> _swipeCompletedDelegate;
@@ -37,7 +42,8 @@ namespace Microsoft.Maui.Controls.Platform
 			SwipeGestureHandler swipeGestureHandler,
 			DragAndDropGestureHandler dragAndDropGestureHandler,
 			PointerGestureHandler pointerGestureHandler,
-			LongPressGestureHandler longPressGestureHandler)
+			LongPressGestureHandler longPressGestureHandler,
+			int touchSlop)
 		{
 			_ = tapGestureHandler ?? throw new ArgumentNullException(nameof(tapGestureHandler));
 			_ = panGestureHandler ?? throw new ArgumentNullException(nameof(panGestureHandler));
@@ -52,6 +58,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_dragAndDropGestureHandler = dragAndDropGestureHandler;
 			_pointerGestureHandler = pointerGestureHandler;
 			_longPressGestureHandler = longPressGestureHandler;
+			_touchSlopSquared = touchSlop * touchSlop;
 
 			_tapDelegate = tapGestureHandler.OnTap;
 			_tapGestureRecognizers = tapGestureHandler.TapGestureRecognizers;
@@ -104,7 +111,41 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool GestureDetector.IOnDoubleTapListener.OnDoubleTapEvent(MotionEvent e)
 		{
-			if (!HasDoubleTapHandler() && HasSingleTapHandler() && e.Action == MotionEventActions.Up)
+			if (_disposed)
+			{
+				return false;
+			}
+
+			// Android enters the double-tap path on the second Down, before it knows whether the press is a drag.
+			var action = e.ActionMasked;
+			switch (action)
+			{
+				case MotionEventActions.Down:
+					_secondTapX = e.GetX();
+					_secondTapY = e.GetY();
+					_secondTapWithinSlop = true;
+					break;
+				case MotionEventActions.Move:
+					_secondTapWithinSlop = _secondTapWithinSlop && IsWithinSecondTapSlop(e);
+					break;
+				case MotionEventActions.PointerDown:
+				case MotionEventActions.Cancel:
+					_secondTapWithinSlop = false;
+					break;
+				case MotionEventActions.Up:
+					bool forwardClick = !_isSecondaryTap && _secondTapWithinSlop && IsWithinSecondTapSlop(e);
+					_secondTapWithinSlop = false;
+					if (forwardClick)
+						_tapGestureHandler.OnSingleTapUp(e);
+					break;
+			}
+
+			if (_disposed)
+			{
+				return true;
+			}
+
+			if (!HasDoubleTapHandler() && HasSingleTapHandler() && action == MotionEventActions.Up)
 			{
 				// If we're registering double taps and we don't actually have a double-tap handler,
 				// but we _do_ have a single-tap handler, then we're really just seeing two singles in a row
@@ -116,9 +157,32 @@ namespace Microsoft.Maui.Controls.Platform
 			return false;
 		}
 
+		bool IsWithinSecondTapSlop(MotionEvent e)
+		{
+			if (!IsWithinSecondTapSlop(e.GetX(), e.GetY()))
+				return false;
+
+			int historySize = e.HistorySize;
+			for (int i = 0; i < historySize; i++)
+			{
+				if (!IsWithinSecondTapSlop(e.GetHistoricalX(i), e.GetHistoricalY(i)))
+					return false;
+			}
+
+			return true;
+		}
+
+		bool IsWithinSecondTapSlop(float x, float y)
+		{
+			float dx = x - _secondTapX;
+			float dy = y - _secondTapY;
+			return dx * dx + dy * dy <= _touchSlopSquared;
+		}
+
 		bool GestureDetector.IOnGestureListener.OnDown(MotionEvent e)
 		{
 			SetStartingPosition(e);
+			_isSecondaryTap = e.IsSecondary();
 
 			if (HasAnyGestures())
 			{
@@ -143,6 +207,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_disposed)
 				return;
 
+			_secondTapWithinSlop = false;
 			SetStartingPosition(e);
 			_dragAndDropGestureHandler?.OnLongPress(e);
 			_longPressGestureHandler?.OnLongPress(e);
@@ -166,6 +231,16 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (_disposed)
 				return false;
+
+			if (!_isSecondaryTap)
+			{
+				_tapGestureHandler.OnSingleTapUp(e);
+			}
+
+			if (_disposed)
+			{
+				return true;
+			}
 
 			if (HasDoubleTapHandler())
 			{
