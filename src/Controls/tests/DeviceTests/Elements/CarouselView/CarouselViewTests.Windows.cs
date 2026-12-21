@@ -2224,25 +2224,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task LoopedVerticalCarouselReconcilesStartupSelectionAfterSourceChanges(bool replaceImmediately, bool redirectOnReconciliation)
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(false, 3)]
+		[InlineData(true, 3)]
+		[InlineData(true, 0)]
+		public async Task LoopedVerticalCarouselReconcilesStartupSelectionAfterSourceChanges(bool replaceImmediately, int? redirectPosition)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var replacement = replaceImmediately || redirectOnReconciliation ? CreateItems() : items;
+			var replacement = replaceImmediately || redirectPosition.HasValue ? CreateItems() : items;
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.CurrentItem = items[1];
 			carouselView.IsScrollAnimated = false;
 			bool sourceChanged = false;
-			if (redirectOnReconciliation)
+			if (redirectPosition is int targetPosition)
 			{
 				carouselView.CurrentItemChanged += (_, args) =>
 				{
 					if (ReferenceEquals(args.CurrentItem, replacement[1]))
-						carouselView.CurrentItem = replacement[3];
+						carouselView.CurrentItem = replacement[targetPosition];
 				};
 			}
 
@@ -2266,7 +2267,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
-				var selectedPosition = redirectOnReconciliation ? 3 : 1;
+				var selectedPosition = redirectPosition ?? 1;
 				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, selectedPosition, replacement[selectedPosition]);
 				Assert.True(position >= replacement.Length);
 				Assert.Equal(selectedPosition, carouselView.Position);

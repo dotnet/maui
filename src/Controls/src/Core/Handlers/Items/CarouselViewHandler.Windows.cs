@@ -1240,8 +1240,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var target = GetItemAtPosition(position);
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
 			if (!itemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
-				&& _initialVerticalLoopIndex >= panel.FirstVisibleIndex
-				&& _initialVerticalLoopIndex <= panel.LastVisibleIndex
+				&& _initialVerticalLoopIndex >= 0
 				&& ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is FrameworkElement { ActualHeight: > 0 } container
 				&& _scrollViewer.Content is UIElement content)
 			{
