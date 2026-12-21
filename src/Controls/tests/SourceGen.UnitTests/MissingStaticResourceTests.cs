@@ -151,6 +151,37 @@ public class MissingStaticResourceTests
 		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(code), File("Page.xaml", Page(Reference))));
 	}
 
+	[Theory]
+	[InlineData("model", "", true)]
+	[InlineData("Theme.Apply(model)", "", false)]
+	[InlineData("model", "protected override void OnBindingContextChanged() => Theme.Apply(BindingContext);", false)]
+	public void BindingContextAssignmentOnlyHidesWarningsWhenItCanRunUserCode(string value, string callback, bool warns)
+	{
+		var code = PageCode.Replace("public Page() => InitializeComponent();", $$"""
+			public Page(object model)
+			{
+				this.BindingContext = {{value}};
+				InitializeComponent();
+			}
+
+			{{callback}}
+			""", StringComparison.Ordinal) + """
+
+			static class Theme
+			{
+				public static object Apply(object model)
+				{
+					Application.Current?.Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+					return model;
+				}
+			}
+			""";
+		var result = RunGenerator<XamlGenerator>(Compilation(code), File("Page.xaml", Page(Reference)));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
+	}
+
 	[Fact]
 	public void CodeOnlyApplicationDoesNotWarn()
 	{

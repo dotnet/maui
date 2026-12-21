@@ -19,6 +19,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	static readonly SymbolEqualityComparer Symbols = SymbolEqualityComparer.Default;
 	readonly INamedTypeSymbol? _dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
 	readonly INamedTypeSymbol? _applicationType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Application");
+	readonly INamedTypeSymbol? _bindableObjectType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
 	readonly INamedTypeSymbol? _styleType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style");
 	readonly INamedTypeSymbol? _extensionType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
 	readonly INamedTypeSymbol? _resourcesProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IResourcesProvider");
@@ -354,11 +355,32 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 		=> method.Identifier.ValueText == "CreateWindow" && method.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
 			method.DescendantNodes().Any(static node => node is InvocationExpressionSyntax);
 
-	static bool HasOpaqueConstructor(ConstructorDeclarationSyntax constructor)
+	bool HasOpaqueConstructor(ConstructorDeclarationSyntax constructor)
 		=> constructor.Initializer is not null ||
-			(constructor.ExpressionBody is { Expression: var expression } && !IsInitializeComponent(expression)) ||
+			(constructor.ExpressionBody is { Expression: var expression } && !IsKnownConstructorExpression(expression)) ||
 			constructor.Body is { } body && body.Statements.Any(statement =>
-				statement is not ExpressionStatementSyntax expressionStatement || !IsInitializeComponent(expressionStatement.Expression));
+				statement is not ExpressionStatementSyntax expressionStatement || !IsKnownConstructorExpression(expressionStatement.Expression));
+
+	bool IsKnownConstructorExpression(ExpressionSyntax expression)
+	{
+		if (IsInitializeComponent(expression))
+			return true;
+		if (expression is not AssignmentExpressionSyntax { Right: IdentifierNameSyntax parameter } assignment ||
+			!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
+			assignment.Left is not (IdentifierNameSyntax { Identifier.ValueText: "BindingContext" } or
+				MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name.Identifier.ValueText: "BindingContext" }))
+			return false;
+
+		var model = compilation.GetSemanticModel(expression.SyntaxTree);
+		var cancellation = output.CancellationToken;
+		return model.GetSymbolInfo(assignment.Left, cancellation).Symbol is IPropertySymbol property &&
+			Symbols.Equals(property.ContainingType, _bindableObjectType) &&
+			model.GetSymbolInfo(parameter, cancellation).Symbol is IParameterSymbol &&
+			model.GetEnclosingSymbol(expression.SpanStart, cancellation)?.ContainingType is { } type &&
+			!type.GetMembers("OnBindingContextChanged").OfType<IMethodSymbol>().Any(static method => method.IsOverride) &&
+			!type.GetMembers("OnPropertyChanged").OfType<IMethodSymbol>().Any(static method => method.IsOverride) &&
+			!type.GetMembers("OnPropertyChanging").OfType<IMethodSymbol>().Any(static method => method.IsOverride);
+	}
 
 	static bool IsInitializeComponent(ExpressionSyntax expression)
 		=> expression is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } invocation &&
