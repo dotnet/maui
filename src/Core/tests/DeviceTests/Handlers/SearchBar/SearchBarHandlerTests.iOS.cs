@@ -1607,7 +1607,6 @@ namespace Microsoft.Maui.DeviceTests
 				var searchBar = new SearchBarVisibilityStub { CancelButtonColor = Colors.Red };
 				using var platformView = new LayoutCancelButtonSearchBar { ShowsCancelButton = true };
 				using var button = new UIButton(new CGRect(0, 0, 24, 24)) { TintColor = UIColor.Blue };
-				button.SetTitleColor(Colors.Red.ToPlatform(), UIControlState.Normal);
 
 				platformView.UpdateCancelButtonColor(searchBar);
 				platformView.PendingButton = button;
