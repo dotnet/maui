@@ -131,7 +131,7 @@ the loop moves:
 | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass or fail only for reasons unrelated to this PR. Autopilot never applies it otherwise; a loop that ends with anything left (round cap, tests that can't run on the base) gets `s/autopilot-needs-maintainer-decision` |
 | `s/autopilot-tests-fixed` | `/review autopilot fix-tests` finished: the relevant tests (and `maui-pr`) pass, or fail only for reasons unrelated to this PR. A maintainer can start `/review autopilot` for the full loop |
 | `s/autopilot-replacement-pr` | Autopilot opened this PR to carry another PR forward (a readiness-failed PR, or a fork PR maintainers can't push to) with the author's changes plus fixes; its comment links the original |
-| `s/autopilot-superseded` | Autopilot continues this PR in a replacement PR (linked in its comment); the readiness gate skips it. A readiness-failed original stays open and can be closed once the replacement merges; a fork original is closed |
+| `s/autopilot-superseded` | Autopilot continues this PR in a replacement PR (linked in its comment); the readiness gate skips it. A readiness-failed original stays open until the replacement merges, then the watchdog closes it; a fork original is closed right away |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
@@ -338,7 +338,8 @@ not maintainers can push to the original, and never pushes to the original. It r
 latest base (GitHub's test-merge tree), authored by the contributor with `Co-authored-by` credits, title
 `[autopilot] <title>`, body "Supersedes #N", ready for review. The new PR gets `s/autopilot-replacement-pr` and a
 **Replacement PR** comment; the original gets `s/autopilot-superseded` (its other `s/autopilot-*` and readiness labels
-are removed) and a **Continued in #M** comment: it stays open and can be closed once #M merges. The loop, in the same
+are removed) and a **Continued in #M** comment: it stays open until #M merges, when the watchdog closes it with a
+**Merged in #M** comment (on the merge, and every 30 minutes for merges whose event was missed). The loop, in the same
 phase, continues on the new PR and reads the original's readiness triage. When no replacement can be opened (the PR
 changes files outside `src/` or a protected file, it conflicts with its base, or GitHub hasn't computed its test merge),
 a **Continuing on this PR** comment says why and the loop runs on the original as before.
