@@ -406,8 +406,8 @@ flowchart TD
 ```
 
 - **Which PRs:** open, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
-  builds run-tests dispatches (today `main`). Drafts aren't tested automatically, but `/review readiness` (or a forced
-  `workflow_dispatch`) tests any PR, draft or not. A PR with merge conflicts is skipped until a new push resolves them,
+  builds run-tests dispatches (today `main`). Drafts are tested automatically like any other PR; `/review readiness` (or a forced
+  `workflow_dispatch`) reruns the check on demand. A PR with merge conflicts is skipped until a new push resolves them,
   because `/review run-tests` builds the PR's test-merge commit. Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs MAUI Autopilot has run on (any `s/autopilot-*` label or Autopilot status comment): Autopilot runs their
   tests itself. When a maintainer comments `/review autopilot` (or `/review autopilot fix-tests`), the gate stops its runs for the PR, removes its labels

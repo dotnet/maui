@@ -369,8 +369,6 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (!tracked && !force) {
       // Cheap checks first: most PRs stop here without reading their comments.
       if (skip) return core.info(`#${number}: skipped (${skip}).`);
-      // Drafts run only when a maintainer asks: /review readiness or a forced dispatch.
-      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (autopilot) return core.info(`#${number}: Autopilot has run on this PR.`);
       const wait = await notYet();
       if (wait) return core.info(`#${number}: ${wait}.`);
@@ -430,7 +428,6 @@ module.exports = async ({ github, context, core, getOctokit }) => {
       return checkTests(number, pr, { ...next, comment: written, at: new Date(0).toISOString() }, comments);
     }
     if (!force) {
-      if (pr.draft) return core.info(`#${number}: draft; waiting for /review readiness.`);
       if (tracked) { const wait = await notYet(); if (wait) return core.info(`#${number}: ${wait}.`); }
       if (dispatched >= maxDispatch) return core.info(`#${number}: dispatch cap reached for this sweep.`);
       if ((await countInFlight()) >= maxInFlight) return core.info(`#${number}: ${maxInFlight} readiness runs already in flight.`);
@@ -477,17 +474,17 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     return evaluate(number, { force: env.FORCE === 'true', requester: env.REQUESTER || context.actor });
   }
 
-  // Sweep: open PRs that are ready for review and changed recently, plus every PR with a run in flight.
+  // Sweep: open PRs (drafts included) that changed recently, plus every PR with a run in flight.
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const numbers = new Set();
   for (const q of [`repo:${repo.owner}/${repo.repo} is:pr is:open label:${TESTING_LABEL}`,
     ...VERDICT_LABELS.map(l => `repo:${repo.owner}/${repo.repo} is:pr is:open label:${l}`),
-    `repo:${repo.owner}/${repo.repo} is:pr is:open draft:false updated:>=${since}`]) {
+    `repo:${repo.owner}/${repo.repo} is:pr is:open updated:>=${since}`]) {
     const items = await github.paginate(github.rest.search.issuesAndPullRequests, { q, sort: 'updated', order: 'asc', per_page: 100 }).catch(e => { core.warning(e.message); return []; });
     for (const item of items.slice(0, 300)) {
       const tracked = (item.labels || []).some(l => [TESTING_LABEL, ...VERDICT_LABELS].includes(l.name));
       const login = item.user?.login || '';
-      if (!tracked && (item.draft || item.user?.type === 'Bot' || DENIED_AUTHORS.includes(login.toLowerCase()) || /^\s*\[autopilot\]/i.test(item.title))) continue;
+      if (!tracked && (item.user?.type === 'Bot' || DENIED_AUTHORS.includes(login.toLowerCase()) || /^\s*\[autopilot\]/i.test(item.title))) continue;
       numbers.add(item.number);
     }
   }

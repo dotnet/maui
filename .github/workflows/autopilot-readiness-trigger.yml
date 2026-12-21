@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   record:
-    if: github.repository == 'dotnet/maui' && !github.event.pull_request.draft
+    if: github.repository == 'dotnet/maui'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
