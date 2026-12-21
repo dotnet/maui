@@ -132,7 +132,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			// Scrolled reports offsets of 0 while no item is visible.
-			bool visibleItems = viewController.CollectionView is { } collectionView && HasCellInViewport(collectionView);
+			bool visibleItems = viewController.CollectionView is { } collectionView && HasItemInViewport(collectionView);
 			var contentInset = scrollView.ContentInset;
 			var contentOffset = scrollView.ContentOffset;
 			PreviousHorizontalOffset = !visibleItems ? 0 : (float)(contentOffset.X + contentInset.Left);
@@ -248,11 +248,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (first is null)
+			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
+			if (firstVisibleItemIndex is null)
 				return default;
 
-			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
-			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow);
+			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow ?? firstVisibleItemIndex);
 
 			return (true, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
 		}
@@ -273,14 +273,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		// UIKit's visible cells can include cells outside the viewport, such as those the Mac Catalyst focus system realizes
-		// and sizes off screen. Only the cells the viewport shows are visible items. The cells have managed peers already,
-		// unlike the index paths of IndexPathsForVisibleItems, so checking them doesn't allocate.
-		static bool HasCellInViewport(UICollectionView collectionView)
+		// and sizes off screen, and they lag behind a scroll that UIKit hasn't laid out yet. Only the items the viewport shows
+		// are visible. The cells have managed peers already, unlike index paths and layout attributes, so they're checked
+		// first; the layout only when none of them is in the viewport.
+		static bool HasItemInViewport(UICollectionView collectionView)
 		{
 			var bounds = collectionView.Bounds;
 			foreach (var cell in collectionView.VisibleCells)
 			{
 				if (IsInViewport(cell.Frame, bounds))
+					return true;
+			}
+
+			var layoutAttributes = collectionView.CollectionViewLayout?.LayoutAttributesForElementsInRect(bounds);
+			if (layoutAttributes is null)
+				return false;
+
+			foreach (var attributes in layoutAttributes)
+			{
+				if (attributes.RepresentedElementCategory == UICollectionElementCategory.Cell && attributes.Frame.IntersectsWith(bounds))
 					return true;
 			}
 
