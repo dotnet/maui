@@ -202,6 +202,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(content.Handler);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ApplyingTemplatePreservesDirectContentUntilReusedOrReplaced(bool reuse)
+		{
+			using var cleanup = SetDisconnectRemovedViews();
+			var content = new Switch { Handler = new HandlerStub() };
+			var handler = content.Handler;
+			var owner = new ContentView { Handler = new HandlerStub(), Content = content };
+			Assert.Same(owner, content.RealParent);
+
+			owner.ControlTemplate = new ControlTemplate(() => new Label { Text = "Loading" });
+
+			Assert.Null(content.RealParent);
+			Assert.Same(handler, content.Handler);
+
+			if (reuse)
+			{
+				owner.ControlTemplate = null;
+				Assert.Same(owner, content.RealParent);
+				Assert.Same(handler, content.Handler);
+			}
+			else
+			{
+				owner.Content = new Label();
+				Assert.Null(content.Handler);
+			}
+		}
+
 		[Fact]
 		public void ChangingControlTemplateDisconnectsPresenterOwnedContent()
 		{

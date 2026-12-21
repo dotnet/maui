@@ -147,7 +147,17 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			// A view displayed directly has no presenter to preserve it during template application.
+			var directContent = DisconnectRemovedViewsEnabled ? GetDirectContent(bindable) : null;
+			bool ownedDirectContent = directContent?.RealParent == bindable && directContent != self.TemplateRoot;
 			RemoveContentChildren(self);
+			if (ownedDirectContent)
+			{
+				if (ReferenceEquals(directContent, GetDirectContent(bindable)))
+					PreserveRemovedContent((Element)bindable, directContent);
+				else
+					DisconnectRemovedView(directContent);
+			}
 
 			ControlTemplate template = self.ControlTemplate;
 #if ANDROID || IOS || MACCATALYST
@@ -161,12 +171,7 @@ namespace Microsoft.Maui.Controls
 					if (bindable is RadioButton radioButton)
 						radioButton.ClearCachedTemplateRoot();
 
-					var content = bindable switch
-					{
-						ContentView view => view.Content,
-						ContentPage page => page.Content,
-						_ => null
-					};
+					var content = GetDirectContent(bindable);
 					if (content is { RealParent: null })
 						self.AddLogicalChild(content);
 
@@ -184,6 +189,13 @@ namespace Microsoft.Maui.Controls
 				ApplyControlTemplate(self, template, (ControlTemplate)oldValue, (ControlTemplate)newValue);
 			}
 		}
+
+		static View GetDirectContent(BindableObject owner) => owner switch
+		{
+			ContentView view => view.Content,
+			ContentPage page => page.Content,
+			_ => null
+		};
 
 		internal static void ApplyControlTemplate(IControlTemplated self, ControlTemplate template, ControlTemplate oldValue, ControlTemplate newValue)
 		{
