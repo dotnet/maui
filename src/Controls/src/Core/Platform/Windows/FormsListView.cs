@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override void OnApplyTemplate()
 		{
-			_emptyViewLayout.TrimDecorationOpacityObservers(0);
+			_emptyViewLayout.TrimPaintObservers(0);
 			base.OnApplyTemplate();
 
 			if (_emptyViewContentControl is not null)
@@ -110,7 +110,7 @@ namespace Microsoft.Maui.Controls.Platform
 			return arrangedSize;
 		}
 
-		void OnDecorationOpacityChanged(DependencyObject sender, DependencyProperty property) => InvalidateArrange();
+		void OnPaintPropertyChanged(DependencyObject sender, DependencyProperty property) => InvalidateArrange();
 
 		internal static void UpdateEmptyViewInset(ListViewBase listView, ScrollViewer scrollViewer, ContentControl emptyViewContentControl,
 			EmptyViewLayout emptyViewLayout)
@@ -213,7 +213,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_emptyViewContentControl.Visibility = visibility;
 			if (visibility != WVisibility.Visible)
 			{
-				_emptyViewLayout.TrimDecorationOpacityObservers(0);
+				_emptyViewLayout.TrimPaintObservers(0);
 			}
 		}
 
@@ -222,8 +222,8 @@ namespace Microsoft.Maui.Controls.Platform
 			FrameworkElement _content;
 			View _formsContent;
 			WThickness _inset;
-			List<(FrameworkElement Element, long Token)> _decorationOpacityObservers;
-			DependencyPropertyChangedCallback _onDecorationOpacityChanged;
+			List<(FrameworkElement Element, DependencyProperty Property, long Token)> _paintObservers;
+			DependencyPropertyChangedCallback _onPaintPropertyChanged;
 
 			internal bool HasContent => _content != null;
 			internal ContentControl DefaultListHost { get; set; }
@@ -233,15 +233,12 @@ namespace Microsoft.Maui.Controls.Platform
 				_formsContent = formsContent;
 				if (_content != content)
 				{
+					TrimPaintObservers(0);
 					CachedChildren.Clear();
 					_content = content;
 					if (content != null)
 					{
 						CachedChildren.Add(content);
-					}
-					else
-					{
-						TrimDecorationOpacityObservers(0);
 					}
 				}
 			}
@@ -399,11 +396,16 @@ namespace Microsoft.Maui.Controls.Platform
 					if (UsesFallback(RenderSize.Width, desired.Width, _inset.Left + _inset.Right)
 						|| UsesFallback(RenderSize.Height, desired.Height, _inset.Top + _inset.Bottom))
 					{
-						if (_onDecorationOpacityChanged is null)
+						if (_onPaintPropertyChanged is null)
 						{
-							_onDecorationOpacityChanged = list.OnDecorationOpacityChanged;
+							_onPaintPropertyChanged = list.OnPaintPropertyChanged;
 							list.Loaded += static (sender, _) => ((FormsListView)sender).InvalidateArrange();
-							list.Unloaded += static (sender, _) => ((FormsListView)sender)._emptyViewLayout.TrimDecorationOpacityObservers(0);
+							list.Unloaded += static (sender, _) => ((FormsListView)sender)._emptyViewLayout.TrimPaintObservers(0);
+						}
+
+						if (list.IsLoaded)
+						{
+							ObserveContentOpacity(_formsContent, _content, ref observed);
 						}
 
 						int count = VisualTreeHelper.GetChildrenCount(presenter);
@@ -419,7 +421,7 @@ namespace Microsoft.Maui.Controls.Platform
 					}
 				}
 
-				TrimDecorationOpacityObservers(observed);
+				TrimPaintObservers(observed);
 				if (Canvas.GetZIndex(host) != zIndex)
 				{
 					Canvas.SetZIndex(host, zIndex);
@@ -432,6 +434,27 @@ namespace Microsoft.Maui.Controls.Platform
 					// A transparent layout can reveal covered children without painting over the decorations.
 					&& _formsContent is ILayout { Count: > 0 }
 					&& _content is LayoutPanel { Background: null or WSolidColorBrush { Color.A: 0 } or WSolidColorBrush { Opacity: 0 } }));
+
+			void ObserveContentOpacity(IView view, FrameworkElement nativeView, ref int observed)
+			{
+				if (nativeView.Visibility != WVisibility.Visible)
+				{
+					return;
+				}
+
+				ObservePaintProperty(nativeView, UIElement.OpacityProperty, observed++);
+				if (nativeView.Opacity != 0 && view is ILayout layout)
+				{
+					for (int i = 0; i < layout.Count; i++)
+					{
+						var child = layout[i];
+						if (child.Handler?.PlatformView is FrameworkElement nativeChild)
+						{
+							ObserveContentOpacity(child, nativeChild, ref observed);
+						}
+					}
+				}
+			}
 
 			static bool IsContentCovered(IView view, FrameworkElement nativeView, FormsListView list, WRect decorationBounds)
 			{
@@ -470,9 +493,10 @@ namespace Microsoft.Maui.Controls.Platform
 					return false;
 				}
 
-				if (list.IsLoaded)
+				bool observe = list.IsLoaded;
+				if (observe)
 				{
-					ObserveDecorationOpacity(element, observed++);
+					ObservePaintProperty(element, UIElement.OpacityProperty, observed++);
 				}
 
 				if (element.Opacity < 1)
@@ -480,17 +504,25 @@ namespace Microsoft.Maui.Controls.Platform
 					return false;
 				}
 
-				var background = element switch
+				var backgroundProperty = element switch
 				{
-					Panel panel => panel.Background,
-					UwpBorder border => border.Background,
-					UwpContentPresenter presenter => presenter.Background,
+					Panel => Panel.BackgroundProperty,
+					UwpBorder => UwpBorder.BackgroundProperty,
+					UwpContentPresenter => UwpContentPresenter.BackgroundProperty,
 					_ => null,
 				};
-				if (background is WSolidColorBrush { Color.A: 255, Opacity: 1 }
-					&& IsContentCovered(_formsContent, _content, list, GetBounds(element, list)))
+				if (backgroundProperty is not null)
 				{
-					return true;
+					if (observe)
+					{
+						ObservePaintProperty(element, backgroundProperty, observed++);
+					}
+
+					if (element.GetValue(backgroundProperty) is WSolidColorBrush { Color.A: 255, Opacity: 1 }
+						&& IsContentCovered(_formsContent, _content, list, GetBounds(element, list)))
+					{
+						return true;
+					}
 				}
 
 				int count = VisualTreeHelper.GetChildrenCount(element);
@@ -505,26 +537,27 @@ namespace Microsoft.Maui.Controls.Platform
 				return false;
 			}
 
-			void ObserveDecorationOpacity(FrameworkElement element, int index)
+			void ObservePaintProperty(FrameworkElement element, DependencyProperty property, int index)
 			{
-				_decorationOpacityObservers ??= new();
-				if (index < _decorationOpacityObservers.Count)
+				_paintObservers ??= new();
+				if (index < _paintObservers.Count)
 				{
-					if (ReferenceEquals(_decorationOpacityObservers[index].Element, element))
+					var existing = _paintObservers[index];
+					if (ReferenceEquals(existing.Element, element) && existing.Property == property)
 					{
 						return;
 					}
 
-					TrimDecorationOpacityObservers(index);
+					TrimPaintObservers(index);
 				}
 
-				var token = element.RegisterPropertyChangedCallback(UIElement.OpacityProperty, _onDecorationOpacityChanged);
-				_decorationOpacityObservers.Add((element, token));
+				var token = element.RegisterPropertyChangedCallback(property, _onPaintPropertyChanged);
+				_paintObservers.Add((element, property, token));
 			}
 
-			internal void TrimDecorationOpacityObservers(int count)
+			internal void TrimPaintObservers(int count)
 			{
-				if (_decorationOpacityObservers is not { } observers)
+				if (_paintObservers is not { } observers)
 				{
 					return;
 				}
@@ -532,8 +565,8 @@ namespace Microsoft.Maui.Controls.Platform
 				// Reuse the unchanged prefix of the visual tree walk and release the rest.
 				for (int i = observers.Count - 1; i >= count; i--)
 				{
-					var (element, token) = observers[i];
-					element.UnregisterPropertyChangedCallback(UIElement.OpacityProperty, token);
+					var (element, property, token) = observers[i];
+					element.UnregisterPropertyChangedCallback(property, token);
 					observers.RemoveAt(i);
 				}
 			}

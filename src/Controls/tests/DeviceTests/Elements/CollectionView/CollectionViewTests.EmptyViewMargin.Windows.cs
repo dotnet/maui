@@ -305,7 +305,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(140, 60, false)]
 		[InlineData(200, 0, false)]
 		[InlineData(140, 60, true)]
-		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop, bool changeOpacity)
+		public async Task EmptyViewButtonPaintsAboveHeaderWhenTheGapCannotShowIt(double emptyHeight, double buttonTop, bool changeAppearance)
 		{
 			SetupBuilder();
 			var retry = new Button
@@ -322,7 +322,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				HeightRequest = 150,
 				BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue,
-				Opacity = changeOpacity ? 0.5 : 1,
+				Opacity = changeAppearance ? 0.5 : 1,
 			};
 			var collection = MarginTestCollection(false, false, empty);
 			collection.HeightRequest = 200;
@@ -347,7 +347,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var host = FindMarginTestHost(list);
 				Assert.NotNull(host);
-				if (changeOpacity)
+				if (changeAppearance)
 				{
 					Assert.Equal(0, WCanvas.GetZIndex(host));
 					header.Opacity = 1;
@@ -363,10 +363,21 @@ namespace Microsoft.Maui.DeviceTests
 				var color = global::Windows.UI.Color.FromArgb(pixels[offset + 3], pixels[offset + 2], pixels[offset + 1], pixels[offset]);
 				Assert.Equal(global::Microsoft.UI.Colors.Red, color);
 
-				if (changeOpacity)
+				if (changeAppearance)
 				{
 					header.Opacity = 0.5;
 					await AssertEventually(() => WCanvas.GetZIndex(host) == 0);
+					header.Opacity = 1;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 1);
+
+					header.BackgroundColor = Microsoft.Maui.Graphics.Colors.Transparent;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 0, message: "A transparent header should not promote the EmptyView");
+					header.BackgroundColor = Microsoft.Maui.Graphics.Colors.Blue;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 1, message: "An opaque header should promote the covered Retry button");
+					retry.Opacity = 0;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 0, message: "An invisible Retry button should not promote the EmptyView");
+					retry.Opacity = 1;
+					await AssertEventually(() => WCanvas.GetZIndex(host) == 1, message: "A visible Retry button should promote the EmptyView again");
 				}
 			});
 		}
