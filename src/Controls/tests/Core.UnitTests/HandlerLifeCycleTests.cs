@@ -360,6 +360,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(layout1.Handler);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void DisconnectingPageCleansUpOnlyDetachedPreservedContent(bool reparent, bool manualDisconnect)
+		{
+			using var cleanup = SetDisconnectRemovedViews();
+			var content = new Switch { Handler = new HandlerStub() };
+			if (manualDisconnect)
+				HandlerProperties.SetDisconnectPolicy(content, HandlerDisconnectPolicy.Manual);
+
+			var handler = content.Handler;
+			var presenter = new ContentPresenter();
+			var owner = new ContentView
+			{
+				Handler = new HandlerStub(),
+				ControlTemplate = new ControlTemplate(() => presenter),
+				Content = content
+			};
+			var page = new ContentPage { Handler = new HandlerStub(), Content = owner };
+			Assert.Same(presenter, content.RealParent);
+
+			owner.ControlTemplate = new ControlTemplate(() => new Label { Text = "Loading" });
+			Assert.Null(content.RealParent);
+			Assert.Same(handler, content.Handler);
+			var newParent = new VerticalStackLayout();
+			if (reparent)
+				newParent.Add(content);
+
+			page.DisconnectHandlers();
+
+			Assert.Null(owner.Handler);
+			Assert.Same(reparent ? newParent : null, content.RealParent);
+			Assert.Same(reparent || manualDisconnect ? handler : null, content.Handler);
+		}
+
 		[Fact]
 		public void DisconnectHandlersReachesPageInsideShell()
 		{

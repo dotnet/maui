@@ -104,19 +104,34 @@ namespace Microsoft.Maui.Controls
 		{
 			if (content.RealParent is null && content.Handler is not null)
 			{
-				s_preservedContent.Remove(owner);
+				if (!s_preservedContent.Remove(owner))
+					owner.HandlerChanging += OnPreservedContentOwnerHandlerChanging;
+
 				s_preservedContent.Add(owner, content);
 			}
 		}
 
 		internal static void DisconnectPreservedContent(BindableObject owner, object oldValue)
 		{
-			if (oldValue is View oldContent && s_preservedContent.TryGetValue(owner, out var preserved)
+			if (owner is Element element && oldValue is View oldContent && s_preservedContent.TryGetValue(owner, out var preserved)
 				&& ReferenceEquals(oldContent, preserved))
 			{
-				s_preservedContent.Remove(owner);
-				DisconnectRemovedView(preserved);
+				ReleasePreservedContent(element, preserved);
 			}
+		}
+
+		static void OnPreservedContentOwnerHandlerChanging(object sender, HandlerChangingEventArgs args)
+		{
+			// Preserved content is outside the visual tree and won't be reached by its teardown.
+			if (args.NewHandler is null && sender is Element owner && s_preservedContent.TryGetValue(owner, out var content))
+				ReleasePreservedContent(owner, content);
+		}
+
+		static void ReleasePreservedContent(Element owner, View content)
+		{
+			s_preservedContent.Remove(owner);
+			owner.HandlerChanging -= OnPreservedContentOwnerHandlerChanging;
+			DisconnectRemovedView(content);
 		}
 
 		public static void OnControlTemplateChanged(BindableObject bindable, object oldValue, object newValue)
