@@ -99,13 +99,9 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 		{
 			root = GeneratorHelpers.ParseXaml(item.Xaml, xmlns);
 		}
-		catch (XmlException)
+		catch (Exception exception) when (exception is XmlException or XamlParseException or ArgumentException or IndexOutOfRangeException)
 		{
 			return null; // The XAML generation pipeline reports parser errors.
-		}
-		catch (XamlParseException)
-		{
-			return null;
 		}
 		if (root is null)
 			return null;

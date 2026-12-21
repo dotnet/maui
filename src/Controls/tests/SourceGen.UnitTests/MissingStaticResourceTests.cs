@@ -93,6 +93,23 @@ public class MissingStaticResourceTests
 	}
 
 	[Fact]
+	public void MalformedUnrelatedFileDoesNotStopMissingKeyDiagnostic()
+	{
+		var malformed = File("Malformed.xaml", """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:old="http://schemas.microsoft.com/winfx/2006/xaml">
+				<Color x:Key="One" old:Key="Two">Red</Color>
+			</ResourceDictionary>
+			""");
+		var result = RunGenerator<XamlGenerator>(Compilation(), [File("Page.xaml", Page(Reference)), malformed]);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "CS8785");
+		Assert.Contains(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error &&
+			d.Location.GetLineSpan().Path == "Malformed.xaml");
+		Assert.Single(result.Diagnostics, d => d.Id == WarningId && d.Location.GetLineSpan().Path == "Page.xaml");
+	}
+
+	[Fact]
 	public void CodePopulatedDictionaryDoesNotWarn()
 	{
 		var code = PageCode + """
