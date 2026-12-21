@@ -1195,6 +1195,7 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.CurrentItem = items[1];
 			var requests = new List<int>();
 			var allRequests = new List<int>();
+			bool? initialRequestAnimated = null;
 			carouselView.ScrollToRequested += (_, args) => allRequests.Add(args.Index);
 			carouselView.HandlerChanged += (_, _) =>
 			{
@@ -1207,7 +1208,7 @@ namespace Microsoft.Maui.DeviceTests
 				requests.Add(args.Index);
 				if (args.Index == 1)
 				{
-					Assert.Equal(animate, args.IsAnimated);
+					initialRequestAnimated = args.IsAnimated;
 					carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
 				}
 			}
@@ -1216,6 +1217,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				Assert.True(await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]) >= items.Length);
+				Assert.Equal<bool?>(animate, initialRequestAnimated);
 				Assert.Equal([1, 2], requests);
 				Assert.Equal([1, 1, 2], allRequests);
 			});
