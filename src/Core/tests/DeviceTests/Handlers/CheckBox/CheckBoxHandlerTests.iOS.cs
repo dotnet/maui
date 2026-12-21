@@ -5,6 +5,7 @@ using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -13,6 +14,13 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder builder) =>
+			base.ConfigureBuilder(builder).ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<LayoutStub, LayoutHandler>();
+				handlers.AddHandler<SwitchStub, SwitchHandler>();
+			});
+
 		[Fact]
 		public Task NativeCaptionUsesUIKitAlignmentUnlessContentSuppliesText()
 		{
