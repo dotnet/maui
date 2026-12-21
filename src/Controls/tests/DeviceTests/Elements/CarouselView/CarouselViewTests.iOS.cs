@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Handlers.Items2;
@@ -8,6 +10,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
+using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -15,6 +18,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CarouselViewTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ScrolledDoesNotReportLayoutOnlyItems(bool loop)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var carousel = new CarouselView { Loop = loop, ItemsSource = new[] { 1, 2 } };
+				var layout = new LayoutWithUnrealizedItem();
+				using var controller = new CarouselViewController2(carousel, layout);
+				var collectionView = controller.CollectionView;
+				collectionView.Frame = new CGRect(0, 0, 300, 200);
+				Assert.False(collectionView.Bounds.IsEmpty);
+				Assert.Empty(collectionView.IndexPathsForVisibleItems);
+				Assert.Empty(collectionView.VisibleCells);
+
+				layout.ReportItem = true;
+				int? firstVisibleItemIndex = null;
+				carousel.Scrolled += (_, args) => firstVisibleItemIndex = args.FirstVisibleItemIndex;
+				var delegator = Assert.IsType<CarouselViewDelegator2>(collectionView.Delegate);
+				delegator.Scrolled(collectionView);
+
+				Assert.Equal<int?>(-1, firstVisibleItemIndex);
+			});
+		}
+
+		sealed class LayoutWithUnrealizedItem : UICollectionViewFlowLayout
+		{
+			public bool ReportItem { get; set; }
+
+			public override UICollectionViewLayoutAttributes[] LayoutAttributesForElementsInRect(CGRect rect)
+			{
+				if (!ReportItem)
+					return Array.Empty<UICollectionViewLayoutAttributes>();
+
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				var item = UICollectionViewLayoutAttributes.CreateForCell(index);
+				item.Frame = rect;
+				return new[] { item };
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

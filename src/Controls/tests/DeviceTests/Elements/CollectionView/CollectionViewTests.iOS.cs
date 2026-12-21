@@ -1197,7 +1197,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task ScrolledMeasuresDeltasFromScrollsNothingListenedTo(bool onlyHeaderVisible)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				if (onlyHeaderVisible)
+					handlers.AddHandler<CollectionView, CachedCellCollectionViewHandler>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
 
 			var collectionView = new CollectionView
 			{
@@ -1211,21 +1218,89 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var nativeView = handler.Controller.CollectionView;
-				Assert.True(Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate).CanSkipVisibleItems);
-				// The first layout can still use the header's estimated size and show items below it.
-				await AssertEventually(() => onlyHeaderVisible == (nativeView.IndexPathsForVisibleItems.Length == 0),
+				var delegator = Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate);
+				Assert.True(delegator.CanSkipVisibleItems);
+				// The first layout can still use the header's estimated size and show items below it. UIKit's visible cells
+				// can also include cells outside the viewport, such as those the Mac Catalyst focus system realizes off screen.
+				await AssertEventually(() => onlyHeaderVisible != nativeView.VisibleCells.Any(cell => cell.Frame.IntersectsWith(nativeView.Bounds)),
 					message: "The header should hide the items once it is laid out at its measured size.");
 
-				nativeView.SetContentOffset(new CGPoint(0, 500), false);
+				using var cachedCell = new UICollectionViewCell(new CGRect(0, 2000, 300, 40));
+				using var cachedIndexPath = NSIndexPath.FromItemSection(0, 0);
 
+				ScrollAndSample(500);
 				ItemsViewScrolledEventArgs scrolled = null;
 				collectionView.Scrolled += (_, e) => scrolled = e;
-				nativeView.SetContentOffset(new CGPoint(0, 600), false);
+				ScrollAndSample(600);
 
 				Assert.NotNull(scrolled);
 				Assert.Equal(onlyHeaderVisible ? 0 : 600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
 				Assert.Equal(onlyHeaderVisible ? 0 : 100, scrolled.VerticalDelta, 3);
+				if (onlyHeaderVisible)
+				{
+					Assert.Equal(-1, scrolled.FirstVisibleItemIndex);
+					Assert.Equal(-1, scrolled.CenterItemIndex);
+					Assert.Equal(-1, scrolled.LastVisibleItemIndex);
+				}
+
+				void ScrollAndSample(int offset)
+				{
+					if (!onlyHeaderVisible)
+					{
+						nativeView.SetContentOffset(new CGPoint(0, offset), false);
+						return;
+					}
+
+					// Sample exactly once after providing the cache state, without relying on the host's focus behavior.
+					var cacheView = Assert.IsType<CollectionViewWithCachedCell>(nativeView);
+					cacheView.Delegate = null;
+					try
+					{
+						cacheView.SetContentOffset(new CGPoint(0, offset), false);
+						Assert.Equal(offset, (double)cacheView.ContentOffset.Y, 3);
+
+						cacheView.CachedItem = (cachedCell, cachedIndexPath);
+						Assert.Contains(cachedIndexPath, cacheView.IndexPathsForVisibleItems);
+						var reportedCells = cacheView.VisibleCells;
+						Assert.Contains(cachedCell, reportedCells);
+						Assert.DoesNotContain(reportedCells, cell => cell.Frame.IntersectsWith(cacheView.Bounds));
+						delegator.Scrolled(cacheView);
+					}
+					finally
+					{
+						cacheView.CachedItem = null;
+						cacheView.Delegate = delegator;
+					}
+				}
 			});
+		}
+
+		class CachedCellCollectionViewHandler : CollectionViewHandler2
+		{
+			public CachedCellCollectionViewHandler()
+			{
+			}
+
+			protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UICollectionViewLayout layout) =>
+				new CachedCellCollectionViewController(itemsView, layout);
+		}
+
+		class CachedCellCollectionViewController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
+			: ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout)
+		{
+			public override void LoadView() => CollectionView = new CollectionViewWithCachedCell(ItemsViewLayout);
+		}
+
+		class CollectionViewWithCachedCell(UICollectionViewLayout layout) : MauiCollectionView(CGRect.Empty, layout)
+		{
+			public (UICollectionViewCell Cell, NSIndexPath IndexPath)? CachedItem { get; set; }
+
+			public override UICollectionViewCell[] VisibleCells => CachedItem is { } item ? [.. base.VisibleCells, item.Cell] : base.VisibleCells;
+
+			public override NSIndexPath[] IndexPathsForVisibleItems => CachedItem is { } item ? [.. base.IndexPathsForVisibleItems, item.IndexPath] : base.IndexPathsForVisibleItems;
+
+			public override NSIndexPath IndexPathForCell(UICollectionViewCell cell) =>
+				CachedItem is { } item && cell == item.Cell ? item.IndexPath : base.IndexPathForCell(cell);
 		}
 
 		class VisibleItemsCountingDelegator : ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>
