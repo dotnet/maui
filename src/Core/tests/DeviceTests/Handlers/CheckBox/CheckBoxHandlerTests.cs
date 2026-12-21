@@ -21,19 +21,33 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler(checkBox);
 				var childHandler = content.Handler;
 
-				content.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
-				childHandler.UpdateValue(nameof(IView.Shadow));
-				var wrapper = childHandler.ContainerView;
-				Assert.NotNull(wrapper);
-				Assert.NotNull(GetNativeParent(wrapper));
+				void ReplaceContent()
+				{
+					content.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
+					childHandler.UpdateValue(nameof(IView.Shadow));
+					var wrapper = childHandler.ContainerView;
+					Assert.NotNull(wrapper);
+					Assert.NotNull(GetNativeParent(wrapper));
 
-				checkBox.Content = replacement;
-				handler.UpdateValue(nameof(ICheckBoxContent.Content));
-				Assert.Null(GetNativeParent(wrapper));
-				Assert.NotNull(GetNativeParent(replacement.Handler.PlatformView));
+					checkBox.Content = replacement;
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+					Assert.Null(GetNativeParent(wrapper));
+					Assert.NotNull(GetNativeParent(replacement.Handler.PlatformView));
 
-				CreateHandler(new CheckBoxStub { Content = content });
-				Assert.NotNull(GetNativeParent(wrapper));
+#if WINDOWS
+					checkBox.Content = content;
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+#else
+					CreateHandler(new CheckBoxStub { Content = content });
+#endif
+					Assert.NotNull(GetNativeParent(wrapper));
+				}
+
+#if WINDOWS
+				return handler.PlatformView.AttachAndRun(ReplaceContent, handler.MauiContext);
+#else
+				ReplaceContent();
+#endif
 			});
 		}
 
