@@ -505,9 +505,14 @@ namespace Microsoft.Maui.Controls.Shapes
 			if (HeightRequest >= 0)
 				heightConstraint = HeightRequest;
 
+			// An infinite constraint means "no limit", which is different from zero available space.
+			bool isWidthBounded = !double.IsInfinity(widthConstraint);
+			bool isHeightBounded = !double.IsInfinity(heightConstraint);
+
+			// A stroke thicker than the available space must not leave a negative size for the geometry.
 			var strokeInset = GetPathStrokeInset();
-			widthConstraint -= strokeInset;
-			heightConstraint -= strokeInset;
+			widthConstraint = Math.Max(0, widthConstraint - strokeInset);
+			heightConstraint = Math.Max(0, heightConstraint - strokeInset);
 
 			double scaleX = widthConstraint / result.Width;
 			double scaleY = heightConstraint / result.Height;
@@ -534,12 +539,17 @@ namespace Microsoft.Maui.Controls.Shapes
 					break;
 
 				case Stretch.Uniform:
-                    double minScale = Math.Min(scaleX, scaleY);
-					if (!double.IsInfinity(minScale))
+					// Only a bounded axis can limit the scale; an unbounded axis must not collapse it to 0.
+					double uniformScale = (isWidthBounded, isHeightBounded) switch
 					{
-						result.Height *= minScale;
-						result.Width *= minScale;
-					}
+						(true, true) => Math.Min(scaleX, scaleY),
+						(true, false) => scaleX,
+						(false, true) => scaleY,
+						_ => 1,
+					};
+
+					result.Height *= uniformScale;
+					result.Width *= uniformScale;
 					break;
 
 				case Stretch.UniformToFill:

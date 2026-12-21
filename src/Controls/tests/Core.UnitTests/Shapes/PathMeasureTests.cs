@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes;
@@ -47,5 +48,23 @@ public class PathMeasureTests : BaseTestFixture
 
 		Assert.Equal(96, size.Width, 0);
 		Assert.Equal(96, size.Height, 0);
+	}
+
+	[Fact]
+	public void UniformPathWithStrokeThickerThanHeightRequestDoesNotMeasureNegative()
+	{
+		var path = new Path
+		{
+			Aspect = Stretch.Uniform,
+			Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString("M0,0 L100,0 L100,50 L0,50 Z"),
+			Stroke = new SolidColorBrush(Colors.Red),
+			StrokeThickness = 8,
+			HeightRequest = 2,
+		};
+
+		var size = ((IView)path).Measure(400, double.PositiveInfinity);
+
+		// No room is left for the geometry, so only the stroke inset remains.
+		Assert.Equal(8, size.Width, 0);
 	}
 }
