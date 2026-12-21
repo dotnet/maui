@@ -333,10 +333,10 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			return opaque;
 
 		opaque = !Symbols.Equals(type.BaseType, baseType) ||
+			IsOrDerivesFrom(baseType, _applicationType) && HasOpaqueApplicationStartup(type) ||
 			type.DeclaringSyntaxReferences.Any(reference =>
 				reference.GetSyntax(output.CancellationToken) is TypeDeclarationSyntax declaration &&
 				(declaration.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText is "Resources" or "MergedDictionaries") ||
-				IsOrDerivesFrom(baseType, _applicationType) && declaration.Members.OfType<MethodDeclarationSyntax>().Any(HasOpaqueCreateWindow) ||
 				declaration.Members.OfType<ConstructorDeclarationSyntax>().Any(HasOpaqueConstructor) ||
 				inputCompilation.ContainsSyntaxTree(reference.SyntaxTree) && declaration.Members.Any(HasOpaqueInitializer)));
 		_opaqueCode.Add(type, opaque);
@@ -357,19 +357,31 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	static bool IsOpaqueInitializer(EqualsValueClauseSyntax? initializer)
 		=> initializer is not null && initializer.Value is not LiteralExpressionSyntax;
 
-	bool HasOpaqueCreateWindow(MethodDeclarationSyntax declaration)
+	bool HasOpaqueApplicationStartup(INamedTypeSymbol app)
 	{
-		if (declaration.Identifier.ValueText != "CreateWindow" || !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword))
-			return false;
-
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
-		foreach (var node in declaration.DescendantNodes())
+		foreach (var member in app.GetMembers("CreateWindow"))
 		{
-			if (node is InvocationExpressionSyntax ||
-				node is BaseObjectCreationExpressionSyntax creation && !IsKnownStartupCreation(creation, model))
+			if (member is not IMethodSymbol { OverriddenMethod: { } overridden } method ||
+				!Symbols.Equals(overridden.ContainingType, _applicationType))
+				continue;
+
+			if (method.DeclaringSyntaxReferences.Length != 1 ||
+				method.DeclaringSyntaxReferences[0].GetSyntax(output.CancellationToken) is not MethodDeclarationSyntax declaration ||
+				(declaration.Body is null && declaration.ExpressionBody is null))
 				return true;
+
+			var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+			foreach (var node in declaration.DescendantNodes())
+			{
+				if (node is InvocationExpressionSyntax ||
+					node is BaseObjectCreationExpressionSyntax creation && !IsKnownStartupCreation(creation, model))
+					return true;
+			}
+			return false;
 		}
-		return false;
+
+		// The inherited implementation calls a user-supplied IWindowCreator when one is registered.
+		return true;
 	}
 
 	bool IsKnownStartupCreation(BaseObjectCreationExpressionSyntax creation, SemanticModel model)

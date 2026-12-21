@@ -94,6 +94,8 @@ public class MissingStaticResourceTests
 			public partial class App : Application
 			{
 				public App() => InitializeComponent();
+
+				protected override Window CreateWindow(IActivationState? activationState) => new Window();
 			}
 			"""), [File("Page.xaml", Page(Reference)), app]);
 
@@ -253,6 +255,32 @@ public class MissingStaticResourceTests
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
+	}
+
+	[Fact]
+	public void InheritedCreateWindowCanSupplyResources()
+	{
+		var app = File("App.xaml", """
+			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App" />
+			""");
+		var code = """
+
+			public partial class App : Application
+			{
+				public App() => InitializeComponent();
+			}
+
+			sealed class ThemeWindowCreator : IWindowCreator
+			{
+				public Window CreateWindow(Application app, IActivationState? activationState)
+				{
+					app.Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+					return new Window(new Page());
+				}
+			}
+			""";
+
+		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(extraCode: code), [File("Page.xaml", Page(Reference)), app]));
 	}
 
 	[Fact]
