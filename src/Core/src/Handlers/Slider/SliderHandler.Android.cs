@@ -1,6 +1,6 @@
-using Android.Content.Res;
-using Android.Graphics;
-using Android.Graphics.Drawables;
+using System;
+using Android.Content;
+using Android.Views;
 using Android.Widget;
 
 namespace Microsoft.Maui.Handlers
@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SeekBar(Context)
+			return new MauiSeekBar(Context)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue
@@ -71,7 +71,9 @@ namespace Microsoft.Maui.Handlers
 		void OnProgressChanged(SeekBar seekBar, int progress, bool fromUser)
 		{
 			if (VirtualView == null || !fromUser)
+			{
 				return;
+			}
 
 			var min = VirtualView.Minimum;
 			var max = VirtualView.Maximum;
@@ -98,7 +100,9 @@ namespace Microsoft.Maui.Handlers
 			public void OnProgressChanged(SeekBar? seekBar, int progress, bool fromUser)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnProgressChanged(seekBar, progress, fromUser);
 			}
@@ -106,7 +110,9 @@ namespace Microsoft.Maui.Handlers
 			public void OnStartTrackingTouch(SeekBar? seekBar)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnStartTrackingTouch(seekBar);
 			}
@@ -114,10 +120,146 @@ namespace Microsoft.Maui.Handlers
 			public void OnStopTrackingTouch(SeekBar? seekBar)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnStopTrackingTouch(seekBar);
 			}
+		}
+
+		sealed class MauiSeekBar : SeekBar
+		{
+			const int InvalidPointerId = -1;
+
+			readonly int _touchSlop;
+			MotionEvent? _pendingDown;
+			float _maximumVerticalMovement;
+			int _primaryPointerId = InvalidPointerId;
+			bool _ignoreTouchGesture;
+
+			public MauiSeekBar(Context context) : base(context)
+			{
+				_touchSlop = ViewConfiguration.Get(context)!.ScaledTouchSlop;
+			}
+
+			public override bool OnTouchEvent(MotionEvent? e)
+			{
+				if (e is null)
+				{
+					return base.OnTouchEvent(e);
+				}
+
+				var action = e.ActionMasked;
+				if (action == MotionEventActions.Down)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = false;
+
+					if (!Enabled || e.GetToolType(0) == MotionEventToolType.Mouse)
+					{
+						return base.OnTouchEvent(e);
+					}
+
+					_pendingDown = MotionEvent.Obtain(e);
+					_primaryPointerId = e.GetPointerId(0);
+					return true;
+				}
+
+				if (_ignoreTouchGesture)
+				{
+					if (action is MotionEventActions.Up or MotionEventActions.Cancel)
+					{
+						_ignoreTouchGesture = false;
+					}
+
+					return true;
+				}
+
+				if (_pendingDown is not { } down)
+				{
+					return base.OnTouchEvent(e);
+				}
+
+				if (action == MotionEventActions.Cancel)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				if (action == MotionEventActions.PointerDown)
+				{
+					return true;
+				}
+
+				if (action == MotionEventActions.PointerUp)
+				{
+					if (e.GetPointerId(e.ActionIndex) == _primaryPointerId)
+					{
+						ClearPendingDown();
+						_ignoreTouchGesture = true;
+					}
+
+					return true;
+				}
+
+				if (action != MotionEventActions.Move && action != MotionEventActions.Up)
+				{
+					return true;
+				}
+
+				var pointerIndex = e.FindPointerIndex(_primaryPointerId);
+				if (pointerIndex < 0)
+				{
+					ClearPendingDown();
+					_ignoreTouchGesture = true;
+					return true;
+				}
+
+				var deltaX = Math.Abs(e.GetX(pointerIndex) - down.GetX(0));
+				var deltaY = Math.Abs(e.GetY(pointerIndex) - down.GetY(0));
+				_maximumVerticalMovement = Math.Max(_maximumVerticalMovement, deltaY);
+				var isHorizontalDrag = deltaX > _touchSlop && deltaX > deltaY;
+
+				if (action == MotionEventActions.Up &&
+					_maximumVerticalMovement > _touchSlop &&
+					!isHorizontalDrag)
+				{
+					ClearPendingDown();
+					return true;
+				}
+
+				if (action == MotionEventActions.Move && !isHorizontalDrag)
+				{
+					return true;
+				}
+
+				_pendingDown = null;
+				_maximumVerticalMovement = 0;
+				_primaryPointerId = InvalidPointerId;
+				using (down)
+				{
+					base.OnTouchEvent(down);
+				}
+
+				return base.OnTouchEvent(e);
+			}
+
+			protected override void OnDetachedFromWindow()
+			{
+				ClearPendingDown();
+				base.OnDetachedFromWindow();
+			}
+
+			void ClearPendingDown()
+			{
+				_pendingDown?.Dispose();
+				_pendingDown = null;
+				_maximumVerticalMovement = 0;
+				_primaryPointerId = InvalidPointerId;
+			}
+
 		}
 	}
 }
