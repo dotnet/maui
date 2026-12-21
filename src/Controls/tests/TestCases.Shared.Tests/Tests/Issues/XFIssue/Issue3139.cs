@@ -34,7 +34,8 @@ public class Issue3139 : _IssuesUITest
 			// Native sheets reuse button IDs, so wait for the intended sheet before tapping.
 			if (isCatalyst)
 				App.WaitForElement(sheetTitle);
-			App.TapDisplayAlertButton(option);
+			// Catalyst assigns index 0 to Cancel and index 1 to the sole option.
+			App.TapDisplayAlertButton(option, buttonIndex: 1);
 		}
 	}
 }
