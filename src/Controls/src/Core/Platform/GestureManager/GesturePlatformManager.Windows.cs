@@ -33,7 +33,9 @@ namespace Microsoft.Maui.Controls.Platform
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
 		PointerEventHandler? _handledPanPointerPressedHandler;
 		PointerEventHandler? _handledPanPointerReleasedHandler;
-		PointerEventHandler? _panPointerInterruptedHandler;
+		PointerEventHandler? _recoveredPanPointerCanceledHandler;
+		PointerEventHandler? _recoveredPanPointerCaptureLostHandler;
+		HashSet<uint>? _recoveredPanPointers;
 		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
@@ -419,11 +421,21 @@ namespace Microsoft.Maui.Controls.Platform
 						_handledPanPointerReleasedHandler = null;
 					}
 
-					if (_panPointerInterruptedHandler is not null)
+					if (_recoveredPanPointerCanceledHandler is not null && _recoveredPanPointerCaptureLostHandler is not null)
 					{
-						_container.RemoveHandler(UIElement.PointerCanceledEvent, _panPointerInterruptedHandler);
-						_container.RemoveHandler(UIElement.PointerCaptureLostEvent, _panPointerInterruptedHandler);
-						_panPointerInterruptedHandler = null;
+						_container.RemoveHandler(UIElement.PointerCanceledEvent, _recoveredPanPointerCanceledHandler);
+						_container.RemoveHandler(UIElement.PointerCaptureLostEvent, _recoveredPanPointerCaptureLostHandler);
+						_recoveredPanPointerCanceledHandler = null;
+						_recoveredPanPointerCaptureLostHandler = null;
+					}
+
+					if (_recoveredPanPointers is { Count: > 0 } recoveredPointers)
+					{
+						foreach (uint id in recoveredPointers)
+						{
+							_fingers.Remove(id);
+						}
+						recoveredPointers.Clear();
 					}
 				}
 
@@ -662,6 +674,7 @@ namespace Microsoft.Maui.Controls.Platform
 			PanComplete(true);
 
 			_fingers.Clear();
+			_recoveredPanPointers?.Clear();
 		}
 
 		void OnManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
@@ -695,6 +708,7 @@ namespace Microsoft.Maui.Controls.Platform
 			PanComplete(false);
 
 			_fingers.Clear();
+			_recoveredPanPointers?.Clear();
 		}
 
 		void OnPointerExited(object sender, PointerRoutedEventArgs e)
@@ -703,7 +717,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!_isPanning && !_isPinching && !_isSwiping)
 			{
-				_fingers.Remove(e.Pointer.PointerId);
+				ForgetPanPointer(e.Pointer.PointerId);
 			}
 		}
 
@@ -721,34 +735,49 @@ namespace Microsoft.Maui.Controls.Platform
 			SwipeComplete(true);
 			PanComplete(true);
 
-			_fingers.Remove(e.Pointer.PointerId);
+			ForgetPanPointer(e.Pointer.PointerId);
+		}
+
+		void ForgetPanPointer(uint id)
+		{
+			_fingers.Remove(id);
+			_recoveredPanPointers?.Remove(id);
 		}
 
 		void OnHandledPanPointerPressed(object sender, PointerRoutedEventArgs e)
 		{
-			if (e.Handled && IsInsideLegacyCollectionViewItem(e))
+			uint id = e.Pointer.PointerId;
+			if (e.Handled && !_fingers.Contains(id) &&
+				IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost) && itemHost is ListViewBase)
 			{
 				OnPointerPressed(sender, e);
+				(_recoveredPanPointers ??= new()).Add(id);
 			}
 		}
 
 		void OnHandledPanPointerReleased(object sender, PointerRoutedEventArgs e)
 		{
-			if (e.Handled && _fingers.Contains(e.Pointer.PointerId) && IsInsideLegacyCollectionViewItem(e))
+			if (e.Handled && _recoveredPanPointers?.Contains(e.Pointer.PointerId) == true)
 			{
 				OnPointerReleased(sender, e);
 			}
 		}
 
-		bool IsInsideLegacyCollectionViewItem(PointerRoutedEventArgs e) =>
-			IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost) && itemHost is ListViewBase;
-
-		void OnPanPointerInterrupted(object sender, PointerRoutedEventArgs e)
+		void OnRecoveredPanPointerCanceled(object sender, PointerRoutedEventArgs e)
 		{
-			// A normal cancellation or release may already have cleared this pointer.
-			if (_fingers.Contains(e.Pointer.PointerId))
+			if (_recoveredPanPointers?.Remove(e.Pointer.PointerId) == true)
 			{
-				OnPointerCanceled(sender, e);
+				PanComplete(false);
+				_fingers.Remove(e.Pointer.PointerId);
+			}
+		}
+
+		void OnRecoveredPanPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+		{
+			// Capture can change owners mid-drag. Read the latest point, not the captured pointer's state.
+			if (_recoveredPanPointers?.Contains(e.Pointer.PointerId) == true && !e.GetCurrentPoint(null).IsInContact)
+			{
+				OnRecoveredPanPointerCanceled(sender, e);
 			}
 		}
 
@@ -1284,16 +1313,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (hasPanGesture)
 			{
-				// Legacy ListViewBase rows can handle press/release before the parent sees them.
+				// Legacy item rows can handle pointer events before the parent sees them.
 				_handledPanPointerPressedHandler = OnHandledPanPointerPressed;
 				_handledPanPointerReleasedHandler = OnHandledPanPointerReleased;
+				_recoveredPanPointerCanceledHandler = OnRecoveredPanPointerCanceled;
+				_recoveredPanPointerCaptureLostHandler = OnRecoveredPanPointerCaptureLost;
 				_container.AddHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler, true);
 				_container.AddHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler, true);
-
-				// Cancellation and capture loss can replace the release, even when marked handled.
-				_panPointerInterruptedHandler = OnPanPointerInterrupted;
-				_container.AddHandler(UIElement.PointerCanceledEvent, _panPointerInterruptedHandler, true);
-				_container.AddHandler(UIElement.PointerCaptureLostEvent, _panPointerInterruptedHandler, true);
+				_container.AddHandler(UIElement.PointerCanceledEvent, _recoveredPanPointerCanceledHandler, true);
+				_container.AddHandler(UIElement.PointerCaptureLostEvent, _recoveredPanPointerCaptureLostHandler, true);
 			}
 		}
 
