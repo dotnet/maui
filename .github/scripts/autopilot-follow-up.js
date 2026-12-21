@@ -63,7 +63,8 @@ module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dr
   const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, per_page: 1 });
   let followUp = open[0];
   if (!followUp) {
-    ({ data: followUp } = await push.rest.pulls.create({ ...repo, head: branch, base: pr.base.ref,
+    // Opened as github-actions[bot] (GITHUB_TOKEN), not the maintainer whose token pushes the branch so CI runs on it.
+    ({ data: followUp } = await github.rest.pulls.create({ ...repo, head: branch, base: pr.base.ref,
       title: `[autopilot] ${pr.title.replace(/^\s*\[autopilot\]\s*/i, '')}`,
       body: `${replace ? 'Supersedes' : 'Finishes'} #${number} by @${pr.user.login}, rebased on the latest \`${pr.base.ref}\`. @${pr.user.login} is credited as a co-author.\n\n` +
         `- [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.**\n\n${marker}` }));
