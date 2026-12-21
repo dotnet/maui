@@ -183,6 +183,14 @@ App.FindElement("AutomationId").GetText();
 var rect = App.WaitForElement("AutomationId").GetRect();
 ```
 
+### Alerts and Action Sheets
+```csharp
+// Works on every platform; on Mac Catalyst it taps the action-button--NNN ids (999 is the first button).
+App.TapDisplayAlertButton("OK");
+App.TapDisplayAlertButton("Cancel", buttonIndex: 1);
+```
+Don't locate alert or action-sheet buttons with XPath `@title` (or `@label`) queries: Mac Catalyst doesn't expose them reliably.
+
 ### Assertions
 ```csharp
 Assert.That(actualValue, Is.EqualTo(expectedValue).Within(tolerance));
@@ -270,6 +278,7 @@ When writing tests that use `VerifyScreenshot()`, follow these patterns to avoid
 | ❌ `Task.Delay(500).Wait()` before `VerifyScreenshot()` | VerifyScreenshot already has built-in retry; use retryTimeout instead | Use `VerifyScreenshot(retryTimeout: TimeSpan.FromSeconds(2))` |
 | ❌ `Thread.Sleep(2000)` before element interaction | Arbitrary wait; doesn't guarantee element is ready | `App.WaitForElement("Id", timeout: ...)` |
 | ❌ Adding tolerance > 5% without justification | Hides real bugs; too permissive | Use `retryTimeout` for timing issues; small tolerance (0.5%) for rendering variance |
+| ❌ `AppiumQuery.ByXPath("//*[@title='OK']")` for an alert button | Mac Catalyst alert buttons aren't reliably found by title | `App.TapDisplayAlertButton("OK")` (uses `action-button--NNN` on Catalyst) |
 | ❌ Using external URLs in WebView tests | External dependency; unreliable | Use mock URLs or local content |
 | ❌ Fixing symptoms without understanding infrastructure | Redundant fixes; doesn't address root cause | Read `UITest.cs` first (step 1 above) |
 

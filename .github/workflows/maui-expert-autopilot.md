@@ -387,14 +387,14 @@ on:
             // fix-tests mode counts its own tests rounds (autopilot-fix-tests.js) and has no triage-only round.
             if (fixTests && source === 'tests') { const r = ft.round(comments); Object.assign(counted, { round: r, triageOnly: false, capped: r > 6 }); }
             ({ round, triageOnly } = counted);
-            // Fixes that keep growing the PR stop the loop before another round (MAX_ADDED in autopilot-rounds.js).
-            const grown = !counted.capped && !triageOnly && source !== 'conflicts' ? await rounds.fixerAdditions({ github, repo, number, since: counted.since }) : 0;
-            if (counted.capped || grown > rounds.MAX_ADDED) {
+            // Fixes that keep growing the PR stop the loop before another round (growth() in autopilot-rounds.js).
+            const grown = !counted.capped && !triageOnly && source !== 'conflicts' ? (await rounds.growth({ github, repo, number, since: counted.since, pr })).stop : '';
+            if (counted.capped || grown) {
               // Not mergeable, so not "ready".
               stage = 'stop';
               const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
               note = fixTests ? ft.stopped({ pr, head, tests, requester, ...(fixTests === 'readiness' && { command: '/review autopilot' }) })
-                : await rounds.stopNote({ ready, expert, blocking, source, requester, tests, grown: counted.capped ? 0 : grown });
+                : await rounds.stopNote({ ready, expert, blocking, source, requester, tests, grown: counted.capped ? '' : grown });
             }
           }
           core.setOutput('full_review', String(full));
@@ -1929,6 +1929,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        `unrelated`, finish with `MAUI_AUTOPILOT_TESTS_UNRELATED:` as step 6 says. Otherwise post the triage table
        comment (step 8) and call `noop` with a message starting `MAUI_AUTOPILOT_TESTS_RELATED:` and one line naming
        the failures this PR causes; the loop stops for a maintainer.
+       **One exception: a build error in code MAUI Autopilot wrote.** When a `related` failure is a compile or analyzer
+       error (for example `CS*`, `MEM*`, `CA*` or `RS*`) at lines that commits authored by `github-actions[bot]` added
+       or changed (check with `git log --format='%h %an' -L<line>,<line>:<file>` or `git blame`), fix that error and
+       nothing else, validate it as step 4 says, then commit, publish and answer as steps 5 to 8 say. Don't stop the
+       loop on Autopilot's own build break. Any other `related` failure still ends the round as above.
      - **Before proposing fixes or concluding there are no related failures**, check for a build or restore
        error that prevented selected tests from running. Start with the first causal task error in the linked CI
        evidence, not downstream missing-TRX or test-publishing errors. Apply **Base build-break triage** below even
@@ -1984,11 +1989,26 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    `dotnet build src/Core/src/Core.csproj -f net12.0-android37.0` (take the TFM from the project's
    `TargetFrameworks`). Projects that import the in-tree MAUI targets, such as device-test projects, need
    `dotnet build Microsoft.Maui.BuildTasks.slnf` in that worktree first; on Linux they build only their Android TFM.
-   iOS, Mac Catalyst and Windows target frameworks can't build on Linux: a NETSDK1147 or missing-workload error for
-   them is this runner, not a code defect. That is never a reason to stop: for code or tests only those platforms
-   compile or run, review the change statically, validate everything Linux can build, then publish; the loop's
-   next tests round runs CI on the real platforms and validates it. Don't try to build those target frameworks, and
-   don't report their absence with `MAUI_AUTOPILOT_INCOMPLETE`. To attribute a failure only those platforms show, use
+   **Compile before every push, with analyzers on.** For every project with a changed file, build each target
+   framework that file compiles for and this runner can build, and publish only when they all compile:
+   - the plain .NET TFM (`net<major>.0`, shared code) and `netstandard2.0` projects;
+   - Android (`*.Android.cs`, `Platform/Android/**`, and shared code);
+   - Windows (`*.Windows.cs`, `Platform/Windows/**`, and shared code) for projects without WinUI XAML, such as
+     `src/Graphics/src/Graphics/Graphics.csproj` and `src/Essentials/src/Essentials.csproj`:
+     `dotnet build <proj> -f net<major>.0-windows10.0.19041.0 -p:IncludeWindowsTargetFrameworks=true -p:EnableWindowsTargeting=true -p:AppxGeneratePriEnabled=false`.
+     Core, Controls and other projects with `.xaml` files under `Platform/Windows` need the WinUI XAML compiler, which
+     only runs on Windows, so their Windows TFM can't build here.
+   Never pass `-p:RunAnalyzers=false`, `-p:TreatWarningsAsErrors=false` or `-warnaserror-`, and don't suppress a
+   diagnostic to get a build through: analyzer errors such as the memory-safety `MEM*` rules fail CI the same way a
+   compile error does. A compile or analyzer error in a TFM this runner builds is never "the runner"; fix it before
+   publishing.
+   iOS and Mac Catalyst target frameworks, and Windows for projects with WinUI XAML, can't build on Linux: a
+   NETSDK1147, missing-workload, `XamlCompiler` or `MakePri.exe` error for them is this runner, not a code defect. That
+   is never a reason to stop: for code or tests only those platforms compile, check the change statically (types and
+   members exist on that platform, `#if` branches and partial declarations match, every changed line is reachable by
+   that TFM's file rules), validate everything Linux can build, then publish; the loop's next tests round runs CI on
+   the real platforms and validates it. Don't try to build those target frameworks, and don't report their absence
+   with `MAUI_AUTOPILOT_INCOMPLETE`. To attribute a failure only those platforms show, use
    the CI logs in `test-failures.md` and trusted CI logs of other PRs or the base branch instead of a local build. The agent firewall blocks Maven and Google downloads, so an Android
    dependency that the base branch doesn't use can't be fetched; report that as a validation blocker.
    If `dotnet workload list` doesn't show `android`, a plain build of `SourceGen.UnitTests` can fail with NETSDK1147.
@@ -2011,12 +2031,18 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    framework override. Report missing references as a validation blocker rather than treating a successful
    restore as proof the tests ran.
    Device and UI tests can't run here; the loop runs them through `/review run-tests` later.
+   **UI tests you write use the repository's helpers** (`/tmp/gh-aw/autopilot/trusted/instructions/uitests.instructions.md`,
+   `src/TestUtils/src/UITest.Appium/HelperExtensions.cs`). In particular, dismiss or answer a `DisplayAlert` or
+   action sheet with `App.TapDisplayAlertButton("OK")` (`buttonIndex` for the second button): on Mac Catalyst it taps
+   the `action-button--NNN` element ids (`action-button--999` is the first button), which XPath `@title` or text
+   lookups don't find reliably. Don't add XPath `@title` queries for alert or action-sheet buttons.
    **When a build fails, find whose break it is before calling validation blocked.** Compare the error
    locations with your candidate's diff and with the PR's (`git diff --name-only <merge_base>..HEAD`):
    - in code your candidate changed: your bug. Fix the candidate.
    - in code the PR changed, or caused by it: it becomes an item. Fix it like any other.
    - anywhere else: follow **Base build-break triage** below.
-5. **Commit** the chosen changes on `work_branch`, one commit per item, with a message naming the
+5. **Commit** only changes that compiled in step 4 for every TFM this runner can build (rebuild after the critique's
+   revisions). Commit the chosen changes on `work_branch`, one commit per item, with a message naming the
    finding or failing test. Use `git add <paths>`, never `git add -A`. Do not rewrite or squash the
    contributor's commits.
 6. **Publish.** `publish` in the context file says how:
