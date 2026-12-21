@@ -142,7 +142,10 @@ namespace Microsoft.Maui.Controls
 					// Allow the object instance itself to provide its own TypeInfo 
 					var reflectable = current as IReflectableType;
 					TypeInfo currentType = reflectable != null ? reflectable.GetTypeInfo() : current.GetType().GetTypeInfo();
-					if (part.LastGetter == null || !part.LastGetter.DeclaringType.GetTypeInfo().IsAssignableFrom(currentType))
+					// A failed lookup is remembered per source type, so repeated updates don't walk the type hierarchy again.
+					if (part.LastGetter is { } lastGetter
+						? !lastGetter.DeclaringType.GetTypeInfo().IsAssignableFrom(currentType)
+						: !ReferenceEquals(part.LookupType, currentType))
 						SetupPart(currentType, part, reflectable != null);
 
 					if (i < _parts.Count - 1)
@@ -187,8 +190,12 @@ namespace Microsoft.Maui.Controls
 					&& ((needsGetter && part.LastGetter == null)
 						|| (needsSetter && part.NextPart == null && part.LastSetter == null)))
 				{
-					if (RuntimeFeature.EnableMauiDiagnostics)
+					// Report a missing property once until the part is looked up again on another source type.
+					if (RuntimeFeature.EnableMauiDiagnostics && !part.MissingPropertyReported)
+					{
+						part.MissingPropertyReported = true;
 						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
+					}
 					break;
 				}
 
@@ -479,6 +486,9 @@ namespace Microsoft.Maui.Controls
 			part.LastGetter = null;
 			part.LastSetter = null;
 			part.UsesCustomReflection = usesCustomReflection;
+			// Custom reflection can return a different set of properties for the same TypeInfo, so its lookups aren't reused.
+			part.LookupType = usesCustomReflection ? null : sourceType;
+			part.MissingPropertyReported = false;
 
 			if (part.IsAttached)
 			{
@@ -825,6 +835,8 @@ namespace Microsoft.Maui.Controls
 			static object[] s_pairSetterArguments;
 
 			readonly BindingExpression _expression;
+			// Cached so source change notifications don't allocate a delegate each time.
+			Action _applyAction;
 			// The proxy holds the handler weakly, so this field keeps it alive while the part is.
 			PropertyChangedEventHandler _changeHandler;
 			WeakPropertyChangedProxy _listener;
@@ -897,6 +909,11 @@ namespace Microsoft.Maui.Controls
 
 			public MethodInfo LastSetter { get; set; }
 
+			// The source type of the last lookup; null when it used custom reflection.
+			public TypeInfo LookupType { get; set; }
+
+			public bool MissingPropertyReported { get; set; }
+
 			public BindingExpressionPart NextPart { get; set; }
 
 			public Type SetterType { get; set; }
@@ -928,7 +945,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (_expression._weakTarget is not null && _expression._weakTarget.TryGetTarget(out BindableObject obj))
-					obj.Dispatcher.DispatchIfRequired(() => _expression.Apply());
+					obj.Dispatcher.DispatchIfRequired(_applyAction ??= () => _expression.Apply());
 				else
 					_expression.Apply();
 			}

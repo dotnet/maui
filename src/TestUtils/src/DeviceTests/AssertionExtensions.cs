@@ -193,6 +193,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectation, view.Handler?.HasContainer ?? false);
 				Assert.Equal(expectation, view.Handler?.ContainerView is not null);
 				var parentView = platformView?.GetParent();
+#if IOS || MACCATALYST
+				if (expectation)
+				{
+					var wrapper = Assert.IsAssignableFrom<WrapperView>(platformViewHandler.ContainerView);
+					Assert.Same(wrapper.HostedViewParent, parentView);
+					return;
+				}
+#endif
 				Assert.Equal(expectation, parentView is WrapperView);
 			}
 		}
