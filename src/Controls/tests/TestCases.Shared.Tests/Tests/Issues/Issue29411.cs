@@ -21,7 +21,8 @@ public class Issue29411 : _IssuesUITest
 	{
 		App.WaitForElement("CarouselView");
 		App.Tap("Button");
-		var text = App.FindElement("Label").GetText();
+		// Setting Loop = false can briefly remove the item views, so wait for the Label instead of a single lookup.
+		var text = App.WaitForElement("Label").GetText();
 		Assert.That(text, Is.EqualTo("Item 1"));
 		App.SwipeRightToLeft("CarouselView");
 		App.WaitForElement("CarouselView");
