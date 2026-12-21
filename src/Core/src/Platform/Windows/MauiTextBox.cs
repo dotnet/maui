@@ -103,6 +103,12 @@ namespace Microsoft.Maui.Platform
 				return object.Equals(localValue, AppliedValue);
 			}
 
+			public bool IsEffectiveLocalValue(Button button, DependencyProperty property) =>
+				!IsUnsetValue(LocalValue) &&
+				(property == Control.IsEnabledProperty
+					? LocalValue is bool enabled && enabled == button.IsEnabled
+					: LocalValue is UI.Xaml.Visibility visibility && visibility == button.Visibility);
+
 			public void Restore(Button button, DependencyProperty property)
 			{
 				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
@@ -401,10 +407,8 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		static bool IsEffectiveButtonValue(Button button, DependencyProperty property, object value) =>
-			property == Control.IsEnabledProperty
-				? value is bool enabled && enabled == button.IsEnabled
-				: value is UI.Xaml.Visibility visibility && visibility == button.Visibility;
+		static object ReadEffectiveButtonValue(Button button, DependencyProperty property) =>
+			property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
 
 		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
 			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
@@ -419,6 +423,7 @@ namespace Microsoft.Maui.Platform
 				if (snapshot.Binding is { } originalBinding)
 				{
 					var previousClearVersion = cache.ButtonBindingClearVersion;
+					var valueBeforeClear = ReadEffectiveButtonValue(button, property);
 					ButtonPropertyState? callbackValue = null;
 					var clearNotifications = 0;
 					object? callbackEffectiveValue = null;
@@ -431,9 +436,8 @@ namespace Microsoft.Maui.Platform
 						clearNotifications++;
 						var candidate = ButtonPropertyState.Capture(button, property, originalBinding);
 						if (clearNotifications > 1)
-							callbackEffectiveValue = candidate.Binding is not null ? null :
-								property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
-						if (IsEffectiveButtonValue(button, property, candidate.LocalValue))
+							callbackEffectiveValue = candidate.Binding is null ? ReadEffectiveButtonValue(button, property) : null;
+						if (candidate.IsEffectiveLocalValue(button, property))
 							callbackValue = candidate;
 					});
 					cache.ButtonBindingClearVersion = version;
@@ -456,12 +460,13 @@ namespace Microsoft.Maui.Platform
 						snapshot = replacement;
 					// The clear notification can expose the effective fallback as a local value.
 					// Only keep a transient write if it differs from the fallback after the clear.
-					else if (callbackValue is { } captured && !IsEffectiveButtonValue(button, property, captured.LocalValue))
+					else if (callbackValue is { } captured && !captured.IsEffectiveLocalValue(button, property))
 						snapshot = captured;
-					// A clear can notify repeatedly for the same fallback. A transient callback write
-					// can differ from that fallback even while ReadLocalValue exposes the old binding.
-					else if (callbackEffectiveValue is { } localValue && !IsEffectiveButtonValue(button, property, localValue))
-						snapshot = replacement with { LocalValue = localValue };
+					// Repeated notifications of the fallback do not replace the original binding.
+					// If a callback writes back the pre-clear value, WinUI can retain it as the
+					// effective value while still removing the outgoing local binding expression.
+					else if (object.Equals(callbackEffectiveValue, valueBeforeClear))
+						snapshot = replacement with { LocalValue = valueBeforeClear };
 				}
 			}
 
