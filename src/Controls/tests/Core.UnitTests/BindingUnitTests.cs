@@ -1927,6 +1927,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var bindable = new MockBindable { BindingContext = new DifferentViewModel() };
 			bindable.SetBinding(MockBindable.TextProperty, new Binding("Text"));
+			Assert.Empty(MockApplication.MockLogger.Messages);
+
+			bindable.SetValueCore(MockBindable.TextProperty, "bar");
 
 			Assert.True(MockApplication.MockLogger.Messages.Count == 1, "An error was not logged");
 			Assert.Contains(MockApplication.MockLogger.Messages[0], String.Format(BindingExpression.PropertyNotFoundErrorMessage,
@@ -1934,8 +1937,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"Microsoft.Maui.Controls.Core.UnitTests.BindingUnitTests+DifferentViewModel",
 				"Microsoft.Maui.Controls.Core.UnitTests.MockBindable",
 				"Text"), StringComparison.InvariantCulture);
-
-			bindable.SetValueCore(MockBindable.TextProperty, "foo");
 		}
 
 		[Fact]
@@ -1943,6 +1944,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var bindable = new MockBindable { BindingContext = new DifferentViewModel() };
 			bindable.SetBinding(MockBindable.TextProperty, new Binding("PrivateSetter"));
+			Assert.Empty(MockApplication.MockLogger.Messages);
+
+			bindable.SetValueCore(MockBindable.TextProperty, "foo");
 
 			Assert.True(MockApplication.MockLogger.Messages.Count == 1, "An error was not logged");
 			Assert.Contains(MockApplication.MockLogger.Messages[0], String.Format(BindingExpression.PropertyNotFoundErrorMessage,
@@ -1950,8 +1954,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"Microsoft.Maui.Controls.Core.UnitTests.BindingUnitTests+DifferentViewModel",
 				"Microsoft.Maui.Controls.Core.UnitTests.MockBindable",
 				"Text"), StringComparison.InvariantCulture);
-
-			bindable.SetValueCore(MockBindable.TextProperty, "foo");
 
 			//test fails sometimes (race condition)
 			//Assert.True(MockApplication.MockLogger.Messages.Count == (2), "An error was not logged");

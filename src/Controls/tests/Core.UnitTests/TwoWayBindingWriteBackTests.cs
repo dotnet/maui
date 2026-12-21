@@ -1,0 +1,299 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	// https://github.com/dotnet/maui/issues/42156
+	[Collection("Compiled binding compatibility switches")]
+	public class TwoWayBindingWriteBackTests : BaseTestFixture
+	{
+		public enum Kind
+		{
+			Reflection,
+			CompiledHandlers,
+			CompiledSubscriber,
+		}
+
+		static readonly BindableProperty CoercedProperty = BindableProperty.Create(
+			"Coerced", typeof(string), typeof(TwoWayBindingWriteBackTests), null,
+			coerceValue: (_, value) => (value as string)?.ToUpperInvariant());
+
+		static BindingBase CreateNameBinding(Kind kind, BindingMode mode = BindingMode.TwoWay, IValueConverter? converter = null, object? targetNullValue = null) => kind switch
+		{
+			Kind.Reflection => new Binding(nameof(ViewModel.Name), mode, converter) { TargetNullValue = targetNullValue },
+			Kind.CompiledHandlers => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Name, true),
+				(vm, value) => vm.Name = value,
+				new[] { Tuple.Create<Func<ViewModel, object?>, string>(vm => vm, nameof(ViewModel.Name)) }!)
+			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue },
+			_ => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Name, true),
+				(vm, value) => vm.Name = value,
+				1,
+				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Name)))
+			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue },
+		};
+
+		static BindingBase CreateAmountBinding(Kind kind) => kind switch
+		{
+			Kind.Reflection => new Binding(nameof(ViewModel.Amount), BindingMode.TwoWay),
+			Kind.CompiledHandlers => new TypedBinding<ViewModel, double>(
+				vm => (vm.Amount, true),
+				(vm, value) => vm.Amount = value,
+				new[] { Tuple.Create<Func<ViewModel, object?>, string>(vm => vm, nameof(ViewModel.Amount)) }!)
+			{ Mode = BindingMode.TwoWay },
+			_ => new TypedBinding<ViewModel, double>(
+				vm => (vm.Amount, true),
+				(vm, value) => vm.Amount = value,
+				1,
+				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Amount)))
+			{ Mode = BindingMode.TwoWay },
+		};
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void SourceValueIsNotWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("a");
+			var entry = new Entry { BindingContext = vm };
+
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind));
+			Assert.Equal("a", entry.Text);
+			Assert.Empty(vm.NameWrites);
+
+			vm.UpdateName("b");
+			Assert.Equal("b", entry.Text);
+			Assert.Empty(vm.NameWrites);
+
+			entry.Text = "c";
+			Assert.Equal(new[] { "c" }, vm.NameWrites);
+
+			entry.Text = "b";
+			Assert.Equal(new[] { "c", "b" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void ValueTypeSourceValueIsNotWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("a") { Amount = 0.25 };
+			vm.AmountWrites.Clear();
+			var slider = new Slider { BindingContext = vm };
+
+			slider.SetBinding(Slider.ValueProperty, CreateAmountBinding(kind));
+			vm.UpdateAmount(0.5);
+			Assert.Equal(0.5, slider.Value);
+			Assert.Empty(vm.AmountWrites);
+
+			slider.Value = 0.75;
+			Assert.Equal(new[] { 0.75 }, vm.AmountWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void CoercedValueIsWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("a");
+			var bindable = new MockBindable { BindingContext = vm };
+
+			bindable.SetBinding(CoercedProperty, CreateNameBinding(kind));
+			Assert.Equal(new[] { "A" }, vm.NameWrites);
+
+			vm.UpdateName("b");
+			Assert.Equal("B", bindable.GetValue(CoercedProperty));
+			Assert.Equal(new[] { "A", "B" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void ValueClampedByTheTargetIsWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("a");
+			var stepper = new Stepper { Maximum = 10, BindingContext = vm };
+
+			stepper.SetBinding(Stepper.ValueProperty, CreateAmountBinding(kind));
+			vm.UpdateAmount(20);
+
+			Assert.Equal(10, stepper.Value);
+			Assert.Equal(10, vm.Amount);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void EditMadeWhileTheTargetIsUpdatedIsWrittenBack(Kind kind)
+		{
+			var vm = new ViewModel("a");
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind));
+
+			var edits = new Queue<string>(new[] { "c", "b" });
+			entry.TextChanged += (_, _) =>
+			{
+				if (edits.TryDequeue(out var edit))
+					entry.Text = edit;
+			};
+
+			vm.UpdateName("b");
+
+			Assert.Equal("b", entry.Text);
+			Assert.Equal("b", vm.Name);
+			Assert.Equal(new[] { "c", "b" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void ConvertedValueIsNotConvertedBack(Kind kind)
+		{
+			var converter = new SuffixConverter();
+			var vm = new ViewModel("a");
+			var entry = new Entry { BindingContext = vm };
+
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, converter: converter));
+			Assert.Equal("a!", entry.Text);
+			Assert.Equal(0, converter.ConvertBackCount);
+			Assert.Empty(vm.NameWrites);
+
+			entry.Text = "b!";
+			Assert.Equal(new[] { "b" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void TargetNullValueIsNotWrittenToTheSource(Kind kind)
+		{
+			var vm = new ViewModel(null);
+			var entry = new Entry { BindingContext = vm };
+
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, targetNullValue: "none"));
+
+			Assert.Equal("none", entry.Text);
+			Assert.Null(vm.Name);
+			Assert.Empty(vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void OneWayToSourceStillWritesTheSource(Kind kind)
+		{
+			var vm = new ViewModel("a");
+			var entry = new Entry { Text = "target", BindingContext = vm };
+
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, BindingMode.OneWayToSource));
+			entry.Text = "edit";
+
+			Assert.Equal(new[] { "target", "edit" }, vm.NameWrites);
+		}
+
+		[Fact]
+		public void ReadOnlySourceIsReportedOnlyWhenTheTargetIsEdited()
+		{
+			var failures = new List<string>();
+			void OnBindingFailed(object? sender, BindingBaseErrorEventArgs args) => failures.Add(args.Message);
+
+			var vm = new ViewModel("a");
+			var entry = new Entry { BindingContext = vm };
+			BindingDiagnostics.BindingFailed += OnBindingFailed;
+			try
+			{
+				entry.SetBinding(Entry.TextProperty, new TypedBinding<ViewModel, string?>(
+					vm => (vm.Name, true),
+					TypedBinding<ViewModel, string?>.ReadOnlySetter,
+					1,
+					(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Name)))
+				{ Mode = BindingMode.TwoWay });
+				vm.UpdateName("b");
+				Assert.Empty(failures);
+
+				entry.Text = "c";
+				Assert.Single(failures);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= OnBindingFailed;
+			}
+		}
+
+		sealed class SuffixConverter : IValueConverter
+		{
+			public int ConvertBackCount { get; private set; }
+
+			public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value + "!";
+
+			public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+			{
+				ConvertBackCount++;
+				return ((string?)value)?.TrimEnd('!');
+			}
+		}
+
+		sealed class ViewModel(string? name) : INotifyPropertyChanged
+		{
+			string? _name = name;
+			double _amount;
+
+			public event PropertyChangedEventHandler? PropertyChanged;
+
+			public List<string?> NameWrites { get; } = new();
+
+			public List<double> AmountWrites { get; } = new();
+
+			public string? Name
+			{
+				get => _name;
+				set
+				{
+					NameWrites.Add(value);
+					if (_name != value)
+						UpdateName(value);
+				}
+			}
+
+			public double Amount
+			{
+				get => _amount;
+				set
+				{
+					AmountWrites.Add(value);
+					if (_amount != value)
+						UpdateAmount(value);
+				}
+			}
+
+			public void UpdateName(string? value)
+			{
+				_name = value;
+				Raise(nameof(Name));
+			}
+
+			public void UpdateAmount(double value)
+			{
+				_amount = value;
+				Raise(nameof(Amount));
+			}
+
+			void Raise(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+		}
+	}
+}
