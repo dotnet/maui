@@ -498,6 +498,13 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Height = boundsByFlattening.Height;
 			result.Width = boundsByFlattening.Width;
 
+			// An explicit size request is the real constraint for scaling the path; otherwise a shape
+			// inside a StackLayout gets an infinite constraint on its stacking axis.
+			if (WidthRequest >= 0)
+				widthConstraint = WidthRequest;
+			if (HeightRequest >= 0)
+				heightConstraint = HeightRequest;
+
 			var strokeInset = GetPathStrokeInset();
 			widthConstraint -= strokeInset;
 			heightConstraint -= strokeInset;
@@ -527,7 +534,7 @@ namespace Microsoft.Maui.Controls.Shapes
 					break;
 
 				case Stretch.Uniform:
-					double minScale = Math.Min(scaleX, scaleY);
+                    double minScale = Math.Min(scaleX, scaleY);
 					if (!double.IsInfinity(minScale))
 					{
 						result.Height *= minScale;
