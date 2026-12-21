@@ -1,4 +1,5 @@
 using System;
+using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using UIKit;
 
@@ -33,7 +34,9 @@ namespace Microsoft.Maui.Handlers
 		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
 			this.GetDesiredSizeFromHandler(widthConstraint, heightConstraint);
 
-		protected override void SetupContainer()
+		protected override void SetupContainer() => SetupContainer(static bounds => new WrapperView(bounds));
+
+		private protected void SetupContainer(Func<CGRect, WrapperView> createWrapperView)
 		{
 			if (PlatformView == null || ContainerView != null)
 				return;
@@ -43,8 +46,8 @@ namespace Microsoft.Maui.Handlers
 			var oldIndex = oldParent?.IndexOfSubview(PlatformView);
 			PlatformView.RemoveFromSuperview();
 
-			ContainerView ??= new WrapperView(PlatformView.Bounds);
-			ContainerView.AddSubview(PlatformView);
+			ContainerView = createWrapperView(PlatformView.Bounds);
+			ContainerView.HostedViewParent.AddSubview(PlatformView);
 
 			// Re-apply transforms from the cross-platform view model so the wrapper
 			// becomes the transform owner when shadows require a container.
@@ -66,7 +69,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if (PlatformView.Superview != ContainerView)
+			if (PlatformView.Superview != ContainerView.HostedViewParent)
 			{
 				CleanupContainerView(ContainerView);
 				ContainerView = null;
@@ -86,8 +89,10 @@ namespace Microsoft.Maui.Handlers
 
 			if (oldIndex is int idx && idx >= 0)
 				oldParent?.InsertSubview(PlatformView, idx);
+			else if (oldParent is not null)
+				oldParent.AddSubview(PlatformView);
 			else
-				oldParent?.AddSubview(PlatformView);
+				PlatformView.RemoveFromSuperview();
 
 			PlatformView.UpdateTransformation(VirtualView);
 

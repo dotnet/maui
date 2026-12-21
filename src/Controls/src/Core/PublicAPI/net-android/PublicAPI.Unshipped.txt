@@ -656,3 +656,6 @@ Microsoft.Maui.Controls.PointerWheelChangedEventArgs.Handled.set -> void
 Microsoft.Maui.Controls.PointerWheelChangedEventArgs.PointerWheelChangedEventArgs(double deltaX, double deltaY) -> void
 static readonly Microsoft.Maui.Controls.PointerGestureRecognizer.PointerWheelChangedCommandParameterProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.PointerGestureRecognizer.PointerWheelChangedCommandProperty -> Microsoft.Maui.Controls.BindableProperty!
+Microsoft.Maui.Controls.CheckBox.Content.get -> object?
+Microsoft.Maui.Controls.CheckBox.Content.set -> void
+static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Maui.Controls.BindableProperty!

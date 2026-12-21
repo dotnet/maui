@@ -148,20 +148,23 @@ namespace Microsoft.Maui.Platform
 			{
 				base.Visibility = value;
 
-				if (value != ViewStates.Visible)
+				if (value == ViewStates.Visible)
 				{
-					return;
-				}
-
-				for (int n = 0; n < this.ChildCount; n++)
-				{
-					var child = GetChildAt(n);
-					child.Visibility = ViewStates.Visible;
+					RestoreChildrenVisibility();
 				}
 			}
 		}
 
-		internal static void SetupContainer(AView platformView, Context context, AView containerView, Action<AView> setWrapperView)
+		internal virtual void RestoreChildrenVisibility()
+		{
+			for (int n = 0; n < ChildCount; n++)
+			{
+				var child = GetChildAt(n);
+				child.Visibility = ViewStates.Visible;
+			}
+		}
+
+		internal static void SetupContainer(AView platformView, Context context, AView containerView, Action<AView> setWrapperView, Func<Context, WrapperView> createWrapperView = null)
 		{
 			if (context == null || platformView == null || containerView != null)
 				return;
@@ -171,7 +174,7 @@ namespace Microsoft.Maui.Platform
 			var oldIndex = oldParent?.IndexOfChild(platformView);
 			oldParent?.RemoveView(platformView);
 
-			containerView ??= new WrapperView(context);
+			containerView = createWrapperView?.Invoke(context) ?? new WrapperView(context);
 			setWrapperView.Invoke(containerView);
 
 			if (containerView is WrapperView wrapper && platformView is ContentViewGroup { CrossPlatformLayout: IBorderView } border)
