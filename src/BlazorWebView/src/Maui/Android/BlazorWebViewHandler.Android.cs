@@ -118,6 +118,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		protected override void DisconnectHandler(AWebView platformView)
 		{
+			StopWatchingWindowForDestroying();
 			DisconnectRootComponents();
 
 			if (platformView is BlazorAndroidWebView blazorWebView)
@@ -269,6 +270,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				contentRootDir,
 				hostPageRelativePath,
 				Logger);
+
+			StartWatchingWindowForDestroying();
 
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 

@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Layouts
 			{
 				var child = AbsoluteLayout[n];
 
-				if (child.Visibility == Visibility.Collapsed)
+				if (child.IsCollapsedForMeasure())
 				{
 					continue;
 				}

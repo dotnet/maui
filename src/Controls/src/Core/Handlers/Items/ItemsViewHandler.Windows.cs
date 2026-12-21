@@ -274,6 +274,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (ListViewBase is FormsGridView formsGridView)
+			{
+				formsGridView.OnItemsChanged(sender, e);
+			}
+
 			UpdateEmptyViewVisibility();
 		}
 
@@ -438,13 +443,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			FindScrollViewer(ListViewBase);
 
-			_defaultHorizontalScrollVisibility = null;
-			_defaultVerticalScrollVisibility = null;
+			ResetDefaultScrollBarVisibility();
 
 			UpdateItemTemplate();
 			UpdateItemsSource();
 			UpdateScrollBarVisibility();
 			UpdateEmptyView();
+		}
+
+		private protected void ResetDefaultScrollBarVisibility()
+		{
+			_defaultHorizontalScrollVisibility = null;
+			_defaultVerticalScrollVisibility = null;
+		}
+
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		{
+			_defaultHorizontalScrollVisibility = horizontal;
+			_defaultVerticalScrollVisibility = vertical;
+		}
+
+		private protected void ReleaseScrollViewer()
+		{
+			if (_scrollViewer is not null)
+			{
+				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer = null;
+			}
+
+			// The replacement control's ScrollViewer starts at the origin; don't report deltas relative to the old one.
+			_previousHorizontalOffset = 0;
+			_previousVerticalOffset = 0;
 		}
 
 		void RemoveEmptyView()

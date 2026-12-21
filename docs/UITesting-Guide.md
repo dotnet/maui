@@ -50,11 +50,12 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 - iOS Simulator configured
 
 On Catalyst CI agents where setup leaves Notification Center responsive
-(`MAUI_DISMISS_CATALYST_TIPS_ALERT=true`), the harness dismisses the macOS
-screenshot Tips alert from a separate Mac2 session each time it creates a
-HostApp session. Mac2 sessions share one WebDriverAgent, so this never runs
-while a HostApp session is active. Search the Catalyst job log for
-`Catalyst Tips cleanup:` to see each outcome and its duration.
+(`MAUI_DISMISS_CATALYST_TIPS_ALERT=true`), the harness checks for visible
+Notification Center windows (such as the screenshot Tips banner) with a
+CoreGraphics window probe before each Mac snapshot. If a banner is visible, it
+terminates Notification Center (at most three times per test run) and verifies
+that the window is gone. It never opens another Appium session. Search the
+Catalyst job log for `Catalyst Tips cleanup:` to see each outcome.
 
 ## Android Shell Handler and Renderer Lanes
 

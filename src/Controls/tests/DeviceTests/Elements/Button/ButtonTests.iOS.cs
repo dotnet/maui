@@ -2,10 +2,12 @@
 using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -60,6 +62,32 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(fired, "Button.Clicked did not fire!");
 		}
 
+		[Fact]
+		public async Task ImageButtonAspectFitMeasuresHeightFromRequestedWidth()
+		{
+			var imageButton = new ImageButton
+			{
+				Aspect = Aspect.AspectFit,
+				Padding = 0,
+				WidthRequest = 80,
+				MaximumWidthRequest = 40
+			};
+
+			var handler = await CreateHandlerAsync<ImageButtonHandler>(imageButton);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = handler.PlatformView;
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(120, 60));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 120, 60)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+				nativeButton.LayoutIfNeeded();
+				Assert.NotNull(nativeButton.ImageView.Image);
+				Assert.Equal(UIViewContentMode.ScaleAspectFit, nativeButton.ImageView.ContentMode);
+
+				Assert.Equal(new Size(40, 40), ((IView)imageButton).Measure(40, double.PositiveInfinity));
+			});
+		}
+
 		[Theory("Button with image lays out correctly")]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -103,6 +131,152 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.True(button.Width < gridWidth, $"Button shouldn't occupy entire layout width. Expected: {gridWidth}<, was {button.Width}");
 			Assert.True(button.Height < gridHeight, $"Button shouldn't occupy entire layout height. Expected: {gridHeight}<, was {button.Height}");
+		}
+
+		[Theory]
+		[InlineData(32, 44, 32, null)]
+		[InlineData(-1, 20, 8, null)]
+		[InlineData(-1, 20, 8, "Delete")]
+		public async Task FontImageFitsButtonAfterMeasureAndArrange(double requestedSize, double arrangedSize, double expectedImageSize, string? text)
+		{
+			var button = new Button
+			{
+				WidthRequest = requestedSize,
+				HeightRequest = requestedSize,
+				MinimumWidthRequest = 44,
+				MinimumHeightRequest = 44,
+				Padding = 6,
+				Text = text,
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Left, 0),
+				ImageSource = new FontImageSource { Glyph = "M", Size = 40 }
+			};
+
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				await AssertEventually(() => nativeButton.CurrentImage is not null);
+
+				var view = (IView)button;
+				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+				var bounds = new Rect(0, 0, arrangedSize, arrangedSize);
+
+				for (var pass = 0; pass < 2; pass++)
+				{
+					var imageHandle = nativeButton.CurrentImage!.Handle;
+					Assert.Equal(new Size(44, 44), view.Measure(arrangedSize, arrangedSize));
+					Assert.Equal(imageHandle, nativeButton.CurrentImage!.Handle);
+
+					view.Arrange(bounds);
+					wrapper.LayoutIfNeeded();
+
+					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Width);
+					Assert.Equal(arrangedSize, (double)nativeButton.Bounds.Height);
+					AssertImageSize(expectedImageSize);
+					if (pass != 0)
+						Assert.Equal(imageHandle, nativeButton.CurrentImage!.Handle);
+				}
+
+				if (arrangedSize == 20)
+				{
+					view.Arrange(new Rect(0, 0, 44, 44));
+					wrapper.LayoutIfNeeded();
+					AssertImageSize(32);
+				}
+
+				void AssertImageSize(double expectedSize)
+				{
+					var image = nativeButton.CurrentImage;
+					Assert.NotNull(image);
+					var largestSide = Math.Max((double)image.Size.Width, (double)image.Size.Height);
+					Assert.InRange(largestSide, expectedSize - 0.1, expectedSize + 0.1);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(-1)]
+		[InlineData(44)]
+		public async Task BitmapButtonKeepsMeasuredImageWhenArrangedAtDifferentBounds(double minimumWidth)
+		{
+			var button = new Button
+			{
+				Text = "Caption",
+				Padding = 6,
+				MinimumWidthRequest = minimumWidth,
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 4)
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(100, 50));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 100, 50)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+				Assert.Equal("Caption", nativeButton.CurrentTitle);
+
+				var layout = (ICrossPlatformLayout)button;
+				layout.CrossPlatformMeasure(120, 100);
+				var measuredImage = nativeButton.CurrentImage!.Handle;
+				layout.CrossPlatformArrange(new Rect(0, 0, 120, 45));
+
+				Assert.Equal(measuredImage, nativeButton.CurrentImage!.Handle);
+			});
+		}
+
+		[Theory]
+		[InlineData(-1, 16)]
+		[InlineData(28, 20)]
+		public async Task BitmapButtonMeasuresHeightUsingWidthBeforeApplyingMinimum(double widthRequest, double expectedHeight)
+		{
+			var button = new Button { WidthRequest = widthRequest, MinimumWidthRequest = 44, Padding = 6 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(128, 64));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 128, 64)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+
+				Assert.Equal(new Size(44, expectedHeight), ((IView)button).Measure(20, double.PositiveInfinity));
+			});
+		}
+
+		[Theory]
+		[InlineData(true, 64, -1, 32, 32, 32)]
+		[InlineData(false, 64, -1, 32, 32, 32)]
+		[InlineData(true, 32, 44, double.PositiveInfinity, 44, 16)]
+		[InlineData(false, 32, 44, double.PositiveInfinity, 44, 16)]
+		public async Task ButtonMeasuresAutomaticDimensionFromRequestedSize(bool requestWidth, double request, double minimum, double maximum, double expectedExplicit, double expectedAutomatic)
+		{
+			var button = new Button { Padding = 0 };
+			if (requestWidth)
+			{
+				button.WidthRequest = request;
+				button.MinimumWidthRequest = minimum;
+				button.MaximumWidthRequest = maximum;
+			}
+			else
+			{
+				button.HeightRequest = request;
+				button.MinimumHeightRequest = minimum;
+				button.MaximumHeightRequest = maximum;
+			}
+
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				var imageSize = requestWidth ? new CGSize(128, 64) : new CGSize(64, 128);
+				using var renderer = new UIGraphicsImageRenderer(imageSize);
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, imageSize.Width, imageSize.Height)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+
+				var view = (IView)button;
+				var measured = requestWidth ? view.Measure(maximum, double.PositiveInfinity) : view.Measure(double.PositiveInfinity, maximum);
+				var expected = requestWidth ? new Size(expectedExplicit, expectedAutomatic) : new Size(expectedAutomatic, expectedExplicit);
+				Assert.Equal(expected, measured);
+			});
 		}
 
 		[Theory]

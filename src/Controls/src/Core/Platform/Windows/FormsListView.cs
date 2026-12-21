@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Platform
 		/// </summary>
 		internal const string UseLegacyNonNullSourceEmptyViewLayoutSwitch = "Microsoft.Maui.Controls.Windows.UseLegacyNonNullSourceEmptyViewLayout";
 
+		internal bool UsesLegacyGroupFooterBehavior { get; } = GroupFooterItemTemplateContext.UseLegacyBehavior;
 		ContentControl _emptyViewContentControl;
 		ScrollViewer _scrollViewer;
 		readonly EmptyViewLayout _emptyViewLayout = new();
@@ -176,8 +177,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
 		{
-			GroupFooterItemTemplateContext.EnsureSelectionDisabled(element, item);
 			base.PrepareContainerForItemOverride(element, item);
+			if (UsesLegacyGroupFooterBehavior)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: true);
+		}
+
+		protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+		{
+			if (UsesLegacyGroupFooterBehavior)
+				GroupFooterItemTemplateContext.UpdateContainerHitTesting(element, item, prepare: false);
+			base.ClearContainerForItemOverride(element, item);
 		}
 
 		void UpdateEmptyViewVisibility(WVisibility visibility)

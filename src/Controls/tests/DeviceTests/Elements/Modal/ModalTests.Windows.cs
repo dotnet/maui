@@ -3,9 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using Xunit;
@@ -16,6 +21,45 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task RootPageCanRequestAlertWhileUnloadedBehindModal()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Window, WindowHandlerStub>();
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+				});
+				builder.Services.AddKeyedSingleton<Func<Page, AlertArguments, Task<bool>>>(
+					AlertManager.DisplayAlertServiceKey, static (_, _) => static (_, _) => Task.FromResult(true));
+			});
+
+			var root = new ContentPage();
+			var window = new Window(root);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var rootHandler = root.Handler;
+				await window.Navigation.PushModalAsync(new ContentPage(), animated: false);
+				try
+				{
+					await OnUnloadedAsync(root);
+					Assert.False(root.IsLoaded);
+					Assert.NotNull(rootHandler);
+					Assert.Same(rootHandler, root.Handler);
+
+					var alert = window.Page.DisplayAlertAsync("Confirm", "Close the modal?", "Yes", "No");
+					Assert.True(alert.IsCompletedSuccessfully);
+					Assert.True(await alert);
+				}
+				finally
+				{
+					await window.Navigation.PopModalAsync(animated: false);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

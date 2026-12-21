@@ -77,6 +77,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(root.GetValue(property), value);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ClearingControlTemplateStopsUpdatingOutgoingVisualStateOnlyWhenOptedIn(bool cleanupEnabled)
+		{
+			var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, cleanupEnabled);
+			try
+			{
+				var root = new Label();
+				var uncheckedState = new VisualState { Name = RadioButton.UncheckedVisualState };
+				var checkedState = new VisualState { Name = RadioButton.CheckedVisualState };
+				var group = new VisualStateGroup { Name = "CheckedStates" };
+				group.States.Add(uncheckedState);
+				group.States.Add(checkedState);
+				VisualStateManager.SetVisualStateGroups(root, new VisualStateGroupList { group });
+				var radioButton = new RadioButton { ControlTemplate = new ControlTemplate(() => root) };
+				Assert.Same(uncheckedState, group.CurrentState);
+
+				radioButton.ControlTemplate = null;
+				radioButton.IsChecked = true;
+
+				Assert.Same(cleanupEnabled ? uncheckedState : checkedState, group.CurrentState);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
 		[Fact]
 		public void TemplateFromAppLevelImplicitStyleAddsTapGestureToCompositeRecognizers()
 		{

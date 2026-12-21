@@ -190,11 +190,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.CloseApp();
 		}
 
-		/// <summary>
-		/// Disposes the driver session and creates a new one, unlike <see cref="Reset"/>, which only relaunches the app.
-		/// </summary>
-		protected void RecreateSession() => base.Reset();
-
 		public override void LaunchAppWithTest()
 		{
 			App.LaunchApp();
@@ -834,6 +829,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			var height = windowBounds.Height;
 			var logicalWidth = width;
 			var logicalHeight = height;
+
+			CatalystTipsBannerCleanup.DismissVisibleBanner(TestContext.CurrentContext.Test.Name);
 
 			// Take the screenshot
 			var bytes = App.Screenshot();

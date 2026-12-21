@@ -10,6 +10,8 @@ Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Aborted = 1 -> Micro
 Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Invalidated = 2 -> Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
 Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome.Published = 0 -> Microsoft.Maui.Controls.Platform.ModalNavigationPushOutcome
 ~static Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<T>(Microsoft.Maui.Controls.ResourceDictionary mergeTarget) -> T
+override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.AwakenScrollBars(int startDelay, bool invalidate) -> bool
+override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnVisibilityAggregated(bool isVisible) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SwapAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter, bool removeAndRecycleExistingViews) -> void
 override Microsoft.Maui.Controls.Handlers.PathHandler.NeedsContainer.get -> bool

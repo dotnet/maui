@@ -18,6 +18,13 @@ namespace Microsoft.Maui
 	{
 		static readonly ConditionalWeakTable<Window, OriginalSystemBarColors> s_originalSystemBarColors = new();
 
+		internal static void InheritSecureFlag(this Window? window, Context? context)
+		{
+			// Inherit protection without clearing flags an app applied directly to the dialog.
+			if ((context?.GetActivity()?.Window?.Attributes?.Flags & WindowManagerFlags.Secure) == WindowManagerFlags.Secure)
+				window?.AddFlags(WindowManagerFlags.Secure);
+		}
+
 		internal static void UpdateTitle(this Activity platformWindow, IWindow window)
 		{
 			if (string.IsNullOrEmpty(window.Title))

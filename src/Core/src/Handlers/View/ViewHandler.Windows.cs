@@ -251,6 +251,25 @@ public partial class ViewHandler
 		}
 	}
 
+	/// <summary>
+	/// Updates <see cref="IView.IsFocused"/> for <paramref name="element"/> if WinUI has already moved focus away from it.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="FocusManager.LostFocus"/> is raised asynchronously, so state published from the same input
+	/// (for example a CollectionView selection) can otherwise reach the virtual view before Unfocused.
+	/// The later LostFocus notification is a no-op because IsFocused is already false.
+	/// </remarks>
+	internal static void UpdateIsFocusedIfFocusMoved(DependencyObject? element)
+	{
+		if (element is PlatformView platformView &&
+			platformView.XamlRoot is { } xamlRoot &&
+			!ReferenceEquals(FocusManager.GetFocusedElement(xamlRoot), platformView) &&
+			FocusManagerMapping.TryGetValue(platformView, out ViewHandler? handler))
+		{
+			handler.UpdateIsFocused(false);
+		}
+	}
+
 	private protected void UpdateIsFocused(bool isFocused)
 	{
 		if (VirtualView is not { } virtualView)

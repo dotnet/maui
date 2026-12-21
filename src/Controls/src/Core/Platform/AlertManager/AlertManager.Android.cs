@@ -657,6 +657,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				public void Show()
 				{
+					Window.InheritSecureFlag(_useAppCompat ? _appcompatAlertDialog.Context : _legacyAlertDialog.Context);
 					if (_useAppCompat)
 					{
 						_appcompatAlertDialog.Show();
