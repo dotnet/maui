@@ -65,8 +65,8 @@ public class PathMeasureTests : BaseTestFixture
 
 		var size = ((IView)path).Measure(400, double.PositiveInfinity);
 
-		// No room is left for the geometry, so only the stroke inset remains.
-		Assert.Equal(8, size.Width, 0);
+		// The width is the stroke inset, and the frame keeps the requested height.
+		Assert.Equal(new Size(8, 2), size);
 	}
 
 	[Fact]
