@@ -398,7 +398,7 @@ namespace Microsoft.Maui.Controls.Platform
 					bool heightFallback = NeedsFallback(viewport.Height, desired.Height, _inset.Top + _inset.Bottom);
 					bool useFallback = (widthFallback && desired.Width < viewport.Width)
 						|| (heightFallback && desired.Height < viewport.Height);
-					var viewportLayout = !useFallback && (widthFallback || heightFallback) && _formsContent is ILayout { Count: > 0 }
+					var viewportLayout = !useFallback && (widthFallback || heightFallback) && _formsContent is Maui.ILayout { Count: > 0 }
 						? _content as LayoutPanel : null;
 
 					if (useFallback || viewportLayout is not null)
@@ -460,7 +460,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				ObservePaintProperty(nativeView, UIElement.OpacityProperty, observed++);
-				if (nativeView.Opacity != 0 && view is ILayout layout)
+				if (nativeView.Opacity != 0 && view is Maui.ILayout layout)
 				{
 					for (int i = 0; i < layout.Count; i++)
 					{
@@ -482,7 +482,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				// For a layout, consider its content rather than its background. An empty gap
 				// in the layout does not help a message or button that is entirely hidden.
-				if (view is ILayout { Count: > 0 } layout)
+				if (view is Maui.ILayout { Count: > 0 } layout)
 				{
 					for (int i = 0; i < layout.Count; i++)
 					{
