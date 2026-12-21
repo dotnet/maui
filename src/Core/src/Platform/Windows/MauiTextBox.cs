@@ -103,12 +103,6 @@ namespace Microsoft.Maui.Platform
 				return object.Equals(localValue, AppliedValue);
 			}
 
-			public bool IsEffectiveLocalValue(Button button, DependencyProperty property) =>
-				!IsUnsetValue(LocalValue) &&
-				(property == Control.IsEnabledProperty
-					? LocalValue is bool enabled && enabled == button.IsEnabled
-					: LocalValue is UI.Xaml.Visibility visibility && visibility == button.Visibility);
-
 			public void Restore(Button button, DependencyProperty property)
 			{
 				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
@@ -407,6 +401,11 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		static bool IsEffectiveButtonValue(Button button, DependencyProperty property, object value) =>
+			property == Control.IsEnabledProperty
+				? value is bool enabled && enabled == button.IsEnabled
+				: value is UI.Xaml.Visibility visibility && visibility == button.Visibility;
+
 		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
 			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
 		{
@@ -434,7 +433,7 @@ namespace Microsoft.Maui.Platform
 						if (clearNotifications > 1)
 							callbackEffectiveValue = candidate.Binding is not null ? null :
 								property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
-						if (candidate.IsEffectiveLocalValue(button, property))
+						if (IsEffectiveButtonValue(button, property, candidate.LocalValue))
 							callbackValue = candidate;
 					});
 					cache.ButtonBindingClearVersion = version;
@@ -457,11 +456,11 @@ namespace Microsoft.Maui.Platform
 						snapshot = replacement;
 					// The clear notification can expose the effective fallback as a local value.
 					// Only keep a transient write if it differs from the fallback after the clear.
-					else if (callbackValue is { } captured && !captured.IsEffectiveLocalValue(button, property))
+					else if (callbackValue is { } captured && !IsEffectiveButtonValue(button, property, captured.LocalValue))
 						snapshot = captured;
-					// A clear alone notifies at most once. A nested change can be observable in the
-					// effective value while ReadLocalValue still exposes the outgoing expression.
-					else if (callbackEffectiveValue is { } localValue)
+					// A clear can notify repeatedly for the same fallback. A transient callback write
+					// can differ from that fallback even while ReadLocalValue exposes the old binding.
+					else if (callbackEffectiveValue is { } localValue && !IsEffectiveButtonValue(button, property, localValue))
 						snapshot = replacement with { LocalValue = localValue };
 				}
 			}
