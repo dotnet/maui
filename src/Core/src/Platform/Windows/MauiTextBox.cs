@@ -35,14 +35,15 @@ namespace Microsoft.Maui.Platform
 			public ButtonPropertyState? Visibility;
 		}
 
-		static bool IsUnsetValue(object value)
+		static bool IsSameNativeValue(object? value, object? other)
 		{
-			var unset = DependencyProperty.UnsetValue;
-			// WinUI can project the same IInspectable sentinel as different managed wrappers.
-			return object.Equals(value, unset) ||
-				(value is WinRT.IWinRTObject local && unset is WinRT.IWinRTObject sentinel &&
-					local.NativeObject.ThisPtr == sentinel.NativeObject.ThisPtr);
+			// WinUI can project the same native value as different managed wrappers.
+			return object.Equals(value, other) ||
+				(value is WinRT.IWinRTObject first && other is WinRT.IWinRTObject second &&
+					first.NativeObject.ThisPtr == second.NativeObject.ThisPtr);
 		}
+
+		static bool IsUnsetValue(object value) => IsSameNativeValue(value, DependencyProperty.UnsetValue);
 
 		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
 		{
@@ -54,7 +55,7 @@ namespace Microsoft.Maui.Platform
 				if (binding is null && (clearedBinding is null || IsUnsetValue(localValue)))
 					binding = button.GetBindingExpression(property)?.ParentBinding;
 
-				if (clearedBinding is not null && object.Equals(binding, clearedBinding))
+				if (clearedBinding is not null && IsSameNativeValue(binding, clearedBinding))
 				{
 					binding = null;
 					if (localValue is BindingExpression)
@@ -413,6 +414,17 @@ namespace Microsoft.Maui.Platform
 				if (snapshot.Binding is { } originalBinding)
 				{
 					var previousClearVersion = cache.ButtonBindingClearVersion;
+					ButtonPropertyState? callbackValue = null;
+					// WinUI can finish clearing the expression after a nested callback has written a local value.
+					var token = button.RegisterPropertyChangedCallback(property, (_, _) =>
+					{
+						if (version != cache.SearchDeleteButtonUpdateVersion)
+							return;
+
+						var candidate = ButtonPropertyState.Capture(button, property, originalBinding);
+						if (!IsUnsetValue(candidate.LocalValue))
+							callbackValue = candidate;
+					});
 					cache.ButtonBindingClearVersion = version;
 					try
 					{
@@ -421,6 +433,7 @@ namespace Microsoft.Maui.Platform
 					finally
 					{
 						cache.ButtonBindingClearVersion = previousClearVersion;
+						button.UnregisterPropertyChangedCallback(property, token);
 					}
 
 					if (version != cache.SearchDeleteButtonUpdateVersion)
@@ -430,6 +443,8 @@ namespace Microsoft.Maui.Platform
 					var replacement = ButtonPropertyState.Capture(button, property, originalBinding);
 					if (!IsUnsetValue(replacement.LocalValue) || replacement.Binding is not null)
 						snapshot = replacement;
+					else if (callbackValue is { } captured)
+						snapshot = captured;
 				}
 			}
 
