@@ -256,6 +256,13 @@
     <value>An element with the name "{0}" already exists in this NameScope.</value>
     <comment>0 is the duplicated key</comment>
   </data>
+  <data name="StaticResourceNotFoundTitle" xml:space="preserve">
+    <value>Static resource not found at build time</value>
+  </data>
+  <data name="StaticResourceNotFound" xml:space="preserve">
+    <value>XAML source generation could not find the static resource "{0}". The resource may be supplied at runtime.</value>
+    <comment>0 is the resource key</comment>
+  </data>
   <data name="MissingEventHandlerTitle" xml:space="preserve">
     <value>Event handler not found</value>
   </data>
