@@ -21,6 +21,9 @@ namespace Microsoft.Maui.Controls
 	/// <remarks><see cref = "Page" /> is primarily a base class for more useful derived types. Objects that are derived from the <see cref="Page"/> class are most prominently used as the top level UI element in .NET MAUI applications. In addition to their role as the main pages of applications, <see cref="Page"/> objects and their descendants can be used with navigation classes, such as <see cref="NavigationPage"/> or <see cref="FlyoutPage"/>, among others, to provide rich user experiences that conform to the expected behaviors on each platform.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title) }, new Type[] { })]
+#endif
 	public partial class Page : VisualElement, ILayout, IPageController, IElementConfiguration<Page>, IPaddingElement, ISafeAreaView2, IView, ITitledElement, IToolbarElement, ISafeAreaView, IConstrainedView
 #if IOS
 	,IiOSPageSpecifics
@@ -75,7 +78,9 @@ namespace Microsoft.Maui.Controls
 
 		internal View TitleView;
 
-		List<Action> _pendingActions = new List<Action>();
+		readonly List<Action> _pendingActions = new List<Action>();
+		EventHandler _rootPageLoadedHandler;
+		bool _hasLoadedAsRootPage;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Page"/> class.
@@ -329,7 +334,7 @@ namespace Microsoft.Maui.Controls
 			args.FlowDirection = flowDirection;
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -341,7 +346,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -400,6 +405,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="flowDirection">The flow direction to be used by the alert.</param>
 		/// <returns>A <see cref="Task"/> that contains the user's choice as a <see cref="bool"/> value. <see langword="true"/> indicates that the user accepted the alert. <see langword="false"/> indicates that the user cancelled the alert.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="cancel"/> is <see langword="null"/> or empty.</exception>
+		/// <remarks>An alert requested during startup of a window's root page is deferred until the page is loaded.</remarks>
 		public Task<bool> DisplayAlertAsync(string title, string message, string accept, string cancel, FlowDirection flowDirection)
 		{
 			if (string.IsNullOrEmpty(cancel))
@@ -411,7 +417,7 @@ namespace Microsoft.Maui.Controls
 			args.FlowDirection = flowDirection;
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -423,7 +429,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -456,7 +462,7 @@ namespace Microsoft.Maui.Controls
 			var args = new PromptArguments(title, message, accept, cancel, placeholder, maxLength, keyboard, initialValue);
 
 			var window = Window;
-			if (IsPlatformEnabled)
+			if (IsPlatformEnabled && !IsWaitingForRootPageLoad)
 			{
 				if (window is null)
 				{
@@ -468,7 +474,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else
 			{
-				_pendingActions.Add(() =>
+				QueuePendingDialog(() =>
 				{
 					var w = Window;
 					if (w is not null)
@@ -484,17 +490,78 @@ namespace Microsoft.Maui.Controls
 			return args.Result.Task;
 		}
 
-		void FlushPendingActions(object sender, EventArgs e)
+		bool IsWaitingForRootPageLoad => !_hasLoadedAsRootPage && Window?.Page == this && !IsLoaded;
+
+		void QueuePendingDialog(Action action)
 		{
-			if (_pendingActions.Count > 0)
+			_pendingActions.Add(action);
+			if (IsPlatformEnabled && IsWaitingForRootPageLoad)
 			{
-				var actionsToProcess = _pendingActions.ToList();
-				_pendingActions.Clear();
-				foreach (var pendingAction in actionsToProcess)
-					pendingAction();
+				WatchForRootPageLoad();
+			}
+		}
+
+		internal void WatchForRootPageLoad()
+		{
+			if (_rootPageLoadedHandler is not null || (_hasLoadedAsRootPage && _pendingActions.Count == 0))
+			{
+				return;
 			}
 
-			this.NavigatedTo -= FlushPendingActions;
+			_rootPageLoadedHandler = OnRootPageLoaded;
+			Loaded += _rootPageLoadedHandler;
+		}
+
+		internal void ResetRootPageLoad()
+		{
+			_hasLoadedAsRootPage = false;
+			StopWatchingRootPageLoad();
+		}
+
+		void OnRootPageLoaded(object sender, EventArgs e)
+		{
+			if (_rootPageLoadedHandler is null || Window?.Page != this)
+			{
+				return;
+			}
+
+			_hasLoadedAsRootPage = true;
+			StopWatchingRootPageLoad();
+
+			if (_pendingActions.Count != 0)
+			{
+				FlushPendingActions(sender, e);
+			}
+		}
+
+		void StopWatchingRootPageLoad()
+		{
+			if (_rootPageLoadedHandler is { } handler)
+			{
+				_rootPageLoadedHandler = null;
+				Loaded -= handler;
+			}
+		}
+
+		void FlushPendingActions(object sender, EventArgs e)
+		{
+			if (IsWaitingForRootPageLoad)
+			{
+				return;
+			}
+
+			NavigatedTo -= FlushPendingActions;
+			if (_pendingActions.Count == 0)
+			{
+				return;
+			}
+
+			var actionsToProcess = _pendingActions.ToList();
+			_pendingActions.Clear();
+			foreach (var pendingAction in actionsToProcess)
+			{
+				pendingAction();
+			}
 		}
 
 		/// <summary>
@@ -511,6 +578,10 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true"/> when the back navigation was handled by the <see cref="OnBackButtonPressed"/> override, otherwise <see langword="false"/>.</returns>
 		public bool SendBackButtonPressed()
 		{
+#if WINDOWS
+			if (this is Shell shell)
+				return shell.SendBackButtonPressedWithOrigin(null);
+#endif
 			return OnBackButtonPressed();
 		}
 
@@ -736,6 +807,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_hasAppeared = false;
+			// Disappearing callbacks can detach the page before the application is notified.
+			var application = FindApplication(this);
 
 #pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
 			if (IsBusy)
@@ -748,7 +821,7 @@ namespace Microsoft.Maui.Controls
 			OnDisappearing();
 			Disappearing?.Invoke(this, EventArgs.Empty);
 
-			FindApplication(this)?.OnPageDisappearing(this);
+			application?.OnPageDisappearing(this);
 		}
 
 		Application FindApplication(Element element)
@@ -858,7 +931,7 @@ namespace Microsoft.Maui.Controls
 			set => ToolbarElement.SetValue(ref _toolbar, value, Handler);
 		}
 
-		internal void SendNavigatedTo(NavigatedToEventArgs args)
+		internal void SendNavigatedTo(NavigatedToEventArgs args, Func<bool, bool> shouldResetNavigationState = null)
 		{
 			// Prevent duplicate OnNavigatedTo during a single navigation burst (fixes #23902).
 			if (HasNavigatedTo)
@@ -867,22 +940,39 @@ namespace Microsoft.Maui.Controls
 			}
 
 			HasNavigatedTo = true;
-			NavigatedTo?.Invoke(this, args);
-			OnNavigatedTo(args);
-
-			// Cascade to child page (e.g. TabbedPage → CurrentPage).
-			// On Pop, reset the child flag first — a prior tab change while a modal was open
-			// can leave it true, which would incorrectly block the pop-return (fixes #35756).
-			// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
-			var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
-			if (containerChild is not null)
+			try
 			{
-				if (args.NavigationType == NavigationType.Pop)
+				NavigatedTo?.Invoke(this, args);
+				OnNavigatedTo(args);
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
 				{
-					containerChild.HasNavigatedTo = false;
+					HasNavigatedTo = false;
+					return;
 				}
 
-				containerChild.SendNavigatedTo(args);
+				// Cascade to child page (e.g. TabbedPage → CurrentPage).
+				// On Pop, reset the child flag first — a prior tab change while a modal was open
+				// can leave it true, which would incorrectly block the pop-return (fixes #35756).
+				// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
+				var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
+				if (containerChild is not null)
+				{
+					if (args.NavigationType == NavigationType.Pop)
+					{
+						containerChild.HasNavigatedTo = false;
+					}
+
+					containerChild.SendNavigatedTo(args, shouldResetNavigationState);
+				}
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
+					HasNavigatedTo = false;
+			}
+			catch when (shouldResetNavigationState?.Invoke(true) == true)
+			{
+				HasNavigatedTo = false;
+				throw;
 			}
 		}
 
@@ -908,6 +998,13 @@ namespace Microsoft.Maui.Controls
 			if (args.NavigationType == NavigationType.Pop ||
 				args.NavigationType == NavigationType.PopToRoot)
 			{
+				// The root page of a ShellContent is never popped and isn't listed in ShellSection.Stack.
+				// It gets here when a pop completes after another page was pushed on top of it.
+				if (Parent is ShellContent)
+				{
+					return;
+				}
+
 #if IOS
 				// Don't dispose Handlers too early on iOS!
 				// iOS aggressively cleans up page Handlers during navigation, but if the page

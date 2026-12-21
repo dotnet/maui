@@ -67,9 +67,13 @@ Describe 'CI provisioning' {
   }
 
   It 'executes all previously submitted unit projects directly with Hot Reload enabled' {
-    @([regex]::Matches($unitStage, '(?m)^  - src/.*\.csproj$')).Count | Should -Be 14
+    $projects = [regex]::Match($unitStage, '(?s)  projects:\r?\n(.*?)\r?\n  windowsProjects:').Groups[1].Value
+    @([regex]::Matches($projects, '(?m)^  - src/.*\.csproj\r?$')).Count | Should -Be 14
+    $windowsProjects = [regex]::Match($unitStage, '(?s)  windowsProjects:\r?\n(.*?)\r?\nstages:').Groups[1].Value
+    @([regex]::Matches($windowsProjects, '(?m)^  - src/.*\.csproj\r?$')).Count | Should -Be 2
     $unitStage | Should -Match 'VisualTestUtils.MagickNet.Tests.csproj'
     $unitStage | Should -Match 'BlazorWebView.Windows.UnitTests.csproj'
+    $windowsProjects | Should -Match 'Controls.Windows.UnitTests.csproj'
     $unitStage | Should -Match 'src/TestUtils/tests/UITest.NUnit.Tests/UITest.NUnit.Tests.csproj'
     $unitStage | Should -Match 'src/TestUtils/tests/TestUtils.UnitTests/TestUtils.UnitTests.csproj'
     $unitStage | Should -Match 'buildConfigurations: \[ Debug, Release \]'
@@ -121,8 +125,8 @@ Describe 'CI provisioning' {
         "(?s)- name: androidPool$scope\r?\n.*?default:\r?\n(?<pool>.*?)(?=\r?\n- name:)")
       $devicePool.Success | Should -BeTrue
       $devicePool.Groups['pool'].Value | Should -Match 'name: MAUI-DNCENG'
-      $devicePool.Groups['pool'].Value | Should -Match 'ImageOverride -equals 1ESPT-Ubuntu22\.04'
-      $uiPipeline | Should -Match "(?s)name: androidPoolLinux$scope.*?name: MAUI-DNCENG.*?ImageOverride -equals 1ESPT-Ubuntu22\.04"
+      $devicePool.Groups['pool'].Value | Should -Match 'ImageOverride -equals 1ESPT-Ubuntu24\.04'
+      $uiPipeline | Should -Match "(?s)name: androidPoolLinux$scope.*?name: MAUI-DNCENG.*?ImageOverride -equals 1ESPT-Ubuntu24\.04"
     }
   }
 

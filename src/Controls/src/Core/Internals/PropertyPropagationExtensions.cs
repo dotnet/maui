@@ -74,21 +74,30 @@ namespace Microsoft.Maui.Controls.Internals
 			if (controller == null)
 				return;
 
-			var sourceController = source as IFlowDirectionController;
-			if (sourceController == null)
-				return;
-
-			if (controller.EffectiveFlowDirection.IsImplicit())
+			var previousDirection = controller.EffectiveFlowDirection;
+			if (source is IFlowDirectionController sourceController)
 			{
-				var flowDirection = sourceController.EffectiveFlowDirection.ToFlowDirection();
-
-				if (flowDirection != controller.EffectiveFlowDirection.ToFlowDirection())
+				if (previousDirection.IsImplicit())
 				{
-					controller.EffectiveFlowDirection = flowDirection.ToEffectiveFlowDirection();
+					var flowDirection = sourceController.EffectiveFlowDirection.ToFlowDirection();
+
+					if (flowDirection != previousDirection.ToFlowDirection())
+					{
+						controller.EffectiveFlowDirection = flowDirection.ToEffectiveFlowDirection();
+					}
 				}
+
+				controller.EffectiveFlowDirection = controller.EffectiveFlowDirection;
 			}
 
-			controller.EffectiveFlowDirection = controller.EffectiveFlowDirection;
+#if IOS || MACCATALYST
+			// Remap when an explicit ancestor is removed so the ProgressBar clears its stale native direction.
+			if (target is ProgressBar { FlowDirection: FlowDirection.MatchParent } progressBar &&
+				previousDirection == controller.EffectiveFlowDirection)
+			{
+				progressBar.Handler?.UpdateValue(nameof(VisualElement.FlowDirection));
+			}
+#endif
 		}
 
 		internal static void SetFlowDirectionFromParent(Element child)

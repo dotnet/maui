@@ -55,7 +55,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			return;
 
 		// Check if it's a C# expression
-		if (CSharpExpressionHelpers.IsExpression(trimmed, name => TryResolveMarkupExtensionType(name, node.NamespaceResolver)))
+		if (CSharpExpressionHelpers.IsExpression(trimmed,
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out _),
+			name => TryResolveMarkupType(name, node.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation)))
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(trimmed))
@@ -66,8 +68,8 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 
 			// Extract expression code - single quotes are always transformed to double quotes
-			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed);
 			ResolveExpressionContext(parentNode, out var thisType, out var dataType);
+			var expressionCode = CSharpExpressionHelpers.GetExpressionCode(trimmed, Context.Compilation, dataType, thisType);
 			// Resolve xmlns prefixes (e.g., local:Helper → fully qualified) before ABP syntax (e.g., target.(Grid.Row) → Grid.GetRow(target)).
 			expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, node.NamespaceResolver, Context, dataType, thisType);
 			if (ReportStandaloneAttachedProperty(node, expressionCode))
@@ -95,8 +97,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		// Check if this is a C# expression (consolidates all detection logic)
 		var classification = CSharpExpressionHelpers.ClassifyExpression(
 			markupString, 
-			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
-			name => CanResolveAsProperty(name, thisType, dataType));
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out _),
+			name => CanResolveAsProperty(name, thisType, dataType),
+			name => TryResolveMarkupType(name, markupnode.NamespaceResolver, out var type) && type!.AcceptsPositionalMarkup(Context.Compilation));
 
 		// Report ambiguity warning if both markup extension and property exist
 		if (classification.IsAmbiguous && classification.Name != null)
@@ -120,7 +123,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			else
 			{
 				// Extract expression code - single quotes are always transformed to double quotes
-				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString);
+				var expressionCode = CSharpExpressionHelpers.GetExpressionCode(markupString, Context.Compilation, dataType, thisType);
 				// Resolve xmlns prefixes before ABP syntax so prefixed ABPs become fully qualified type names.
 				expressionCode = CSharpExpressionHelpers.ResolveXmlnsPrefixes(expressionCode, markupnode.NamespaceResolver, Context, dataType, thisType);
 				if (ReportStandaloneAttachedProperty(markupnode, expressionCode))
@@ -210,17 +213,17 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 		return true;
 	}
 
-	bool TryResolveMarkupExtensionType(string name, IXmlNamespaceResolver nsResolver)
+	bool TryResolveMarkupType(string name, IXmlNamespaceResolver nsResolver, out INamedTypeSymbol? type)
 	{
 		// Try to resolve FooExtension first, then Foo
 		var namespaceUri = nsResolver.LookupNamespace("") ?? "";
 		
 		var xmlTypeExt = new XmlType(namespaceUri, name + "Extension", null);
-		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlTypeExt.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		var xmlType = new XmlType(namespaceUri, name, null);
-		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out _))
+		if (xmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out type))
 			return true;
 
 		return false;

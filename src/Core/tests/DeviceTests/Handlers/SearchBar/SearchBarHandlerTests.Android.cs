@@ -16,39 +16,29 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
-		[Theory]
-		[InlineData(false)]
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
 		[InlineData(true)]
-		public Task SoftInputCanBeShownAgainAfterHiding(bool material3) =>
-			InvokeOnMainThreadAsync(async () =>
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
+		{
+			var changing = new SearchBarStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new SearchBarStub { Text = "Test", IsEnabled = !initiallyEnabled };
+
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
+
+			await InvokeOnMainThreadAsync(() =>
 			{
-				var searchBar = new SearchBarStub();
-				var handler = CreateSearchBarHandler(searchBar, material3);
-				var platformView = (View)handler.PlatformView;
-				var queryEditor = GetQueryEditText(handler);
+				var initialColor = changingHandler.QueryEditor.CurrentTextColor;
+				var expectedColor = expectedHandler.QueryEditor.CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
 
-				await platformView.AttachAndRun(async () =>
-				{
-					// Reacquire focus through the handler without replacing SearchView's query focus listener.
-					platformView.ClearFocus();
-					handler.Invoke(nameof(IView.Focus), new FocusRequest());
-					await AssertEventually(() => searchBar.IsFocused && queryEditor.IsFocused, timeout: 3000);
-					queryEditor.ShowSoftInput();
-					await queryEditor.WaitForKeyboardToShow(timeout: 3000);
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
 
-					for (var i = 0; i < 2; i++)
-					{
-						await searchBar.HideSoftInputAsync(default);
-						await queryEditor.WaitForKeyboardToHide(timeout: 3000);
-						Assert.True(searchBar.IsFocused);
-
-						Assert.True(await searchBar.ShowSoftInputAsync(default));
-						await queryEditor.WaitForKeyboardToShow(timeout: 3000);
-					}
-
-					await queryEditor.HideKeyboardForView(timeout: 3000);
-				});
+				Assert.Equal(expectedColor, changingHandler.QueryEditor.CurrentTextColor);
 			});
+		}
 
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
@@ -662,5 +652,39 @@ namespace Microsoft.Maui.DeviceTests
 
 			return !inputTypes.HasFlag(InputTypes.TextFlagNoSuggestions);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SoftInputCanBeShownAgainAfterHiding(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarStub();
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var platformView = (View)handler.PlatformView;
+				var queryEditor = GetQueryEditText(handler);
+
+				await platformView.AttachAndRun(async () =>
+				{
+					// Reacquire focus through the handler without replacing SearchView's query focus listener.
+					platformView.ClearFocus();
+					handler.Invoke(nameof(IView.Focus), new FocusRequest());
+					await AssertEventually(() => searchBar.IsFocused && queryEditor.IsFocused, timeout: 3000);
+					queryEditor.ShowSoftInput();
+					await queryEditor.WaitForKeyboardToShow(timeout: 3000);
+
+					for (var i = 0; i < 2; i++)
+					{
+						await searchBar.HideSoftInputAsync(default);
+						await queryEditor.WaitForKeyboardToHide(timeout: 3000);
+						Assert.True(searchBar.IsFocused);
+
+						Assert.True(await searchBar.ShowSoftInputAsync(default));
+						await queryEditor.WaitForKeyboardToShow(timeout: 3000);
+					}
+
+					await queryEditor.HideKeyboardForView(timeout: 3000);
+				});
+			});
 	}
 }

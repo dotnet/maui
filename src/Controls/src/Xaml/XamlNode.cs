@@ -51,6 +51,10 @@ class ValueNode(object value, IXmlNamespaceResolver namespaceResolver, int linen
 {
 	public object Value { get; set; } = value;
 
+#if __SOURCEGEN__
+	public int AttributeNameLength { get; set; }
+#endif
+
 	/// <summary>
 	/// Indicates that this ValueNode was created from an escaped markup string (e.g., "{}{Foo}").
 	/// When true, the Value should be treated as a literal and not processed as a C# expression.
@@ -64,7 +68,10 @@ class ValueNode(object value, IXmlNamespaceResolver namespaceResolver, int linen
 		=> new ValueNode(Value, NamespaceResolver, LineNumber, LinePosition)
 		{
 			IgnorablePrefixes = IgnorablePrefixes,
-			IsEscaped = IsEscaped
+			IsEscaped = IsEscaped,
+#if __SOURCEGEN__
+			AttributeNameLength = AttributeNameLength,
+#endif
 		};
 }
 

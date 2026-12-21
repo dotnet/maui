@@ -55,10 +55,13 @@ namespace Tests
 		[Theory]
 		[InlineData(-0.1f, null, null)]
 		[InlineData(1.1f, null, null)]
+		[InlineData(float.NaN, null, null)]
 		[InlineData(null, -0.1f, null)]
 		[InlineData(null, 2.1f, null)]
+		[InlineData(null, float.NaN, null)]
 		[InlineData(null, null, 0.05f)]
 		[InlineData(null, null, 2.1f)]
+		[InlineData(null, null, float.NaN)]
 		public async Task SpeakAsync_OptionOutOfRange_ReportsRange(float? volume, float? pitch, float? rate)
 		{
 			var options = new SpeechOptions { Volume = volume, Pitch = pitch, Rate = rate };
@@ -160,6 +163,31 @@ namespace Tests
 		public void ProsodyRate_DefaultRate_ReturnsMedium()
 		{
 			Assert.Equal("medium", TextToSpeechImplementation.ProsodyRate(1.0f));
+		}
+
+		[Theory]
+		[InlineData("abcdefghijkl", 4, "abcd", "efgh", "ijkl")]
+		[InlineData("abc,defg", 4, "abc,", "defg")]
+		[InlineData("abc,defg", 3, "abc", ",de", "fg")]
+		[InlineData("ab cdef", 4, "ab ", "cdef")]
+		[InlineData("abc\U0001F600def", 4, "abc", "\U0001F600de", "f")]
+		public void SplitSpeak_PreservesTextAndRespectsChunkLimit(string text, int max, params string[] expected)
+		{
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(expected, chunks);
+		}
+
+		[Fact]
+		public void SplitSpeak_HandlesLongTextAtAndroidLimit()
+		{
+			const int max = 4000;
+			var text = new string('a', 4500);
+
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(text, string.Concat(chunks));
+			Assert.All(chunks, chunk => Assert.InRange(chunk.Length, 1, max));
 		}
 
 		[Fact]

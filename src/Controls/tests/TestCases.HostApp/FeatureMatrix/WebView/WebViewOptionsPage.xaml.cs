@@ -100,6 +100,19 @@ public partial class WebViewOptionsPage : ContentPage
     </html>"
 		};
 	}
+	void LoadBundledHistoryPages_Clicked(object sender, EventArgs e)
+	{
+#if MACCATALYST
+		const string destination = "Contents/Resources/issue30381.html";
+#else
+		const string destination = "issue30381.html";
+#endif
+		_viewModel.Source = new HtmlWebViewSource
+		{
+			Html = $"<html><head><title>Multiple Pages Navigation</title></head><body><a href='{destination}'>Go to Page 2</a></body></html>"
+		};
+	}
+
 	private void AddTestCookie_Clicked(object sender, EventArgs e)
 	{
 		_viewModel.AddTestCookies();

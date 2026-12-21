@@ -280,8 +280,6 @@ namespace Microsoft.Maui.Graphics
 
 			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-'))
 			{
-				var previousCommand = _commandStack.Peek()?[0];
-
 				if (_lastCommand == 'M')
 				{
 					_commandStack.Push(command);
@@ -355,12 +353,12 @@ namespace Microsoft.Maui.Graphics
 				else if (_lastCommand == 'T')
 				{
 					_commandStack.Push(command);
-					HandleCommand('T', previousCommand);
+					HandleCommand('T');
 				}
 				else if (_lastCommand == 't')
 				{
 					_commandStack.Push(command);
-					HandleCommand('t', previousCommand);
+					HandleCommand('t');
 				}
 				else if (_lastCommand == 'A')
 				{
@@ -383,7 +381,7 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
-		private void HandleCommand(char command, char? previousCommand = null)
+		private void HandleCommand(char command)
 		{
 			if (command == 'M')
 			{
@@ -419,11 +417,11 @@ namespace Microsoft.Maui.Graphics
 			}
 			else if (command == 'T')
 			{
-				ReflectiveQuadTo(false, previousCommand);
+				ReflectiveQuadTo(false);
 			}
 			else if (command == 't')
 			{
-				ReflectiveQuadTo(true, previousCommand);
+				ReflectiveQuadTo(true);
 			}
 			else if (command == 'C')
 			{
@@ -470,7 +468,7 @@ namespace Microsoft.Maui.Graphics
 				System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
 			}
 
-			if (!(command == 'C' || command == 'c' || command == 's' || command == 'S'))
+			if (!IsCubicCommand(command) && !IsQuadCommand(command))
 			{
 				_lastCurveControlPoint = null;
 			}
@@ -559,22 +557,18 @@ namespace Microsoft.Maui.Graphics
 			_path.QuadTo(point1, point2);
 		}
 
-		private void ReflectiveQuadTo(bool isRelative, char? previousCommand)
+		private static bool IsCubicCommand(char command) =>
+			command == 'C' || command == 'c' || command == 'S' || command == 's';
+
+		private static bool IsQuadCommand(char command) =>
+			command == 'Q' || command == 'q' || command == 'T' || command == 't';
+
+		private void ReflectiveQuadTo(bool isRelative)
 		{
-			var lastPoint = _path.LastPoint;
-			var point1 = lastPoint;
-			var lastCurveControlPoint = _lastCurveControlPoint ?? default;
-			switch (previousCommand)
-			{
-				case 'Q':
-				case 'q':
-				case 'T':
-				case 't':
-					var dx = lastPoint.X - lastCurveControlPoint.X;
-					var dy = lastPoint.Y - lastCurveControlPoint.Y;
-					point1 = point1.Offset(dx, dy);
-					break;
-			}
+			var currentPoint = _relativePoint ?? _path.LastPoint;
+			var point1 = _lastCurveControlPoint is PointF lastControlPoint && IsQuadCommand(_lastCommand)
+				? GeometryUtil.GetOppositePoint(currentPoint, lastControlPoint)
+				: currentPoint;
 			var point2 = NewPoint(NextValue, NextValue, isRelative, true);
 			_lastCurveControlPoint = point1;
 			_path.QuadTo(point1, point2);
@@ -582,23 +576,17 @@ namespace Microsoft.Maui.Graphics
 
 		private void SmoothCurveTo(bool isRelative)
 		{
-			PointF? point1 = null;
+			var currentPoint = _relativePoint;
 			var point2 = NewPoint(NextValue, NextValue, isRelative, false);
-
-			// ReSharper disable ConvertIfStatementToNullCoalescingExpression
-			if (_lastCurveControlPoint == null && _relativePoint != null)
-			{
-				// ReSharper restore ConvertIfStatementToNullCoalescingExpression
-				point1 = GeometryUtil.GetOppositePoint((PointF)_relativePoint, point2);
-			}
-			else if (_relativePoint != null && _lastCurveControlPoint != null)
-			{
-				point1 = GeometryUtil.GetOppositePoint((PointF)_relativePoint, (PointF)_lastCurveControlPoint);
-			}
-
 			var point3 = NewPoint(NextValue, NextValue, isRelative, true);
-			if (point1 != null)
-				_path.CurveTo((PointF)point1, point2, point3);
+			if (currentPoint is PointF start)
+			{
+				var point1 = _lastCurveControlPoint is PointF lastControlPoint && IsCubicCommand(_lastCommand)
+					? GeometryUtil.GetOppositePoint(start, lastControlPoint)
+					: start;
+				_path.CurveTo(point1, point2, point3);
+			}
+
 			_lastCurveControlPoint = point2;
 		}
 

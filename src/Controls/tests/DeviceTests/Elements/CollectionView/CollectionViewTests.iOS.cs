@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -25,6 +26,728 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
+			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ResumeActivityIndicatorsSkipsSwipeActions(bool clearUnusedDirection) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var swipeView = new SwipeView { Content = new Label(), BindingContext = new object() };
+				if (clearUnusedDirection)
+					swipeView.LeftItems = null;
+
+				TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+			});
+
+		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 300).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var indicator = new ActivityIndicator
+					{
+						IsRunning = true,
+						WidthRequest = 32,
+						HeightRequest = 32,
+						HorizontalOptions = LayoutOptions.Center,
+						VerticalOptions = LayoutOptions.Center
+					};
+					return wrapInGrid ? new Grid { indicator } : (View)indicator;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				await AssertEventually(() => platformView.VisibleCells.Length > 0);
+				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
+				var visibleItems = new Dictionary<UICollectionViewCell, nint>();
+				var reusedCell = false;
+
+				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
+				{
+					collectionView.ScrollTo(index, position: ScrollToPosition.Start, animate: false);
+					await AssertEventually(() =>
+					{
+						var paths = platformView.IndexPathsForVisibleItems;
+						if (!paths.Any(path => path.Item == index))
+							return false;
+
+						visibleItems.Clear();
+						foreach (var path in paths)
+						{
+							var cell = platformView.CellForItem(path);
+							// A partially visible cell can have its centered spinner outside the viewport.
+							if (cell?.Window is null || cell.Frame.IsEmpty || !platformView.Bounds.Contains(cell.Frame))
+								continue;
+
+							var root = Assert.Single(cell.ContentView.Subviews);
+							var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
+							if (indicator.Hidden || !indicator.IsAnimating)
+								return false;
+
+							visibleItems.Add(cell, path.Item);
+						}
+
+						return visibleItems.Count > 0;
+					}, message: $"Item {index} should be visible and spinners in fully visible cells should be animating and not hidden.");
+
+					foreach (var (cell, item) in visibleItems)
+					{
+						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != item)
+							reusedCell = true;
+						displayedItems[cell] = item;
+					}
+				}
+
+				Assert.True(reusedCell, "At least one native cell should have displayed two different items.");
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, root))
+						return;
+
+					var rootHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = rootHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				cell.Bind(new DataTemplate(() => root), new object(), collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Superview);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(root.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindAllowsSameTemplateRecovery(bool rebind)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var abandoned = new Grid { new Label { Text = "Old item" } };
+				var replacement = new Grid { new Label { Text = "New item" } };
+				var created = 0;
+				var template = new DataTemplate(() => created++ == 0 ? abandoned : replacement);
+				var disconnectingContext = new object();
+				var recoveredContext = new object();
+
+				if (rebind)
+				{
+					cell.Bind(template, new object(), collectionView);
+					cell.Unbind();
+					Assert.Null(abandoned.Parent);
+					Assert.NotNull(abandoned.Handler);
+
+					abandoned.BindingContextChanged += (_, _) =>
+					{
+						if (ReferenceEquals(abandoned.BindingContext, disconnectingContext))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, abandoned))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+
+				cell.Bind(template, disconnectingContext, collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(abandoned.Parent);
+				Assert.Null(abandoned.Handler);
+				Assert.Null(cell.CurrentTemplate);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				cell.Bind(template, recoveredContext, collectionView);
+
+				Assert.Equal(2, created);
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(Assert.Single(cell.ContentView.Subviews), cell.PlatformView);
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingSupplementaryViewClearsContextBeforeRemovingChild(bool templated)
+		{
+			SetupBuilder();
+			var context = new object();
+			var collectionView = new CollectionView { BindingContext = context };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				HandlerProperties.SetDisconnectPolicy(header, HandlerDisconnectPolicy.Manual);
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), context, collectionView);
+				else
+					cell.Bind(header, collectionView);
+				Assert.Same(context, header.BindingContext);
+				Assert.Same(collectionView, header.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+				var headerHandler = header.Handler;
+				var oldPlatformView = cell.PlatformView;
+
+				var notifications = new List<string>();
+				header.BindingContextChanged += (_, _) =>
+				{
+					Assert.Null(header.BindingContext);
+					Assert.Same(collectionView, header.Parent);
+					notifications.Add(nameof(header.BindingContextChanged));
+				};
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						Assert.Null(header.BindingContext);
+						Assert.Same(cell.ContentView, oldPlatformView.Superview);
+						notifications.Add(nameof(collectionView.ChildRemoved));
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Equal(new[] { nameof(header.BindingContextChanged), nameof(collectionView.ChildRemoved) }, notifications);
+				Assert.Null(header.Parent);
+				Assert.Null(oldPlatformView.Superview);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task ReplacingSupplementaryViewDisconnectsOnlyRetiredTemplateDescendants(bool templated, bool reparentOnContextChange)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var newParent = new Grid();
+				if (templated)
+				{
+					cell.Bind(new DataTemplate(() =>
+					{
+						var root = new Grid { child };
+						if (reparentOnContextChange)
+						{
+							root.BindingContextChanged += (sender, _) =>
+							{
+								if (sender is Grid { BindingContext: null } detachedRoot)
+								{
+									collectionView.RemoveLogicalChild(detachedRoot);
+									newParent.AddLogicalChild(detachedRoot);
+								}
+							};
+						}
+
+						return root;
+					}), new object(), collectionView);
+				}
+				else
+					cell.Bind(new Grid { child }, collectionView);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				if (templated && !reparentOnContextChange)
+					Assert.Null(child.Handler);
+				else
+					Assert.Same(childHandler, child.Handler);
+				if (reparentOnContextChange)
+					Assert.Same(newParent, child.Parent.Parent);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryReplacementRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+				var underlying = cell.PlatformHandler.PlatformView;
+				Assert.Same(cell.ContentView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				header.BindingContextChanged += (_, _) =>
+				{
+					if (header.BindingContext is not null)
+						return;
+
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				var replacement = new Label { Text = "New header" };
+				var replacementTemplate = new DataTemplate(() => replacement);
+				cell.Bind(replacementTemplate, new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(header.Handler);
+				Assert.Null(wrapper.Superview);
+				Assert.Null(underlying.Superview);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				var recoveredContext = new object();
+				cell.Bind(replacementTemplate, recoveredContext, collectionView);
+
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(cell.PlatformView, Assert.Single(cell.ContentView.Subviews));
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingTemplatedSupplementaryViewPreservesContextWhenReparentedOnRemoval()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				Assert.Same(collectionView, header.Parent);
+				var headerHandler = header.Handler;
+				var childHandler = child.Handler;
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				var oldPlatformView = cell.PlatformView;
+
+				var newContext = new object();
+				var newParent = new Grid();
+				using var newPlatformParent = new UIView();
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						newParent.AddLogicalChild(header);
+						header.BindingContext = newContext;
+						newPlatformParent.AddSubview(oldPlatformView);
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Same(newParent, header.Parent);
+				Assert.Same(newContext, header.BindingContext);
+				Assert.Same(newContext, child.BindingContext);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(newPlatformParent, oldPlatformView.Superview);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task DisconnectingOwnerDuringSupplementaryBindDisconnectsOnlyTemplateHandlers(bool templated, bool duringRealization)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				var disconnected = false;
+				UIView attachedPlatformView = null;
+
+				void DisconnectOwner()
+				{
+					if (disconnected)
+						return;
+
+					disconnected = true;
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+					((IElementHandler)handler).DisconnectHandler();
+					if (templated && !duringRealization)
+					{
+						Assert.Null(header.Handler);
+						Assert.Null(child.Handler);
+					}
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, header))
+						{
+							attachedPlatformView = cell.PlatformView;
+							Assert.Same(cell.ContentView, attachedPlatformView.Superview);
+							DisconnectOwner();
+						}
+					};
+
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				else
+					cell.Bind(header, collectionView);
+
+				Assert.True(disconnected);
+				Assert.Null(collectionView.Handler);
+				if (templated)
+				{
+					Assert.Null(header.Handler);
+					Assert.Null(child.Handler);
+					Assert.Null(cell.PlatformView);
+					Assert.Null(cell.CurrentTemplate);
+					if (duringRealization)
+						Assert.Null(header.Parent);
+					else
+						Assert.Null(attachedPlatformView.Superview);
+				}
+				else
+				{
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryRealizationPreservesAdoptedTemplate()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+			var destination = new Grid();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				IElementHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				child.HandlerChanged += (_, _) =>
+				{
+					if (child.Handler is null || childHandler is not null)
+						return;
+
+					headerHandler = header.Handler;
+					childHandler = child.Handler;
+					destination.Add(header);
+					((IElementHandler)handler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				Assert.Null(collectionView.Handler);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, header.ToPlatform(MauiContext).Superview);
+				Assert.Null(cell.PlatformView);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryBindPreservesAdoptedWrappedTemplate()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var destination = new Grid();
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black }, Children = { child } };
+				IPlatformViewHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				UIView wrapper = null;
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, header))
+						return;
+
+					headerHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(header.Handler);
+					childHandler = Assert.IsAssignableFrom<IElementHandler>(child.Handler);
+					wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = headerHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+
+					Assert.True(collectionView.RemoveLogicalChild(header));
+					destination.Add(header);
+					Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Null(cell.PlatformView);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task CollectionViewDoesNotAdjustContentInsetsByDefault()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var nativeCollectionView = handler.Controller.CollectionView;
+
+				Assert.Equal(
+					UIScrollViewContentInsetAdjustmentBehavior.Never,
+					nativeCollectionView.ContentInsetAdjustmentBehavior);
+			});
+		}
+
+#if IOS
+		[Fact]
+		public async Task CollectionViewKeepsFirstItemBelowNavigationBarWithAutomaticInsets()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, AutomaticInsetsCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", HeightRequest = 50 }),
+				ItemsSource = Enumerable.Range(0, 100).ToArray()
+			};
+			var page = new ContentPage
+			{
+				Title = "CollectionView insets",
+				SafeAreaEdges = SafeAreaEdges.None,
+				Content = collectionView
+			};
+			var navigationPage = new NavigationPage(page)
+			{
+				BarBackgroundColor = Colors.Transparent
+			};
+
+			await CreateHandlerAndAddToWindow(navigationPage, async () =>
+			{
+				var handler = Assert.IsType<AutomaticInsetsCollectionViewHandler>(collectionView.Handler);
+				var nativeCollectionView = handler.Controller.CollectionView;
+				var navigationController = Assert.IsAssignableFrom<UINavigationController>(
+					((IPlatformViewHandler)navigationPage.Handler).ViewController);
+				var bar = navigationController.NavigationBar;
+				using var firstItem = NSIndexPath.FromItemSection(0, 0);
+
+				Assert.Equal(UIScrollViewContentInsetAdjustmentBehavior.Always,
+					nativeCollectionView.ContentInsetAdjustmentBehavior);
+				Assert.False(navigationController.NavigationBarHidden);
+				await AssertEventually(() => bar.Window is not null && bar.Bounds.Height > 0 &&
+					nativeCollectionView.Window == bar.Window && nativeCollectionView.AdjustedContentInset.Top > 0 &&
+					nativeCollectionView.CellForItem(firstItem) is not null,
+					message: "The navigation bar and the opted-in collection did not lay out with an adjusted top inset.");
+
+				AssertFirstItemBelowBar();
+
+				nativeCollectionView.SetContentOffset(new CGPoint(nativeCollectionView.ContentOffset.X, 250), false);
+				Assert.True(nativeCollectionView.ContentOffset.Y > 0, "The collection must be scrolled before replacing its source.");
+
+				collectionView.ItemsSource = Enumerable.Range(100, 90).ToArray();
+
+				Assert.InRange((double)(nativeCollectionView.ContentOffset.Y + nativeCollectionView.AdjustedContentInset.Top), -0.5, 0.5);
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(0) == 90 &&
+					nativeCollectionView.CellForItem(firstItem) is not null,
+					message: "The collection did not lay out its first cell after replacing ItemsSource.");
+				AssertFirstItemBelowBar();
+
+				void AssertFirstItemBelowBar()
+				{
+					var window = nativeCollectionView.Window;
+					var barFrame = bar.ConvertRectToView(bar.Bounds, window);
+					var collectionFrame = nativeCollectionView.ConvertRectToView(nativeCollectionView.Bounds, window);
+					var cell = Assert.IsAssignableFrom<UICollectionViewCell>(nativeCollectionView.CellForItem(firstItem));
+					var cellFrame = cell.ConvertRectToView(cell.Bounds, window);
+
+					Assert.True(collectionFrame.Top < barFrame.Bottom - 0.5, "The collection must extend beneath the navigation bar.");
+					Assert.True(nativeCollectionView.AdjustedContentInset.Top > 0);
+					Assert.True(cellFrame.Top >= barFrame.Bottom - 0.5,
+						$"The first cell starts at y={cellFrame.Top}, under the navigation bar that ends at y={barFrame.Bottom}.");
+				}
+			});
+		}
+
+		public class AutomaticInsetsCollectionViewHandler : CollectionViewHandler2
+		{
+			protected override ItemsViewController2<ReorderableItemsView> CreateController(
+				ReorderableItemsView itemsView, UICollectionViewLayout layout) =>
+				new AutomaticInsetsCollectionViewController(itemsView, layout);
+		}
+
+		class AutomaticInsetsCollectionViewController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
+			: ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout)
+		{
+			public override void LoadView()
+			{
+				base.LoadView();
+				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Always;
+			}
+		}
+#endif
+
+		[Fact]
+		public async Task DisconnectingOwnerCleansUpDescendantAfterOrdinaryCellUnbind()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var child = new Label { Text = "Item" };
+				var root = UnbindCell(collectionView, child);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.True(IsAlive(root));
+				Assert.NotNull(child.Handler);
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(child.Handler);
+			});
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference<Grid> UnbindCell(CollectionView owner, Label child)
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { child };
+				cell.Bind(new DataTemplate(() => root), new object(), owner);
+				Assert.Same(owner, root.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Unbind();
+
+				Assert.Null(root.Parent);
+				Assert.Same(childHandler, child.Handler);
+				return new(root);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static bool IsAlive(WeakReference<Grid> root) => root.TryGetTarget(out _);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
@@ -1371,6 +2094,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HiddenAncestorDoesNotRealizeAllItems()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					handlers.AddHandler<Microsoft.Maui.Controls.ContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			const int itemCount = 300;
+			int created = 0;
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				VerticalOptions = LayoutOptions.Start,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					created++;
+					var label = new Label { Padding = new Thickness(8, 12) };
+					label.SetBinding(Label.TextProperty, ".");
+					return new Microsoft.Maui.Controls.ContentView { Content = label };
+				})
+			};
+			var panel = new Microsoft.Maui.Controls.ContentView { Content = collectionView };
+			var root = new Grid { WidthRequest = 300, HeightRequest = 400 };
+			root.Add(panel);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(root, async _ =>
+			{
+				await Task.Delay(500);
+				panel.IsVisible = false;
+				await Task.Delay(500);
+
+				collectionView.ItemsSource = Enumerable.Range(1, itemCount).Select(i => $"Item {i}").ToList();
+				await Task.Delay(1000);
+				int createdWhileHidden = created;
+
+				panel.IsVisible = true;
+				await Task.Delay(1000);
+
+				Assert.InRange(createdWhileHidden, 0, 50);
+				Assert.InRange(created, 1, 50);
+			});
+		}
+
 		class CollectionViewStringGroup : ObservableCollection<string>
 		{
 			public string GroupHeader { get; private set; }
@@ -1937,6 +2711,192 @@ namespace Microsoft.Maui.DeviceTests
 				Labels.Add(new(label));
 				return label;
 			}
+		}
+
+		[Fact(DisplayName = "CollectionView ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath() =>
+#pragma warning disable CS0618 // The legacy handler is still supported and has the same ScrollTo code path.
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler>();
+#pragma warning restore CS0618
+
+		[Fact(DisplayName = "CollectionViewHandler2 ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath2() =>
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler2>();
+
+		async Task ScrollToDoesNotDisposeEqualIndexPathHelper<THandler>()
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 20).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(collectionView.Frame, collectionView);
+
+				// Small index paths are tagged pointers, so this shares its managed wrapper with the
+				// index path ScrollTo creates for item 0. Other components (e.g. Shell flyout cells)
+				// may hold such a path; ScrollTo must not dispose it (issue #41588).
+				var heldElsewhere = NSIndexPath.FromItemSection(0, 0);
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+
+				collectionView.ScrollTo(10, animate: false);
+				collectionView.ScrollTo(0, animate: false);
+
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+				Assert.Equal(0, (int)heldElsewhere.Item);
+				GC.KeepAlive(heldElsewhere);
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task RemeasuringVisibleItemDoesNotScrollToFirstItem(ItemsLayoutOrientation orientation)
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = CreateResizableItems();
+			var collectionView = CreateResizableItemsCollectionView(items, orientation);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				double Offset() => orientation == ItemsLayoutOrientation.Horizontal ? nativeView.ContentOffset.X : nativeView.ContentOffset.Y;
+
+				var cell = await ScrollToResizableItem(collectionView, nativeView, Offset);
+				Assert.IsType<TemplatedCell2>(cell);
+				items[52].Size = 140;
+
+				await Task.Delay(1000);
+
+				Assert.True(Offset() > 500, $"Expected the scroll position to be kept away from the first item, but the offset was {Offset()}.");
+			});
+		}
+
+		[Theory]
+		[InlineData("Add")]
+		[InlineData("Insert")]
+		[InlineData("Remove")]
+#if !MACCATALYST
+		[InlineData("Replace")]
+#endif
+		public async Task KeepItemsInViewScrollsToFirstItemWhenItemsChange(string change)
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = CreateResizableItems();
+			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				double Offset() => nativeView.ContentOffset.Y;
+
+				await ScrollToResizableItem(collectionView, nativeView, Offset);
+
+				switch (change)
+				{
+					case "Add":
+						items.Add(new ResizableItem());
+						break;
+					case "Insert":
+						items.Insert(52, new ResizableItem());
+						break;
+					case "Remove":
+						items.RemoveAt(52);
+						break;
+					case "Replace":
+						items[52] = new ResizableItem();
+						break;
+				}
+
+				await Task.Delay(1000);
+
+				Assert.Contains(nativeView.IndexPathsForVisibleItems, path => path.Item == 0);
+			});
+		}
+
+		void SetupItemRemeasureBuilder()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				});
+			});
+		}
+
+		static ObservableCollection<ResizableItem> CreateResizableItems() =>
+			new(Enumerable.Range(0, 100).Select(_ => new ResizableItem()));
+
+		static CollectionView CreateResizableItemsCollectionView(ObservableCollection<ResizableItem> items, ItemsLayoutOrientation orientation)
+		{
+			var isHorizontal = orientation == ItemsLayoutOrientation.Horizontal;
+			return new CollectionView
+			{
+				HeightRequest = 450,
+				WidthRequest = 300,
+				ItemsLayout = new LinearItemsLayout(orientation),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { Text = "Item" };
+					label.SetBinding(isHorizontal ? VisualElement.WidthRequestProperty : VisualElement.HeightRequestProperty, nameof(ResizableItem.Size));
+					return label;
+				})
+			};
+		}
+
+		static async Task<UICollectionViewCell> ScrollToResizableItem(CollectionView collectionView, UICollectionView nativeView, Func<double> offset)
+		{
+			await Task.Delay(1000);
+			collectionView.ScrollTo(50, position: ScrollToPosition.Start, animate: false);
+			await Task.Delay(1500);
+
+			Assert.True(offset() > 1000, $"Expected to start scrolled to the middle of the list, but the offset was {offset()}.");
+
+			var cell = nativeView.CellForItem(NSIndexPath.FromItemSection(52, 0));
+			Assert.NotNull(cell);
+			return cell;
+		}
+
+		class ResizableItem : INotifyPropertyChanged
+		{
+			double _size = 100;
+
+			public double Size
+			{
+				get => _size;
+				set
+				{
+					_size = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Size)));
+				}
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
 		}
 
 		[Fact]

@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Platform
 		readonly HashSet<WindowInsetsAnimationCompat> _runningImeAnimations = [];
 		bool _imeAnimationStateInitialized;
 		bool _shouldApplyAnimatedImeInsets;
+		bool _shouldApplyAnimatedImeClosingInsets;
 		int _lastImeInsetBottom = -1;
 
 		// Explicitly tracked (rather than derived from _runningImeAnimations.Count) so the gate
@@ -559,6 +560,7 @@ namespace Microsoft.Maui.Platform
 
 			var imeInsetBottom = insets.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
 			var isImeOpening = _lastImeInsetBottom >= 0 && imeInsetBottom > _lastImeInsetBottom;
+			var isImeClosing = imeInsetBottom < _lastImeInsetBottom;
 			_lastImeInsetBottom = imeInsetBottom;
 
 			foreach (var view in _imeAnimationViews)
@@ -566,7 +568,7 @@ namespace Microsoft.Maui.Platform
 				if (view is ICrossPlatformLayoutBacking { CrossPlatformLayout: { } crossPlatformLayout } && view.Context is Context context)
 				{
 					InitializeImeAnimationState(view, context);
-					if (_shouldApplyAnimatedImeInsets &&
+					if ((_shouldApplyAnimatedImeInsets || (_shouldApplyAnimatedImeClosingInsets && isImeClosing)) &&
 						SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
 							insets,
 							crossPlatformLayout,
@@ -662,6 +664,7 @@ namespace Microsoft.Maui.Platform
 			_pendingFocusedViewRequests.Clear();
 			_imeAnimationStateInitialized = false;
 			_shouldApplyAnimatedImeInsets = false;
+			_shouldApplyAnimatedImeClosingInsets = false;
 			_lastImeInsetBottom = -1;
 
 			if (!_reapplyInsetsWhenAnimationEnds)
@@ -767,6 +770,7 @@ namespace Microsoft.Maui.Platform
 				_pendingFocusedViewRequests.Clear();
 				_imeAnimationStateInitialized = false;
 				_shouldApplyAnimatedImeInsets = false;
+				_shouldApplyAnimatedImeClosingInsets = false;
 				_lastImeInsetBottom = -1;
 
 				// Exemptions only apply to the animation during which the view attached
@@ -789,6 +793,7 @@ namespace Microsoft.Maui.Platform
 			if ((view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? context.GetActivity()?.Window?.Attributes) is WindowManagerLayoutParams attributes)
 			{
 				_shouldApplyAnimatedImeInsets = ShouldApplyAnimatedImeInsets(attributes.SoftInputMode);
+				_shouldApplyAnimatedImeClosingInsets = (attributes.SoftInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 			}
 		}
 

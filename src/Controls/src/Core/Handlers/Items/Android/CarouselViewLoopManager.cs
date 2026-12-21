@@ -11,6 +11,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		ScrollToRequestEventArgs _pendingScrollTo;
 		bool _pendingReplayPosted;
 
+		public bool HasPendingScrollTo => _pendingScrollTo != null;
+
 		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
@@ -33,27 +35,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void CheckPendingScrollToEvents(RecyclerView recyclerView)
 		{
-			if (_pendingScrollTo is null || _pendingReplayPosted ||
-				recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
+			// A jump requested inside OnLayout can be consumed by the layout already in progress.
+			if (recyclerView.IsInLayout)
 				return;
 
-			// A jump requests another layout, which can be lost during the current traversal.
+			if (recyclerView is not MauiCarouselRecyclerView mauiRecyclerView)
+				return;
+
+			if (_pendingScrollTo is { } request)
+			{
+				ClearPendingScrollTo();
+				mauiRecyclerView.ReplayPendingScrollTo(request);
+			}
+		}
+
+		// A jump requested during layout needs another layout, which the current traversal can consume.
+		public void PostPendingScrollToReplay(RecyclerView recyclerView)
+		{
+			if (_pendingScrollTo is null || _pendingReplayPosted)
+				return;
+
 			_pendingReplayPosted = recyclerView.Post(() =>
 			{
 				_pendingReplayPosted = false;
-				if (_pendingScrollTo is not { } args || !recyclerView.IsAttachedToWindow)
-				{
-					return;
-				}
-
-				_pendingScrollTo = null;
-				mauiRecyclerView.ScrollTo(args);
+				if (recyclerView.IsAttachedToWindow)
+					CheckPendingScrollToEvents(recyclerView);
 			});
 		}
 
 		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;
 
-		public void ClearPendingScrollToEvents() => _pendingScrollTo = null;
+		public void ClearPendingScrollTo() => _pendingScrollTo = null;
 
 		public int GetGoToIndex(RecyclerView recyclerView, int newPosition)
 		{

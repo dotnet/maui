@@ -39,7 +39,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/>.
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -51,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>
 		/// Gets or sets an optional parameter to pass to the <see cref="Converter"/>.
@@ -204,8 +207,7 @@ namespace Microsoft.Maui.Controls
 
 			if (ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty))
 			{
-				// When bound to BindingContextProperty, the context passed in is the target's own BindingContext
-				// (i.e. the result of this binding); the inherited context is stored in Context instead (#10792).
+				// For a BindingContext target, prefer the inherited input over a possibly resolved context (#10792).
 				// The target value is computed right below, so don't let each child binding update it on its own.
 				// This is restricted to BindingContext: for other targets, child updates must keep flowing so that
 				// a value previously written at ManualValueSetter specificity gets replaced by the new context's one.
@@ -260,7 +262,7 @@ namespace Microsoft.Maui.Controls
 			if (valuearray != null && Converter != null)
 				value = Converter.Convert(valuearray, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, out var formatted))
+			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, StringFormatCulture, out var formatted))
 				return formatted;
 
 			if (ReferenceEquals(BindableProperty.UnsetValue, value))
@@ -286,6 +288,34 @@ namespace Microsoft.Maui.Controls
 		void OnBindingChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!_applying)
+				Apply(fromTarget: false);
+		}
+
+		internal void RefreshBindingsFromContext()
+		{
+			if (_applying || _proxyObject is null || _bpProxies is null)
+				return;
+
+			var proxy = _proxyObject;
+			var properties = _bpProxies;
+			_applying = true;
+			try
+			{
+				// Keep the cached proxy values of bindings that must not be reapplied.
+				for (int i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxy, _proxyObject))
+						return;
+
+					proxy.RefreshBindingFromContext(properties[i]);
+				}
+			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (ReferenceEquals(proxy, _proxyObject))
 				Apply(fromTarget: false);
 		}
 

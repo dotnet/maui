@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Platform
 				searchView.GetFirstChildOfType<EditText>() is EditText editText)
 			{
 				if (entry.TextColor is null)
-					editText.SetTextColor(color);
+					editText.UpdateTextColor(entry);
 
 				var searchMagIconImage = searchView.FindViewById<ImageView>(Resource.Id.search_mag_icon);
 				SafeSetTint(searchMagIconImage, color);

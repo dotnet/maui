@@ -68,21 +68,24 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public static Matrix AsMatrix(this Matrix3x2 transform)
 		{
-			var values = new float[9];
+			var matrix = new Matrix();
+			matrix.SetFromMatrix3x2(transform, new float[9]);
+			return matrix;
+		}
 
+		internal static void SetFromMatrix3x2(this Matrix matrix, Matrix3x2 transform, float[] values)
+		{
 			values[Matrix.MscaleX] = transform.M11;
 			values[Matrix.MskewX] = transform.M21;
-			values[Matrix.MtransY] = transform.M31;
+			values[Matrix.MtransX] = transform.M31;
 			values[Matrix.MskewY] = transform.M12;
 			values[Matrix.MscaleY] = transform.M22;
-			values[Matrix.MtransX] = transform.M32;
+			values[Matrix.MtransY] = transform.M32;
 			values[Matrix.Mpersp0] = 0; // 6
 			values[Matrix.Mpersp1] = 0; // 7
 			values[Matrix.Mpersp2] = 1; // 8
 
-			var matrix = new Matrix();
 			matrix.SetValues(values);
-			return matrix;
 		}
 
 		public static Path AsAndroidPath(

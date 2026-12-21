@@ -275,6 +275,10 @@ namespace Microsoft.Maui.Handlers
 		private protected override void OnDisconnecting()
 		{
 #if WINDOWS
+			// Unfocused handlers and triggers can map properties while clearing focus.
+			// Run them before ElementHandler clears PlatformView.
+			UpdateIsFocused(false);
+
 			// Preserve the Windows wrapper and its visual-tree position across handler reconnects.
 			// ReconnectContainer attaches the newly created platform view to this same wrapper.
 			// Removing it here would force SetupContainer to create a replacement wrapper.
@@ -480,9 +484,21 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 #if IOS || MACCATALYST
-			MapInputTransparentToContainer(handler, view);
+			bool mapReadOnlyEntryInteraction = view is IEntry { IsReadOnly: true } &&
+				handler.PlatformView is Platform.MauiTextField { ReadOnlyEntryGesturesEnabled: true };
+			if (!mapReadOnlyEntryInteraction)
+			{
+				MapInputTransparentToContainer(handler, view);
+			}
 #endif
 			((PlatformView?)handler.PlatformView)?.UpdateIsEnabled(view);
+
+#if IOS || MACCATALYST
+			if (mapReadOnlyEntryInteraction)
+			{
+				handler.UpdateValue(nameof(IView.InputTransparent));
+			}
+#endif
 		}
 
 		/// <summary>
