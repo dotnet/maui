@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Android.Views;
 using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -10,6 +11,165 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task NativeCaptionSurvivesUnsetContentAndIsRestoredWhenCleared()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub();
+				var handler = new NativeCaptionCheckBoxHandler();
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(checkBox);
+				var native = GetNativeCheckBox(handler);
+				Assert.Equal("Native caption", native.Text);
+				var nativeSize = native.TextSize;
+
+				checkBox.Content = "MAUI caption";
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal("MAUI caption", native.Text);
+
+				checkBox.Content = new LabelStub { Text = "View content" };
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal(string.Empty, native.Text);
+
+				checkBox.Content = null;
+				handler.UpdateValue(nameof(ICheckBoxContent.Content));
+				Assert.Equal("Native caption", native.Text);
+				Assert.Equal(nativeSize, native.TextSize);
+			});
+		}
+
+		sealed class NativeCaptionCheckBoxHandler : CheckBoxHandler
+		{
+			protected override AppCompatCheckBox CreatePlatformView()
+			{
+				var native = base.CreatePlatformView();
+				native.Text = "Native caption";
+				native.SetTextSize(global::Android.Util.ComplexUnitType.Px, 50);
+				return native;
+			}
+		}
+
+		[Fact]
+		public Task ReusedCheckBoxAppliesMinimumSizeToTheWholeContentRow()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new CheckBoxStub { Content = new LabelStub { Text = "First row" } });
+				var host = handler.ContainerView;
+				return host.AttachAndRun(() =>
+				{
+					var content = new LabelStub { Text = "Second row" };
+					handler.SetVirtualView(new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 });
+
+					var width = (int)host.Context.ToPixels(180);
+					var height = (int)host.Context.ToPixels(75);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost),
+						View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Same(host, handler.ContainerView);
+					Assert.Equal(width, host.MeasuredWidth);
+					Assert.Equal(height, host.MeasuredHeight);
+					Assert.True(child.Width > 0);
+					Assert.True(glyph.Width < width);
+					Assert.True(glyph.Height < height);
+				});
+			});
+		}
+
+		[Fact]
+		public Task MinimumWidthAppliesToTheWholeContentRow()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var checkBox = new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 };
+				var handler = CreateHandler(checkBox);
+				var host = handler.ContainerView;
+				// AttachAndRun sets a test minimum on the root it attaches.
+				var root = new global::Android.Widget.FrameLayout(host.Context);
+				root.AddView(host);
+				return root.AttachAndRun(() =>
+				{
+					var width = (int)host.Context.ToPixels(180);
+					var height = (int)host.Context.ToPixels(75);
+					Assert.Equal(width, host.MinimumWidth);
+					Assert.Equal(height, host.MinimumHeight);
+					var unbounded = View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost), unbounded);
+					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Equal(width, host.MeasuredWidth);
+					Assert.Equal(height, host.MeasuredHeight);
+					Assert.True(child.Width > 0);
+					Assert.True(glyph.Width < width);
+
+					checkBox.Content = null;
+					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+					Assert.Equal(width, glyph.MinimumWidth);
+					Assert.Equal(height, glyph.MinimumHeight);
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(FlowDirection.MatchParent)]
+		[InlineData(FlowDirection.RightToLeft)]
+		public Task RightToLeftContentIsPlacedBesideGlyph(FlowDirection flowDirection)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Content" };
+				var handler = CreateHandler(new CheckBoxStub { Content = content, FlowDirection = flowDirection });
+				var host = handler.ContainerView;
+				host.LayoutDirection = flowDirection == FlowDirection.MatchParent ? LayoutDirection.Rtl : LayoutDirection.Ltr;
+				return host.AttachAndRun(() =>
+				{
+					var width = (int)host.Context.ToPixels(220);
+					var height = (int)host.Context.ToPixels(60);
+					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+					host.Layout(0, 0, width, height);
+
+					var glyph = GetNativeCheckBox(handler);
+					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+					Assert.Equal(LayoutDirection.Rtl, glyph.LayoutDirection);
+					Assert.True(child.Width > 0);
+					Assert.True(child.Right < glyph.Left);
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(Visibility.Hidden, ViewStates.Invisible)]
+		[InlineData(Visibility.Collapsed, ViewStates.Gone)]
+		public Task ShowingCheckBoxPreservesContentVisibility(Visibility visibility, ViewStates nativeVisibility)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LabelStub { Text = "Hidden content", Visibility = visibility };
+				var checkBox = new CheckBoxStub { Content = content };
+				var handler = CreateHandler(checkBox);
+				var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
+				Assert.Equal(nativeVisibility, child.Visibility);
+
+				checkBox.Visibility = Visibility.Collapsed;
+				handler.UpdateValue(nameof(IView.Visibility));
+				Assert.Equal(ViewStates.Gone, handler.ContainerView.Visibility);
+
+				checkBox.Visibility = Visibility.Visible;
+				handler.UpdateValue(nameof(IView.Visibility));
+				Assert.Equal(ViewStates.Visible, handler.ContainerView.Visibility);
+				Assert.Equal(ViewStates.Visible, GetNativeCheckBox(handler).Visibility);
+				Assert.Equal(nativeVisibility, child.Visibility);
+			});
+		}
+
 		[Fact(DisplayName = "Disabled unchecked color is used when pressed state is present")]
 		public void DisabledUncheckedColorIsUsedWhenPressed()
 		{

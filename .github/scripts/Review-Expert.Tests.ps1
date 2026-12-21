@@ -18,7 +18,8 @@ BeforeAll {
     $scriptPath = Join-Path $PSScriptRoot 'Review-Expert.ps1'
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
     foreach ($name in 'Get-ExpertExpectedDimensions', 'Get-ExpertDimensionNames', 'Get-ExpertSeverity', 'Test-ExpertBlocking',
-        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertFindings', 'Assert-ExpertPath', 'Get-ExpertUnfinishedDimensions') {
+        'Get-ExpertDeclinedThreads', 'Find-ExpertDeclinedMatch', 'Get-ExpertFindings', 'Assert-ExpertPath', 'Get-ExpertUnfinishedDimensions',
+        'Test-ExpertRunTestsResult') {
         $function = $ast.Find({
                 param($node)
                 $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -104,6 +105,23 @@ Describe 'Get-ExpertExpectedDimensions' {
         $dimensions = Get-RoutedDimensions 'docs/design/HandlerResolution.md'
         $dimensions | Should -Not -Contain 12
         $dimensions | Should -Not -Contain 18
+    }
+}
+
+Describe 'Test-ExpertRunTestsResult' {
+    It 'drops a bot /review run-tests result comment: <Body>' -ForEach @(
+        @{ Body = "<!-- review-run-tests-all -->`n| Suite | Result |" }
+        @{ Body = "`n<!-- review-run-tests -->`n### UI tests" }
+    ) {
+        Test-ExpertRunTestsResult @{ user = @{ type = 'Bot' }; body = $Body } | Should -BeTrue
+    }
+
+    It 'keeps <Name>' -ForEach @(
+        @{ Name = 'a maintainer comment quoting the marker'; Type = 'User'; Body = '<!-- review-run-tests-all --> please look' }
+        @{ Name = 'an Autopilot status comment'; Type = 'Bot'; Body = '## MAUI Autopilot — Started' }
+        @{ Name = 'a readiness comment'; Type = 'Bot'; Body = '## MAUI Autopilot readiness — Not ready' }
+    ) {
+        Test-ExpertRunTestsResult @{ user = @{ type = $Type }; body = $Body } | Should -BeFalse
     }
 }
 

@@ -3636,6 +3636,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(bindable);
 		}
 
+		[Fact]
+		public void ListenerStaysInThe64ByteSizeClass()
+		{
+			// Every compiled binding allocates a listener per notifying part of its path. Sharing PropertyChanged handlers
+			// (#40903) added fields that pushed it from 64 to 80 bytes on 64-bit runtimes.
+			if (!Environment.Is64BitProcess)
+				return;
+
+			var type = typeof(TypedBindingSubscriptions).GetNestedType("Listener", System.Reflection.BindingFlags.NonPublic)!;
+			var listener = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 3; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				listener = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+				allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(64, allocated);
+			Assert.IsType(type, listener);
+		}
+
 		sealed class RefreshableLabel : Label
 		{
 			public void Refresh() => ApplyBindings();

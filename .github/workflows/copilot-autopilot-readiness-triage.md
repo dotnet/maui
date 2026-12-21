@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "MAUI Autopilot readiness triage #${{ github.event.issue.number || inputs.pr_number }}"
 description: |
   The MAUI Autopilot readiness gate's AI triage. When `/review run-tests` on a PR's latest commit fails,
   Two independent GPT-6.2 Sol passes classify each failure as caused by the PR or not (flaky, already
@@ -83,7 +85,10 @@ engine:
 
 tools:
   github:
-    toolsets: [pull_requests, repos, issues]
+    # Every tool schema is re-sent on each model call. In 10 sampled runs (2026-12-19/20) the triage called only
+    # pull_request_read, issue_read, search_issues and search_pull_requests (plus a no-op repository search); the
+    # repos toolset (28 KB of schema, ~7K tokens per call) went unused. Files are read from the checkout.
+    toolsets: [pull_requests, issues]
   edit:
   bash: ["git", "cat", "ls", "grep", "head", "tail", "wc", "jq", "sed", "awk", "sort", "uniq", "find", "diff", "echo", "test", "mkdir", "tee"]
 

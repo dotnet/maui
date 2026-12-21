@@ -49,6 +49,10 @@ namespace Microsoft.Maui.Platform
 		{
 		}
 
+		internal virtual UIView HostedViewParent => this;
+
+		internal virtual UIView? MeasurementView => Subviews is [var child, ..] ? child : null;
+
 		internal bool IsMeasureValid(double widthConstraint, double heightConstraint)
 		{
 			// Check the last constraints this View was measured with; if they're the same,
@@ -154,18 +158,16 @@ namespace Microsoft.Maui.Platform
 
 		public override CGSize SizeThatFits(CGSize size)
 		{
-			var subviews = Subviews;
+			var child = MeasurementView;
 			CGSize returnSize;
 
-			if (subviews.Length == 0)
+			if (child is null)
 			{
 				returnSize = base.SizeThatFits(size);
 			}
 
 			else
 			{
-				var child = subviews[0];
-
 				// Calling SizeThatFits on an ImageView always returns the image's dimensions, so we need to call the extension method
 				// This also affects ImageButtons
 				if (child is UIImageView imageView)
@@ -192,20 +194,18 @@ namespace Microsoft.Maui.Platform
 
 		internal CGSize SizeThatFitsWrapper(CGSize originalSpec, double virtualViewWidth, double virtualViewHeight, IView view)
 		{
-			var subviews = Subviews;
+			var child = MeasurementView;
 			CGSize returnSize;
 			var widthConstraint = IsExplicitSet(virtualViewWidth) ? virtualViewWidth : originalSpec.Width;
 			var heightConstraint = IsExplicitSet(virtualViewHeight) ? virtualViewHeight : originalSpec.Height;
 
-			if (subviews.Length == 0)
+			if (child is null)
 			{
 				returnSize = base.SizeThatFits(originalSpec);
 			}
 
 			else
 			{
-				var child = subviews[0];
-
 				if (child is UIImageView || (child is UIButton imageButton && imageButton.ImageView?.Image is not null && imageButton.CurrentTitle is null))
 				{
 					if (CrossPlatformLayout is not null)
