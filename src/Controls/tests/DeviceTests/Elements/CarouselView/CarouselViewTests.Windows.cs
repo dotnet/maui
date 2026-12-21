@@ -875,14 +875,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					carouselView.Loop = false;
 					carouselView.ScrollTo(requestedPosition, position: ScrollToPosition.Start, animate: false);
+					Assert.True(((CarouselViewHandler)carouselView.Handler).PlatformView.Items.Count > items.Length,
+						"The startup callback must return before detaching WinUI's repeating source.");
 				}
 			};
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				Assert.True(await Wait(() => !carouselView.Loop));
-				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+				Assert.True(await Wait(() => !carouselView.Loop && handler.PlatformView.Items.Count == items.Length));
 				Assert.Equal(requestedPosition, await WaitForCenteredPositionAsync(
 					handler, scrollViewer, requestedPosition, items[requestedPosition]));
 			});
