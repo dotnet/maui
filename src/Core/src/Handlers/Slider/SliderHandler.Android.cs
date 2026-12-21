@@ -122,11 +122,11 @@ namespace Microsoft.Maui.Handlers
 
 		sealed class MauiSeekBar : SeekBar
 		{
-			const InputSourceType EmulatedWheelTouchSource = InputSourceType.Touchscreen | InputSourceType.Stylus;
 			const int InvalidPointerId = -1;
 
 			readonly int _touchSlop;
 			MotionEvent? _pendingDown;
+			float _maximumVerticalMovement;
 			int _primaryPointerId = InvalidPointerId;
 			bool _ignoreTouchGesture;
 
@@ -147,12 +147,13 @@ namespace Microsoft.Maui.Handlers
 				{
 					ClearPendingDown();
 					_ignoreTouchGesture = false;
-					if (!Enabled || (int)e.Source != (int)EmulatedWheelTouchSource)
+					if (!Enabled || e.IsFromSource(InputSourceType.Mouse))
 					{
 						return base.OnTouchEvent(e);
 					}
 
 					_pendingDown = MotionEvent.Obtain(e);
+					_maximumVerticalMovement = 0;
 					_primaryPointerId = e.GetPointerId(0);
 					return true;
 				}
@@ -204,10 +205,13 @@ namespace Microsoft.Maui.Handlers
 
 				var deltaX = Math.Abs(e.GetX(pointerIndex) - down.GetX(0));
 				var deltaY = Math.Abs(e.GetY(pointerIndex) - down.GetY(0));
-				if (deltaY > _touchSlop && deltaY > deltaX)
+				_maximumVerticalMovement = Math.Max(_maximumVerticalMovement, deltaY);
+
+				if (action == MotionEventActions.Up &&
+					_maximumVerticalMovement > 0 &&
+					deltaX <= _touchSlop)
 				{
 					ClearPendingDown();
-					_ignoreTouchGesture = true;
 					return true;
 				}
 
@@ -217,6 +221,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				_pendingDown = null;
+				_maximumVerticalMovement = 0;
 				_primaryPointerId = InvalidPointerId;
 				using (down)
 				{
@@ -236,6 +241,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				_pendingDown?.Dispose();
 				_pendingDown = null;
+				_maximumVerticalMovement = 0;
 				_primaryPointerId = InvalidPointerId;
 			}
 		}

@@ -118,6 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(0f, -0.75f, false, InputSourceType.Touchscreen | InputSourceType.Stylus)] // Vertical swipe, as delivered by the emulator for wheel input.
+		[InlineData(0f, -0.02f, false, InputSourceType.Touchscreen | InputSourceType.Stylus)] // Short vertical movement below touch slop.
 		[InlineData(0.25f, 0f, true, InputSourceType.Touchscreen)] // Horizontal drag.
 		[InlineData(0f, 0f, true, InputSourceType.Touchscreen)] // Tap.
 		public Task TouchGestureChangesValueOnlyForTapOrHorizontalDrag(float horizontalTravel, float verticalTravel, bool changesValue, InputSourceType source)
@@ -142,11 +143,6 @@ namespace Microsoft.Maui.DeviceTests
 				var endY = startY + verticalTravel * height;
 
 				Dispatch(MotionEventActions.Down, 0, startX, startY);
-				if (source == InputSourceType.Touchscreen)
-				{
-					Assert.NotEqual(initialProgress, platformSlider.Progress);
-				}
-
 				if (horizontalTravel != 0 || verticalTravel != 0)
 				{
 					Dispatch(MotionEventActions.Move, 16, endX, endY);
@@ -178,6 +174,43 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(initialValue, slider.Value);
 						Assert.Equal(initialProgress, platformSlider.Progress);
 					}
+				}
+			});
+		}
+
+		[Fact]
+		public Task HorizontalDragAfterInitialVerticalMovementChangesValue()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new SliderStub { Maximum = 1, Value = 0.1 };
+				var platformSlider = GetNativeSlider(CreateHandler(slider));
+				var size = (int)platformSlider.Context!.ToPixels(320);
+				var height = size / 4;
+				platformSlider.Measure(
+					View.MeasureSpec.MakeMeasureSpec(size, MeasureSpecMode.Exactly),
+					View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+				platformSlider.Layout(0, 0, size, height);
+
+				var initialValue = slider.Value;
+				var downTime = SystemClock.UptimeMillis();
+				var startX = size / 2f;
+				var startY = height / 2f;
+				var verticalY = startY - height / 4f;
+				var horizontalX = startX + size / 4f;
+
+				Dispatch(MotionEventActions.Down, 0, startX, startY);
+				Dispatch(MotionEventActions.Move, 16, startX, verticalY);
+				Dispatch(MotionEventActions.Move, 32, horizontalX, verticalY);
+				Dispatch(MotionEventActions.Up, 48, horizontalX, verticalY);
+
+				Assert.NotEqual(initialValue, slider.Value);
+
+				void Dispatch(MotionEventActions action, int elapsed, float x, float y)
+				{
+					using var motion = MotionEvent.Obtain(downTime, downTime + elapsed, action, x, y, 0);
+					motion.SetSource(InputSourceType.Touchscreen | InputSourceType.Stylus);
+					Assert.True(platformSlider.DispatchTouchEvent(motion));
 				}
 			});
 		}
