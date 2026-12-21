@@ -4,8 +4,10 @@ using System.Threading.Tasks;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.Views;
 using Google.Android.Material.CheckBox;
 using Microsoft.Maui.Graphics;
+using ContentHost = Microsoft.Maui.Handlers.CheckBoxHandler.CheckBoxContentHost;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -16,10 +18,74 @@ namespace Microsoft.Maui.Handlers
 		ColorStateList? _appliedTint;
 		Drawable? _defaultBackground;
 		Drawable? _appliedBackground;
+		View? _backgroundTarget;
 		IImageSourceServiceResult<Drawable>? _backgroundImage;
 		CancellationTokenSource? _backgroundLoad;
 		uint _backgroundRequest;
-		bool _hasManagedBackground;
+		(Java.Lang.ICharSequence? Text, float Size)? _nativeCaption;
+
+		/// <inheritdoc/>
+		public override bool NeedsContainer =>
+			((IViewHandler)this).VirtualView is ICheckBoxContent { Content: IView } || base.NeedsContainer;
+
+		/// <inheritdoc/>
+		protected override void SetupContainer() =>
+			WrapperView.SetupContainer(PlatformView, Context, ContainerView, SetContainerView, static context => new ContentHost(context));
+
+		/// <inheritdoc/>
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is ContentHost host)
+			{
+				host.SetContent(null, null);
+			}
+
+			base.RemoveContainer();
+		}
+
+		partial void UpdateContent(object? content)
+		{
+			if (((IElementHandler)this).PlatformView is not MauiTriStateCheckBox native)
+			{
+				return;
+			}
+
+			var hadViewContent = ContainerView is ContentHost { HasContent: true };
+			CheckBoxHandler.UpdateCaption(this, native, content, ref _nativeCaption);
+			UpdateValue(nameof(IViewHandler.ContainerView));
+
+			if (ContainerView is ContentHost host)
+			{
+				var child = content as IView;
+				host.SetContent(child, child?.ToPlatformForHandler(MauiContext ??
+					throw new InvalidOperationException("TriStateCheckbox content requires a MAUI context.")));
+				host.UpdateContentFlowDirection(VirtualView);
+			}
+
+			if (hadViewContent != (ContainerView is ContentHost { HasContent: true }))
+			{
+				UpdateValue(nameof(IView.MinimumWidth));
+				UpdateValue(nameof(IView.MinimumHeight));
+				UpdateValue(nameof(IView.Background));
+			}
+		}
+
+		partial void DetachPlatformContent()
+		{
+			if (ContainerView is ContentHost host)
+			{
+				host.DetachContent();
+			}
+		}
+
+		static void MapContentFlowDirection(ITriStateCheckboxHandler handler, ITriStateCheckbox view)
+		{
+			ViewMapper.UpdateProperty(handler, view, nameof(IView.FlowDirection));
+			if (handler.ContainerView is ContentHost host)
+			{
+				host.UpdateContentFlowDirection(view);
+			}
+		}
 
 		protected override MauiTriStateCheckBox CreatePlatformView()
 		{
@@ -39,12 +105,18 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiTriStateCheckBox platformView)
 		{
+			if (ContainerView is ContentHost host)
+			{
+				host.SetContent(null, null);
+			}
+
+			CheckBoxHandler.UpdateCaption(this, platformView, null, ref _nativeCaption);
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
 			platformView.ToggleRequested -= OnToggleRequested;
 			RestoreDefaultTint(platformView);
 			++_backgroundRequest;
 			CancelBackgroundLoad();
-			RestoreDefaultBackground(platformView);
+			RestoreDefaultBackground();
 			base.DisconnectHandler(platformView);
 		}
 
@@ -52,7 +124,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			var elementHandler = (IElementHandler)handler;
 			if (elementHandler.PlatformView is not MauiTriStateCheckBox platformView)
+			{
 				return;
+			}
 
 			var paint = checkbox.Background;
 			if (handler is TriStateCheckboxHandler triStateHandler)
@@ -73,12 +147,25 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
+				var backgroundTarget = triStateHandler.ContainerView is ContentHost { HasContent: true } host
+					? (View)host : platformView;
+				if (triStateHandler._backgroundTarget is { } previous && !ReferenceEquals(previous, backgroundTarget))
+				{
+					triStateHandler.RestoreDefaultBackground();
+				}
+
 				if (paint is ImageSourcePaint { ImageSource: { IsEmpty: false } source })
-					triStateHandler.LoadBackgroundAsync(platformView, source).FireAndForget(handler);
+				{
+					triStateHandler.LoadBackgroundAsync(platformView, backgroundTarget, source).FireAndForget(handler);
+				}
 				else if (paint.IsNullOrEmpty() || paint is ImageSourcePaint)
-					triStateHandler.RestoreDefaultBackground(platformView);
+				{
+					triStateHandler.RestoreDefaultBackground();
+				}
 				else
-					triStateHandler.ApplyManagedBackground(platformView, paint);
+				{
+					triStateHandler.ApplyManagedBackground(backgroundTarget, paint);
+				}
 			}
 			else if (paint is ImageSourcePaint)
 			{
@@ -90,10 +177,12 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task LoadBackgroundAsync(MauiTriStateCheckBox platformView, IImageSource source)
+		async Task LoadBackgroundAsync(MauiTriStateCheckBox platformView, View backgroundTarget, IImageSource source)
 		{
 			if (platformView.Context is not { } context)
+			{
 				return;
+			}
 
 			using var load = new CancellationTokenSource();
 			_backgroundLoad = load;
@@ -112,7 +201,9 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				if (result is null)
+				{
 					return;
+				}
 
 				if (!ReferenceEquals(_backgroundLoad, load) ||
 					!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
@@ -122,12 +213,14 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				SetManagedBackground(platformView, result.Value, result);
+				SetManagedBackground(backgroundTarget, result.Value, result);
 			}
 			finally
 			{
 				if (ReferenceEquals(_backgroundLoad, load))
+				{
 					_backgroundLoad = null;
+				}
 			}
 		}
 
@@ -138,45 +231,53 @@ namespace Microsoft.Maui.Handlers
 			load?.Cancel();
 		}
 
-		void ApplyManagedBackground(MauiTriStateCheckBox platformView, Graphics.Paint? paint)
+		void ApplyManagedBackground(View target, Graphics.Paint? paint)
 		{
 			// Assign a separate drawable so a native ColorDrawable isn't mutated by SetBackgroundColor.
 			var transparent = paint.IsTransparent();
 			var background = transparent ? null : paint is SolidPaint { Color: { } color }
 				? new ColorDrawable(color.ToPlatform())
-				: paint.ToDrawable(platformView.Context);
+				: paint.ToDrawable(target.Context);
 			if (!transparent && background is null)
+			{
 				return;
+			}
 
-			SetManagedBackground(platformView, background);
+			SetManagedBackground(target, background);
 		}
 
-		void SetManagedBackground(MauiTriStateCheckBox platformView, Drawable? background,
+		void SetManagedBackground(View target, Drawable? background,
 			IImageSourceServiceResult<Drawable>? image = null)
 		{
 			var previous = _appliedBackground;
 			var previousImage = _backgroundImage;
-			var current = platformView.Background;
-			if (!_hasManagedBackground || !Equals(current, previous))
+			var current = target.Background;
+			if (_backgroundTarget is null || !Equals(current, previous))
+			{
 				_defaultBackground = current;
+			}
 
-			platformView.Background = background;
+			target.Background = background;
+			_backgroundTarget = target;
 			_appliedBackground = background;
 			_backgroundImage = image;
-			_hasManagedBackground = true;
 			ReleaseBackground(previous, previousImage);
 		}
 
-		void RestoreDefaultBackground(MauiTriStateCheckBox platformView)
+		void RestoreDefaultBackground()
 		{
-			if (!_hasManagedBackground)
+			if (_backgroundTarget is not { } target)
+			{
 				return;
+			}
 
 			var background = _appliedBackground;
-			if (Equals(platformView.Background, background))
-				platformView.Background = _defaultBackground;
+			if (Equals(target.Background, background))
+			{
+				target.Background = _defaultBackground;
+			}
 
-			_hasManagedBackground = false;
+			_backgroundTarget = null;
 			_appliedBackground = null;
 			_defaultBackground = null;
 			var image = _backgroundImage;

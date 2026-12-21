@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -17,8 +18,26 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(TriStateCheckboxHandler))]
-	public partial class TriStateCheckbox : View, IColorElement, ITriStateCheckbox, ICommandElement
+	[ContentProperty(nameof(Content))]
+	public partial class TriStateCheckbox : View, IColorElement, ITriStateCheckbox, ICheckBoxContent, ICommandElement
 	{
+		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		public static readonly BindableProperty ContentProperty = BindableProperty.Create(
+			nameof(Content), typeof(object), typeof(TriStateCheckbox), null,
+			validateValue: static (bindable, value) => CheckBoxContent.IsValid((TriStateCheckbox)bindable, value),
+			propertyChanged: static (bindable, oldValue, newValue) =>
+			{
+				var checkBox = (TriStateCheckbox)bindable;
+				// ChildRemoved can immediately move the view to another connected host.
+				if (oldValue is View && checkBox.Handler is TriStateCheckboxHandler handler)
+				{
+					handler.DetachContentBeforeLogicalRemoval();
+				}
+
+				CheckBoxContent.UpdateLogicalChildren(checkBox, oldValue, newValue);
+				checkBox.InvalidateMeasure();
+			});
+
 		/// <summary>The visual state name for the checked state.</summary>
 		public const string IsCheckedVisualState = "IsChecked";
 
@@ -55,6 +74,27 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the <see cref="TriStateCheckbox"/> class.</summary>
 		public TriStateCheckbox()
 		{
+		}
+
+		/// <summary>Gets or sets the text or MAUI view displayed beside the checkbox glyph.</summary>
+		/// <remarks>The default is <see langword="null"/>, which displays only the glyph.
+		/// For custom content without an accessible name, set <see cref="SemanticProperties.DescriptionProperty"/>.</remarks>
+		public object? Content
+		{
+			get => GetValue(ContentProperty);
+			set => SetValue(ContentProperty, value);
+		}
+
+		internal override void OnChildMeasureInvalidated(VisualElement child, InvalidationTrigger trigger)
+		{
+			if (ReferenceEquals(child, Content))
+			{
+				InvalidateMeasure();
+			}
+			else
+			{
+				base.OnChildMeasureInvalidated(child, trigger);
+			}
 		}
 
 		/// <summary>

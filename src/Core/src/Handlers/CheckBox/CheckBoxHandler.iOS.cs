@@ -18,13 +18,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (ContainerView is CheckBoxContentHost host)
 			{
-				host.HostedViewParent.SemanticContentAttribute = PlatformView.SemanticContentAttribute;
-				if ((VirtualView as ICheckBoxContent)?.Content is IView { FlowDirection: FlowDirection.MatchParent } child)
-				{
-					child.Handler?.UpdateValue(nameof(IView.FlowDirection));
-				}
-
-				host.SetNeedsLayout();
+				host.UpdateContentFlowDirection(PlatformView, (VirtualView as ICheckBoxContent)?.Content);
 			}
 		}
 
@@ -53,26 +47,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var text = content as string;
-			var hasManagedCaption = !string.IsNullOrEmpty(text);
-			if (content is not null || native.UsesManagedCaption)
-			{
-				native.UsesManagedCaption = hasManagedCaption;
-				native.SetTitle(hasManagedCaption ? text : null, UIControlState.Normal);
-			}
-
-			if (hasManagedCaption && native.TitleLabel is { } title)
-			{
-				native.SetTitleColor(UIColor.Label, UIControlState.Normal);
-				native.SetTitleColor(UIColor.TertiaryLabel, UIControlState.Disabled);
-				if (UIFont.GetPreferredFontForTextStyle(UIFontTextStyle.Body) is { } font)
-				{
-					title.Font = font;
-				}
-				title.AdjustsFontForContentSizeCategory = true;
-				title.Lines = 0;
-				title.LineBreakMode = UILineBreakMode.WordWrap;
-			}
+			native.UpdateManagedCaption(content);
 
 			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
 			UpdateValue(nameof(IViewHandler.ContainerView));
@@ -169,7 +144,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		static void ClearBackground(UIView view)
+		internal static void ClearBackground(UIView view)
 		{
 			view.RemoveBackgroundLayer();
 			view.BackgroundColor = null;
@@ -238,7 +213,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		sealed class CheckBoxContentHost : WrapperView
+		internal sealed class CheckBoxContentHost : WrapperView
 		{
 			WeakReference<IView>? _content;
 			[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The recognizer uses static callbacks and is removed on native detach or when content is cleared.")]
@@ -268,6 +243,17 @@ namespace Microsoft.Maui.Handlers
 				{
 					child.RemoveFromSuperview();
 				}
+			}
+
+			internal void UpdateContentFlowDirection(MauiCheckBox native, object? content)
+			{
+				HostedViewParent.SemanticContentAttribute = native.SemanticContentAttribute;
+				if (content is IView { FlowDirection: FlowDirection.MatchParent } child)
+				{
+					child.Handler?.UpdateValue(nameof(IView.FlowDirection));
+				}
+
+				SetNeedsLayout();
 			}
 
 			public void SetContent(IView? content, UIView? nativeContent)
@@ -315,7 +301,7 @@ namespace Microsoft.Maui.Handlers
 
 			static bool ShouldToggle(UIGestureRecognizer recognizer, UITouch touch)
 			{
-				if (recognizer.View is not CheckBoxContentHost { Glyph.Enabled: true } host)
+				if (recognizer.View is not CheckBoxContentHost { Glyph: { Enabled: true, UserInteractionEnabled: true } } host)
 				{
 					return false;
 				}
@@ -333,7 +319,7 @@ namespace Microsoft.Maui.Handlers
 
 			static void Toggle(UITapGestureRecognizer recognizer)
 			{
-				if (recognizer.View is CheckBoxContentHost { Glyph: { Enabled: true } glyph })
+				if (recognizer.View is CheckBoxContentHost { Glyph: { Enabled: true, UserInteractionEnabled: true } glyph })
 				{
 					glyph.SendActionForControlEvents(UIControlEvent.TouchUpInside);
 				}

@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var tintBrush = check.Foreground?.ToPlatform();
 
-			if (tintBrush == null)
+			if (tintBrush is null)
 			{
 				platformCheckBox.Resources.RemoveKeys(_tintColorResourceKeys);
 			}
@@ -130,16 +130,7 @@ namespace Microsoft.Maui.Platform
 			{
 				s_triStateTints.Remove(checkBox);
 				tint.RestoreResources();
-				if (checkBox.GetBindingExpression(property) is null &&
-					ReferenceEquals(checkBox.ReadLocalValue(property), tint.AppliedBrush))
-				{
-					if (tint.OriginalForeground is Binding binding)
-						checkBox.SetBinding(property, binding);
-					else if (tint.OriginalForeground == DependencyProperty.UnsetValue)
-						checkBox.ClearValue(property);
-					else
-						checkBox.SetValue(property, tint.OriginalForeground);
-				}
+				tint.RestoreForeground(checkBox);
 				// Foreground callbacks can install a new override while the old one is being restored.
 				if (s_triStateTints.TryGetValue(checkBox, out _))
 					return;
@@ -155,14 +146,23 @@ namespace Microsoft.Maui.Platform
 					s_triStateTints.Add(checkBox, tint);
 				}
 
-				var localForeground = checkBox.ReadLocalValue(property);
-				var binding = checkBox.GetBindingExpression(property)?.ParentBinding;
-				if (tint.AppliedBrush is null || binding is not null || !ReferenceEquals(localForeground, tint.AppliedBrush))
-					tint.OriginalForeground = binding ?? localForeground;
-
 				tint.Apply(foreground, TriStateTintColorResourceKeys);
-				tint.AppliedBrush = brush;
-				checkBox.Foreground = brush;
+				if (checkBox.Content is null)
+				{
+					var localForeground = checkBox.ReadLocalValue(property);
+					var binding = checkBox.GetBindingExpression(property)?.ParentBinding;
+					if (tint.AppliedBrush is null || binding is not null || !ReferenceEquals(localForeground, tint.AppliedBrush))
+					{
+						tint.OriginalForeground = binding ?? localForeground;
+					}
+
+					tint.AppliedBrush = brush;
+					checkBox.Foreground = brush;
+				}
+				else
+				{
+					tint.RestoreForeground(checkBox);
+				}
 			}
 
 			checkBox.RefreshThemeResources();
@@ -172,6 +172,33 @@ namespace Microsoft.Maui.Platform
 		{
 			public Brush? AppliedBrush { get; set; }
 			public object? OriginalForeground { get; set; }
+
+			public void RestoreForeground(CheckBox checkBox)
+			{
+				var property = Control.ForegroundProperty;
+				var applied = AppliedBrush;
+				var original = OriginalForeground;
+				AppliedBrush = null;
+				OriginalForeground = null;
+				if (applied is null || checkBox.GetBindingExpression(property) is not null ||
+					!ReferenceEquals(checkBox.ReadLocalValue(property), applied))
+				{
+					return;
+				}
+
+				if (original is Binding binding)
+				{
+					checkBox.SetBinding(property, binding);
+				}
+				else if (original == DependencyProperty.UnsetValue)
+				{
+					checkBox.ClearValue(property);
+				}
+				else
+				{
+					checkBox.SetValue(property, original);
+				}
+			}
 		}
 
 		class StateBrushOverride(ResourceDictionary resources)

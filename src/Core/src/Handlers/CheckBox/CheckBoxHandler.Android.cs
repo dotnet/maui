@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var hadViewContent = ContainerView is CheckBoxContentHost { HasContent: true };
-			UpdateCaption(native, content);
+			UpdateCaption(this, native, content, ref _nativeCaption);
 			UpdateValue(nameof(IViewHandler.ContainerView));
 
 			if (ContainerView is CheckBoxContentHost host)
@@ -65,25 +65,26 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void UpdateCaption(AppCompatCheckBox native, object? content)
+		internal static void UpdateCaption(IElementHandler handler, AppCompatCheckBox native, object? content,
+			ref (Java.Lang.ICharSequence? Text, float Size)? nativeCaption)
 		{
 			if (content is null)
 			{
-				if (_nativeCaption is { } caption)
+				if (nativeCaption is { } caption)
 				{
 					native.TextFormatted = caption.Text;
 					native.SetTextSize(global::Android.Util.ComplexUnitType.Px, caption.Size);
-					_nativeCaption = null;
+					nativeCaption = null;
 				}
 
 				return;
 			}
 
-			_nativeCaption ??= (native.TextFormatted, native.TextSize);
+			nativeCaption ??= (native.TextFormatted, native.TextSize);
 			var text = content as string;
 			if (!string.IsNullOrEmpty(text))
 			{
-				var fontSize = this.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
+				var fontSize = handler.GetRequiredService<IFontManager>().GetFontSize(Font.Default);
 				native.SetTextSize(fontSize.Unit, fontSize.Value);
 			}
 
@@ -120,31 +121,54 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		static void MapMinimumWidth(ICheckBoxHandler handler, ICheckBox check)
+		internal static void MapContentOpacity(IViewHandler handler, IView view)
+		{
+			if (handler.IsConnectingHandler() && handler.ContainerView is CheckBoxContentHost host &&
+				handler.PlatformView is AView native && view.Opacity != 1)
+			{
+				// Android's batched initialization applies opacity to the glyph.
+				host.UpdateOpacity(view);
+				native.UpdateOpacity(1);
+			}
+			else
+			{
+				ViewHandler.MapOpacity(handler, view);
+			}
+		}
+
+		internal static void MapContentMinimumWidth(IViewHandler handler, IView check)
 		{
 			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
 			{
 				// Batched initialization can set the minimum on the glyph again when reusing the handler.
-				if (handler.PlatformView is { MinimumWidth: not 0 } glyph)
+				if (handler.PlatformView is AView { MinimumWidth: not 0 } glyph)
+				{
 					glyph.SetMinimumWidth(0);
+				}
 
 				host.UpdateMinimumWidth(check);
 			}
 			else
+			{
 				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumWidth))?.Invoke(handler, check);
+			}
 		}
 
-		static void MapMinimumHeight(ICheckBoxHandler handler, ICheckBox check)
+		internal static void MapContentMinimumHeight(IViewHandler handler, IView check)
 		{
 			if (handler.ContainerView is CheckBoxContentHost host && (check as ICheckBoxContent)?.Content is IView)
 			{
-				if (handler.PlatformView is { MinimumHeight: not 0 } glyph)
+				if (handler.PlatformView is AView { MinimumHeight: not 0 } glyph)
+				{
 					glyph.SetMinimumHeight(0);
+				}
 
 				host.UpdateMinimumHeight(check);
 			}
 			else
+			{
 				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IView.MinimumHeight))?.Invoke(handler, check);
+			}
 		}
 
 		// This is an Android-specific mapping
@@ -205,7 +229,7 @@ namespace Microsoft.Maui.Handlers
 				VirtualView.IsChecked = e.IsChecked;
 		}
 
-		sealed class CheckBoxContentHost(Context context) : WrapperView(context)
+		internal sealed class CheckBoxContentHost(Context context) : WrapperView(context)
 		{
 			IView? _content;
 			ContentSlot? _contentSlot;
@@ -227,7 +251,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			public void UpdateContentFlowDirection(ICheckBox check)
+			public void UpdateContentFlowDirection(IView check)
 			{
 				if (_contentSlot is { } slot)
 				{

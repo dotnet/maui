@@ -183,9 +183,17 @@ namespace Microsoft.Maui.Platform
 			{
 				platformView.SemanticContentAttribute = updateValue;
 
-				if (platformView is MauiCheckBox && view.Handler is CheckBoxHandler checkBoxHandler)
+				if (platformView is MauiCheckBox)
 				{
-					checkBoxHandler.UpdateContentFlowDirection();
+					switch (view.Handler)
+					{
+						case CheckBoxHandler checkBoxHandler:
+							checkBoxHandler.UpdateContentFlowDirection();
+							break;
+						case TriStateCheckboxHandler triStateHandler:
+							triStateHandler.UpdateContentFlowDirection();
+							break;
+					}
 				}
 
 				// Refresh logical alignment without replaying an unset Button's mapper.

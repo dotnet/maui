@@ -77,7 +77,29 @@ namespace Microsoft.Maui.Platform
 
 		internal float MinimumViewSize { get; set; }
 
-		internal bool UsesManagedCaption { get; set; }
+		bool UsesManagedCaption { get; set; }
+
+		internal void UpdateManagedCaption(object? content)
+		{
+			var text = content as string;
+			var hasManagedCaption = !string.IsNullOrEmpty(text);
+			if (content is not null || UsesManagedCaption)
+			{
+				UsesManagedCaption = hasManagedCaption;
+				SetTitle(hasManagedCaption ? text : null, UIControlState.Normal);
+			}
+
+			if (hasManagedCaption && TitleLabel is { } title)
+			{
+				SetTitleColor(UIColor.Label, UIControlState.Normal);
+				SetTitleColor(UIColor.TertiaryLabel, UIControlState.Disabled);
+				if (UIFont.GetPreferredFontForTextStyle(UIFontTextStyle.Body) is { } font)
+					title.Font = font;
+				title.AdjustsFontForContentSizeCategory = true;
+				title.Lines = 0;
+				title.LineBreakMode = UILineBreakMode.WordWrap;
+			}
+		}
 
 		internal uint BackgroundColorVersion { get; private set; }
 

@@ -108,6 +108,9 @@ static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapIsChecked(Microsoft.Ma
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Microsoft.Maui.Platform.MauiTriStateCheckBox! platformView) -> void
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Microsoft.Maui.Platform.MauiTriStateCheckBox! platformView) -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.NeedsContainer.get -> bool
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.RemoveContainer() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.SetupContainer() -> void
 static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapBackground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
 Microsoft.Maui.Platform.MauiTriStateCheckBox
 Microsoft.Maui.Platform.MauiTriStateCheckBox.MauiTriStateCheckBox(Android.Content.Context! context) -> void

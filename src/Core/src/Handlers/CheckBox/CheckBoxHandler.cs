@@ -25,15 +25,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ICheckBox.Background)] = MapBackground,
 #endif
 #if __ANDROID__ || __IOS__ || MACCATALYST
-			[nameof(IViewHandler.ContainerView)] = static (handler, view) =>
-			{
-				var hadContainer = handler.HasContainer;
-				PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IViewHandler.ContainerView))?.Invoke(handler, view);
-				if (hadContainer != handler.HasContainer)
-				{
-					handler.UpdateValue(nameof(IView.Opacity));
-				}
-			},
+			[nameof(IViewHandler.ContainerView)] = MapContentContainer,
 #endif
 #if __ANDROID__
 			[nameof(IView.FlowDirection)] = static (handler, view) =>
@@ -44,24 +36,11 @@ namespace Microsoft.Maui.Handlers
 					checkBoxHandler.UpdateContentFlowDirection(view);
 				}
 			},
-			[nameof(IView.Opacity)] = static (handler, view) =>
-			{
-				if (handler.IsConnectingHandler() && handler.ContainerView is CheckBoxContentHost host &&
-					handler.PlatformView is { } native && view.Opacity != 1)
-				{
-					// Android's batched initialization applies opacity to the glyph.
-					host.UpdateOpacity(view);
-					native.UpdateOpacity(1);
-				}
-				else
-				{
-					ViewHandler.MapOpacity(handler, view);
-				}
-			},
+			[nameof(IView.Opacity)] = MapContentOpacity,
 #endif
 #if __ANDROID__
-			[nameof(IView.MinimumWidth)] = MapMinimumWidth,
-			[nameof(IView.MinimumHeight)] = MapMinimumHeight,
+			[nameof(IView.MinimumWidth)] = MapContentMinimumWidth,
+			[nameof(IView.MinimumHeight)] = MapContentMinimumHeight,
 #endif
 			[nameof(ICheckBox.IsChecked)] = MapIsChecked,
 			[nameof(ICheckBox.Foreground)] = MapForeground,
@@ -81,6 +60,16 @@ namespace Microsoft.Maui.Handlers
 		partial void DetachPlatformContent();
 
 #if __ANDROID__ || __IOS__ || MACCATALYST
+		internal static void MapContentContainer(IViewHandler handler, IView view)
+		{
+			var hadContainer = handler.HasContainer;
+			PropertyMapper.GetPropertyDirect(ViewMapper, nameof(IViewHandler.ContainerView))?.Invoke(handler, view);
+			if (hadContainer != handler.HasContainer)
+			{
+				handler.UpdateValue(nameof(IView.Opacity));
+			}
+		}
+
 		const double ContentSpacing = 8;
 
 		static Size MeasureContent(IView content, Size glyph, double width, double height)

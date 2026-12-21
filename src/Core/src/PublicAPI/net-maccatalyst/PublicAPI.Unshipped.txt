@@ -109,6 +109,10 @@ static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Microsoft.Maui.Platform.MauiCheckBox! platformView) -> void
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Microsoft.Maui.Platform.MauiCheckBox! platformView) -> void
 override Microsoft.Maui.Handlers.TriStateCheckboxHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.NeedsContainer.get -> bool
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.RemoveContainer() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.SetupContainer() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 virtual Microsoft.Maui.Handlers.TriStateCheckboxHandler.MinimumSize.get -> float
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool

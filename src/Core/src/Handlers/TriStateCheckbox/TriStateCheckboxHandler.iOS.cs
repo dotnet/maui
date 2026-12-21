@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using CoreAnimation;
 using Microsoft.Maui.Graphics;
 using UIKit;
+using ContentHost = Microsoft.Maui.Handlers.CheckBoxHandler.CheckBoxContentHost;
+using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -19,6 +21,84 @@ namespace Microsoft.Maui.Handlers
 		CancellationTokenSource? _backgroundLoad;
 
 		protected virtual float MinimumSize => 44f;
+
+		/// <inheritdoc/>
+		public override bool NeedsContainer =>
+			((IViewHandler)this).VirtualView is ICheckBoxContent { Content: IView } || base.NeedsContainer;
+
+		/// <inheritdoc/>
+		protected override void SetupContainer() => SetupContainer(static bounds => new ContentHost(bounds));
+
+		/// <inheritdoc/>
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is ContentHost host)
+			{
+				host.SetContent(null, null);
+				CheckBoxHandler.ClearBackground(host);
+			}
+
+			base.RemoveContainer();
+		}
+
+		/// <inheritdoc/>
+		public override void SetVirtualView(IView view)
+		{
+			ArgumentNullException.ThrowIfNull(view);
+
+			if (((IViewHandler)this).VirtualView is ICheckBoxContent { Content: IView previous } oldView &&
+				!ReferenceEquals(oldView, view) &&
+				!ReferenceEquals(previous, (view as ICheckBoxContent)?.Content))
+			{
+				DetachPlatformContent();
+				previous.DisconnectHandlers();
+			}
+
+			base.SetVirtualView(view);
+		}
+
+		partial void UpdateContent(object? content)
+		{
+			if (((IElementHandler)this).PlatformView is not MauiCheckBox native)
+			{
+				return;
+			}
+
+			native.UpdateManagedCaption(content);
+			var hadViewContent = ContainerView is ContentHost { HasContent: true };
+			UpdateValue(nameof(IViewHandler.ContainerView));
+
+			if (ContainerView is ContentHost host)
+			{
+				var child = content as IView;
+				host.SetContent(child, child?.ToPlatform(MauiContext ??
+					throw new InvalidOperationException("TriStateCheckbox content requires a MAUI context.")));
+				UpdateContentFlowDirection();
+			}
+
+			if (hadViewContent != (ContainerView is ContentHost { HasContent: true }))
+			{
+				UpdateValue(nameof(IView.Background));
+			}
+
+			native.InvalidateMeasure();
+		}
+
+		internal void UpdateContentFlowDirection()
+		{
+			if (ContainerView is ContentHost host && ((IElementHandler)this).PlatformView is MauiCheckBox native)
+			{
+				host.UpdateContentFlowDirection(native, (VirtualView as ICheckBoxContent)?.Content);
+			}
+		}
+
+		partial void DetachPlatformContent()
+		{
+			if (ContainerView is ContentHost host)
+			{
+				host.DetachContent();
+			}
+		}
 
 		protected override MauiCheckBox CreatePlatformView()
 		{
@@ -37,6 +117,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiCheckBox platformView)
 		{
+			platformView.UpdateManagedCaption(null);
 			platformView.ToggleRequested -= OnToggleRequested;
 			platformView.UsesManagedToggle = false;
 			platformView.SetTriState(platformView.IsChecked);
@@ -69,7 +150,20 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			switch (checkbox.Background)
+			var paint = checkbox.Background;
+			if (triState.ContainerView is ContentHost host)
+			{
+				if (host.HasContent && paint is not ImageSourcePaint && !paint.IsNullOrEmpty())
+				{
+					triState.RestoreBackground(platformView);
+					host.UpdateBackground(paint);
+					return;
+				}
+
+				CheckBoxHandler.ClearBackground(host);
+			}
+
+			switch (paint)
 			{
 				case SolidPaint solid when !solid.IsNullOrEmpty():
 					triState.ApplyBackground(platformView, solid.Color?.ToPlatform() ?? ColorExtensions.BackgroundColor);
@@ -227,8 +321,18 @@ namespace Microsoft.Maui.Handlers
 				platformView.SetManagedCheckBoxTint(null);
 		}
 
-		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
-			CheckBoxHandler.ApplyMinimumSize(base.GetDesiredSize(widthConstraint, heightConstraint), widthConstraint, heightConstraint, MinimumSize);
+		public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
+		{
+			var measureWidth = widthConstraint;
+			if (((IViewHandler)this).VirtualView is ICheckBoxContent { Content: IView or string { Length: > 0 } } &&
+				IsExplicitSet(VirtualView.Width))
+			{
+				measureWidth = ViewHandlerExtensions.ResolveConstraints(widthConstraint, VirtualView.Width, VirtualView.MinimumWidth, VirtualView.MaximumWidth);
+			}
+
+			return CheckBoxHandler.ApplyMinimumSize(base.GetDesiredSize(measureWidth, heightConstraint),
+				widthConstraint, heightConstraint, MinimumSize);
+		}
 
 		void OnToggleRequested(object? sender, EventArgs e)
 		{

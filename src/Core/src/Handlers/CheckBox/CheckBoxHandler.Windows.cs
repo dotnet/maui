@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Handlers
 			root.Margin = GetGlyphOnlyMargin();
 		}
 
-		static UI.Xaml.Thickness GetGlyphOnlyMargin()
+		internal static UI.Xaml.Thickness GetGlyphOnlyMargin()
 		{
 			var checkBoxHeight = Application.Current.Resources.TryGet<double>("CheckBoxHeight");
 			var checkBoxSize = Application.Current.Resources.TryGet<double>("CheckBoxSize");
@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal override bool PreventGestureBubbling => true;
 
-		sealed partial class CheckBoxContentHost : MauiPanel, ICrossPlatformLayout
+		internal sealed partial class CheckBoxContentHost : MauiPanel, ICrossPlatformLayout
 		{
 			readonly IView _view;
 

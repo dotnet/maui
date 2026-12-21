@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
+using ContentHost = Microsoft.Maui.Handlers.CheckBoxHandler.CheckBoxContentHost;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -17,17 +18,138 @@ namespace Microsoft.Maui.Handlers
 		Brush? _appliedBackground;
 		CancellationTokenSource? _backgroundLoad;
 		uint _backgroundRequest;
+		WeakReference<Grid>? _glyphRoot;
+		UI.Xaml.Thickness _originalGlyphMargin;
+		object? _originalContent;
+		object? _originalPadding;
+		object? _originalAlignment;
+		bool _managesContent;
+
+		partial void UpdateContent(object? content)
+		{
+			if (((IElementHandler)this).PlatformView is not CheckBox native)
+			{
+				return;
+			}
+
+			var hadContent = _managesContent;
+			if (content is null or "")
+			{
+				ClearManagedContent(native);
+			}
+			else
+			{
+				DetachPlatformContent();
+				var platformContent = content is IView view
+					? new ContentHost(view, MauiContext ??
+						throw new InvalidOperationException("TriStateCheckbox content requires a MAUI context."))
+					: content;
+
+				if (!_managesContent)
+				{
+					_originalContent = native.GetBindingExpression(ContentControl.ContentProperty)?.ParentBinding ??
+						native.ReadLocalValue(ContentControl.ContentProperty);
+					_originalPadding = native.GetBindingExpression(Control.PaddingProperty)?.ParentBinding ??
+						native.ReadLocalValue(Control.PaddingProperty);
+					_originalAlignment = native.GetBindingExpression(FrameworkElement.HorizontalAlignmentProperty)?.ParentBinding ??
+						native.ReadLocalValue(FrameworkElement.HorizontalAlignmentProperty);
+					_managesContent = true;
+					native.ClearValue(Control.PaddingProperty);
+					native.HorizontalAlignment = UI.Xaml.HorizontalAlignment.Stretch;
+				}
+
+				native.Content = platformContent;
+			}
+
+			if (hadContent != _managesContent)
+			{
+				UpdateGlyphMargin(native);
+				UpdateValue(nameof(ITriStateCheckbox.Foreground));
+				UpdateValue(nameof(ITriStateCheckbox.Background));
+			}
+		}
+
+		partial void DetachPlatformContent()
+		{
+			if (((IElementHandler)this).PlatformView is CheckBox { Content: ContentHost host })
+			{
+				host.DetachContent();
+			}
+		}
+
+		void ClearManagedContent(CheckBox native)
+		{
+			if (!_managesContent)
+			{
+				return;
+			}
+
+			if (native.Content is ContentHost host)
+			{
+				host.DetachContent();
+			}
+
+			RestoreLocalValue(native, ContentControl.ContentProperty, _originalContent);
+			RestoreLocalValue(native, Control.PaddingProperty, _originalPadding);
+			RestoreLocalValue(native, FrameworkElement.HorizontalAlignmentProperty, _originalAlignment);
+			_originalContent = _originalPadding = _originalAlignment = null;
+			_managesContent = false;
+		}
+
+		static void RestoreLocalValue(FrameworkElement native, DependencyProperty property, object? value)
+		{
+			if (value is Binding binding)
+			{
+				native.SetBinding(property, binding);
+			}
+			else if (value == DependencyProperty.UnsetValue)
+			{
+				native.ClearValue(property);
+			}
+			else
+			{
+				native.SetValue(property, value);
+			}
+		}
+
+		void OnContentLoaded(object sender, RoutedEventArgs e)
+		{
+			if (sender is CheckBox native && ReferenceEquals(native, ((IElementHandler)this).PlatformView))
+			{
+				UpdateGlyphMargin(native);
+			}
+		}
+
+		void UpdateGlyphMargin(CheckBox native)
+		{
+			if (VisualTreeHelper.GetChildrenCount(native) == 0 || VisualTreeHelper.GetChild(native, 0) is not Grid root)
+			{
+				return;
+			}
+
+			if (_glyphRoot is null || !_glyphRoot.TryGetTarget(out var previous) || previous != root)
+			{
+				_glyphRoot = new WeakReference<Grid>(root);
+				_originalGlyphMargin = root.Margin;
+			}
+
+			root.Margin = native.Content is null ? CheckBoxHandler.GetGlyphOnlyMargin() : _originalGlyphMargin;
+		}
 
 		protected override CheckBox CreatePlatformView()
 		{
-			var checkBox = new MauiTriStateCheckBox();
-			CheckBoxHandler.AdjustCheckBoxForNoText(checkBox);
-			return checkBox;
+			return new MauiTriStateCheckBox
+			{
+				MinWidth = 0,
+				MinHeight = 0,
+				Padding = new UI.Xaml.Thickness(0),
+			};
 		}
 
 		protected override void ConnectHandler(CheckBox platformView)
 		{
 			base.ConnectHandler(platformView);
+			platformView.Loaded += OnContentLoaded;
 			platformView.Checked += OnCheckedStateChanged;
 			platformView.Unchecked += OnCheckedStateChanged;
 			platformView.Indeterminate += OnCheckedStateChanged;
@@ -39,6 +161,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(CheckBox platformView)
 		{
+			platformView.Loaded -= OnContentLoaded;
+			ClearManagedContent(platformView);
+			_glyphRoot = null;
 			platformView.Checked -= OnCheckedStateChanged;
 			platformView.Unchecked -= OnCheckedStateChanged;
 			platformView.Indeterminate -= OnCheckedStateChanged;
@@ -60,6 +185,7 @@ namespace Microsoft.Maui.Handlers
 			_setThreeState = false;
 			_originalThreeState = null;
 			platformView.UpdateTriStateCheckBoxForeground(null);
+			platformView.UpdateBackgroundStateResources(null);
 			++_backgroundRequest;
 			CancelBackgroundLoad();
 			RestoreBackground(platformView);
@@ -129,6 +255,7 @@ namespace Microsoft.Maui.Handlers
 			var paint = checkbox.Background;
 			if (paint is ImageSourcePaint { ImageSource: { } source })
 			{
+				platformView.UpdateBackgroundStateResources(null);
 				triState.MapImageBackgroundAsync(platformView, source).FireAndForget(triState);
 				return;
 			}
@@ -138,9 +265,11 @@ namespace Microsoft.Maui.Handlers
 			{
 				ControlExtensions.BackgroundImageRequests.Begin(platformView);
 				triState.ApplyBackground(platformView, brush);
+				platformView.UpdateBackgroundStateResources(triState._managesContent ? paint : null);
 			}
 			else
 			{
+				platformView.UpdateBackgroundStateResources(null);
 				triState.RestoreBackground(platformView);
 			}
 		}

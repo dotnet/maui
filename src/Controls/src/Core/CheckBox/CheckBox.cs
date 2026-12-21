@@ -26,57 +26,19 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
 		public static readonly BindableProperty ContentProperty = BindableProperty.Create(
 			nameof(Content), typeof(object), typeof(CheckBox), null,
-			validateValue: static (bindable, value) => IsValidContent((CheckBox)bindable, value),
-			propertyChanged: (bindable, oldValue, newValue) =>
+			validateValue: static (bindable, value) => CheckBoxContent.IsValid((CheckBox)bindable, value),
+			propertyChanged: static (bindable, oldValue, newValue) =>
 			{
 				var checkBox = (CheckBox)bindable;
-				if (oldValue is View oldView)
+				// ChildRemoved can immediately move the view to another connected host.
+				if (oldValue is View && checkBox.Handler is CheckBoxHandler handler)
 				{
-					// ChildRemoved can immediately move the view to another connected host.
-					if (checkBox.Handler is CheckBoxHandler handler)
-					{
-						handler.DetachContentBeforeLogicalRemoval();
-					}
-
-					checkBox.RemoveLogicalChild(oldView);
-					if (oldView.RealParent is null)
-					{
-						oldView.DisconnectHandlers();
-					}
+					handler.DetachContentBeforeLogicalRemoval();
 				}
 
-				if (newValue is View newView)
-				{
-					checkBox.AddLogicalChild(newView);
-				}
-
+				CheckBoxContent.UpdateLogicalChildren(checkBox, oldValue, newValue);
 				checkBox.InvalidateMeasure();
 			});
-
-		static bool IsValidContent(CheckBox checkBox, object? value)
-		{
-			if (value is null or string)
-			{
-				return true;
-			}
-
-			if (value is not View view ||
-				(view.Parent is { } parent && parent != checkBox) ||
-				(view.RealParent is { } realParent && realParent != checkBox))
-			{
-				return false;
-			}
-
-			for (Element? ancestor = checkBox; ancestor is not null; ancestor = ancestor.RealParent)
-			{
-				if (ReferenceEquals(ancestor, view))
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
 
 		/// <summary>Gets or sets the text or view displayed beside the checkbox.</summary>
 		/// <remarks>

@@ -23,6 +23,17 @@ namespace Microsoft.Maui.Handlers
 #endif
 			[nameof(ITriStateCheckbox.IsChecked)] = MapIsChecked,
 			[nameof(ITriStateCheckbox.Foreground)] = MapForeground,
+			[nameof(ICheckBoxContent.Content)] = static (handler, view) =>
+				(handler as TriStateCheckboxHandler)?.UpdateContent((view as ICheckBoxContent)?.Content),
+#if __ANDROID__ || __IOS__ || MACCATALYST
+			[nameof(IViewHandler.ContainerView)] = CheckBoxHandler.MapContentContainer,
+#endif
+#if __ANDROID__
+			[nameof(IView.FlowDirection)] = MapContentFlowDirection,
+			[nameof(IView.Opacity)] = CheckBoxHandler.MapContentOpacity,
+			[nameof(IView.MinimumWidth)] = CheckBoxHandler.MapContentMinimumWidth,
+			[nameof(IView.MinimumHeight)] = CheckBoxHandler.MapContentMinimumHeight,
+#endif
 		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<ITriStateCheckbox, ITriStateCheckboxHandler> CommandMapper = new(ViewCommandMapper)
@@ -45,6 +56,11 @@ namespace Microsoft.Maui.Handlers
 
 		ITriStateCheckbox ITriStateCheckboxHandler.VirtualView => VirtualView;
 		PlatformView ITriStateCheckboxHandler.PlatformView => PlatformView;
+
+		internal void DetachContentBeforeLogicalRemoval() => DetachPlatformContent();
+
+		partial void UpdateContent(object? content);
+		partial void DetachPlatformContent();
 
 #if MONOANDROID
 		/// <summary>Maps the background to the platform control.</summary>
