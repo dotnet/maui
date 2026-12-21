@@ -13,8 +13,10 @@ on:
   schedule:
     - cron: '23,53 * * * *'
   workflow_dispatch:
-  # A merged PR may unblock a waiting loop. Runs the default branch's script; no PR code is checked out.
-  pull_request_target:
+  # A merged PR may unblock a waiting loop or close the PR it replaced. pull_request_target runs fail at startup
+  # repo-wide, so this uses pull_request; only merges of this repository's own branches (Autopilot's replacement and
+  # unblock PRs) get a write token and run. No PR code is checked out.
+  pull_request:
     types: [closed]
 
 permissions:
@@ -26,7 +28,9 @@ concurrency:
 
 jobs:
   resume:
-    if: github.repository_owner == 'dotnet' && (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+    if: >-
+      github.repository_owner == 'dotnet' && (github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -55,7 +59,7 @@ jobs:
             };
             const prs = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
             // On a merge, only resume loops waiting for that PR; the schedule does the rest.
-            const onMerge = context.eventName === 'pull_request_target';
+            const onMerge = context.eventName === 'pull_request';
             for (const pr of onMerge ? [] : prs.filter(p => p.labels.some(l => l.name === 's/autopilot-running'))) {
               const number = pr.number;
               const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...repo, issue_number: number, per_page: 100 });
@@ -144,7 +148,7 @@ jobs:
             };
             // [replacement, original] pairs to check.
             let pairs = [];
-            if (context.eventName === 'pull_request_target') {
+            if (context.eventName === 'pull_request') {
               const merged = context.payload.pull_request;
               if (originOf(merged)) pairs = [[merged, originOf(merged)]];
             } else {
