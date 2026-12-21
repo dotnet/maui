@@ -213,17 +213,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (collectionView is null)
 				return default;
 
-			// The visible cells aren't sorted. Find the first and the last by section and then by row, for grouped
+			// UIKit's visible items aren't sorted. Find the first and the last by section and then by row, for grouped
 			// and ungrouped sources alike, and the first by row alone, which the center falls back to. On ties, keep the
 			// ones a stable sort would put first and last.
 			NSIndexPath first = null, last = null, firstByRow = null;
 			nint firstSection = 0, firstRow = 0, lastSection = 0, lastRow = 0, firstByRowRow = 0;
-			var bounds = collectionView.Bounds;
-			foreach (var cell in collectionView.VisibleCells)
+			if (typeof(TItemsView) == typeof(CarouselView))
 			{
-				if (!IsInViewport(cell.Frame, bounds) || collectionView.IndexPathForCell(cell) is not { } indexPath)
-					continue;
+				// CarouselView uses native visibility to gate scroll offsets and selection updates.
+				var visibleIndexPaths = collectionView.IndexPathsForVisibleItems;
+				if (visibleIndexPaths.Length == 0)
+					return default;
 
+				foreach (var indexPath in visibleIndexPaths)
+					TrackVisibleIndexPath(indexPath);
+			}
+			else
+			{
+				var bounds = collectionView.Bounds;
+				foreach (var cell in collectionView.VisibleCells)
+				{
+					if (IsInViewport(cell.Frame, bounds) && collectionView.IndexPathForCell(cell) is { } indexPath)
+						TrackVisibleIndexPath(indexPath);
+				}
+			}
+
+			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
+			if (firstVisibleItemIndex is null)
+				return default;
+
+			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow ?? firstVisibleItemIndex);
+
+			return (true, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
+
+			void TrackVisibleIndexPath(NSIndexPath indexPath)
+			{
 				var section = indexPath.Section;
 				var row = indexPath.Row;
 
@@ -247,14 +271,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					firstByRowRow = row;
 				}
 			}
-
-			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
-			if (firstVisibleItemIndex is null)
-				return default;
-
-			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow ?? firstVisibleItemIndex);
-
-			return (true, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
 		}
 
 		protected virtual (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
