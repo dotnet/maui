@@ -15,6 +15,7 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using WColor = Windows.UI.Color;
+using WItemsControl = Microsoft.UI.Xaml.Controls.ItemsControl;
 using WPoint = Windows.Foundation.Point;
 using WRenderTargetBitmap = Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap;
 using WScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
@@ -1325,34 +1326,62 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.Position = 1;
 			var layout = new Grid { Children = { carouselView } };
 			var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Action stopObservingSource = null;
 			carouselView.ScrollToRequested += (_, args) =>
 			{
 				if (args.Index != 1 || !carouselView.Loop || carouselView.Handler is not CarouselViewHandler handler)
 					return;
 
-				try
+				var list = handler.PlatformView;
+				var itemsSourceProperty = WItemsControl.ItemsSourceProperty;
+				var sourceChangedToken = list.RegisterPropertyChangedCallback(itemsSourceProperty, (_, _) =>
 				{
-					var list = handler.PlatformView;
-					carouselView.Loop = false;
-					carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
-					Assert.NotNull(GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest"));
+					if (list.ItemsSource is null || !GetPrivateField<bool>(handler, "_replacingStartupLoopSource"))
+						return;
 
-					IElementHandler elementHandler = handler;
-					elementHandler.DisconnectHandler();
+					stopObservingSource();
+					stopObservingSource = null;
+					// Let source replacement queue the request, then disconnect before low-priority scrolling.
+					if (!list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						try
+						{
+							var request = GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest");
+							Assert.NotNull(request);
+							Assert.Equal(2, request.Index);
+							Assert.Equal(ScrollToPosition.Start, request.ScrollToPosition);
 
-					Assert.Null(elementHandler.VirtualView);
-					Assert.Null(list.ItemsSource);
-					Assert.Null(GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest"));
-					disconnected.TrySetResult();
-				}
-				catch (Exception exception)
-				{
-					disconnected.TrySetException(exception);
-				}
+							IElementHandler elementHandler = handler;
+							elementHandler.DisconnectHandler();
+
+							Assert.Null(elementHandler.VirtualView);
+							Assert.Null(list.ItemsSource);
+							Assert.Null(GetPrivateField<ScrollToRequestEventArgs>(handler, "_nonLoopStartupScrollRequest"));
+							disconnected.TrySetResult();
+						}
+						catch (Exception exception)
+						{
+							disconnected.TrySetException(exception);
+						}
+					}))
+						disconnected.TrySetException(new InvalidOperationException("Could not queue the disconnect."));
+				});
+				stopObservingSource = () => list.UnregisterPropertyChangedCallback(itemsSourceProperty, sourceChangedToken);
+				carouselView.Loop = false;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
 			};
 
-			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, _ =>
-				disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				try
+				{
+					await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+				}
+				finally
+				{
+					stopObservingSource?.Invoke();
+				}
+			});
 		}
 
 		[Theory]
