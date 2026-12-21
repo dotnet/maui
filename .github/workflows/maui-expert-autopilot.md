@@ -73,7 +73,7 @@ on:
               /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
             for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
               await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
-            for (const l of pr.labels.filter(l => l.name.startsWith('s/autopilot-')))
+            for (const l of pr.labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name)))
               await github.rest.issues.removeLabel({ ...repo, issue_number: number, name: l.name }).catch(() => {});
             await github.rest.issues.createLabel({ ...repo, name: label, color, description }).catch(() => {});
             await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [label] });
@@ -224,7 +224,7 @@ on:
           const current = new Set(pr.labels.map(l => l.name));
           const setPhase = async phase => {
             const keep = n => n === LABEL || n === `s/autopilot-${phase}` || (phase && n === 's/autopilot-retrying');
-            for (const name of [...current].filter(n => n.startsWith('s/autopilot-') && !keep(n))) {
+            for (const name of [...current].filter(n => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(n) && !keep(n))) {
               await github.rest.issues.removeLabel({ ...repo, issue_number: number, name }).catch(() => {});
               current.delete(name);
             }
@@ -908,7 +908,7 @@ jobs:
             };
             const stop = async (n = number) => {
               const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: n });
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name)))
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: n, name: l.name }).catch(() => {});
             };
             // Replace the round's explanation with one visible result.
