@@ -133,3 +133,6 @@ virtual Microsoft.Maui.Handlers.SearchBarHandler.CancelBulkMappingOnAttachmentCh
 override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
 static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
+override Microsoft.Maui.Platform.MauiWKWebView.LoadRequest(Foundation.NSUrlRequest! request) -> WebKit.WKNavigation?
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void

@@ -153,3 +153,6 @@ override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.
 override Microsoft.Maui.Handlers.SearchBarHandler2.SetVirtualView(Microsoft.Maui.IView! view) -> void
 Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
 static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void
+override Microsoft.Maui.Platform.MauiWebViewClient.OnPageCommitVisible(Android.Webkit.WebView? view, string? url) -> void
