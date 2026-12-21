@@ -1755,7 +1755,9 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.ItemsSource = items;
 
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(await Wait(() => handler.InitialPositionSet
+					&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				await DrainDispatcherQueueAsync(scrollViewer);
 				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, 0, items[0]);
 				Assert.True(physicalPosition >= items.Length);
 
