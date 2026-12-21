@@ -983,6 +983,9 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.False(Assert.IsType<bool>(button.ReadLocalValue(enabledProperty)));
 						originalButton.IsEnabled = true;
 						originalButton.Visibility = NativeVisibility.Visible;
+						handler.UpdateValue(nameof(Controls.SearchBar.ClearButtonVisibility));
+						Assert.Null(button.GetBindingExpression(enabledProperty));
+						Assert.Null(button.GetBindingExpression(visibilityProperty));
 					}
 
 					if (disconnect)

@@ -421,13 +421,19 @@ namespace Microsoft.Maui.Platform
 				{
 					var previousClearVersion = cache.ButtonBindingClearVersion;
 					ButtonPropertyState? callbackValue = null;
+					var clearNotifications = 0;
+					object? callbackEffectiveValue = null;
 					// WinUI can finish clearing the expression after a nested callback has written a local value.
 					var token = button.RegisterPropertyChangedCallback(property, (_, _) =>
 					{
 						if (version != cache.SearchDeleteButtonUpdateVersion)
 							return;
 
+						clearNotifications++;
 						var candidate = ButtonPropertyState.Capture(button, property, originalBinding);
+						if (clearNotifications > 1)
+							callbackEffectiveValue = candidate.Binding is not null ? null :
+								property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
 						if (candidate.IsEffectiveLocalValue(button, property))
 							callbackValue = candidate;
 					});
@@ -453,6 +459,10 @@ namespace Microsoft.Maui.Platform
 					// Only keep a transient write if it differs from the fallback after the clear.
 					else if (callbackValue is { } captured && !captured.IsEffectiveLocalValue(button, property))
 						snapshot = captured;
+					// A clear alone notifies at most once. A nested change can be observable in the
+					// effective value while ReadLocalValue still exposes the outgoing expression.
+					else if (callbackEffectiveValue is { } localValue)
+						snapshot = replacement with { LocalValue = localValue };
 				}
 			}
 
