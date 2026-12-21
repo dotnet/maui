@@ -89,6 +89,38 @@ namespace Microsoft.Maui.DeviceTests
 			return references;
 		}
 
+		[Fact]
+		public async Task GraphicsViewDrawsAgainAfterReattachment()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var host = new UI.Xaml.Controls.Grid();
+				await host.AttachAndRun(async () =>
+				{
+					var drawable = new CapturingDrawable();
+					var graphicsView = new W2DGraphicsView { Width = 100, Height = 100, Drawable = drawable };
+					for (int i = 0; i < 5; i++)
+					{
+						var draw = drawable.PrepareNextDraw();
+						var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						void OnUnloaded(object sender, UI.Xaml.RoutedEventArgs args) => unloaded.TrySetResult();
+						graphicsView.Unloaded += OnUnloaded;
+						host.Children.Add(graphicsView);
+						await draw.WaitAsync(TimeSpan.FromSeconds(5));
+
+						var nextDraw = drawable.PrepareNextDraw();
+						graphicsView.Invalidate();
+						await nextDraw.WaitAsync(TimeSpan.FromSeconds(5));
+
+						host.Children.Remove(graphicsView);
+						await unloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						graphicsView.Unloaded -= OnUnloaded;
+						Assert.False(graphicsView.IsLoaded);
+					}
+				}, MauiContext);
+			});
+		}
+
 		sealed class CapturingDrawable : IDrawable
 		{
 			TaskCompletionSource<W2DCanvas> _nextDraw = CreateCompletionSource();
