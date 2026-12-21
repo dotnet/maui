@@ -220,16 +220,17 @@ namespace Microsoft.Maui.Handlers
 				var deltaX = Math.Abs(e.GetX(pointerIndex) - down.GetX(0));
 				var deltaY = Math.Abs(e.GetY(pointerIndex) - down.GetY(0));
 				_maximumVerticalMovement = Math.Max(_maximumVerticalMovement, deltaY);
+				var isHorizontalDrag = deltaX > _touchSlop && deltaX > deltaY;
 
 				if (action == MotionEventActions.Up &&
 					_maximumVerticalMovement > _touchSlop &&
-					deltaX <= _touchSlop)
+					!isHorizontalDrag)
 				{
 					ClearPendingDown();
 					return true;
 				}
 
-				if (action == MotionEventActions.Move && deltaX <= _touchSlop)
+				if (action == MotionEventActions.Move && !isHorizontalDrag)
 				{
 					return true;
 				}

@@ -210,8 +210,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task VerticalFingerGestureFromTouchscreenAndStylusSourceDoesNotChangeValue()
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(2, 2)]
+		[InlineData(0, 2)]
+		public Task PredominantlyVerticalFingerGestureFromTouchscreenAndStylusSourceDoesNotChangeValue(int moveHorizontalSlops, int upHorizontalSlops)
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
@@ -227,14 +230,17 @@ namespace Microsoft.Maui.DeviceTests
 				var initialValue = slider.Value;
 				var initialProgress = platformSlider.Progress;
 				var downTime = SystemClock.UptimeMillis();
+				var touchSlop = ViewConfiguration.Get(platformSlider.Context!)!.ScaledTouchSlop;
 				var x = size / 2f;
 				var startY = height / 2f;
-				var endY = startY - height * 2;
+				var endY = startY - 10 * touchSlop;
 
 				Dispatch(MotionEventActions.Down, 0, x, startY);
-				Dispatch(MotionEventActions.Move, 16, x, endY);
-				Dispatch(MotionEventActions.Up, 32, x, endY);
+				Dispatch(MotionEventActions.Move, 16, x + moveHorizontalSlops * touchSlop, endY);
+				Assert.Equal(initialValue, slider.Value);
+				Assert.Equal(initialProgress, platformSlider.Progress);
 
+				Dispatch(MotionEventActions.Up, 32, x + upHorizontalSlops * touchSlop, endY);
 				Assert.Equal(initialValue, slider.Value);
 				Assert.Equal(initialProgress, platformSlider.Progress);
 
@@ -367,17 +373,19 @@ namespace Microsoft.Maui.DeviceTests
 
 				var initialValue = slider.Value;
 				var downTime = SystemClock.UptimeMillis();
+				var touchSlop = ViewConfiguration.Get(platformSlider.Context!)!.ScaledTouchSlop;
 				var startX = size / 2f;
 				var startY = height / 2f;
-				var verticalY = startY - height / 4f;
-				var horizontalX = startX + size / 4f;
+				var verticalY = startY - 4 * touchSlop;
+				var horizontalX = startX + 6 * touchSlop;
 
 				Dispatch(MotionEventActions.Down, 0, startX, startY);
-				Dispatch(MotionEventActions.Move, 16, startX, verticalY);
-				Dispatch(MotionEventActions.Move, 32, horizontalX, verticalY);
-				Dispatch(MotionEventActions.Up, 48, horizontalX, verticalY);
+				Dispatch(MotionEventActions.Move, 16, startX + 2 * touchSlop, verticalY);
+				Assert.Equal(initialValue, slider.Value);
 
+				Dispatch(MotionEventActions.Move, 32, horizontalX, verticalY);
 				Assert.NotEqual(initialValue, slider.Value);
+				Dispatch(MotionEventActions.Up, 48, horizontalX, verticalY);
 
 				void Dispatch(MotionEventActions action, int elapsed, float x, float y)
 				{
