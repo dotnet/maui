@@ -255,9 +255,9 @@ namespace Microsoft.Maui.Platform
 				return 0;
 			}
 
-			// SoftInput alone only avoids the keyboard, which never occupies the left/right edges.
-			// UIKit reports horizontal insets in landscape (on both sides, even without a notch), so ignore them here.
-			if ((edge == 0 || edge == 2) && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
+			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
+				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{
 				return 0;
 			}
