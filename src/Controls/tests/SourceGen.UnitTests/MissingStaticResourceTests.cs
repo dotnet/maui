@@ -198,13 +198,16 @@ public class MissingStaticResourceTests
 		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(extraCode: code), File("Page.xaml", Page(Reference))));
 	}
 
-	[Fact]
-	public void ApplicationCreateWindowCanSupplyResourcesThroughHelper()
+	[Theory]
+	[InlineData("return Theme.CreateWindow();")]
+	[InlineData("return new Window(new AppShell());")]
+	[InlineData("AppShell shell = new(); return new() { Page = shell };")]
+	public void ApplicationCreateWindowCanSupplyResources(string startup)
 	{
 		var app = File("App.xaml", """
 			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App" />
 			""");
-		var code = """
+		var code = $$"""
 
 			public partial class App : Application
 			{
@@ -212,13 +215,27 @@ public class MissingStaticResourceTests
 
 				protected override Window CreateWindow(IActivationState? activationState)
 				{
+					{{startup}}
+				}
+			}
+
+			sealed class AppShell : Shell
+			{
+				public AppShell()
+				{
 					Theme.Apply();
-					return new Window(new Page());
+					Items.Add(new ShellContent { ContentTemplate = new DataTemplate(typeof(Page)) });
 				}
 			}
 
 			static class Theme
 			{
+				public static Window CreateWindow()
+				{
+					Apply();
+					return new Window(new Page());
+				}
+
 				public static void Apply() =>
 					Application.Current?.Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
 			}

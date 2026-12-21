@@ -357,7 +357,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	static bool HasOpaqueCreateWindow(MethodDeclarationSyntax method)
 		=> method.Identifier.ValueText == "CreateWindow" && method.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
-			method.DescendantNodes().Any(static node => node is InvocationExpressionSyntax);
+			method.DescendantNodes().Any(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax);
 
 	bool HasOpaqueConstructor(ConstructorDeclarationSyntax constructor)
 		=> constructor.Initializer is not null ||
