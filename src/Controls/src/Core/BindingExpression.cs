@@ -36,6 +36,10 @@ namespace Microsoft.Maui.Controls
 		RelativeSourceAncestryChain _ancestryChain;
 		SetterSpecificity _specificity;
 
+		// The value that a TwoWay binding is writing to the target, until the target reports the change.
+		bool _isUpdatingTarget;
+		object _targetUpdate;
+
 		internal BindingExpression(BindingBase binding, string path)
 		{
 			Binding = binding ?? throw new ArgumentNullException(nameof(binding));
@@ -61,6 +65,9 @@ namespace Microsoft.Maui.Controls
 				Unapply();
 				return;
 			}
+
+			if (fromTarget && IsTargetUpdate(target))
+				return;
 
 			if (_weakSource?.TryGetTarget(out var source) == true && _targetProperty != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
@@ -244,7 +251,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				UpdateTarget(target, property, value, specificity, mode);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
@@ -298,6 +305,34 @@ namespace Microsoft.Maui.Controls
 					throw;
 				}
 			}
+		}
+
+		void UpdateTarget(BindableObject target, BindableProperty property, object value, SetterSpecificity specificity, BindingMode mode)
+		{
+			var wasUpdatingTarget = _isUpdatingTarget;
+			var previousUpdate = _targetUpdate;
+			_isUpdatingTarget = mode == BindingMode.TwoWay;
+			_targetUpdate = value;
+			try
+			{
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+			}
+			finally
+			{
+				_isUpdatingTarget = wasUpdatingTarget;
+				_targetUpdate = previousUpdate;
+			}
+		}
+
+		// Whether the target reports the value that the binding is writing to it. A value that the target coerced is different,
+		// and is written back to the source.
+		bool IsTargetUpdate(BindableObject target)
+		{
+			if (!_isUpdatingTarget)
+				return false;
+
+			_isUpdatingTarget = false;
+			return BindableObject.IsSameValue(_targetProperty, target.GetValue(_targetProperty), _targetUpdate);
 		}
 
 		// An exception filter that reports an exception thrown by user code and lets it propagate unchanged.

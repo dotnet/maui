@@ -360,6 +360,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var target = new MockBindable();
 			target.SetBinding(MockBindable.TextProperty, new Binding(path, mode, source: source));
 			target.Text = "a";
+			target.Text = "d";
 
 			long before = GC.GetAllocatedBytesForCurrentThread();
 			for (int i = 0; i < 100; i++)

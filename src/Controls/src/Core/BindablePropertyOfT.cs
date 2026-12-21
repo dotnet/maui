@@ -650,7 +650,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static bool IsSameValue<T>(BindableProperty property, T value, T original)
+		internal static bool IsSameValue<T>(BindableProperty property, T value, T original)
 		{
 			return typeof(T).IsValueType
 				? EqualityComparer<T>.Default.Equals(value, original)
