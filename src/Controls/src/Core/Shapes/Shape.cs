@@ -574,6 +574,16 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			result.Height += strokeInset;
 			result.Width += strokeInset;
+
+			// Explicit requests size the Uniform frame; the drawing is scaled and centered inside it.
+			if (Aspect == Stretch.Uniform)
+			{
+				if (WidthRequest >= 0)
+					result.Width = WidthRequest;
+				if (HeightRequest >= 0)
+					result.Height = HeightRequest;
+			}
+
 			if (this is Line or Path or Polyline)
 			{
 				result.Height += Margin.VerticalThickness;

@@ -8,6 +8,7 @@ public class PathMeasureTests : BaseTestFixture
 {
 	// Circle with bounds 192x192 (x: 160..352, y: 0..192), from https://github.com/dotnet/maui/issues/7118
 	const string CircleData = "M256 192a96 96 0 1 1 96-96 96 96 0 0 1-96 96z";
+	const string WideRectangleData = "M0,0 L100,0 L100,50 L0,50 Z";
 
 	static Path CreatePath(Stretch aspect) => new Path
 	{
@@ -56,7 +57,7 @@ public class PathMeasureTests : BaseTestFixture
 		var path = new Path
 		{
 			Aspect = Stretch.Uniform,
-			Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString("M0,0 L100,0 L100,50 L0,50 Z"),
+			Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString(WideRectangleData),
 			Stroke = new SolidColorBrush(Colors.Red),
 			StrokeThickness = 8,
 			HeightRequest = 2,
@@ -66,5 +67,36 @@ public class PathMeasureTests : BaseTestFixture
 
 		// No room is left for the geometry, so only the stroke inset remains.
 		Assert.Equal(8, size.Width, 0);
+	}
+
+	[Fact]
+	public void UniformToFillPathWithHeightRequestInUnboundedHeightScalesToAvailableWidth()
+	{
+		var path = new Path
+		{
+			Aspect = Stretch.UniformToFill,
+			Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString(WideRectangleData),
+			HeightRequest = 200,
+		};
+
+		var size = ((IView)path).Measure(100, double.PositiveInfinity);
+
+		Assert.Equal(new Size(100, 50), size);
+	}
+
+	[Fact]
+	public void UniformPathPreservesHeightRequestWhenWidthLimitsScale()
+	{
+		var path = new Path
+		{
+			Aspect = Stretch.Uniform,
+			Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString(WideRectangleData),
+			HeightRequest = 40,
+		};
+
+		var size = ((IView)path).Measure(65, double.PositiveInfinity);
+
+		// The drawing shrinks to 65 x 32.5, but the frame keeps the requested height so it can be centered.
+		Assert.Equal(new Size(65, 40), size);
 	}
 }
