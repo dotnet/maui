@@ -78,10 +78,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#pragma warning disable CA1416, CA1422
-		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler) =>
-			GetPlatformImageButton(imageButtonHandler).ContentEdgeInsets;
-#pragma warning restore CA1416, CA1422
+		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler)
+		{
+			var insets = GetPlatformImageButton(imageButtonHandler).Configuration.ContentInsets;
+			return new UIEdgeInsets(insets.Top, insets.Leading, insets.Bottom, insets.Trailing);
+		}
 
 		bool ImageSourceLoaded(ImageButtonHandler imageButtonHandler) =>
 			imageButtonHandler.PlatformView.ImageView.Image != null;
