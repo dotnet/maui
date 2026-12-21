@@ -99,7 +99,7 @@ namespace Microsoft.Maui.DeviceTests
 			return InvokeOnMainThreadAsync(() =>
 			{
 				const string text = "This checkbox caption should wrap onto several lines when the width is set.";
-				var label = useView ? new LabelStub { Text = text } : null;
+				var label = useView ? new LabelStub { Text = text, Width = double.NaN, Height = double.NaN } : null;
 				var checkBox = new CheckBoxStub
 				{
 					Width = double.NaN,
