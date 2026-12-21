@@ -1982,7 +1982,10 @@ namespace Microsoft.Maui.DeviceTests
 							: global::Android.Graphics.Color.Magenta;
 
 						// Prove the renderer is subscribed before exercising the disposed peer.
-						app.UserAppTheme = ApplicationModel.AppTheme.Light;
+						var firstTheme = app.RequestedTheme == ApplicationModel.AppTheme.Light
+							? ApplicationModel.AppTheme.Dark
+							: ApplicationModel.AppTheme.Light;
+						app.UserAppTheme = firstTheme;
 						Assert.Equal(originalColor, background.Color);
 
 						// Detach from the native view without clearing the renderer's cached drawable.
@@ -1990,7 +1993,9 @@ namespace Microsoft.Maui.DeviceTests
 						background.Dispose();
 						Assert.Equal(IntPtr.Zero, background.Handle);
 
-						app.UserAppTheme = ApplicationModel.AppTheme.Dark;
+						app.UserAppTheme = firstTheme == ApplicationModel.AppTheme.Light
+							? ApplicationModel.AppTheme.Dark
+							: ApplicationModel.AppTheme.Light;
 					});
 				}
 				finally
