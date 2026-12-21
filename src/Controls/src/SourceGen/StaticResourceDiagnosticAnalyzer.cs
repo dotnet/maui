@@ -19,6 +19,8 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	static readonly SymbolEqualityComparer Symbols = SymbolEqualityComparer.Default;
 	readonly INamedTypeSymbol? _dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
 	readonly INamedTypeSymbol? _applicationType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Application");
+	readonly INamedTypeSymbol? _windowType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Window");
+	readonly INamedTypeSymbol? _shellType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shell");
 	readonly INamedTypeSymbol? _bindableObjectType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
 	readonly INamedTypeSymbol? _styleType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style");
 	readonly INamedTypeSymbol? _extensionType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.StaticResourceExtension");
@@ -355,9 +357,44 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	static bool IsOpaqueInitializer(EqualsValueClauseSyntax? initializer)
 		=> initializer is not null && initializer.Value is not LiteralExpressionSyntax;
 
-	static bool HasOpaqueCreateWindow(MethodDeclarationSyntax method)
-		=> method.Identifier.ValueText == "CreateWindow" && method.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
-			method.DescendantNodes().Any(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax);
+	bool HasOpaqueCreateWindow(MethodDeclarationSyntax declaration)
+	{
+		if (declaration.Identifier.ValueText != "CreateWindow" || !declaration.Modifiers.Any(SyntaxKind.OverrideKeyword))
+			return false;
+
+		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		foreach (var node in declaration.DescendantNodes())
+		{
+			if (node is InvocationExpressionSyntax ||
+				node is BaseObjectCreationExpressionSyntax creation && !IsKnownStartupCreation(creation, model))
+				return true;
+		}
+		return false;
+	}
+
+	bool IsKnownStartupCreation(BaseObjectCreationExpressionSyntax creation, SemanticModel model)
+	{
+		if (creation.Initializer is not null ||
+			model.GetSymbolInfo(creation, output.CancellationToken).Symbol is not IMethodSymbol constructor)
+			return false;
+
+		var type = constructor.ContainingType;
+		if (Symbols.Equals(type, _windowType))
+			return creation.ArgumentList is { Arguments.Count: 0 } ||
+				creation.ArgumentList is { Arguments.Count: 1 } arguments &&
+				arguments.Arguments[0].Expression is BaseObjectCreationExpressionSyntax;
+
+		return IsKnownShellConstructor(constructor);
+	}
+
+	bool IsKnownShellConstructor(IMethodSymbol constructor)
+	{
+		// The stock AppShell constructor only initializes its XAML, which defers page creation.
+		var type = constructor.ContainingType;
+		return constructor.Parameters.Length == 0 && _shellType is not null && Symbols.Equals(type.BaseType, _shellType) &&
+			_classes.TryGetValue(type.GetMetadataFullName(), out var shell) && shell is not null &&
+			Symbols.Equals(shell.Class, type) && !CodeCanSupplyResources(shell);
+	}
 
 	bool HasOpaqueConstructor(ConstructorDeclarationSyntax constructor)
 		=> constructor.Initializer is not null ||

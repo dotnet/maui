@@ -199,10 +199,12 @@ public class MissingStaticResourceTests
 	}
 
 	[Theory]
-	[InlineData("return Theme.CreateWindow();")]
-	[InlineData("return new Window(new AppShell());")]
-	[InlineData("AppShell shell = new(); return new() { Page = shell };")]
-	public void ApplicationCreateWindowCanSupplyResources(string startup)
+	[InlineData("return Theme.CreateWindow();", "", false)]
+	[InlineData("return new Window(new AppShell());", "Theme.Apply();", false)]
+	[InlineData("AppShell shell = new(); return new() { Page = shell };", "Theme.Apply();", false)]
+	[InlineData("return new Window(new AppShell());", "", true)]
+	[InlineData("return new(new AppShell());", "", true)]
+	public void ApplicationCreateWindowWarnsOnlyWhenResourceScopeIsKnown(string startup, string shellStartup, bool warns)
 	{
 		var app = File("App.xaml", """
 			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App" />
@@ -219,12 +221,12 @@ public class MissingStaticResourceTests
 				}
 			}
 
-			sealed class AppShell : Shell
+			sealed partial class AppShell : Shell
 			{
 				public AppShell()
 				{
-					Theme.Apply();
-					Items.Add(new ShellContent { ContentTemplate = new DataTemplate(typeof(Page)) });
+					{{shellStartup}}
+					InitializeComponent();
 				}
 			}
 
@@ -241,7 +243,16 @@ public class MissingStaticResourceTests
 			}
 			""";
 
-		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(extraCode: code), [File("Page.xaml", Page(Reference)), app]));
+		var shell = File("AppShell.xaml", """
+			<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:local="clr-namespace:Test" x:Class="Test.AppShell">
+				<ShellContent Title="Home" ContentTemplate="{DataTemplate local:Page}" Route="Home" />
+			</Shell>
+			""");
+		var result = RunGenerator<XamlGenerator>(Compilation(extraCode: code), [File("Page.xaml", Page(Reference)), app, shell]);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
 	}
 
 	[Fact]
@@ -271,7 +282,8 @@ public class MissingStaticResourceTests
 		new(ToAdditionalText(path, content), "Xaml", path, path, $"Test.{path.Replace('/', '.')}", null, null);
 
 	static Compilation Compilation(string code = PageCode, string extraCode = "") =>
-		CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code + extraCode, cancellationToken: TestContext.Current.CancellationToken));
+		CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText("using Microsoft.Maui;\n" + code + extraCode,
+			cancellationToken: TestContext.Current.CancellationToken));
 
 	static GeneratorDriverRunResult Run(AdditionalFile file) => RunGenerator<XamlGenerator>(Compilation(), file);
 
