@@ -94,24 +94,36 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	{
 		if (item.Xaml is null || item.SourceText is not { } text)
 			return null;
-		SGRootNode? root;
 		try
 		{
-			root = GeneratorHelpers.ParseXaml(item.Xaml, xmlns);
+			var root = GeneratorHelpers.ParseXaml(item.Xaml, xmlns);
+			if (root is null)
+				return null;
+
+			var type = root.Properties.TryGetValue(XmlName.xClass, out var value) && value is ValueNode { Value: string name }
+				? compilation.GetTypeByMetadataName(name)
+				: null;
+			if ((item.ProjectItem.Inflator & XamlInflator.SourceGen) != 0 &&
+				SimplifyOnPlatformVisitor.GetTargetPlatform(item.ProjectItem.TargetFramework) is not null &&
+				item.Xaml.IndexOf("OnPlatform", StringComparison.Ordinal) >= 0)
+			{
+				var baseType = Resolve(root);
+				if ((type ?? baseType) is not { } rootType)
+					return null;
+				var context = new SourceGenContext(null!, compilation, output, xmlns, _types, rootType, baseType, item.ProjectItem, static _ => { });
+				InitializeComponentCodeWriter.PrepareTree(root, context);
+			}
+			else
+			{
+				root.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
+				root.Accept(new PruneIgnoredNodesVisitor(false), null);
+			}
+			return new(item.ProjectItem, text, root, type);
 		}
 		catch (Exception exception) when (exception is XmlException or XamlParseException or ArgumentException or IndexOutOfRangeException)
 		{
 			return null; // The XAML generation pipeline reports parser errors.
 		}
-		if (root is null)
-			return null;
-
-		root.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
-		root.Accept(new PruneIgnoredNodesVisitor(false), null);
-		var type = root.Properties.TryGetValue(XmlName.xClass, out var value) && value is ValueNode { Value: string name }
-			? compilation.GetTypeByMetadataName(name)
-			: null;
-		return new(item.ProjectItem, text, root, type);
 	}
 
 	static void AddUnique(Dictionary<string, Document?> index, string key, Document? document)

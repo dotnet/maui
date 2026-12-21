@@ -39,6 +39,21 @@ public class MissingStaticResourceTests
 	}
 
 	[Theory]
+	[InlineData("net12.0-ios", true)]
+	[InlineData("net12.0-android", false)]
+	[InlineData("net12.0-macos", false)]
+	[InlineData("net12.0", true)]
+	public void OnlyChecksSelectedOnPlatformMarkup(string targetFramework, bool warns)
+	{
+		var file = File("Page.xaml", Page("""<Label TextColor="{OnPlatform Transparent, iOS={StaticResource Accent}}" />"""))
+			with { TargetFramework = targetFramework };
+		var result = Run(file);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
+	}
+
+	[Theory]
 	[InlineData("<ContentPage.Resources>" + Resource + "</ContentPage.Resources>" + Reference)]
 	[InlineData("""<Label TextColor="{StaticResource Accent}"><Label.Resources>""" + Resource + "</Label.Resources></Label>")]
 	[InlineData("<ContentPage.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary>"

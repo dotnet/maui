@@ -19,14 +19,20 @@ public partial class Maui17461 : ContentPage
 		public void Dispose() => AppInfo.SetCurrent(null);
 
 		[Theory]
-		[InlineData("net7.0-ios", XamlInflator.SourceGen)]
-		[InlineData("net7.0-android", XamlInflator.SourceGen)]
-		[InlineData("net7.0-macos", XamlInflator.SourceGen)]
-		internal void MissingKeyException(string targetFramework, XamlInflator inflator)
+		[InlineData("net7.0-ios", XamlInflator.SourceGen, true)]
+		[InlineData("net7.0-android", XamlInflator.SourceGen, false)]
+		[InlineData("net7.0-macos", XamlInflator.SourceGen, false)]
+		internal void MissingKeyException(string targetFramework, XamlInflator inflator, bool warns)
 		{
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var result = MockSourceGenerator.RunMauiSourceGenerator(MockSourceGenerator.CreateMauiCompilation(), typeof(Maui17461), targetFramework);
+				if (!warns)
+				{
+					Assert.Empty(result.Diagnostics);
+					return;
+				}
+
 				var diagnostic = Assert.Single(result.Diagnostics);
 				Assert.Equal("MAUIG2065", diagnostic.Id);
 				Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
