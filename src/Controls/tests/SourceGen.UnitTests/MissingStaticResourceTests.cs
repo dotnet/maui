@@ -165,6 +165,35 @@ public class MissingStaticResourceTests
 	}
 
 	[Fact]
+	public void ApplicationCreateWindowCanSupplyResourcesThroughHelper()
+	{
+		var app = File("App.xaml", """
+			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App" />
+			""");
+		var code = """
+
+			public partial class App : Application
+			{
+				public App() => InitializeComponent();
+
+				protected override Window CreateWindow(IActivationState? activationState)
+				{
+					Theme.Apply();
+					return new Window(new Page());
+				}
+			}
+
+			static class Theme
+			{
+				public static void Apply() =>
+					Application.Current?.Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+			}
+			""";
+
+		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(extraCode: code), [File("Page.xaml", Page(Reference)), app]));
+	}
+
+	[Fact]
 	public void RuntimeInflatorAndSuppressedWarningDoNotWarn()
 	{
 		var file = File("Page.xaml", Page(Reference));

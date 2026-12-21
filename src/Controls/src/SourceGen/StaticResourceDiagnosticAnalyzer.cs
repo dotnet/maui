@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
@@ -328,6 +329,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			type.DeclaringSyntaxReferences.Any(reference =>
 				reference.GetSyntax(output.CancellationToken) is TypeDeclarationSyntax declaration &&
 				(declaration.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText is "Resources" or "MergedDictionaries") ||
+				IsOrDerivesFrom(baseType, _applicationType) && declaration.Members.OfType<MethodDeclarationSyntax>().Any(HasOpaqueCreateWindow) ||
 				declaration.Members.OfType<ConstructorDeclarationSyntax>().Any(HasOpaqueConstructor) ||
 				inputCompilation.ContainsSyntaxTree(reference.SyntaxTree) && declaration.Members.Any(HasOpaqueInitializer)));
 		_opaqueCode.Add(type, opaque);
@@ -347,6 +349,10 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	static bool IsOpaqueInitializer(EqualsValueClauseSyntax? initializer)
 		=> initializer is not null && initializer.Value is not LiteralExpressionSyntax;
+
+	static bool HasOpaqueCreateWindow(MethodDeclarationSyntax method)
+		=> method.Identifier.ValueText == "CreateWindow" && method.Modifiers.Any(SyntaxKind.OverrideKeyword) &&
+			method.DescendantNodes().Any(static node => node is InvocationExpressionSyntax);
 
 	static bool HasOpaqueConstructor(ConstructorDeclarationSyntax constructor)
 		=> constructor.Initializer is not null ||
