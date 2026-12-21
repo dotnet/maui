@@ -407,6 +407,9 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		static object ReadEffectiveButtonValue(Button button, DependencyProperty property) =>
+			property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
+
 		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
 			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
 		{
@@ -420,6 +423,7 @@ namespace Microsoft.Maui.Platform
 				if (snapshot.Binding is { } originalBinding)
 				{
 					var previousClearVersion = cache.ButtonBindingClearVersion;
+					var valueBeforeClear = ReadEffectiveButtonValue(button, property);
 					ButtonPropertyState? callbackValue = null;
 					var clearNotifications = 0;
 					object? callbackEffectiveValue = null;
@@ -432,8 +436,7 @@ namespace Microsoft.Maui.Platform
 						clearNotifications++;
 						var candidate = ButtonPropertyState.Capture(button, property, originalBinding);
 						if (clearNotifications > 1)
-							callbackEffectiveValue = candidate.Binding is not null ? null :
-								property == Control.IsEnabledProperty ? (object)button.IsEnabled : button.Visibility;
+							callbackEffectiveValue = candidate.Binding is null ? ReadEffectiveButtonValue(button, property) : null;
 						if (candidate.IsEffectiveLocalValue(button, property))
 							callbackValue = candidate;
 					});
@@ -459,10 +462,11 @@ namespace Microsoft.Maui.Platform
 					// Only keep a transient write if it differs from the fallback after the clear.
 					else if (callbackValue is { } captured && !captured.IsEffectiveLocalValue(button, property))
 						snapshot = captured;
-					// A clear alone notifies at most once. A nested change can be observable in the
-					// effective value while ReadLocalValue still exposes the outgoing expression.
-					else if (callbackEffectiveValue is { } localValue)
-						snapshot = replacement with { LocalValue = localValue };
+					// Repeated notifications of the fallback do not replace the original binding.
+					// If a callback writes back the pre-clear value, WinUI can retain it as the
+					// effective value while still removing the outgoing local binding expression.
+					else if (object.Equals(callbackEffectiveValue, valueBeforeClear))
+						snapshot = replacement with { LocalValue = valueBeforeClear };
 				}
 			}
 
