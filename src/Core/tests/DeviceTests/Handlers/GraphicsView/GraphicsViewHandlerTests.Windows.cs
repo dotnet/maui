@@ -43,6 +43,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "GraphicsView removed while loading does not leak")]
+		public async Task GraphicsViewRemovedWhileLoadingDoesNotLeak()
+		{
+			var references = await InvokeOnMainThreadAsync(async () =>
+			{
+				var host = new UI.Xaml.Controls.StackPanel();
+
+				return await host.AttachAndRun(async window =>
+				{
+					var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					var references = AddViewsRemovedOnLoaded(host, 20, loaded);
+
+					await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					// Let the late Loaded/Unloaded events of the removed views and their canvases run.
+					await Task.Delay(500);
+
+					return references;
+				}, MauiContext);
+			});
+
+			await AssertionExtensions.WaitForGC(references);
+		}
+
+		static WeakReference[] AddViewsRemovedOnLoaded(UI.Xaml.Controls.Panel host, int count, TaskCompletionSource allLoaded)
+		{
+			var references = new WeakReference[count];
+			var remaining = count;
+
+			for (int i = 0; i < count; i++)
+			{
+				var graphicsView = new W2DGraphicsView { Width = 50, Height = 50 };
+				graphicsView.Loaded += (sender, _) =>
+				{
+					host.Children.Remove((W2DGraphicsView)sender);
+
+					if (--remaining == 0)
+						allLoaded.TrySetResult();
+				};
+
+				references[i] = new WeakReference(graphicsView);
+				host.Children.Add(graphicsView);
+			}
+
+			return references;
+		}
+
 		sealed class CapturingDrawable : IDrawable
 		{
 			TaskCompletionSource<W2DCanvas> _nextDraw = CreateCompletionSource();
