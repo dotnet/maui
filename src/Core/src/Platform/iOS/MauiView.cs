@@ -255,6 +255,15 @@ namespace Microsoft.Maui.Platform
 				return 0;
 			}
 
+#if !MACCATALYST
+			// SoftInput alone only avoids the keyboard, which only occupies the bottom edge,
+			// so ignore the status bar/notch/landscape side insets on the other edges (matches Android).
+			if (edge != 3 && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			{
+				return 0;
+			}
+#endif
+
 			// Handle SoftInput specifically - only apply padding when keyboard is actually showing
 			if (edge == 3 && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{

@@ -1362,6 +1362,42 @@ namespace Microsoft.Maui.TestCases.Tests
 		}
 #endif
 
+#if IOS
+		[Test, Order(25)]
+		public void Validate_ScrollView_SoftInput_IgnoresTopAndSideInsets()
+		{
+			ClickScrollViewSafeAreaButton();
+
+			App.WaitForElement("SafeAreaSoftInputButton");
+			App.Tap("SafeAreaSoftInputButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+
+			var top = App.WaitForElement("TopEdgeIndicator").GetRect().Y;
+
+			try
+			{
+				App.SetOrientationLandscape();
+				Thread.Sleep(1000);
+
+				var (screenWidth, _) = GetScreenSize();
+				var left = App.WaitForElement("LeftEdgeIndicator").GetRect();
+				var right = App.WaitForElement("RightEdgeIndicator").GetRect();
+
+				Assert.Multiple(() =>
+				{
+					Assert.That(top, Is.EqualTo(0), "Portrait: top label Y");
+					Assert.That(left.X, Is.EqualTo(0), "Landscape: left label X");
+					Assert.That(right.X + right.Width, Is.EqualTo(screenWidth).Within(1), "Landscape: right label edge");
+				});
+			}
+			finally
+			{
+				App.SetOrientationPortrait();
+				Thread.Sleep(1000);
+			}
+		}
+#endif
+
 #if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS // Issue Link: https://github.com/dotnet/maui/issues/36770
 
 		[Test, Order(25)]
