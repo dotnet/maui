@@ -333,7 +333,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			return opaque;
 
 		opaque = !Symbols.Equals(type.BaseType, baseType) ||
-			IsOrDerivesFrom(baseType, _applicationType) && HasOpaqueApplicationStartup(type) ||
+			IsOrDerivesFrom(baseType, _applicationType) && (HasOpaqueOnStart(type) || HasOpaqueCreateWindow(type)) ||
 			type.DeclaringSyntaxReferences.Any(reference =>
 				reference.GetSyntax(output.CancellationToken) is TypeDeclarationSyntax declaration &&
 				(declaration.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.ValueText is "Resources" or "MergedDictionaries") ||
@@ -357,7 +357,38 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	static bool IsOpaqueInitializer(EqualsValueClauseSyntax? initializer)
 		=> initializer is not null && initializer.Value is not LiteralExpressionSyntax;
 
-	bool HasOpaqueApplicationStartup(INamedTypeSymbol app)
+	bool HasOpaqueOnStart(INamedTypeSymbol app)
+	{
+		foreach (var member in app.GetMembers("OnStart"))
+		{
+			if (member is not IMethodSymbol { OverriddenMethod: { } overridden } method ||
+				!Symbols.Equals(overridden.ContainingType, _applicationType))
+				continue;
+
+			if (method.DeclaringSyntaxReferences.Length != 1 ||
+				method.DeclaringSyntaxReferences[0].GetSyntax(output.CancellationToken) is not MethodDeclarationSyntax declaration)
+				return true;
+
+			if (declaration.ExpressionBody is { Expression: var expression })
+				return !IsBaseOnStartCall(expression);
+
+			return declaration.Body is not { } body || body.Statements.Any(static statement =>
+				statement is not (EmptyStatementSyntax or ReturnStatementSyntax { Expression: null }) &&
+				(statement is not ExpressionStatementSyntax expressionStatement || !IsBaseOnStartCall(expressionStatement.Expression)));
+		}
+
+		return false;
+	}
+
+	// Application.OnStart is a no-op; an override can supply resources before deferred pages are created.
+	static bool IsBaseOnStartCall(ExpressionSyntax expression) =>
+		expression is InvocationExpressionSyntax
+		{
+			ArgumentList.Arguments.Count: 0,
+			Expression: MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax, Name.Identifier.ValueText: "OnStart" }
+		};
+
+	bool HasOpaqueCreateWindow(INamedTypeSymbol app)
 	{
 		foreach (var member in app.GetMembers("CreateWindow"))
 		{

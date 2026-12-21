@@ -206,7 +206,11 @@ public class MissingStaticResourceTests
 	[InlineData("AppShell shell = new(); return new() { Page = shell };", "Theme.Apply();", false)]
 	[InlineData("return new Window(new AppShell());", "", true)]
 	[InlineData("return new(new AppShell());", "", true)]
-	public void ApplicationCreateWindowWarnsOnlyWhenResourceScopeIsKnown(string startup, string shellStartup, bool warns)
+	[InlineData("return new Window(new AppShell());", "", false, "=> Theme.Apply();")]
+	[InlineData("return new Window(new AppShell());", "", false, "{ base.OnStart(); Theme.Apply(); }")]
+	[InlineData("return new Window(new AppShell());", "", true, "=> base.OnStart();")]
+	[InlineData("return new Window(new AppShell());", "", true, "{ base.OnStart(); }")]
+	public void ApplicationStartupWarnsOnlyWhenResourceScopeIsKnown(string startup, string shellStartup, bool warns, string? onStart = null)
 	{
 		var app = File("App.xaml", """
 			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App" />
@@ -221,6 +225,8 @@ public class MissingStaticResourceTests
 				{
 					{{startup}}
 				}
+
+				{{(onStart is null ? "" : $"protected override void OnStart() {onStart}")}}
 			}
 
 			sealed partial class AppShell : Shell
