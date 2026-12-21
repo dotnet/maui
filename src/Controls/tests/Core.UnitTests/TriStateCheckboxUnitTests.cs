@@ -22,6 +22,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingContentPreservesMixedStateAndReleasesView()
+		{
+			var inheritedContext = new object();
+			var checkbox = new TriStateCheckbox { IsChecked = null, BindingContext = inheritedContext };
+			var content = new Label();
+			int notifications = 0;
+			int executions = 0;
+			checkbox.CheckedChanged += (_, _) => notifications++;
+			checkbox.Command = new Command(() => executions++);
+
+			checkbox.Content = content;
+			Assert.Same(checkbox, content.Parent);
+			Assert.Same(inheritedContext, content.BindingContext);
+
+			checkbox.Content = "Select all";
+			Assert.Null(content.Parent);
+			var other = new TriStateCheckbox { Content = content };
+			Assert.Same(other, content.Parent);
+			other.Content = null;
+			Assert.Null(content.Parent);
+
+			Assert.Null(checkbox.IsChecked);
+			Assert.Equal(0, notifications);
+			Assert.Equal(0, executions);
+		}
+
+		[Fact]
+		public void InvalidContentLeavesTheExistingLogicalChildInPlace()
+		{
+			var current = new Label();
+			var otherOwner = new VerticalStackLayout { Children = { new Label() } };
+			var checkbox = new TriStateCheckbox { Content = current };
+			var ancestor = new VerticalStackLayout { Children = { checkbox } };
+
+			foreach (var invalid in new object[] { 42, otherOwner.Children[0], checkbox, ancestor })
+			{
+				checkbox.Content = invalid;
+				Assert.Same(current, checkbox.Content);
+				Assert.Same(checkbox, current.Parent);
+			}
+		}
+
+		[Fact]
 		public void ThrowingCheckedChangedDoesNotBlockLaterWrites()
 		{
 			var checkbox = new TriStateCheckbox();
