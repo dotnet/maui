@@ -26,6 +26,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
 
+		internal bool IsComputingLayout() =>
+			_recyclerView is { } attachment && attachment.TryGetTarget(out var recyclerView) && recyclerView.IsComputingLayout;
+
 		protected internal SelectableItemsViewAdapter(TItemsView selectableItemsView,
 			Func<View, Context, ItemContentView> createView = null) : base(selectableItemsView, createView)
 		{

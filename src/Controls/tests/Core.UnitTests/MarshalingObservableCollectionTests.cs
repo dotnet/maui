@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -61,6 +62,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			return references;
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task LayoutMoveDoesNotPublishUntilTheDispatcherRuns(bool disposeBeforeDrain) => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ObservableCollection<int> { 1, 2, 3 };
+			var inLayout = true;
+			var mirrored = new MarshalingObservableCollection(source, () => inLayout);
+			var notifications = new List<NotifyCollectionChangedAction>();
+			mirrored.CollectionChanged += (_, args) => notifications.Add(args.Action);
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				source.Move(0, 2);
+				source.Insert(0, 4);
+				Assert.Equal(new object[] { 1, 2, 3 }, mirrored);
+				Assert.Empty(notifications);
+				if (disposeBeforeDrain)
+					mirrored.Dispose();
+				inLayout = false;
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				if (disposeBeforeDrain)
+				{
+					Assert.Equal(new object[] { 1, 2, 3 }, mirrored);
+					Assert.Empty(notifications);
+				}
+				else
+				{
+					Assert.Equal(new object[] { 4, 2, 3, 1 }, mirrored);
+					Assert.Equal(new[] { NotifyCollectionChangedAction.Move, NotifyCollectionChangedAction.Add }, notifications);
+					source.Move(0, 3);
+					Assert.Equal(new object[] { 2, 3, 1, 4 }, mirrored);
+					Assert.Equal(3, notifications.Count);
+					mirrored.Dispose();
+				}
+			});
+		});
 
 		[Fact("Added items don't show up until they've been processed on the UI thread")]
 		public Task AddOffUIThread() => DispatcherTest.Run(async () =>
