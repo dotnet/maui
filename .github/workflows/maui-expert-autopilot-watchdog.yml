@@ -5,6 +5,7 @@
 # for them, which picks up from the PR's current state. Test runs in Azure DevOps are not stalls.
 # It also starts loops queued (s/autopilot-queued) while 20 were already running, and resumes loops
 # waiting for a linked fix PR (s/autopilot-waiting-for-unblock-pr) as soon as that PR merges.
+# When an Autopilot replacement PR merges, it closes the PR it superseded (s/autopilot-superseded).
 
 name: MAUI Autopilot watchdog
 
@@ -126,4 +127,42 @@ jobs:
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(pr.number) } });
               free--;
               core.info(`#${pr.number}: ${isWaiting ? 'unblocked; resumed' : 'started from the queue'}.`);
+            }
+      - name: Close PRs whose replacement merged
+        # An Autopilot replacement PR (autopilot/pr-<n>, s/autopilot-replacement-pr) carries PR #<n> forward, which stays
+        # open with s/autopilot-superseded until the replacement merges. Close it then: on the merge, and on the
+        # schedule for merges whose event was missed.
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          retries: 3
+          script: |
+            const repo = context.repo;
+            const SUPERSEDED = 's/autopilot-superseded';
+            const originOf = p => {
+              const m = /^autopilot\/pr-([1-9][0-9]*)$/.exec(p?.head?.ref || '');
+              return m && p.head.repo?.full_name === p.base.repo.full_name ? Number(m[1]) : null;
+            };
+            // [replacement, original] pairs to check.
+            let pairs = [];
+            if (context.eventName === 'pull_request_target') {
+              const merged = context.payload.pull_request;
+              if (originOf(merged)) pairs = [[merged, originOf(merged)]];
+            } else {
+              const open = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
+              for (const pr of open.filter(p => p.labels.some(l => l.name === SUPERSEDED))) {
+                const { data: [replacement] } = await github.rest.pulls.list({ ...repo, state: 'closed', head: `${repo.owner}:autopilot/pr-${pr.number}`, per_page: 1 });
+                if (replacement) pairs.push([replacement, pr.number]);
+              }
+            }
+            for (const [replacement, number] of pairs) {
+              // Re-read both: only a merged replacement of this exact PR closes an open, superseded original.
+              const { data: merged } = await github.rest.pulls.get({ ...repo, pull_number: replacement.number });
+              const { data: original } = await github.rest.pulls.get({ ...repo, pull_number: number });
+              if (!merged.merged || originOf(merged) !== number || original.state !== 'open' ||
+                  !original.labels.some(l => l.name === SUPERSEDED)) continue;
+              await github.rest.issues.createComment({ ...repo, issue_number: number, body: `## MAUI Autopilot \u2014 Merged in #${merged.number}\n\n` +
+                `#${merged.number}, which carried this PR forward with @${original.user.login}'s changes plus fixes, has merged, so this PR is closed. Thank you for the contribution!\n\n` +
+                `Label: \`${SUPERSEDED}\`\n\n<!-- maui-expert-autopilot-status -->` });
+              await github.rest.pulls.update({ ...repo, pull_number: number, state: 'closed' });
+              core.info(`#${number}: closed; its replacement #${merged.number} merged.`);
             }
