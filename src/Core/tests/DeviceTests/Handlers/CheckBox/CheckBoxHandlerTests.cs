@@ -21,18 +21,32 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler(checkBox);
 				var childHandler = content.Handler;
 
+				void AssertHosted(object nativeView)
+				{
+#if WINDOWS
+					// WinUI realizes a new CheckBox content presenter during layout.
+					handler.PlatformView.UpdateLayout();
+					Assert.Same(handler.PlatformView.Content, GetNativeParent(nativeView));
+#else
+					Assert.NotNull(GetNativeParent(nativeView));
+#endif
+				}
+
 				void ReplaceContent()
 				{
+#if WINDOWS
+					AssertHosted(childHandler.PlatformView);
+#endif
 					content.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 2, Opacity = 1 };
 					childHandler.UpdateValue(nameof(IView.Shadow));
 					var wrapper = childHandler.ContainerView;
 					Assert.NotNull(wrapper);
-					Assert.NotNull(GetNativeParent(wrapper));
+					AssertHosted(wrapper);
 
 					checkBox.Content = replacement;
 					handler.UpdateValue(nameof(ICheckBoxContent.Content));
+					AssertHosted(replacement.Handler.PlatformView);
 					Assert.Null(GetNativeParent(wrapper));
-					Assert.NotNull(GetNativeParent(replacement.Handler.PlatformView));
 
 #if WINDOWS
 					checkBox.Content = content;
@@ -40,11 +54,16 @@ namespace Microsoft.Maui.DeviceTests
 #else
 					CreateHandler(new CheckBoxStub { Content = content });
 #endif
-					Assert.NotNull(GetNativeParent(wrapper));
+					AssertHosted(wrapper);
 				}
 
 #if WINDOWS
-				return handler.PlatformView.AttachAndRun(ReplaceContent, handler.MauiContext);
+				return handler.PlatformView.AttachAndRun(async () =>
+				{
+					// AttachAndRun can resume inline in Loaded, before WinUI exits layout.
+					await Task.Yield();
+					ReplaceContent();
+				}, handler.MauiContext);
 #else
 				ReplaceContent();
 #endif
