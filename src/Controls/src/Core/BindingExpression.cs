@@ -835,6 +835,8 @@ namespace Microsoft.Maui.Controls
 			static object[] s_pairSetterArguments;
 
 			readonly BindingExpression _expression;
+			// Cached so source change notifications don't allocate a delegate each time.
+			Action _applyAction;
 			// The proxy holds the handler weakly, so this field keeps it alive while the part is.
 			PropertyChangedEventHandler _changeHandler;
 			WeakPropertyChangedProxy _listener;
@@ -943,7 +945,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (_expression._weakTarget is not null && _expression._weakTarget.TryGetTarget(out BindableObject obj))
-					obj.Dispatcher.DispatchIfRequired(() => _expression.Apply());
+					obj.Dispatcher.DispatchIfRequired(_applyAction ??= () => _expression.Apply());
 				else
 					_expression.Apply();
 			}
