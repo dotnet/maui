@@ -646,3 +646,6 @@ static readonly Microsoft.Maui.Controls.PointerGestureRecognizer.PointerWheelCha
 Microsoft.Maui.Controls.CheckBox.Content.get -> object?
 Microsoft.Maui.Controls.CheckBox.Content.set -> void
 static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Maui.Controls.BindableProperty!
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
+~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty

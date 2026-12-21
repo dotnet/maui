@@ -14,6 +14,12 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Only show a clear button in the input field while the input field has focus and is being edited.
 		/// </summary>
-		WhileEditing
+		WhileEditing,
+
+		/// <summary>
+		/// For search bars, retain the platform-specific behavior that predates the SearchBar visibility property.
+		/// For entries, use the default behavior and do not show a clear button.
+		/// </summary>
+		PlatformDefault
 	}
 }
