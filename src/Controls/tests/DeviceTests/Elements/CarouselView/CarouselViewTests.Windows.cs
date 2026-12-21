@@ -568,8 +568,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
 			var items = CreateItems();
-			// This test drives an exact native offset rather than a snap gesture.
-			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, orientation);
+			var snapPointsType = smallViewport ? SnapPointsType.MandatorySingle : SnapPointsType.None;
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, orientation);
 			carouselView.PeekAreaInsets = new Thickness(0, peek);
 			if (smallViewport)
 			{
@@ -635,11 +635,27 @@ namespace Microsoft.Maui.DeviceTests
 				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
 				var initialOffset = GetOffset(scrollViewer, orientation);
 				Assert.True(initialOffset >= itemLength, "The initial offset must allow a backwards swipe.");
-				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
 
-				Assert.Equal(initialPhysicalPosition - 1,
-					await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
-				Assert.Same(items[^1], carouselView.CurrentItem);
+				if (smallViewport)
+				{
+					Assert.Equal(WSnapPointsType.MandatorySingle, scrollViewer.VerticalSnapPointsType);
+					Assert.Equal(WSnapPointsAlignment.Center, scrollViewer.VerticalSnapPointsAlignment);
+				}
+
+				// ChangeView supplies an exact offset, not a snap gesture.
+				var nativeSnapPointsType = scrollViewer.VerticalSnapPointsType;
+				scrollViewer.VerticalSnapPointsType = WSnapPointsType.None;
+				try
+				{
+					await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
+					Assert.Equal(initialPhysicalPosition - 1,
+						await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
+					Assert.Same(items[^1], carouselView.CurrentItem);
+				}
+				finally
+				{
+					scrollViewer.VerticalSnapPointsType = nativeSnapPointsType;
+				}
 			});
 		}
 
