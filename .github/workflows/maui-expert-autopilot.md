@@ -1200,7 +1200,10 @@ max-daily-ai-credits: 15000
 
 tools:
   github:
-    toolsets: [pull_requests, repos, issues, actions]
+    # Every tool schema is re-sent on each model call. In 30 sampled rounds (2026-12-19/20) the agent called only
+    # pull_request_read, search_pull_requests and search_repositories; the issues and actions toolsets (29 KB of
+    # schema, ~7K tokens per call) went unused, since failing-test evidence is collected in the steps above.
+    toolsets: [pull_requests, repos]
   edit:
   # node/npm/npx: PRs that change JavaScript (HybridWebView, the JS SDK) build and test it with npm.
   # curl: reads the raw Azure DevOps test logs and timelines (with the engine --allow-url args).
