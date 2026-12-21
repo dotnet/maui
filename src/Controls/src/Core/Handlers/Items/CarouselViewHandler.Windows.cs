@@ -1030,17 +1030,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			try
 			{
 				if (CollectionViewSource is not null && !args.IsAnimated && args.ScrollToPosition != ScrollToPosition.MakeVisible
-					&& _scrollViewer is { } viewer && ListViewBase.ItemsPanelRoot is ItemsStackPanel panel
+					&& _scrollViewer is { } viewer
 					&& FindBoundItem(args) is ItemTemplateContext item
 					&& _loopableCollectionView is { IsLoopingEnabled: false } source)
 				{
 					var index = source.IndexOf(item);
-					if (TryGetVerticalStartupOffset(panel, index, args.ScrollToPosition, out var offset))
+					if (index >= 0
+						&& ListViewBase.ItemsPanelRoot is ItemsStackPanel panel
+						&& panel.FirstVisibleIndex <= index && index <= panel.LastVisibleIndex
+						&& ListViewBase.ContainerFromIndex(index) is FrameworkElement { ActualHeight: > 0 } container
+						&& viewer.Content is UIElement content)
 					{
-						// WinUI can anchor ScrollIntoView to the previous (repeating) projection.
-						// Use the finite layout's coordinates once its first item is realized.
-						if (Math.Abs(viewer.VerticalOffset - offset) <= CenteringTolerance
-							&& ListViewBase.ContainerFromIndex(index) is FrameworkElement { ActualHeight: > 0 })
+						var leading = container.TransformToVisual(content).TransformPoint(new Point()).Y;
+						var offset = GetVerticalStartupOffset(leading, container.ActualHeight, args.ScrollToPosition);
+						if (Math.Abs(viewer.VerticalOffset - offset) <= CenteringTolerance)
 						{
 							SetPositionFromScroll(index);
 							return;
@@ -1049,6 +1052,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (viewer.ChangeView(null, offset, null, true))
 							return;
 					}
+
+					// Cached containers outside the viewport can still carry the repeating source's anchor.
+					await ScrollHelpers.JumpToItemAsync(ListViewBase, item, args.ScrollToPosition, realizeBeforeAligning: true);
+					return;
 				}
 
 				await ScrollTo(args);
@@ -1075,7 +1082,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// For fixed-size templates, extrapolate from the nearest realized slot rather than
 				// the estimated loop extent. Let WinUI realize a distant loop target itself.
 				anchorIndex = Math.Clamp(index, panel.FirstVisibleIndex, panel.LastVisibleIndex);
-				if ((_loopableCollectionView.IsLoopingEnabled && Math.Abs(index - anchorIndex) > 1)
+				if (Math.Abs(index - anchorIndex) > 1
 					|| ListViewBase.ContainerFromIndex(anchorIndex) is not FrameworkElement { ActualHeight: > 0 } visible
 					|| Math.Abs(visible.ActualHeight - GetItemHeight()) > CenteringTolerance)
 					return false;
@@ -1086,15 +1093,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var leading = anchor.TransformToVisual(content).TransformPoint(new Point()).Y;
 			if (index != anchorIndex)
 				leading += (index - anchorIndex) * (anchor.ActualHeight + anchor.Margin.Top + anchor.Margin.Bottom);
-			var remaining = _scrollViewer.ViewportHeight - anchor.ActualHeight;
+			offset = GetVerticalStartupOffset(leading, anchor.ActualHeight, alignment);
+			return true;
+		}
+
+		double GetVerticalStartupOffset(double leading, double height, ScrollToPosition alignment)
+		{
+			var remaining = _scrollViewer.ViewportHeight - height;
 			var adjustment = alignment switch
 			{
 				ScrollToPosition.Center => remaining / 2,
 				ScrollToPosition.End => remaining,
 				_ => 0
 			};
-			offset = Math.Clamp(leading - adjustment, 0, _scrollViewer.ScrollableHeight);
-			return true;
+			return Math.Clamp(leading - adjustment, 0, _scrollViewer.ScrollableHeight);
 		}
 
 		void BeginInitialVerticalLoopScroll(CarouselView itemsView)

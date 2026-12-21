@@ -878,23 +878,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(2)]
-		[InlineData(4)]
-		public async Task VerticalLoopStartupScrollRequestUsesFiniteSourceWhenPositionChangedDisablesLoop(int requestedPosition)
+		[InlineData(2, false)]
+		[InlineData(4, false)]
+		[InlineData(3, true)]
+		public async Task VerticalLoopStartupScrollRequestUsesFiniteSourceWhenPositionChangedDisablesLoop(int requestedPosition, bool byItem)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.IsScrollAnimated = false;
 			carouselView.CurrentItem = items[1];
+			var startupItemCount = 0;
 			carouselView.PositionChanged += (_, args) =>
 			{
 				if (args.CurrentPosition == 1 && carouselView.Loop)
 				{
 					carouselView.Loop = false;
-					carouselView.ScrollTo(requestedPosition, position: ScrollToPosition.Start, animate: false);
-					Assert.True(((CarouselViewHandler)carouselView.Handler).PlatformView.Items.Count > items.Length,
-						"The startup callback must return before detaching WinUI's repeating source.");
+					if (byItem)
+						carouselView.ScrollTo(items[requestedPosition], position: ScrollToPosition.Start, animate: false);
+					else
+						carouselView.ScrollTo(requestedPosition, position: ScrollToPosition.Start, animate: false);
+					startupItemCount = ((CarouselViewHandler)carouselView.Handler).PlatformView.Items.Count;
 				}
 			};
 
@@ -902,6 +906,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				Assert.True(await Wait(() => !carouselView.Loop && handler.PlatformView.Items.Count == items.Length));
+				Assert.True(startupItemCount > items.Length, "The startup callback must return before detaching WinUI's repeating source.");
 				Assert.Equal(requestedPosition, await WaitForCenteredPositionAsync(
 					handler, scrollViewer, requestedPosition, items[requestedPosition]));
 			});

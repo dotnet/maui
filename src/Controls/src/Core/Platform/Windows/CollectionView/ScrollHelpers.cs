@@ -216,14 +216,14 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		public static async Task JumpToItemAsync(ListViewBase list, object targetItem, ScrollToPosition scrollToPosition)
+		public static async Task JumpToItemAsync(ListViewBase list, object targetItem, ScrollToPosition scrollToPosition, bool realizeBeforeAligning = false)
 		{
 			if (!list.IsLoaded)
 			{
 				list.OnLoaded(async () =>
 				{
 					// If the ListView is not loaded, wait for it to load and reinvoke the JumpToItem.
-					await JumpToItemAsync(list, targetItem, scrollToPosition);
+					await JumpToItemAsync(list, targetItem, scrollToPosition, realizeBeforeAligning);
 				});
 
 				return;
@@ -241,7 +241,8 @@ namespace Microsoft.Maui.Controls.Platform
 			var isCarousel = carouselPanel is not null;
 			var isVerticalCarousel = carouselPanel?.Orientation == Orientation.Vertical;
 			var directlyAlignStart = scrollToPosition == ScrollToPosition.Start && isCarousel;
-			if ((directlyAlignStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
+			if (!realizeBeforeAligning
+				&& (directlyAlignStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
