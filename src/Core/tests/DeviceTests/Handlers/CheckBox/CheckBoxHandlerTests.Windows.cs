@@ -54,9 +54,21 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			return InvokeOnMainThreadAsync(() =>
 			{
-				var native = GetNativeCheckBox(CreateHandler(new CheckBoxStub()));
-				Assert.Same(DependencyProperty.UnsetValue, native.ReadLocalValue(FrameworkElement.MinWidthProperty));
-				Assert.Same(DependencyProperty.UnsetValue, native.ReadLocalValue(FrameworkElement.MinHeightProperty));
+				var native = GetNativeCheckBox(CreateHandler(new CheckBoxStub
+				{
+					MinimumWidth = double.NaN,
+					MinimumHeight = double.NaN,
+				}));
+				native.Style = new Style(typeof(CheckBox))
+				{
+					Setters =
+					{
+						new Setter(FrameworkElement.MinWidthProperty, 120d),
+						new Setter(FrameworkElement.MinHeightProperty, 40d),
+					},
+				};
+				Assert.Equal(120d, native.MinWidth);
+				Assert.Equal(40d, native.MinHeight);
 			});
 		}
 
