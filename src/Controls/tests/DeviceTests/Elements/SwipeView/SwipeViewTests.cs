@@ -87,10 +87,12 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var root = new Label { Text = "Swipe template content" };
 			var swipeView = new SwipeView { ControlTemplate = new ControlTemplate(() => root) };
+			var layout = new Grid { Children = { swipeView } };
 
-			await AttachAndRun<SwipeViewHandler>(swipeView, async handler =>
+			await AttachAndRun<LayoutHandler>(layout, async _ =>
 			{
 				await AssertHelpers.AssertEventually(() => root.IsLoaded);
+				var handler = Assert.IsType<SwipeViewHandler>(swipeView.Handler);
 				Assert.NotNull(root.Handler);
 				Assert.Same(root.Handler.PlatformView, handler.PlatformView.Content);
 
