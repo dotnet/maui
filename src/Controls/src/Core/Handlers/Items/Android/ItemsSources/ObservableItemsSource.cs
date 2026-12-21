@@ -68,6 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
+		internal bool HasPendingLayoutChanges => _itemsSource is MarshalingObservableCollection { HasPendingLayoutChanges: true };
 		internal bool HasDeferredItems => _itemsSource is not IList;
 		internal bool HasQueuedDeferredChanges => Volatile.Read(ref _queuedDeferredChanges) != 0;
 		internal bool HasQueuedDeferredPositionChanges => Volatile.Read(ref _queuedDeferredPositionChanges) != 0;

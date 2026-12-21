@@ -27,6 +27,62 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task MovesDuringItemBindingKeepOrderAfterLayout()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ObservableCollection<string> { "A", "B", "C" };
+				var view = new CollectionView { ItemsSource = items };
+				var changedDuringLayout = false;
+				view.ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 32 };
+					label.SetBinding(Label.TextProperty, ".");
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (changedDuringLayout || label.BindingContext is not "A" ||
+							view.Handler?.PlatformView is not RecyclerView { IsComputingLayout: true } recycler)
+							return;
+
+						changedDuringLayout = true;
+						items.Move(0, 2);
+						items.Move(0, 1);
+						items.Insert(1, "D");
+
+						var source = ((IItemsViewAdapter)recycler.GetAdapter()).ItemsSource;
+						Assert.Equal(3, source.Count);
+						Assert.Equal("A", source.GetItem(0));
+					};
+					return label;
+				});
+
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					LayoutAndGetViewHolder(recycler);
+					Assert.True(changedDuringLayout);
+
+					var source = ((IItemsViewAdapter)recycler.GetAdapter()).ItemsSource;
+					await AssertEventually(() => source.Count == 4);
+					Assert.Equal(new[] { "C", "D", "B", "A" },
+						Enumerable.Range(0, source.Count).Select(i => (string)source.GetItem(i)));
+					var firstHolder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(recycler));
+					Assert.Equal("C", firstHolder.View.BindingContext);
+
+					items.Move(0, 3);
+					Assert.Equal("D", source.GetItem(0));
+					Assert.Equal("C", source.GetItem(3));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task GroupedItemsSourceDoesNotKeepViewAlive()
 		{
 			var groups = new ObservableCollection<ObservableCollection<string>>
