@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls
 		Color _iconColor;
 		Color _barTextColor;
 		Brush _barBackground;
-		WeakBrushChangedProxy _barBackgroundProxy;
+		BarBackgroundSubscription _barBackgroundSubscription;
 		EventHandler _barBackgroundChanged;
 		ImageSource _titleIcon;
 		string _backButtonTitle;
@@ -58,14 +58,14 @@ namespace Microsoft.Maui.Controls
 				if (ReferenceEquals(_barBackground, value))
 					return;
 
-				_barBackgroundProxy?.Unsubscribe();
+				_barBackgroundSubscription?.Proxy.Unsubscribe();
 				_barBackground = value;
 
 				// Platform implementations already listen for gradient invalidation.
 				if (value is SolidColorBrush && value is not ImmutableBrush)
 				{
 					_barBackgroundChanged ??= (_, _) => NotifyPropertyChanged(nameof(BarBackground));
-					(_barBackgroundProxy ??= new WeakBrushChangedProxy()).Subscribe(value, _barBackgroundChanged);
+					(_barBackgroundSubscription ??= new BarBackgroundSubscription()).Proxy.Subscribe(value, _barBackgroundChanged);
 				}
 
 				NotifyPropertyChanged(nameof(BarBackground));
@@ -151,6 +151,14 @@ namespace Microsoft.Maui.Controls
 		{
 			Handler?.UpdateValue(propertyName);
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+		}
+
+		// The brush roots the proxy, not this subscription, so cleanup follows the toolbar's lifetime.
+		sealed class BarBackgroundSubscription
+		{
+			public WeakBrushChangedProxy Proxy { get; } = new();
+
+			~BarBackgroundSubscription() => Proxy?.Unsubscribe();
 		}
 	}
 }
