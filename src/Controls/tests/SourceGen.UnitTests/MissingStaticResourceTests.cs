@@ -1,0 +1,170 @@
+using System;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
+using Xunit;
+using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
+
+namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
+
+public class MissingStaticResourceTests
+{
+	const string WarningId = "MAUIG2065";
+	const string Resource = """<Color x:Key="Accent">Red</Color>""";
+	const string Reference = """<Label TextColor="{StaticResource Accent}" />""";
+	const string PageCode = """
+		using Microsoft.Maui.Controls;
+		namespace Test;
+		public partial class Page : ContentPage
+		{
+			public Page() => InitializeComponent();
+		}
+		""";
+
+	[Theory]
+	[InlineData(Reference, 8)]
+	[InlineData("""<Label><Label.TextColor><StaticResource Key="Accent" /></Label.TextColor></Label>""", 26)]
+	public void MissingKeyReportsWarningAtReference(string content, int column)
+	{
+		var result = Run(File("Page.xaml", Page(content)));
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		var warning = Assert.Single(result.Diagnostics, d => d.Id == WarningId);
+		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
+		Assert.Contains("Accent", warning.GetMessage(), StringComparison.Ordinal);
+		var location = warning.Location.GetLineSpan();
+		Assert.Equal("Page.xaml", location.Path);
+		Assert.Equal(new LinePosition(1, column), location.StartLinePosition);
+	}
+
+	[Theory]
+	[InlineData("<ContentPage.Resources>" + Resource + "</ContentPage.Resources>" + Reference)]
+	[InlineData("""<Label TextColor="{StaticResource Accent}"><Label.Resources>""" + Resource + "</Label.Resources></Label>")]
+	[InlineData("<ContentPage.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary>"
+		+ Resource + "</ResourceDictionary></ResourceDictionary.MergedDictionaries></ResourceDictionary></ContentPage.Resources>" + Reference)]
+	public void KeyInLocalScopeDoesNotWarn(string content)
+		=> AssertNoWarning(Run(File("Page.xaml", Page(content))));
+
+	[Fact]
+	public void SourceDictionaryEditUpdatesWarningWithoutChangingConsumerCode()
+	{
+		var page = File("Views/Page.xaml", Page(PageResources("""<ResourceDictionary Source="../Themes/Colors.xaml" />""")));
+		var dictionary = File("Themes/Colors.xaml", Dictionary(Resource));
+		var editedDictionary = File("Themes/Colors.xaml", Dictionary(""));
+		var (before, after) = RunGeneratorWithChanges<XamlGenerator>(Compilation(),
+			(driver, compilation) => (driver.ReplaceAdditionalText(dictionary.Text, editedDictionary.Text)
+				.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(page, editedDictionary)), compilation),
+			page, dictionary);
+
+		AssertNoWarning(before);
+		Assert.Single(after.Diagnostics, d => d.Id == WarningId);
+		var beforePage = Assert.Single(before.Results.Single().GeneratedSources, IsInitializeComponent);
+		var afterPage = Assert.Single(after.Results.Single().GeneratedSources, IsInitializeComponent);
+		Assert.Equal(beforePage.SourceText.ToString(), afterPage.SourceText.ToString());
+	}
+
+	[Theory]
+	[InlineData(Resource, false)]
+	[InlineData("""<Color x:Key="Other">Red</Color>""", true)]
+	public void SearchesApplicationResources(string content, bool warns)
+	{
+		var app = File("App.xaml", $$"""
+			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App">
+				<Application.Resources>{{content}}</Application.Resources>
+			</Application>
+			""");
+		var result = RunGenerator<XamlGenerator>(Compilation(extraCode: """
+
+			public partial class App : Application
+			{
+				public App() => InitializeComponent();
+			}
+			"""), [File("Page.xaml", Page(Reference)), app]);
+
+		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
+	}
+
+	[Fact]
+	public void UnresolvedSourceDoesNotWarn()
+	{
+		var result = Run(File("Page.xaml", Page(PageResources("""<ResourceDictionary Source="Unknown.xaml" />"""))));
+		Assert.DoesNotContain(result.Diagnostics, d => d.Id == WarningId);
+	}
+
+	[Fact]
+	public void CodePopulatedDictionaryDoesNotWarn()
+	{
+		var code = PageCode + """
+
+			public sealed class CustomDictionary : ResourceDictionary
+			{
+				public CustomDictionary() => Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+			}
+			""";
+		var result = RunGenerator<XamlGenerator>(Compilation(code),
+			File("Page.xaml", Page(PageResources("<local:CustomDictionary />"))));
+		AssertNoWarning(result);
+	}
+
+	[Fact]
+	public void CodeBehindResourceDoesNotWarn()
+	{
+		var code = PageCode.Replace("=> InitializeComponent();", """
+			{
+				Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+				InitializeComponent();
+			}
+			""", StringComparison.Ordinal);
+		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(code), File("Page.xaml", Page(Reference))));
+	}
+
+	[Fact]
+	public void CodeOnlyApplicationDoesNotWarn()
+	{
+		var code = """
+
+			public sealed class App : Application
+			{
+				public App() => Resources.Add("Accent", Microsoft.Maui.Graphics.Colors.Red);
+			}
+			""";
+		AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(extraCode: code), File("Page.xaml", Page(Reference))));
+	}
+
+	[Fact]
+	public void RuntimeInflatorAndSuppressedWarningDoNotWarn()
+	{
+		var file = File("Page.xaml", Page(Reference));
+		AssertNoWarning(Run(file with { Inflator = "Runtime" }));
+		AssertNoWarning(Run(file with { NoWarn = WarningId }));
+	}
+
+	static string Page(string content) => $$"""
+		<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:Test" x:Class="Test.Page">
+			{{content}}
+		</ContentPage>
+		""";
+
+	static string PageResources(string merge) =>
+		$"<ContentPage.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries>{merge}</ResourceDictionary.MergedDictionaries></ResourceDictionary></ContentPage.Resources>{Reference}";
+
+	static string Dictionary(string content) => $$"""
+		<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+			{{content}}
+		</ResourceDictionary>
+		""";
+
+	static AdditionalFile File(string path, string content) =>
+		new(ToAdditionalText(path, content), "Xaml", path, path, $"Test.{path.Replace('/', '.')}", null, null);
+
+	static Compilation Compilation(string code = PageCode, string extraCode = "") =>
+		CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code + extraCode, cancellationToken: TestContext.Current.CancellationToken));
+
+	static GeneratorDriverRunResult Run(AdditionalFile file) => RunGenerator<XamlGenerator>(Compilation(), file);
+
+	static bool IsInitializeComponent(GeneratedSourceResult source) => source.HintName == "Views_Page.xaml.xsg.cs";
+
+	static void AssertNoWarning(GeneratorDriverRunResult result)
+		=> Assert.DoesNotContain(result.Diagnostics, d => d.Id == WarningId || d.Severity == DiagnosticSeverity.Error);
+}
