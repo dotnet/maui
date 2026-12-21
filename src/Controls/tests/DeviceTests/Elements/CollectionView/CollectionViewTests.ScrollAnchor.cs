@@ -1025,6 +1025,39 @@ namespace Microsoft.Maui.DeviceTests
 #if IOS || MACCATALYST
 		// UIKit can stop the animation of ScrollToStart short of the start, having measured the rows it brought into view on the
 		// way: ScrollToStart goes the rest of the way once UIKit reports that the animation ended, which raises Scrolled.
+		// Items2 reconfigures the cells whose measure changed, which UIKit finishes as an update of the view's items. It adds
+		// none: KeepItemsInView, the default, doesn't take the view back to the first item. UIKit can still move the offset as
+		// it measures rows above the viewport, so what's checked is that the resized item stays in view.
+		[Fact(DisplayName = "Resizing an item in view keeps it in view in a list that keeps its items in view")]
+		public async Task ResizingAnItemInViewKeepsItInViewInAListThatKeepsItsItemsInView()
+		{
+			SetupBuilder();
+			var items = CreateAnchorItems(40);
+			var collectionView = CreateAnchorCollectionView(items, ScrollAnchorMode.None);
+			Assert.Equal(ItemsUpdatingScrollMode.KeepItemsInView, collectionView.ItemsUpdatingScrollMode);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				await AssertEventually(() => Math.Abs(GetItemHeight(handler, 0) - 40) <= AnchorTolerance, message: "The list should be laid out.");
+				platformView.SetContentOffset(new CoreGraphics.CGPoint(0, 600), false);
+				await AssertEventually(() => IsItemInView(handler, 16) && Math.Abs(GetItemHeight(handler, 16) - 40) <= AnchorTolerance,
+					message: "Item 16 should be in view.");
+
+				items[16].Height = 80;
+				await AssertEventually(() => Math.Abs(GetItemHeight(handler, 16) - 80) <= AnchorTolerance, message: "Item 16 should be measured again.");
+				Assert.True(IsItemInView(handler, 16),
+					$"Resizing item 16 shouldn't scroll it out of view. Distance from the start: {GetDistanceFromStart(handler)}.");
+			});
+
+			static bool IsItemInView(CollectionViewHandler handler, int index)
+			{
+				var platformView = handler.Controller.CollectionView;
+				var indexPath = Foundation.NSIndexPath.FromItemSection(index, 0);
+				return platformView.CellForItem(indexPath) is { } cell && cell.Frame.IntersectsWith(platformView.Bounds);
+			}
+		}
+
 		[Fact(DisplayName = "ScrollToEnd from Scrolled as ScrollToStart goes the rest of the way reaches the end")]
 		public async Task ScrollToEndFromScrolledAsScrollToStartGoesTheRestOfTheWayReachesTheEnd()
 		{

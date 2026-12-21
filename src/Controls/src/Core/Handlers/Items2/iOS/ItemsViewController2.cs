@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -520,7 +520,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					var target = animation.Target;
 					double contentHeight = CollectionView.ContentSize.Height;
 					ScrollingToEdge(animation.Edge == ScrollAnchorMode.End
-						? () => ScrollToEndAnimationEnded(target)
+						? () => ScrollToEndAnimationEnded(from: double.NaN, target)
 						: () => CollectionViewScrollAnchor.ScrollToStartOnceEnded(CollectionView, contentHeight));
 				}
 
@@ -665,6 +665,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			// A scroll the app requests: an anchor that follows the start judges where it lands.
 			double? target = null;
+			var from = (double)CollectionView.ContentOffset.Y;
 			var animationsEnded = _scrollAnimationsEnded;
 			scrollAnchor?.ScrollRequesting();
 			try
@@ -717,7 +718,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (target is double end)
 			{
-				ScrollingToEdge(() => ScrollToEndAnimationEnded(end));
+				ScrollingToEdge(() => ScrollToEndAnimationEnded(from, end));
 			}
 			else if (animate)
 			{
@@ -733,11 +734,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// rows the animation brought into view as it lays them out, which moves the end past where the animation stopped:
 		// go the rest of the way once it has. Measuring rows only moves the view and its end further on, so a view that is
 		// back before where the animation stopped was scrolled away, as a tap on the status bar scrolls to the top.
-		void ScrollToEndAnimationEnded(double target)
+		//
+		// Started from the Scrolled event of the last step of another animation, as when the app scrolls to the end as soon as
+		// a scroll to the start gets there, it can hear UIKit report that animation's end before it has moved: it waits for its own.
+		// From is where the animation started, or NaN for one already on its way.
+		void ScrollToEndAnimationEnded(double from, double target)
 		{
-			if (CollectionView.ContentOffset.Y >= target - 0.5)
+			var offset = (double)CollectionView.ContentOffset.Y;
+			if (offset >= target - 0.5)
 			{
 				FinishingScrollToEnd();
+			}
+			else if (Math.Abs(offset - from) <= 0.5)
+			{
+				ScrollingToEdge(() => ScrollToEndAnimationEnded(from, target));
 			}
 		}
 
