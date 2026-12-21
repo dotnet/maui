@@ -206,7 +206,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// 3. Otherwise, we let the request go through as is
 			logger?.LogDebug("Request for {Url} was not handled.", requestUri);
 
-			return base.ShouldInterceptRequest(view, request);
+			// Return null (what Android's default implementation returns) instead of calling base: this runs on a
+			// WebView thread, and the handler can dispose this client on the UI thread while the request is in flight,
+			// so calling into the disposed Java peer would throw ObjectDisposedException and crash the app.
+			return null;
 		}
 
 		private WebResourceResponse? GetResponse(IWebResourceRequest request, string requestUri, ILogger? logger)
