@@ -568,7 +568,8 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation);
+			// This test drives an exact native offset rather than a snap gesture.
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, orientation);
 			carouselView.PeekAreaInsets = new Thickness(0, peek);
 			if (smallViewport)
 			{
@@ -634,7 +635,7 @@ namespace Microsoft.Maui.DeviceTests
 				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
 				var initialOffset = GetOffset(scrollViewer, orientation);
 				Assert.True(initialOffset >= itemLength, "The initial offset must allow a backwards swipe.");
-				await MoveToPreviousVerticalLoopItemAsync(scrollViewer, initialOffset - itemLength);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
 
 				Assert.Equal(initialPhysicalPosition - 1,
 					await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
@@ -1741,7 +1742,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var items = CreateItems();
 			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
-			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, orientation);
+			var carouselView = CreateCarouselView(null, SnapPointsType.None, loop: true, orientation);
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
@@ -1764,7 +1765,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
 				var centeredOffset = GetCenteredOffset(handler, scrollViewer, physicalPosition, orientation);
-				await MoveToPreviousVerticalLoopItemAsync(scrollViewer, centeredOffset - itemHeight);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, centeredOffset - itemHeight, orientation);
 				Assert.Equal(physicalPosition - 1, await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1, items[^1]));
 				Assert.Equal(items.Length - 1, carouselView.Position);
 				Assert.Same(items[^1], carouselView.CurrentItem);
@@ -4048,22 +4049,6 @@ namespace Microsoft.Maui.DeviceTests
 				() => Assert.True(
 					ChangeView(scrollViewer, offset, orientation, disableAnimation),
 					"Native ScrollViewer rejected the requested offset."));
-		}
-
-		static async Task MoveToPreviousVerticalLoopItemAsync(WScrollViewer scrollViewer, double offset)
-		{
-			// ChangeView is a test input here, not a swipe. Prevent native MandatorySingle
-			// from snapping this already-centered destination to an additional page.
-			var snapPointsType = scrollViewer.VerticalSnapPointsType;
-			scrollViewer.VerticalSnapPointsType = WSnapPointsType.None;
-			try
-			{
-				await ChangeViewAndWaitForSettleAsync(scrollViewer, offset, ItemsLayoutOrientation.Vertical);
-			}
-			finally
-			{
-				scrollViewer.VerticalSnapPointsType = snapPointsType;
-			}
 		}
 
 		static async Task WaitForSettleAsync(WScrollViewer scrollViewer, Action action)
