@@ -32,6 +32,109 @@ namespace Microsoft.Maui.DeviceTests
 			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task WillDisplayCellRecoversActivityIndicator(bool useHandler2, bool hasVisibilityOverride) =>
+			useHandler2
+				? VerifyActivityIndicatorOnWillDisplayCell<CollectionViewHandler2>(handler => handler.Controller.CollectionView, hasVisibilityOverride)
+#pragma warning disable CS0618 // Exercise the legacy display callback as well.
+				: VerifyActivityIndicatorOnWillDisplayCell<CollectionViewHandler>(handler => handler.Controller.CollectionView, hasVisibilityOverride);
+#pragma warning restore CS0618
+
+		async Task VerifyActivityIndicatorOnWillDisplayCell<THandler>(
+			Func<THandler, UICollectionView> getPlatformView, bool hasVisibilityOverride)
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, THandler>();
+				if (hasVisibilityOverride)
+					handlers.AddHandler<ActivityIndicator, HiddenActivityIndicatorHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { 0 },
+				ItemTemplate = new DataTemplate(() => new ActivityIndicator { IsRunning = true, HeightRequest = 32 })
+			};
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				var platformView = getPlatformView(handler);
+				var indexPath = NSIndexPath.FromItemSection(0, 0);
+				await AssertEventually(() => platformView.CellForItem(indexPath)?.Window is not null);
+				var cell = platformView.CellForItem(indexPath);
+				var delegator = Assert.IsAssignableFrom<UICollectionViewDelegate>(platformView.Delegate);
+#pragma warning disable CS0618 // Type or member is obsolete
+				var platformHandler = cell switch
+				{
+					TemplatedCell legacyCell => legacyCell.PlatformHandler,
+					TemplatedCell2 cell2 => cell2.PlatformHandler,
+					_ => throw new InvalidOperationException("Expected a templated collection view cell.")
+				};
+#pragma warning restore CS0618 // Type or member is obsolete
+				var activityIndicator = Assert.IsAssignableFrom<IActivityIndicator>(platformHandler.VirtualView);
+				var nativeIndicator = Assert.IsType<MauiActivityIndicator>(platformHandler.PlatformView);
+				Assert.True(activityIndicator.IsRunning);
+				Assert.Equal(Visibility.Visible, activityIndicator.Visibility);
+				platformHandler.UpdateValue(nameof(IActivityIndicator.Visibility));
+				Assert.Equal(hasVisibilityOverride, nativeIndicator.Hidden);
+
+				nativeIndicator.StopAnimating();
+				nativeIndicator.Hidden = true;
+				Assert.False(nativeIndicator.IsAnimating);
+
+				// Invoke the installed callback and assert before UIKit can lay out the cell again.
+				delegator.WillDisplayCell(platformView, cell, indexPath);
+
+				Assert.True(nativeIndicator.IsAnimating);
+				Assert.Equal(hasVisibilityOverride, nativeIndicator.Hidden);
+			});
+		}
+
+		sealed class HiddenActivityIndicatorHandler : ActivityIndicatorHandler
+		{
+			static readonly PropertyMapper<IActivityIndicator, IActivityIndicatorHandler> HiddenMapper = new(Mapper);
+
+			static HiddenActivityIndicatorHandler() =>
+				HiddenMapper.AppendToMapping(nameof(IActivityIndicator.Visibility), (handler, _) => handler.PlatformView.Hidden = true);
+
+			public HiddenActivityIndicatorHandler() : base(HiddenMapper)
+			{
+			}
+		}
+
+		[Fact]
+		public Task ResumeActivityIndicatorsDoesNotAllocateForLegacyLayout() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var layout = new LegacyTestLayout { Children = { new Label() } };
+
+				TemplateHelpers.ResumeActivityIndicators(layout);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					TemplateHelpers.ResumeActivityIndicators(layout);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+			});
+
+#pragma warning disable CS0618 // Use legacy child storage without changing global compatibility settings.
+		sealed class LegacyTestLayout : Microsoft.Maui.Controls.Compatibility.Layout<View>
+		{
+			[Obsolete]
+			protected override void LayoutChildren(double x, double y, double width, double height)
+			{
+			}
+
+
+		}
+#pragma warning restore CS0618
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task ResumeActivityIndicatorsSkipsSwipeActions(bool clearUnusedDirection) =>
