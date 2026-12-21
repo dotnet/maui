@@ -71,7 +71,9 @@ namespace Microsoft.Maui.Handlers
 		void OnProgressChanged(SeekBar seekBar, int progress, bool fromUser)
 		{
 			if (VirtualView == null || !fromUser)
+			{
 				return;
+			}
 
 			var min = VirtualView.Minimum;
 			var max = VirtualView.Maximum;
@@ -98,7 +100,9 @@ namespace Microsoft.Maui.Handlers
 			public void OnProgressChanged(SeekBar? seekBar, int progress, bool fromUser)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnProgressChanged(seekBar, progress, fromUser);
 			}
@@ -106,7 +110,9 @@ namespace Microsoft.Maui.Handlers
 			public void OnStartTrackingTouch(SeekBar? seekBar)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnStartTrackingTouch(seekBar);
 			}
@@ -114,7 +120,9 @@ namespace Microsoft.Maui.Handlers
 			public void OnStopTrackingTouch(SeekBar? seekBar)
 			{
 				if (Handler == null || seekBar == null)
+				{
 					return;
+				}
 
 				Handler.OnStopTrackingTouch(seekBar);
 			}
@@ -129,10 +137,22 @@ namespace Microsoft.Maui.Handlers
 			float _maximumVerticalMovement;
 			int _primaryPointerId = InvalidPointerId;
 			bool _ignoreTouchGesture;
+			bool _ignoreMouseWheelFallback;
 
 			public MauiSeekBar(Context context) : base(context)
 			{
 				_touchSlop = ViewConfiguration.Get(context)!.ScaledTouchSlop;
+			}
+
+			public override bool OnGenericMotionEvent(MotionEvent? e)
+			{
+				if (e is not null &&
+					e.ActionMasked == MotionEventActions.Scroll)
+				{
+					return true;
+				}
+
+				return base.OnGenericMotionEvent(e);
 			}
 
 			public override bool OnTouchEvent(MotionEvent? e)
@@ -147,21 +167,46 @@ namespace Microsoft.Maui.Handlers
 				{
 					ClearPendingDown();
 					_ignoreTouchGesture = false;
-					if (!Enabled || e.IsFromSource(InputSourceType.Mouse))
+					_ignoreMouseWheelFallback =
+						Enabled &&
+						e.GetToolType(0) == MotionEventToolType.Mouse &&
+						(int)e.ButtonState == 0;
+
+					if (_ignoreMouseWheelFallback)
+					{
+						return true;
+					}
+
+					if (!Enabled || e.GetToolType(0) == MotionEventToolType.Mouse)
 					{
 						return base.OnTouchEvent(e);
 					}
 
 					_pendingDown = MotionEvent.Obtain(e);
-					_maximumVerticalMovement = 0;
 					_primaryPointerId = e.GetPointerId(0);
+					return true;
+				}
+
+				if (_ignoreMouseWheelFallback)
+				{
+					if (action is MotionEventActions.Up or MotionEventActions.Cancel)
+					{
+						_ignoreMouseWheelFallback = false;
+					}
+
 					return true;
 				}
 
 				if (_ignoreTouchGesture)
 				{
+					if (action is MotionEventActions.Up or MotionEventActions.Cancel)
+					{
+						_ignoreTouchGesture = false;
+					}
+
 					return true;
 				}
+
 				if (_pendingDown is not { } down)
 				{
 					return base.OnTouchEvent(e);
@@ -208,7 +253,7 @@ namespace Microsoft.Maui.Handlers
 				_maximumVerticalMovement = Math.Max(_maximumVerticalMovement, deltaY);
 
 				if (action == MotionEventActions.Up &&
-					_maximumVerticalMovement > 0 &&
+					_maximumVerticalMovement > _touchSlop &&
 					deltaX <= _touchSlop)
 				{
 					ClearPendingDown();
@@ -244,6 +289,7 @@ namespace Microsoft.Maui.Handlers
 				_maximumVerticalMovement = 0;
 				_primaryPointerId = InvalidPointerId;
 			}
+
 		}
 	}
 }
