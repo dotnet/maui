@@ -73,30 +73,45 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var app = Assert.IsAssignableFrom<Controls.Application>(searchBar.Window.Parent);
 					var handler = Assert.IsAssignableFrom<SearchBarHandler>(searchBar.Handler);
+					var platformView = handler.PlatformView;
 					var originalTheme = app.UserAppTheme;
+					// Use a known outer button on Catalyst so this tests the binding-to-tint path
+					// without depending on UIKit's choice of cancel button presentation.
+					using var catalystButton = OperatingSystem.IsMacCatalyst()
+						? new UIButton { TintColor = UIColor.Green }
+						: null;
 					try
 					{
 						app.UserAppTheme = AppTheme.Light;
+						Assert.True(searchBar.Focus());
+						await AssertEventually(() => searchBar.IsFocused && platformView.ShowsCancelButton);
+
+						if (catalystButton is not null)
+							platformView.InsertSubview(catalystButton, 0);
+
 						searchBar.SetBinding(Controls.SearchBar.CancelButtonColorProperty,
 							new Controls.AppThemeBinding { Light = Graphics.Colors.Blue, Dark = Graphics.Colors.Red });
 
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Blue);
-						Assert.True(searchBar.Focus());
-						await AssertEventually(() => searchBar.IsFocused && handler.PlatformView.ShowsCancelButton);
-						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Blue,
+						await AssertEventually(() => GetColor() == Graphics.Colors.Blue,
 							message: "The native cancel button did not receive the light theme color.");
 
 						app.UserAppTheme = AppTheme.Dark;
 						await AssertEventually(() => searchBar.CancelButtonColor == Graphics.Colors.Red);
 						Assert.True(searchBar.IsFocused);
-						Assert.True(handler.PlatformView.ShowsCancelButton);
-						await AssertEventually(() => GetNativeCancelButtonColor(handler) == Graphics.Colors.Red,
+						Assert.True(platformView.ShowsCancelButton);
+						await AssertEventually(() => GetColor() == Graphics.Colors.Red,
 							message: "The native cancel button did not receive the dark theme color.");
 					}
 					finally
 					{
+						catalystButton?.RemoveFromSuperview();
 						app.UserAppTheme = originalTheme;
 					}
+
+					Graphics.Color GetColor() => catalystButton is null
+						? GetNativeCancelButtonColor(handler)
+						: catalystButton.TintColor?.ToColor();
 				});
 			}
 
