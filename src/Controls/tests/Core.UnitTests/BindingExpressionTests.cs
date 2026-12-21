@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.UnitTests;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -347,6 +351,92 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("initial", target.Text);
 			source.Raise("Entry[0]");
 			Assert.Equal("changed", target.Text);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RepeatedSourceNotificationsDoNotAllocateDispatchCallbacks(bool compiled, bool dispatchRequired)
+		{
+			const int updates = 100;
+			var pending = new Queue<Action>(updates + 1);
+			int workerThreadId = 0;
+			var previous = DispatcherProvider.Current;
+			using var provider = new DispatcherProviderStub();
+			DispatcherProvider.SetCurrent(provider);
+
+			try
+			{
+				const string path = nameof(NotificationSource.Value);
+				NotificationSource source;
+				MockBindable target;
+				DispatcherProviderStubOptions.IsInvokeRequired = () => Environment.CurrentManagedThreadId == workerThreadId;
+				DispatcherProviderStubOptions.InvokeOnMainThread = pending.Enqueue;
+				try
+				{
+					source = new NotificationSource { Value = "initial" };
+					target = new MockBindable();
+				}
+				finally
+				{
+					DispatcherProviderStubOptions.IsInvokeRequired = null;
+					DispatcherProviderStubOptions.InvokeOnMainThread = null;
+				}
+
+				BindingBase binding = compiled
+					? new TypedBinding<NotificationSource, string>(static s => (s.Value, true), null, 1,
+						static (NotificationSource s, ref TypedBindingListeners listeners) => listeners.Listen(s, path))
+					{ Mode = BindingMode.OneWay }
+					: new Binding(path, BindingMode.OneWay);
+				target.BindingContext = source;
+				target.SetBinding(MockBindable.TextProperty, binding);
+				Assert.Equal("initial", target.Text);
+				source.Value = "warmup";
+				source.Raise(path);
+				Assert.Equal("warmup", target.Text);
+
+				long allocated = 0;
+				if (dispatchRequired)
+				{
+					await DispatcherTest.Run(() =>
+					{
+						workerThreadId = Environment.CurrentManagedThreadId;
+						source.Raise(path);
+						allocated = MeasureUpdates();
+					});
+
+					Assert.Equal(updates + 1, pending.Count);
+					Assert.Equal("warmup", target.Text);
+					while (pending.TryDequeue(out var apply))
+						apply();
+				}
+				else
+				{
+					allocated = MeasureUpdates();
+					Assert.Empty(pending);
+				}
+
+				Assert.Equal("second", target.Text);
+				Assert.Equal(0, allocated);
+				GC.KeepAlive(source);
+
+				long MeasureUpdates()
+				{
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < updates; i++)
+					{
+						source.Value = (i & 1) == 0 ? "first" : "second";
+						source.Raise(path);
+					}
+					return GC.GetAllocatedBytesForCurrentThread() - before;
+				}
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(previous);
+			}
 		}
 
 		[Theory]

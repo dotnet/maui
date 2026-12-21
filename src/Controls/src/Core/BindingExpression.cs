@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls
 		BindableProperty _targetProperty;
 		WeakReference<object> _weakSource;
 		WeakReference<BindableObject> _weakTarget;
+		Action _applyOnDispatcher;
 		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
 		bool _isApplied;
 		RelativeSourceAncestryChain _ancestryChain;
@@ -47,6 +48,21 @@ namespace Microsoft.Maui.Controls
 		internal BindingBase Binding { get; }
 
 		internal string Path { get; }
+
+		void ApplyFromSourceChange()
+		{
+			if (_weakTarget?.TryGetTarget(out var target) == true)
+			{
+				var dispatcher = target.Dispatcher;
+				if (dispatcher.IsDispatchRequired)
+				{
+					dispatcher.Dispatch(_applyOnDispatcher ??= () => Apply());
+					return;
+				}
+			}
+
+			Apply();
+		}
 
 		/// <summary>
 		///     Applies the binding expression to a previously set source and target.
@@ -927,10 +943,7 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				if (_expression._weakTarget is not null && _expression._weakTarget.TryGetTarget(out BindableObject obj))
-					obj.Dispatcher.DispatchIfRequired(() => _expression.Apply());
-				else
-					_expression.Apply();
+				_expression.ApplyFromSourceChange();
 			}
 
 			bool MatchesIndexedPropertyName(ReadOnlySpan<char> name)
