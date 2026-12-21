@@ -138,6 +138,9 @@ the loop moves:
 | `s/autopilot-superseded` | Autopilot continues this PR in a replacement PR (linked in its comment); the readiness gate skips it. A readiness-failed original stays open until the replacement merges, then the watchdog closes it; a fork original is closed right away |
 | `s/autopilot-queued` | 20 loops were already running when `/review autopilot` was posted. The watchdog starts it when a slot frees up; remove the label to cancel |
 | `s/autopilot-needs-maintainer-decision` | Stopped: nothing more the loop can fix, a step failed twice, or the tests couldn't run. A maintainer decides how to continue |
+
+A `resolve-conflicts` loop (see [Merge-conflict resolution](#merge-conflict-resolution)) uses `s/conflicts-*` result
+labels instead.
 | `s/autopilot-paused` | `s/autopilot-running` was removed while the loop was reviewing, fixing or testing. The next step stops the loop, posts **Paused** and leaves this label; comment `/review autopilot` to resume. The watchdog also marks PRs that kept a step label (reviewing, fixing, testing, ...) after `s/autopilot-running` was removed |
 | `s/autopilot-rate-limited` | The Copilot API rate limit was hit. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
 | `s/autopilot-waiting-for-registry` | The agent's container images could not be pulled from ghcr.io, so the step never started. The loop waits 15 minutes and tries again, for up to 6 hours after it started; this doesn't count as a failed step |
@@ -474,6 +477,59 @@ flowchart TD
   (default 0). The events and the sweep only run when `vars.AUTOPILOT_READINESS_ENABLED` is `true` (it is); `vars.AUTOPILOT_READINESS_DISABLED` turns off
   everything, and `vars.AUTOPILOT_READINESS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
   Readiness runs count toward the run-tests workflows' daily AI credit caps.
+
+## Merge-conflict resolution
+
+When `main` or `net11` moves, open PRs targeting it that now conflict are rebased onto it
+(`autopilot-conflicts.yml`, logic in `.github/scripts/autopilot-conflicts.js`). A maintainer can also comment
+`/review resolve-conflicts` on any PR, drafts included.
+
+```mermaid
+flowchart TD
+    S["push to main/net11, hourly sweep,<br/>or /review resolve-conflicts"] --> E{"Eligible and<br/>conflicting?"}
+    E -- "yes" --> M["Replay each commit onto the base with git merge-tree<br/>(or squash the net change), combining PublicAPI.Unshipped.txt"]
+    M -- "clean" --> P{"Maintainers can push?"}
+    M -- "conflicts only under src/" --> A["One-shot MAUI Autopilot round (GPT-6.2 Sol),<br/>resolve-conflicts mode"]
+    M -- "conflicts outside src/" --> U["s/conflicts-unresolved"]
+    A --> P
+    P -- "yes" --> F["force-push with lease: s/conflicts-resolved"]
+    P -- "no" --> FU["[autopilot] follow-up PR, original superseded and closed"]
+```
+
+- **Eligible automatically:** open, not a draft, targeting `main` or `net11`, updated in the last 30 days
+  (`vars.AUTOPILOT_CONFLICTS_STALE_DAYS`), not by a bot (Autopilot's own `autopilot/pr-<n>` follow-ups excepted) or
+  simonrozsival, not running an Autopilot loop (the loop resolves conflicts first) and not superseded. A head that
+  couldn't be resolved isn't tried again until it changes or a maintainer comments `/review resolve-conflicts`.
+- **Without AI first.** Each PR commit is replayed onto the latest target branch with `git merge-tree`, keeping its
+  author, date and message. `PublicAPI.Unshipped.txt` conflicts are combined as in Autopilot's conflicts round (the
+  base's entries, plus the PR's added ones, minus its removed ones). If a commit conflicts on its own, or the PR has
+  merge commits, its net change is squashed into one commit by its first author, crediting the others. The result may
+  only change files the PR changes. No PR code is checked out or run: git reads the commits in a bare clone.
+- **AI for the rest.** Conflicts that remain, all under `src/`, start a one-shot MAUI Autopilot loop in
+  `resolve-conflicts` mode (`<!-- maui-expert-autopilot-mode: resolve-conflicts -->` on its Started comment): one
+  conflicts round squashes the PR's net change onto the base, has GPT-6.2 Sol resolve the conflicts and build what it
+  can, and `publish_direct` force-pushes it (`publish: rebase`; files outside `src/` must be what Git merges on its
+  own or the base's version). The loop then stops; it runs no expert review and no tests, and needs a free loop slot
+  (20). Conflicts outside `src/` (solution files, `eng/`, workflows) are left to the author.
+- **Pushing.** A PR maintainers can push to (this repository, or a fork with **Allow edits by maintainers**) is
+  force-pushed with `AUTOPILOT_PUSH_TOKEN`, with a lease on the head that was evaluated, so CI and the readiness gate
+  run on the new commit. Otherwise its net change continues in an `[autopilot]` follow-up PR from `autopilot/pr-<n>`
+  (`s/autopilot-replacement-pr`), and the original is superseded and closed, as Autopilot does.
+- **Labels**, each with a `Merge conflicts` (or `MAUI Autopilot`) comment that explains it:
+
+  | Label | Meaning |
+  |---|---|
+  | `s/conflicts-resolving` | The resolve-conflicts Autopilot round is running |
+  | `s/conflicts-resolved` | The PR was rebased onto its latest target branch; the comment says how |
+  | `s/conflicts-unresolved` | The conflicts couldn't be resolved automatically; the comment says why |
+
+- **Readiness and Autopilot.** The readiness gate still skips conflicting PRs and ignores the resolve-conflicts
+  loop's labels and comments, so it tests the rebased commit. `/review autopilot` keeps resolving conflicts as its
+  first round (by merging the base in).
+- **Limits and switches:** at most 10 rebases (`vars.AUTOPILOT_CONFLICTS_MAX_MECHANICAL`) and 3 AI rounds
+  (`vars.AUTOPILOT_CONFLICTS_MAX_AI`) per run. Pushes and the hourly sweep only run when
+  `vars.AUTOPILOT_CONFLICTS_ENABLED` is `true`; `vars.AUTOPILOT_CONFLICTS_DISABLED` turns off everything, and
+  `vars.AUTOPILOT_CONFLICTS_DRY_RUN` (or the `dry_run` dispatch input) logs decisions only.
 
 ## Security
 

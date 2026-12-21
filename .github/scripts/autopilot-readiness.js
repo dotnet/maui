@@ -134,7 +134,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if ((/^\s*\[autopilot\]/i.test(pr.title) || /^autopilot\//.test(pr.head.ref)) && !FOLLOW_UP.test(pr.body || '')) return 'the PR is an Autopilot follow-up';
     if (!files.some(f => /^src\//.test(f.filename))) return 'the PR changes no files under `src/`';
     // run-tests builds the PR's test-merge commit, which GitHub doesn't create while the PR conflicts.
-    if (pr.mergeable === false && pr.mergeable_state === 'dirty') return `the PR has merge conflicts with \`${pr.base.ref}\`; resolve them and push`;
+    if (pr.mergeable === false && pr.mergeable_state === 'dirty') return `the PR has merge conflicts with \`${pr.base.ref}\`; resolve them and push, or comment \`/review resolve-conflicts\` (conflict resolution also runs automatically for PRs that aren't drafts)`;
     if (!(await baseSupportsRunTests(pr.base.ref))) return `\`/review run-tests\` can't run on PRs that target \`${pr.base.ref}\` yet`;
     return '';
   };
@@ -226,7 +226,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
         break;
       } catch (e) { core.warning(`#${number}: ${m} onto ${pr.base.ref} failed: ${e.message}`); }
     }
-    if (!method) return { pr, note: `The branch is ${behind} commit(s) behind ${target} and conflicts with it, so it could not be updated. Resolve the conflicts, or comment \`/review autopilot\` to let MAUI Autopilot resolve them.` };
+    if (!method) return { pr, note: `The branch is ${behind} commit(s) behind ${target} and conflicts with it, so it could not be updated. Resolve the conflicts, or comment \`/review resolve-conflicts\` to let MAUI Autopilot resolve them.` };
     const done = `${method === 'REBASE' ? 'Rebased the branch onto the latest' : 'Merged the latest'} ${target} ${method === 'REBASE' ? '' : 'into the branch '}(${behind} commit(s) behind${method === 'REBASE' ? ') and force-pushed it' : '; it could not be rebased without conflicts)'}, so the tests run against it.`;
     // The update is asynchronous; wait for the new head before selecting tests for it.
     for (let i = 0; i < 20; i++) {
@@ -356,8 +356,9 @@ module.exports = async ({ github, context, core, getOctokit }) => {
 
     const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
     const skip = await ineligible(pr, files);
-    // Once Autopilot has run on a PR (any s/autopilot-* label, or its comments below), it owns the PR's test runs.
-    let autopilot = labels.some(l => l.startsWith('s/autopilot-'));
+    // Once Autopilot has run on a PR (any s/autopilot-* label, or its comments below), it owns the PR's test runs. A
+    // resolve-conflicts loop (autopilot-conflicts.js) doesn't: it runs no tests, and the gate tests its result.
+    let autopilot = labels.some(l => l.startsWith('s/autopilot-')) && !labels.includes('s/conflicts-resolving');
     // Why an automatic run can't start on this head yet ('' when it can).
     const notYet = async () => {
       const { data: commit } = await github.rest.repos.getCommit({ ...repo, ref: head });
@@ -378,7 +379,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
 
     const comments = await listComments(number);
     const record = getRecord(comments);
-    autopilot ||= comments.some(c => isBot(c) && /<!-- maui-expert-autopilot-(status|result)/.test(c.body || ''));
+    autopilot ||= comments.some(c => isBot(c) && /<!-- maui-expert-autopilot-(status|result)/.test(c.body || '') && !(c.body || '').includes('<!-- autopilot-conflicts -->'));
     if (autopilot) return withdraw(number, labels, record, comments, force && requester);
 
     // A new commit supersedes the previous one: its label no longer applies and its runs stop.

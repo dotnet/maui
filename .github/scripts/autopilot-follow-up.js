@@ -37,28 +37,26 @@ const PROTECTED = /^(package\.json|global\.json|NuGet\.Config|Directory\.Package
  * @param {string} o.marker  Hidden marker for the follow-up PR body.
  * @param {boolean} [o.dryRun]
  * @param {boolean} [o.replace]  Readiness replacement: keep the original open (see above).
+ * @param {Function} [o.pushBranch]  Writes the follow-up branch itself, after the checks above: `async branch => {}`.
+ *   autopilot-conflicts.js uses it, since a conflicting PR has no test-merge and its resolved commit is built locally.
  * @param {object} o.core
  */
-module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dryRun = false, replace = false, core }) => {
+module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dryRun = false, replace = false, pushBranch, core }) => {
   const number = pr.number;
   const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: number, per_page: 100 });
   const outside = files.filter(f => [f.filename, f.previous_filename].filter(Boolean).some(n => !/^src\//.test(n) || PROTECTED.test(n.split('/').pop())));
   if (outside.length) return { reason: `it changes files outside \`src/\` (${outside.slice(0, 3).map(f => `\`${f.filename}\``).join(', ')}), so no follow-up PR was opened` };
-  if (pr.mergeable === false) return { reason: 'it conflicts with the target branch, so no follow-up PR was opened' };
-  if (!pr.merge_commit_sha) return { pending: true };
-  const { data: merge } = await github.rest.git.getCommit({ ...repo, commit_sha: pr.merge_commit_sha });
-  if (merge.parents.length !== 2 || merge.parents[1].sha !== pr.head.sha) return { pending: true };
   const branch = `autopilot/pr-${number}`;
+  let merge;
+  if (!pushBranch) {
+    if (pr.mergeable === false) return { reason: 'it conflicts with the target branch, so no follow-up PR was opened' };
+    if (!pr.merge_commit_sha) return { pending: true };
+    ({ data: merge } = await github.rest.git.getCommit({ ...repo, commit_sha: pr.merge_commit_sha }));
+    if (merge.parents.length !== 2 || merge.parents[1].sha !== pr.head.sha) return { pending: true };
+  }
   if (dryRun) { core.info(`[dry run] #${number}: open a follow-up PR from ${branch}${replace ? '' : ` and close #${number}`}`); return { followUp: null }; }
-
-  const commits = await github.paginate(github.rest.pulls.listCommits, { ...repo, pull_number: number, per_page: 100 });
-  const first = commits[0]?.commit.author || { name: pr.user.login, email: `${pr.user.id}+${pr.user.login}@users.noreply.github.com` };
-  const credits = [...new Set(commits.map(c => c.commit.author).filter(a => a?.email && !/\[bot\]/.test(a.name || '')).map(a => `Co-authored-by: ${a.name} <${a.email}>`))];
-  const { data: commit } = await push.rest.git.createCommit({ ...repo, tree: merge.tree.sha, parents: [merge.parents[0].sha],
-    author: { name: first.name, email: first.email, date: new Date().toISOString() },
-    message: `Changes from #${number} by @${pr.user.login}\n\nSquashed onto the latest ${pr.base.ref} by ${title}; the net change is the same.\n\n${credits.join('\n')}` });
-  await push.rest.git.updateRef({ ...repo, ref: `heads/${branch}`, sha: commit.sha, force: true })
-    .catch(() => push.rest.git.createRef({ ...repo, ref: `refs/heads/${branch}`, sha: commit.sha }));
+  if (pushBranch) await pushBranch(branch);
+  else await createBranch({ github, push, repo, pr, merge, title, branch });
 
   const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, per_page: 1 });
   let followUp = open[0];
@@ -91,6 +89,19 @@ module.exports = async ({ github, push, repo, pr, behind, title, why, marker, dr
   core.info(`#${number}: superseded by follow-up #${followUp.number}.`);
   return { followUp };
 };
+
+// One commit on the latest target branch with the tree of GitHub's test-merge.
+async function createBranch({ github, push, repo, pr, merge, title, branch }) {
+  const number = pr.number;
+  const commits = await github.paginate(github.rest.pulls.listCommits, { ...repo, pull_number: number, per_page: 100 });
+  const first = commits[0]?.commit.author || { name: pr.user.login, email: `${pr.user.id}+${pr.user.login}@users.noreply.github.com` };
+  const credits = [...new Set(commits.map(c => c.commit.author).filter(a => a?.email && !/\[bot\]/.test(a.name || '')).map(a => `Co-authored-by: ${a.name} <${a.email}>`))];
+  const { data: commit } = await push.rest.git.createCommit({ ...repo, tree: merge.tree.sha, parents: [merge.parents[0].sha],
+    author: { name: first.name, email: first.email, date: new Date().toISOString() },
+    message: `Changes from #${number} by @${pr.user.login}\n\nSquashed onto the latest ${pr.base.ref} by ${title}; the net change is the same.\n\n${credits.join('\n')}` });
+  await push.rest.git.updateRef({ ...repo, ref: `heads/${branch}`, sha: commit.sha, force: true })
+    .catch(() => push.rest.git.createRef({ ...repo, ref: `refs/heads/${branch}`, sha: commit.sha }));
+}
 
 module.exports.PROTECTED = PROTECTED;
 module.exports.REPLACEMENT = REPLACEMENT;

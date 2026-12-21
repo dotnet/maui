@@ -1,0 +1,104 @@
+# MAUI merge-conflict resolution: when main or net11 moves, open PRs targeting it that now conflict are rebased onto
+# it. Conflicts Git resolves on its own, plus PublicAPI.Unshipped.txt entries, are handled without AI; other conflicts
+# under src/ get a one-shot MAUI Autopilot round (GPT-6.2 Sol, maui-expert-autopilot's resolve-conflicts mode). A PR
+# maintainers can push to is force-pushed (with a lease); otherwise it continues in an [autopilot] follow-up PR.
+# `/review resolve-conflicts` runs it on one PR, drafts included. See .github/docs/maui-expert-autopilot.md.
+#
+# Deterministic: no PR code is checked out or executed; the logic is .github/scripts/autopilot-conflicts.js from the
+# default branch, which only reads PR commits with git. `pull_request_target` runs currently fail at startup repo-wide,
+# so this uses push, schedule and issue_comment.
+
+name: Autopilot conflict resolution
+
+on:
+  push:
+    branches: [main, net11]
+  schedule:
+    # Backstop for pushes whose PRs GitHub hadn't finished checking, and PRs held back by the caps.
+    - cron: '41 * * * *'
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Resolve only this PR (empty sweeps main and net11)
+        required: false
+        type: string
+      dry_run:
+        description: Log what would happen without pushing, labelling or commenting
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  # One run per PR for commands; sweeps never overlap each other (a newer pending sweep replaces an older one).
+  group: autopilot-conflicts-${{ github.event.issue.number || inputs.pr_number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    if: >-
+      github.repository == 'dotnet/maui' &&
+      vars.AUTOPILOT_CONFLICTS_DISABLED != 'true' &&
+      (!contains(fromJSON('["push","schedule"]'), github.event_name) || vars.AUTOPILOT_CONFLICTS_ENABLED == 'true') &&
+      (github.event_name != 'issue_comment' ||
+       (github.event.issue.pull_request && startsWith(github.event.comment.body, '/review resolve-conflicts')))
+    runs-on: ubuntu-latest
+    # AUTOPILOT_PUSH_TOKEN (pushes PR branches so CI runs on them) is an environment secret, as for MAUI Autopilot.
+    environment: copilot-pat-pool
+    timeout-minutes: 60
+    permissions:
+      # Starts maui-expert-autopilot for conflicts that need AI.
+      actions: write
+      # Branches are pushed with AUTOPILOT_PUSH_TOKEN; GITHUB_TOKEN opens follow-up PRs, labels and comments.
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Authorize /review resolve-conflicts
+        id: command
+        if: github.event_name == 'issue_comment'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          retries: 3
+          script: |
+            core.setOutput('authorized', 'false');
+            if (!/^\s*\/review\s+resolve-conflicts\s*$/i.test(context.payload.comment?.body || '')) return;
+            const username = context.payload.comment.user?.login || '';
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username }).catch(() => ({ data: {} }));
+            if (!['admin', 'maintain', 'write'].includes(data.permission)) return core.info(`${username} needs write access.`);
+            await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: context.payload.comment.id, content: 'eyes' }).catch(() => {});
+            // Hide the command as resolved, like the other /review commands.
+            await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }',
+              { id: context.payload.comment.node_id }).catch(e => core.warning(`Could not hide the command: ${e.message}`));
+            core.setOutput('authorized', 'true');
+
+      - name: Checkout trusted scripts
+        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Resolve conflicts
+        if: github.event_name != 'issue_comment' || steps.command.outputs.authorized == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MODE: ${{ github.event_name == 'issue_comment' && 'command' || (inputs.pr_number != '' && 'pr') || 'sweep' }}
+          PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
+          REQUESTER: ${{ github.event.comment.user.login || (inputs.pr_number != '' && github.actor) || '' }}
+          # A push sweeps the PRs targeting the pushed branch, after GitHub has had time to recheck them.
+          BASES: ${{ github.event_name == 'push' && github.ref_name || 'main,net11' }}
+          INITIAL_WAIT: ${{ github.event_name == 'push' && '60' || '0' }}
+          DRY_RUN: ${{ inputs.dry_run || vars.AUTOPILOT_CONFLICTS_DRY_RUN == 'true' }}
+          MAX_AI: ${{ vars.AUTOPILOT_CONFLICTS_MAX_AI || '3' }}
+          MAX_MECHANICAL: ${{ vars.AUTOPILOT_CONFLICTS_MAX_MECHANICAL || '10' }}
+          STALE_DAYS: ${{ vars.AUTOPILOT_CONFLICTS_STALE_DAYS || '30' }}
+          PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
+        with:
+          retries: 3
+          script: |
+            await require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-conflicts.js`)({ github, context, core, getOctokit });

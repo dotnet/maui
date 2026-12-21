@@ -188,6 +188,8 @@ on:
         script: |
           const LABEL = 's/autopilot-running';
           const ft = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-fix-tests.js`);
+          // resolve-conflicts mode: one conflicts round started by autopilot-conflicts.yml, then stop.
+          const rc = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/autopilot-conflicts.js`);
           const COMMAND = ft.COMMAND;
           const USER = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
           const repo = context.repo;
@@ -204,6 +206,7 @@ on:
           const comment = async (body, marker = 'maui-expert-autopilot-status') => {
             // Restarting a stopped fix-tests loop keeps its mode; the Started note and result name the full loop on purpose.
             if (fixTests === 'fix-tests' && marker !== 'maui-expert-autopilot-result' && !body.includes(ft.MARK)) body = body.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
+            if (fixTests === 'resolve-conflicts') body += `\n${rc.MARK}`;
             const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
               pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...repo, n: number });
             const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
@@ -290,7 +293,7 @@ on:
               await stopLoop(mid ? '## MAUI Autopilot — Paused\n\nThe loop was paused. Comment `/review autopilot` to resume.' : '', mid ? 'paused' : '');
               return core.info(`#${number}: not running.`);
             }
-            requester = owner.login;
+            requester = fixTests === 'resolve-conflicts' ? await rc.requester({ github, repo, numbers: [number, originOf(pr)] }) : owner.login;
             // Never "now": that would discard this loop's replies.
             loopStart = owner.at;
           } else {
@@ -300,7 +303,8 @@ on:
             if (hasLabel) await stopLoop('');
             return core.info(`#${number} is not open.`);
           }
-          if (!(await canWrite(requester))) {
+          // An automatic resolve-conflicts loop has no requester; its start comment is the workflow's own.
+          if (!(fixTests === 'resolve-conflicts' && !requester) && !(await canWrite(requester))) {
             if (hasLabel) await stopLoop(`## MAUI Autopilot — Stopped\n\n@${requester} ❌ The maintainer who started it no longer has write access.`, 'needs-maintainer-decision');
             else await stopLoop('');
             return;
@@ -335,7 +339,9 @@ on:
             mergeable = (await github.rest.pulls.get({ ...repo, pull_number: number })).data.mergeable;
           }
           const conflicting = mergeable === false;
-          if (conflicting) {
+          if (fixTests === 'resolve-conflicts') {
+            ({ stage, source, note } = await rc.decide({ github, repo, pr, conflicting, requester }));
+          } else if (conflicting) {
             // Merge conflicts come first.
             stage = 'fix'; source = 'conflicts';
           } else if (!expert && !fixTests) {
@@ -435,7 +441,7 @@ on:
               stage = 'redispatch';
             }
           }
-          if (stage === 'done' || stage === 'stop') { await stopLoop(note, stage === 'done' ? (fixTests ? 'tests-fixed' : 'waiting-for-maintainer-review') : 'needs-maintainer-decision'); stage = 'none'; }
+          if (stage === 'done' || stage === 'stop') { await stopLoop(note, fixTests === 'resolve-conflicts' ? '' : stage === 'done' ? (fixTests ? 'tests-fixed' : 'waiting-for-maintainer-review') : 'needs-maintainer-decision'); stage = 'none'; }
           else await setPhase({ review: 'reviewing', fix: 'fixing', redispatch: source ? 'fixing' : 'reviewing', tests: 'testing', wait: 'testing' }[stage]);
 
           // publish_direct: fork fixes, conflict merges, branches touching files outside src/, follow-ups.
@@ -447,12 +453,13 @@ on:
           const outsideSrc = stage === 'fix' && !fork && !conflicting && hasPushToken &&
             ((await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: number })).some(f => !/^src\//.test(f.filename)) ||
             (await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: number })).some(c => c.parents.length > 1));
-          const publish = isFork ? 'follow_up_pr' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
+          // rebase: resolve-conflicts mode force-pushes the PR's net change rebased onto the base, instead of merging the base in.
+          const publish = isFork ? 'follow_up_pr' : fixTests === 'resolve-conflicts' && conflicting ? 'rebase' : (fork || conflicting || outsideSrc) ? 'workflow' : 'push_to_pull_request_branch';
           core.setOutput('publish', publish);
           core.setOutput('push_repo', isFork ? pr.base.repo.full_name : pr.head.repo.full_name);
           core.setOutput('stage', stage);
           core.setOutput('source', source);
-          core.setOutput('mode', fixTests ? 'fix-tests' : '');
+          core.setOutput('mode', fixTests === 'resolve-conflicts' ? fixTests : fixTests ? 'fix-tests' : '');
           core.setOutput('then_full', String(fixTests === 'readiness'));
           core.setOutput('requested_by', requester);
           core.setOutput('loop_start', loopStart);
@@ -569,7 +576,8 @@ jobs:
     needs: [pre_activation, activation, agent, detection]
     if: >-
       always() && !cancelled() && needs.agent.result == 'success' &&
-      (needs.pre_activation.outputs.autopilot_publish == 'workflow' || needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
+      (needs.pre_activation.outputs.autopilot_publish == 'workflow' || needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr' ||
+       needs.pre_activation.outputs.autopilot_publish == 'rebase')
     runs-on: ubuntu-latest
     environment: copilot-pat-pool
     permissions:
@@ -641,7 +649,7 @@ jobs:
           git fetch -q "${DIR}/publish.bundle" "refs/autopilot/new:refs/autopilot/new"
           NEW="$(git rev-parse refs/autopilot/new)"
           [ "${NEW}" = "$(jq -r '.head' "${DIR}/publish.json")" ] || { echo "::error::The bundle is not the recorded commit."; exit 1; }
-          if [ "${PUBLISH}" = "follow_up_pr" ]; then
+          if [ "${PUBLISH}" = "follow_up_pr" ] || [ "${PUBLISH}" = "rebase" ]; then
             # Linear commits on the base, from where the agent job's bundle started.
             FROM="$(jq -r '.from' "${DIR}/publish.json")"
             if [[ ! "${FROM}" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "${FROM}" refs/autopilot/base ||
@@ -649,6 +657,7 @@ jobs:
               echo "::error::${NEW} is not a line of commits on ${BASE_REF}."; exit 1
             fi
             git format-patch --stdout --no-signature --no-stat --no-renames --full-index "${FROM}..${NEW}" > /tmp/regenerated.patch
+            BASE_SHA="${FROM}"
           elif [ "${SOURCE}" = "conflicts" ]; then
             # Exactly one merge commit: the PR head, then a commit of the base branch.
             read -r _ FIRST BASE_SHA EXTRA <<< "$(git rev-list --parents -n 1 "${NEW}")"
@@ -688,22 +697,42 @@ jobs:
           if [ "${SOURCE}" = "conflicts" ]; then
             CONFLICTED="$( { git merge-tree --write-tree --name-only --no-messages "${PR_HEAD}" "${BASE_SHA}" || true; } | tail -n +2)"
           fi
+          # A rebase re-pushes the PR's own change: outside src/ (and for protected files), each file must be what Git
+          # merges on its own from the PR head and the base, or the base's version.
+          GIT_MERGE=""
+          if [ "${PUBLISH}" = "rebase" ]; then GIT_MERGE="$( { git merge-tree --write-tree --no-messages "${PR_HEAD}" "${FROM}" || true; } | head -1)"; fi
           BAD=""
           while IFS= read -r FILE; do
             [ -n "${FILE}" ] || continue
             if [[ "${FILE}" =~ ^src/ ]] && [[ ! "$(basename "${FILE}")" =~ ${PROTECTED} ]]; then continue; fi
+            if [ "${PUBLISH}" = "rebase" ]; then
+              BLOB="$(git rev-parse -q --verify "${NEW}:${FILE}" || true)"
+              if [ "${BLOB}" = "$(git rev-parse -q --verify "${GIT_MERGE}:${FILE}" || true)" ] ||
+                 [ "${BLOB}" = "$(git rev-parse -q --verify "${FROM}:${FILE}" || true)" ]; then continue; fi
+              BAD="${BAD} ${FILE}"; continue
+            fi
             if grep -qxF -- "${FILE}" <<< "${CONFLICTED}"; then
               if [[ ! "$(basename "${FILE}")" =~ ${PROTECTED} ]] && [[ ! "${FILE}" =~ ^(\.github/|eng/common/|eng/Version\.Details\.xml$) ]]; then continue; fi
               [ "$(git rev-parse -q --verify "${NEW}:${FILE}" || true)" = "$(git rev-parse -q --verify "${BASE_SHA}:${FILE}" || true)" ] && continue
             fi
             BAD="${BAD} ${FILE}"
           done < <(git diff --name-only --no-renames "${FROM}" "${NEW}")
+          if [ "${PUBLISH}" = "rebase" ]; then
+            # Nothing the PR changes outside src/ may be lost: each such file is what Git merges on its own.
+            while IFS= read -r FILE; do
+              [ -n "${FILE}" ] && [[ ! "${FILE}" =~ ^src/ ]] || continue
+              [ "$(git rev-parse -q --verify "${NEW}:${FILE}" || true)" = "$(git rev-parse -q --verify "${GIT_MERGE}:${FILE}" || true)" ] || BAD="${BAD} ${FILE}"
+            done < <(git diff --name-only --no-renames "$(git merge-base "${PR_HEAD}" "${FROM}")" "${PR_HEAD}")
+          fi
           if [ -n "${BAD}" ]; then echo "::error::The round changes files it may not change:${BAD}"; exit 1; fi
           git diff --stat "${FROM}" "${NEW}"
           # The fetch above skipped file contents; get the ones the push may have to send (git push never fetches them).
           # --no-filter: the clone's blob:none filter would otherwise apply to these requests too, so the server sends
           # nothing. Skip an empty list: with no object IDs, git fetch falls back to every branch.
-          git rev-list --objects --missing=print "${NEW}" "^${FROM}" | sed -n 's/^?//p' > /tmp/missing-objects
+          # A rebase pushed to a fork sends the base's commits too: the fork may not have them.
+          KNOWN="${FROM}"
+          if [ "${PUBLISH}" = "rebase" ] && [ "${PUSH_REPO}" != "${GITHUB_REPOSITORY}" ]; then KNOWN="${PR_HEAD}"; fi
+          git rev-list --objects --missing=print "${NEW}" "^${KNOWN}" | sed -n 's/^?//p' > /tmp/missing-objects
           if [ -s /tmp/missing-objects ]; then
             git -c fetch.negotiationAlgorithm=noop fetch -q --no-tags --no-write-fetch-head --no-filter --stdin origin < /tmp/missing-objects
           fi
@@ -842,6 +871,10 @@ jobs:
           script: |
             const fixTests = process.env.MODE === 'fix-tests';
             const thenFull = fixTests && process.env.THEN_FULL === 'true';
+            // resolve-conflicts mode (autopilot-conflicts.js) stops with its own label, and its comments carry its marker
+            // (the readiness gate ignores them); an automatic run doesn't try the same head again.
+            const resolving = process.env.MODE === 'resolve-conflicts';
+            const STOP_LABEL = resolving ? 's/conflicts-unresolved' : 's/autopilot-needs-maintainer-decision';
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
@@ -880,7 +913,8 @@ jobs:
               // Restarting a stopped fix-tests loop keeps its mode.
               if (fixTests && !thenFull) message = message.replaceAll('`/review autopilot`', '`/review autopilot fix-tests`');
               const [headline, ...more] = message.split('\n\n');
-              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}`;
+              const body = `## MAUI Autopilot — ${title}\n\n${ping}${headline} [Run](${runUrlForErrors}).${more.length ? `\n\n${more.join('\n\n')}` : ''}${details}\n\n<!-- maui-expert-autopilot-status -->${replace ? `\n<!-- ${replace} -->` : ''}` +
+                (resolving ? `\n<!-- autopilot-conflicts -->\n<!-- autopilot-conflicts-failed: ${process.env.HEAD_SHA} -->` : '');
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
@@ -908,7 +942,7 @@ jobs:
             };
             const stop = async (n = number) => {
               const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: n });
-              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name)))
+              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)|^s\/conflicts-resolving$/.test(l.name)))
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: n, name: l.name }).catch(() => {});
             };
             // Replace the round's explanation with one visible result.
@@ -925,7 +959,7 @@ jobs:
                 : failed
                 ? `❌ The fix round failed twice in a row${rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`
                 : process.env.SOURCE === 'conflicts'
-                ? '❌ The merge conflicts with the base branch could not be resolved automatically. Resolve them, then comment `/review autopilot` to continue.'
+                ? `❌ The merge conflicts with the base branch could not be resolved automatically. Resolve them, then comment \`${resolving ? '/review resolve-conflicts' : '/review autopilot'}\` to continue.`
                 : process.env.TRIAGE_ONLY === 'true'
                 ? '❌ Stopped after 6 fix rounds: the triage of the failing tests found failures this PR causes (see Why). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : process.env.SOURCE === 'tests'
@@ -933,7 +967,7 @@ jobs:
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
               await reportError(number, baseFix ? 'Waiting for an unblock PR' : 'Stopped',
-                summary + why + `\n\nLabel: \`s/autopilot-${baseFix ? 'waiting-for-unblock-pr' : 'needs-maintainer-decision'}\`` +
+                summary + why + `\n\nLabel: \`${baseFix ? 's/autopilot-waiting-for-unblock-pr' : STOP_LABEL}\`` +
                 (baseFix ? `\n\n<!-- maui-autopilot-unblock-pr: ${baseFix.number} -->` : ''),
                 requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
@@ -1125,9 +1159,9 @@ jobs:
               }
               if (pr.state === 'open') {
                 await finishNoop(failed, incomplete);
-                await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
-                  description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
-                await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+                await github.rest.issues.createLabel({ ...context.repo, name: STOP_LABEL, color: 'B60205',
+                  description: resolving ? 'The merge conflicts could not be resolved automatically; see the PR comment' : 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: [STOP_LABEL] });
               }
               return core.info('Nothing was published; the loop is done (see the maui-expert-autopilot comment).');
             }
@@ -1339,11 +1373,11 @@ steps:
       # The Copilot CLI loads agents, skills and instructions from the working tree. Overlay the
       # trusted .github/ and AGENTS.md so a PR cannot change the agent's instructions, and hide the
       # overlay from git so it is never committed.
-      # A merge in progress keeps its merged .github/ and AGENTS.md in the index, so the merge commit gets them.
+      # A merge in progress (or a rebase's squash) keeps its merged .github/ and AGENTS.md in the index, so the commit gets them.
       MERGED_INDEX="$(git ls-files -s -- .github AGENTS.md)"
       git checkout "${TRUSTED_SHA}" -- .github AGENTS.md
       git reset -q -- .github AGENTS.md
-      if [ "${MERGE_MODE}" = "true" ]; then
+      if [ "${MERGE_MODE}" = "true" ] || { [ "${SOURCE}" = "conflicts" ] && [ "${PUBLISH}" = "rebase" ]; }; then
         git ls-files -z -- .github AGENTS.md | xargs -0 -r git update-index --force-remove --
         printf '%s\n' "${MERGED_INDEX}" | grep -v '^$' | git update-index --index-info
       fi
@@ -1363,8 +1397,9 @@ steps:
       if [ "${MERGE_MODE}" = "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
         git commit -q --no-edit -m "Merge ${BASE_REF} into ${HEAD_REF}" -m "Merged by MAUI Autopilot to resolve merge conflicts."
       elif [ "${SOURCE}" = "conflicts" ] && [ "${MERGE_MODE}" != "true" ] && [ -z "$(git diff --name-only --diff-filter=U)" ] && ! git diff --cached --quiet; then
+        CREDITS="$(git log --reverse --no-merges --format='Co-authored-by: %an <%ae>' "refs/remotes/origin/${BASE_REF}..refs/remotes/origin/pr-${PR_NUMBER}" | grep -v '\[bot\]' | awk '!seen[$0]++' || true)"
         git commit -q --author="${CONFLICT_AUTHOR}" -m "Changes from #${PR_NUMBER}, rebased on ${BASE_REF}" \
-          -m "Rebased by MAUI Autopilot to resolve merge conflicts."
+          -m "Rebased by MAUI Autopilot to resolve merge conflicts." ${CREDITS:+-m "${CREDITS}"}
       fi
       MERGE_BASE="$(git merge-base "refs/remotes/origin/${BASE_REF}" HEAD)"
       # A fork PR maintainers can't push to gets a follow-up PR that supersedes it. Its publication re-creates the
@@ -1653,7 +1688,7 @@ post-steps:
     # publish_direct regenerates the patch from the bundle and pushes only if it matches the reviewed one exactly.
     if: >-
       always() && (needs.pre_activation.outputs.autopilot_publish == 'workflow' ||
-      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
+      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr' || needs.pre_activation.outputs.autopilot_publish == 'rebase')
     env:
       SOURCE: ${{ needs.pre_activation.outputs.autopilot_source }}
       PUBLISH: ${{ needs.pre_activation.outputs.autopilot_publish }}
@@ -1681,9 +1716,9 @@ post-steps:
       G() { git --git-dir="${CLEAN_REPO}" -c core.hooksPath=/dev/null "$@"; }
       G cat-file -e "${HEAD}^{commit}" || { echo "HEAD is not a commit; nothing to publish."; exit 0; }
       FROM=""
-      if [ "${PUBLISH}" = "follow_up_pr" ]; then
+      if [ "${PUBLISH}" = "follow_up_pr" ] || [ "${PUBLISH}" = "rebase" ]; then
         # The whole branch from the base: the contributor's squashed change plus the agent's commits, as gh-aw's
-        # create_pull_request would review it. Only if the agent committed on top of setup (a resolved rebase counts).
+        # create_pull_request would review it (rebase: the PR's net change rebased onto the base, force-pushed to it). Only if the agent committed on top of setup (a resolved rebase counts).
         FROM="$(G merge-base "${HEAD}" "${BASE_SHA}" || true)"
         if [ -z "${FROM}" ] || [ "${HEAD}" = "${FROM}" ] || { [ "${SOURCE}" != "conflicts" ] && [ "${HEAD}" = "${WORK_SHA}" ]; }; then
           echo "No new commits for the follow-up PR; nothing to publish."; exit 0
@@ -1723,7 +1758,7 @@ post-steps:
   - name: Upload the commits for publish_direct
     if: >-
       always() && (needs.pre_activation.outputs.autopilot_publish == 'workflow' ||
-      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr')
+      needs.pre_activation.outputs.autopilot_publish == 'follow_up_pr' || needs.pre_activation.outputs.autopilot_publish == 'rebase')
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
     with:
       name: autopilot-publish
@@ -1855,7 +1890,10 @@ whether the PR is merged.
     commit. Publish as step 6 says for `publish` `workflow`: the workflow pushes the merge to the PR itself.
   - `merge_mode` is `false`: setup applied the PR's changes onto the base tip on `work_branch`. If nothing is
     committed yet, `git commit --author "<author from conflicts.md>" -m "Changes from #<pr_number>, rebased on
-    <base_ref>"`, then publish it as the follow-up PR below.
+    <base_ref>"`, then publish it as step 6 says for `publish` (`follow_up_pr`, or `rebase`).
+  - `mode` `resolve-conflicts` (`/review resolve-conflicts`, or the automatic conflict resolution after the base moved):
+    the maintainers asked only for the conflicts. Resolve them, publish, and stop: no expert findings, review threads or
+    tests.
 - `threads`: the expert review is handled, but trusted reviewers left unresolved threads, from this or earlier
   heads, that nobody has answered yet.
 
@@ -2052,6 +2090,10 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      and call **neither** `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow
      checks the commits and pushes them to the PR's branch, keeping their SHAs. Then call `noop` with one line on
      what you committed.
+   - `rebase` (a conflicts round in `resolve-conflicts` mode): commit on `work_branch` and call **neither**
+     `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow checks the commits and
+     force-pushes them to the PR's branch, replacing its history with the PR's change rebased onto the base. Then call
+     `noop` with one line on what you resolved.
    - `follow_up_pr` (a fork PR maintainers can't push to): commit on `work_branch` and call **neither**
      `push_to_pull_request_branch` nor `create_pull_request`; after this round the workflow checks the commits, pushes
      them to `autopilot/pr-<pr_number>` and opens the follow-up PR, listing your commit titles as the fixes. Then call
