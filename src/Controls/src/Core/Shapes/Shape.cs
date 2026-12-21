@@ -498,21 +498,28 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Height = boundsByFlattening.Height;
 			result.Width = boundsByFlattening.Width;
 
-			// An explicit size request is the real constraint for scaling the path; otherwise a shape
-			// inside a StackLayout gets an infinite constraint on its stacking axis.
-			if (WidthRequest >= 0)
-				widthConstraint = WidthRequest;
-			if (HeightRequest >= 0)
-				heightConstraint = HeightRequest;
-
-			// An infinite constraint means "no limit", which is different from zero available space.
-			bool isWidthBounded = !double.IsInfinity(widthConstraint);
-			bool isHeightBounded = !double.IsInfinity(heightConstraint);
-
-			// A stroke thicker than the available space must not leave a negative size for the geometry.
 			var strokeInset = GetPathStrokeInset();
-			widthConstraint = Math.Max(0, widthConstraint - strokeInset);
-			heightConstraint = Math.Max(0, heightConstraint - strokeInset);
+			bool isWidthBounded = false;
+			bool isHeightBounded = false;
+
+			if (Aspect == Stretch.Uniform)
+			{
+				// Explicit requests constrain Uniform scaling, even on a stack's unbounded axis.
+				widthConstraint = WidthRequest >= 0 ? WidthRequest : widthConstraint;
+				heightConstraint = HeightRequest >= 0 ? HeightRequest : heightConstraint;
+
+				isWidthBounded = !double.IsInfinity(widthConstraint);
+				isHeightBounded = !double.IsInfinity(heightConstraint);
+
+				// A stroke thicker than the available space must not leave a negative size for the geometry.
+				widthConstraint = Math.Max(0, widthConstraint - strokeInset);
+				heightConstraint = Math.Max(0, heightConstraint - strokeInset);
+			}
+			else
+			{
+				widthConstraint -= strokeInset;
+				heightConstraint -= strokeInset;
+			}
 
 			double scaleX = widthConstraint / result.Width;
 			double scaleY = heightConstraint / result.Height;
