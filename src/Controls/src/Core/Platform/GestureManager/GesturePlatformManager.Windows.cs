@@ -31,6 +31,8 @@ namespace Microsoft.Maui.Controls.Platform
 		VisualElement? _element;
 		TappedEventHandler? _tappedEventHandler;
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
+		PointerEventHandler? _handledPanPointerPressedHandler;
+		PointerEventHandler? _handledPanPointerReleasedHandler;
 		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
@@ -407,6 +409,14 @@ namespace Microsoft.Maui.Controls.Platform
 					_container.ManipulationStarted -= OnManipulationStarted;
 					_container.ManipulationCompleted -= OnManipulationCompleted;
 					_container.PointerCanceled -= OnPointerCanceled;
+
+					if (_handledPanPointerPressedHandler is not null && _handledPanPointerReleasedHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler);
+						_container.RemoveHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler);
+						_handledPanPointerPressedHandler = null;
+						_handledPanPointerReleasedHandler = null;
+					}
 				}
 
 				if (Element is View && ElementGestureRecognizers is { } gestureRecognizers)
@@ -706,6 +716,22 @@ namespace Microsoft.Maui.Controls.Platform
 			_fingers.Remove(e.Pointer.PointerId);
 		}
 
+		void OnHandledPanPointerPressed(object sender, PointerRoutedEventArgs e)
+		{
+			if (e.Handled && IsInsideCollectionViewItem(_container, e.OriginalSource, out _))
+			{
+				OnPointerPressed(sender, e);
+			}
+		}
+
+		void OnHandledPanPointerReleased(object sender, PointerRoutedEventArgs e)
+		{
+			if (e.Handled && _fingers.Contains(e.Pointer.PointerId))
+			{
+				OnPointerReleased(sender, e);
+			}
+		}
+
 		void OnPgrPointerEntered(object sender, PointerRoutedEventArgs e)
 		{
 			HandlePgrPointerEvent(e, (view, recognizer)
@@ -879,7 +905,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (Element is SelectableItemsView &&
-				IsTapOnCollectionViewItem(_control, e.OriginalSource, out var tappedCollectionView) &&
+				IsInsideCollectionViewItem(_control, e.OriginalSource, out var tappedCollectionView) &&
 				!ReferenceEquals(tappedCollectionView, _control))
 			{
 				e.SetHandled(true);
@@ -1235,6 +1261,16 @@ namespace Microsoft.Maui.Controls.Platform
 			_container.ManipulationStarted += OnManipulationStarted;
 			_container.ManipulationCompleted += OnManipulationCompleted;
 			_container.PointerCanceled += OnPointerCanceled;
+
+			if (hasPanGesture)
+			{
+				// Native item selection can handle press/release before the parent sees them.
+				// Observe them for pan tracking without changing native or MAUI pointer dispatch.
+				_handledPanPointerPressedHandler = OnHandledPanPointerPressed;
+				_handledPanPointerReleasedHandler = OnHandledPanPointerReleased;
+				_container.AddHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler, true);
+				_container.AddHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler, true);
+			}
 		}
 
 		void SubscribePointerEvents(FrameworkElement container)
@@ -1251,7 +1287,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void HandleTapped(object sender, TappedRoutedEventArgs tappedRoutedEventArgs)
 		{
 			if (Element is not SelectableItemsView ||
-				IsTapOnCollectionViewItem(sender as FrameworkElement, tappedRoutedEventArgs.OriginalSource, out _))
+				IsInsideCollectionViewItem(sender as FrameworkElement, tappedRoutedEventArgs.OriginalSource, out _))
 			{
 				tappedRoutedEventArgs.Handled = true;
 			}
@@ -1260,13 +1296,13 @@ namespace Microsoft.Maui.Controls.Platform
 		void HandleDoubleTapped(object sender, DoubleTappedRoutedEventArgs doubleTappedRoutedEventArgs)
 		{
 			if (Element is not SelectableItemsView ||
-				IsTapOnCollectionViewItem(sender as FrameworkElement, doubleTappedRoutedEventArgs.OriginalSource, out _))
+				IsInsideCollectionViewItem(sender as FrameworkElement, doubleTappedRoutedEventArgs.OriginalSource, out _))
 			{
 				doubleTappedRoutedEventArgs.Handled = true;
 			}
 		}
 
-		static bool IsTapOnCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView)
+		static bool IsInsideCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView)
 		{
 			tappedCollectionView = null;
 			if (control is null || originalSource is not DependencyObject source)
