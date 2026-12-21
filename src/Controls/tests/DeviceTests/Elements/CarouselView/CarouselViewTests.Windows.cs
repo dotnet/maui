@@ -1296,6 +1296,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(SnapPointsType.Mandatory, WSnapPointsType.Mandatory)]
+		[InlineData(SnapPointsType.MandatorySingle, WSnapPointsType.MandatorySingle)]
+		public async Task VerticalLoopStartupCentersRedirectAndRestoresSnapPoints(SnapPointsType snapPointsType, WSnapPointsType nativeSnapPointsType)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carousel = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carousel.PeekAreaInsets = new Thickness(0, 20);
+			carousel.IsScrollAnimated = false;
+			carousel.CurrentItem = items[1];
+			carousel.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition == 1)
+					carousel.Position = 3;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var index = await WaitForCenteredPositionAsync(handler, viewer, 3, items[3]);
+				Assert.True(index >= items.Length);
+				await DrainDispatcherQueueAsync(viewer);
+				Assert.Equal(nativeSnapPointsType, viewer.VerticalSnapPointsType);
+			});
+		}
+
 		[Fact]
 		public async Task DisconnectFromScrollToRequestedDuringVerticalLoopStartupDoesNotCrash()
 		{
