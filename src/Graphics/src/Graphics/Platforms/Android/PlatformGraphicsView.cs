@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		float _logicalHeight;
 		float _adjustedScaleX;
 		float _adjustedScaleY;
+		bool _mirrorContentForRtl;
 
 		public PlatformGraphicsView(Context context, IAttributeSet attrs, IDrawable drawable = null) : base(context, attrs)
 		{
@@ -64,12 +65,30 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
+		/// <summary>
+		/// Gets or sets whether the drawn content is mirrored horizontally when the view
+		/// uses a right-to-left layout direction. Defaults to <c>false</c>, so text and
+		/// other content are drawn in their normal orientation.
+		/// </summary>
+		public bool MirrorContentForRtl
+		{
+			get => _mirrorContentForRtl;
+			set
+			{
+				if (_mirrorContentForRtl == value)
+					return;
+
+				_mirrorContentForRtl = value;
+				Invalidate();
+			}
+		}
+
 		public override void Draw(Canvas androidCanvas)
 		{
 			if (_drawable == null)
 				return;
 
-			if (LayoutDirection == ALayoutDirection.Rtl)
+			if (_mirrorContentForRtl && LayoutDirection == ALayoutDirection.Rtl)
 			{
 				int save = androidCanvas.Save();
 				androidCanvas.Translate(Width, 0);

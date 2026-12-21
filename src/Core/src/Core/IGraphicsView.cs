@@ -13,6 +13,12 @@ namespace Microsoft.Maui
 		IDrawable Drawable { get; }
 
 		/// <summary>
+		/// Gets a value indicating whether the drawn content is mirrored horizontally when the
+		/// view uses a right-to-left layout direction. The default is <c>false</c>.
+		/// </summary>
+		bool MirrorContentForRtl { get; }
+
+		/// <summary>
 		/// Informs the canvas that it needs to redraw itself.
 		/// </summary>
 		void Invalidate();
