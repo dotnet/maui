@@ -6,6 +6,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -57,6 +58,132 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(GetContentChildCount(contentViewHandler) == 3);
 			});
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingMountedTemplateDisconnectsTreeAfterUnloaded(bool clearTemplate)
+		{
+			SetupBuilder();
+
+			var child = new Label { Text = "Outgoing template child" };
+			var root = new VerticalStackLayout { Children = { child } };
+			var content = new Label { Text = "Untemplated content" };
+			var replacement = new Label { Text = "Replacement template" };
+			var contentView = new Microsoft.Maui.Controls.ContentView
+			{
+				Content = content,
+				ControlTemplate = new ControlTemplate(() => root),
+			};
+			IElementHandler handlerDuringUnload = null;
+			root.Unloaded += (_, _) => handlerDuringUnload = root.Handler;
+#if IOS || MACCATALYST
+			bool childLoaded = false;
+			IElementHandler childHandlerDuringUnload = null;
+			child.Loaded += (_, _) => childLoaded = true;
+			child.Unloaded += (_, _) => childHandlerDuringUnload = child.Handler;
+#endif
+
+			await AttachAndRun<ContentViewHandler>(contentView, async _ =>
+			{
+				await AssertEventually(() => root.IsLoaded);
+#if IOS || MACCATALYST
+				await AssertEventually(() => childLoaded);
+#endif
+				var outgoingHandler = root.Handler;
+				var outgoingChildHandler = child.Handler;
+				Assert.NotNull(outgoingHandler);
+				Assert.NotNull(outgoingChildHandler);
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					contentView.ControlTemplate = clearTemplate ? null : new ControlTemplate(() => replacement);
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				await AssertEventually(() => root.Handler is null && child.Handler is null,
+					message: "The outgoing template tree did not disconnect.");
+				Assert.Same(outgoingHandler, handlerDuringUnload);
+#if IOS || MACCATALYST
+				Assert.Same(outgoingChildHandler, childHandlerDuringUnload);
+#endif
+				await AssertEventually(() => (clearTemplate ? content : replacement).IsLoaded);
+				if (clearTemplate)
+					Assert.Same(contentView, content.Parent);
+			});
+		}
+
+#if IOS || MACCATALYST
+		[Fact]
+		public async Task ReattachingMountedContentCancelsPendingUnload()
+		{
+			SetupBuilder();
+			var content = new Label { Text = "Reused content" };
+			var replacement = new Label { Text = "Replacement content" };
+			var contentView = new Microsoft.Maui.Controls.ContentView { Content = content };
+
+			await CreateHandlerAsync<CountingLabelHandler>(content);
+			await AttachAndRun<ContentViewHandler>(contentView, async _ =>
+			{
+				await AssertEventually(() => content.IsLoaded);
+				var handler = Assert.IsType<CountingLabelHandler>(content.Handler);
+				var nativeLabel = Assert.IsType<CountingLabel>(handler.PlatformView);
+				int initialObservers = nativeLabel.ObserverCount;
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					for (int i = 0; i < 10; i++)
+					{
+						contentView.Content = replacement;
+						contentView.Content = content;
+						Assert.Equal(initialObservers, nativeLabel.ObserverCount);
+						Assert.Same(handler, content.Handler);
+					}
+
+					contentView.Content = replacement;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				await AssertEventually(() => content.Handler is null);
+				Assert.True(nativeLabel.ObserverCount <= initialObservers);
+			});
+		}
+
+		sealed class CountingLabelHandler : LabelHandler
+		{
+			protected override MauiLabel CreatePlatformView() => new CountingLabel();
+		}
+
+		sealed class CountingLabel : MauiLabel, IUIViewLifeCycleEvents
+		{
+			EventHandler _movedToWindow;
+
+			public int ObserverCount => _movedToWindow?.GetInvocationList().Length ?? 0;
+
+			event EventHandler IUIViewLifeCycleEvents.MovedToWindow
+			{
+				add => _movedToWindow += value;
+				remove => _movedToWindow -= value;
+			}
+
+			public override void MovedToWindow()
+			{
+				base.MovedToWindow();
+				_movedToWindow?.Invoke(this, EventArgs.Empty);
+			}
+		}
+#endif
 
 		[Fact]
 		public async Task PropagateContextCorrectly()

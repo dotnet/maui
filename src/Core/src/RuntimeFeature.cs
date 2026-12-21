@@ -16,6 +16,11 @@ namespace Microsoft.Maui
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
 
+		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
+
+		internal static bool DisconnectRemovedViewsEnabled =>
+			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
+
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsQueryPropertyAttributeSupportedByDefault = true;
