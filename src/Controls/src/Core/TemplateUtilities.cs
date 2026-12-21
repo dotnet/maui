@@ -318,12 +318,31 @@ namespace Microsoft.Maui.Controls
 
 			void OnUnloaded()
 			{
+#if IOS || MACCATALYST
+				if (handler.PlatformView is UIKit.UIView platformView)
+				{
+					// UIKit queues MAUI unload notifications for the root and its descendants.
+					platformView.BeginInvokeOnMainThread(CompleteUnload);
+					return;
+				}
+#endif
+				CompleteUnload();
+			}
+
+			void CompleteUnload()
+			{
 				if (!_active)
 					return;
 
 				Cancel();
-				if (element.RealParent is null && element.Handler == handler)
-					view.DisconnectHandlers();
+				if (element.RealParent is not null || element.Handler != handler)
+					return;
+
+#if IOS || MACCATALYST
+				if (element.IsLoadedOnPlatform())
+					return;
+#endif
+				view.DisconnectHandlers();
 			}
 
 			void Cancel()

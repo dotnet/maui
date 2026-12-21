@@ -77,13 +77,23 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			IElementHandler handlerDuringUnload = null;
 			root.Unloaded += (_, _) => handlerDuringUnload = root.Handler;
+#if IOS || MACCATALYST
+			bool childLoaded = false;
+			IElementHandler childHandlerDuringUnload = null;
+			child.Loaded += (_, _) => childLoaded = true;
+			child.Unloaded += (_, _) => childHandlerDuringUnload = child.Handler;
+#endif
 
 			await AttachAndRun<ContentViewHandler>(contentView, async _ =>
 			{
 				await AssertEventually(() => root.IsLoaded);
+#if IOS || MACCATALYST
+				await AssertEventually(() => childLoaded);
+#endif
 				var outgoingHandler = root.Handler;
+				var outgoingChildHandler = child.Handler;
 				Assert.NotNull(outgoingHandler);
-				Assert.NotNull(child.Handler);
+				Assert.NotNull(outgoingChildHandler);
 
 				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
 				AppContext.TryGetSwitch(switchName, out var previous);
@@ -100,6 +110,9 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => root.Handler is null && child.Handler is null,
 					message: "The outgoing template tree did not disconnect.");
 				Assert.Same(outgoingHandler, handlerDuringUnload);
+#if IOS || MACCATALYST
+				Assert.Same(outgoingChildHandler, childHandlerDuringUnload);
+#endif
 				await AssertEventually(() => (clearTemplate ? content : replacement).IsLoaded);
 				if (clearTemplate)
 					Assert.Same(contentView, content.Parent);
