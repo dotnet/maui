@@ -1211,8 +1211,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nativeView = handler.Controller.CollectionView;
 				Assert.True(Assert.IsAssignableFrom<ItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>>(nativeView.Delegate).CanSkipVisibleItems);
-				// The first layout can still use the header's estimated size and show items below it.
-				await AssertEventually(() => onlyHeaderVisible == (nativeView.IndexPathsForVisibleItems.Length == 0),
+				// The first layout can still use the header's estimated size and show items below it. UIKit's visible cells
+				// can also include cells outside the viewport, such as those the Mac Catalyst focus system realizes off screen.
+				await AssertEventually(() => onlyHeaderVisible != nativeView.VisibleCells.Any(cell => cell.Frame.IntersectsWith(nativeView.Bounds)),
 					message: "The header should hide the items once it is laid out at its measured size.");
 
 				nativeView.SetContentOffset(new CGPoint(0, 500), false);
