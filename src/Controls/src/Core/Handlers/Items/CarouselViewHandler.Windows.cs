@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		const double CenteringTolerance = 1;
 		const int MaxCollectionCurrentItemOverrideRetries = 10;
+		const int MaxCollectionScrollTargetAttempts = 3;
 
 		LoopableCollectionView _loopableCollectionView;
 		ScrollViewer _scrollViewer;
@@ -47,6 +48,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _collectionCurrentItemOverrideQueueVersion;
 		int _collectionCurrentItemOverrideRetryCount;
 		bool _centerLoopedCollectionCurrentItemOverride;
+		object _collectionScrollTargetItem;
+		int _collectionScrollTargetPosition = -1;
+		int _collectionScrollTargetAttempts;
 		global::Microsoft.UI.Dispatching.DispatcherQueueTimer _collectionCurrentItemOverrideRetryTimer;
 		global::Windows.Foundation.Collections.VectorChangedEventHandler<object> _collectionCurrentItemOverrideItemsChanged;
 		readonly WeakVectorChangedProxy _collectionCurrentItemOverrideProxy = new();
@@ -121,6 +125,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_hasCurrentItemUpdateFromCollection = false;
 			_currentItemUpdateFromCollection = null;
 			ClearCollectionCurrentItemOverride();
+			ClearCollectionScrollTarget();
 			DisposeCollectionCurrentItemOverrideRetryTimer();
 			_collectionItemsSource = null;
 			ResetRecenteringState();
@@ -342,6 +347,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
 		{
+			if (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition)
+				ClearCollectionScrollTarget();
+
 			_centerRequestVersion++;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
@@ -830,6 +838,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_collectionScrollTargetItem is not null)
+			{
+				if (ShouldCenterCarouselItem()
+					&& _collectionScrollTargetPosition == ItemsView.Position
+					&& ReferenceEquals(_collectionScrollTargetItem, ItemsView.CurrentItem))
+				{
+					return;
+				}
+
+				ClearCollectionScrollTarget();
+			}
+
 			if (position == Element.Position)
 			{
 				ClearCollectionCurrentItemOverride();
@@ -900,6 +920,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
 			ClearCollectionCurrentItemOverride();
+			ClearCollectionScrollTarget();
 		}
 
 		void OnScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
@@ -912,6 +933,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (e.IsIntermediate)
 				return;
+
+			if (_collectionScrollTargetItem is not null
+				&& TryGetClosestVisibleItem(_collectionScrollTargetPosition, out _, out _, out _, out var targetDistance)
+				&& targetDistance <= CenteringTolerance)
+			{
+				ClearCollectionScrollTarget();
+			}
 
 			var centerItemIndexFromScroll = _centerItemIndexFromScroll;
 			_centerItemIndexFromScroll = -1;
@@ -1001,6 +1029,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_collectionScrollTargetItem is not null && TryAdvanceCollectionScrollTarget())
+				return;
+
 			var preferredPosition = preferCenterItemIndexFromScroll ? centerItemIndexFromScroll : -1;
 			if (!TryGetClosestVisibleItem(
 				preferredPosition,
@@ -1041,6 +1072,77 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_recenteringAttemptCount = 0;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Returns false when the target no longer applies and normal reconciliation should run.
+		/// </summary>
+		bool TryAdvanceCollectionScrollTarget()
+		{
+			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
+			if (itemsView is null
+				|| itemsView.Position != _collectionScrollTargetPosition
+				|| !ReferenceEquals(itemsView.CurrentItem, _collectionScrollTargetItem)
+				|| _collectionScrollTargetAttempts >= MaxCollectionScrollTargetAttempts)
+			{
+				ClearCollectionScrollTarget();
+				return false;
+			}
+
+			_collectionScrollTargetAttempts++;
+			if (TryGetClosestVisibleItem(
+				_collectionScrollTargetPosition,
+				out _,
+				out var horizontalOffset,
+				out var verticalOffset,
+				out var distance))
+			{
+				// Once the item is laid out in view, ordinary recentering keeps it selected.
+				ClearCollectionScrollTarget();
+				if (distance > CenteringTolerance)
+				{
+					_isRecentering = true;
+					_recenteringHorizontalOffset = horizontalOffset;
+					_recenteringVerticalOffset = verticalOffset;
+					if (!_scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true))
+						_isRecentering = false;
+				}
+
+				return true;
+			}
+
+			if (ListViewBase is null
+				|| _collectionScrollTargetPosition >= ItemCount
+				|| GetItem(_collectionScrollTargetPosition) is not ItemTemplateContext itemTemplateContext)
+			{
+				ClearCollectionScrollTarget();
+				return false;
+			}
+
+			var useLoopCenter = itemsView.Loop && _loopableCollectionView is not null;
+			var previousCenterMode = useLoopCenter && _loopableCollectionView.CenterMode;
+			try
+			{
+				if (useLoopCenter)
+					_loopableCollectionView.CenterMode = true;
+
+				ListViewBase.ScrollIntoView(itemTemplateContext, ScrollIntoViewAlignment.Leading);
+			}
+			finally
+			{
+				if (useLoopCenter)
+					_loopableCollectionView.CenterMode = previousCenterMode;
+			}
+
+			return true;
+		}
+
+		void ClearCollectionScrollTarget()
+		{
+			_collectionScrollTargetItem = null;
+			_collectionScrollTargetPosition = -1;
+			_collectionScrollTargetAttempts = 0;
 		}
 
 		bool ShouldCenterCarouselItem()
@@ -1134,6 +1236,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void OnCollectionItemsSourceChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			_centerRequestVersion++;
+			ClearCollectionScrollTarget();
 
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			if (itemsView is null)
@@ -1392,6 +1495,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			ClearCollectionCurrentItemOverride();
+
+			// After a collection change the panel can still be correcting estimated item positions, so this
+			// centered ScrollTo can land between items. Until the item is centered, keep that landing from
+			// being reconciled as a native scroll that selects another item.
+			if (ShouldCenterCarouselItem()
+				&& (!TryGetClosestVisibleItem(position, out _, out _, out _, out var distance)
+					|| distance > CenteringTolerance))
+			{
+				_collectionScrollTargetItem = currentItem;
+				_collectionScrollTargetPosition = position;
+				_collectionScrollTargetAttempts = 0;
+			}
+
 			_centerLoopedCollectionCurrentItemOverride = itemsView.Loop;
 			try
 			{

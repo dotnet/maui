@@ -465,12 +465,12 @@ namespace Microsoft.Maui.Devices
 #endif
 			var orientation = UIDevice.CurrentDevice.Orientation;
 #if !MACCATALYST
-			if (orientation == UIDeviceOrientation.Unknown)
-				return ConvertInterfaceOrientation(GetInterfaceOrientation());
-#endif
+			return CalculateOrientation(orientation, IsDeviceOrientationUnavailable(orientation) ? GetInterfaceOrientation() : UIInterfaceOrientation.Unknown);
+#else
 			return orientation.IsLandscape()
 				? DisplayOrientation.Landscape
 				: orientation == UIDeviceOrientation.PortraitUpsideDown || orientation == UIDeviceOrientation.Portrait ? DisplayOrientation.Portrait : DisplayOrientation.Unknown;
+#endif
 		}
 
 		static DisplayRotation CalculateRotation()
@@ -481,9 +481,8 @@ namespace Microsoft.Maui.Devices
 #endif
 			var orientation = UIDevice.CurrentDevice.Orientation;
 #if !MACCATALYST
-			if (orientation == UIDeviceOrientation.Unknown)
-				return ConvertInterfaceRotation(GetInterfaceOrientation());
-#endif
+			return CalculateRotation(orientation, IsDeviceOrientationUnavailable(orientation) ? GetInterfaceOrientation() : UIInterfaceOrientation.Unknown);
+#else
 			return orientation switch
 			{
 				UIDeviceOrientation.Portrait => DisplayRotation.Rotation0,
@@ -492,9 +491,31 @@ namespace Microsoft.Maui.Devices
 				UIDeviceOrientation.LandscapeLeft => DisplayRotation.Rotation90,
 				_ => DisplayRotation.Unknown,
 			};
+#endif
 		}
 
 #if !MACCATALYST
+		static bool IsDeviceOrientationUnavailable(UIDeviceOrientation orientation) =>
+			orientation is UIDeviceOrientation.Unknown or UIDeviceOrientation.FaceUp or UIDeviceOrientation.FaceDown;
+
+		internal static DisplayOrientation CalculateOrientation(UIDeviceOrientation orientation, UIInterfaceOrientation interfaceOrientation) =>
+			orientation switch
+			{
+				UIDeviceOrientation.Portrait or UIDeviceOrientation.PortraitUpsideDown => DisplayOrientation.Portrait,
+				UIDeviceOrientation.LandscapeLeft or UIDeviceOrientation.LandscapeRight => DisplayOrientation.Landscape,
+				_ => ConvertInterfaceOrientation(interfaceOrientation),
+			};
+
+		internal static DisplayRotation CalculateRotation(UIDeviceOrientation orientation, UIInterfaceOrientation interfaceOrientation) =>
+			orientation switch
+			{
+				UIDeviceOrientation.Portrait => DisplayRotation.Rotation0,
+				UIDeviceOrientation.PortraitUpsideDown => DisplayRotation.Rotation180,
+				UIDeviceOrientation.LandscapeRight => DisplayRotation.Rotation270,
+				UIDeviceOrientation.LandscapeLeft => DisplayRotation.Rotation90,
+				_ => ConvertInterfaceRotation(interfaceOrientation),
+			};
+
 		static DisplayOrientation ConvertInterfaceOrientation(UIInterfaceOrientation orientation) =>
 			orientation switch
 			{

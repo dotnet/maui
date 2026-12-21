@@ -76,6 +76,9 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerAppeared = (navigationView) =>
 				{
+					if (navigationView is NavigationPage appearedPage)
+						appearedPage.RefreshLargeTitleBarAfterReappearing();
+
 					if (navigationView is VisualElement ve)
 					{
 						ve.RefreshPlatformLoadedStatus();
@@ -95,6 +98,9 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerDisappeared = (navigationView) =>
 				{
+					if (navigationView is NavigationPage disappearedPage)
+						disappearedPage.CaptureCoveredNavigationSize();
+
 					(navigationView as Page)?.SendDisappearing();
 				},
 				OnMidStackChanged = (topVC) =>

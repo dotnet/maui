@@ -1239,6 +1239,11 @@ namespace Microsoft.Maui.Controls
 				{
 					if (window.Page is Shell shell)
 					{
+						if (returnIfThereIsJustOneShell is not null)
+							tooManyShells = true;
+						else
+							returnIfThereIsJustOneShell = shell;
+
 						if (window.IsActivated)
 						{
 							if (currentShell is not null)
@@ -1250,10 +1255,6 @@ namespace Microsoft.Maui.Controls
 							currentShell = shell;
 						}
 
-						if (returnIfThereIsJustOneShell is not null)
-						{
-							tooManyShells = true;
-						}
 					}
 				}
 

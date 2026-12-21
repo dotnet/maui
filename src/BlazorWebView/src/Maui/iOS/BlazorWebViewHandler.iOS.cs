@@ -138,6 +138,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <inheritdoc />
 		protected override void DisconnectHandler(WKWebView platformView)
 		{
+			StopWatchingWindowForDestroying();
 			DisconnectRootComponents();
 
 			platformView.StopLoading();
@@ -206,6 +207,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				contentRootDir,
 				hostPageRelativePath,
 				Logger);
+
+			StartWatchingWindowForDestroying();
 
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 

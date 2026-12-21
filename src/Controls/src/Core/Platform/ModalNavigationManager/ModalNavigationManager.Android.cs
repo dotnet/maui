@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Android.Content;
+using Android.Content.Res;
 using Android.Graphics.Drawables;
 using Android.OS;
 using Android.Views;
@@ -257,6 +258,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				var mainActivityWindow = Context?.GetActivity()?.Window;
 				var attributes = mainActivityWindow?.Attributes;
+				dialog.Window.InheritSecureFlag(Context);
 
 				if (attributes is not null)
 				{
@@ -427,7 +429,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				base.OnViewCreated(view, savedInstanceState);
 				UpdateLayoutDirection(view);
-				_window.PropertyChanged += OnFlowDirectionChanged;
+				_window.PropertyChanged += OnWindowPropertyChanged;
 				// IWindow.FlowDirection can come from the root page when the window uses MatchParent.
 				_windowPage = _window.Page;
 				if (_windowPage is not null)
@@ -436,7 +438,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			public override void OnDestroyView()
 			{
-				_window.PropertyChanged -= OnFlowDirectionChanged;
+				_window.PropertyChanged -= OnWindowPropertyChanged;
 				if (_windowPage is not null)
 					_windowPage.PropertyChanged -= OnFlowDirectionChanged;
 				_windowPage = null;
@@ -447,6 +449,34 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				if (e.PropertyName == nameof(Window.FlowDirection) && View is { } view)
 					UpdateLayoutDirection(view);
+			}
+
+			void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				OnFlowDirectionChanged(sender, e);
+				if (e.PropertyName == nameof(Window.StatusBarTheme))
+					UpdateStatusBarTheme();
+			}
+
+			public override void OnConfigurationChanged(Configuration newConfig)
+			{
+				base.OnConfigurationChanged(newConfig);
+				UpdateStatusBarTheme(newConfig);
+			}
+
+			void UpdateStatusBarTheme(Configuration? configuration = null)
+			{
+				if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || Activity is not { } activity)
+					return;
+
+				var theme = _window.StatusBarTheme;
+				if (theme == StatusBarTheme.Default && configuration is not null)
+				{
+					theme = (configuration.UiMode & UiMode.NightMask) == UiMode.NightYes
+						? StatusBarTheme.Dark : StatusBarTheme.Light;
+				}
+
+				Dialog?.Window.UpdateStatusBarTheme(activity, theme);
 			}
 
 			void UpdateLayoutDirection(AView view)

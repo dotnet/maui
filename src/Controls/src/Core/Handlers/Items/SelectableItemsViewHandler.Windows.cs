@@ -1,11 +1,12 @@
 ﻿#nullable disable
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using WASDKListViewSelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode;
 using WASDKSelectionChangedEventArgs = Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs;
 
@@ -15,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		bool _ignorePlatformSelectionChange;
 		bool _ignoreVirtualSelectionChange;
+		DependencyObject _previousFocusedElement;
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
@@ -39,6 +41,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						});
 
 				newListViewBase.SelectionChanged += PlatformSelectionChanged;
+				if (ItemsView is CollectionView)
+				{
+					newListViewBase.GettingFocus += OnPlatformGettingFocus;
+					newListViewBase.GotFocus += OnPlatformGotFocus;
+				}
 			}
 
 			UpdatePlatformSelection();
@@ -51,8 +58,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (oldListViewBase != null)
 			{
 				oldListViewBase.SelectionChanged -= PlatformSelectionChanged;
+				oldListViewBase.GettingFocus -= OnPlatformGettingFocus;
+				oldListViewBase.GotFocus -= OnPlatformGotFocus;
 				oldListViewBase.ClearValue(ListViewBase.SelectionModeProperty);
 			}
+
+			_previousFocusedElement = null;
 
 			if (ItemsView != null)
 			{
@@ -77,6 +88,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdatePlatformSelection()
 		{
 			_ignorePlatformSelectionChange = true;
+			var useLegacyGroupFooterBehavior = GroupFooterItemTemplateContext.UsesLegacyBehavior(ListViewBase);
 
 			switch (ListViewBase.SelectionMode)
 			{
@@ -85,32 +97,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case WASDKListViewSelectionMode.Single:
 					if (ItemsView != null)
 					{
-						if (ItemsView.SelectedItem == null)
+						var selectedItem = ItemsView.SelectedItem;
+						object nativeSelection = null;
+						if (selectedItem != null)
 						{
-							ListViewBase.SelectedItem = null;
-						}
-						else
-						{
-							ListViewBase.SelectedItem =
-								ListViewBase.Items.FirstOrDefault(item =>
+							var items = ListViewBase.Items;
+							for (int i = 0; i < items.Count; i++)
+							{
+								var item = items[i];
+								if (!useLegacyGroupFooterBehavior && item is GroupFooterItemTemplateContext)
+									continue;
+
+								if (object.Equals(item is ItemTemplateContext itemPair ? itemPair.Item : item, selectedItem))
 								{
-									if (item is ItemTemplateContext itemPair)
-									{
-										return object.Equals(itemPair.Item, ItemsView.SelectedItem);
-									}
-									else
-									{
-										return object.Equals(item, ItemsView.SelectedItem);
-									}
-								});
+									nativeSelection = item;
+									break;
+								}
+							}
 						}
+						ListViewBase.SelectedItem = nativeSelection;
 					}
 
 					break;
 				case WASDKListViewSelectionMode.Multiple:
 					ListViewBase.SelectedItems.Clear();
-					foreach (var nativeItem in ListViewBase.Items)
+					var nativeItems = ListViewBase.Items;
+					for (int i = 0; i < nativeItems.Count; i++)
 					{
+						var nativeItem = nativeItems[i];
+						if (!useLegacyGroupFooterBehavior && nativeItem is GroupFooterItemTemplateContext)
+						{
+							continue;
+						}
+
 						if (nativeItem is ItemTemplateContext itemPair && ItemsView.SelectedItems.Contains(itemPair.Item))
 						{
 							ListViewBase.SelectedItems.Add(nativeItem);
@@ -127,7 +146,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
-			UpdateItemContentControlSelection(ListViewBase);
+			UpdateItemContentControlSelection(ListViewBase, useLegacyGroupFooterBehavior);
 			_ignorePlatformSelectionChange = false;
 		}
 
@@ -143,33 +162,109 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdatePlatformSelection();
 		}
 
-		void PlatformSelectionChanged(object sender, WASDKSelectionChangedEventArgs args)
+		void OnPlatformGettingFocus(UIElement sender, GettingFocusEventArgs args)
 		{
-			if (sender is not ListViewBase platformView)
-			{
-				return;
-			}
-
-			UpdateVirtualSelection(platformView);
+			_previousFocusedElement = args.OldFocusedElement;
 		}
 
-		void UpdateVirtualSelection(ListViewBase platformView)
+		void OnPlatformGotFocus(object sender, RoutedEventArgs args)
 		{
-			if (_ignorePlatformSelectionChange ||
+			_previousFocusedElement = null;
+		}
+
+		void PlatformSelectionChanged(object sender, WASDKSelectionChangedEventArgs args)
+		{
+			if (sender is not ListViewBase platformView ||
+				_ignorePlatformSelectionChange ||
 				!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
 				((IElementHandler)this).VirtualView is null)
 			{
 				return;
 			}
 
+			if (_previousFocusedElement is { } previousFocusedElement)
+			{
+				// ListViewBase changes focus before selection, but WinUI reports LostFocus asynchronously.
+				_previousFocusedElement = null;
+				UpdateIsFocusedIfFocusMoved(previousFocusedElement);
+				if (!ReferenceEquals(((IElementHandler)this).PlatformView, platformView) ||
+					((IElementHandler)this).VirtualView is null)
+				{
+					return;
+				}
+			}
+
+			var useLegacyGroupFooterBehavior = GroupFooterItemTemplateContext.UsesLegacyBehavior(platformView);
 			switch (platformView.SelectionMode)
 			{
 				case WASDKListViewSelectionMode.None:
 					break;
 				case WASDKListViewSelectionMode.Single:
+					if (!useLegacyGroupFooterBehavior && platformView.SelectedItem is GroupFooterItemTemplateContext)
+					{
+						// Restore the exact native row; equal data items can belong to different groups.
+						var removedRow = args.RemovedItems.Count > 0 ? args.RemovedItems[0] as ItemTemplateContext : null;
+						ItemTemplateContext previousRow = null;
+						if (removedRow is not null and not GroupFooterItemTemplateContext)
+						{
+							var items = platformView.Items;
+							for (int i = 0; i < items.Count; i++)
+							{
+								if (ReferenceEquals(items[i], removedRow))
+								{
+									previousRow = removedRow;
+									break;
+								}
+							}
+						}
+
+						_ignorePlatformSelectionChange = true;
+						try
+						{
+							platformView.SelectedItem = previousRow;
+						}
+						finally
+						{
+							_ignorePlatformSelectionChange = false;
+						}
+
+						// Footer interaction must not overwrite a pending MAUI selection.
+						return;
+					}
+
 					UpdateVirtualSingleSelection(platformView);
 					break;
 				case WASDKListViewSelectionMode.Multiple:
+					if (!useLegacyGroupFooterBehavior)
+					{
+						var footerAdded = false;
+						var itemChanged = args.RemovedItems.Count > 0;
+						var addedItems = args.AddedItems;
+						for (int i = 0; i < addedItems.Count; i++)
+						{
+							var item = addedItems[i];
+							if (item is GroupFooterItemTemplateContext)
+							{
+								footerAdded = true;
+								_ignorePlatformSelectionChange = true;
+								try
+								{
+									platformView.SelectedItems.Remove(item);
+								}
+								finally
+								{
+									_ignorePlatformSelectionChange = false;
+								}
+							}
+							else
+							{
+								itemChanged = true;
+							}
+						}
+
+						if (footerAdded && !itemChanged)
+							return;
+					}
 					UpdateVirtualMultipleSelection(platformView);
 					break;
 				default:
@@ -181,7 +276,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			UpdateItemContentControlSelection(platformView);
+			UpdateItemContentControlSelection(platformView, useLegacyGroupFooterBehavior);
 		}
 
 		void UpdateVirtualSingleSelection(ListViewBase platformView)
@@ -215,18 +310,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.SelectionChanged += VirtualSelectionChanged;
 		}
 
-		void UpdateItemContentControlSelection(ListViewBase platformView)
+		void UpdateItemContentControlSelection(ListViewBase platformView, bool useLegacyGroupFooterBehavior)
 		{
 			var formsItemContentControls = platformView.GetChildren<ItemContentControl>();
 
 			foreach (var formsItemContentControl in formsItemContentControls)
 			{
-				if (formsItemContentControl.IsHeaderOrFooter)
+				if (formsItemContentControl.IsSelectionExcluded(useLegacyGroupFooterBehavior))
 				{
 					continue;
 				}
 
-				bool isSelected = object.Equals(ItemsView.SelectedItem, formsItemContentControl.FormsDataContext) || ItemsView.SelectedItems.Contains(formsItemContentControl.FormsDataContext);
+				var item = formsItemContentControl.ItemDataContext;
+				bool isSelected = object.Equals(ItemsView.SelectedItem, item) || ItemsView.SelectedItems.Contains(item);
 				formsItemContentControl.UpdateIsSelected(isSelected);
 			}
 		}
