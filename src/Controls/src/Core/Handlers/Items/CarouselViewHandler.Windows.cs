@@ -981,7 +981,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			list.LayoutUpdated -= OnNonLoopStartupLayoutUpdated;
-			ScrollToNonLoopStartupTarget(request).FireAndForget(this);
+			// A realized container can be reported from inside the layout pass that created it.
+			// Scroll only after that pass has committed the new extent and anchor.
+			if (!list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+			{
+				if (ReferenceEquals(_nonLoopStartupScrollRequest, request))
+					ScrollToNonLoopStartupTarget(request).FireAndForget(this);
+			}))
+			{
+				CancelNonLoopStartupScroll(list);
+			}
 		}
 
 		void CancelNonLoopStartupScroll(ListViewBase list = null)

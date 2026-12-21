@@ -859,8 +859,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalLoopStartupScrollRequestUsesFiniteSourceWhenPositionChangedDisablesLoop()
+		[Theory]
+		[InlineData(2)]
+		[InlineData(4)]
+		public async Task VerticalLoopStartupScrollRequestUsesFiniteSourceWhenPositionChangedDisablesLoop(int requestedPosition)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -872,7 +874,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (args.CurrentPosition == 1 && carouselView.Loop)
 				{
 					carouselView.Loop = false;
-					carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
+					carouselView.ScrollTo(requestedPosition, position: ScrollToPosition.Start, animate: false);
 				}
 			};
 
@@ -881,7 +883,8 @@ namespace Microsoft.Maui.DeviceTests
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				Assert.True(await Wait(() => !carouselView.Loop));
 				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
-				Assert.Equal(2, await WaitForCenteredPositionAsync(handler, scrollViewer, 2, items[2]));
+				Assert.Equal(requestedPosition, await WaitForCenteredPositionAsync(
+					handler, scrollViewer, requestedPosition, items[requestedPosition]));
 			});
 		}
 
