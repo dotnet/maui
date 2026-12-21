@@ -25,6 +25,104 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>
+			VerifyActivityIndicatorAfterCellReuse(wrapInGrid);
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ResumeActivityIndicatorsSkipsSwipeActions(bool clearUnusedDirection) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var swipeView = new SwipeView { Content = new Label(), BindingContext = new object() };
+				if (clearUnusedDirection)
+					swipeView.LeftItems = null;
+
+				TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					TemplateHelpers.ResumeActivityIndicators(swipeView);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+			});
+
+		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, 300).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var indicator = new ActivityIndicator
+					{
+						IsRunning = true,
+						WidthRequest = 32,
+						HeightRequest = 32,
+						HorizontalOptions = LayoutOptions.Center,
+						VerticalOptions = LayoutOptions.Center
+					};
+					return wrapInGrid ? new Grid { indicator } : (View)indicator;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				await AssertEventually(() => platformView.VisibleCells.Length > 0);
+				var displayedItems = new Dictionary<UICollectionViewCell, nint>();
+				var visibleItems = new Dictionary<UICollectionViewCell, nint>();
+				var reusedCell = false;
+
+				foreach (var index in new[] { 0, 60, 120, 180, 240, 0 })
+				{
+					collectionView.ScrollTo(index, position: ScrollToPosition.Start, animate: false);
+					await AssertEventually(() =>
+					{
+						var paths = platformView.IndexPathsForVisibleItems;
+						if (!paths.Any(path => path.Item == index))
+							return false;
+
+						visibleItems.Clear();
+						foreach (var path in paths)
+						{
+							var cell = platformView.CellForItem(path);
+							// A partially visible cell can have its centered spinner outside the viewport.
+							if (cell?.Window is null || cell.Frame.IsEmpty || !platformView.Bounds.Contains(cell.Frame))
+								continue;
+
+							var root = Assert.Single(cell.ContentView.Subviews);
+							var indicator = Assert.IsType<MauiActivityIndicator>(wrapInGrid ? Assert.Single(root.Subviews) : root);
+							if (indicator.Hidden || !indicator.IsAnimating)
+								return false;
+
+							visibleItems.Add(cell, path.Item);
+						}
+
+						return visibleItems.Count > 0;
+					}, message: $"Item {index} should be visible and spinners in fully visible cells should be animating and not hidden.");
+
+					foreach (var (cell, item) in visibleItems)
+					{
+						if (displayedItems.TryGetValue(cell, out var previousItem) && previousItem != item)
+							reusedCell = true;
+						displayedItems[cell] = item;
+					}
+				}
+
+				Assert.True(reusedCell, "At least one native cell should have displayed two different items.");
+			});
+		}
+
 		[Fact]
 		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
 		{

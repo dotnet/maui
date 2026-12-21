@@ -16,3 +16,5 @@ override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewController2<TItemsView
 ~override Microsoft.Maui.Controls.Platform.Compatibility.ShellTableViewSource.GetIndexPathForPreferredFocusedView(UIKit.UITableView tableView) -> Foundation.NSIndexPath
 override Microsoft.Maui.Controls.Handlers.PathHandler.NeedsContainer.get -> bool
 override Microsoft.Maui.Controls.Handlers.PathHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect frame) -> void
+~override Microsoft.Maui.Controls.Handlers.Items2.ReorderableItemsViewDelegator2<TItemsView, TViewController>.WillDisplayCell(UIKit.UICollectionView collectionView, UIKit.UICollectionViewCell cell, Foundation.NSIndexPath indexPath) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewDelegator<TItemsView, TViewController>.WillDisplayCell(UIKit.UICollectionView collectionView, UIKit.UICollectionViewCell cell, Foundation.NSIndexPath indexPath) -> void
