@@ -39,6 +39,34 @@ public class MacTemplateTest : BaseTemplateTests
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
 	}
 
+	[Fact]
+	public void BuildBlazorWithRawJsonAssetOnIOS()
+	{
+		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building iOS templates requires macOS.");
+
+		var projectDir = TestDirectory;
+		var projectName = Path.GetFileName(projectDir);
+		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
+		var framework = $"{DotNetCurrent}-ios";
+		var runtimeIdentifier = TestEnvironment.IOSSimulatorRuntimeIdentifier;
+
+		Assert.True(DotnetInternal.New("maui-blazor", projectDir, DotNetCurrent, output: _output),
+			"Unable to create the Blazor Hybrid template.");
+
+		const string json = """{"test":17078}""";
+		File.WriteAllText(Path.Combine(projectDir, "Resources", "Raw", "appsettings.json"), json);
+		File.WriteAllText(Path.Combine(projectDir, "wwwroot", "settings.json"), json);
+
+		Assert.True(DotnetInternal.Build(projectFile, "Debug", framework: framework, properties: BuildProps,
+			msbuildWarningsAsErrors: true, runtimeIdentifier: runtimeIdentifier, output: _output),
+			"Unable to build the Blazor Hybrid app with a raw JSON asset.");
+
+		var bundle = Path.Combine(projectDir, "bin", "Debug", framework, runtimeIdentifier, $"{projectName}.app");
+		Assert.False(Directory.Exists(Path.Combine(bundle, "Resources")));
+		Assert.Equal(json, File.ReadAllText(Path.Combine(bundle, "appsettings.json")));
+		Assert.Equal(json, File.ReadAllText(Path.Combine(bundle, "wwwroot", "settings.json")));
+	}
+
 	//[Theory]
 	//[InlineData("maui-blazor", "Debug", DotNetCurrent, true)]
 	//[InlineData("maui-blazor", "Release", DotNetCurrent, true)]
