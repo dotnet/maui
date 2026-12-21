@@ -63,11 +63,15 @@ Each step starts `maui-expert-autopilot` again when it finishes, while the PR ha
 A loop runs at most 6 fix rounds. When the next round would be the 7th and it is for failed tests, it runs as a
 **triage-only** round: it changes nothing, and judges each failure like any tests round. If every failure is unrelated
 to the PR (for example it also fails on the base branch or on other PRs), the loop finishes as **Ready for maintainer
-review**; otherwise it stops with the triage table. So a loop whose rounds went to review findings can still finish
-when the only failures left are not the PR's. Before each fix round the loop also adds up the lines that this
-loop's fix commits (authored by `github-actions[bot]`, merges excluded) added; past 1,500 it stops for a maintainer to
-check the approach, because fixes that keep growing the PR (new modes, switches, special cases) are a design question,
-not more rounds (#39495 grew by 1,800 lines in one loop and 19,000 over seven). The scheduled quota monitor still stops
+review**; otherwise it stops with the triage table. The one exception is a compile or analyzer error in lines
+Autopilot's own commits wrote: the triage-only round fixes that error (and nothing else) and publishes, instead of
+ending the loop on its own build break (#41013). So a loop whose rounds went to review findings can still finish
+when the only failures left are not the PR's. Before each fix round the loop also measures how much this loop's fix
+commits (authored by `github-actions[bot]`, merges excluded) grew the PR, and stops for a maintainer to check the
+approach when they added 1,000 or more net lines, or when the PR is 3x or more its size before them (lines changed)
+and they added at least 200 net lines, so a small fix that gains its UI test can still finish. Fixes that keep
+growing the PR (new modes, switches, special cases) are a design question, not more rounds (#39495 grew by 1,800
+lines in one loop and 19,000 over seven; #41863 about tripled). The scheduled quota monitor still stops
 running loops at 50% usage.
 
 The loop stops when:
@@ -252,8 +256,14 @@ How the fixes are published:
   - the rulebook's blocking bar keeps hypothetical custom-handler scenarios, hardening and behavior that UI or
     device tests cover at `moderate` or below.
   The expert review, its dimension workers and the threat detector run on GPT-6.2 Sol, like the fix rounds.
-- **Platforms Linux can't build:** iOS, Mac Catalyst and Windows changes are reviewed statically and published; the
-  next tests round validates them in CI. A missing local build for those platforms doesn't stop the round.
+- **Compile before every push:** a round publishes only changes that compile, with analyzers on, for every target
+  framework the changed files build for that the Linux runner can build: the .NET and `netstandard2.0` TFMs, Android,
+  and Windows for projects without WinUI XAML (Graphics, Essentials; built with `EnableWindowsTargeting` and PRI
+  generation off). Core and Controls need the Windows-only WinUI XAML compiler for their Windows TFM, and iOS and
+  Mac Catalyst need macOS: those changes are checked statically and published, and the next tests round validates
+  them in CI (`maui-pr` and the UI and device test builds). A missing local build for those doesn't stop the round.
+- **UI tests:** new tests use the repository's helpers, for example `App.TapDisplayAlertButton(...)` for alert and
+  action-sheet buttons (the `action-button--NNN` ids on Mac Catalyst), not XPath `@title` lookups.
 - **Behind the base:** before an expert review, a test run, or any fix round (results from an older base say little
   about the PR, and a fix round on an old base rediscovers base breaks already fixed upstream), a PR branch that is behind its base (and has no
   conflicts) is rebased onto the latest base with GitHub's update-branch, or merged if the rebase can't apply, using
