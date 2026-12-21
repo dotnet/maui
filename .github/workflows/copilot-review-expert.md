@@ -653,6 +653,15 @@ candidate evidence; do not depend on Python/jq or interactive shell approval.
 If a read-only shell command is denied, use permitted built-in tools instead,
 without relaxing permissions. Preserve
 the canonical severity caps, concrete failing scenarios, and grouping.
+Merge findings that describe the same change, across dimensions and workers: the same code
+path producing the same kind of before → after behavior is one finding even with different
+sizes, layouts or examples. Keep it once, at the line that causes it, with the other locations
+in its body, and drop variants of a Behavioral Change Disclosure an earlier expert review in
+`prior-feedback.json` already reported or the PR description's `Behavioral changes` section
+lists. A Behavioral Change Disclosure finding whose difference only shows in a contrived
+composition (gradient stops, transparent spacers or bottom-aligned content in nested clipped
+or fixed-size stacks, sizes picked so elements just overlap) is at most `moderate`; one that
+only asks for disclosure is resolved by the PR description, not by code.
 Apply the rulebook's blocking bar when you validate: a `critical` or `major` finding
 needs a concrete trigger a real app hits. Downgrade hypothetical custom-handler or
 custom-renderer scenarios, hardening and "consider" advice to `moderate`. Drop a
