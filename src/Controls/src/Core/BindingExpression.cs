@@ -486,6 +486,8 @@ namespace Microsoft.Maui.Controls
 			part.LastGetter = null;
 			part.LastSetter = null;
 			part.UsesCustomReflection = usesCustomReflection;
+			// Read the switch once per resolved accessor: AppContext.TryGetSwitch takes a lock and costs more than the reflective call itself.
+			part.PreserveInvocationExceptions = AppContext.TryGetSwitch(PreserveReflectionBindingExceptionsSwitch, out var preserve) && preserve;
 			// Custom reflection can return a different set of properties for the same TypeInfo, so its lookups aren't reused.
 			part.LookupType = usesCustomReflection ? null : sourceType;
 			part.MissingPropertyReported = false;
@@ -920,6 +922,8 @@ namespace Microsoft.Maui.Controls
 
 			public bool UsesCustomReflection { get; set; }
 
+			public bool PreserveInvocationExceptions { get; set; }
+
 			public void PropertyChanged(object sender, PropertyChangedEventArgs args)
 			{
 				BindingExpressionPart part = NextPart ?? this;
@@ -1028,7 +1032,7 @@ namespace Microsoft.Maui.Controls
 			// User code throws its own exception rather than a TargetInvocationException, as it does from a compiled binding.
 			object Invoke(MethodInfo method, object source, object[] arguments, bool unwrapIndexerGetter = false)
 			{
-				if (!unwrapIndexerGetter && AppContext.TryGetSwitch(PreserveReflectionBindingExceptionsSwitch, out var preserve) && preserve)
+				if (!unwrapIndexerGetter && PreserveInvocationExceptions)
 					return method.Invoke(source, arguments);
 
 				if (!UsesCustomReflection)
