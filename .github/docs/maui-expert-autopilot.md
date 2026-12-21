@@ -346,7 +346,8 @@ first)** comment says so. A maintainer can also ask for the phase alone with `/r
 not maintainers can push to the original, and never pushes to the original. It reuses the fork follow-up machinery
 (`.github/scripts/autopilot-follow-up.js`): branch `autopilot/pr-<number>`, one commit with the PR's net change on the
 latest base (GitHub's test-merge tree), authored by the contributor with `Co-authored-by` credits, title
-`[autopilot] <title>`, body "Supersedes #N", ready for review. The new PR gets `s/autopilot-replacement-pr` and a
+`[autopilot] <title>`, body "Supersedes #N", ready for review. `github-actions[bot]` opens the PR; the branch itself is
+pushed with `AUTOPILOT_PUSH_TOKEN` so CI runs on it. The new PR gets `s/autopilot-replacement-pr` and a
 **Replacement PR** comment; the original gets `s/autopilot-superseded` (its other `s/autopilot-*` and readiness labels
 are removed) and a **Continued in #M** comment: it stays open until #M merges, when the watchdog closes it with a
 **Merged in #M** comment (on the merge, and every 30 minutes for merges whose event was missed). The loop, in the same
