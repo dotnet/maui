@@ -12,11 +12,53 @@ namespace Microsoft.Maui.Controls
 			return GetMergedResources(element, null);
 		}
 
+		/// <summary>
+		/// Adds the same entries <see cref="GetMergedResources(IElementDefinition)"/> returns to <paramref name="resources"/>,
+		/// without allocating iterators or resolving values that are not collected.
+		/// </summary>
 		internal static void CollectMergedResources(this IElementDefinition element, Dictionary<string, object> resources)
-			=> GetMergedResources(element, null, resources);
-
-		static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element, HashSet<string> requestedKeys, Dictionary<string, object> resources = null)
 		{
+			while (element != null)
+			{
+				if (element is IResourcesProvider { IsResourcesCreated: true } provider)
+				{
+					var dictionary = provider.Resources;
+					dictionary.CollectMergedResourcesTo(dictionary, resources);
+				}
+
+				if (element is Application app)
+				{
+					var systemResources = app.SystemResources;
+					if (systemResources is ResourceDictionary systemDictionary)
+						systemDictionary.CollectOwnResourcesTo(resources);
+					else if (systemResources is not null)
+					{
+						foreach (KeyValuePair<string, object> res in systemResources)
+						{
+							if (!resources.ContainsKey(res.Key))
+								resources.Add(res.Key, res.Value);
+							else if (res.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+								MergeStyleClass(resources, res.Key, res.Value);
+						}
+					}
+
+					resources[AppThemeBinding.AppThemeResource] = app.RequestedTheme;
+				}
+
+				element = element.Parent;
+			}
+		}
+
+		internal static void MergeStyleClass(Dictionary<string, object> resources, string key, object styles)
+		{
+			var mergedClassStyles = new List<Style>(resources[key] as List<Style>);
+			mergedClassStyles.AddRange(styles as List<Style>);
+			resources[key] = mergedClassStyles;
+		}
+
+		static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element, HashSet<string> requestedKeys)
+		{
+			Dictionary<string, object> resources = null;
 			while (element != null)
 			{
 				var ve = element as IResourcesProvider;

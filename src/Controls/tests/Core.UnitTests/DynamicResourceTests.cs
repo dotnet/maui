@@ -393,6 +393,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DescendantListenerRetainsBrushAttachmentValuesAfterLaterAttachments(bool childHasResources)
+		{
+			var color = Colors.Red;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			var owner = new VerticalStackLayout { Parent = parent };
+			var child = new ContentView();
+			if (childHasResources)
+				child.Resources["local"] = Colors.Yellow;
+			owner.Add(child);
+			var captured = new List<ResourcesChangedEventArgs>();
+			((IElementDefinition)child).AddResourcesChangedListener((_, args) => captured.Add(args));
+
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+			color = Colors.Blue;
+			parent.Resources["other"] = Colors.Green;
+			var other = new VerticalStackLayout { Parent = parent };
+			other.Add(new ContentView());
+			other.Background = new SolidColorBrush(Colors.Transparent);
+
+			var first = captured[0];
+			Assert.Contains("color", first.Keys);
+			Assert.DoesNotContain("other", first.Keys);
+			Assert.Equal(Colors.Red, first.ResolveValue("color"));
+			Assert.Null(first.ResolveValue("other"));
+		}
+
 		[Fact]
 		public void AttachingBrushRefreshesAnExistingAttachedBrush()
 		{

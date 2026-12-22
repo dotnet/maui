@@ -503,6 +503,44 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>
+		/// Visits the keys of <see cref="MergedResources"/> in the same order, without allocating iterators or
+		/// resolving values. <paramref name="root"/> is the dictionary whose merged resources are collected.
+		/// </summary>
+		internal void CollectMergedResourcesTo(ResourceDictionary root, Dictionary<string, object> resources)
+		{
+			if (_mergedDictionaries != null)
+			{
+				for (int i = _mergedDictionaries.Count - 1; i >= 0; i--)
+					_mergedDictionaries[i].CollectMergedResourcesTo(root, resources);
+			}
+
+			_mergedInstance?.CollectMergedResourcesTo(root, resources);
+
+			foreach (var kvp in _innerDictionary)
+			{
+				// If a MergedDictionary value is overridden for a DynamicResource,
+				// it comes out later in the enumeration of MergedResources.
+				// TryGetValue ensures we pull the up-to-date value for the key.
+				if (!resources.ContainsKey(kvp.Key) && root.TryGetValue(kvp.Key, out object value))
+					resources.Add(kvp.Key, value);
+				else if (kvp.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+					ResourcesExtensions.MergeStyleClass(resources, kvp.Key, ResolveValue(kvp.Value));
+			}
+		}
+
+		/// <summary>Adds the entries <see cref="GetEnumerator"/> returns, without allocating an iterator.</summary>
+		internal void CollectOwnResourcesTo(Dictionary<string, object> resources)
+		{
+			foreach (var kvp in _innerDictionary)
+			{
+				if (!resources.ContainsKey(kvp.Key))
+					resources.Add(kvp.Key, ResolveValue(kvp.Value));
+				else if (kvp.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+					ResourcesExtensions.MergeStyleClass(resources, kvp.Key, ResolveValue(kvp.Value));
+			}
+		}
+
 		// Adds the keys in the same order as MergedResourcesKeys without allocating iterators.
 		internal void AddMergedResourceKeysTo(HashSet<string> keys)
 		{
