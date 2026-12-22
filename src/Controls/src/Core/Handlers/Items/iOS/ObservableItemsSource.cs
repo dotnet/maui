@@ -158,19 +158,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload();
+					Reload(args);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
 		}
 
-		void Reload()
+		void Reload(NotifyCollectionChangedEventArgs args = null)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
-			var args = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+			args ??= new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
 
 			Count = ItemsCount();
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -15,6 +16,54 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CarouselViewTests
 	{
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
+		public async Task SynchronizedBackgroundChangesPreserveCurrentItem(ItemsUpdatingScrollMode scrollMode)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "First", "Current", "Last" };
+			var gate = new object();
+			BindingBase.EnableCollectionSynchronization(items, gate, (_, _, access, _) =>
+			{
+				lock (gate)
+					access();
+			});
+			try
+			{
+				var carouselView = new CarouselView
+				{
+					Loop = false,
+					WidthRequest = 300,
+					HeightRequest = 200,
+					ItemsSource = items,
+					ItemsUpdatingScrollMode = scrollMode,
+					ItemTemplate = new DataTemplate(() => new Label())
+				};
+				await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+				{
+					var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+					await AssertEventually(() => controller.InitialPositionSet);
+					carouselView.Position = 1;
+					await AssertEventually(() => carouselView.Position == 1 && Equals(carouselView.CurrentItem, "Current"));
+
+					await Task.Run(() =>
+					{
+						lock (gate)
+							items.Insert(0, "New");
+					});
+
+					await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == 4 &&
+						carouselView.Position == 2 && Equals(carouselView.CurrentItem, "Current"));
+				});
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(items);
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

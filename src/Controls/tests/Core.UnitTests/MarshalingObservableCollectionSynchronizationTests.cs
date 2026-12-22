@@ -38,6 +38,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				snapshot.CollectionChanged += (_, args) =>
 				{
 					Assert.Equal(NotifyCollectionChangedAction.Reset, args.Action);
+					var reset = Assert.IsType<MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs>(args);
+					Assert.Equal(resets == 0, reset.IsSourceReset);
 					resets++;
 				};
 

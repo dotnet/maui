@@ -349,7 +349,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (e.Action == NotifyCollectionChangedAction.Reset)
 			{
-				_positionAfterUpdate = GetPositionWhenResetItems();
+				if (e is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { IsSourceReset: false })
+					_positionAfterUpdate = currentItemPosition >= 0 ? currentItemPosition : Math.Clamp(carouselPosition, 0, count - 1);
+				else
+					_positionAfterUpdate = GetPositionWhenResetItems();
 			}
 
 			if (e.Action == NotifyCollectionChangedAction.Add)
@@ -378,7 +381,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 
 			// We need to update the position while modifying the collection.
-			targetPosition = GetTargetPosition();
+			targetPosition = e is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { IsSourceReset: false }
+				? _positionAfterUpdate
+				: GetTargetPosition();
 
 			_positionAfterUpdate = -1;
 

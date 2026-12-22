@@ -352,18 +352,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			if (ItemsView is GroupableItemsView groupableItemsView && groupableItemsView.IsGrouped
 				&& IsItemsSourceGrouped(itemsSource))
 			{
-				if (itemsSource is INotifyCollectionChanged &&
-					ItemsView is not GroupableItemsView { IsGrouped: true } &&
-					BindingBase.TryGetSynchronizedCollection(itemsSource, out _))
-				{
-					_untemplatedSynchronizedSource = new MarshalingObservableCollection(itemsSource, Element.Dispatcher);
-					return new CollectionViewSource
-					{
-						Source = _untemplatedSynchronizedSource,
-						IsSourceGrouped = false
-					};
-				}
-
 				return new CollectionViewSource
 				{
 					Source = TemplatedItemSourceFactory2.CreateGrouped(itemsSource, itemTemplate,
@@ -400,6 +388,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return new CollectionViewSource
 			{
 				Source = FlattenGroupedItemsSource(itemsSource),
+				IsSourceGrouped = false
+			};
+		}
+
+		if (itemsSource is INotifyCollectionChanged &&
+			ItemsView is not GroupableItemsView { IsGrouped: true } &&
+			BindingBase.TryGetSynchronizedCollection(itemsSource, out _))
+		{
+			_untemplatedSynchronizedSource = new MarshalingObservableCollection(itemsSource, Element.Dispatcher);
+			return new CollectionViewSource
+			{
+				Source = _untemplatedSynchronizedSource,
 				IsSourceGrouped = false
 			};
 		}

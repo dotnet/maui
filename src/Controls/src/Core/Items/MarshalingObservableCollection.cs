@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls
 		readonly Action _refresh;
 		int _refreshPending;
 		int _refreshInProgress;
+		int _sourceResetPending;
 		int _disposed;
 
 		/// <param name="list">The list parameter.</param>
@@ -94,11 +95,16 @@ namespace Microsoft.Maui.Controls
 				access();
 		}
 
-		class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
+		internal sealed class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
 		{
 			public IList Items { get; }
-			public ResetNotifyCollectionChangedEventArgs(IList items)
-				: base(NotifyCollectionChangedAction.Reset) => Items = items;
+			public bool IsSourceReset { get; }
+			public ResetNotifyCollectionChangedEventArgs(IList items, bool isSourceReset = true)
+				: base(NotifyCollectionChangedAction.Reset)
+			{
+				Items = items;
+				IsSourceReset = isSourceReset;
+			}
 		}
 
 		public event NotifyCollectionChangedEventHandler CollectionChanged;
@@ -112,6 +118,9 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_coalesceChanges)
 			{
+				if (args.Action == NotifyCollectionChangedAction.Reset)
+					Interlocked.Exchange(ref _sourceResetPending, 1);
+
 				if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _refreshPending) != 0)
 					return;
 
@@ -164,8 +173,10 @@ namespace Microsoft.Maui.Controls
 			{
 				Interlocked.Exchange(ref _refreshPending, 0);
 				List<object> items = null;
+				bool isSourceReset = false;
 				AccessSource(() =>
 				{
+					isSourceReset = Interlocked.Exchange(ref _sourceResetPending, 0) != 0;
 					if (_internalCollection is IList list)
 					{
 						int count = list.Count;
@@ -185,7 +196,7 @@ namespace Microsoft.Maui.Controls
 				{
 					Clear();
 					AddRange(items);
-					OnCollectionChanged(new ResetNotifyCollectionChangedEventArgs(items));
+					OnCollectionChanged(new ResetNotifyCollectionChangedEventArgs(items, isSourceReset));
 				}
 			}
 			finally
