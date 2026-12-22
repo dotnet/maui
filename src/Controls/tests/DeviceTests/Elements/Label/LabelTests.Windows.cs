@@ -110,7 +110,6 @@ namespace Microsoft.Maui.DeviceTests
 						var rowGrid = new Grid
 						{
 							Padding = 10,
-							BindingContext = new { items[i].Title, items[i].Value },
 							ColumnDefinitions =
 							{
 								new ColumnDefinition(new GridLength(0.6, GridUnitType.Star)),
@@ -123,7 +122,11 @@ namespace Microsoft.Maui.DeviceTests
 						grids[i] = rowGrid;
 						titles[i] = title;
 						values[i] = valueLabel;
-						layout.Add(rowGrid);
+						layout.Add(new Microsoft.Maui.Controls.ContentView
+						{
+							BindingContext = new { items[i].Title, items[i].Value },
+							Content = rowGrid
+						});
 					}
 
 					rowsAdded = true;

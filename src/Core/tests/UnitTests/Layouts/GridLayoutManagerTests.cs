@@ -3532,6 +3532,28 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			Assert.Equal(70, columns ? GetArrangedRect(middle).Width : GetArrangedRect(middle).Height, 6);
 			Assert.Equal(140, columns ? GetArrangedRect(last).X : GetArrangedRect(last).Y, 6);
 		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public void ZeroWeightStarDoesNotChangeMeasuredSize(bool columns, bool occupied)
+		{
+			var grid = CreateGridLayout(rows: columns ? "*" : "*,*,0*",
+				columns: columns ? "*,*,0*" : "*");
+			var first = CreateTestView(new Size(90, 90));
+			var second = CreateTestView(new Size(30, 30));
+			var zero = CreateTestView(Size.Zero);
+			SubstituteChildren(grid, occupied ? new[] { first, second, zero } : new[] { first, second });
+			SetLocation(grid, first);
+			SetLocation(grid, second, row: columns ? 0 : 1, col: columns ? 1 : 0);
+			if (occupied)
+				SetLocation(grid, zero, row: columns ? 0 : 2, col: columns ? 2 : 0);
+
+			var measured = new GridLayoutManager(grid).Measure(300, 300);
+			Assert.Equal(120, columns ? measured.Width : measured.Height, 6);
+		}
 [Fact]
 public void SpannedCellMeasurementIncludesColumnSpacingIssue26633()
 {

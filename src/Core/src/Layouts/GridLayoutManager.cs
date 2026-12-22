@@ -785,7 +785,7 @@ namespace Microsoft.Maui.Layouts
 
 				for (int definitionIndex = 0; definitionIndex < definitions.Length; definitionIndex++)
 				{
-					if (!definitions[definitionIndex].IsStar)
+					if (!definitions[definitionIndex].IsStar || definitions[definitionIndex].GridLength.Value == 0)
 					{
 						continue;
 					}
