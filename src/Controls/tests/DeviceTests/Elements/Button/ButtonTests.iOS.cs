@@ -271,18 +271,15 @@ namespace Microsoft.Maui.DeviceTests
 				nativeButton.SetImage(original, UIControlState.Normal);
 				host.AddSubview(nativeButton);
 
-				await host.AttachAndRun(async () =>
-				{
-					var visibleFrame = new CGRect(40, 40, 80, 80);
-					Arrange(visibleFrame);
-					await host.AssertContainsColor(Colors.Red, MauiContext);
+				var visibleFrame = new CGRect(40, 40, 80, 80);
+				Arrange(visibleFrame);
+				await host.AssertContainsColor(Colors.Red, MauiContext);
 
-					Arrange(new CGRect(80, 80, 0, 0));
-					await host.AssertDoesNotContainColor(Colors.Red, MauiContext);
+				Arrange(new CGRect(80, 80, 0, 0));
+				await host.AssertDoesNotContainColor(Colors.Red, MauiContext);
 
-					Arrange(visibleFrame);
-					await host.AssertContainsColor(Colors.Red, MauiContext);
-				});
+				Arrange(visibleFrame);
+				await host.AssertContainsColor(Colors.Red, MauiContext);
 
 				void Arrange(CGRect frame)
 				{
