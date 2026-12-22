@@ -150,6 +150,41 @@ namespace Microsoft.Maui.DeviceTests
 			attributedText.AssertHasUnderline();
 		}
 
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task LineHeightCentersGlyphsAndUpdatesWithFont()
+		{
+			var label = new LabelStub
+			{
+				Text = "Single line",
+				LineHeight = 2,
+				Font = Font.SystemFontOfSize(14)
+			};
+
+			var handler = await CreateHandlerAsync(label);
+			var platformLabel = (MauiLabel)handler.PlatformView;
+
+			var (initialOffset, initialLineHeight) = await InvokeOnMainThreadAsync(() =>
+				(GetBaselineOffset(platformLabel), (double)platformLabel.Font.LineHeight));
+			Assert.Equal(initialLineHeight / 2, initialOffset, 2);
+
+			label.Font = Font.SystemFontOfSize(24);
+			await InvokeOnMainThreadAsync(() => handler.UpdateValue(nameof(ILabel.Font)));
+
+			var (updatedOffset, updatedLineHeight) = await InvokeOnMainThreadAsync(() =>
+				(GetBaselineOffset(platformLabel), (double)platformLabel.Font.LineHeight));
+			Assert.Equal(updatedLineHeight / 2, updatedOffset, 2);
+
+			label.LineHeight = -1;
+			await InvokeOnMainThreadAsync(() => handler.UpdateValue(nameof(ILabel.LineHeight)));
+
+			Assert.Null(await InvokeOnMainThreadAsync(() =>
+				platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _)));
+		}
+
+		static double GetBaselineOffset(MauiLabel label) =>
+			((NSNumber)label.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _)).DoubleValue;
+
 		[Theory(DisplayName = "HorizontalTextAlignment adjusts for FlowDirection")]
 		[InlineData(TextAlignment.Start, FlowDirection.LeftToRight, UITextAlignment.Left)]
 		[InlineData(TextAlignment.End, FlowDirection.LeftToRight, UITextAlignment.Right)]
