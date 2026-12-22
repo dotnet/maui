@@ -416,18 +416,14 @@ namespace Microsoft.Maui.Handlers
 			if (!IsCurrentLoad())
 				return;
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: true);
 			if (!IsCurrentLoad())
 				return;
 
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (cookies[nscookie.Name] == null)
-				{
-					string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
-
-					myCookieJar.SetCookies(uri, cookieH);
-				}
+				if (FindManagedCookie(cookies, nscookie) is null)
+					ImportCookie(myCookieJar, uri, nscookie);
 			}
 
 			foreach (Cookie cookie in cookies)
@@ -436,7 +432,7 @@ namespace Microsoft.Maui.Handlers
 
 				foreach (var findCookie in retrieveCurrentWebCookies)
 				{
-					if (findCookie.Name == cookie.Name)
+					if (CookieIdentityMatches(cookie, findCookie))
 					{
 						nSHttpCookie = findCookie;
 						break;
@@ -483,7 +479,7 @@ namespace Microsoft.Maui.Handlers
 			if (!IsCurrentLoad())
 				return false;
 
-			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, url, IsCurrentLoad);
+			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, IsCurrentLoad);
 			if (!IsCurrentLoad())
 				return false;
 
@@ -491,14 +487,14 @@ namespace Microsoft.Maui.Handlers
 			if (cookies == null)
 				return true;
 
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: true);
 			if (!IsCurrentLoad())
 				return false;
 
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
-				if (cookies[cookie.Name] != null)
+				if (FindManagedCookie(cookies, cookie) is not null)
 					continue;
 
 				deleteCookies.Add(cookie);
@@ -521,9 +517,8 @@ namespace Microsoft.Maui.Handlers
 					foreach (var nsCookie in retrieveCurrentWebCookies)
 					{
 						// if the cookie value hasn't changed don't set it again
-						if (nsCookie.Domain == cookie.Domain &&
-							nsCookie.Name == cookie.Name &&
-							nsCookie.Value == cookie.Value)
+						if (CookieIdentityMatches(cookie, nsCookie) && nsCookie.Value == cookie.Value &&
+							nsCookie.IsSecure == cookie.Secure && nsCookie.IsHttpOnly == cookie.HttpOnly)
 						{
 							changeCookie = false;
 							break;
@@ -543,7 +538,7 @@ namespace Microsoft.Maui.Handlers
 			return IsCurrentLoad();
 		}
 
-		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, string url, Func<bool> isCurrentLoad)
+		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, Func<bool> isCurrentLoad)
 		{
 			if (_loadedCookies.Contains(uri.Host))
 				return;
@@ -552,22 +547,51 @@ namespace Microsoft.Maui.Handlers
 			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 				return;
 
-			var existingCookies = await GetCookiesFromPlatformStore(platformView, url);
+			var existingCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: false);
 			if (!isCurrentLoad() || !_loadedCookies.Add(uri.Host))
 				return;
 
-			var cookies = myCookieJar.GetCookies(uri);
+			var cookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in existingCookies)
 			{
-				if (cookies[nscookie.Name] == null)
-				{
-					string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
-					myCookieJar.SetCookies(uri, cookieH);
-				}
+				if (FindManagedCookie(cookies, nscookie) is null)
+					ImportCookie(myCookieJar, uri, nscookie);
 			}
 		}
 
-		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, string url)
+		static Cookie? FindManagedCookie(CookieCollection cookies, NSHttpCookie nativeCookie)
+		{
+			for (var i = 0; i < cookies.Count; i++)
+			{
+				if (CookieIdentityMatches(cookies[i], nativeCookie))
+					return cookies[i];
+			}
+
+			return null;
+		}
+
+		static bool CookieIdentityMatches(Cookie cookie, NSHttpCookie nativeCookie) =>
+			string.Equals(cookie.Name, nativeCookie.Name, StringComparison.OrdinalIgnoreCase) &&
+			cookie.Domain.AsSpan().TrimStart('.').Equals(nativeCookie.Domain.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
+			string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal);
+
+		static void ImportCookie(CookieContainer jar, Uri uri, NSHttpCookie nativeCookie)
+		{
+			var cookie = new Cookie(nativeCookie.Name, nativeCookie.Value, nativeCookie.Path)
+			{
+				Secure = nativeCookie.IsSecure,
+				HttpOnly = nativeCookie.IsHttpOnly,
+				Expires = nativeCookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue,
+			};
+			if (nativeCookie.Domain.StartsWith('.'))
+				cookie.Domain = nativeCookie.Domain;
+
+			// Preload also imports cookies for paths other than the one about to load.
+			var cookieUri = new UriBuilder(uri.Scheme, uri.Host, uri.Port, nativeCookie.Path).Uri;
+			jar.Add(cookieUri, cookie);
+		}
+
+		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, Uri uri, bool applicableOnly)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
@@ -584,20 +608,20 @@ namespace Microsoft.Maui.Handlers
 
 			List<NSHttpCookie> existingCookies = new List<NSHttpCookie>();
 
-			var uriForCookies = CreateUriForCookies(url);
-
-			if (uriForCookies != null)
+			foreach (var cookie in _initialCookiesLoaded)
 			{
-				string domain = uriForCookies.Host;
-				foreach (var cookie in _initialCookiesLoaded)
-				{
-					if (CookieMatchesHost(cookie.Domain, domain))
-						existingCookies.Add(cookie);
-				}
+				if (CookieMatchesHost(cookie.Domain, uri.Host) &&
+					(!applicableOnly ||
+						((!cookie.IsSecure || uri.Scheme == Uri.UriSchemeHttps) && CookieMatchesPath(cookie.Path, uri.AbsolutePath))))
+					existingCookies.Add(cookie);
 			}
 
 			return existingCookies;
 		}
+
+		static bool CookieMatchesPath(string cookiePath, string path) =>
+			path.StartsWith(cookiePath, StringComparison.Ordinal) &&
+			(path.Length == cookiePath.Length || cookiePath.EndsWith('/') || path[cookiePath.Length] == '/');
 
 		internal static bool CookieMatchesHost(string domain, string host)
 		{

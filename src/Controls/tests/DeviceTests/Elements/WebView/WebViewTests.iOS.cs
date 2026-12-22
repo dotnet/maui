@@ -118,6 +118,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AppleCookieSyncPreservesOtherPathsAndSecureAttribute()
+		{
+			SetupBuilder();
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var http = new Uri($"http://{domain}/public");
+			var https = new Uri($"https://{domain}/private/page");
+			var jar = new CookieContainer();
+			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var publicCookie = new NSHttpCookie(new Cookie("session", "public", "/public", domain));
+				using var privateCookie = new NSHttpCookie(new Cookie("session", "private", "/private", domain) { Secure = true });
+				await store.SetCookieAsync(publicCookie);
+				await store.SetCookieAsync(privateCookie);
+				try
+				{
+					Assert.True(await handler.SyncPlatformCookiesAsync(http.AbsoluteUri));
+					Assert.Equal("public", jar.GetCookies(http)["session"]?.Value);
+					var imported = Assert.IsType<Cookie>(jar.GetCookies(https)["session"]);
+					Assert.Equal("private", imported.Value);
+					Assert.True(imported.Secure);
+					Assert.Null(jar.GetCookies(new Uri($"http://{domain}/private/page"))["session"]);
+					Assert.Contains(await store.GetAllCookiesAsync(), cookie => cookie.Domain == domain && cookie.Path == "/private");
+
+					jar.GetCookies(http)["session"].Expired = true;
+					Assert.True(await handler.SyncPlatformCookiesAsync(http.AbsoluteUri));
+					Assert.Contains(await store.GetAllCookiesAsync(), cookie => cookie.Domain == domain && cookie.Path == "/private");
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(publicCookie);
+					await store.DeleteCookieAsync(privateCookie);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();
