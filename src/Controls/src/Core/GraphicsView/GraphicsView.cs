@@ -28,8 +28,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="MirrorContentForRtl"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty MirrorContentForRtlProperty =
-			BindableProperty.Create(nameof(MirrorContentForRtl), typeof(bool), typeof(GraphicsView), false);
+			BindableProperty<bool>.CreateCompatible(nameof(MirrorContentForRtl), typeof(GraphicsView), false);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether the drawn content is mirrored horizontally
@@ -39,8 +40,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool MirrorContentForRtl
 		{
-			get => (bool)GetValue(MirrorContentForRtlProperty);
-			set => SetValue(MirrorContentForRtlProperty, value);
+			get => GetValue((BindableProperty<bool>)MirrorContentForRtlProperty);
+			set => SetValue((BindableProperty<bool>)MirrorContentForRtlProperty, value);
 		}
 
 		public void Invalidate()
