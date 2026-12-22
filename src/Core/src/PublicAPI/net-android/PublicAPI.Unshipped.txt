@@ -152,3 +152,4 @@ virtual Microsoft.Maui.Handlers.SearchBarHandler2.CancelBulkMappingOnAttachmentC
 override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 override Microsoft.Maui.Handlers.SearchBarHandler2.SetVirtualView(Microsoft.Maui.IView! view) -> void
 Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
+static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
