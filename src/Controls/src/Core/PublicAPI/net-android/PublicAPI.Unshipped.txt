@@ -677,6 +677,10 @@ Microsoft.Maui.Controls.Internals.OneTimeBindingSlim<TSource, TProperty>.Mode.ge
 Microsoft.Maui.Controls.Internals.OneWayBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
 Microsoft.Maui.Controls.Internals.OneWayToSourceBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
 Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.BindablePropertyAttribute() -> void
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.DefaultBindingMode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.DefaultBindingMode.set -> void
 Microsoft.Maui.Controls.Internals.BindingSlimAdapter
 Microsoft.Maui.Controls.Internals.BindingSlimAdapter.BindingSlimAdapter(Microsoft.Maui.Controls.IBinding! binding) -> void
 Microsoft.Maui.Controls.Internals.SourcedBindingSlim

@@ -42,6 +42,7 @@
     <EmbeddedResource Remove="Internals\Legacy\**" />
     <None Remove="Internals\Legacy\**" />
     <AdditionalFiles Include="BannedSymbols.txt" />
+    <EmbeddedResource Include="ILLink.LinkAttributes.xml" LogicalName="ILLink.LinkAttributes.xml" />
   </ItemGroup>
 
   <ItemGroup>

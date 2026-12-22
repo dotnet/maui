@@ -1,21 +1,32 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using Microsoft.Maui.Controls.SourceGen;
+using Microsoft.Maui.Controls.BindingSourceGen;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class BindablePropertyDefaultBindingModeTests
 {
+	// The generators take the default mode of a Controls field from its [BindableProperty<T>] attribute, or from the table
+	// when it has none.
 	[Fact]
 	public void KnownControlsDefaultModesMatchRuntime()
 	{
-		var actual = typeof(BindableObject).Assembly.GetExportedTypes()
+		var fields = typeof(BindableObject).Assembly.GetExportedTypes()
 			.SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
 				.Where(field => field.FieldType == typeof(BindableProperty))
-				.Select(field => (Key: $"{type.FullName}.{field.Name}", Mode: GetDefaultBindingMode(type, field))))
-			.Where(entry => entry.Mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
+				.Select(field => (Key: $"{type.FullName}.{field.Name}", Mode: GetDefaultBindingMode(type, field), Declared: GetDeclaredDefaultBindingMode(field))))
+			.ToArray();
+
+		var mismatches = fields
+			.Where(entry => entry.Declared is { } declared && declared != entry.Mode)
+			.Select(entry => $"{entry.Key}: declared {entry.Declared}, actual {entry.Mode}")
+			.ToArray();
+		Assert.Empty(mismatches);
+
+		var actual = fields
+			.Where(entry => entry.Declared is null && entry.Mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
 			.OrderBy(entry => entry.Key, StringComparer.Ordinal)
 			.Select(entry => $"{entry.Key}={entry.Mode}")
 			.ToArray();
@@ -26,6 +37,13 @@ public class BindablePropertyDefaultBindingModeTests
 			.ToArray();
 
 		Assert.Equal(actual, known);
+	}
+
+	static BindingMode? GetDeclaredDefaultBindingMode(FieldInfo field)
+	{
+		var attribute = field.GetCustomAttributes(inherit: false)
+			.FirstOrDefault(a => a.GetType().IsGenericType && a.GetType().GetGenericTypeDefinition() == typeof(BindablePropertyAttribute<>));
+		return attribute is null ? null : (BindingMode)attribute.GetType().GetProperty(nameof(BindablePropertyAttribute<object>.DefaultBindingMode))!.GetValue(attribute)!;
 	}
 
 	static BindingMode GetDefaultBindingMode(Type type, FieldInfo field)

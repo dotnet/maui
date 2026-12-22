@@ -244,6 +244,14 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.GetterLambdaBodyIsNotExpression(lambdaResult.Value.Body.GetLocation()));
 		}
 
+		// A slim binding calls the getter as is, so it only needs to observe the path of `path ?? value` when the value
+		// doesn't read the source.
+		var getterParameter = context.SemanticModel.GetSymbolInfo(lambdaResult.Value, t).Symbol is IMethodSymbol { Parameters.Length: 1 } getterMethod ? getterMethod.Parameters[0] : null;
+		var pathBody = StripParentheses(lambdaBody) is BinaryExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceExpression)
+			&& getterParameter is not null && !Reads(coalesce.Right, getterParameter, context.SemanticModel, t)
+			? coalesce.Left
+			: lambdaBody;
+
 		var hasBindBack = invocationParser.HasBindBack(invocation, interceptedMethodTypeResult.Value, t);
 		var setterValueType = hasBindBack
 			? invocationParser.GetBindBackValueType(invocation, interceptedMethodTypeResult.Value, t)
@@ -256,20 +264,20 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(lambdaReturnTypeResult.Diagnostics);
 		}
 
-		var requirements = PathParser.RequiresCallerScope(lambdaBody, context.SemanticModel, t)
-			? PathParser.GetInheritableRequirements(lambdaBody, context.SemanticModel, t)
+		var requirements = PathParser.RequiresCallerScope(pathBody, context.SemanticModel, t)
+			? PathParser.GetInheritableRequirements(pathBody, context.SemanticModel, t)
 			: new EquatableArray<string>([]);
 		var pathParser = new PathParser(context, enabledNullable) { ArgumentsInheritRequirements = requirements is not null };
-		var pathParseResult = pathParser.ParsePath(lambdaBody);
+		var pathParseResult = pathParser.ParsePath(pathBody);
 		if (pathParseResult.HasDiagnostics)
 		{
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
 		var setterOptions = DeriveSetterOptions(lambdaBody, context.SemanticModel, enabledNullable);
-		if (hasBindBack)
+		if (hasBindBack || pathBody != lambdaBody)
 		{
-			// The setter delegate writes the value; the getter's path is never assigned.
+			// The setter delegate writes the value, and `path ?? value` can't be assigned.
 			setterOptions = setterOptions with { IsWritable = false };
 		}
 		else if (setterOptions.IsWritable && pathParser.SetterMutatesTemporaryOrReadOnlyField(pathParseResult.Value))
@@ -307,6 +315,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			GetterConversionSourceType = context.SemanticModel.GetConversion(lambdaBody, t).IsUserDefined
 				? context.SemanticModel.GetTypeInfo(lambdaBody, t).Type?.CreateTypeDescription(enabledNullable)
 				: null,
+			// A slim binding calls the getter as is, which must not throw for a null object of its path, as the path that a
+			// TypedBinding reads doesn't.
+			SlimBinding = interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
+				&& !sourceTypeDescription.IsGenericParameter && !propertyTypeDescription.IsGenericParameter
+				&& !DereferencesAnObjectThatCanBeNull(pathBody, getterParameter, context.SemanticModel, t)
+				? SlimBinding.Describe(invocation, lambdaReturnTypeResult.Value, context.SemanticModel, enabledNullable, t)
+				: null,
 			CanEmitOptionalUnsafeAccessors = MemorySafetyOptions.From(context.SemanticModel.Compilation) is not
 				{ UpdatedRules: true, AllowUnsafe: false },
 		};
@@ -315,6 +330,49 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		{
 			return Result<BindingInvocationDescription>.Failure(unsafeMemberDiagnostic);
 		}
+
+		// Only a slim binding calls the getter as is; the other bindings read the path.
+		if (pathBody != lambdaBody && binding.SlimBinding is null)
+		{
+			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.UnableToResolvePath(lambdaBody.GetLocation()));
+		}
+
+		static ExpressionSyntax StripParentheses(ExpressionSyntax expression)
+		{
+			while (expression is ParenthesizedExpressionSyntax parenthesized)
+				expression = parenthesized.Expression;
+			return expression;
+		}
+
+		// Whether the path accesses a member or an element of an object that can be null, according to the nullable analysis,
+		// without a conditional access. The binding context itself is never null when the getter is called.
+		static bool DereferencesAnObjectThatCanBeNull(ExpressionSyntax path, IParameterSymbol? parameter, SemanticModel model, CancellationToken cancellationToken)
+		{
+			foreach (var node in path.DescendantNodesAndSelf())
+			{
+				var receiver = node switch
+				{
+					MemberAccessExpressionSyntax member when member.IsKind(SyntaxKind.SimpleMemberAccessExpression) => member.Expression,
+					ElementAccessExpressionSyntax element => element.Expression,
+					_ => null,
+				};
+				if (receiver is null)
+					continue;
+
+				receiver = StripParentheses(receiver);
+				var symbol = model.GetSymbolInfo(receiver, cancellationToken).Symbol;
+				if (symbol is ITypeSymbol or INamespaceSymbol || (parameter is not null && SymbolEqualityComparer.Default.Equals(symbol, parameter)))
+					continue;
+				var type = model.GetTypeInfo(receiver, cancellationToken);
+				if (type.Type is not { IsValueType: true } && type.Nullability.FlowState != NullableFlowState.NotNull)
+					return true;
+			}
+			return false;
+		}
+
+		static bool Reads(ExpressionSyntax expression, IParameterSymbol parameter, SemanticModel model, CancellationToken cancellationToken)
+			=> expression.DescendantNodesAndSelf().Any(node => node is IdentifierNameSyntax identifier
+				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(identifier, cancellationToken).Symbol, parameter));
 
 		static bool IsParameterMemberChain(LambdaExpressionSyntax lambda, SemanticModel model, CancellationToken cancellationToken)
 		{

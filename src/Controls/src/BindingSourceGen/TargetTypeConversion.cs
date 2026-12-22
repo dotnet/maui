@@ -20,6 +20,28 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// </remarks>
 public static class TargetTypeConversion
 {
+	/// <summary>
+	/// Whether C# converts a value of type <paramref name="from"/> to <paramref name="to"/> implicitly as the runtime would,
+	/// including with a user-defined operator of either type. A value type boxes to a reference type such as <c>object</c>,
+	/// as it would in a <c>TypedBinding</c>, but not after an operator.
+	/// </summary>
+	public static bool CanUseSlimConversion(ITypeSymbol from, ITypeSymbol to, Compilation compilation)
+	{
+		if (from.TypeKind is TypeKind.Dynamic or TypeKind.Error or TypeKind.TypeParameter
+			|| to.TypeKind is TypeKind.Dynamic or TypeKind.Error or TypeKind.TypeParameter)
+			return false;
+
+		var conversion = compilation.ClassifyCommonConversion(from, to);
+		if (!conversion.IsImplicit
+			|| ((conversion.IsIdentity || conversion.IsReference) && !HasCompatibleUpcastNullability(from, to)))
+			return false;
+
+		// An operator can have standard conversions on either side; neither may box. An operator of a reference type can
+		// turn null into a value, as Color to Brush does, where the runtime keeps null: a TypedBinding converts those.
+		return conversion.MethodSymbol is not { } op
+			|| (!op.Parameters[0].Type.IsReferenceType && !(op.ReturnType.IsValueType && to.IsReferenceType));
+	}
+
 	// BindableProperty.SimpleConvertTypes, without the targets that Convert.ChangeType rejects at runtime
 	// (char to floating point and decimal), which C# would accept.
 	static readonly Dictionary<SpecialType, SpecialType[]> s_simpleConvertTypes = new()
@@ -169,15 +191,38 @@ public static class TargetTypeConversion
 		if (toType is INamedTypeSymbol { IsGenericType: false, ContainingType: null })
 			return true;
 
-		bool Matches(ITypeSymbol type) => SymbolEqualityComparer.IncludeNullability.Equals(
-			type.WithNullableAnnotation(NullableAnnotation.NotAnnotated),
-			toType.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
+		bool Matches(ITypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, toType) && NestedNullabilityAgrees(type, toType);
 
 		for (var type = fromType; type is not null; type = type.BaseType)
 			if (Matches(type))
 				return true;
 
 		return fromType.AllInterfaces.Any(Matches);
+	}
+
+	// Whether the nested annotations of two equal types agree, as the compiler checks them: an oblivious annotation, such as
+	// that of a type argument of an attribute read from metadata, agrees with any.
+	static bool NestedNullabilityAgrees(ITypeSymbol a, ITypeSymbol b)
+	{
+		if (a is IArrayTypeSymbol arrayA && b is IArrayTypeSymbol arrayB)
+			return Agrees(arrayA.ElementNullableAnnotation, arrayB.ElementNullableAnnotation)
+				&& NestedNullabilityAgrees(arrayA.ElementType, arrayB.ElementType);
+
+		if (a is not INamedTypeSymbol namedA || b is not INamedTypeSymbol namedB)
+			return true;
+
+		for (var i = 0; i < namedA.TypeArguments.Length; i++)
+		{
+			if (!Agrees(namedA.TypeArgumentNullableAnnotations[i], namedB.TypeArgumentNullableAnnotations[i])
+				|| !NestedNullabilityAgrees(namedA.TypeArguments[i], namedB.TypeArguments[i]))
+				return false;
+		}
+
+		return namedA.ContainingType is not { } containingA || namedB.ContainingType is not { } containingB
+			|| NestedNullabilityAgrees(containingA, containingB);
+
+		static bool Agrees(NullableAnnotation x, NullableAnnotation y)
+			=> x == y || x == NullableAnnotation.None || y == NullableAnnotation.None;
 	}
 
 	// TypeConversionHelper.TryConvertUsingImplicitCastOperator: the operators of the value's type, unless it is string or

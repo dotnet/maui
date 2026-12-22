@@ -449,6 +449,13 @@ public static class BindingCodeWriter
 				Indent();
 			}
 
+			if (binding.SlimBinding is { } slimBinding)
+			{
+				AppendSlimBinding(binding, slimBinding);
+				CloseBindingFactoryMethod(unsafeBody);
+				return;
+			}
+
 			if (binding.MethodType == InterceptedMethodType.SetBinding && binding.TargetTypedBinding is { } targetTypedBinding)
 			{
 				var targetTypedSubscriberPrefixLength = AppendTargetTypedBinding(binding, targetTypedBinding, propertyFlags, getter);
@@ -534,6 +541,45 @@ public static class BindingCodeWriter
 
 			AppendUnsafeAccessors(binding, Math.Max(subscriberPrefixLength, getter.ReadPrefixLength));
 			CloseBindingFactoryMethod(unsafeBody);
+		}
+
+		private void AppendSlimBinding(BindingInvocationDescription binding, SlimBindingDescription slim)
+		{
+			var getter = slim.Getter switch
+			{
+				SlimGetter.Converted => "source => getter(source)",
+				SlimGetter.ConvertedPreservingNull => $"source => getter(source) is {{ }} __value ? ({slim.ValueType})__value : default",
+				SlimGetter.Formatted => $"source => {slim.FormattedValue}",
+				_ => "getter",
+			};
+			var writesPath = false;
+			var subscriberPrefixLength = 0;
+			// A source that is null at runtime is the binding context, as it is for a TypedBinding.
+			Append(slim.HasSource ? "global::Microsoft.Maui.Controls.IBinding binding = " : "bindableObject.SetBinding(bindableProperty, ");
+			SlimBinding.AppendNew(_indentedTextWriter, slim.Mode, $"{binding.SourceType}, {slim.ValueType}", getter,
+				appendSetter: terminator =>
+				{
+					if (binding.HasBindBack)
+					{
+						AppendLine($"setter{terminator}");
+					}
+					else if (binding.SetterOptions.IsWritable)
+					{
+						AppendSetterLambda(binding, terminator: terminator, castValue: slim.SetterCastsValue);
+						writesPath = true;
+					}
+					else
+					{
+						AppendLine($"null{terminator}");
+					}
+				},
+				appendSubscriber: () => subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding),
+				close: slim.HasSource ? ");" : "));");
+			if (slim.HasSource)
+				AppendLine($"bindableObject.SetBinding(bindableProperty, {SlimBinding.Sourced("binding", "source", "bindingSource")});");
+
+			var accessorBinding = writesPath ? binding : binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } };
+			AppendUnsafeAccessors(accessorBinding, subscriberPrefixLength);
 		}
 
 		private void CloseBindingFactoryMethod(bool unsafeBody)
@@ -644,7 +690,7 @@ public static class BindingCodeWriter
 			AppendLine($"[global::System.Runtime.CompilerServices.InterceptsLocationAttribute({location.Version}, @\"{location.Data}\")]");
 		}
 
-		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value")
+		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value", string terminator = ";", bool castValue = false)
 		{
 			AppendLine($"static ({sourceVariableName}, {valueVariableName}) =>");
 			AppendLine('{');
@@ -652,8 +698,29 @@ public static class BindingCodeWriter
 
 			var assignedValueExpression = valueVariableName;
 
+			// The target holds a value of a supertype of the source property: only an instance of the property's type is written
+			// back, and null when the property accepts it.
+			if (castValue)
+			{
+				if (binding.SetterOptions.AcceptsNullValue)
+				{
+					AppendLine($"if ({valueVariableName} is not (null or {binding.PropertyType.GlobalName}))");
+					assignedValueExpression = $"({binding.PropertyType}){valueVariableName}";
+				}
+				else
+				{
+					AppendLine($"if ({valueVariableName} is not {binding.PropertyType.GlobalName} __typedValue)");
+					assignedValueExpression = "__typedValue";
+				}
+				AppendLine('{');
+				Indent();
+				AppendLine("return;");
+				Unindent();
+				AppendLine('}');
+			}
+
 			// early return for nullable values if the setter doesn't accept them
-			if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)
+			if (!castValue && binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)
 			{
 				if (binding.PropertyType.IsValueType)
 				{
@@ -730,7 +797,7 @@ public static class BindingCodeWriter
 			}
 
 			Unindent();
-			AppendLine("};");
+			AppendLine($"}}{terminator}");
 		}
 
 		private void AppendBindingPropertySetters(BindingPropertyFlags propertyFlags)

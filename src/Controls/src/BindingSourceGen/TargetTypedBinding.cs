@@ -26,7 +26,16 @@ public enum TargetPropertyTypeSource
 	/// <summary>The field is a <c>BindableProperty&lt;T&gt;</c>.</summary>
 	Known,
 
-	/// <summary>The type is inferred from the initializer of a nongeneric field in this compilation.</summary>
+	/// <summary>A nongeneric field declares the type with <c>[BindableProperty&lt;T&gt;]</c>.</summary>
+	Attribute,
+
+	/// <summary>The initializer of a nongeneric field in this compilation creates a <c>BindableProperty&lt;T&gt;</c>.</summary>
+	TypedInitializer,
+
+	/// <summary>
+	/// The initializer of a nongeneric field in this compilation creates a nongeneric property with <c>typeof(T)</c> as its
+	/// return type, which stores its values boxed.
+	/// </summary>
 	Initializer,
 
 	/// <summary>The type of the CLR property (or static <c>Get</c> method) that the field backs, by naming convention.</summary>
@@ -89,7 +98,7 @@ static class TargetTypedBinding
 
 		var guards = new System.Collections.Generic.List<string>();
 		// A nongeneric readonly field can still be reassigned in its declaring type's static constructor.
-		if (source is TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
+		if (source is TargetPropertyTypeSource.TypedInitializer or TargetPropertyTypeSource.Initializer or TargetPropertyTypeSource.Guessed)
 			guards.Add($"bindableProperty.ReturnType == typeof({targetType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})");
 		guards.Add("global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty)");
 
@@ -118,8 +127,15 @@ static class TargetTypedBinding
 		if (field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) != "global::Microsoft.Maui.Controls.BindableProperty")
 			return null;
 
-		if (GetTypeFromInitializer(field, compilation, depth: 0, t) is { } created)
-			return (created, TargetPropertyTypeSource.Initializer);
+		foreach (var attribute in field.GetAttributes())
+		{
+			if (attribute.AttributeClass is { IsGenericType: true } attributeClass
+				&& attributeClass.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.Maui.Controls.BindablePropertyAttribute<T>")
+				return IsUsable(attributeClass.TypeArguments[0]) ? (attributeClass.TypeArguments[0], TargetPropertyTypeSource.Attribute) : null;
+		}
+
+		if (GetTypeFromInitializer(field, compilation, t) is { } created)
+			return created;
 
 		// Only a field of a referenced assembly is guessed: its initializer isn't available.
 		if (field.DeclaringSyntaxReferences.Length != 0)
@@ -153,36 +169,18 @@ static class TargetTypedBinding
 				_ => true,
 			});
 
-	// BindableProperty.Create*(name, typeof(X), ...), BindableProperty<T>.Create*(...) and XPropertyKey.BindableProperty.
-	static ITypeSymbol? GetTypeFromInitializer(IFieldSymbol field, Compilation compilation, int depth, CancellationToken t)
+	// BindableProperty.Create*(name, typeof(X), ...) and BindableProperty<T>.Create*(...).
+	static (ITypeSymbol Type, TargetPropertyTypeSource Source)? GetTypeFromInitializer(IFieldSymbol field, Compilation compilation, CancellationToken t)
 	{
-		if (depth > 1 || field.DeclaringSyntaxReferences.Length != 1
-			|| field.DeclaringSyntaxReferences[0].GetSyntax(t) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer }
-			|| !compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+		if (BindablePropertyInitializer.GetCreateCall(field, compilation, t) is not { } create)
 			return null;
 
-		var operation = compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer, t);
-		while (operation is IConversionOperation conversion)
-			operation = conversion.Operand;
+		if (create.TargetMethod.ContainingType is { IsGenericType: true } typedProperty)
+			return IsUsable(typedProperty.TypeArguments[0]) ? (typedProperty.TypeArguments[0], TargetPropertyTypeSource.TypedInitializer) : null;
 
-		switch (operation)
-		{
-			case IPropertyReferenceOperation { Property.Name: "BindableProperty", Instance: IFieldReferenceOperation keyField }
-				when keyField.Field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.Maui.Controls.BindablePropertyKey":
-				return GetTypeFromInitializer(keyField.Field, compilation, depth + 1, t);
-			case IInvocationOperation invocation when invocation.TargetMethod.Name.StartsWith("Create", StringComparison.Ordinal):
-				var containingType = invocation.TargetMethod.ContainingType;
-				var name = containingType.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-				if (name == "global::Microsoft.Maui.Controls.BindableProperty<T>")
-					return IsUsable(containingType.TypeArguments[0]) ? containingType.TypeArguments[0] : null;
-				if (name != "global::Microsoft.Maui.Controls.BindableProperty")
-					return null;
-				var returnType = invocation.Arguments.FirstOrDefault(a => a.Parameter?.Name == "returnType")?.Value;
-				while (returnType is IConversionOperation typeConversion)
-					returnType = typeConversion.Operand;
-				return returnType is ITypeOfOperation { TypeOperand: var type } && IsUsable(type) ? type : null;
-			default:
-				return null;
-		}
+		var returnType = create.Arguments.FirstOrDefault(a => a.Parameter?.Name == "returnType")?.Value;
+		while (returnType is IConversionOperation typeConversion)
+			returnType = typeConversion.Operand;
+		return returnType is ITypeOfOperation { TypeOperand: var type } && IsUsable(type) ? (type, TargetPropertyTypeSource.Initializer) : null;
 	}
 }
