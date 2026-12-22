@@ -74,16 +74,24 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapGoBack(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			if (handler.PlatformView.CanGoBack && handler.PlatformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
-				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Back;
+			if (handler.PlatformView is { CanGoBack: true } platformView)
+			{
+				(platformView as MauiWKWebView)?.InvalidatePendingReload();
+				if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+					mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Back;
+			}
 
 			handler.PlatformView?.UpdateGoBack(webView);
 		}
 
 		public static void MapGoForward(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			if (handler.PlatformView.CanGoForward && handler.PlatformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
-				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Forward;
+			if (handler.PlatformView is { CanGoForward: true } platformView)
+			{
+				(platformView as MauiWKWebView)?.InvalidatePendingReload();
+				if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
+					mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Forward;
+			}
 
 			handler.PlatformView?.UpdateGoForward(webView);
 		}

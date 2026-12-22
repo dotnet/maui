@@ -259,6 +259,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HistoryNavigationSupersedesCookieBackedReload(bool forward)
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				Cookies = new CookieContainer(),
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await first;
+				var second = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				await second;
+				if (forward)
+				{
+					var back = WaitForNavigatedAsync(webView, firstUrl);
+					webView.GoBack();
+					await back;
+				}
+
+				Assert.True(forward ? handler.PlatformView.CanGoForward : handler.PlatformView.CanGoBack);
+				var destination = WaitForNavigatedAsync(webView, forward ? secondUrl : firstUrl);
+				var reload = WebViewHandler.ReloadAsync(handler, webView);
+				Assert.False(reload.IsCompleted, "The reload must still be waiting for native cookie synchronization.");
+				if (forward)
+					webView.GoForward();
+				else
+					webView.GoBack();
+
+				await reload;
+				var navigationDelegate = Assert.IsType<MauiWebViewNavigationDelegate>(handler.PlatformView.NavigationDelegate);
+				Assert.Equal(forward ? WebNavigationEvent.Forward : WebNavigationEvent.Back, navigationDelegate.CurrentNavigationEvent);
+				await destination;
+			});
+		}
+
 		[Fact]
 		public async Task ReloadAfterAssigningHtmlDoesNotReplayPreviousUrl()
 		{

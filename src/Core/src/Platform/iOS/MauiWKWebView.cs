@@ -176,12 +176,14 @@ namespace Microsoft.Maui.Platform
 			if (replacesNavigation)
 			{
 				++_navigationVersion;
-				++_reloadVersion;
+				InvalidatePendingReload();
 			}
 			return ++_loadVersion;
 		}
 
 		internal int BeginReload() => ++_reloadVersion;
+
+		internal void InvalidatePendingReload() => ++_reloadVersion;
 
 		internal bool IsCurrentReload(int version) => _reloadVersion == version;
 
@@ -297,7 +299,7 @@ namespace Microsoft.Maui.Platform
 				while (!cookiesSynced || !ReferenceEquals(cookieJar, view.Cookies));
 
 				// Reloading the previous page may not supersede this Source once it can navigate.
-				++_reloadVersion;
+				InvalidatePendingReload();
 				if (headerSnapshot is not null)
 					LoadRequestWithHeaders(handler, request, headerSnapshot);
 				else
@@ -312,7 +314,7 @@ namespace Microsoft.Maui.Platform
 				if (handler is not null && view is not null &&
 					IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
-					++_reloadVersion;
+					InvalidatePendingReload();
 					LoadBundledFile(url, handler);
 				}
 			}
