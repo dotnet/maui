@@ -1080,6 +1080,8 @@ namespace Microsoft.Maui.Controls
 				return base.OnRemoveDynamicResource(property, specificity);
 
 			_dynamicResources.Remove(property, specificity);
+			if (AppThemeSetterValues is not null)
+				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 
 			// A lower-specificity registration is still live -- a style's, under the visual
 			// state's that is going away. Republish it so the property keeps tracking.
@@ -1667,6 +1669,9 @@ namespace Microsoft.Maui.Controls
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 			base.OnSetDynamicResource(property, key, specificity);
+			// The previous key's theme values must not keep applying if the new key doesn't resolve.
+			if (AppThemeSetterValues is not null)
+				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 			_dynamicResources.Set(property, specificity, key);
 			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
@@ -1884,7 +1889,16 @@ namespace Microsoft.Maui.Controls
 
 		void OnResourceChanged(BindableProperty property, object value, SetterSpecificity specificity)
 		{
-			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+			// A keyed AppThemeBinding is a theme-dependent value, not the property's value (#21693).
+			if (AppThemeSetterValues.CanApplyDynamicResource(property, value, out var themeValues))
+				AppThemeSetterValues.ApplyDynamicResource(this, property, themeValues, specificity);
+			else
+			{
+				if (AppThemeSetterValues is not null)
+					AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
+				SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+			}
+
 			if ((property == View.MarginProperty || property == PaddingElement.PaddingProperty)
 				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 				StyleSheets.CssCascade.OnImplicitStyleChanged(this);

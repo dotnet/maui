@@ -6,8 +6,8 @@ using Microsoft.Maui.ApplicationModel;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
-	/// Tracks style setters whose value is an <see cref="AppThemeBinding"/> with only constant values,
-	/// so they follow theme changes without a cloned binding per target property.
+	/// Tracks style setters and dynamic resources whose value is an <see cref="AppThemeBinding"/> with only
+	/// constant values, so they follow theme changes without a cloned binding per target property.
 	/// </summary>
 	/// <remarks>
 	/// One instance per element, created on demand. The owning <see cref="Element"/> forwards its resource
@@ -53,17 +53,49 @@ namespace Microsoft.Maui.Controls
 		internal static void Apply(Element element, BindableProperty property, AppThemeBinding values, SetterSpecificity specificity)
 		{
 			var setterValues = element.AppThemeSetterValues ??= new AppThemeSetterValues(element);
-			setterValues.Set(property, values, specificity);
+			setterValues.Set(property, values, specificity, fromDynamicResource: false);
 		}
 
-		/// <summary>Removes the entry for <paramref name="property"/> at <paramref name="specificity"/>, if any.</summary>
+		/// <summary>Removes the setter entry for <paramref name="property"/> at <paramref name="specificity"/>, if any.</summary>
 		internal static bool Remove(Element element, BindableProperty property, SetterSpecificity specificity)
+			=> Remove(element, property, specificity, fromDynamicResource: false);
+
+		/// <summary>
+		/// Whether a dynamic resource that resolved to <paramref name="value"/> should follow the app theme
+		/// instead of assigning the <see cref="AppThemeBinding"/> object itself to <paramref name="property"/>.
+		/// </summary>
+		internal static bool CanApplyDynamicResource(BindableProperty property, object value, out AppThemeBinding values)
+		{
+			if (value is AppThemeBinding binding && binding.HasOnlyConstantValues && !property.IsReadOnly &&
+				!property.ReturnType.IsInstanceOfType(binding))
+			{
+				values = binding;
+				return true;
+			}
+
+			values = null!;
+			return false;
+		}
+
+		/// <summary>Applies the theme value of a dynamic resource and keeps it in sync with theme changes.</summary>
+		/// <remarks>The value is set without clearing the dynamic resource, so a later resource change still applies.</remarks>
+		internal static void ApplyDynamicResource(Element element, BindableProperty property, AppThemeBinding values, SetterSpecificity specificity)
+		{
+			var setterValues = element.AppThemeSetterValues ??= new AppThemeSetterValues(element);
+			setterValues.Set(property, values, specificity, fromDynamicResource: true);
+		}
+
+		/// <summary>Stops following the theme for the dynamic resource on <paramref name="property"/> at <paramref name="specificity"/>.</summary>
+		internal static bool RemoveDynamicResource(Element element, BindableProperty property, SetterSpecificity specificity)
+			=> Remove(element, property, specificity, fromDynamicResource: true);
+
+		static bool Remove(Element element, BindableProperty property, SetterSpecificity specificity, bool fromDynamicResource)
 		{
 			var setterValues = element.AppThemeSetterValues;
 			if (setterValues is null)
 				return false;
 
-			var index = setterValues.IndexOf(property, specificity);
+			var index = setterValues.IndexOf(property, specificity, fromDynamicResource);
 			if (index < 0)
 				return false;
 
@@ -165,8 +197,7 @@ namespace Microsoft.Maui.Controls
 			// Applying a value can run property-changed callbacks that apply or remove setters on this element.
 			if (_count == 1)
 			{
-				var entry = _entries[0];
-				entry.Values.ApplyValue(_owner, entry.Property, entry.Specificity);
+				Apply(_entries[0]);
 				return;
 			}
 
@@ -174,15 +205,18 @@ namespace Microsoft.Maui.Controls
 			Array.Copy(_entries, entries, _count);
 			foreach (var entry in entries)
 			{
-				var index = IndexOf(entry.Property, entry.Specificity);
+				var index = IndexOf(entry.Property, entry.Specificity, entry.FromDynamicResource);
 				if (index >= 0)
-					_entries[index].Values.ApplyValue(_owner, entry.Property, entry.Specificity);
+					Apply(_entries[index]);
 			}
 		}
 
-		void Set(BindableProperty property, AppThemeBinding values, SetterSpecificity specificity)
+		void Apply(Entry entry)
+			=> entry.Values.ApplyValue(_owner, entry.Property, entry.Specificity, entry.FromDynamicResource);
+
+		void Set(BindableProperty property, AppThemeBinding values, SetterSpecificity specificity, bool fromDynamicResource)
 		{
-			var index = IndexOf(property, specificity);
+			var index = IndexOf(property, specificity, fromDynamicResource);
 			if (index < 0)
 			{
 				if (_count == _entries.Length)
@@ -190,9 +224,10 @@ namespace Microsoft.Maui.Controls
 				index = _count++;
 			}
 
-			_entries[index] = new Entry(property, specificity, values);
+			var entry = new Entry(property, specificity, values, fromDynamicResource);
+			_entries[index] = entry;
 			_appliedTheme = AppTheme.Unspecified;
-			values.ApplyValue(_owner, property, specificity);
+			Apply(entry);
 		}
 
 		void RemoveEntry(int index)
@@ -205,21 +240,22 @@ namespace Microsoft.Maui.Controls
 				_owner.AppThemeSetterValues = null;
 		}
 
+		// Setter entries stand in for bindings; dynamic resource entries are not bindings and are skipped.
 		int IndexOf(BindableProperty property)
 		{
 			for (var i = 0; i < _count; i++)
-				if (_entries[i].Property == property)
+				if (_entries[i].Property == property && !_entries[i].FromDynamicResource)
 					return i;
 
 			return -1;
 		}
 
-		int IndexOf(BindableProperty property, SetterSpecificity specificity)
+		int IndexOf(BindableProperty property, SetterSpecificity specificity, bool fromDynamicResource)
 		{
 			for (var i = 0; i < _count; i++)
 			{
 				var entry = _entries[i];
-				if (entry.Property == property && entry.Specificity == specificity)
+				if (entry.Property == property && entry.Specificity == specificity && entry.FromDynamicResource == fromDynamicResource)
 					return i;
 			}
 
@@ -228,16 +264,18 @@ namespace Microsoft.Maui.Controls
 
 		readonly struct Entry
 		{
-			public Entry(BindableProperty property, SetterSpecificity specificity, AppThemeBinding values)
+			public Entry(BindableProperty property, SetterSpecificity specificity, AppThemeBinding values, bool fromDynamicResource)
 			{
 				Property = property;
 				Specificity = specificity;
 				Values = values;
+				FromDynamicResource = fromDynamicResource;
 			}
 
 			public BindableProperty Property { get; }
 			public SetterSpecificity Specificity { get; }
 			public AppThemeBinding Values { get; }
+			public bool FromDynamicResource { get; }
 		}
 	}
 }
