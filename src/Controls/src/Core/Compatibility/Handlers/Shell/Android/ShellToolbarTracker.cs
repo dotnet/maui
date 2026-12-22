@@ -736,9 +736,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (baseDrawable != null)
 				{
 					using (var constant = baseDrawable.GetConstantState())
-					using (var newDrawable = constant.NewDrawable())
-					using (var iconDrawable = newDrawable.Mutate())
+					using (var newDrawable = constant?.NewDrawable())
+					using (var mutatedDrawable = newDrawable?.Mutate())
 					{
+						var iconDrawable = mutatedDrawable ?? baseDrawable;
 						iconDrawable.SetColorFilter(TintColor.ToPlatform(Colors.White), FilterMode.SrcAtop);
 						menuItem.SetIcon(iconDrawable);
 					}
