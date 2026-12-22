@@ -77,6 +77,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task FadesRespectDurationScaleChangesOnSameTicker() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				Assert.SkipWhen(!OperatingSystem.IsAndroidVersionAtLeast(26),
+					"The legacy ticker is covered separately.");
+
+				using var animator = new ValueAnimator();
+				using var energySaver = new EnergySaverListenerManager();
+				var scaleEnabled = true;
+				var ticker = new PlatformTicker(energySaver, animator, isLegacyAnimatorScaleEnabled: null,
+					areNativeAnimatorsEnabled: () => scaleEnabled);
+				using var manager = new AnimationManager(ticker);
+				EnsureHandlerCreated(builder => builder.Services.AddSingleton<IAnimationManager>(manager));
+				var label = new Label { Opacity = 0 };
+				var handler = CreateHandler<LabelHandler>(label);
+				try
+				{
+					var fade = label.FadeToAsync(1, 60_000);
+					Assert.True(ticker.IsRunning);
+					Assert.False(fade.IsCompleted);
+
+					scaleEnabled = false;
+					animator.End();
+
+					Assert.True(await fade.WaitAsync(TimeSpan.FromSeconds(2)));
+					Assert.Equal(1d, label.Opacity);
+					Assert.False(ticker.IsRunning);
+
+					ticker.CheckAnimationEnabledStatus();
+					var disabledFade = label.FadeToAsync(0, 60_000);
+					Assert.True(disabledFade.IsCompletedSuccessfully);
+					Assert.Equal(0d, label.Opacity);
+					Assert.False(ticker.IsRunning);
+
+					// The native setting has changed, but the UI-thread refresh has not run yet.
+					scaleEnabled = true;
+					var reenabledFade = label.FadeToAsync(1, 60_000);
+					Assert.False(reenabledFade.IsCompleted);
+					Assert.True(ticker.IsRunning);
+				}
+				finally
+				{
+					label.AbortAnimation(nameof(Controls.ViewExtensions.FadeToAsync));
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public Task LegacyTickerStopDoesNotFireAndRestartTicksAgain() =>
 			InvokeOnMainThreadAsync(async () =>
 			{

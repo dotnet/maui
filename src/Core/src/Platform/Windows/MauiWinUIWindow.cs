@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.ApplicationModel;
@@ -26,6 +27,8 @@ namespace Microsoft.Maui
 		IntPtr _windowIcon;
 		bool _enableResumeEvent;
 		bool _isActivated;
+		bool _processingActivation;
+		Queue<UI.Xaml.WindowActivatedEventArgs>? _pendingActivationEvents;
 		ViewManagement.UISettings _viewSettings;
 
 		public MauiWinUIWindow()
@@ -63,6 +66,29 @@ namespace Microsoft.Maui
 		}
 
 		protected virtual void OnActivated(object sender, UI.Xaml.WindowActivatedEventArgs args)
+		{
+			if (_processingActivation)
+			{
+				(_pendingActivationEvents ??= new()).Enqueue(args);
+				return;
+			}
+
+			_processingActivation = true;
+			try
+			{
+				// Finish Resumed/Activated before processing native events raised by their callbacks.
+				ProcessActivation(args);
+				while (_pendingActivationEvents?.Count > 0)
+					ProcessActivation(_pendingActivationEvents.Dequeue());
+			}
+			finally
+			{
+				_processingActivation = false;
+				_pendingActivationEvents?.Clear();
+			}
+		}
+
+		void ProcessActivation(UI.Xaml.WindowActivatedEventArgs args)
 		{
 			if (args.WindowActivationState != UI.Xaml.WindowActivationState.Deactivated)
 			{

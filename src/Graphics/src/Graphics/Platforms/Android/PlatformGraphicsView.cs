@@ -111,6 +111,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			// Use adjusted scale factors that map rounded logical dp dimensions
 			// back to exact pixel dimensions, avoiding both fractional dp values
 			// and sub-pixel gaps at view edges.
+			_canvas.DisplayTransformScale = (_adjustedScaleX, _adjustedScaleY);
 			_scalingCanvas.Scale(_adjustedScaleX, _adjustedScaleY);
 			dirtyRect.Width = _logicalWidth;
 			dirtyRect.Height = _logicalHeight;

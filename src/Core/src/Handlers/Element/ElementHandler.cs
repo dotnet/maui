@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Handlers
 		internal readonly CommandMapper? _commandMapper;
 		internal IPropertyMapper _mapper;
 		ElementHandlerState _handlerState;
+		bool _isDisconnecting;
 
 		ElementHandlerState IElementHandlerStateExhibitor.State => _handlerState;
 
@@ -175,19 +176,27 @@ namespace Microsoft.Maui.Handlers
 
 		void IElementHandler.DisconnectHandler()
 		{
+			if (_isDisconnecting)
+				return;
+
 			if (PlatformView != null && VirtualView != null)
 			{
 				var traversal = ViewExtensions.GetDisconnectTraversal(this, VirtualView);
-				// Give derived handlers a chance to tear down state that needs the platform view
-				// while it is still reachable through the PlatformView property.
-				OnDisconnecting();
+				_isDisconnecting = true;
+				try
+				{
+					// OnDisconnecting can invoke user code that disconnects the same handler.
+					// Keep the platform view available for mappings until the hook returns.
+					OnDisconnecting();
 
-				// We set the PlatformView to null so no one outside of this handler tries to access
-				// PlatformView. PlatformView access should be isolated to the instance passed into
-				// DisconnectHandler
-				var oldPlatformView = PlatformView;
-				PlatformView = null;
-				DisconnectHandler(oldPlatformView, traversal);
+					var oldPlatformView = PlatformView;
+					PlatformView = null;
+					DisconnectHandler(oldPlatformView, traversal);
+				}
+				finally
+				{
+					_isDisconnecting = false;
+				}
 			}
 
 			_handlerState = ElementHandlerState.Disconnected;

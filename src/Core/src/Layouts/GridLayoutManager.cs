@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Layouts
 				int currentChild = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
-					if (_grid[n].Visibility != Visibility.Collapsed)
+					if (!_grid[n].IsCollapsedForMeasure())
 					{
 						_childrenToLayOut[currentChild] = _grid[n];
 						currentChild += 1;
@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Layouts
 				{
 					var view = _childrenToLayOut[n];
 
-					if (view.Visibility == Visibility.Collapsed)
+					if (view.IsCollapsedForMeasure())
 					{
 						continue;
 					}

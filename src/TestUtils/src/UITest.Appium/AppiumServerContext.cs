@@ -15,7 +15,6 @@ namespace UITest.Appium
 		readonly object _serverLock = new object();
 		AppiumLocalService? _server;
 		bool _sessionRetriesExhausted;
-		bool _catalystTipsCleanupAttempted;
 
 		public IUIClientContext CreateUIClientContext(IConfig config)
 		{
@@ -36,13 +35,6 @@ namespace UITest.Appium
 
 			var testDevice = config.GetProperty<TestDevice>("TestDevice");
 			var driverUri = new Uri($"http://localhost:{Port}/wd/hub");
-
-			if (testDevice == TestDevice.Mac && !_catalystTipsCleanupAttempted &&
-				Environment.GetEnvironmentVariable("MAUI_DISMISS_CATALYST_TIPS_ALERT") == "true")
-			{
-				_catalystTipsCleanupAttempted = true;
-				AppiumCatalystApp.DismissScreenshotTipsAlert(driverUri);
-			}
 
 			while (true)
 			{

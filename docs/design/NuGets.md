@@ -156,6 +156,8 @@ If a `buildTransitive` target supplies the same `MauiImage` to both the app and 
 
 Processing settings are compared using Resizetizer's parsed values and defaults, so equivalent values such as `Resize="True"` and `Resize="true"` do not create a duplicate-output error. For GIFs, an omitted `Resize` is treated as `false` before comparison.
 
+Resizetizer warns when different `MauiFont` sources have the same output filename (`MAUI1004`) or different `MauiAsset` sources have the same resolved package path (`MAUI1005`). On Apple platforms, the bundle-resource check excludes assets with `PublishFolderType` and uses an explicit `LogicalName` ahead of `Link`. Repeating the same source does not trigger these warnings. When multiple `MauiSplashScreen` items are declared, the warning names the selected source only if a splash screen will be generated. If a glob already includes a resource, use `Update` rather than a second `Include` to change its metadata.
+
 #### Targets in Blazor WebView
 
 The targets and props in the Blazor nugets are maintained by the Blazor team and they just have a single targets and props file for all platforms to share.

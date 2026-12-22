@@ -16,6 +16,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 		}
 
+		public override void WillDisplayCell(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
+		{
+			if (cell is TemplatedCell2 { PlatformHandler.VirtualView: IVisualTreeElement root })
+			{
+				TemplateHelpers.ResumeActivityIndicators(root);
+			}
+		}
+
 		public override NSIndexPath GetTargetIndexPathForMove(UICollectionView collectionView, NSIndexPath originalIndexPath, NSIndexPath proposedIndexPath)
 		{
 			var itemsView = ViewController?.ItemsView;

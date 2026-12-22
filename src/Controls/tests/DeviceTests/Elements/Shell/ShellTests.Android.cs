@@ -1955,6 +1955,110 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		const string Material3Switch = "Microsoft.Maui.RuntimeFeature." + nameof(RuntimeFeature.IsMaterial3Enabled);
 
+		[Fact]
+		public Task ThemeChangeWithDisposedDefaultFlyoutBackgroundDoesNotThrow() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(SetupShellHandlers));
+
+				var previousApplication = Application.Current;
+				var wasMaterial3Enabled = RuntimeFeature.IsMaterial3Enabled;
+				var app = new ApplicationStub();
+
+				try
+				{
+					Application.Current = app;
+					AppContext.SetSwitch(Material3Switch, true);
+
+					var shell = new Shell { FlyoutBehavior = FlyoutBehavior.Flyout, Items = { new ContentPage() } };
+					await CreateHandlerAndAddToWindow(shell, () =>
+					{
+						var context = (IShellContext)shell.Handler;
+						var flyout = context.CurrentDrawerLayout.GetChildrenOfType<ShellFlyoutLayout>().Single();
+						var background = Assert.IsType<AColorDrawable>(flyout.Background);
+						var originalColor = background.Color;
+						background.Color = originalColor == global::Android.Graphics.Color.Magenta
+							? global::Android.Graphics.Color.Black
+							: global::Android.Graphics.Color.Magenta;
+
+						// Prove the renderer is subscribed before exercising the disposed peer.
+						var firstTheme = app.RequestedTheme == ApplicationModel.AppTheme.Light
+							? ApplicationModel.AppTheme.Dark
+							: ApplicationModel.AppTheme.Light;
+						app.UserAppTheme = firstTheme;
+						Assert.Equal(originalColor, background.Color);
+
+						// Detach from the native view without clearing the renderer's cached drawable.
+						flyout.Background = null;
+						background.Dispose();
+						Assert.Equal(IntPtr.Zero, background.Handle);
+
+						app.UserAppTheme = firstTheme == ApplicationModel.AppTheme.Light
+							? ApplicationModel.AppTheme.Dark
+							: ApplicationModel.AppTheme.Light;
+					});
+				}
+				finally
+				{
+					AppContext.SetSwitch(Material3Switch, wasMaterial3Enabled);
+					Application.Current = previousApplication;
+				}
+			});
+
+		[Fact]
+		public Task AppearanceChangeAfterFlyoutRendererDisposalDoesNotThrow() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				{
+					SetupShellHandlers(handlers);
+					handlers.AddHandler<Shell, LateFlyoutCallbackShellRenderer>();
+				}));
+
+				var page = new ContentPage();
+				var shell = new Shell { FlyoutBehavior = FlyoutBehavior.Flyout, Items = { page } };
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					await OnLoadedAsync(page);
+					var renderer = Assert.IsType<LateFlyoutCallbackShellRenderer>(shell.Handler);
+					var context = (IShellContext)renderer;
+					using var content = new AView(context.AndroidContext);
+					using var drawer = new ShellFlyoutRenderer(context, context.AndroidContext);
+					renderer.UseRetainedFlyoutContent = true;
+					((IShellFlyoutRenderer)drawer).AttachFlyout(context, content);
+					Assert.Equal(2, drawer.ChildCount);
+					drawer.Dispose();
+					Assert.Equal(IntPtr.Zero, drawer.Handle);
+
+					// Simulate a stale Shell that still holds the disposed drawer. A separate Shell avoids
+					// List.Remove comparing live Java peers with the disposed one during cleanup.
+					var stalePage = new ContentPage();
+					var staleShell = new Shell { FlyoutBehavior = FlyoutBehavior.Flyout, Items = { stalePage } };
+					Assert.Same(stalePage, staleShell.CurrentPage);
+					var staleController = (IShellController)staleShell;
+					staleController.AddFlyoutBehaviorObserver(drawer);
+					staleController.AppearanceChanged(stalePage, false);
+				});
+			});
+
+		public sealed class LateFlyoutCallbackShellRenderer : ShellRenderer
+		{
+			public bool UseRetainedFlyoutContent { get; set; }
+
+			protected override IShellFlyoutContentRenderer CreateShellFlyoutContentRenderer() =>
+				UseRetainedFlyoutContent
+					? new RetainedFlyoutContent(new AView(AndroidContext))
+					: base.CreateShellFlyoutContentRenderer();
+
+			sealed class RetainedFlyoutContent(AView view) : IShellFlyoutContentRenderer
+			{
+				// Keep the wrapper available after disposal to exercise the drawer's native call.
+				public AView AndroidView => view;
+
+				public void Dispose() => view.Dispose();
+			}
+		}
+
 		[Fact(DisplayName = "Open Shell flyout follows the native Android theme on Material 3")]
 		public Task OpenFlyoutBackgroundFollowsNativeThemeOnMaterial3() =>
 			InvokeOnMainThreadAsync(async () =>

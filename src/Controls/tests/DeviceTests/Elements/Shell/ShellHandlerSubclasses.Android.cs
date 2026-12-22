@@ -53,6 +53,34 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
 		[Fact]
+		public Task AppearanceChangeAfterDrawerDisposalDoesNotThrow() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				SetupBuilder();
+				var page = new ContentPage();
+				var shell = new Shell { Items = { page } };
+				Assert.Same(shell, page.FindParentOfType<Shell>());
+				// Keep the drawer unattached and avoid the generic test helper's initial measurement.
+				var handler = new NativeShellHandler();
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(shell);
+				var drawer = handler.PlatformView;
+
+				try
+				{
+					drawer.Dispose();
+					Assert.Equal(IntPtr.Zero, drawer.Handle);
+					Assert.Same(handler, shell.Handler);
+
+					((IShellController)shell).AppearanceChanged(page, false);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public async Task ReattachingTopTabsPreservesShellBackgroundBrush()
 		{
 			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))

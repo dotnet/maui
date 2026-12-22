@@ -242,6 +242,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, 2, 1, 0, 0)]
+		[InlineData(true, 3, 1, 2, 2)]
+		[InlineData(true, 6, 1, 5, 4)]
+		[InlineData(true, 3, 1, 1, 1)]
+		[InlineData(false, 3, 1, 1, 1)]
+		public async Task TappedTabFollowsCurrentPageChangedByHandler(bool bottomTabs, int tabCount, int tappedIndex, int redirectIndex, int selectedIndex)
+		{
+			SetupBuilder();
+
+			var pages = Enumerable.Range(0, tabCount)
+				.Select(index => new ContentPage { Title = $"Page {index}" })
+				.ToArray();
+			var tabbedPage = CreateBasicTabbedPage(bottomTabs: bottomTabs, pages: pages);
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var manager = tabbedPage.TabbedPageManager;
+				var changes = 0;
+
+				tabbedPage.CurrentPageChanged += (_, _) =>
+				{
+					if (++changes == 1 && redirectIndex != tappedIndex)
+						tabbedPage.CurrentPage = pages[redirectIndex];
+				};
+
+				if (bottomTabs)
+				{
+					var menuView = (global::Android.Views.ViewGroup)manager.BottomNavigationView.GetChildAt(0);
+					await AssertEventually(() => menuView.ChildCount > tappedIndex && menuView.GetChildAt(tappedIndex).Width > 0);
+					menuView.GetChildAt(tappedIndex).PerformClick();
+				}
+				else
+				{
+					await AssertEventually(() => manager.TabLayout.GetTabAt(tappedIndex)?.View.Width > 0);
+					manager.TabLayout.GetTabAt(tappedIndex).View.PerformClick();
+				}
+
+				await Task.Delay(1000);
+
+				Assert.Same(pages[redirectIndex], tabbedPage.CurrentPage);
+				Assert.Equal(redirectIndex, manager.ViewPager.CurrentItem);
+
+				if (bottomTabs)
+				{
+					var menu = manager.BottomNavigationView.Menu;
+					var checkedItems = Enumerable.Range(0, menu.Size()).Where(index => menu.GetItem(index).IsChecked);
+					Assert.Equal(new[] { selectedIndex }, checkedItems);
+				}
+				else
+				{
+					Assert.Equal(selectedIndex, manager.TabLayout.SelectedTabPosition);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task BottomTabBadgesRespectOverflow()
 		{

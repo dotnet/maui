@@ -196,6 +196,9 @@ namespace Microsoft.Maui.Controls.Compatibility
 		IReadOnlyList<Maui.IVisualTreeElement> IVisualTreeElement.GetVisualChildren()
 			=> UseCompatibilityMode ? InternalChildren.ToList().AsReadOnly() : base.LogicalChildrenInternal;
 
+		internal IReadOnlyList<Maui.IVisualTreeElement> VisualChildrenForTraversal
+			=> UseCompatibilityMode ? InternalChildren : base.LogicalChildrenInternal;
+
 		[Obsolete("Use Measure with no flags.")]
 		public override SizeRequest Measure(double widthConstraint, double heightConstraint, MeasureFlags flags = MeasureFlags.None)
 		{

@@ -190,14 +190,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				AutomaticallyAdjustsScrollViewInsets = false;
 			}
-			else
-			{
-				// We set this property to keep iOS from trying to be helpful about insetting all the 
-				// CollectionView content when we're in landscape mode (to avoid the notch)
-				// The SetUseSafeArea Platform Specific is already taking care of this for us 
-				// That said, at some point it's possible folks will want a PS for controlling this behavior
-				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-			}
 
 			CollectionView.ScrollsToTop = true;
 
@@ -234,6 +226,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			base.LoadView();
 			var collectionView = new Items.MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11)
+#if TVOS
+				|| OperatingSystem.IsTvOSVersionAtLeast(11)
+#endif
+			)
+			{
+				collectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			}
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}
@@ -425,12 +425,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView.Delegate = Delegator;
 
 			var contentOffset = CollectionView.ContentOffset;
+			var startOffset = Items.MauiCollectionView.GetStartContentOffset(CollectionView);
 
 			CollectionView.SetCollectionViewLayout(ItemsViewLayout, false);
 
 			// UIKit already preserves scrolled content when replacing the layout.
 			// Only restore the offset at the origin, where self-sizing can shift the first item out of view.
-			if (contentOffset == CGPoint.Empty && CollectionView.ContentOffset != contentOffset)
+			if (contentOffset == startOffset && CollectionView.ContentOffset != contentOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
 				CollectionView.ContentOffset = contentOffset;
@@ -461,13 +462,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Refresh emptiness before measuring so a collapsed collection can grow again.
 			CheckForEmptySource();
 
-			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
+			// UIKit does not reset ContentOffset during ReloadData. Automatic insets move the start below the safe area.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			var startOffset = Items.MauiCollectionView.GetStartContentOffset(CollectionView);
+			if (CollectionView.ContentOffset != startOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
-				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
+				CollectionView.ContentOffset = startOffset;
 			}
 
 			(ItemsView as IView)?.InvalidateMeasure();

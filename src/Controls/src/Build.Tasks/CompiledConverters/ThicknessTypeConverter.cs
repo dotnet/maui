@@ -16,8 +16,10 @@ namespace Microsoft.Maui.Controls.XamlC
 
 			if (!string.IsNullOrEmpty(value))
 			{
+				value = value.Trim();
 				double l, t, r, b;
-				var thickness = value.Split(',');
+				var css = !value.Contains(',') && value.Contains(' ');
+				var thickness = value.Split(css ? ' ' : ',');
 				switch (thickness.Length)
 				{
 					case 1:
@@ -27,14 +29,20 @@ namespace Microsoft.Maui.Controls.XamlC
 					case 2:
 						if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out l) &&
 							double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out t))
-							return GenerateIL(context, module, l, t);
+							return css ? GenerateIL(context, module, t, l) : GenerateIL(context, module, l, t);
+						break;
+					case 3 when css:
+						if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out t) &&
+							double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out l) &&
+							double.TryParse(thickness[2], NumberStyles.Number, CultureInfo.InvariantCulture, out b))
+							return GenerateIL(context, module, l, t, l, b);
 						break;
 					case 4:
 						if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out l) &&
 							double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out t) &&
 							double.TryParse(thickness[2], NumberStyles.Number, CultureInfo.InvariantCulture, out r) &&
 							double.TryParse(thickness[3], NumberStyles.Number, CultureInfo.InvariantCulture, out b))
-							return GenerateIL(context, module, l, t, r, b);
+							return css ? GenerateIL(context, module, b, l, t, r) : GenerateIL(context, module, l, t, r, b);
 						break;
 				}
 			}

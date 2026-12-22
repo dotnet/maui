@@ -14,7 +14,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Shader _shader;
 		private bool _strokeWithFillShader;
 
-		private readonly Matrix _shaderMatrix = new Matrix();
+		private readonly Matrix _scratchMatrix = new Matrix();
+		private Matrix _transformMatrix;
+		private float[] _transformValues;
 		private readonly PlatformCanvasStateService _stateService;
 
 		public PlatformCanvas(Context context = null)
@@ -27,8 +29,12 @@ namespace Microsoft.Maui.Graphics.Platform
 		static PlatformCanvasStateService CreateStateService(out PlatformCanvasStateService stateService) =>
 			stateService = new PlatformCanvasStateService();
 
+		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
+
 		public override void Dispose()
 		{
+			_transformMatrix?.Dispose();
+			_scratchMatrix.Dispose();
 			_stateService.Dispose();
 			base.Dispose();
 		}
@@ -297,9 +303,9 @@ namespace Microsoft.Maui.Graphics.Platform
 						CurrentState.SetFillPaintFilterBitmap(true);
 
 						_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-						_shaderMatrix.Reset();
-						_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-						_shader.SetLocalMatrix(_shaderMatrix);
+						_scratchMatrix.Reset();
+						_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+						_shader.SetLocalMatrix(_scratchMatrix);
 
 						CurrentState.SetFillPaintShader(_shader);
 					}
@@ -328,9 +334,9 @@ namespace Microsoft.Maui.Graphics.Platform
 							CurrentState.SetFillPaintFilterBitmap(true);
 
 							_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
-							_shaderMatrix.Reset();
-							_shaderMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
-							_shader.SetLocalMatrix(_shaderMatrix);
+							_scratchMatrix.Reset();
+							_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+							_shader.SetLocalMatrix(_scratchMatrix);
 
 							CurrentState.SetFillPaintShader(_shader);
 						}
@@ -739,11 +745,16 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-#pragma warning disable CS0618 // getMatrix() method deprecated in API 16 https://developer.android.com/reference/android/graphics/Canvas#getMatrix()
-			var matrix = new Matrix(_canvas.Matrix);
-#pragma warning restore CS0618 // getMatrix() method deprecated
-			matrix.PostConcat(transform.AsMatrix());
-			_canvas.Matrix = matrix;
+			// Post-concatenated offsets are in output coordinates, so drawable zoom does not apply.
+			transform.M31 *= DisplayTransformScale.X;
+			transform.M32 *= DisplayTransformScale.Y;
+			_transformMatrix ??= new Matrix();
+			_transformMatrix.SetFromMatrix3x2(transform, _transformValues ??= new float[9]);
+#pragma warning disable CS0618 // Canvas.GetMatrix is deprecated but needed for legacy post-concatenation.
+			_canvas.GetMatrix(_scratchMatrix);
+#pragma warning restore CS0618
+			_scratchMatrix.PostConcat(_transformMatrix);
+			_canvas.Matrix = _scratchMatrix;
 		}
 
 		public override void SaveState()

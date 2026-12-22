@@ -1,6 +1,7 @@
 #nullable enable
 override Microsoft.Maui.Handlers.ScrollViewHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect frame) -> void
 override Microsoft.Maui.Platform.LayoutViewGroup.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
+override Microsoft.Maui.Platform.PlatformTouchGraphicsView.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
 override Microsoft.Maui.Platform.MauiScrollView.OnNestedScroll(Android.Views.View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed) -> void
 override Microsoft.Maui.Platform.MauiScrollView.OnNestedScroll(Android.Views.View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type) -> void
 override Microsoft.Maui.Platform.MauiScrollView.OnNestedScroll(Android.Views.View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed) -> void
@@ -9,3 +10,5 @@ override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.OnNestedScroll(Android.V
 override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.get -> bool
 override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.set -> void
 ~override Microsoft.Maui.Platform.WrapperView.DrawShadow(Android.Graphics.Canvas canvas, int viewWidth, int viewHeight) -> void
+~Microsoft.Maui.Platform.MauiWebChromeClient.MauiWebChromeClient(Microsoft.Maui.IViewHandler handler) -> void
+override Microsoft.Maui.Platform.MauiHybridWebView.SetWebChromeClient(Android.Webkit.WebChromeClient? client) -> void
