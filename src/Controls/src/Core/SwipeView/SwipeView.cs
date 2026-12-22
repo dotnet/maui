@@ -239,6 +239,7 @@ namespace Microsoft.Maui.Controls
 
 #nullable enable
 		const float SwipeMinimumDelta = 10f;
+		static readonly SwipeViewCloseRequest s_parentScrollCloseRequest = new(Animated: true);
 
 		bool _isOpen;
 		double _previousScrollX;
@@ -414,7 +415,7 @@ namespace Microsoft.Maui.Controls
 			var verticalDelta = Math.Abs(e.ScrollY - _previousScrollY);
 
 			if (horizontalDelta > SwipeMinimumDelta || verticalDelta > SwipeMinimumDelta)
-				((ISwipeView)this).RequestClose(new SwipeViewCloseRequest(true));
+				((ISwipeView)this).RequestClose(s_parentScrollCloseRequest);
 
 			_previousScrollX = e.ScrollX;
 			_previousScrollY = e.ScrollY;
@@ -423,7 +424,7 @@ namespace Microsoft.Maui.Controls
 		void OnParentScrolled(object? sender, ItemsViewScrolledEventArgs e)
 		{
 			if (Math.Abs(e.HorizontalDelta) > SwipeMinimumDelta || Math.Abs(e.VerticalDelta) > SwipeMinimumDelta)
-				((ISwipeView)this).RequestClose(new SwipeViewCloseRequest(true));
+				((ISwipeView)this).RequestClose(s_parentScrollCloseRequest);
 		}
 
 		void ISwipeView.SwipeStarted(SwipeViewSwipeStarted swipeStarted)
