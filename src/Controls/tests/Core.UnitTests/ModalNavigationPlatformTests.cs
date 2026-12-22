@@ -2332,7 +2332,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			ForceResolvePlatform(window);
 			var second = (RecordingModalNavigationPlatform)factory.Created[1];
 			var secondPushed = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-			second.PushBehavior = (_, _) => secondPushed.TrySetResult(null);
+			// Signal only after the push is recorded; the awaiting continuation can run on another thread.
+			second.PushRecordedBehavior = (_, _) => secondPushed.TrySetResult(null);
 
 			second.Host.RequestSync();
 			failure.SetException(new InvalidOperationException("push boom"));
@@ -3158,6 +3159,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public Func<Page, bool, Task> PushTaskBehavior { get; set; }
 
+			public Action<Page, bool> PushRecordedBehavior { get; set; }
+
 			public Func<Page, bool, Task> PopTaskBehavior { get; set; }
 
 			public async Task PushModalAsync(Page modal, bool animated)
@@ -3169,6 +3172,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				OperationThreadIds.Add(Environment.CurrentManagedThreadId);
 				Operations.Add($"Push:{Pushed.Count}");
 				Pushed.Add(new ModalOperation(modal, animated, Host.CurrentPlatformPage, new List<Page>(Host.PlatformModalStack)));
+				PushRecordedBehavior?.Invoke(modal, animated);
 			}
 
 			public async Task PopModalAsync(Page modal, bool animated)
