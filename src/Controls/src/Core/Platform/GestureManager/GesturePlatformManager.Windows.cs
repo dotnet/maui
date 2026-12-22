@@ -741,7 +741,8 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			uint id = e.Pointer.PointerId;
 			if (e.Handled && !_fingers.Contains(id) &&
-				IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost) && itemHost is ListViewBase)
+				IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost, includeGridViewItems: true) &&
+				itemHost is ListViewBase)
 			{
 				OnPointerPressed(sender, e);
 				(_recoveredPanPointers ??= new()).Add(id);
@@ -1361,7 +1362,8 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		static bool IsInsideCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView)
+		static bool IsInsideCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView,
+			bool includeGridViewItems = false)
 		{
 			tappedCollectionView = null;
 			if (control is null || originalSource is not DependencyObject source)
@@ -1382,7 +1384,7 @@ namespace Microsoft.Maui.Controls.Platform
 					return isInsideItem;
 				}
 
-				if (current is ItemContainer or ListViewItem)
+				if (current is ItemContainer or ListViewItem || (includeGridViewItems && current is GridViewItem))
 				{
 					isInsideItem = true;
 				}
