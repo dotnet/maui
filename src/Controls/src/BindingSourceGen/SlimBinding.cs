@@ -35,8 +35,12 @@ internal enum SlimGetter
 /// a <c>TypedBinding</c> that can't convert it does.
 /// </param>
 /// <param name="FormattedValue">The interpolated string that formats <c>getter(source)</c>, for a <see cref="SlimGetter.Formatted"/> getter.</param>
+/// <param name="HasConverter">
+/// Whether the call passes a converter, which a <c>ConverterBindingSlim</c> applies between the getter and setter, which read
+/// and write the getter's type, and the target property.
+/// </param>
 internal sealed record SlimBindingDescription(TypeDescription ValueType, string Mode, SlimGetter Getter, bool HasSource = false, bool SetterCastsValue = false,
-	string? FormattedValue = null);
+	string? FormattedValue = null, bool HasConverter = false);
 
 /// <summary>The slim bindings that both source generators create: <c>OneWayBindingSlim</c> and the other modes.</summary>
 public static class SlimBinding
@@ -51,6 +55,10 @@ public static class SlimBinding
 
 	/// <summary>The metadata name of the binding that applies a slim binding to an explicit source.</summary>
 	public const string SourcedTypeName = "Microsoft.Maui.Controls.Internals.SourcedBindingSlim";
+
+	/// <summary>Whether the referenced Microsoft.Maui.Controls has the slim bindings with a value converter.</summary>
+	public static bool IsConverterAvailable(Compilation compilation)
+		=> compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.ConverterBindingSlim`3") is not null;
 
 	/// <summary>
 	/// Returns the expression of the binding to assign: <paramref name="binding"/> applied to <paramref name="source"/>, or to
@@ -80,15 +88,31 @@ public static class SlimBinding
 	/// </summary>
 	/// <param name="appendSetter">Writes the setter, followed by the terminator that it's given.</param>
 	/// <param name="appendSubscriber">Writes the <c>listenerCount</c> and <c>subscriber</c> arguments.</param>
+	/// <param name="converter">
+	/// The expressions of the converter and its parameter, for a <c>ConverterBindingSlim</c> of the mode, whose
+	/// <paramref name="typeArguments"/> are the source, the getter's and the property's types; <see langword="null"/> for the
+	/// binding of the mode, whose <paramref name="typeArguments"/> are the source and the property's types.
+	/// </param>
 	public static void AppendNew(IndentedTextWriter code, string mode, string typeArguments, string getter,
-		Action<string> appendSetter, Action appendSubscriber, string close)
+		Action<string> appendSetter, Action appendSubscriber, string close, (string Converter, string Parameter)? converter = null)
 	{
 		var reads = mode != "OneWayToSource";
 		var writes = mode is "TwoWay" or "OneWayToSource";
 		var observes = mode is "TwoWay" or "OneWay";
 
-		code.WriteLine($"new global::Microsoft.Maui.Controls.Internals.{mode}BindingSlim<{typeArguments}>(");
-		code.Indent++;
+		if (converter is { } c)
+		{
+			code.WriteLine($"new global::Microsoft.Maui.Controls.Internals.ConverterBindingSlim<{typeArguments}>(");
+			code.Indent++;
+			code.WriteLine($"mode: global::Microsoft.Maui.Controls.BindingMode.{mode},");
+			code.WriteLine($"converter: {c.Converter},");
+			code.WriteLine($"converterParameter: {c.Parameter},");
+		}
+		else
+		{
+			code.WriteLine($"new global::Microsoft.Maui.Controls.Internals.{mode}BindingSlim<{typeArguments}>(");
+			code.Indent++;
+		}
 		if (reads)
 			code.WriteLine($"getter: {getter}{(writes || observes ? "," : close)}");
 		if (writes)
@@ -123,6 +147,8 @@ public static class SlimBinding
 		string? mode = null;
 		var hasSource = false;
 		var hasSetter = false;
+		var hasConverter = false;
+		var hasConverterParameter = false;
 		string? stringFormat = null;
 		foreach (var argument in call.Arguments)
 		{
@@ -149,12 +175,21 @@ public static class SlimBinding
 						return null;
 					hasSource = true;
 					break;
+				// A converter that isn't a literal null is applied by a ConverterBindingSlim.
+				case "converter" when argument.ArgumentKind != ArgumentKind.DefaultValue && !IsDefaultNull(argument):
+					if (!IsConverterAvailable(compilation))
+						return null;
+					hasConverter = true;
+					break;
+				case "converterParameter" when argument.ArgumentKind != ArgumentKind.DefaultValue && !IsDefaultNull(argument):
+					hasConverterParameter = true;
+					break;
 				// A constant string format is compiled into the getter.
 				case "stringFormat" when argument.Value.ConstantValue is { HasValue: true, Value: string format }:
 					stringFormat = format;
 					break;
-				// A converter, a string format that isn't a constant, a fallback or a target-null value needs a TypedBinding. A
-				// literal null is the default of the parameter.
+				// A string format that isn't a constant, a fallback or a target-null value needs a TypedBinding. A literal null is
+				// the default of the parameter.
 				default:
 					if (argument.ArgumentKind != ArgumentKind.DefaultValue && !IsDefaultNull(argument))
 						return null;
@@ -162,12 +197,24 @@ public static class SlimBinding
 			}
 		}
 
-		if (targetType is null || !compilation.IsSymbolAccessibleWithin(targetType, compilation.Assembly))
+		// A parameter is only passed to a converter.
+		if (targetType is null || !compilation.IsSymbolAccessibleWithin(targetType, compilation.Assembly) || (hasConverterParameter && !hasConverter))
 			return null;
 
 		mode ??= field is null ? null : BindablePropertyDefaultBindingMode.Get(field, compilation);
 		if (mode is null)
 			return null;
+
+		// The converter converts the value of the getter to the property's type, and back to the getter's type for the setter.
+		// The runtime formats the converted value, which a getter of the source's value can't. A OneWayToSource binding doesn't
+		// format.
+		if (hasConverter)
+		{
+			return stringFormat is null || mode == "OneWayToSource"
+				? new SlimBindingDescription(targetType.WithNullableAnnotation(targetType.IsReferenceType ? NullableAnnotation.Annotated : targetType.NullableAnnotation)
+					.CreateTypeDescription(enabledNullable), mode, SlimGetter.AsIs, hasSource, HasConverter: true)
+				: null;
+		}
 
 		// The format applies to the values that a binding writes to its target: a OneWayToSource binding ignores it, and a
 		// TwoWay binding, which would write the formatted value back, needs a TypedBinding. The runtime converts the formatted

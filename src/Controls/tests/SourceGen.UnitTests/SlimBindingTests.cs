@@ -241,6 +241,39 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
+	// A converter is applied between the getter, which reads the value unboxed, and the property, as a TypedBinding applies it.
+	[Theory]
+	[InlineData("<Label Text=\"{Binding Count, Converter={StaticResource doubler}, ConverterParameter=5}\" />", "OneWay", "int, string?", "\"5\"")]
+	[InlineData("<Label Text=\"{Binding Count, Converter={StaticResource doubler}, Mode=OneTime}\" />", "OneTime", "int, string?", "null")]
+	[InlineData("<Label Text=\"{Binding Count, Converter={x:Static local:Doubler.Instance}}\" />", "OneWay", "int, string?", "null")]
+	[InlineData("<local:Gauge Caption=\"{Binding Count, Converter={StaticResource doubler}}\" />", "TwoWay", "int, string?", "null")]
+	[InlineData("<local:Gauge Level=\"{Binding Name, Converter={StaticResource doubler}, Mode=OneWayToSource}\" />", "OneWayToSource", "string, double", "null")]
+	public void ConverterIsAppliedByAConverterBinding(string control, string mode, string typeArguments, string parameter)
+	{
+		var generated = Generate($"<ContentView><ContentView.Resources><local:Doubler x:Key=\"doubler\" /></ContentView.Resources>{control}</ContentView>");
+
+		Assert.Contains($"new {Internals}ConverterBindingSlim<global::TestApp.Model, {typeArguments}>(", generated, StringComparison.Ordinal);
+		Assert.Contains($"mode: global::Microsoft.Maui.Controls.BindingMode.{mode},", generated, StringComparison.Ordinal);
+		Assert.Contains($"converterParameter: {parameter},", generated, StringComparison.Ordinal);
+		Assert.Equal(mode != "OneWayToSource", generated.Contains("getter: static source => source.", StringComparison.Ordinal));
+		Assert.Equal(mode is "TwoWay" or "OneWayToSource", generated.Contains("setter:", StringComparison.Ordinal));
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// A converter element that sets nothing is shared by every binding, since such a converter has no state of its own.
+	[Theory]
+	[InlineData("<Label><Label.Text><Binding Path=\"Count\"><Binding.Converter><local:Doubler /></Binding.Converter></Binding></Label.Text></Label>", true)]
+	[InlineData("<Label Text=\"{Binding Count, Converter={local:Doubler}}\" />", true)]
+	[InlineData("<Label><Label.Text><Binding Path=\"Count\"><Binding.Converter><local:Scaler Factor=\"2\" /></Binding.Converter></Binding></Label.Text></Label>", false)]
+	public void ConverterElementWithoutPropertiesIsShared(string control, bool shared)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"new {Internals}ConverterBindingSlim<global::TestApp.Model, int, string?>(", generated, StringComparison.Ordinal);
+		Assert.Equal(shared, generated.Contains($"{Internals}ConverterHelper.GetInstance<global::TestApp.Doubler>()", StringComparison.Ordinal));
+		Assert.Equal(shared, !generated.Contains("new global::TestApp.", StringComparison.Ordinal));
+	}
+
 	// A binding that only updates its source doesn't format.
 	[Fact]
 	public void OneWayToSourceIgnoresTheStringFormat()
@@ -408,6 +441,17 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 		Assert.Contains($"global::Microsoft.Maui.Controls.IBinding iBinding = {Slim(slim)}{type}>(", generated, StringComparison.Ordinal);
 		Assert.Contains(expected, generated, StringComparison.Ordinal);
+		Assert.Contains(".Value = (object)iBinding1;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// A converter of a setter's binding is applied by the copy of the binding for each target.
+	[Fact]
+	public void SetterValueWithAConverterIsAConverterBinding()
+	{
+		var generated = Generate("<Label><Label.Style><Style TargetType=\"Label\"><Setter Property=\"Text\" Value=\"{Binding Count, Converter={x:Static local:Doubler.Instance}}\" /></Style></Label.Style></Label>");
+
+		Assert.Contains($"global::Microsoft.Maui.Controls.IBinding iBinding = new {Internals}ConverterBindingSlim<global::TestApp.Model, int, string?>(", generated, StringComparison.Ordinal);
 		Assert.Contains(".Value = (object)iBinding1;", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}

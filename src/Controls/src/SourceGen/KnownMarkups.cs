@@ -1655,6 +1655,37 @@ internal class KnownMarkups
 	}
 
 	/// <summary>
+	/// Returns the shared instance (<c>ConverterHelper.GetInstance&lt;T&gt;()</c>) of a converter element that is the
+	/// <c>Converter</c> of a binding and sets nothing, such as <c>&lt;Binding.Converter&gt;&lt;local:MyConverter /&gt;&lt;/Binding.Converter&gt;</c>
+	/// or <c>Converter={local:MyConverter}</c>, instead of creating a converter for every binding. This assumes that such a
+	/// converter has no state, so its instances are interchangeable; a converter that sets a property, has a name or is a
+	/// resource keeps its own instance.
+	/// </summary>
+	internal static bool TryGetSharedConverter(ElementNode node, ITypeSymbol type, SourceGenContext context, out string accessor)
+	{
+		accessor = string.Empty;
+		var compilation = context.Compilation;
+		if (context.ProjectItem.EnableIncrementalHotReload
+			|| node.Properties.Count > 0 || node.CollectionItems.Count > 0
+			|| node.Parent is not ElementNode parent
+			|| !parent.Properties.Any(property => property.Key.LocalName == "Converter" && ReferenceEquals(property.Value, node))
+			|| !parent.XmlType.TryResolveTypeSymbol(null, compilation, context.XmlnsCache, context.TypeCache, out var parentType)
+			|| !SymbolEqualityComparer.Default.Equals(parentType, compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
+			|| compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.ConverterHelper") is null
+			|| compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IValueConverter") is not { } converterInterface
+			|| type is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false } converterType
+			|| !converterType.AllInterfaces.Contains(converterInterface, SymbolEqualityComparer.Default)
+			|| !converterType.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public)
+			|| converterType.GetMembers().Any(member => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+			|| !compilation.IsSymbolAccessibleWithin(converterType, compilation.Assembly)
+			|| converterType.IsValueProvider(context, out _, out _, out _, out _))
+			return false;
+
+		accessor = $"global::Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<{converterType.ToFQDisplayString()}>()";
+		return true;
+	}
+
+	/// <summary>
 	/// The idioms <c>OnIdiom&lt;T&gt;</c>'s implicit operator checks, in its order. Properties not listed
 	/// here fall back to <c>Default</c>.
 	/// </summary>

@@ -61,6 +61,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			? new TwoWayBindingSlim<Person, object?>(static person => person.Last, static (person, value) => { if (value is string last) person.Last = last; }, 1, ListenToLast)
 			: new OneWayBindingSlim<Person, object?>(static person => person.Last, 1, ListenToLast));
 
+		sealed class UpperConverter : IValueConverter
+		{
+			public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => $"{value}".ToUpperInvariant() + parameter;
+
+			public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+		}
+
+		// A copy of a binding with a converter keeps the converter and its parameter.
+		[Fact]
+		public void StyleSetterAppliesACopyOfAConverterBindingToEachTarget()
+		{
+			var binding = new ConverterBindingSlim<Person, string, string>(BindingMode.OneWay, new UpperConverter(), "!", static person => person.First, null, 1, ListenToFirst);
+			var style = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.TextProperty, Value = binding } } };
+			var ann = new Person { First = "Ann" };
+			var bob = new Person { First = "Bob" };
+			var first = new Label { Style = style, BindingContext = ann };
+			var second = new Label { Style = style, BindingContext = bob };
+
+			Assert.Equal(("ANN!", "BOB!"), (first.Text, second.Text));
+			ann.First = "Amy";
+			Assert.Equal(("AMY!", "BOB!"), (first.Text, second.Text));
+		}
+
 		[Fact]
 		public void StyleSetterAppliesACopyOfTheBindingToEachTarget()
 		{

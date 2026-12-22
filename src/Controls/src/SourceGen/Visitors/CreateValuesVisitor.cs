@@ -178,6 +178,12 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
+		if (KnownMarkups.TryGetSharedConverter(node, type, Context, out var sharedConverter))
+		{
+			variables[node] = new DirectValue(type, sharedConverter);
+			return;
+		}
+
 		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
 		{
 			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);

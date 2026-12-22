@@ -103,9 +103,9 @@ internal struct CompiledBindingMarkup
 		=> mode.Length == 0 ? "Default" : mode.Trim();
 
 	/// <summary>
-	/// Writes the assignment of a <c>{Binding}</c> with nothing but a path, a mode, a source and a string format as a slim binding,
-	/// to a bindable property whose value type (see <see cref="SlimBinding.GetValueType"/>) the value of the path converts to
-	/// implicitly without boxing. A binding with a source reads the type
+	/// Writes the assignment of a <c>{Binding}</c> with nothing but a path, a mode, a source, a string format and a converter as a
+	/// slim binding, to a bindable property whose value type (see <see cref="SlimBinding.GetValueType"/>) the value of the path
+	/// converts to implicitly without boxing, or that a converter converts the value to. A binding with a source reads the type
 	/// that a <c>TypedBinding</c> would, and a <c>SourcedBindingSlim</c> applies it to the source.
 	/// </summary>
 	/// <returns><see langword="false"/> when the binding needs a <c>TypedBinding</c>, and nothing was written.</returns>
@@ -215,10 +215,10 @@ internal struct CompiledBindingMarkup
 	const string BindingSlimAdapterTypeName = "Microsoft.Maui.Controls.Internals.BindingSlimAdapter";
 
 	/// <summary>
-	/// What a slim binding is made of: its source type, whether it has a source, its literal mode (null for the default) and its
-	/// string format.
+	/// What a slim binding is made of: its source type, whether it has a source or a converter, its literal mode (null for the
+	/// default) and its string format.
 	/// </summary>
-	readonly record struct SlimBindingParts(ITypeSymbol SourceType, bool HasSource, string? Mode, string? StringFormat);
+	readonly record struct SlimBindingParts(ITypeSymbol SourceType, bool HasSource, bool HasConverter, string? Mode, string? StringFormat);
 
 	static bool TryGetSlimBindingMarkup(ElementNode node, SourceGenContext context, out CompiledBindingMarkup markup, out SlimBindingParts parts)
 	{
@@ -229,7 +229,7 @@ internal struct CompiledBindingMarkup
 			|| !context.ProjectItem.SlimBindings
 			|| !context.Variables.TryGetValue(node, out var extension)
 			|| extension is not InlinedBindingExtensionValue { IsTemplateBinding: false }
-			|| node.Properties.Keys.Any(key => key != XmlName.xDataType && key.LocalName is not ("Path" or "Mode" or "Source" or "StringFormat"))
+			|| node.Properties.Keys.Any(key => key != XmlName.xDataType && key.LocalName is not ("Path" or "Mode" or "Source" or "StringFormat" or "Converter" or "ConverterParameter"))
 			|| !SlimBinding.IsAvailable(context.Compilation))
 			return false;
 
@@ -267,8 +267,13 @@ internal struct CompiledBindingMarkup
 		if (hasSource && !SlimBinding.IsSourceAvailable(context.Compilation))
 			return false;
 
+		// A parameter is only passed to a converter.
+		var hasConverter = node.HasProperty("Converter");
+		if (hasConverter ? !SlimBinding.IsConverterAvailable(context.Compilation) : node.HasProperty("ConverterParameter"))
+			return false;
+
 		markup = new CompiledBindingMarkup(node, path, extension, context) { ReferencedBindingContextType = bindingSource.XReferenceBindingContextType };
-		parts = new SlimBindingParts(sourceType, hasSource, mode, stringFormat);
+		parts = new SlimBindingParts(sourceType, hasSource, hasConverter, mode, stringFormat);
 		return true;
 	}
 
@@ -302,7 +307,7 @@ internal struct CompiledBindingMarkup
 			: null;
 	}
 
-	/// <param name="parts">The source type, whether it has a source, the literal mode and the <c>StringFormat</c> of the binding.</param>
+	/// <param name="parts">The source type, whether it has a source or a converter, the literal mode and the <c>StringFormat</c> of the binding.</param>
 	/// <param name="realizedMode">The mode that the binding realizes for its property, or null when the generator can't tell it.</param>
 	/// <param name="setBinding">
 	/// The start of the <c>SetBinding</c> call that a binding without a source is written into, or null to write the binding
@@ -315,12 +320,15 @@ internal struct CompiledBindingMarkup
 	/// <remarks>
 	/// The <c>StringFormat</c> is applied by the getter (see <see cref="SlimStringFormat"/>) of a binding that only updates a
 	/// <see cref="string"/> or <see cref="object"/> property. A binding that only updates its source doesn't format, and a
-	/// TwoWay binding, which would write the formatted value back, keeps a <c>TypedBinding</c>.
+	/// TwoWay binding, which would write the formatted value back, keeps a <c>TypedBinding</c>. A <c>Converter</c> is applied by a
+	/// <c>ConverterBindingSlim</c> between the value of the path and the property, in both directions, as a <c>TypedBinding</c>
+	/// does. The runtime formats the converted value, so a binding with a converter and a format that it applies keeps a
+	/// <c>TypedBinding</c>.
 	/// </remarks>
 	bool TryWriteSlimBinding(IndentedTextWriter code, SlimBindingParts parts, ITypeSymbol targetType, string? realizedMode, string? setBinding, out string? binding)
 	{
 		binding = null;
-		var (sourceType, hasSource, mode, stringFormat) = parts;
+		var (sourceType, hasSource, hasConverter, mode, stringFormat) = parts;
 		if (!TryParsePath(ref sourceType, out var propertyType, out var setterOptions, out var parsedPath, out _)
 			|| propertyType is null || setterOptions is null || !parsedPath.HasValue
 			|| !_context.Compilation.IsSymbolAccessibleWithin(propertyType, _context.Compilation.Assembly))
@@ -330,12 +338,15 @@ internal struct CompiledBindingMarkup
 		// source, and reports a path that can't be written to.
 		var format = realizedMode == "OneWayToSource" ? null : stringFormat;
 		var formats = format is not null;
-		if (formats
-			? realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)
-			: !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation))
+		// A converter takes the value of the path as is, and the runtime formats the value that the converter returns.
+		if (hasConverter
+			? formats
+			: (formats
+				? realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)
+				: !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation)))
 			return false;
 
-		var converts = !formats && !SymbolEqualityComparer.Default.Equals(propertyType, targetType);
+		var converts = !hasConverter && !formats && !SymbolEqualityComparer.Default.Equals(propertyType, targetType);
 		// A value of the target is written back when it's an instance of the property's type, or null.
 		var castsValue = converts && realizedMode is not ("OneWay" or "OneTime");
 		if (realizedMode is null
@@ -367,13 +378,24 @@ internal struct CompiledBindingMarkup
 		if (hasSource && source is null)
 			return false;
 
+		(string Converter, string Parameter)? converter = null;
+		if (hasConverter)
+		{
+			if (_bindingExtension is not InlinedBindingExtensionValue inlined
+				|| BindingExtensionInlining.GetPropertyExpression(_node, inlined, "Converter", code, _context) is not { } converterExpression)
+				return false;
+			converter = (converterExpression, BindingExtensionInlining.GetPropertyExpression(_node, inlined, "ConverterParameter", code, _context) ?? "null");
+		}
+
 		// The diagnostics that compiling the binding as a TypedBinding would report.
 		KnownMarkups.GetCompiledBindingSource(_node, _context, isTemplateBinding: false, reportDiagnostics: true);
 		ReportIfSourceNotWritable(description, sourceType, mode);
 
 		// The getter converts the value to the type of the property implicitly. A null object of the path gives null, through
-		// the conditional accesses of the expression.
-		var valueType = formats
+		// the conditional accesses of the expression. A converter can give null to a property of a reference type.
+		var valueType = hasConverter
+			? targetType.WithNullableAnnotation(targetType.IsReferenceType ? NullableAnnotation.Annotated : targetType.NullableAnnotation).ToFQDisplayStringWithNullability()
+			: formats
 			? targetType.SpecialType == SpecialType.System_String ? "string" : "object"
 			: converts
 			? targetType.WithNullableAnnotation(targetType.IsValueType ? targetType.NullableAnnotation : NullableAnnotation.Annotated).ToFQDisplayStringWithNullability()
@@ -390,7 +412,8 @@ internal struct CompiledBindingMarkup
 			bindingVariable = NamingHelpers.CreateUniqueVariableName(_context, bindingType);
 			code.Write($"global::Microsoft.Maui.Controls.IBinding {bindingVariable} = ");
 		}
-		SlimBinding.AppendNew(code, realizedMode, $"{description.SourceType}, {valueType}", $"static source => {expression}",
+		var typeArguments = hasConverter ? $"{description.SourceType}, {description.PropertyType}, {valueType}" : $"{description.SourceType}, {valueType}";
+		SlimBinding.AppendNew(code, realizedMode, typeArguments, $"static source => {expression}",
 			appendSetter: terminator =>
 			{
 				if (setterOptions.IsWritable)
@@ -399,7 +422,8 @@ internal struct CompiledBindingMarkup
 					code.WriteLine($"null{terminator}");
 			},
 			appendSubscriber: () => BindingCodeWriter.AppendSubscriber(code, description),
-			close: bindingVariable is null ? "));" : ");");
+			close: bindingVariable is null ? "));" : ");",
+			converter: converter);
 		if (bindingVariable is null)
 			return true;
 
