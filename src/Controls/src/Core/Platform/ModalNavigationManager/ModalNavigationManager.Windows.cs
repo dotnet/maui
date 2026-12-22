@@ -300,9 +300,7 @@ namespace Microsoft.Maui.Controls.Platform
 					navRoot?.SetTitleBarVisibility(showTitleBar);
 
 					// Restore the titlebar
-					if (previousPage is not null &&
-						previousPage.GetParentWindow() is Window window &&
-						window.TitleBar is TitleBar titlebar)
+					if (_window.TitleBar is TitleBar titlebar)
 					{
 						windowManager.SetTitleBar(titlebar, context);
 					}

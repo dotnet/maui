@@ -289,6 +289,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PoppingModalBeforeLoadedRestoresCustomTitleBar()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+					handlers.AddHandler<IContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var titleBar = new TitleBar { Title = "Root title bar" };
+			var window = new Window(page) { TitleBar = titleBar };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await OnLoadedAsync(page);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				var root = GetWindowRootView(page.Handler);
+				Assert.Same(titleBar, root.TitleBar);
+
+				var push = window.Navigation.PushModalAsync(modal, animated: false);
+				var modalRoot = GetWindowRootView(modal.Handler);
+				Assert.Same(titleBar, modalRoot.TitleBar);
+				Assert.Null(root.TitleBar);
+				Assert.False(modal.IsLoadedOnPlatform());
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				await push.WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => !container.CachedChildren.Contains(modalRoot), timeout: 5000);
+				Assert.Same(titleBar, root.TitleBar);
+			});
+		}
+
+		[Fact]
 		public async Task RejectingDuplicateModalPushLeavesOriginalModalVisibleAndPoppable()
 		{
 			SetupBuilder();
