@@ -256,11 +256,13 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var button = new Button { Padding = 0 };
 			var handler = await CreateHandlerAsync<ButtonHandler>(button);
-			await InvokeOnMainThreadAsync(async () =>
+			await InvokeOnMainThreadAsync(() =>
 			{
+				const int hostSize = 160;
 				var nativeButton = GetPlatformButton(handler);
+				nativeButton.ClipsToBounds = false;
 				var layout = (ICrossPlatformLayout)button;
-				using var host = new UIView(new CGRect(0, 0, 160, 160)) { BackgroundColor = UIColor.White };
+				using var host = new UIView(new CGRect(0, 0, hostSize, hostSize)) { BackgroundColor = UIColor.White };
 				using var renderer = new UIGraphicsImageRenderer(new CGSize(40, 40));
 				using var image = renderer.CreateImage(context =>
 				{
@@ -273,13 +275,36 @@ namespace Microsoft.Maui.DeviceTests
 
 				var visibleFrame = new CGRect(40, 40, 80, 80);
 				Arrange(visibleFrame);
-				await host.AssertContainsColor(Colors.Red, MauiContext);
+				Assert.True(ContainsRed());
 
-				Arrange(new CGRect(80, 80, 0, 0));
-				await host.AssertDoesNotContainColor(Colors.Red, MauiContext);
+				foreach (var collapsedFrame in new[] { new CGRect(80, 80, 0, 0), new CGRect(80, 40, 0, 80), new CGRect(40, 80, 80, 0) })
+				{
+					Arrange(collapsedFrame);
+					Assert.True(nativeButton.ClipsToBounds);
+					Assert.False(ContainsRed(), $"The image is visible at {collapsedFrame}.");
 
-				Arrange(visibleFrame);
-				await host.AssertContainsColor(Colors.Red, MauiContext);
+					Arrange(visibleFrame);
+					Assert.False(nativeButton.ClipsToBounds);
+					Assert.True(ContainsRed());
+				}
+
+				bool ContainsRed()
+				{
+					const int bytesPerPixel = 4;
+					var pixels = new byte[hostSize * hostSize * bytesPerPixel];
+					using var colorSpace = CGColorSpace.CreateDeviceRGB();
+					using var context = new CGBitmapContext(pixels, hostSize, hostSize, 8, hostSize * bytesPerPixel,
+						colorSpace, CGBitmapFlags.ByteOrder32Big | CGBitmapFlags.PremultipliedLast);
+					host.Layer.RenderInContext(context);
+
+					for (int i = 0; i < pixels.Length; i += bytesPerPixel)
+					{
+						if (pixels[i] == 255 && pixels[i + 1] == 0 && pixels[i + 2] == 0 && pixels[i + 3] == 255)
+							return true;
+					}
+
+					return false;
+				}
 
 				void Arrange(CGRect frame)
 				{
