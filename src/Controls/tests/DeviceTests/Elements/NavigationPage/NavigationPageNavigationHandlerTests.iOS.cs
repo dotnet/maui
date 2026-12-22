@@ -196,6 +196,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AnimatedPushCompletingWithNativePopReportsPushArrival()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var arrivals = new List<NavigationType>();
+			next.NavigatedTo += (_, args) => arrivals.Add(args.NavigationType);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+
+				navController.PopViewController(true);
+				await navPage.PushAsync(next, animated: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(NavigationType.Push, Assert.Single(arrivals));
+				Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+			});
+		}
+
+		[Fact]
 		public async Task RemovingNonVisibleRootDisconnectsItsHandler()
 		{
 			SetupBuilder();

@@ -791,6 +791,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+#if IOS || MACCATALYST
+			bool yieldAfterNavigatedEvents = false;
+#endif
 			try
 			{
 				Interlocked.Increment(ref _waitingCount);
@@ -834,10 +837,8 @@ namespace Microsoft.Maui.Controls
 					// This task completes once the handler calls INavigationView.Finished
 					await currentNavRequestTaskSource.Task;
 #if IOS || MACCATALYST
-					// UIKit can defer stack edits made inside the animated DidShow callback.
-					if (animated && Handler is NavigationViewHandler navigationHandler &&
-						navigationHandler.IsFinishingAnimatedNavigationTo(immutableNavigationStack[immutableNavigationStack.Count - 1]))
-						await Task.Yield();
+					yieldAfterNavigatedEvents = animated && Handler is NavigationViewHandler navigationHandler &&
+						navigationHandler.IsFinishingAnimatedNavigationTo(immutableNavigationStack[immutableNavigationStack.Count - 1]);
 #endif
 				}
 			}
@@ -857,6 +858,11 @@ namespace Microsoft.Maui.Controls
 
 			// Send navigated event to currently visible pages and associated navigation event
 			fireNavigatedEvents?.Invoke();
+#if IOS || MACCATALYST
+			// Keep navigation events ordered, but let UIKit leave DidShow before the caller edits the stack.
+			if (yieldAfterNavigatedEvents)
+				await Task.Yield();
+#endif
 		}
 
 		private protected override void OnHandlerChangedCore()
