@@ -9,6 +9,7 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -22,19 +23,23 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var webView = new WebViewStub { Width = size, Height = size };
 
-			return InvokeOnMainThreadAsync(() => AttachAndRun(webView, handler =>
+			return InvokeOnMainThreadAsync(() =>
 			{
+				var handler = CreateHandler(webView);
 				var wrapper = Assert.IsType<WrapperView>(webView.ToPlatform());
 
-				// The wrapper has no explicit native size, so the test window can constrain it.
-				// Give it a MAUI layout slot independent of the window's client area.
-				var expectedSize = new Size(size, size);
-				AssertWithinTolerance(expectedSize, handler.GetDesiredSize(size, size));
-				handler.PlatformArrange(new Rect(0, 0, size, size));
+				// Give the wrapper a layout slot independent of the test window's client area.
+				var host = new WBorder { Width = size, Height = size, Child = wrapper };
+				return AttachAndRun(host, () =>
+				{
+					var expectedSize = new Size(size, size);
+					AssertWithinTolerance(expectedSize, handler.GetDesiredSize(size, size));
+					handler.PlatformArrange(new Rect(0, 0, size, size));
 
-				AssertWithinTolerance(expectedSize, wrapper.GetBoundingBox().Size);
-				AssertWithinTolerance(expectedSize, handler.PlatformView.GetBoundingBox().Size);
-			}));
+					AssertWithinTolerance(expectedSize, wrapper.GetBoundingBox().Size);
+					AssertWithinTolerance(expectedSize, handler.PlatformView.GetBoundingBox().Size);
+				});
+			});
 		}
 
 		[Fact]
