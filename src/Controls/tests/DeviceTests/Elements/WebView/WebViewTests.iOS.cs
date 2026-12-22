@@ -305,6 +305,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OnlyAcceptedLinkSupersedesCookieBackedReload(bool cancel)
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>Continue</a>" : "next"));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				Cookies = new CookieContainer(),
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await first;
+				var destination = WaitForNavigatedAsync(webView, cancel ? firstUrl : nextUrl);
+				var pendingReload = new TaskCompletionSource<(Task Reload, bool WasPending)>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				// Start the reload in the policy callback so cookie synchronization overlaps the link decision.
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url != nextUrl || pendingReload.Task.IsCompleted)
+						return;
+
+					args.Cancel = cancel;
+					var reload = WebViewHandler.ReloadAsync(handler, webView);
+					pendingReload.SetResult((reload, !reload.IsCompleted));
+				};
+
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				var (reload, wasPending) = await pendingReload.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.True(wasPending, "The reload must still be waiting for native cookie synchronization.");
+				await reload;
+
+				var navigationDelegate = Assert.IsType<MauiWebViewNavigationDelegate>(handler.PlatformView.NavigationDelegate);
+				Assert.Equal(cancel, navigationDelegate.CurrentNavigationEvent == WebNavigationEvent.Refresh);
+				await destination;
+			});
+		}
+
 		[Fact]
 		public async Task ReloadAfterAssigningHtmlDoesNotReplayPreviousUrl()
 		{

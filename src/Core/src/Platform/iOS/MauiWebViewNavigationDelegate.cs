@@ -254,6 +254,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (handler.CheckLeakedRequestHeaders(request, issuingScope) is not { Cancel: true } check)
 			{
+				(webView as MauiWKWebView)?.InvalidatePendingReload();
 				decisionHandler(WKNavigationActionPolicy.Allow);
 				return;
 			}
@@ -279,8 +280,11 @@ namespace Microsoft.Maui.Platform
 		[Export("webView:didStartProvisionalNavigation:")]
 		void DidStartProvisionalNavigation(WKWebView webView, WKNavigation navigation)
 		{
-			if (webView is MauiWKWebView mauiWebView && Handler is { } handler && handler.PlatformView == webView)
+			if (webView is MauiWKWebView mauiWebView && Handler is { } handler && handler.IsConnected() && handler.PlatformView == webView)
+			{
+				mauiWebView.InvalidatePendingReload();
 				mauiWebView.OnProvisionalNavigationStarted(navigation);
+			}
 		}
 
 		// A new top-level document was committed, after any redirect: tells which page was loaded with request headers.
