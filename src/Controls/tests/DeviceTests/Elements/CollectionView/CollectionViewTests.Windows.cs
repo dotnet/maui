@@ -1110,6 +1110,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2RecyclesSharedContentViewTemplateOnlyWithinItsRole(bool footerFirst)
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var template = new Controls.DataTemplate(() => new ContentView());
+				var collectionView = new CollectionView { IsGrouped = true, ItemTemplate = template, GroupFooterTemplate = template };
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				try
+				{
+					var first = RecycleForRole(footerFirst);
+					var second = RecycleForRole(!footerFirst);
+
+					Assert.NotSame(first, second);
+					Assert.Same(first, RecycleForRole(footerFirst));
+					Assert.Same(second, RecycleForRole(!footerFirst));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				UIElement RecycleForRole(bool isFooter)
+				{
+					var element = factory.GetElement(new ElementFactoryGetArgs
+					{
+						Data = new ItemTemplateContext2(template, new object(), collectionView, isFooter: isFooter),
+					});
+					Assert.IsType<UI.Xaml.Controls.ItemContainer>(element);
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = element });
+					return element;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(null, "Normal")]
 		[InlineData("CommonStates", "Disabled")]
 		[InlineData("AvailabilityStates", "Normal")]
