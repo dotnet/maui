@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Primitives;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
@@ -359,14 +361,18 @@ namespace Microsoft.Maui.Controls.Shapes
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves
 			RectF pathBounds = path.GetBoundsByFlattening(1);
 
-			viewBounds.X += strokeInset / 2;
-			viewBounds.Y += strokeInset / 2;
-			viewBounds.Width -= strokeInset;
-			viewBounds.Height -= strokeInset;
+			var aspect = Aspect;
+			// Cap each inset so Uniform geometry can collapse at the frame center without flipping.
+			var horizontalInset = aspect == Stretch.Uniform ? Math.Min(strokeInset, viewBounds.Width) : strokeInset;
+			var verticalInset = aspect == Stretch.Uniform ? Math.Min(strokeInset, viewBounds.Height) : strokeInset;
+			viewBounds.X += horizontalInset / 2;
+			viewBounds.Y += verticalInset / 2;
+			viewBounds.Width -= horizontalInset;
+			viewBounds.Height -= verticalInset;
 
 			Matrix3x2 transform;
 
-			if (Aspect == Stretch.None)
+			if (aspect == Stretch.None)
 			{
 				float translateX = 0;
 				float translateY = 0;
@@ -412,7 +418,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				float widthScale = float.IsNaN(calculatedWidth) || float.IsInfinity(calculatedWidth) ? 0 : calculatedWidth;
 				float heightScale = float.IsNaN(calculatedHeight) || float.IsInfinity(calculatedHeight) ? 0 : calculatedHeight;
 
-				switch (Aspect)
+				switch (aspect)
 				{
 					case Stretch.None:
 						break;
@@ -499,15 +505,44 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Width = boundsByFlattening.Width;
 
 			var strokeInset = GetPathStrokeInset();
-			widthConstraint -= strokeInset;
-			heightConstraint -= strokeInset;
+			var aspect = Aspect;
+			bool includesMargin = aspect == Stretch.Uniform || this is Line or Path or Polyline;
+			bool isWidthBounded = false;
+			bool isHeightBounded = false;
+
+			if (aspect == Stretch.Uniform)
+			{
+				widthConstraint = Math.Max(0, widthConstraint - Margin.HorizontalThickness);
+				heightConstraint = Math.Max(0, heightConstraint - Margin.VerticalThickness);
+
+				IView view = this;
+				// Use the same min/max-clamped explicit requests for scaling and frame sizing.
+				widthConstraint = LayoutManager.ResolveConstraints(
+					Dimension.IsExplicitSet(view.Width) ? double.PositiveInfinity : widthConstraint,
+					view.Width, widthConstraint, view.MinimumWidth, view.MaximumWidth);
+				heightConstraint = LayoutManager.ResolveConstraints(
+					Dimension.IsExplicitSet(view.Height) ? double.PositiveInfinity : heightConstraint,
+					view.Height, heightConstraint, view.MinimumHeight, view.MaximumHeight);
+
+				isWidthBounded = !double.IsInfinity(widthConstraint);
+				isHeightBounded = !double.IsInfinity(heightConstraint);
+
+				// A stroke thicker than the available space must not leave a negative size for the geometry.
+				widthConstraint = Math.Max(0, widthConstraint - strokeInset);
+				heightConstraint = Math.Max(0, heightConstraint - strokeInset);
+			}
+			else
+			{
+				widthConstraint -= strokeInset;
+				heightConstraint -= strokeInset;
+			}
 
 			double scaleX = widthConstraint / result.Width;
 			double scaleY = heightConstraint / result.Height;
 			scaleX = double.IsNaN(scaleX) || double.IsInfinity(scaleX) ? 0 : scaleX;
 			scaleY = double.IsNaN(scaleY) || double.IsInfinity(scaleY) ? 0 : scaleY;
 
-			switch (Aspect)
+			switch (aspect)
 			{
 				case Stretch.None:
 					result.Height += pathBounds.Y;
@@ -527,12 +562,17 @@ namespace Microsoft.Maui.Controls.Shapes
 					break;
 
 				case Stretch.Uniform:
-					double minScale = Math.Min(scaleX, scaleY);
-					if (!double.IsInfinity(minScale))
+					// Only a bounded axis can limit the scale; an unbounded axis must not collapse it to 0.
+					double uniformScale = (isWidthBounded, isHeightBounded) switch
 					{
-						result.Height *= minScale;
-						result.Width *= minScale;
-					}
+						(true, true) => Math.Min(scaleX, scaleY),
+						(true, false) => scaleX,
+						(false, true) => scaleY,
+						_ => 1,
+					};
+
+					result.Height *= uniformScale;
+					result.Width *= uniformScale;
 					break;
 
 				case Stretch.UniformToFill:
@@ -550,7 +590,18 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			result.Height += strokeInset;
 			result.Width += strokeInset;
-			if (this is Line or Path or Polyline)
+
+			// Explicit requests size the Uniform frame; the drawing is scaled and centered inside it.
+			if (aspect == Stretch.Uniform)
+			{
+				IView view = this;
+				result.Width = LayoutManager.ResolveConstraints(double.PositiveInfinity,
+					view.Width, result.Width, view.MinimumWidth, view.MaximumWidth);
+				result.Height = LayoutManager.ResolveConstraints(double.PositiveInfinity,
+					view.Height, result.Height, view.MinimumHeight, view.MaximumHeight);
+			}
+
+			if (includesMargin)
 			{
 				result.Height += Margin.VerticalThickness;
 				result.Width += Margin.HorizontalThickness;
