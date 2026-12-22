@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls
 				if (!IsCurrentAttachment() || unchecked(handler.TextChangeVersion - textVersion) > 1)
 					return;
 
-				editor.SetSelection(Math.Min(newText.Length, editor.Text.Length));
+				editor.SetSelection(Math.Min(newText.Length, editor.Length()));
 			}
 
 			if (IsCurrentAttachment())
