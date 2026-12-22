@@ -3486,6 +3486,35 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Theory, Category(GridStarSizing)]
+		[InlineData(true, 120, 10)]
+		[InlineData(false, 120, 10)]
+		[InlineData(true, 125, 0)]
+		[InlineData(false, 125, 0)]
+		public void StarMinimumsRespectSpaceRemainingAfterAutoSpan(bool columns, double autoSpanSize, double expectedStarSize)
+		{
+			var grid = CreateGridLayout(rowSpacing: columns ? 0 : 5, colSpacing: columns ? 5 : 0,
+				rows: columns ? "*" : "Auto,Auto,*,*",
+				columns: columns ? "Auto,Auto,*,*" : "*");
+			grid.Padding.Returns(new Thickness(10));
+
+			var autoSpan = CreateTestView(new Size(autoSpanSize, autoSpanSize));
+			var star = CreateTestView(new Size(20, 20));
+			SubstituteChildren(grid, autoSpan, star);
+			SetLocation(grid, autoSpan, rowSpan: columns ? 1 : 2, colSpan: columns ? 2 : 1);
+			SetLocation(grid, star, row: columns ? 0 : 2, col: columns ? 2 : 0);
+
+			var manager = new GridLayoutManager(grid);
+			var constraint = autoSpanSize + 30 + 2 * expectedStarSize;
+			var measured = manager.Measure(constraint, constraint);
+			Assert.Equal(constraint, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			var starBounds = GetArrangedRect(star);
+			Assert.Equal(15 + autoSpanSize, columns ? starBounds.X : starBounds.Y, 6);
+			Assert.Equal(expectedStarSize, columns ? starBounds.Width : starBounds.Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
 		[InlineData(true)]
 		[InlineData(false)]
 		public void MultipleEmptyStarsPreserveProportions(bool columns)

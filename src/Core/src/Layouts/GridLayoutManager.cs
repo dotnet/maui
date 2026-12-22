@@ -807,6 +807,10 @@ namespace Microsoft.Maui.Layouts
 				double minimumStarSize = 0;
 				double spacing = isColumn ? _columnSpacing : _rowSpacing;
 				double constraint = isColumn ? _gridWidthConstraint : _gridHeightConstraint;
+				double padding = isColumn ? _padding.HorizontalThickness : _padding.VerticalThickness;
+				double starCount = isColumn ? _columnStarCount : _rowStarCount;
+				// Auto spans can grow after star sizes were initially resolved.
+				double maximumStarSize = Math.Max(0, ComputeStarSizeForTarget(constraint - padding, definitions, spacing, starCount));
 
 				for (int n = 0; n < _cells.Length; n++)
 				{
@@ -821,7 +825,6 @@ namespace Microsoft.Maui.Layouts
 					var desiredSize = _childrenToLayOut[cell.ViewIndex].DesiredSize;
 					double required = Math.Min(constraint, isColumn ? desiredSize.Width : desiredSize.Height) - spacing * (span - 1);
 					double starWeight = 0;
-					double availableStarSpace = 0;
 
 					for (int index = start; index < start + span; index++)
 					{
@@ -829,7 +832,6 @@ namespace Microsoft.Maui.Layouts
 						if (definition.IsStar)
 						{
 							starWeight += definition.GridLength.Value;
-							availableStarSpace += definition.Size;
 						}
 						else
 						{
@@ -840,9 +842,11 @@ namespace Microsoft.Maui.Layouts
 					if (starWeight > 0)
 					{
 						// A spanning child's requirement is shared by the combined star weight.
-						minimumStarSize = Math.Max(minimumStarSize, Math.Min(required, availableStarSpace) / starWeight);
+						minimumStarSize = Math.Max(minimumStarSize, required / starWeight);
 					}
 				}
+
+				minimumStarSize = Math.Min(minimumStarSize, maximumStarSize);
 
 				// Include empty stars in the measured minimum so arranging at that size
 				// can preserve the star ratios without shrinking occupied cells.
