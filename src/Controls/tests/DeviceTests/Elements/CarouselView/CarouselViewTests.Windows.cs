@@ -1661,14 +1661,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AnimatedVerticalLoopPublishesScrollToPositionAfterEmptyLayout()
+		[Theory]
+		[InlineData(null)]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedVerticalLoopPublishesScrollToPositionAfterEmptyLayout(bool? redirectInCallback)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			var positionChanges = new List<int>();
-			carouselView.PositionChanged += (_, args) => positionChanges.Add(args.CurrentPosition);
+			carouselView.PositionChanged += (_, args) =>
+			{
+				positionChanges.Add(args.CurrentPosition);
+				if (redirectInCallback == true && args.CurrentPosition == 2)
+					carouselView.Position = 3;
+			};
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
@@ -1677,10 +1685,16 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.ItemsSource = items;
 				carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: true);
 
-				Assert.Equal(2, carouselView.Position);
-				Assert.Equal([2], positionChanges);
+				if (redirectInCallback == false)
+					carouselView.Position = 3;
+
+				var expectedPosition = redirectInCallback.HasValue ? 3 : 2;
+				int[] expectedChanges = redirectInCallback.HasValue ? [2, 3] : [2];
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Equal(expectedChanges, positionChanges);
 				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]);
+				await WaitForCenteredPositionAsync(handler, viewer, expectedPosition, items[expectedPosition]);
+				Assert.Equal(expectedChanges, positionChanges);
 			});
 		}
 

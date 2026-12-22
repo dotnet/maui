@@ -651,7 +651,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
 			// Startup owns the native scroll, but application code can change its target.
-			if ((handler.InitialPositionSet || handler._initialVerticalLoopScrollPending)
+			if ((handler.InitialPositionSet || handler._initialVerticalLoopScrollPending
+					|| handler._deferredInitialVerticalLoopScroll is not null)
 				&& !(handler._initialVerticalLoopScrollPending && handler._isInternalPositionUpdate))
 			{
 				handler.UpdatePosition();
@@ -1725,6 +1726,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (carouselPosition < 0 || carouselPosition >= ItemCount)
 				return;
+
+			if (!InitialPositionSet && !_initialVerticalLoopScrollPending && _deferredInitialVerticalLoopScroll is { } request)
+			{
+				// Publishing the queued index is not a redirect; a newer selection replaces the native target.
+				if (request.Mode != ScrollToMode.Position || request.Index != carouselPosition)
+					_deferredInitialVerticalLoopScroll = new ScrollToRequestEventArgs(
+						carouselPosition, -1, ScrollToPosition.Center, ItemsView.AnimateCurrentItemChanges);
+				return;
+			}
 
 			if (_initialVerticalLoopScrollPending && !_isInternalPositionUpdate && _positionUpdateFromScroll < 0)
 			{
