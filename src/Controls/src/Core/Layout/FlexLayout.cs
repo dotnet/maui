@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A Flexbox-like layout that lays out child elements in optionally wrappable rows or columns of child elements.</summary>
 	[ContentProperty(nameof(Children))]
-	public class FlexLayout : Layout, IFlexLayout
+	public class FlexLayout : Layout, IFlexLayout, ILayoutChildList
 	{
 		Flex.Item _root;
 
@@ -645,6 +645,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return new FlexLayoutManager(this);
 		}
+
+		List<IView> ILayoutChildList.ChildList => GetType() == typeof(FlexLayout) ? _children : null;
 
 		public Graphics.Rect GetFlexFrame(IView view) =>
 			GetFlexItem(view)?.GetFrame() ?? Graphics.Rect.Zero;

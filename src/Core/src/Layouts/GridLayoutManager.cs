@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Layouts
 			_gridStructure.PrepareForArrange(bounds.Size);
 
 			// Preserve the collection's fail-fast behavior if a child changes it during arrange.
-			foreach (var view in Grid)
+			foreach (var view in new LayoutChildEnumerator(Grid))
 			{
 				if (view.Visibility == Visibility.Collapsed)
 				{
