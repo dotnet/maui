@@ -64,7 +64,8 @@ namespace Microsoft.Maui.Controls.Platform
 				!ReferenceEquals(previousContext.FormsDataTemplate, context.FormsDataTemplate) ||
 				!ReferenceEquals(previousContainer, container) ||
 				!ReferenceEquals(previousContext.MauiContext, context.MauiContext) ||
-				previousContext.IsHeaderOrFooter != context.IsHeaderOrFooter)
+				previousContext.IsHeaderOrFooter != context.IsHeaderOrFooter ||
+				(container is CollectionView && IsRegularItem(previousContext) != IsRegularItem(context)))
 			{
 				Realize(context.Item, context.FormsDataTemplate, container, context.MauiContext,
 					previousContainer as ItemsView, context);
@@ -130,6 +131,9 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal object ItemDataContext => DataContext is ItemTemplateContext context ? context.Item : FormsDataContext;
+
+		static bool IsRegularItem(ItemTemplateContext context) =>
+			context is { IsHeaderOrFooter: false } and not GroupHeaderItemTemplateContext and not GroupFooterItemTemplateContext;
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
 			nameof(MauiContext), typeof(IMauiContext), typeof(ItemContentControl),
@@ -332,16 +336,22 @@ namespace Microsoft.Maui.Controls.Platform
 			// A root ContentView must go through MAUI's Arrange so its Frame is set
 			// before gesture callbacks read its Width and Height. Keep supplementary
 			// and group templates on their existing native layout path.
-			bool isRegularCollectionViewItem = itemsView is CollectionView &&
-				context is { IsHeaderOrFooter: false } and not GroupHeaderItemTemplateContext and not GroupFooterItemTemplateContext;
-			if (_handler.VirtualView is ICrossPlatformLayout &&
-				!(isRegularCollectionViewItem && _handler.VirtualView is ContentView))
+			bool arrangeContentView = itemsView is CollectionView && IsRegularItem(context) && _handler.VirtualView is ContentView;
+			var platformView = _handler.ToPlatform();
+			if (_handler.VirtualView is ICrossPlatformLayout && !arrangeContentView)
 			{
-				Content = _handler.ToPlatform();
+				if (Content is ContentLayoutPanel panel)
+					panel.RemoveChild(platformView);
+
+				Content = platformView;
 			}
-			else
+			else if (!arrangeContentView || Content is not ContentLayoutPanel || !ReferenceEquals(platformView.Parent, Content))
 			{
-				Content = new ContentLayoutPanel(_handler.VirtualView);
+				if (ReferenceEquals(Content, platformView))
+					Content = null;
+
+				var layoutPanel = new ContentLayoutPanel(_handler.VirtualView, platformView);
+				Content = layoutPanel;
 			}
 
 			if (itemsView is SelectableItemsView selectableItemsView &&
@@ -571,18 +581,23 @@ namespace Microsoft.Maui.Controls.Platform
 		partial class ContentLayoutPanel : Panel
 		{
 			IView _view;
-			public ContentLayoutPanel(IView view)
+			public ContentLayoutPanel(IView view, FrameworkElement platformView)
 			{
 				_view = view;
 
-				var platformView = view.ToPlatform();
-
-#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. Here we cannot avoid accessing it.
 				// Just in case this view is already parented to a wrapper that's been cycled out
 				if (platformView.Parent is ContentLayoutPanel clp)
-					clp.Children.Remove(platformView);
+					clp.RemoveChild(platformView);
 
+#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. Here we cannot avoid accessing it.
 				Children.Add(platformView);
+#pragma warning restore RS0030 // Do not use banned APIs
+			}
+
+			internal void RemoveChild(FrameworkElement platformView)
+			{
+#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is required to detach a recycled view.
+				Children.Remove(platformView);
 #pragma warning restore RS0030 // Do not use banned APIs
 			}
 

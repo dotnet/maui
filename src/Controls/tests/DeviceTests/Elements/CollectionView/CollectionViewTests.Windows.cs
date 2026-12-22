@@ -1342,6 +1342,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LegacyCollectionViewReparentsSharedContentViewTemplateBetweenRowAndFooter()
+		{
+			SetupBuilder();
+			var template = new Controls.DataTemplate(() => new ContentView { HeightRequest = 40, Content = new Label { Text = "Item" } });
+			var collectionView = new CollectionView { IsGrouped = true, ItemTemplate = template, GroupFooterTemplate = template };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = Assert.IsType<FormsListView>(handler.PlatformView);
+				var footerItem = new object();
+				var nativeRow = new ItemContentControl
+				{
+					DataContext = new ItemTemplateContext(template, new object(), collectionView, mauiContext: handler.MauiContext),
+				};
+				listView.Header = nativeRow;
+				try
+				{
+					var row = Assert.IsType<ContentView>(nativeRow.GetVisualElement());
+					var native = Assert.IsAssignableFrom<FrameworkElement>(row.Handler.PlatformView);
+					var rowHost = Assert.IsAssignableFrom<FrameworkElement>(nativeRow.Content);
+					await AssertEventually(() => native.IsLoaded && ReferenceEquals(UI.Xaml.Media.VisualTreeHelper.GetParent(native), rowHost));
+
+					nativeRow.DataContext = new GroupFooterItemTemplateContext(template, footerItem, collectionView, mauiContext: handler.MauiContext);
+					Assert.Same(row, nativeRow.GetVisualElement());
+					Assert.Same(native, nativeRow.Content);
+					await AssertEventually(() => native.IsLoaded && native.GetParentOfType<ItemContentControl>() == nativeRow);
+
+					nativeRow.DataContext = new ItemTemplateContext(template, footerItem, collectionView, mauiContext: handler.MauiContext);
+					var reboundHost = Assert.IsAssignableFrom<FrameworkElement>(nativeRow.Content);
+					Assert.NotSame(native, reboundHost);
+					Assert.Same(row, nativeRow.GetVisualElement());
+					await AssertEventually(() => native.IsLoaded && ReferenceEquals(UI.Xaml.Media.VisualTreeHelper.GetParent(native), reboundHost));
+				}
+				finally
+				{
+					listView.Header = null;
+				}
+			});
+		}
+
 		sealed class RecordingTemplateSelector(Controls.DataTemplate template) : Controls.DataTemplateSelector
 		{
 			public List<(object Item, BindableObject Container)> Selections { get; } = new();
