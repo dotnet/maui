@@ -482,9 +482,9 @@ internal partial class ElementWrapper : ContentControl
 		}
 
 		var host = new ItemContentPanel(platformView, arrangeContentView ? view : null);
-		if (isSupplementary && handler.PlatformView is FrameworkElement nativeView)
+		if ((isSupplementary || arrangeContentView) && handler.PlatformView is FrameworkElement nativeView)
 		{
-			// A collapsed supplementary view must not leave the host's margin behind.
+			// Collapse the host as well so neither native nor MAUI layout adds a margin.
 			host.SetBinding(VisibilityProperty, new WBinding
 			{
 				Source = nativeView,

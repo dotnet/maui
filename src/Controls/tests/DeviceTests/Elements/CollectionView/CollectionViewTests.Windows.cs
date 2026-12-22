@@ -292,6 +292,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollapsedContentViewItemDoesNotMeasureItsMargin(bool useCollectionView2)
+		{
+			if (useCollectionView2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			var row = new ContentView
+			{
+				HeightRequest = 40,
+				Margin = new Thickness(0, 8),
+				Content = new Label { Text = "Item" },
+			};
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() => row),
+			};
+
+			async Task VerifyLayout()
+			{
+				await AssertEventually(() => row.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualHeight: > 0 });
+				var native = Assert.IsAssignableFrom<FrameworkElement>(row.Handler.PlatformView);
+				var host = Assert.IsAssignableFrom<FrameworkElement>(UI.Xaml.Media.VisualTreeHelper.GetParent(native));
+				var constraint = new global::Windows.Foundation.Size(300, double.PositiveInfinity);
+				host.Measure(constraint);
+				var visibleHeight = host.DesiredSize.Height;
+				Assert.True(visibleHeight > 0);
+
+				row.IsVisible = false;
+				host.Measure(constraint);
+				Assert.Equal(0d, host.DesiredSize.Height);
+
+				row.IsVisible = true;
+				host.Measure(constraint);
+				Assert.Equal(visibleHeight, host.DesiredSize.Height);
+			}
+
+			if (useCollectionView2)
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ => VerifyLayout());
+			else
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, _ => VerifyLayout());
+		}
+
+		[Theory]
 		[InlineData("Empty", false, false)]
 		[InlineData("Empty", false, true)]
 		[InlineData("Empty", true, false)]

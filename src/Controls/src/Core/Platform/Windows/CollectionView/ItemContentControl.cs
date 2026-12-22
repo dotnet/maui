@@ -351,6 +351,14 @@ namespace Microsoft.Maui.Controls.Platform
 					Content = null;
 
 				var layoutPanel = new ContentLayoutPanel(_handler.VirtualView, platformView);
+				if (arrangeContentView && _handler.PlatformView is FrameworkElement nativeView)
+				{
+					layoutPanel.SetBinding(VisibilityProperty, new UI.Xaml.Data.Binding
+					{
+						Source = nativeView,
+						Path = new PropertyPath(nameof(FrameworkElement.Visibility)),
+					});
+				}
 				Content = layoutPanel;
 			}
 
