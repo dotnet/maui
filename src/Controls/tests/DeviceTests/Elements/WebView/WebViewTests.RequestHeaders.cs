@@ -1291,6 +1291,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisconnectingDuringHeaderRefreshDoesNotThrow()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = CreateWebViewWithHeaders(url);
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				webView.Navigating += (_, args) =>
+				{
+					if (args.NavigationEvent == WebNavigationEvent.Refresh)
+						((IElementHandler)handler).DisconnectHandler();
+				};
+
+				webView.Reload();
+
+				Assert.Null(((IElementHandler)handler).PlatformView);
+			});
+		}
+
+		[Fact]
 		public async Task CancelingHeaderRefreshDoesNotDispatchRequest()
 		{
 			SetupBuilder();

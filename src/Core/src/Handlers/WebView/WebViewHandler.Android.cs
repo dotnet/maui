@@ -192,18 +192,17 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
+			var platformView = handler.PlatformView;
 			if (handler is WebViewHandler w)
 				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
 			if (handler is not WebViewHandler reloader || !reloader.ReloadWithRequestHeaders())
-				handler.PlatformView.UpdateReload(webView);
+				platformView.UpdateReload(webView);
 
-			string? url = handler.PlatformView.Url?.ToString();
-
-			if (url == null)
-				return;
-
-			if (handler is WebViewHandler platformHandler)
+			if (handler is WebViewHandler platformHandler &&
+				ReferenceEquals(((IElementHandler)platformHandler).PlatformView, platformView) &&
+				ReferenceEquals(((IElementHandler)platformHandler).VirtualView, webView) &&
+				platformView.IsAlive() && platformView.Url is { } url)
 				platformHandler.SyncPlatformCookies(url);
 		}
 
