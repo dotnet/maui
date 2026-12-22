@@ -129,6 +129,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task NativeEchoOfIsCheckedIsNotWrittenBack()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CountingCheckBoxStub();
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+
+				checkBox.SetIsCheckedWithoutCounting(true);
+				handler.UpdateValue(nameof(ICheckBox.IsChecked));
+				Assert.True(native.Checked);
+				Assert.Equal(0, checkBox.IsCheckedWrites);
+
+				native.Checked = false;
+				Assert.False(checkBox.IsChecked);
+				Assert.Equal(1, checkBox.IsCheckedWrites);
+			});
+		}
+
+		sealed class CountingCheckBoxStub : StubBase, ICheckBox
+		{
+			bool _isChecked;
+
+			public int IsCheckedWrites { get; private set; }
+
+			public bool IsChecked
+			{
+				get => _isChecked;
+				set
+				{
+					IsCheckedWrites++;
+					_isChecked = value;
+				}
+			}
+
+			public Paint Foreground { get; set; }
+
+			public void SetIsCheckedWithoutCounting(bool value) => _isChecked = value;
+		}
+
+		[Fact]
 		public Task ReusedCheckBoxAppliesMinimumSizeToTheWholeContentRow()
 		{
 			return InvokeOnMainThreadAsync(() =>
