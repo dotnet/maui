@@ -252,6 +252,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ButtonDoesNotDrawAnImageWhenArrangedAtZeroSize()
+		{
+			var button = new Button { Padding = 0 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				var layout = (ICrossPlatformLayout)button;
+				using var host = new UIView(new CGRect(0, 0, 160, 160)) { BackgroundColor = UIColor.White };
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(40, 40));
+				using var image = renderer.CreateImage(context =>
+				{
+					context.CGContext.SetFillColor(UIColor.Red.CGColor);
+					context.CGContext.FillRect(new CGRect(0, 0, 40, 40));
+				});
+				using var original = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				nativeButton.SetImage(original, UIControlState.Normal);
+				host.AddSubview(nativeButton);
+
+				await host.AttachAndRun(async () =>
+				{
+					var visibleFrame = new CGRect(40, 40, 80, 80);
+					Arrange(visibleFrame);
+					await host.AssertContainsColor(Colors.Red, MauiContext);
+
+					Arrange(new CGRect(80, 80, 0, 0));
+					await host.AssertDoesNotContainColor(Colors.Red, MauiContext);
+
+					Arrange(visibleFrame);
+					await host.AssertContainsColor(Colors.Red, MauiContext);
+				});
+
+				void Arrange(CGRect frame)
+				{
+					nativeButton.Frame = frame;
+					layout.CrossPlatformArrange(new Rect(frame.X, frame.Y, frame.Width, frame.Height));
+					nativeButton.LayoutIfNeeded();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Top)]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Bottom)]

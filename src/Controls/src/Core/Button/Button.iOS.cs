@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 	{
 		CGImage _originalCGImage = null;
 		CGSize _originalImageSize = CGSize.Empty;
+		bool _clipsEmptyBounds;
 
 		// Keep measure-time resizing for buttons outside the minimum-size font icon fix.
 		bool FitsFontImageDuringArrange =>
@@ -166,6 +167,19 @@ namespace Microsoft.Maui.Controls
 			{
 				return;
 			}
+
+			if (actualSize.Width <= 0 || actualSize.Height <= 0)
+			{
+				// UIKit can retain the configured content's frames when the button collapses to zero.
+				if (!platformButton.ClipsToBounds)
+				{
+					platformButton.ClipsToBounds = true;
+					_clipsEmptyBounds = true;
+				}
+				return;
+			}
+
+			RestoreContentClipping(platformButton);
 
 			var layout = button.ContentLayout;
 			var borderWidth = button.BorderWidth < 0 ? 0 : button.BorderWidth;
@@ -394,8 +408,20 @@ namespace Microsoft.Maui.Controls
 			handler.PlatformView?.UpdateContentLayout(button);
 		}
 
+		void RestoreContentClipping(UIButton platformButton)
+		{
+			if (_clipsEmptyBounds)
+			{
+				platformButton.ClipsToBounds = false;
+				_clipsEmptyBounds = false;
+			}
+		}
+
 		private protected override void OnHandlerChangingCore(HandlerChangingEventArgs args)
 		{
+			if (args.OldHandler?.PlatformView is UIButton platformButton)
+				RestoreContentClipping(platformButton);
+
 			base.OnHandlerChangingCore(args);
 			_originalImageSize = CGSize.Empty;
 			_originalCGImage = null;
