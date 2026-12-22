@@ -450,7 +450,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
-				_cachedMode == BindingMode.TwoWay ? (this, value) : default);
+				(this, value));
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -896,7 +896,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (isTSource && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
 					&& property is BindableProperty<TProperty> typedProperty)
 				{
-					ApplyTyped(source, sourceObject, target, typedProperty, specificity, mode, version, refresh, pathException);
+					ApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, pathException);
 					return;
 				}
 
@@ -955,7 +955,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// Typed counterpart of the getter and UpdateTarget. The getter runs once: when it fails, the default value is
 		// applied through the object path, as it would be without this shortcut.
-		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, BindingMode mode, int version, int refresh, Exception pathException)
+		void ApplyTyped(TSource source, object sourceObject, BindableObject target, BindableProperty<TProperty> property, SetterSpecificity specificity, int version, int refresh, Exception pathException)
 		{
 			// The default is snapshotted on the first apply, before the getter runs, as the object path does.
 			var defaultValue = _hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty));
@@ -997,7 +997,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity,
-				sourceBinding: mode == BindingMode.TwoWay ? this : null);
+				sourceBinding: this);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.

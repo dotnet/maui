@@ -160,15 +160,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(Kind.Reflection)]
-		[InlineData(Kind.CompiledHandlers)]
-		[InlineData(Kind.CompiledSubscriber)]
-		public void SourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind)
+		[InlineData(Kind.Reflection, BindingMode.TwoWay)]
+		[InlineData(Kind.Reflection, BindingMode.OneWay)]
+		[InlineData(Kind.CompiledHandlers, BindingMode.TwoWay)]
+		[InlineData(Kind.CompiledHandlers, BindingMode.OneWay)]
+		[InlineData(Kind.CompiledSubscriber, BindingMode.TwoWay)]
+		[InlineData(Kind.CompiledSubscriber, BindingMode.OneWay)]
+		public void SourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind, BindingMode originalMode)
 		{
 			var original = new ViewModel("initial");
 			var replacement = new ViewModel("new");
 			var entry = new Entry();
-			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, source: original));
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, originalMode, targetNullValue: "none", source: original));
 
 			void ReplaceBinding(object? sender, PropertyChangingEventArgs args)
 			{
@@ -191,15 +194,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(Kind.Reflection)]
-		[InlineData(Kind.CompiledHandlers)]
-		[InlineData(Kind.CompiledSubscriber)]
-		public void CoercedSourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind)
+		[InlineData(Kind.Reflection, BindingMode.TwoWay)]
+		[InlineData(Kind.Reflection, BindingMode.OneWay)]
+		[InlineData(Kind.CompiledHandlers, BindingMode.TwoWay)]
+		[InlineData(Kind.CompiledHandlers, BindingMode.OneWay)]
+		[InlineData(Kind.CompiledSubscriber, BindingMode.TwoWay)]
+		[InlineData(Kind.CompiledSubscriber, BindingMode.OneWay)]
+		public void CoercedSourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind, BindingMode originalMode)
 		{
 			var original = new ViewModel("INITIAL");
 			var replacement = new ViewModel("NEW");
 			var target = new MockBindable();
-			target.SetBinding(CoercedTypedProperty, CreateNameBinding(kind, source: original), SetterSpecificity.FromBinding);
+			target.SetBinding(CoercedTypedProperty, CreateNameBinding(kind, originalMode, source: original), SetterSpecificity.FromBinding);
 
 			void ReplaceBinding(object? sender, PropertyChangingEventArgs args)
 			{
