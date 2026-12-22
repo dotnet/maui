@@ -31,17 +31,6 @@ namespace Microsoft.Maui.Platform
 			platformRadioButton.Text = $"{radioButton.Content}";
 		}
 
-		internal static void UpdateButtonTint(this AppCompatRadioButton platformRadioButton)
-		{
-			if (platformRadioButton.Context is null)
-			{
-				return;
-			}
-
-			using var themedRadioButton = new AppCompatRadioButton(platformRadioButton.Context);
-			platformRadioButton.ButtonTintList = themedRadioButton.ButtonTintList;
-		}
-
 		public static void UpdateStrokeColor(this AppCompatRadioButton platformRadioButton, IRadioButton radioButton)
 		{
 			platformRadioButton.UpdateBorderDrawable(radioButton);
