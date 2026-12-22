@@ -286,7 +286,6 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     } else if (labels.includes(RUNNING)) {
       return reply('A MAUI Autopilot loop is running on this PR; it resolves merge conflicts first.');
     }
-    if (!manual && pr.draft) return core.info(`#${number}: draft; only /review resolve-conflicts handles it.`);
     if (!manual && Date.now() - Date.parse(pr.updated_at) > staleDays * 864e5) return core.info(`#${number}: not updated for ${staleDays} days.`);
     for (let i = 0; pr.mergeable === null && i < 4; i++) {
       await new Promise(r => setTimeout(r, 5000));
@@ -384,12 +383,12 @@ module.exports = async ({ github, context, core, getOctokit }) => {
       if (!Number.isSafeInteger(number) || number < 1) return core.setFailed('No PR number.');
       return await handle(number, { manual: true, requester: env.REQUESTER || '' });
     }
-    // Sweep: open PRs on the given targets, newest activity first, that GitHub reports as conflicting.
+    // Sweep: open PRs on the given targets (drafts included), newest activity first, that GitHub reports as conflicting.
     const bases = (env.BASES || 'main,net11').split(',').map(s => s.trim()).filter(Boolean);
     const cutoff = Date.now() - staleDays * 864e5;
     const query = `query($owner: String!, $repo: String!, $base: String!, $after: String) { repository(owner: $owner, name: $repo) {
       pullRequests(states: OPEN, baseRefName: $base, first: 50, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
-        pageInfo { hasNextPage endCursor } nodes { number isDraft mergeable updatedAt } } } }`;
+        pageInfo { hasNextPage endCursor } nodes { number mergeable updatedAt } } } }`;
     const candidates = new Map();
     const scan = async () => {
       for (const base of bases) {
@@ -401,7 +400,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
           after = page.pageInfo.endCursor;
           for (const p of page.nodes) {
             if (Date.parse(p.updatedAt) < cutoff) { more = false; break; }
-            if (!p.isDraft) candidates.set(p.number, p.mergeable);
+            candidates.set(p.number, p.mergeable);
           }
         }
       }
