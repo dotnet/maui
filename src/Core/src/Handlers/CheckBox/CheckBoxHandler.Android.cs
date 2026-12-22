@@ -92,7 +92,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override AppCompatCheckBox CreatePlatformView()
 		{
-			var platformCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(Context))
+			var platformCheckBox = new MauiCheckBox(MauiMaterialContextThemeWrapper.Create(Context))
 			{
 				SoundEffectsEnabled = false
 			};
@@ -103,13 +103,23 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(AppCompatCheckBox platformView)
 		{
-			platformView.CheckedChange += OnCheckedChange;
+			if (platformView is MauiCheckBox checkBox)
+				checkBox.SetHandler(this);
+			else
+				platformView.CheckedChange += OnCheckedChange;
+
+			base.ConnectHandler(platformView);
 		}
 
 		protected override void DisconnectHandler(AppCompatCheckBox platformView)
 		{
-			platformView.CheckedChange -= OnCheckedChange;
+			if (platformView is MauiCheckBox checkBox)
+				checkBox.SetHandler(null);
+			else
+				platformView.CheckedChange -= OnCheckedChange;
+
 			_nativeCaption = null;
+			base.DisconnectHandler(platformView);
 		}
 
 		partial void DetachPlatformContent()
@@ -199,10 +209,42 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateForeground(check);
 		}
 
-		void OnCheckedChange(object? sender, CompoundButton.CheckedChangeEventArgs e)
+		void OnCheckedChange(object? sender, CompoundButton.CheckedChangeEventArgs e) =>
+			OnCheckedChange(e.IsChecked);
+
+		void OnCheckedChange(bool isChecked)
 		{
-			if (VirtualView != null)
-				VirtualView.IsChecked = e.IsChecked;
+			if (VirtualView is { } view)
+				view.IsChecked = isChecked;
+		}
+
+		sealed class MauiCheckBox(Context context) : MaterialCheckBox(context), CompoundButton.IOnCheckedChangeListener
+		{
+			WeakReference<CheckBoxHandler>? _handler;
+			CompoundButton.IOnCheckedChangeListener? _appListener;
+
+			internal void SetHandler(CheckBoxHandler? handler)
+			{
+				_handler = handler is null ? null : new(handler);
+				base.SetOnCheckedChangeListener(handler is null ? _appListener : this);
+			}
+
+			public override void SetOnCheckedChangeListener(CompoundButton.IOnCheckedChangeListener? listener)
+			{
+				// The generated CheckedChange event also uses this single native listener slot.
+				_appListener = listener;
+				if (_handler is null)
+					base.SetOnCheckedChangeListener(listener);
+			}
+
+			void CompoundButton.IOnCheckedChangeListener.OnCheckedChanged(CompoundButton buttonView, bool isChecked)
+			{
+				var appListener = _appListener;
+				if (_handler?.TryGetTarget(out var handler) == true)
+					handler.OnCheckedChange(isChecked);
+
+				appListener?.OnCheckedChanged(buttonView, isChecked);
+			}
 		}
 
 		sealed class CheckBoxContentHost(Context context) : WrapperView(context)
