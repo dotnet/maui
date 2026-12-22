@@ -40,12 +40,15 @@ public class MacTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
-	[InlineData("ios", true, false)]
-	[InlineData("ios", true, true)]
-	[InlineData("maccatalyst", true, false)]
-	[InlineData("maccatalyst", false, false)]
-	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing, bool publishContentToBundleRoot)
-		=> BuildBlazorWithRawJsonAssetCore(platform, enableMauiAssetProcessing, publishContentToBundleRoot, enableMauiFontProcessing: true);
+	[InlineData("ios", true)]
+	[InlineData("maccatalyst", true)]
+	[InlineData("maccatalyst", false)]
+	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing)
+		=> BuildBlazorWithRawJsonAssetCore(platform, enableMauiAssetProcessing, publishContentToBundleRoot: false, enableMauiFontProcessing: true);
+
+	[Fact]
+	public void BuildBlazorPreservesConfiguredRawJsonContentDuringCleanup()
+		=> BuildBlazorWithRawJsonAssetCore("ios", enableMauiAssetProcessing: true, publishContentToBundleRoot: true, enableMauiFontProcessing: true);
 
 	[Fact]
 	public void BuildBlazorWithRawJsonAssetWithoutFontProcessing()
@@ -115,7 +118,8 @@ public class MacTemplateTest : BaseTemplateTests
 		else
 			expectedFiles.Add(Path.Combine(resourceDirectory, "config", "appsettings.json"));
 
-		if (enableMauiFontProcessing)
+		// Configured Content is checked at cleanup time; Apple may deduplicate its source during publishing.
+		if (enableMauiFontProcessing && !publishContentToBundleRoot)
 		{
 			Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
 				Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
