@@ -505,17 +505,15 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Width = boundsByFlattening.Width;
 
 			var strokeInset = GetPathStrokeInset();
-			bool includesMargin = this is Line or Path or Polyline;
+			var aspect = Aspect;
+			bool includesMargin = aspect == Stretch.Uniform || this is Line or Path or Polyline;
 			bool isWidthBounded = false;
 			bool isHeightBounded = false;
 
-			if (Aspect == Stretch.Uniform)
+			if (aspect == Stretch.Uniform)
 			{
-				if (includesMargin)
-				{
-					widthConstraint = Math.Max(0, widthConstraint - Margin.HorizontalThickness);
-					heightConstraint = Math.Max(0, heightConstraint - Margin.VerticalThickness);
-				}
+				widthConstraint = Math.Max(0, widthConstraint - Margin.HorizontalThickness);
+				heightConstraint = Math.Max(0, heightConstraint - Margin.VerticalThickness);
 
 				IView view = this;
 				// Use the same min/max-clamped explicit requests for scaling and frame sizing.
@@ -544,7 +542,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			scaleX = double.IsNaN(scaleX) || double.IsInfinity(scaleX) ? 0 : scaleX;
 			scaleY = double.IsNaN(scaleY) || double.IsInfinity(scaleY) ? 0 : scaleY;
 
-			switch (Aspect)
+			switch (aspect)
 			{
 				case Stretch.None:
 					result.Height += pathBounds.Y;
@@ -594,7 +592,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Width += strokeInset;
 
 			// Explicit requests size the Uniform frame; the drawing is scaled and centered inside it.
-			if (Aspect == Stretch.Uniform)
+			if (aspect == Stretch.Uniform)
 			{
 				IView view = this;
 				result.Width = LayoutManager.ResolveConstraints(double.PositiveInfinity,
