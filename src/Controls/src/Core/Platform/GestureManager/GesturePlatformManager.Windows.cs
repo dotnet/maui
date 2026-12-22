@@ -87,6 +87,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				ClearContainerEventHandlers();
+				// Recognizer refreshes keep the same container, so an in-progress recovered pan must survive them.
+				ClearRecoveredPanPointers();
 
 				_container = value;
 
@@ -428,15 +430,6 @@ namespace Microsoft.Maui.Controls.Platform
 						_recoveredPanPointerCanceledHandler = null;
 						_recoveredPanPointerCaptureLostHandler = null;
 					}
-
-					if (_recoveredPanPointers is { Count: > 0 } recoveredPointers)
-					{
-						foreach (uint id in recoveredPointers)
-						{
-							_fingers.Remove(id);
-						}
-						recoveredPointers.Clear();
-					}
 				}
 
 				if (Element is View && ElementGestureRecognizers is { } gestureRecognizers)
@@ -763,6 +756,18 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		void ClearRecoveredPanPointers()
+		{
+			if (_recoveredPanPointers is { Count: > 0 } recoveredPointers)
+			{
+				foreach (uint id in recoveredPointers)
+				{
+					_fingers.Remove(id);
+				}
+				recoveredPointers.Clear();
+			}
+		}
+
 		void OnRecoveredPanPointerCanceled(object sender, PointerRoutedEventArgs e)
 		{
 			if (_recoveredPanPointers?.Remove(e.Pointer.PointerId) == true)
@@ -775,7 +780,9 @@ namespace Microsoft.Maui.Controls.Platform
 		void OnRecoveredPanPointerCaptureLost(object sender, PointerRoutedEventArgs e)
 		{
 			// Capture can change owners mid-drag. Read the latest point, not the captured pointer's state.
-			if (_recoveredPanPointers?.Contains(e.Pointer.PointerId) == true && !e.GetCurrentPoint(null).IsInContact)
+			uint id = e.Pointer.PointerId;
+			if (_recoveredPanPointers?.Contains(id) == true &&
+				e.GetCurrentPoint(null) is { } point && point.PointerId == id && !point.IsInContact)
 			{
 				OnRecoveredPanPointerCanceled(sender, e);
 			}
