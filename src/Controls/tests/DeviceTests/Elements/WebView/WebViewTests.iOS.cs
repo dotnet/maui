@@ -305,6 +305,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativeBackSupersedesCookieBackedReloadAfterRefresh()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				Cookies = new CookieContainer(),
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await first;
+				var second = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				await second;
+				var refreshed = WaitForNavigatedAsync(webView, secondUrl);
+				await WebViewHandler.ReloadAsync(handler, webView);
+				await refreshed;
+				Assert.True(handler.PlatformView.CanGoBack);
+				Assert.Equal(WebNavigationEvent.Refresh,
+					Assert.IsType<MauiWebViewNavigationDelegate>(handler.PlatformView.NavigationDelegate).CurrentNavigationEvent);
+
+				var platformView = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+				var nextReloadVersion = platformView.BeginReload() + 1;
+				var pendingReload = new TaskCompletionSource<(Task Reload, bool WasPending)>(TaskCreationOptions.RunContinuationsAsynchronously);
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == firstUrl && !pendingReload.Task.IsCompleted)
+					{
+						var reload = WebViewHandler.ReloadAsync(handler, webView);
+						pendingReload.SetResult((reload, !reload.IsCompleted));
+					}
+				};
+				var back = WaitForNavigatedAsync(webView, firstUrl);
+				platformView.GoBack();
+				var (reload, wasPending) = await pendingReload.Task.WaitAsync(RequestHeadersTimeout);
+				Assert.True(wasPending);
+				Assert.False(platformView.IsCurrentReload(nextReloadVersion));
+				await reload;
+				await back;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

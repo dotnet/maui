@@ -243,7 +243,8 @@ namespace Microsoft.Maui.Platform
 			{
 				// Accepting a refresh must not retire a newer refresh still waiting for cookies.
 				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, issuingScope,
-					supersedesReload: navEvent != WebNavigationEvent.Refresh, decisionHandler);
+					supersedesReload: navigationType == WKNavigationType.BackForward || navEvent != WebNavigationEvent.Refresh,
+					decisionHandler);
 			}
 			else
 			{
