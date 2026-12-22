@@ -533,6 +533,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// A source that arrived after the first layout has queued startup but has no native target yet.
 				_deferredInitialVerticalLoopScroll = args;
+				if (args.IsAnimated && args.Mode == ScrollToMode.Position)
+					SetCarouselViewPosition(args.Index);
 				return;
 			}
 

@@ -1639,6 +1639,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AnimatedVerticalLoopPublishesScrollToPositionAfterEmptyLayout()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			var positionChanges = new List<int>();
+			carouselView.PositionChanged += (_, args) => positionChanges.Add(args.CurrentPosition);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() => GetPrivateField<bool>(handler, "_isCarouselViewReady")));
+				Assert.Null(carouselView.CurrentItem);
+				carouselView.ItemsSource = items;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: true);
+
+				Assert.Equal(2, carouselView.Position);
+				Assert.Equal([2], positionChanges);
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]);
+			});
+		}
+
 		[Theory]
 		[InlineData(0, false, false)]
 		[InlineData(1, true, false)]
