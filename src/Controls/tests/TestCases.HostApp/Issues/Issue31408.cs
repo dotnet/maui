@@ -2,6 +2,8 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.UI.Xaml.Input;
+using ScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
+using ScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
 using UIElement = Microsoft.UI.Xaml.UIElement;
 
 namespace Maui.Controls.Sample.Issues;
@@ -89,6 +91,9 @@ public class Issue31408 : ContentPage
 			var handler = new CollectionViewHandler();
 			handler.SetMauiContext(content.Handler!.MauiContext!);
 			collection.Handler = handler;
+			// Keep the native selectable items, but let the parent own touch manipulations in this fixture.
+			ScrollViewer.SetHorizontalScrollMode(handler.PlatformView, ScrollMode.Disabled);
+			ScrollViewer.SetVerticalScrollMode(handler.PlatformView, ScrollMode.Disabled);
 			content.Children.Add(collection);
 		}
 	}
