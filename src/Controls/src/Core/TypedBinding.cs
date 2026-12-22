@@ -114,10 +114,6 @@ namespace Microsoft.Maui.Controls.Internals
 		bool _skipConvert; // true when TProperty matches property.ReturnType
 		private protected TypedBindingSubscriptions _subscriptions;
 
-		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
-		// apply it to another source or unapply it, which supersedes the running apply.
-		private protected int _version;
-
 		// Changes whenever an apply reads the source to update the target. A later read supersedes the value that an earlier
 		// one read, but doesn't cancel the update of the source that a TwoWay edit makes.
 		private protected int _refresh;
@@ -272,7 +268,7 @@ namespace Microsoft.Maui.Controls.Internals
 #endif
 			_weakTarget.SetTarget(target);
 			_weakSource.SetTarget(source);
-			_version++;
+			SourceVersion++;
 
 			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
 		}
@@ -306,7 +302,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_removingTarget is not null && ReferenceEquals(_targetProperty, _removingProperty) && _weakTarget.TryGetTarget(out var current) && ReferenceEquals(current, _removingTarget))
 				return;
 
-			_version++;
+			SourceVersion++;
 
 			// The binding is removed or replaced: user code that runs until then, in event accessors or diagnostic handlers,
 			// doesn't apply it to its target again. It can apply it to another target or property, which the removal then
@@ -375,7 +371,7 @@ namespace Microsoft.Maui.Controls.Internals
 			else
 			{
 				ReportSourceTypeMismatch(sourceObject);
-				if (version != _version)
+				if (version != SourceVersion)
 					return BindingMode.Default;
 			}
 
@@ -391,7 +387,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!isTSource && _subscriptions is { } previous)
 			{
 				pathException = ClearSubscriptions(previous);
-				if (version != _version)
+				if (version != SourceVersion)
 					return BindingMode.Default;
 			}
 
@@ -446,11 +442,11 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			// User code in the getter, the converter or a diagnostic handler applied the binding again.
-			if (version != _version || refresh != _refresh)
+			if (version != SourceVersion || refresh != _refresh)
 				return;
 
 			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
-				(this, value));
+				(this, value, version));
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -478,7 +474,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			// User code in a converter or a diagnostic handler applied the binding to another source or unapplied it.
-			return version == _version;
+			return version == SourceVersion;
 		}
 
 		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
@@ -548,7 +544,7 @@ namespace Microsoft.Maui.Controls.Internals
 				// for now, until someone in the chain gets a new
 				// non-null parent.
 				_weakSource.SetTarget(null);
-				_version++;
+				SourceVersion++;
 				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
 			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
@@ -830,7 +826,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_removingTarget is not null && ReferenceEquals(target, _removingTarget) && ReferenceEquals(property, _removingProperty))
 				return;
 
-			var version = _version;
+			var version = SourceVersion;
 			TSource source;
 			bool isTSource;
 			if (!typeof(TSource).IsValueType && sourceObject is not null && sourceObject.GetType() == typeof(TSource))
@@ -886,7 +882,7 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 
 				pathException = CompleteWalk(subscriptions, walked, in listeners, pathException);
-				if (version != _version)
+				if (version != SourceVersion)
 					return;
 			}
 
@@ -993,11 +989,11 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			// User code in the getter or a diagnostic handler applied the binding again.
-			if (version != _version || refresh != _refresh)
+			if (version != SourceVersion || refresh != _refresh)
 				return;
 
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity,
-				sourceBinding: this);
+				bindingOrigin: (this, version));
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
@@ -1015,7 +1011,7 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 
 				// A diagnostic handler applied the binding to another source or unapplied it.
-				if (version != _version)
+				if (version != SourceVersion)
 					return;
 			}
 			else

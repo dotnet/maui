@@ -230,6 +230,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData(Kind.Reflection, false)]
+		[InlineData(Kind.CompiledHandlers, false)]
+		[InlineData(Kind.CompiledSubscriber, false)]
+		[InlineData(Kind.Reflection, true)]
+		[InlineData(Kind.CompiledHandlers, true)]
+		[InlineData(Kind.CompiledSubscriber, true)]
+		public void CoercedSourceUpdateDoesNotWriteToNewBindingContext(Kind kind, bool useStyleSpecificity)
+		{
+			var original = new ViewModel("original");
+			var replacement = new ViewModel("replacement", notifyOnAmountWrite: false);
+			replacement.UpdateAmount(5);
+			var stepper = new Stepper { Maximum = 10, BindingContext = original };
+			var binding = CreateAmountBinding(kind);
+			if (useStyleSpecificity)
+				stepper.SetBinding(Stepper.ValueProperty, binding, SetterSpecificity.FromBinding);
+			else
+				stepper.SetBinding(Stepper.ValueProperty, binding);
+
+			void SwitchContext(object? sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != nameof(Stepper.Value))
+					return;
+
+				stepper.PropertyChanging -= SwitchContext;
+				stepper.BindingContext = replacement;
+			}
+
+			stepper.PropertyChanging += SwitchContext;
+			original.UpdateAmount(20);
+
+			Assert.Equal(5, stepper.Value);
+			Assert.Equal(5, replacement.Amount);
+			Assert.Empty(original.AmountWrites);
+			Assert.Empty(replacement.AmountWrites);
+
+			replacement.UpdateAmount(30);
+			Assert.Equal(10, stepper.Value);
+			Assert.Equal(new[] { 10d }, replacement.AmountWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection, false)]
 		[InlineData(Kind.Reflection, true)]
 		[InlineData(Kind.CompiledHandlers, false)]
 		[InlineData(Kind.CompiledHandlers, true)]
@@ -375,7 +416,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		sealed class ViewModel(string? name) : INotifyPropertyChanged
+		sealed class ViewModel(string? name, bool notifyOnAmountWrite = true) : INotifyPropertyChanged
 		{
 			string? _name = name;
 			double _amount;
@@ -403,7 +444,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				set
 				{
 					AmountWrites.Add(value);
-					if (_amount != value)
+					if (!notifyOnAmountWrite)
+						_amount = value;
+					else if (_amount != value)
 						UpdateAmount(value);
 				}
 			}

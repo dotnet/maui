@@ -796,7 +796,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes)
 			=> SetValueCore(property, value, attributes, privateAttributes, new SetterSpecificity());
 
-		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, (BindingBase Binding, object RequestedValue) bindingUpdate = default)
+		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate = default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -917,7 +917,7 @@ namespace Microsoft.Maui.Controls
 
 		// Out of line so the untyped object path keeps its inlining.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, (BindingBase Binding, object RequestedValue) bindingUpdate)
+		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate)
 		{
 			// What the typed algorithm leaves to the object pipeline (re-entrancy, dynamic resources, animations, handler
 			// writes) goes there with the caller's box, rather than unboxed and boxed again.
@@ -960,7 +960,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, (BindingBase Binding, object RequestedValue) bindingUpdate = default)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate = default)
 		{
 			bool currentlyApplying = _applying;
 
@@ -988,7 +988,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull, (BindingBase Binding, object RequestedValue) bindingUpdate)
+		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate)
 		{
 			bool notifyAfterSet;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
@@ -1036,7 +1036,7 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, (BindingBase Binding, object RequestedValue) bindingUpdate = default)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate = default)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
@@ -1045,7 +1045,7 @@ namespace Microsoft.Maui.Controls
 				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest, isValueProjection, onlyIfNull, bindingUpdate);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection, bool onlyIfNull, (BindingBase Binding, object RequestedValue) bindingUpdate)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest, bool isValueProjection, bool onlyIfNull, (BindingBase Binding, object RequestedValue, int SourceVersion) bindingUpdate)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -1236,11 +1236,12 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				// Animated values are presentation only: they never reach a binding source.
-				// A source update can only write back a coerced value to the binding that requested it.
+				// Coercion can only write back to the binding and source application that requested the value.
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation &&
 					(bindingUpdate.Binding is null ||
 						(ReferenceEquals(binding, bindingUpdate.Binding) &&
-							!IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue))))
+							!IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue) &&
+							binding.SourceVersion == bindingUpdate.SourceVersion)))
 				{
 					_applying = true;
 					try
@@ -2445,7 +2446,7 @@ namespace Microsoft.Maui.Controls
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
 			public readonly object StyleRequest;
-			public (BindingBase Binding, object RequestedValue) BindingUpdate { get; init; }
+			public (BindingBase Binding, object RequestedValue, int SourceVersion) BindingUpdate { get; init; }
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 			public bool IsCanceled;
 			public bool IsValueProjection;

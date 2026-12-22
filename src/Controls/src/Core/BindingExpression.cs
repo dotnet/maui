@@ -96,6 +96,7 @@ namespace Microsoft.Maui.Controls
 
 			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, sourceObject);
 			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, target);
+			Binding.SourceVersion++;
 			_isApplied = true;
 
 			ApplyCore(sourceObject, target, property, false, specificity);
@@ -112,6 +113,7 @@ namespace Microsoft.Maui.Controls
 
 		void DisconnectSource()
 		{
+			Binding.SourceVersion++;
 			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
 			for (var i = 0; i < _parts.Count - 1; i++)
 				_parts[i].Unsubscribe();
@@ -122,6 +124,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
 		{
+			var sourceVersion = Binding.SourceVersion;
 			BindingMode mode = Binding.GetRealizedMode(_targetProperty);
 			if ((mode == BindingMode.OneWay || mode == BindingMode.OneTime) && fromTarget)
 				return;
@@ -245,7 +248,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
-					(Binding, value));
+					(Binding, value, sourceVersion));
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
