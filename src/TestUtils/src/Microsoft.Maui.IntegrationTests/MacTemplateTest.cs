@@ -183,7 +183,8 @@ public class MacTemplateTest : BaseTemplateTests
 	{
 		if (TestEnvironment.IsWindows)
 		{
-			if (true) return; // Skip: "Running MacCatalyst templates is only supported on Mac."
+			if (true)
+				return; // Skip: "Running MacCatalyst templates is only supported on Mac."
 		}
 
 		var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
@@ -225,7 +226,8 @@ public class MacTemplateTest : BaseTemplateTests
 		SetTestIdentifier(id, config, framework, sign);
 		if (TestEnvironment.IsWindows)
 		{
-			if (true) return; // Skip: "Running iOS templates is only supported on Mac."
+			if (true)
+				return; // Skip: "Running iOS templates is only supported on Mac."
 		}
 
 		var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;

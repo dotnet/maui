@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		FrameLayout _headerFrameLayout;
 		ViewGroup _rootView;
 		Drawable _defaultBackgroundColor;
+		Application _themeChangedSource;
 		ImageView _bgImage;
 		AppBarLayout _appBar;
 		AView _flyoutContentView;
@@ -165,7 +166,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_shellContext.Shell.PropertyChanged += OnShellPropertyChanged;
 
-			Application.Current?.RequestedThemeChanged += OnRequestedThemeChanged;
+			_themeChangedSource = Application.Current;
+			_themeChangedSource?.RequestedThemeChanged += OnRequestedThemeChanged;
 
 			UpdateFlyoutBackground();
 
@@ -594,7 +596,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
 		{
-			if (RuntimeFeature.IsMaterial3Enabled && _defaultBackgroundColor is ColorDrawable defaultBackground)
+			// The theme change can arrive after this renderer or its drawable has been disposed.
+			if (!_disposed && RuntimeFeature.IsMaterial3Enabled && _defaultBackgroundColor is ColorDrawable defaultBackground && defaultBackground.IsAlive())
 			{
 				defaultBackground.Color = GetMaterial3BackgroundColor();
 			}
@@ -748,7 +751,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_shellContext?.Shell != null)
 				_shellContext.Shell.PropertyChanged -= OnShellPropertyChanged;
 
-			Application.Current?.RequestedThemeChanged -= OnRequestedThemeChanged;
+			// Unsubscribe from the application we subscribed to; Application.Current may have changed since.
+			_themeChangedSource?.RequestedThemeChanged -= OnRequestedThemeChanged;
+			_themeChangedSource = null;
 
 			_flyoutHeader?.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
 

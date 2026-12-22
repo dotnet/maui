@@ -3424,6 +3424,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		public async Task CollectionViewEmptyViewIsArrangedBetweenHeaderAndFooter(bool grid, bool horizontal, bool templates)
+		{
+			SetupBuilder();
+
+			var header = new Label { Text = "Header", HeightRequest = 50, WidthRequest = 50 };
+			var footer = new Label { Text = "Footer", HeightRequest = 50, WidthRequest = 50 };
+			var emptyView = new Label { Text = "Empty" };
+			var orientation = horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical;
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				Header = header,
+				Footer = footer,
+				EmptyView = emptyView,
+				ItemsSource = null,
+				ItemsLayout = grid ? new GridItemsLayout(2, orientation) : new LinearItemsLayout(orientation),
+			};
+
+			if (templates)
+			{
+				collectionView.Header = new object();
+				collectionView.HeaderTemplate = new Controls.DataTemplate(() =>
+					header = new Label { Text = "Header", HeightRequest = 50, WidthRequest = 50 });
+				collectionView.Footer = new object();
+				collectionView.FooterTemplate = new Controls.DataTemplate(() =>
+					footer = new Label { Text = "Footer", HeightRequest = 50, WidthRequest = 50 });
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = handler.PlatformView;
+				await AssertEventually(() => listView.IsLoaded && emptyView.Handler?.PlatformView is FrameworkElement { ActualHeight: > 0 });
+
+				Rect Bounds(View view)
+				{
+					var element = (FrameworkElement)view.Handler.PlatformView;
+					var bounds = element.TransformToVisual(listView).TransformBounds(
+						new global::Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+					return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+				}
+
+				void AssertEmptyViewBounds()
+				{
+					listView.UpdateLayout();
+					var headerBounds = Bounds(header);
+					var emptyBounds = Bounds(emptyView);
+					var footerBounds = Bounds(footer);
+
+					Assert.True(emptyBounds.Width > 0 && emptyBounds.Height > 0, $"EmptyView is not visible: {emptyBounds}");
+					Assert.True(horizontal ? emptyBounds.Left >= headerBounds.Right - 1 : emptyBounds.Top >= headerBounds.Bottom - 1,
+						$"EmptyView {emptyBounds} overlaps header {headerBounds}");
+					Assert.True(horizontal ? emptyBounds.Right <= footerBounds.Left + 1 : emptyBounds.Bottom <= footerBounds.Top + 1,
+						$"EmptyView {emptyBounds} overlaps footer {footerBounds}");
+				}
+
+				AssertEmptyViewBounds();
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView Renders KeyValuePair Items With Composite Values")]
 		public async Task CollectionViewRendersKeyValuePairItemsWithCompositeValues()
 		{

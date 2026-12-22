@@ -13,6 +13,12 @@ using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.DeviceTests
 {
+#if WINDOWS || ANDROID
+	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
+	public class SwipeViewTestsCollection { }
+
+	[Collection(nameof(SwipeViewTests))]
+#endif
 	[Category(TestCategory.SwipeView)]
 	public partial class SwipeViewTests : ControlsHandlerTestBase
 	{
@@ -34,7 +40,79 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if !WINDOWS
+#if ANDROID
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ReplacingMountedButtonContentHonorsCleanupSwitch(bool cleanupEnabled)
+		{
+			SetupBuilder();
+			var outgoing = new Button { Text = "Outgoing" };
+			var replacement = new Button { Text = "Replacement" };
+			var swipeView = new SwipeView { Content = outgoing };
+
+			await AttachAndRun<SwipeViewHandler>(swipeView, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() => outgoing.IsLoaded);
+				var outgoingHandler = Assert.IsAssignableFrom<ButtonHandler>(outgoing.Handler);
+				var nativeButton = outgoingHandler.PlatformView;
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, cleanupEnabled);
+					swipeView.Content = replacement;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Equal(!cleanupEnabled, nativeButton.IsDisposed());
+				if (cleanupEnabled)
+					await AssertHelpers.AssertEventually(() => outgoing.Handler is null);
+				else
+					Assert.Same(outgoingHandler, outgoing.Handler);
+
+				await AssertHelpers.AssertEventually(() => replacement.IsLoaded);
+			});
+		}
+#endif
+
+#if WINDOWS
+		[Fact]
+		public async Task ClearingMountedTemplateWithoutContentDisconnectsTemplate()
+		{
+			SetupBuilder();
+			var root = new Label { Text = "Swipe template content" };
+			var swipeView = new SwipeView { ControlTemplate = new ControlTemplate(() => root) };
+			var layout = new Grid { Children = { swipeView } };
+
+			await AttachAndRun<LayoutHandler>(layout, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() => root.IsLoaded);
+				var handler = Assert.IsType<SwipeViewHandler>(swipeView.Handler);
+				Assert.NotNull(root.Handler);
+				Assert.Same(root.Handler.PlatformView, handler.PlatformView.Content);
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					swipeView.ControlTemplate = null;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Null(handler.PlatformView.Content);
+				await AssertHelpers.AssertEventually(() => root.Handler is null);
+			});
+		}
+#else
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]
 		public async Task SwipeViewLogicalChildren()
 		{

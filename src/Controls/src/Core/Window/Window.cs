@@ -738,6 +738,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (oldPage != null)
 			{
+				oldPage.ResetRootPageLoad();
 				_menuBarTracker.Target = null;
 				_visualChildren.Remove(oldPage);
 				RemoveLogicalChild(oldPage);
@@ -800,6 +801,8 @@ namespace Microsoft.Maui.Controls
 			ModalNavigationManager.PageAttachedHandler();
 			TryResolveAlertManager();
 			AlertManager.Subscribe();
+			if (sender is Page { Handler: not null } page && page == Page)
+				page.WatchForRootPageLoad();
 		}
 
 		void OnPageHandlerChanging(object? sender, HandlerChangingEventArgs e)
