@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Resolvers;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Documents;
 using WThickness = Microsoft.UI.Xaml.Thickness;
 
@@ -69,7 +71,15 @@ namespace Microsoft.Maui.Platform
 		{
 			if (label.LineHeight >= 0)
 			{
-				platformControl.LineHeight = label.LineHeight * platformControl.FontSize;
+				// Track native font changes without redispatching custom LineHeight mappers.
+				platformControl.SetBinding(TextBlock.LineHeightProperty, new Binding
+				{
+					Path = new PropertyPath(nameof(TextBlock.FontSize)),
+					RelativeSource = new RelativeSource { Mode = RelativeSourceMode.Self },
+					Mode = BindingMode.OneWay,
+					Converter = LineHeightConverter.Instance,
+					ConverterParameter = label.LineHeight
+				});
 			}
 			else
 			{
@@ -142,5 +152,16 @@ namespace Microsoft.Maui.Platform
 
 			return XElement.Load(reader);
 		}
+	}
+
+	internal sealed partial class LineHeightConverter : IValueConverter
+	{
+		internal static readonly LineHeightConverter Instance = new();
+
+		public object Convert(object value, Type targetType, object parameter, string language) =>
+			value is double fontSize && parameter is double multiplier ? fontSize * multiplier : 0d;
+
+		public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+			throw new NotSupportedException();
 	}
 }

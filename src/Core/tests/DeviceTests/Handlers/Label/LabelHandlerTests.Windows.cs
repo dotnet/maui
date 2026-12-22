@@ -101,11 +101,25 @@ namespace Microsoft.Maui.DeviceTests
 				handler.UpdateValue(nameof(ILabel.LineHeight));
 
 				var reset = handler.PlatformView.ReadLocalValue(TextBlock.LineHeightProperty);
-				return (Initial: initial, Reset: reset);
+				label.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+				var afterFontChange = handler.PlatformView.ReadLocalValue(TextBlock.LineHeightProperty);
+
+				label.LineHeight = 2;
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+				var restored = handler.PlatformView.LineHeight;
+				label.Font = Font.SystemFontOfSize(40);
+				handler.UpdateValue(nameof(ILabel.Font));
+
+				return (Initial: initial, Reset: reset, AfterFontChange: afterFontChange, Restored: restored,
+					AfterRestoredFontChange: handler.PlatformView.LineHeight);
 			});
 
 			Assert.NotEqual(DependencyProperty.UnsetValue, values.Initial);
 			Assert.Equal(DependencyProperty.UnsetValue, values.Reset);
+			Assert.Equal(DependencyProperty.UnsetValue, values.AfterFontChange);
+			Assert.Equal(64, values.Restored);
+			Assert.Equal(80, values.AfterRestoredFontChange);
 		}
 
 		[Theory]
@@ -173,7 +187,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task FontChangeUpdatesLineHeightOnceAfterCustomFontMapping()
+		public async Task FontChangeTracksCustomFontWithoutRemappingLineHeight()
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -183,25 +197,22 @@ namespace Microsoft.Maui.DeviceTests
 					handler.PlatformView.FontSize = Math.Max(24, handler.PlatformView.FontSize));
 				int lineHeightUpdates = 0;
 				mapper.AppendToMapping(nameof(ILabel.LineHeight), (handler, view) =>
-				{
-					lineHeightUpdates++;
-					handler.PlatformView.LineHeight += 10;
-				});
+					lineHeightUpdates++);
 				var handler = new LabelHandler(mapper);
 				InitializeViewHandler(label, handler);
-				Assert.Equal(24 * label.LineHeight + 10, handler.PlatformView.LineHeight, 4);
+				Assert.Equal(24 * label.LineHeight, handler.PlatformView.LineHeight, 4);
 				lineHeightUpdates = 0;
 
 				label.Font = Font.SystemFontOfSize(20);
 				handler.UpdateValue(nameof(ILabel.Font));
-				Assert.Equal(1, lineHeightUpdates);
+				Assert.Equal(0, lineHeightUpdates);
 				Assert.Equal(24, handler.PlatformView.FontSize);
-				Assert.Equal(24 * label.LineHeight + 10, handler.PlatformView.LineHeight, 4);
+				Assert.Equal(24 * label.LineHeight, handler.PlatformView.LineHeight, 4);
 
 				label.Font = Font.SystemFontOfSize(32);
 				handler.UpdateValue(nameof(ILabel.Font));
-				Assert.Equal(2, lineHeightUpdates);
-				Assert.Equal(32 * label.LineHeight + 10, handler.PlatformView.LineHeight, 4);
+				Assert.Equal(0, lineHeightUpdates);
+				Assert.Equal(32 * label.LineHeight, handler.PlatformView.LineHeight, 4);
 			});
 		}
 
@@ -219,34 +230,115 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, lineHeightUpdates);
 
 				var platformView = handler.PlatformView;
-				var replacement = new LabelStub { Text = "Replacement", Font = Font.SystemFontOfSize(16), LineHeight = 1.1 };
+				var replacement = new LabelStub { Text = "Replacement", Font = Font.SystemFontOfSize(20), LineHeight = 1.5 };
 				handler.SetVirtualView(replacement);
 				Assert.Same(platformView, handler.PlatformView);
 				Assert.Equal(2, lineHeightUpdates);
+				Assert.Equal(30, handler.PlatformView.LineHeight, 4);
+
+				replacement.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+				Assert.Equal(2, lineHeightUpdates);
+				Assert.Equal(48, handler.PlatformView.LineHeight, 4);
 
 				((IElementHandler)handler).DisconnectHandler();
 				handler.SetVirtualView(label);
 				Assert.Equal(3, lineHeightUpdates);
+				label.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+				Assert.Equal(3, lineHeightUpdates);
+				Assert.Equal(32 * label.LineHeight, handler.PlatformView.LineHeight, 4);
 			});
 		}
 
-		[Fact]
-		public async Task ExplicitFontUpdateDuringBulkMappingUpdatesLineHeight()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task LineHeightMappingCanUpdateFontWithoutReentry(bool duringAttachment)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var label = new LabelStub { Text = "Test", Font = Font.SystemFontOfSize(16), LineHeight = 1.1 };
 				var mapper = new PropertyMapper<ILabel, LabelHandler>(LabelHandler.Mapper);
-				mapper.AppendToMapping(nameof(ILabel.Text), (handler, view) =>
+				int lineHeightUpdates = 0;
+				bool updateFont = duringAttachment;
+				mapper.AppendToMapping(nameof(ILabel.LineHeight), (handler, view) =>
 				{
-					label.Font = Font.SystemFontOfSize(32);
-					handler.UpdateValue(nameof(ILabel.Font));
+					lineHeightUpdates++;
+					// Bound the reproduction instead of overflowing the test runner's stack.
+					if (updateFont && lineHeightUpdates < 8)
+						handler.UpdateValue(nameof(ILabel.Font));
 				});
 				var handler = new LabelHandler(mapper);
 				InitializeViewHandler(label, handler);
 
-				Assert.Equal(32, handler.PlatformView.FontSize);
-				Assert.Equal(32 * label.LineHeight, handler.PlatformView.LineHeight, 4);
+				if (!duringAttachment)
+				{
+					lineHeightUpdates = 0;
+					updateFont = true;
+					handler.UpdateValue(nameof(ILabel.LineHeight));
+				}
+
+				Assert.Equal(1, lineHeightUpdates);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false, 2)]
+		[InlineData(false, true, 1)]
+		public async Task FontMappingWorkaroundPreservesLineHeightCallbackCount(bool duringAttachment, bool clampAfterWorkaround, int expectedUpdates)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Test", Font = Font.SystemFontOfSize(16), LineHeight = 1.1 };
+				var mapper = new PropertyMapper<ILabel, LabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ITextStyle.Font), (handler, view) =>
+				{
+					if (view.LineHeight >= 0)
+						handler.UpdateValue(nameof(ILabel.LineHeight));
+				});
+				if (clampAfterWorkaround)
+					mapper.AppendToMapping(nameof(ILabel.Font), (handler, view) =>
+						handler.PlatformView.FontSize = Math.Max(24, handler.PlatformView.FontSize));
+				int lineHeightUpdates = 0;
+				mapper.AppendToMapping(nameof(ILabel.LineHeight), (handler, view) => lineHeightUpdates++);
+				var handler = new LabelHandler(mapper);
+				InitializeViewHandler(label, handler);
+
+				if (!duringAttachment)
+				{
+					lineHeightUpdates = 0;
+					label.Font = Font.SystemFontOfSize(clampAfterWorkaround ? 20 : 32);
+					handler.UpdateValue(nameof(ILabel.Font));
+				}
+
+				Assert.Equal(expectedUpdates, lineHeightUpdates);
+				Assert.Equal(handler.PlatformView.FontSize * label.LineHeight, handler.PlatformView.LineHeight, 4);
+			});
+		}
+
+		[Fact]
+		public async Task FontChangesPreserveCustomNativeLineHeight()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Test", Font = Font.SystemFontOfSize(16), LineHeight = 1.1 };
+				var mapper = new PropertyMapper<ILabel, LabelHandler>(LabelHandler.Mapper);
+				int lineHeightUpdates = 0;
+				mapper.AppendToMapping(nameof(ILabel.LineHeight), (handler, view) =>
+				{
+					lineHeightUpdates++;
+					handler.PlatformView.LineHeight = 42;
+				});
+				var handler = new LabelHandler(mapper);
+				InitializeViewHandler(label, handler);
+				lineHeightUpdates = 0;
+
+				label.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+
+				Assert.Equal(0, lineHeightUpdates);
+				Assert.Equal(42, handler.PlatformView.LineHeight);
 			});
 		}
 
