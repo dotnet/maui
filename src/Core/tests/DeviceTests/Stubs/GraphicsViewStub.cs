@@ -6,6 +6,8 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 	{
 		public IDrawable Drawable { get; set; }
 
+		public bool MirrorContentForRtl { get; set; }
+
 		public void CancelInteraction() { }
 
 		public void DragInteraction(PointF[] points) { }
