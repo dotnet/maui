@@ -329,7 +329,10 @@ namespace Microsoft.Maui.Controls.Platform
 				itemsView?.AddLogicalChild(_visualElement);
 			}
 
-			if (_handler.VirtualView is ICrossPlatformLayout)
+			// A root ContentView must go through MAUI's Arrange so its Frame is set
+			// before gesture callbacks read its Width and Height.
+			if (_handler.VirtualView is ICrossPlatformLayout &&
+				(itemsView is not CollectionView || _handler.VirtualView is not ContentView))
 			{
 				Content = _handler.ToPlatform();
 			}

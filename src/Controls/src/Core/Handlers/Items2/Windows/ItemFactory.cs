@@ -479,7 +479,9 @@ internal partial class ElementWrapper : ContentControl
 
 	internal static FrameworkElement CreateViewHost(IView view, FrameworkElement platformView, bool isSupplementary = false, FrameworkElement? previousHost = null)
 	{
-		if (view is ICrossPlatformLayout ||
+		// A root ContentView needs MAUI Arrange to populate its Frame before gesture callbacks read it.
+		bool arrangeContentView = view is ContentView;
+		if ((!arrangeContentView && view is ICrossPlatformLayout) ||
 			view.Handler is not IViewHandler handler ||
 			!ReferenceEquals(handler.ContainerView ?? handler.PlatformView, platformView))
 		{
@@ -497,7 +499,7 @@ internal partial class ElementWrapper : ContentControl
 			return existingHost;
 		}
 
-		var host = new ItemContentPanel(platformView);
+		var host = new ItemContentPanel(platformView, arrangeContentView ? view : null);
 		if (isSupplementary && handler.PlatformView is FrameworkElement nativeView)
 		{
 			// A collapsed supplementary view must not leave the host's margin behind.
@@ -546,13 +548,35 @@ internal partial class ElementWrapper : ContentControl
 	sealed partial class ItemContentPanel : WGrid
 	{
 		readonly UIElementCollection _children;
+		readonly IView? _arrangedView;
 
-		internal ItemContentPanel(FrameworkElement platformView)
+		internal ItemContentPanel(FrameworkElement platformView, IView? arrangedView = null)
 		{
+			_arrangedView = arrangedView;
 #pragma warning disable RS0030 // Cache the Children collection for this WinUI Grid.
 			_children = Children;
 #pragma warning restore RS0030 // Do not use banned APIs
 			_children.Add(platformView);
+		}
+
+		protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Measure(availableSize.Width, availableSize.Height).ToPlatform();
+			}
+
+			return base.MeasureOverride(availableSize);
+		}
+
+		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, finalSize.Width, finalSize.Height)).ToPlatform();
+			}
+
+			return base.ArrangeOverride(finalSize);
 		}
 
 		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;

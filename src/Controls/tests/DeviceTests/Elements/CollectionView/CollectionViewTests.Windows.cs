@@ -173,6 +173,84 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView ContentView has valid dimensions during tap gesture (issue #32587)")]
+		public async Task ContentViewInCollectionViewTemplateHasSizeDuringTapGesture()
+		{
+			SetupBuilder();
+
+			var tapSize = new Size(double.NaN, double.NaN);
+			var tap = new TapGestureRecognizer();
+			var contentView = new ContentView
+			{
+				WidthRequest = 120,
+				HeightRequest = 80,
+				Content = new Label { Text = "Tap target" },
+				GestureRecognizers = { tap }
+			};
+			tap.Tapped += (_, _) => tapSize = new Size(contentView.Width, contentView.Height);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => contentView)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+			{
+				await AssertEventually(() =>
+					contentView.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+
+				// Dispatch through the gesture recognizer after the template root is arranged, then
+				// capture the MAUI bounds from inside Tapped rather than inspecting them afterward.
+				tap.SendTapped(contentView);
+
+				Assert.True(tapSize.Width > 0, $"Expected ContentView.Width to be positive during Tapped; got {tapSize.Width}.");
+				Assert.True(tapSize.Height > 0, $"Expected ContentView.Height to be positive during Tapped; got {tapSize.Height}.");
+			});
+		}
+
+		[Fact(DisplayName = "CollectionView2 ContentView has valid dimensions during tap gesture (issue #32587)")]
+		public async Task ContentViewInCollectionView2TemplateHasSizeDuringTapGesture()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var tapSize = new Size(double.NaN, double.NaN);
+			var tap = new TapGestureRecognizer();
+			var contentView = new ContentView
+			{
+				WidthRequest = 120,
+				HeightRequest = 80,
+				Content = new Label { Text = "Tap target" },
+				GestureRecognizers = { tap }
+			};
+			tap.Tapped += (_, _) => tapSize = new Size(contentView.Width, contentView.Height);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => contentView)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async _ =>
+			{
+				await AssertEventually(() =>
+					contentView.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+
+				tap.SendTapped(contentView);
+
+				Assert.True(tapSize.Width > 0, $"Expected ContentView.Width to be positive during Tapped; got {tapSize.Width}.");
+				Assert.True(tapSize.Height > 0, $"Expected ContentView.Height to be positive during Tapped; got {tapSize.Height}.");
+			});
+		}
+
 		[Theory]
 		[InlineData("Empty", false, false)]
 		[InlineData("Empty", false, true)]
