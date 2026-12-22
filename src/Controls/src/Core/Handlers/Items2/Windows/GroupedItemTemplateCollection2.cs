@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplateContext2>
 {
 	readonly IEnumerable _itemsSource;
+	readonly MarshalingObservableCollection? _synchronizedGroups;
 	readonly DataTemplate _itemTemplate;
 	readonly DataTemplate? _groupHeaderTemplate;
 	readonly DataTemplate? _groupFooterTemplate;
@@ -32,7 +33,16 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		DataTemplate itemTemplate, DataTemplate groupHeaderTemplate, DataTemplate groupFooterTemplate,
 		BindableObject container, IMauiContext? mauiContext = null)
 	{
-		_itemsSource = itemsSource;
+		if (itemsSource is INotifyCollectionChanged &&
+			BindingBase.TryGetSynchronizedCollection(itemsSource, out _))
+		{
+			_synchronizedGroups = new MarshalingObservableCollection(itemsSource, container.Dispatcher);
+			_itemsSource = _synchronizedGroups;
+		}
+		else
+		{
+			_itemsSource = itemsSource;
+		}
 		_itemTemplate = itemTemplate;
 		_groupHeaderTemplate = groupHeaderTemplate;
 		_groupFooterTemplate = groupFooterTemplate;
@@ -419,5 +429,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		UnsubscribeFromAllGroups();
 
 		_groupsProxy.Unsubscribe();
+		_synchronizedGroups?.Dispose();
 	}
 }

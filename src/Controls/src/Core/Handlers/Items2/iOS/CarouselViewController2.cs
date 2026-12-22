@@ -381,7 +381,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 
 			// We need to update the position while modifying the collection.
-			targetPosition = e is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { IsSourceReset: false }
+			targetPosition = e is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { IsSourceReset: false } &&
+				ItemsView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepLastItemInView
 				? _positionAfterUpdate
 				: GetTargetPosition();
 

@@ -17,10 +17,11 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
-		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
-		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
-		public async Task SynchronizedBackgroundChangesPreserveCurrentItem(ItemsUpdatingScrollMode scrollMode)
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, 2, "Current")]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, 3, "Last")]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, 2, "Current")]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, 3, "New")]
+		public async Task SynchronizedBackgroundChangesRespectScrollMode(ItemsUpdatingScrollMode scrollMode, bool append, int expectedPosition, string expectedItem)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "First", "Current", "Last" };
@@ -51,11 +52,16 @@ namespace Microsoft.Maui.DeviceTests
 					await Task.Run(() =>
 					{
 						lock (gate)
-							items.Insert(0, "New");
+						{
+							if (append)
+								items.Add("New");
+							else
+								items.Insert(0, "New");
+						}
 					});
 
 					await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == 4 &&
-						carouselView.Position == 2 && Equals(carouselView.CurrentItem, "Current"));
+						carouselView.Position == expectedPosition && Equals(carouselView.CurrentItem, expectedItem));
 				});
 			}
 			finally

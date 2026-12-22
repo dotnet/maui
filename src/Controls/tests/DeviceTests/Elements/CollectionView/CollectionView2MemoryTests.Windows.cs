@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items2;
@@ -113,6 +114,62 @@ public class CollectionView2MemoryTests : ControlsHandlerTestBase
 		host.Children.Remove(collectionView);
 		await Task.Delay(100);
 		return references.ToArray();
+	}
+
+	[Fact]
+	public async Task SynchronizedGroupedSourceIsEnumeratedUnderItsLock()
+	{
+		SetupHandlers(this);
+		var gate = new object();
+		var source = new LockCheckedGroups(gate)
+		{
+			new ObservableCollection<string> { "First" }
+		};
+		BindingBase.EnableCollectionSynchronization(source, gate, (_, _, access, _) =>
+		{
+			lock (gate)
+				access();
+		});
+
+		try
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var adapter = new GroupedItemTemplateCollection2(source,
+					new DataTemplate(() => new Label()), null, null, new CollectionView());
+				try
+				{
+					Assert.Single(adapter);
+					await Task.Run(() =>
+					{
+						lock (gate)
+							source.Add(new ObservableCollection<string> { "Second" });
+					});
+					await AssertEventually(() => adapter.Count == 2);
+				}
+				finally
+				{
+					adapter.CleanUp();
+				}
+			});
+		}
+		finally
+		{
+			BindingBase.DisableCollectionSynchronization(source);
+		}
+	}
+
+	sealed class LockCheckedGroups : ObservableCollection<ObservableCollection<string>>, IEnumerable
+	{
+		readonly object _gate;
+
+		public LockCheckedGroups(object gate) => _gate = gate;
+
+		IEnumerator IEnumerable.GetEnumerator()
+		{
+			Assert.True(Monitor.IsEntered(_gate));
+			return GetEnumerator();
+		}
 	}
 
 	[Fact]
