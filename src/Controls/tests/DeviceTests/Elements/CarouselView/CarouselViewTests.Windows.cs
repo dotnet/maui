@@ -558,6 +558,28 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ClearingLayoutDuringInitialVerticalLoopSelectionCancelsStartup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItemChanged += (_, args) =>
+			{
+				if (ReferenceEquals(args.CurrentItem, items[0]))
+					carouselView.ItemsLayout = null;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() => handler.InitialPositionSet
+					&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.Null(carouselView.ItemsLayout);
+				Assert.Equal(0, carouselView.Position);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(0, false, null)]
 		[InlineData(20, false, null)]

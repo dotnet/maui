@@ -528,7 +528,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (!_initialVerticalLoopScrollPending && !InitialPositionSet && _isCarouselViewReady && itemsView.Loop
-				&& CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
+				&& CarouselItemsLayout?.Orientation == ItemsLayoutOrientation.Vertical
 				&& CollectionViewSource is not null && IsValidStartupScrollRequest(args))
 			{
 				// A source that arrived after the first layout has queued startup but has no native target yet.
@@ -1382,6 +1382,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (itemsView.ItemsLayout is not { } layout)
+			{
+				CancelInitialVerticalLoopScroll();
+				return;
+			}
+
 			if (!InitialPositionSet
 				|| CollectionViewSource is null || _collectionItemsSource is not null
 				|| _loopableCollectionView?.RealCount is not > 0
@@ -1421,7 +1427,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopIndex >= 0)
 			{
 				if (_initialVerticalLoopScrollSettled || !itemsView.IsScrolling)
-					AlignInitialVerticalLoopTarget(panel);
+					AlignInitialVerticalLoopTarget(panel, layout);
 				return;
 			}
 
@@ -1451,16 +1457,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdateSnapPointsAlignment();
 			var target = GetItemAtPosition(position);
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
-			AlignInitialVerticalLoopTarget(panel);
+			AlignInitialVerticalLoopTarget(panel, layout);
 		}
 
-		void AlignInitialVerticalLoopTarget(ItemsStackPanel panel)
+		void AlignInitialVerticalLoopTarget(ItemsStackPanel panel, LinearItemsLayout layout)
 		{
 			var index = _initialVerticalLoopIndex;
 			if (index < 0 || index >= ListViewBase.Items.Count)
 				return;
 
-			var hasOffset = TryGetVerticalStartupOffset(panel, index, GetInitialVerticalLoopAlignment(), out var offset);
+			var hasOffset = TryGetVerticalStartupOffset(panel, index, GetInitialVerticalLoopAlignment(layout), out var offset);
 			var offsetMatches = hasOffset && Math.Abs(_scrollViewer.VerticalOffset - offset) <= CenteringTolerance;
 			if (offsetMatches && panel.FirstVisibleIndex <= index && index <= panel.LastVisibleIndex
 				&& ListViewBase.ContainerFromIndex(index) is FrameworkElement { ActualHeight: > 0 })
@@ -1491,10 +1497,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ListViewBase.ScrollIntoView(ListViewBase.Items[index], ScrollIntoViewAlignment.Leading);
 		}
 
-		ScrollToPosition GetInitialVerticalLoopAlignment() =>
-			_initialVerticalLoopExplicitAlignment ?? (CarouselItemsLayout.SnapPointsType == SnapPointsType.None
+		ScrollToPosition GetInitialVerticalLoopAlignment(LinearItemsLayout layout) =>
+			_initialVerticalLoopExplicitAlignment ?? (layout.SnapPointsType == SnapPointsType.None
 				? ScrollToPosition.Center
-				: CarouselItemsLayout.SnapPointsAlignment switch
+				: layout.SnapPointsAlignment switch
 				{
 					SnapPointsAlignment.Center => ScrollToPosition.Center,
 					SnapPointsAlignment.End => ScrollToPosition.End,
@@ -1644,7 +1650,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var itemsView = ItemsView;
 			var isBeforeInitialVerticalLoopLayout = !InitialPositionSet
-				&& itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical;
+				&& itemsView.Loop && CarouselItemsLayout?.Orientation == ItemsLayoutOrientation.Vertical;
 			if (_initialVerticalLoopScrollPending)
 				RetargetInitialVerticalLoopScroll();
 
@@ -1821,7 +1827,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		private protected override void SendScrolled(CarouselView itemsView, ItemsViewScrolledEventArgs args)
 		{
 			if (!InitialPositionSet || !_initialVerticalLoopScrollPending || !_initialVerticalLoopScrollAnimated
-				|| itemsView.Position == args.CenterItemIndex || CarouselItemsLayout.SnapPointsType != SnapPointsType.None)
+				|| itemsView.Position == args.CenterItemIndex || CarouselItemsLayout?.SnapPointsType != SnapPointsType.None)
 			{
 				base.SendScrolled(itemsView, args);
 				return;
@@ -1996,6 +2002,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// WinUI can move the anchor during its own jump. After a terminal event, a new
 			// native scroll can displace the target even when no pointer is held.
 			if (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0
+				|| CarouselItemsLayout is not { } layout
 				|| (!_isPointerPressed && !_initialVerticalLoopScrollSettled)
 				|| (_initialVerticalLoopCorrection?.Offset is double offset
 					&& Math.Abs(args.FinalView.VerticalOffset - offset) <= CenteringTolerance)
@@ -2011,9 +2018,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (top >= currentOffset + viewport || bottom <= currentOffset)
 				return false;
 
-			var snappedOffset = CarouselItemsLayout.SnapPointsType == SnapPointsType.None
+			var snappedOffset = layout.SnapPointsType == SnapPointsType.None
 				? top
-				: CarouselItemsLayout.SnapPointsAlignment switch
+				: layout.SnapPointsAlignment switch
 				{
 					SnapPointsAlignment.Center => top - (viewport - container.ActualHeight) / 2,
 					SnapPointsAlignment.End => bottom - viewport,
@@ -2939,6 +2946,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void InvalidateItemSize()
 		{
+			if (CarouselItemsLayout is null)
+				return;
+
 			var itemHeight = GetItemHeight();
 			var itemWidth = GetItemWidth();
 
