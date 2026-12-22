@@ -21,8 +21,18 @@ namespace Microsoft.Maui.Handlers
 
 		public IReadOnlyDictionary<string, string> Headers { get; }
 
-		internal static IReadOnlyDictionary<string, string>? Snapshot(IReadOnlyDictionary<string, string>? headers) =>
-			headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
+		internal static IReadOnlyDictionary<string, string>? Snapshot(IReadOnlyDictionary<string, string>? headers)
+		{
+			if (headers is not { Count: > 0 })
+				return null;
+
+			// HTTP field names are case-insensitive. Use the same single value for the request and its scope.
+			var snapshot = new Dictionary<string, string>(headers.Count, StringComparer.OrdinalIgnoreCase);
+			foreach (var header in headers)
+				snapshot[header.Key] = header.Value;
+
+			return snapshot;
+		}
 
 		/// <summary>Whether the headers may be sent to <paramref name="url"/>.</summary>
 		public bool IsAllowed(string? url) =>

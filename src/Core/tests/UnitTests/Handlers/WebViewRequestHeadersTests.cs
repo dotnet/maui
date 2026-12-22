@@ -58,6 +58,21 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void RequestSnapshotKeepsOneValuePerCaseInsensitiveFieldName()
+		{
+			var callerHeaders = new Dictionary<string, string>(StringComparer.Ordinal)
+			{
+				["X-Theme"] = "light",
+				["x-theme"] = "dark",
+			};
+
+			var snapshot = WebViewRequestHeaderScope.Snapshot(callerHeaders)!;
+
+			Assert.Single(snapshot);
+			Assert.Equal("dark", snapshot["X-THEME"]);
+		}
+
+		[Fact]
 		public void HeadersSentToAnotherOriginAreReportedAsLeaked()
 		{
 			var state = new WebViewRequestHeaders();
