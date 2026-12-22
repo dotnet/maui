@@ -283,7 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		class WidthRecorder : View
+		class WidthRecorder : Microsoft.Maui.Controls.View
 		{
 		}
 

@@ -658,5 +658,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Empty(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
 			});
 		}
+#endif
 	}
 }
