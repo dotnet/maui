@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		[Theory]
 		[InlineData("text")]
 		[InlineData("some really long test text")]
+		[InlineData("")]
 		[Trait(Traits.UI, Traits.FeatureSupport.Supported)]
 		public Task Set_Clipboard_Values(string text)
 		{
