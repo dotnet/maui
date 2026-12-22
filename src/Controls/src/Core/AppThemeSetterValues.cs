@@ -121,6 +121,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Called by the owner for value-based (legacy) resource change notifications.</summary>
 		internal void OnResourcesChanged(IEnumerable<KeyValuePair<string, object>> values)
 		{
+			if (values is Dictionary<string, object> dictionary && ReferenceEquals(dictionary.Comparer, StringComparer.Ordinal))
+			{
+				if (dictionary.TryGetValue(AppThemeBinding.AppThemeResource, out var theme))
+					ApplyIfThemeChanged(theme);
+				return;
+			}
+
 			foreach (var value in values)
 			{
 				if (string.Equals(value.Key, AppThemeBinding.AppThemeResource, StringComparison.Ordinal))
