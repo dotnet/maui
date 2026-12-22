@@ -480,9 +480,9 @@ flowchart TD
 
 ## Merge-conflict resolution
 
-When `main` or `net11` moves, open PRs targeting it that now conflict are rebased onto it
+When `main` or `net11` moves, open PRs targeting it that now conflict, drafts included, are rebased onto it
 (`autopilot-conflicts.yml`, logic in `.github/scripts/autopilot-conflicts.js`). A maintainer can also comment
-`/review resolve-conflicts` on any PR, drafts included.
+`/review resolve-conflicts` on any PR.
 
 ```mermaid
 flowchart TD

@@ -1,8 +1,8 @@
-# MAUI merge-conflict resolution: when main or net11 moves, open PRs targeting it that now conflict are rebased onto
-# it. Conflicts Git resolves on its own, plus PublicAPI.Unshipped.txt entries, are handled without AI; other conflicts
+# MAUI merge-conflict resolution: when main or net11 moves, open PRs targeting it (drafts included) that now conflict
+# are rebased onto it. Conflicts Git resolves on its own, plus PublicAPI.Unshipped.txt entries, are handled without AI; other conflicts
 # under src/ get a one-shot MAUI Autopilot round (GPT-6.2 Sol, maui-expert-autopilot's resolve-conflicts mode). A PR
 # maintainers can push to is force-pushed (with a lease); otherwise it continues in an [autopilot] follow-up PR.
-# `/review resolve-conflicts` runs it on one PR, drafts included. See .github/docs/maui-expert-autopilot.md.
+# `/review resolve-conflicts` runs it on one PR. See .github/docs/maui-expert-autopilot.md.
 #
 # Deterministic: no PR code is checked out or executed; the logic is .github/scripts/autopilot-conflicts.js from the
 # default branch, which only reads PR commits with git. `pull_request_target` runs currently fail at startup repo-wide,
