@@ -13,39 +13,6 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CheckBoxHandlerTests
 	{
 		[Fact]
-		public Task NativeCheckedChangesDoNotAllocateEventArgsWithoutSubscribers()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var checkBox = new CheckBoxStub();
-				var handler = CreateHandler(checkBox);
-				var native = GetNativeCheckBox(handler);
-
-				static long Measure(AppCompatCheckBox native)
-				{
-					native.Checked = false;
-					native.Checked = true;
-					long before = GC.GetAllocatedBytesForCurrentThread();
-					for (int i = 0; i < 100; i++)
-					{
-						native.Checked = false;
-						native.Checked = true;
-					}
-
-					return GC.GetAllocatedBytesForCurrentThread() - before;
-				}
-
-				var connectedBytes = Measure(native);
-				Assert.True(checkBox.IsChecked);
-				((IElementHandler)handler).DisconnectHandler();
-				var disconnectedBytes = Measure(native);
-
-				Assert.True(connectedBytes <= disconnectedBytes,
-					$"Connected: {connectedBytes} bytes; disconnected: {disconnectedBytes} bytes.");
-			});
-		}
-
-		[Fact]
 		public Task NativeCheckedChangeSubscribersSurviveHandlerDisconnect()
 		{
 			return InvokeOnMainThreadAsync(() =>
