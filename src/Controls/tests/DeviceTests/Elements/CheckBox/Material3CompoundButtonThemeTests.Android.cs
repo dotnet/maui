@@ -7,6 +7,7 @@ using Google.Android.Material.CheckBox;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
@@ -71,7 +72,11 @@ public partial class Material3CompoundButtonThemeTests : ControlsHandlerTestBase
 			{
 				Application.Current = app;
 				AppContext.SetSwitch(Material3Switch, true);
-				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddControlsHandlers()));
+				EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddControlsHandlers();
+					handlers.AddHandler<Window, WindowHandlerStub>();
+				}));
 				var content = createContent();
 				await CreateHandlerAndAddToWindow(content, async () =>
 				{
