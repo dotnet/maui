@@ -27,20 +27,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		static readonly BindableProperty CoercedTypedProperty = BindableProperty<string?>.Create(
 			"CoercedTyped", typeof(MockBindable), coerceValue: (_, value) => value?.ToUpperInvariant());
 
-		static BindingBase CreateNameBinding(Kind kind, BindingMode mode = BindingMode.TwoWay, IValueConverter? converter = null, object? targetNullValue = null) => kind switch
+		static BindingBase CreateNameBinding(Kind kind, BindingMode mode = BindingMode.TwoWay, IValueConverter? converter = null, object? targetNullValue = null, ViewModel? source = null) => kind switch
 		{
-			Kind.Reflection => new Binding(nameof(ViewModel.Name), mode, converter) { TargetNullValue = targetNullValue },
+			Kind.Reflection => new Binding(nameof(ViewModel.Name), mode, converter, source: source) { TargetNullValue = targetNullValue },
 			Kind.CompiledHandlers => new TypedBinding<ViewModel, string?>(
 				vm => (vm.Name, true),
 				(vm, value) => vm.Name = value,
 				new[] { Tuple.Create<Func<ViewModel, object?>, string>(vm => vm, nameof(ViewModel.Name)) }!)
-			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue },
+			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue, Source = source },
 			_ => new TypedBinding<ViewModel, string?>(
 				vm => (vm.Name, true),
 				(vm, value) => vm.Name = value,
 				1,
 				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Name)))
-			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue },
+			{ Mode = mode, Converter = converter, TargetNullValue = targetNullValue, Source = source },
 		};
 
 		static BindingBase CreateAmountBinding(Kind kind) => kind switch
@@ -157,6 +157,69 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("b", entry.Text);
 			Assert.Equal("b", vm.Name);
 			Assert.Equal(new[] { "c", "b" }, vm.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void SourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind)
+		{
+			var original = new ViewModel("initial");
+			var replacement = new ViewModel("new");
+			var entry = new Entry();
+			entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, source: original));
+
+			void ReplaceBinding(object? sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanging -= ReplaceBinding;
+				entry.SetBinding(Entry.TextProperty, CreateNameBinding(kind, source: replacement));
+			}
+
+			entry.PropertyChanging += ReplaceBinding;
+			original.UpdateName("old");
+
+			Assert.Equal("new", entry.Text);
+			Assert.Equal("new", replacement.Name);
+			Assert.Empty(replacement.NameWrites);
+
+			entry.Text = "edit";
+			Assert.Equal(new[] { "edit" }, replacement.NameWrites);
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection)]
+		[InlineData(Kind.CompiledHandlers)]
+		[InlineData(Kind.CompiledSubscriber)]
+		public void CoercedSourceUpdateDoesNotWriteToBindingReplacedDuringPropertyChanging(Kind kind)
+		{
+			var original = new ViewModel("INITIAL");
+			var replacement = new ViewModel("NEW");
+			var target = new MockBindable();
+			target.SetBinding(CoercedTypedProperty, CreateNameBinding(kind, source: original), SetterSpecificity.FromBinding);
+
+			void ReplaceBinding(object? sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != CoercedTypedProperty.PropertyName)
+					return;
+
+				target.PropertyChanging -= ReplaceBinding;
+				target.SetBinding(CoercedTypedProperty, CreateNameBinding(kind, source: replacement), SetterSpecificity.FromBinding);
+			}
+
+			target.PropertyChanging += ReplaceBinding;
+			original.UpdateName("old");
+
+			Assert.Equal("NEW", target.GetValue(CoercedTypedProperty));
+			Assert.Equal("NEW", replacement.Name);
+			Assert.Empty(replacement.NameWrites);
+
+			replacement.UpdateName("next");
+			Assert.Equal("NEXT", target.GetValue(CoercedTypedProperty));
+			Assert.Equal(new[] { "NEXT" }, replacement.NameWrites);
 		}
 
 		[Theory]

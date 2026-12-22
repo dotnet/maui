@@ -165,9 +165,8 @@ namespace Microsoft.Maui.Controls
 			// Keep the caller's box for object reads only while something reads this property through the object API.
 			var typedContext = (BindableObject.BindablePropertyContext<T>)context;
 			// A boxed binding uses object equality even on typed storage.
-			var sourceBinding = bindingUpdate.Binding is not null && BindableObject.IsSameValue(this, value, bindingUpdate.RequestedValue)
-				? bindingUpdate.Binding : null;
-			bindable.SetValueTypedGuarded(this, typedContext, typed, attributes, specificity, typedContext.GetSpecificity(), typedContext.HasTopBox ? value : null, (sourceBinding, typed));
+			bool wasCoerced = bindingUpdate.Binding is not null && !BindableObject.IsSameValue(this, value, bindingUpdate.RequestedValue);
+			bindable.SetValueTypedGuarded(this, typedContext, typed, attributes, specificity, typedContext.GetSpecificity(), typedContext.HasTopBox ? value : null, (bindingUpdate.Binding, typed, wasCoerced));
 		}
 
 		internal override void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
@@ -342,7 +341,7 @@ namespace Microsoft.Maui.Controls
 							? boxed : BindablePropertyContext<T>.Box(requestedValue)));
 			}
 			else
-				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity, bindingUpdate: (sourceBinding, requestedValue));
+				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity, bindingUpdate: (sourceBinding, requestedValue, false));
 		}
 
 		bool HasPendingOrStoredStyleRequest(BindableProperty property, SetterSpecificity specificity)
@@ -472,7 +471,7 @@ namespace Microsoft.Maui.Controls
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
 		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
-		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null, (BindingBase Binding, T RequestedValue) bindingUpdate = default)
+		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null, (BindingBase Binding, T RequestedValue, bool WasCoerced) bindingUpdate = default)
 		{
 			bool currentlyApplying = _applying;
 			bool notifyAfterSet;
@@ -525,7 +524,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box, (BindingBase Binding, T RequestedValue) bindingUpdate)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box, (BindingBase Binding, T RequestedValue, bool WasCoerced) bindingUpdate)
 		{
 			T original = context.GetValue();
 
@@ -583,8 +582,9 @@ namespace Microsoft.Maui.Controls
 			{
 				BindingBase binding = context.Bindings.GetValue();
 				if (binding != null && !currentlyApplying &&
-					(!ReferenceEquals(binding, bindingUpdate.Binding) ||
-						!IsSameValue(property, context.GetValue(), bindingUpdate.RequestedValue)))
+					(bindingUpdate.Binding is null ||
+						(ReferenceEquals(binding, bindingUpdate.Binding) &&
+							(bindingUpdate.WasCoerced || !IsSameValue(property, context.GetValue(), bindingUpdate.RequestedValue)))))
 				{
 					_applying = true;
 					binding.Apply(true);

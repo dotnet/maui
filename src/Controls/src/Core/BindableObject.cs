@@ -1236,10 +1236,11 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				// Animated values are presentation only: they never reach a binding source.
-				// Skip this binding's own echo, but write back a different effective value produced by coercion.
+				// A source update can only write back a coerced value to the binding that requested it.
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation &&
-					(!ReferenceEquals(binding, bindingUpdate.Binding) ||
-						!IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue)))
+					(bindingUpdate.Binding is null ||
+						(ReferenceEquals(binding, bindingUpdate.Binding) &&
+							!IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue))))
 				{
 					_applying = true;
 					try
