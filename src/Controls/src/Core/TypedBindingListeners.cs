@@ -464,13 +464,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			// A new listener looks for other listeners of its object, and shares their handler. When it finds none, it adds its
 			// own, which the next listener of the object finds.
-			const byte Look = 0;
+			internal const byte Look = 0;
 
 			// Other listeners observed the object of the listener: it adds a handler that the next listeners share.
-			const byte Share = 1;
+			internal const byte Share = 1;
 
-			// No other listener observed the object of the listener: it adds its own handler without looking for others.
-			const byte Alone = 2;
+			// No other listener observed the object of the listener: it joins a shared subscription on its object that the
+			// thread used recently, and otherwise adds its own handler without registering it for others.
+			internal const byte Alone = 2;
 
 			// Every binding has a listener per notifying part of its path, so the fields below are packed to keep a listener
 			// in the 64-byte size class on 64-bit runtimes, which it had before listeners shared handlers.
@@ -561,12 +562,10 @@ namespace Microsoft.Maui.Controls.Internals
 				try
 				{
 					// Every walk boxes a value type again, so its listener can't find it.
-					if (disableHandlerSharing || _mode == Alone || source is ValueType)
+					if (disableHandlerSharing || source is ValueType)
 						AddOwnHandler(source);
 					else
-					{
-						SharedSubscription.Attach(source, this, _mode == Share);
-					}
+						SharedSubscription.Attach(source, this, _mode);
 				}
 				catch
 				{
@@ -764,12 +763,26 @@ namespace Microsoft.Maui.Controls.Internals
 
 			readonly Lock _lock = new();
 			readonly WeakReference<INotifyPropertyChanged> _source = new(null!);
-			Registration? _registration;
 
-			// A listener that leaves empties its slot. A full list is copied without the empty slots into a new list, so that a
+			// The subscription adds the same handler to every object that it is registered on, and numbers its registrations:
+			// a notification that is running stops when the subscription is removed or registered again. An event that still
+			// holds a snapshot of the handler after the subscription moved to another object refreshes its listeners once more,
+			// as the own handler of a listener does.
+			PropertyChangedEventHandler? _handler;
+			int _registrations;
+
+			// The number of the current registration, or 0 when the handler isn't registered.
+			int _registration;
+
+			// A listener that leaves empties its slot, and the empty slots at the end are trimmed, so that a listener that leaves
+			// and joins again reuses its slot. A full list is copied without the empty slots into a new list, so that a
 			// notification that is running keeps reading the list, and the count, that it started with.
 			ListenerList _list = new(4);
 			int _live;
+
+			// Numbers the joins of listeners. A notification skips the listeners that joined after it started, in a slot that
+			// was trimmed and reused.
+			int _joins;
 
 			// The thread that registered the handler, which adds the listeners.
 			int _thread;
@@ -783,23 +796,12 @@ namespace Microsoft.Maui.Controls.Internals
 				public int Count;
 			}
 
-			// While the registration is live a slot is appended once; removal only clears its reference.
-			struct ListenerSlot(Listener listener, long generation)
+			// A listener is written last, so a notification that reads it also reads the generation and join of its slot.
+			struct ListenerSlot
 			{
-				public Listener? Listener = listener;
-				public readonly long Generation = generation;
-			}
-
-			// An event may still hold a snapshot of a removed delegate. A distinct target identifies each registration
-			// even if the subscription is reused by the same source, or the publisher raises the event with a custom sender.
-			sealed class Registration(SharedSubscription subscription)
-			{
-				PropertyChangedEventHandler? _handler;
-
-				public PropertyChangedEventHandler Handler => _handler ??= OnPropertyChanged;
-
-				void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
-					subscription.OnPropertyChanged(this, sender, e);
+				public Listener? Listener;
+				public long Generation;
+				public int Joined;
 			}
 
 			// More than one listener observed the object.
@@ -814,11 +816,13 @@ namespace Microsoft.Maui.Controls.Internals
 			/// </summary>
 			/// <param name="source">The object that the listener observes.</param>
 			/// <param name="listener">The listener, which isn't in a subscription.</param>
-			/// <param name="share">
-			/// <see langword="true"/> to register a shared subscription when there's none, rather than the own handler of the listener.
+			/// <param name="mode">
+			/// <see cref="Listener.Share"/> to register a shared subscription when there's none, rather than the own handler
+			/// of the listener, and <see cref="Listener.Alone"/> to add the own handler without looking for other listeners
+			/// that have one.
 			/// </param>
 			/// <remarks>Throws what the event accessor throws, once the listener can remove what was added.</remarks>
-			public static void Attach(INotifyPropertyChanged source, Listener listener, bool share)
+			public static void Attach(INotifyPropertyChanged source, Listener listener, byte mode)
 			{
 				var thread = t_subscriptions ??= new ThreadSubscriptions();
 				var recent = thread.Recent;
@@ -837,14 +841,20 @@ namespace Microsoft.Maui.Controls.Internals
 							return;
 						}
 					}
-					else if (alone is null && entry is Listener previous && previous.HasOwnHandlerOn(source))
+					else if (alone is null && mode != Listener.Alone && entry is Listener previous && previous.HasOwnHandlerOn(source))
 					{
 						// A shared subscription on the object, which a later listener registered, is joined instead.
 						alone = previous;
 					}
 				}
 
-				if (alone is null && !share)
+				if (mode == Listener.Alone)
+				{
+					listener.AddOwnHandler(source);
+					return;
+				}
+
+				if (alone is null && mode != Listener.Share)
 				{
 					listener.AddOwnHandler(source);
 					thread.Use(listener);
@@ -871,6 +881,14 @@ namespace Microsoft.Maui.Controls.Internals
 						listener.InvalidateSharedSlot();
 						Volatile.Write(ref list.Items[slot].Listener, null);
 						_live--;
+
+						// A notification that is running keeps the count that it read.
+						if (slot == list.Count - 1)
+						{
+							while (slot > 0 && list.Items[slot - 1].Listener is null)
+								slot--;
+							Volatile.Write(ref list.Count, slot);
+						}
 					}
 
 					if (_live > 0 || _state is not (Attached or Uncertain or NotRemoved))
@@ -883,7 +901,7 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					try
 					{
-						source.PropertyChanged -= _registration!.Handler;
+						source.PropertyChanged -= _handler;
 					}
 					catch
 					{
@@ -893,7 +911,7 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 
 				// Nothing else uses the subscription until it is registered again. Its weak reference doesn't keep the object.
-				Volatile.Write(ref _registration, null);
+				Volatile.Write(ref _registration, 0);
 				_list.Count = 0;
 				Volatile.Write(ref _state, Free);
 				if (t_subscriptions is { } thread && thread.Id == _thread)
@@ -907,16 +925,16 @@ namespace Microsoft.Maui.Controls.Internals
 				_source.SetTarget(source);
 				WasShared = wasShared;
 				listener.Enter(this);
-				listener.Slot = 0;
-				_list.Items[0] = new(listener, listener.SharedGeneration);
+				Join(_list, 0, listener);
 				_list.Count = 1;
 				_live = 1;
-				var registration = new Registration(this);
+				// Never 0, which means that the handler isn't registered.
+				var registration = ++_registrations == 0 ? ++_registrations : _registrations;
 				Volatile.Write(ref _registration, registration);
 				Volatile.Write(ref _state, Adding);
 				try
 				{
-					source.PropertyChanged += registration.Handler;
+					source.PropertyChanged += _handler ??= OnPropertyChanged;
 				}
 				catch
 				{
@@ -956,37 +974,48 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					var copy = new ListenerList(_live < count / 2 ? count : count * 2);
 					count = 0;
-					foreach (var entry in list.Items)
+					for (var i = 0; i < list.Count; i++)
 					{
-						if (entry.Listener is { } member)
+						if (list.Items[i].Listener is { } member)
 						{
 							member.Slot = count;
-							copy.Items[count++] = entry;
+							copy.Items[count++] = list.Items[i];
 						}
 					}
 
 					// The listener joins the copy before it is published. A notification that started with the previous list
 					// keeps reading it, so it doesn't reach the listener.
-					listener.Slot = count;
-					copy.Items[count] = new(listener, listener.SharedGeneration);
+					Join(copy, count, listener);
 					copy.Count = count + 1;
 					Volatile.Write(ref _list, copy);
 					_live++;
 					return;
 				}
 
-				listener.Slot = count;
-				list.Items[count] = new(listener, listener.SharedGeneration);
+				Join(list, count, listener);
 				Volatile.Write(ref list.Count, count + 1);
 				_live++;
 			}
 
-			void OnPropertyChanged(Registration registration, object? sender, PropertyChangedEventArgs e)
+			// Requires the lock, or a free subscription.
+			void Join(ListenerList list, int index, Listener listener)
 			{
-				if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
+				listener.Slot = index;
+				ref var slot = ref list.Items[index];
+				slot.Generation = listener.SharedGeneration;
+				slot.Joined = Volatile.Read(ref _joins) + 1;
+				Volatile.Write(ref slot.Listener, listener);
+				Volatile.Write(ref _joins, slot.Joined);
+			}
+
+			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				var registration = Volatile.Read(ref _registration);
+				if (registration == 0)
 					return;
 
 				// The count belongs to the list that was read, so a listener that joined a compacted copy isn't notified.
+				var joined = Volatile.Read(ref _joins);
 				var list = Volatile.Read(ref _list);
 #if DEBUG
 				SharedDispatchBetweenSnapshotReads?.Invoke();
@@ -996,10 +1025,10 @@ namespace Microsoft.Maui.Controls.Internals
 				for (var i = 0; i < count; i++)
 				{
 					ref var slot = ref listeners[i];
-					if (Volatile.Read(ref slot.Listener) is { } listener)
+					if (Volatile.Read(ref slot.Listener) is { } listener && slot.Joined - joined <= 0)
 					{
 						var generation = slot.Generation;
-						if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
+						if (Volatile.Read(ref _registration) != registration)
 							return;
 
 						listener.OnSharedPropertyChanged(sender, e, generation);
