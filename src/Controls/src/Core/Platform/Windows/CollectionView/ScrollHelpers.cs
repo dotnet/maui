@@ -135,7 +135,7 @@ namespace Microsoft.Maui.Controls.Platform
 			await JumpToOffsetAsync(scrollViewer, point.X, point.Y);
 		}
 
-		static async Task JumpToOffsetAsync(ScrollViewer scrollViewer, double targetHorizontalOffset, double targetVerticalOffset)
+		internal static async Task JumpToOffsetAsync(ScrollViewer scrollViewer, double targetHorizontalOffset, double targetVerticalOffset)
 		{
 			targetHorizontalOffset = Math.Clamp(targetHorizontalOffset, 0, scrollViewer.ScrollableWidth);
 			targetVerticalOffset = Math.Clamp(targetVerticalOffset, 0, scrollViewer.ScrollableHeight);
@@ -146,11 +146,12 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			var tcs = new TaskCompletionSource<object>();
+			var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			void ViewChanged(object s, ScrollViewerViewChangedEventArgs e)
 			{
-				tcs.TrySetResult(null);
+				if (!e.IsIntermediate)
+					tcs.TrySetResult(null);
 			}
 
 			try
