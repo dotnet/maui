@@ -3,7 +3,6 @@ using Android.Content.Res;
 using Android.Graphics;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Widget;
-using Google.Android.Material.CheckBox;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
 
@@ -39,33 +38,8 @@ namespace Microsoft.Maui.Platform
 			CompoundButtonCompat.SetButtonTintList(platformCheckBox, platformCheckBox.GetColorStateList(check));
 			CompoundButtonCompat.SetButtonTintMode(platformCheckBox, mode);
 
-			if (RuntimeFeature.IsMaterial3Enabled)
-			{
-				platformCheckBox.UpdateButtonIconTint();
-			}
-		}
-
-		static void UpdateButtonIconTint(this AppCompatCheckBox platformCheckBox)
-		{
-			if (platformCheckBox is not MaterialCheckBox materialCheckBox || platformCheckBox.Context is null)
-			{
-				return;
-			}
-
-			// The checkmark tint is resolved from the theme when the view is created, so read it again from a new view.
-			using var themedCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(platformCheckBox.Context));
-			materialCheckBox.ButtonIconTintList = themedCheckBox.ButtonIconTintList;
-		}
-
-		static ColorStateList? GetThemeButtonTint(this AppCompatCheckBox platformCheckBox)
-		{
-			if (platformCheckBox.Context is null)
-			{
-				return null;
-			}
-
-			using var themedCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(platformCheckBox.Context));
-			return themedCheckBox.ButtonTintList;
+			if (platformCheckBox is MauiMaterialCheckBox materialCheckBox)
+				materialCheckBox.UsesThemeButtonTint = check.Foreground is not SolidPaint;
 		}
 
 		internal static ColorStateList GetColorStateList(this AppCompatCheckBox platformCheckBox, ICheckBox check)
@@ -92,8 +66,7 @@ namespace Microsoft.Maui.Platform
 
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
-				// Material 3: Use the theme's buttonTint, read again so it follows the current light/dark theme
-				var themeButtonTintList = platformCheckBox.GetThemeButtonTint() ?? defaultButtonTintList;
+				var themeButtonTintList = (platformCheckBox as MauiMaterialCheckBox)?.ThemeButtonTint ?? defaultButtonTintList;
 				if (themeButtonTintList is not null)
 				{
 					return themeButtonTintList;
