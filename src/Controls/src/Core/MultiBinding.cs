@@ -125,6 +125,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!fromTarget)
 			{
+				var sourceVersion = ++SourceVersion;
 				var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
 				if (value != DoNothing)
 				{
@@ -139,7 +140,8 @@ namespace Microsoft.Maui.Controls
 					// BindingContext is the exception: a ManualValueSetter value there would stop the inherited
 					// binding context from flowing in (see BindableObject.SetInheritedBindingContext, #10792).
 					var specificity = ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty) ? _specificity : SetterSpecificity.ManualValueSetter;
-					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity: specificity);
+					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
+						(this, value, sourceVersion));
 					_applying = false;
 				}
 			}
@@ -229,6 +231,7 @@ namespace Microsoft.Maui.Controls
 			if (this.GetRealizedMode(_targetProperty) == BindingMode.OneWayToSource)
 				return;
 
+			var sourceVersion = ++SourceVersion;
 			var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
 			if (value != DoNothing)
 			{
@@ -239,7 +242,8 @@ namespace Microsoft.Maui.Controls
 						BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
-				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
+					(this, value, sourceVersion));
 				_applying = false;
 			}
 		}
@@ -293,6 +297,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
+			SourceVersion++;
 			if (!fromBindingContextChanged)
 			{
 				if (_bpProxies != null && _proxyObject != null)

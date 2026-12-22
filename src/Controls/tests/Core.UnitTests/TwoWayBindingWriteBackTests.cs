@@ -194,6 +194,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MultiBindingUpdateDoesNotWriteToReplacementBinding(bool replaceOnInitialApply)
+		{
+			var original = new ViewModel("initial");
+			var replacement = new ViewModel("new");
+			var entry = new Entry();
+			var binding = new MultiBinding
+			{
+				Mode = BindingMode.OneWay,
+				StringFormat = "{0}",
+				Bindings = new[] { new Binding(nameof(ViewModel.Name), source: original) }
+			};
+			if (!replaceOnInitialApply)
+				entry.SetBinding(Entry.TextProperty, binding);
+
+			void ReplaceBinding(object? sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanging -= ReplaceBinding;
+				entry.SetBinding(Entry.TextProperty, CreateNameBinding(Kind.Reflection, source: replacement));
+			}
+
+			entry.PropertyChanging += ReplaceBinding;
+			if (replaceOnInitialApply)
+				entry.SetBinding(Entry.TextProperty, binding);
+			else
+				original.UpdateName("old");
+
+			Assert.Equal("new", entry.Text);
+			Assert.Equal("new", replacement.Name);
+			Assert.Empty(replacement.NameWrites);
+		}
+
+		[Theory]
 		[InlineData(Kind.Reflection, BindingMode.TwoWay)]
 		[InlineData(Kind.Reflection, BindingMode.OneWay)]
 		[InlineData(Kind.CompiledHandlers, BindingMode.TwoWay)]
