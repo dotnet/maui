@@ -27,6 +27,9 @@ namespace Microsoft.Maui.Controls.Platform
 		// in the Changed event handler.
 		Microsoft.UI.Dispatching.DispatcherQueue? _windowDispatcherQueue;
 
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned) =>
+			abandoned = _useBuiltInPlatform && !_modalPages.Contains(request);
+
 		partial void InitializePlatform()
 		{
 			_window.Created += (_, _) => SyncModalStackWhenPlatformIsReady();

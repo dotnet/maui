@@ -369,7 +369,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
 				Assert.Same(window, modal.Parent);
-				Assert.Same(modal, pushedModals.Last());
+				Assert.Same(modal, Assert.Single(pushedModals));
 				await AssertEventually(() => modal.Handler is not null && modal.IsLoadedOnPlatform(), timeout: 5000);
 				var secondRoot = GetWindowRootView(modal.Handler);
 				Assert.NotSame(firstRoot, secondRoot);
