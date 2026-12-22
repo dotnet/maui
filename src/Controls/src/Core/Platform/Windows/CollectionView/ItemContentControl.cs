@@ -330,9 +330,12 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			// A root ContentView must go through MAUI's Arrange so its Frame is set
-			// before gesture callbacks read its Width and Height.
+			// before gesture callbacks read its Width and Height. Keep supplementary
+			// and group templates on their existing native layout path.
+			bool isRegularCollectionViewItem = itemsView is CollectionView &&
+				context is { IsHeaderOrFooter: false } and not GroupHeaderItemTemplateContext and not GroupFooterItemTemplateContext;
 			if (_handler.VirtualView is ICrossPlatformLayout &&
-				(itemsView is not CollectionView || _handler.VirtualView is not ContentView))
+				!(isRegularCollectionViewItem && _handler.VirtualView is ContentView))
 			{
 				Content = _handler.ToPlatform();
 			}
