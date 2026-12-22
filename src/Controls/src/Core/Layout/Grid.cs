@@ -7,7 +7,7 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A layout that arranges views in rows and columns.</summary>
 	[ContentProperty(nameof(Children))]
-	public class Grid : Layout, IGridLayout
+	public class Grid : Layout, IGridLayout, ILayoutChildList
 	{
 		static readonly ColumnDefinitionCollection DefaultColumnDefinitions = new(new ColumnDefinition { Width = GridLength.Star });
 		static readonly RowDefinitionCollection DefaultRowDefinitions = new(new RowDefinition { Height = GridLength.Star });
@@ -382,6 +382,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		protected override ILayoutManager CreateLayoutManager() => new GridLayoutManager(this);
+
+		List<IView> ILayoutChildList.ChildList => GetType() == typeof(Grid) ? _children : null;
 
 		static void UpdateSizeChangedHandlers(BindableObject bindable, object oldValue, object newValue)
 		{
