@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -363,6 +364,24 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
+	}
+
+	// MauiXamlSlimBindings=false keeps the TypedBinding of every compiled binding.
+	[Theory]
+	[InlineData(null, true)]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	public void OptOutCreatesATypedBinding(bool? slimBindings, bool slim)
+	{
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation().AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(Code, cancellationToken: TestContext.Current.CancellationToken));
+		var file = new SourceGeneratorDriver.AdditionalFile(SourceGeneratorDriver.ToAdditionalText("Test.xaml", Page("<local:Gauge Text=\"{Binding Name}\" />")), "Xaml", "Test.xaml",
+			TargetPath: null, ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml", TargetFramework: null, NoWarn: "", SlimBindings: slimBindings);
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, file);
+		var generated = result.Results.Single().GeneratedSources.Single(s => s.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Equal(slim, generated.Contains($"{Slim("OneWayBindingSlim")}string>(", StringComparison.Ordinal));
+		Assert.Equal(!slim, generated.Contains("TypedBinding<global::TestApp.Model, string>", StringComparison.Ordinal));
 	}
 
 	string Generate(string control, bool allowWarnings = false)

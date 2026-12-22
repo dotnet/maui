@@ -226,6 +226,7 @@ internal struct CompiledBindingMarkup
 		parts = default;
 		// Hot Reload deltas can't contain the static lambdas.
 		if (context.ProjectItem.EnableIncrementalHotReload
+			|| !context.ProjectItem.SlimBindings
 			|| !context.Variables.TryGetValue(node, out var extension)
 			|| extension is not InlinedBindingExtensionValue { IsTemplateBinding: false }
 			|| node.Properties.Keys.Any(key => key != XmlName.xDataType && key.LocalName is not ("Path" or "Mode" or "Source" or "StringFormat"))
