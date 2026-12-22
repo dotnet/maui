@@ -38,11 +38,13 @@ public class TargetTypedBindingGenerationTests
 			public static readonly BindableProperty NamesProperty =
 				BindableProperty.Create("Names", typeof(System.Collections.Generic.IEnumerable<string>), typeof(Gauge));
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Gauge), 0d);
+			public static readonly BindableProperty TypedLevelProperty = BindableProperty<double>.Create(nameof(TypedLevel), typeof(Gauge), 0d);
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
 			static readonly BindablePropertyKey MaximumPropertyKey = BindableProperty.CreateReadOnly(nameof(Maximum), typeof(double), typeof(Gauge), 0d, BindingMode.OneWay);
 			public static readonly BindableProperty MaximumProperty = MaximumPropertyKey.BindableProperty;
 			public static BindableProperty MutableProperty = BindableProperty.Create("Mutable", typeof(double), typeof(Gauge), 0d);
 			public double Level { get => (double)GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
+			public double TypedLevel { get => (double)GetValue(TypedLevelProperty); set => SetValue(TypedLevelProperty, value); }
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 			public double Maximum => (double)GetValue(MaximumProperty);
 		}
@@ -104,6 +106,8 @@ public class TargetTypedBindingGenerationTests
 	}
 
 	[Theory]
+	// BindableProperty<double>.Create in this compilation
+	[InlineData("Gauge.TypedLevelProperty")]
 	// [BindableProperty<double>] in a referenced assembly
 	[InlineData("VisualElement.RotationProperty")]
 	public void PropertyThatStoresTheTypeUnboxedCreatesOnlyASlimBinding(string property)
@@ -175,7 +179,7 @@ public class TargetTypedBindingGenerationTests
 			public sealed class Knob : BindableObject
 			{
 				{{attribute}}
-				public static readonly BindableProperty AngleProperty = BindableProperty.Create(nameof(Angle), typeof(double), typeof(Knob), 0d, {{mode}});
+				public static readonly BindableProperty AngleProperty = BindableProperty<double>.Create(nameof(Angle), typeof(Knob), 0d, {{mode}});
 				public double Angle { get => (double)GetValue(AngleProperty); set => SetValue(AngleProperty, value); }
 			}
 			""").WithAssemblyName("KnobFixture").WithOptions(
