@@ -135,23 +135,9 @@ namespace Microsoft.Maui.Controls.Platform
 				case MotionEventActions.Up:
 					bool forwardClick = !_isSecondaryTap && _secondTapWithinSlop && IsWithinSecondTapSlop(e);
 					_secondTapWithinSlop = false;
-					if (forwardClick)
-						_tapGestureHandler.OnSingleTapUp(e);
-					break;
-			}
-
-			if (_disposed)
-			{
-				return true;
-			}
-
-			if (!HasDoubleTapHandler() && HasSingleTapHandler() && action == MotionEventActions.Up)
-			{
-				// If we're registering double taps and we don't actually have a double-tap handler,
-				// but we _do_ have a single-tap handler, then we're really just seeing two singles in a row
-
-				// Fire off the delegate for the second single-tap (OnSingleTapUp already did the first one)
-				return _tapDelegate(1, e);
+					// Without a double-tap handler, the second release is another single tap.
+					bool handled = _tapGestureHandler.OnTapUp(e, forwardClick, !HasDoubleTapHandler() && HasSingleTapHandler());
+					return handled || _disposed;
 			}
 
 			return false;
@@ -232,33 +218,23 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_disposed)
 				return false;
 
-			if (!_isSecondaryTap)
-			{
-				_tapGestureHandler.OnSingleTapUp(e);
-			}
-
-			if (_disposed)
-			{
-				return true;
-			}
-
 			if (HasDoubleTapHandler())
 			{
 				// Fire single tap immediately for the first tap, even when we
 				// have double tap handlers (mimics Windows timing)
-				if (HasSingleTapHandler())
-				{
-					_tapDelegate(1, e);
-					_singleTapFiredInSequence = true; // Track that we fired single tap
-				}
-				
-				// Still return false to continue waiting for potential double tap
-				return false;
+				bool sendTap = HasSingleTapHandler();
+				_tapGestureHandler.OnTapUp(e, !_isSecondaryTap, sendTap);
+				if (sendTap)
+					_singleTapFiredInSequence = true;
+
+				// Keep waiting for a potential double tap if still connected.
+				return _disposed;
 			}
 
 			// A single tap has occurred and there's no handler for double tap to worry about,
 			// so we can go ahead and run the delegate
-			return _tapDelegate(1, e);
+			bool handled = _tapGestureHandler.OnTapUp(e, !_isSecondaryTap, sendTap: true);
+			return handled || _disposed;
 		}
 
 		bool GestureDetector.IOnDoubleTapListener.OnSingleTapConfirmed(MotionEvent e)

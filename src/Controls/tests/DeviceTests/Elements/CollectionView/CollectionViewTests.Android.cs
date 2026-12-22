@@ -230,13 +230,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, SelectionMode.Multiple, 2, "ReleaseOutside")]
 		[InlineData(1, SelectionMode.Multiple, 1, "FirstReleaseOutside")]
 		[InlineData(2, SelectionMode.Multiple, 2, "LongPress")]
-		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string pressScenario = "")
+		[InlineData(1, SelectionMode.Multiple, 1, "", true)]
+		[InlineData(1, SelectionMode.Multiple, 2, "", true)]
+		public async Task TemplateRootTapPreservesSelection(int requiredTaps, SelectionMode selectionMode, int tapCount, string pressScenario = "", bool disconnectOnSelection = false)
 		{
 			SetupBuilder();
 
 			var item = new object();
 			int selectionChanges = 0;
 			int taps = 0;
+			int tapsAtDisconnect = -1;
 			int longPresses = 0;
 			var items = pressScenario.Length == 0 ? new[] { item } : Enumerable.Range(0, 100).Select(_ => new object()).Prepend(item).ToArray();
 			var collectionView = new CollectionView
@@ -282,7 +285,15 @@ namespace Microsoft.Maui.DeviceTests
 					return root;
 				})
 			};
-			collectionView.SelectionChanged += (_, _) => selectionChanges++;
+			collectionView.SelectionChanged += (_, _) =>
+			{
+				selectionChanges++;
+				if (disconnectOnSelection && selectionChanges == tapCount)
+				{
+					tapsAtDisconnect = taps;
+					collectionView.DisconnectHandlers();
+				}
+			};
 			var frame = collectionView.Frame;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
@@ -290,6 +301,7 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForUIUpdate(frame, collectionView);
 				var recyclerView = handler.PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+				var root = holder.View;
 				float x = holder.ItemView.Left + holder.ItemView.Width / 2f;
 				float y = holder.ItemView.Top + holder.ItemView.Height / 2f;
 				float outsideX = holder.ItemView.Right + 1;
@@ -332,6 +344,14 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(expectedChanges, selectionChanges);
 				Assert.Equal(requiredTaps == 1 ? tapCount : requiredTaps == 2 && tapCount == 2 ? 1 : 0, taps);
+				if (disconnectOnSelection)
+				{
+					Assert.Equal(tapCount - 1, tapsAtDisconnect);
+					Assert.Null(collectionView.Handler);
+					Assert.Null(root.Handler);
+					return;
+				}
+
 				Assert.Equal(selectionMode == SelectionMode.Single ? item : null, collectionView.SelectedItem);
 				if (selectionMode == SelectionMode.Multiple && expectedChanges == 1)
 					Assert.Same(item, Assert.Single(collectionView.SelectedItems));

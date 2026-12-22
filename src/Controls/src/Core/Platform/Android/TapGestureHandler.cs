@@ -19,9 +19,21 @@ namespace Microsoft.Maui.Controls.Platform
 		Func<IList<GestureElement>> GetChildElements { get; }
 		Func<View?> GetView { get; }
 
-		public void OnSingleTapUp(MotionEvent release)
+		public bool OnTapUp(MotionEvent release, bool forwardSelection, bool sendTap)
 		{
-			if (GetView() is not View { Parent: SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } } view ||
+			if (GetView() is not { } view)
+				return false;
+
+			// SelectionChanged can disconnect the handler. Keep the source of the in-flight tap.
+			if (forwardSelection)
+				ForwardSelection(view, release);
+
+			return sendTap && OnTap(view, 1, release);
+		}
+
+		void ForwardSelection(View view, MotionEvent release)
+		{
+			if (view.Parent is not SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } ||
 				view is ItemsView ||
 				view.Handler is not IPlatformViewHandler handler ||
 				handler.PlatformView is not { Clickable: false } platformView ||
@@ -54,7 +66,10 @@ namespace Microsoft.Maui.Controls.Platform
 			OnTap(1, null);
 		}
 
-		public bool OnTap(int count, MotionEvent? e)
+		public bool OnTap(int count, MotionEvent? e) =>
+			GetView() is { } view && OnTap(view, count, e);
+
+		bool OnTap(View view, int count, MotionEvent? e)
 		{
 			Point point;
 
@@ -62,11 +77,6 @@ namespace Microsoft.Maui.Controls.Platform
 				point = new Point(-1, -1);
 			else
 				point = new Point(e.GetX(), e.GetY());
-
-			var view = GetView();
-
-			if (view == null)
-				return false;
 
 			var captured = false;
 
@@ -79,7 +89,7 @@ namespace Microsoft.Maui.Controls.Platform
 					if (!CheckButtonMask(recognizer, e))
 						continue;
 
-					recognizer.SendTapped(view, (view) => e.CalculatePosition(GetView(), view));
+					recognizer.SendTapped(view, relativeTo => e.CalculatePosition(GetView(), relativeTo));
 					captured = true;
 				}
 			}
@@ -87,13 +97,12 @@ namespace Microsoft.Maui.Controls.Platform
 			if (captured)
 				return captured;
 
-			IEnumerable<TapGestureRecognizer> gestureRecognizers = TapGestureRecognizers(count);
-			foreach (var gestureRecognizer in gestureRecognizers)
+			foreach (var gestureRecognizer in TapGestureRecognizers(view, count))
 			{
 				if (!CheckButtonMask(gestureRecognizer, e))
 					continue;
 
-				gestureRecognizer.SendTapped(view, (view) => e.CalculatePosition(GetView(), view));
+				gestureRecognizer.SendTapped(view, relativeTo => e.CalculatePosition(GetView(), relativeTo));
 				captured = true;
 			}
 
@@ -122,13 +131,9 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		public IEnumerable<TapGestureRecognizer> TapGestureRecognizers(int count)
-		{
-			var view = GetView();
-			if (view == null)
-				return Enumerable.Empty<TapGestureRecognizer>();
+			=> GetView() is { } view ? TapGestureRecognizers(view, count) : Enumerable.Empty<TapGestureRecognizer>();
 
-			return view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);
-		}
-
+		static IEnumerable<TapGestureRecognizer> TapGestureRecognizers(View view, int count)
+			=> view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);
 	}
 }
