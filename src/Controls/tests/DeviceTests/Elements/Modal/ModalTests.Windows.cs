@@ -318,7 +318,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task ClosingWindowWithOpenModalsDisconnectsTheirTitleBars(bool transparent)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<IContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 
 			var window = new Window(new ContentPage()) { TitleBar = new TitleBar { Title = "Modal close" } };
 			var firstModal = new ContentPage();
