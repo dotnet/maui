@@ -28,6 +28,20 @@
       <Content Remove="**\*.razor" />
     </ItemGroup>
   </Target>
+
+  <Target Name="_RemoveDuplicateAppleMauiAssetContent"
+      AfterTargets="ProcessMauiAssets"
+      Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst') and ('$(OutputType)' == 'Exe' or '$(IsAppExtension)' == 'True')">
+    <ItemGroup>
+      <!-- Only remove defaults after replacement Content has been registered by ProcessMauiAssets. -->
+      <_MauiNonWebAssets Include="@(MauiProcessedAsset)" Exclude="wwwroot\**" />
+      <!-- Content Update retains the Razor SDK origin, so also check for an explicitly configured destination. -->
+      <Content Remove="@(_MauiNonWebAssets)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike"
+               Condition="'%(Content.DefiningProjectName)' == 'Sdk.StaticWebAssets.StaticAssets.ProjectSystem'
+                          and '%(Content.Link)' == '' and '%(Content.TargetPath)' == ''
+                          and '%(Content.LogicalName)' == '' and '%(Content.PublishFolderType)' == ''" />
+    </ItemGroup>
+  </Target>
   
   <!-- Ensure global.json isn't published with the app. -->
   <ItemGroup>
