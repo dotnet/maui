@@ -43,6 +43,13 @@ namespace Microsoft.Maui.Layouts
 				}
 
 				var cell = _gridStructure.GetCellBoundsFor(view, bounds.Left, bounds.Top);
+
+				if (!_gridStructure.WasMeasured(view))
+				{
+					// The view became visible after the measure pass and has no desired size yet
+					view.Measure(cell.Width, cell.Height);
+				}
+
 				view.Arrange(cell);
 			}
 
@@ -245,6 +252,16 @@ namespace Microsoft.Maui.Layouts
 					// We have enough information to go ahead and work out the sizes of the * rows
 					ResolveStarRows(_gridHeightConstraint);
 				}
+			}
+
+			public bool WasMeasured(IView view)
+			{
+				if (_childrenToLayOut.Length == _grid.Count)
+				{
+					return true;
+				}
+
+				return Array.IndexOf(_childrenToLayOut, view) >= 0;
 			}
 
 			public Rect GetCellBoundsFor(IView view, double xOffset, double yOffset)

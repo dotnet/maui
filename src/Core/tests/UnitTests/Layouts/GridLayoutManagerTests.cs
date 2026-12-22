@@ -1158,6 +1158,43 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void MeasuresViewThatBecomesVisibleBetweenMeasureAndArrange()
+		{
+			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			var lateView = LayoutTestHelpers.CreateTestView(new Size(80, 40));
+			lateView.Visibility.Returns(Visibility.Collapsed);
+
+			var grid = CreateGridLayout(children: new List<IView>() { view, lateView });
+
+			var manager = new GridLayoutManager(grid);
+			var measure = manager.Measure(100, double.PositiveInfinity);
+
+			lateView.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+
+			lateView.Visibility.Returns(Visibility.Visible);
+			manager.ArrangeChildren(new Rect(Point.Zero, measure));
+
+			lateView.Received().Measure(Arg.Any<double>(), Arg.Any<double>());
+			lateView.Received().Arrange(Arg.Any<Rect>());
+		}
+
+		[Fact]
+		public void DoesNotMeasureAgainDuringArrange()
+		{
+			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			var collapsedView = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			collapsedView.Visibility.Returns(Visibility.Collapsed);
+
+			var grid = CreateGridLayout(children: new List<IView>() { view, collapsedView });
+
+			var manager = new GridLayoutManager(grid);
+			var measure = manager.Measure(100, double.PositiveInfinity);
+			manager.ArrangeChildren(new Rect(Point.Zero, measure));
+
+			view.Received(1).Measure(Arg.Any<double>(), Arg.Any<double>());
+		}
+
+		[Fact]
 		public void DoesNotIgnoreHiddenViews()
 		{
 			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
