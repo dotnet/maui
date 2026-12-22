@@ -14,6 +14,29 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Theory(DisplayName = "Native View Bounding Box is not empty")]
+		[InlineData(1)]
+		[InlineData(100)]
+		[InlineData(1000)]
+		public override Task ReturnsNonEmptyNativeBoundingBox(int size)
+		{
+			var webView = new WebViewStub { Width = size, Height = size };
+
+			return InvokeOnMainThreadAsync(() => AttachAndRun(webView, handler =>
+			{
+				var wrapper = Assert.IsType<WrapperView>(webView.ToPlatform());
+
+				// The wrapper has no explicit native size, so the test window can constrain it.
+				// Give it a MAUI layout slot independent of the window's client area.
+				var expectedSize = new Size(size, size);
+				AssertWithinTolerance(expectedSize, handler.GetDesiredSize(size, size));
+				handler.PlatformArrange(new Rect(0, 0, size, size));
+
+				AssertWithinTolerance(expectedSize, wrapper.GetBoundingBox().Size);
+				AssertWithinTolerance(expectedSize, handler.PlatformView.GetBoundingBox().Size);
+			}));
+		}
+
 		[Fact]
 		public Task ReloadWithoutSourceIsANoOp() =>
 			InvokeOnMainThreadAsync(() =>
