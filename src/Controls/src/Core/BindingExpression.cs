@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
 		internal const string GetterExceptionErrorMessage = "Exception thrown from getter: {0}";
 		internal const string SetterExceptionErrorMessage = "Exception thrown from setter: {0}";
+		internal const string ReadOnlySourceErrorMessage = "Cannot set value on the source object.";
 		internal const string ConverterExceptionErrorMessage = "Exception thrown from converter: {0}";
 		internal const string PreserveReflectionBindingExceptionsSwitch = "Microsoft.Maui.Controls.PreserveReflectionBindingExceptions";
 
@@ -666,7 +667,7 @@ namespace Microsoft.Maui.Controls
 			return ownerType?.GetField($"{propertyName}Property", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null) as BindableProperty;
 		}
 
-		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
+		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions and
 		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
 		// there has been an ancestry change requiring re-applying the binding, and to minimize
 		// re-applications especially during visual tree building.
@@ -676,13 +677,8 @@ namespace Microsoft.Maui.Controls
 			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
 		}
 
-		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-			=> _ancestryChain?.Clear(beginningWith);
-
-		// Returns -1 if the member is not in the chain or the
-		// chain is no longer valid.
-		int FindAncestryIndex(Element elem)
-			=> _ancestryChain?.IndexOf(elem) ?? -1;
+		void ClearAncestryChangeSubscriptions()
+			=> _ancestryChain?.Clear();
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -718,33 +714,29 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.RealParent == null)
-			{
-				// Remove anything further up in the chain
-				// than the element with the null parent
-				int index = FindAncestryIndex(elem);
-				if (index == -1)
-				{
-					binding.Unapply();
-					return;
-				}
-				if (index + 1 < _ancestryChain.Count)
-					ClearAncestryChangeSubscriptions(index + 1);
+			if (_ancestryChain is null)
+				return;
 
-				// Force the binding expression to resolve to null
-				// for now, until someone in the chain gets a new
-				// non-null parent.
-				DisconnectSource();
-				ApplyCore(null, target, _targetProperty, false, _specificity);
-			}
-			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			var relativeSource = binding.Source as RelativeBindingSource;
+			switch (_ancestryChain.OnParentSet(elem, relativeSource))
 			{
-				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
-			}
-			else
-			{
-				binding.Unapply();
-				binding.Apply(null, target, _targetProperty, false, _specificity);
+				case RelativeSourceAncestryChain.ParentChange.Invalid:
+					binding.Unapply();
+					break;
+				case RelativeSourceAncestryChain.ParentChange.Truncated:
+					// Force the binding expression to resolve to null
+					// for now, until someone in the chain gets a new
+					// non-null parent.
+					DisconnectSource();
+					ApplyCore(null, target, _targetProperty, false, _specificity);
+					break;
+				case RelativeSourceAncestryChain.ParentChange.Extended:
+					binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+					break;
+				default:
+					binding.Unapply();
+					binding.Apply(null, target, _targetProperty, false, _specificity);
+					break;
 			}
 		}
 

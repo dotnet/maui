@@ -68,6 +68,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the collection of <see cref="BindingBase"/> objects whose values are combined by this multi-binding.
 		/// </summary>
+		/// <remarks>
+		/// Each binding updates a property of type <see cref="object"/>, a <see cref="BindableProperty{T}"/> of <see cref="object"/>, so a
+		/// slim compiled binding of <see cref="object"/> values can be one of them through <see cref="Internals.BindingSlimAdapter"/>.
+		/// </remarks>
 		public IList<BindingBase> Bindings
 		{
 			get => _bindings ?? (_bindings = new List<BindingBase>());
@@ -195,7 +199,8 @@ namespace Microsoft.Maui.Controls
 					{
 						var binding = Bindings[i];
 						binding.RelativeSourceTargetOverride = targetObject as Element;
-						var bp = _bpProxies[i] = BindableProperty.Create($"mb-proxy{i}", typeof(object), typeof(MultiBinding), null, bindingMode, propertyChanged: OnBindingChanged);
+						// Typed, so that a slim binding (BindingSlimAdapter) can update it.
+						var bp = _bpProxies[i] = BindableProperty<object>.CreateCompatible($"mb-proxy{i}", typeof(MultiBinding), null, bindingMode, propertyChanged: OnBindingChanged);
 						_proxyObject.SetBinding(bp, binding);
 					}
 					_applying = false;
@@ -205,8 +210,7 @@ namespace Microsoft.Maui.Controls
 
 			if (ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty))
 			{
-				// When bound to BindingContextProperty, the context passed in is the target's own BindingContext
-				// (i.e. the result of this binding); the inherited context is stored in Context instead (#10792).
+				// When bound to BindingContextProperty, the context passed in is the one inherited from the parent (#10792).
 				// The target value is computed right below, so don't let each child binding update it on its own.
 				// This is restricted to BindingContext: for other targets, child updates must keep flowing so that
 				// a value previously written at ManualValueSetter specificity gets replaced by the new context's one.
@@ -214,7 +218,7 @@ namespace Microsoft.Maui.Controls
 				_applying = true;
 				try
 				{
-					_proxyObject.BindingContext = Context ?? context;
+					_proxyObject.BindingContext = context;
 				}
 				finally
 				{

@@ -30,13 +30,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <remarks>
 		/// Setters at or above <see cref="SetterSpecificity.FromBinding"/> (such as visual state setters) keep the
-		/// binding path, because <see cref="BindableObject.SetBinding(BindableProperty, BindingBase, SetterSpecificity)"/>
+		/// binding path, because <see cref="BindableObject.SetBinding(BindableProperty, IBinding, SetterSpecificity)"/>
 		/// demotes higher manual values for those.
 		/// </remarks>
 		internal static bool CanApply(BindableObject target, BindableProperty property, object? value, SetterSpecificity specificity, out Element element, out AppThemeBinding values)
 		{
 			if (target is Element e && value is AppThemeBinding binding && specificity < SetterSpecificity.FromBinding &&
-				property != BindableObject.BindingContextProperty && !property.IsReadOnly && property.BindingChanging is null &&
+				property != BindableObject.BindingContextProperty && !property.IsReadOnly &&
 				binding.HasOnlyConstantValues && !e.GetIsBound(property) &&
 				(e.AppThemeSetterValues?.IndexOf(property) ?? -1) < 0)
 			{
