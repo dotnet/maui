@@ -2,6 +2,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using Microsoft.Maui.ApplicationModel;
 
 namespace Microsoft.Maui.Controls
 {
@@ -42,12 +43,17 @@ namespace Microsoft.Maui.Controls
 						}
 					}
 
-					resources[AppThemeBinding.AppThemeResource] = app.RequestedTheme;
+					resources[AppThemeBinding.AppThemeResource] = BoxAppTheme(app.RequestedTheme);
 				}
 
 				element = element.Parent;
 			}
 		}
+
+		static readonly object[] s_boxedAppThemes = { AppTheme.Unspecified, AppTheme.Light, AppTheme.Dark };
+
+		static object BoxAppTheme(AppTheme theme)
+			=> (uint)theme < (uint)s_boxedAppThemes.Length ? s_boxedAppThemes[(int)theme] : theme;
 
 		internal static void MergeStyleClass(Dictionary<string, object> resources, string key, object styles)
 		{
