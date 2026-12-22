@@ -292,6 +292,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BrushAttachmentSnapshotSurvivesReentrantAndLaterAttachments()
+		{
+			var color = Colors.Yellow;
+			var parent = new ContentView();
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			var owner = new ContentView { Parent = parent };
+			owner.SetDynamicResource(VisualElement.BackgroundColorProperty, "color");
+			var other = new ContentView { Parent = parent };
+			ResourcesChangedEventArgs captured = null;
+			((IElementDefinition)owner).AddResourcesChangedListener((_, args) =>
+			{
+				captured = args;
+				color = Colors.Blue;
+				other.Background = new SolidColorBrush(Colors.Transparent);
+			});
+			var otherColors = new List<object>();
+			((IElementDefinition)other).AddResourcesChangedListener((_, args) =>
+				otherColors.Add(args.ResolveValue("color")));
+
+			color = Colors.Red;
+			owner.Background = new SolidColorBrush(Colors.Transparent);
+			color = Colors.Green;
+			other.Background = new SolidColorBrush(Colors.Green);
+
+			Assert.Equal(new object[] { Colors.Blue, Colors.Green }, otherColors);
+			Assert.Equal(Colors.Red, owner.BackgroundColor);
+			Assert.Equal("color", Assert.Single(captured.Keys));
+			Assert.Equal(Colors.Red, captured.ResolveValue("color"));
+		}
+
+		[Fact]
 		public void BrushAttachmentDoesNotSendAnEmptyOrdinaryNotificationToDescendants()
 		{
 			var parent = new ContentView();
@@ -377,6 +408,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			owner.Stroke = new SolidColorBrush(Colors.Transparent);
 
 			Assert.Equal(Colors.Blue, fill.Color);
+		}
+
+		[Fact]
+		public void AttachingBrushRefreshesDynamicResourcesOnExistingGradientStops()
+		{
+			var color = Colors.Red;
+			var parent = new ContentView();
+			var stop = new GradientStop();
+			stop.SetDynamicResource(GradientStop.ColorProperty, "color");
+			var fill = new LinearGradientBrush { GradientStops = { stop } };
+			var owner = new Microsoft.Maui.Controls.Shapes.Rectangle { Parent = parent, Fill = fill };
+			parent.Resources.AddFactory("color", () => color, shared: false);
+			Assert.Equal(Colors.Red, stop.Color);
+
+			color = Colors.Blue;
+			owner.Stroke = new SolidColorBrush(Colors.Transparent);
+
+			Assert.Equal(Colors.Blue, stop.Color);
 		}
 
 		[Theory]

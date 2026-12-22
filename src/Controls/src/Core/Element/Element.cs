@@ -1115,6 +1115,10 @@ namespace Microsoft.Maui.Controls
 				ResourcesChangedEventArgs e;
 				if (values is Dictionary<string, object> snapshot)
 				{
+					// Listeners can retain the notification after the brush refresh returns its buffer.
+					if (snapshot is BrushResourceBuffer)
+						snapshot = new Dictionary<string, object>(snapshot, snapshot.Comparer);
+
 					// Descendants can look up their own keys in the snapshot instead of scanning all of them.
 					e = new ResourcesChangedEventArgs(snapshot.Keys, key => snapshot.TryGetValue(key, out var value) ? value : null);
 				}
@@ -1174,6 +1178,12 @@ namespace Microsoft.Maui.Controls
 
 		Func<string, object> _resourceKeyResolver;
 
+		const int MaxReusableBrushResourceCount = 1024;
+		[ThreadStatic]
+		static BrushResourceBuffer t_brushResourceBuffer;
+
+		sealed class BrushResourceBuffer() : Dictionary<string, object>(StringComparer.Ordinal);
+
 		internal void RefreshResourcesOnBrushAttachment()
 		{
 			if (!this.HasResourceScope())
@@ -1195,8 +1205,22 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			// Callbacks can consume keys that had no registrations before this refresh.
-			OnParentResourcesChanged(this.GetMergedResources());
+			// Capture all values before callbacks: they can consume keys not yet registered.
+			var resources = t_brushResourceBuffer ?? new BrushResourceBuffer();
+			t_brushResourceBuffer = null;
+			try
+			{
+				this.CollectMergedResources(resources);
+				OnParentResourcesChanged(resources);
+			}
+			finally
+			{
+				if (resources.Count <= MaxReusableBrushResourceCount)
+				{
+					resources.Clear();
+					t_brushResourceBuffer ??= resources;
+				}
+			}
 		}
 
 		object ResolveResourceKey(string key)

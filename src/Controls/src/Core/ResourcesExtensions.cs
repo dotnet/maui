@@ -12,9 +12,11 @@ namespace Microsoft.Maui.Controls
 			return GetMergedResources(element, null);
 		}
 
-		static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element, HashSet<string> requestedKeys)
+		internal static void CollectMergedResources(this IElementDefinition element, Dictionary<string, object> resources)
+			=> GetMergedResources(element, null, resources);
+
+		static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element, HashSet<string> requestedKeys, Dictionary<string, object> resources = null)
 		{
-			Dictionary<string, object> resources = null;
 			while (element != null)
 			{
 				var ve = element as IResourcesProvider;
