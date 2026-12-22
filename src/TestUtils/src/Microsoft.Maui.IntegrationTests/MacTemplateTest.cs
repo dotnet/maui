@@ -134,6 +134,10 @@ public class MacTemplateTest : BaseTemplateTests
 		File.WriteAllText(Path.Combine(projectDir, "Resources", "Raw", "appsettings.json"), json);
 		FileUtilities.ReplaceInFile(projectFile, "</Project>",
 			"""
+			  <PropertyGroup>
+			    <!-- Resolve the resource from the project without adding Link metadata that would bypass the cleanup. -->
+			    <ResolveResourceItemsRelativeToProject>true</ResolveResourceItemsRelativeToProject>
+			  </PropertyGroup>
 			  <Target Name="_AssertRawJsonContentSurvivesMauiCleanup" AfterTargets="_RemoveDuplicateAppleMauiAssetContent">
 			    <ItemGroup>
 			      <_RawJsonContent Include="@(Content)" Condition="'%(Content.Filename)' == 'appsettings' and '%(Content.Extension)' == '.json'" />
