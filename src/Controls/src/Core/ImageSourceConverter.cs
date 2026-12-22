@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls
 			var strValue = value?.ToString();
 			if (strValue is not null)
 			{
-				return Uri.TryCreate(strValue, UriKind.Absolute, out Uri? uri) && uri.Scheme != "file" ? ImageSource.FromUri(uri) : ImageSource.FromFile(strValue);
+				return ImageSource.FromFileOrUri(strValue);
 			}
 
 			throw new InvalidOperationException(string.Format("Cannot convert \"{0}\" into {1}", strValue, typeof(ImageSource)));
