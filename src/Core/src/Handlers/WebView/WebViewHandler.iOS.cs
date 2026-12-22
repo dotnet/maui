@@ -442,6 +442,7 @@ namespace Microsoft.Maui.Handlers
 					cookie.Value = nativeCookie.Value;
 					cookie.HttpOnly = nativeCookie.IsHttpOnly;
 					cookie.Secure = nativeCookie.IsSecure;
+					cookie.Expires = GetCookieExpiration(nativeCookie);
 				}
 			}
 
@@ -585,13 +586,16 @@ namespace Microsoft.Maui.Handlers
 			cookie.Domain.AsSpan().TrimStart('.').Equals(nativeCookie.Domain.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
 			string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal);
 
+		static DateTime GetCookieExpiration(NSHttpCookie cookie) =>
+			cookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue;
+
 		static void ImportCookie(CookieContainer jar, Uri uri, NativeCookieEntry nativeCookie)
 		{
 			var cookie = new Cookie(nativeCookie.Name, nativeCookie.Cookie.Value, nativeCookie.Path)
 			{
 				Secure = nativeCookie.Cookie.IsSecure,
 				HttpOnly = nativeCookie.Cookie.IsHttpOnly,
-				Expires = nativeCookie.Cookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue,
+				Expires = GetCookieExpiration(nativeCookie.Cookie),
 			};
 			if (nativeCookie.Domain.StartsWith('.'))
 				cookie.Domain = nativeCookie.Domain;

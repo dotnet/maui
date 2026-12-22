@@ -197,18 +197,23 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task AppleResponseCookieUpdatesFlagsOnExistingManagedCookie()
+		public async Task AppleResponseCookieUpdatesFlagsAndExpiryOnExistingManagedCookie()
 		{
 			SetupBuilder();
 			var domain = $"{Guid.NewGuid():N}.example.test";
 			var uri = new Uri($"https://{domain}/");
 			var jar = new CookieContainer();
-			jar.Add(uri, new Cookie("session", "old", "/") { HttpOnly = true });
+			var originalExpiry = DateTime.UtcNow.AddMinutes(10);
+			jar.Add(uri, new Cookie("session", "old", "/") { HttpOnly = true, Expires = originalExpiry });
 			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
-				using var updated = new NSHttpCookie(new Cookie("session", "new", "/", domain) { Secure = true });
+				using var updated = new NSHttpCookie(new Cookie("session", "new", "/", domain)
+				{
+					Secure = true,
+					Expires = originalExpiry.AddHours(1),
+				});
 				await store.SetCookieAsync(updated);
 				try
 				{
@@ -221,6 +226,10 @@ namespace Microsoft.Maui.DeviceTests
 					var native = Assert.Single(await store.GetAllCookiesAsync(), cookie => cookie.Domain == domain && cookie.Name == "session");
 					Assert.False(native.IsHttpOnly);
 					Assert.True(native.IsSecure);
+					var nativeExpiry = native.ExpiresDate;
+					Assert.NotNull(nativeExpiry);
+					Assert.True(managed.Expires > originalExpiry);
+					Assert.Equal((DateTime)nativeExpiry, managed.Expires);
 				}
 				finally
 				{
