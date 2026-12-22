@@ -5,6 +5,8 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class LineHandler : ShapeViewHandler
 	{
+		internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
+
 		public static new IPropertyMapper<Line, IShapeViewHandler> Mapper = new PropertyMapper<Line, IShapeViewHandler>(ShapeViewHandler.Mapper)
 		{
 			[nameof(Line.X1)] = MapX1,

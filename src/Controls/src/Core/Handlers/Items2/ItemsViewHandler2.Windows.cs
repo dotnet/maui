@@ -28,6 +28,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// </summary>
 public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WItemsView> where TItemsView : ItemsView
 {
+	internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
+
 	/// <summary>
 	/// Alignment ratio that positions the item at the start (top/left) of the viewport.
 	/// </summary>

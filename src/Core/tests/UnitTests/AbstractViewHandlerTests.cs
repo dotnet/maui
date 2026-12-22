@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
@@ -205,10 +207,18 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(new Rect(1, 2, 3, 4), Assert.IsType<Rect>(handler.FrameArgs));
 		}
 
-		[Fact]
-		public void InvokeFrameDoesNotBoxTheBuiltInBoxViewFrame()
+		public static IEnumerable<object[]> ControlsShapeHandlers() => new[]
 		{
-			var handler = CreateBoxViewHandler();
+			new object[] { (Func<ShapeViewHandler>)(() => new BoxViewHandler()), new BoxView() },
+			new object[] { (Func<ShapeViewHandler>)(() => new RectangleHandler()), new Maui.Controls.Shapes.Rectangle() },
+			new object[] { (Func<ShapeViewHandler>)(() => new LineHandler()), new Maui.Controls.Shapes.Line() },
+		};
+
+		[Theory]
+		[MemberData(nameof(ControlsShapeHandlers))]
+		public void InvokeFrameDoesNotBoxTheFrameOfBuiltInControlsHandlers(Func<ShapeViewHandler> createHandler, IView view)
+		{
+			var handler = CreateShapeViewHandler(createHandler, view);
 			var frame = new Rect(1, 2, 3, 4);
 
 			for (var i = 0; i < 100; i++)
@@ -224,6 +234,29 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void ControlsViewHandlersUseTheFrameFastPathAndDoNotOverrideInvoke()
+		{
+			// ViewHandler.InvokeFrame skips boxing the frame for handler types declared in Controls, which is only safe
+			// while none of them can intercept Invoke.
+			var controls = typeof(BoxViewHandler).Assembly;
+			var handlerTypes = controls.GetTypes().Where(typeof(ViewHandler).IsAssignableFrom).ToList();
+			Assert.Contains(typeof(BoxViewHandler), handlerTypes);
+
+			foreach (var type in handlerTypes)
+			{
+				var invoke = type.GetMethod(nameof(ElementHandler.Invoke), new[] { typeof(string), typeof(object) });
+				Assert.True(invoke.DeclaringType == typeof(ElementHandler), $"{type} overrides Invoke");
+
+				var map = type.GetInterfaceMap(typeof(IElementHandler));
+				var target = map.TargetMethods[Array.IndexOf(map.InterfaceMethods, typeof(IElementHandler).GetMethod(nameof(IElementHandler.Invoke)))];
+				Assert.True(target.DeclaringType == typeof(ElementHandler), $"{type} reimplements IElementHandler.Invoke");
+
+				var optIn = type.GetProperty(nameof(ViewHandler.IsFrameworkHandlerType), BindingFlags.Instance | BindingFlags.NonPublic).GetMethod;
+				Assert.True(optIn.DeclaringType.Assembly == controls, $"{type} doesn't opt into the Frame fast path");
+			}
+		}
+
+		[Fact]
 		public void InvokeFrameGivesTheFrameToACustomizedBoxViewCommand()
 		{
 			var previousMapper = ShapeViewHandler.CommandMapper;
@@ -233,7 +266,7 @@ namespace Microsoft.Maui.UnitTests
 			ShapeViewHandler.CommandMapper = mapper;
 			try
 			{
-				var handler = CreateBoxViewHandler();
+				var handler = CreateShapeViewHandler(() => new BoxViewHandler(), new BoxView());
 				var frame = new Rect(1, 2, 3, 4);
 
 				ViewHandler.InvokeFrame(handler, frame);
@@ -257,14 +290,14 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Equal(frame, Assert.IsType<Rect>(handler.FrameArgs));
 		}
 
-		static BoxViewHandler CreateBoxViewHandler()
+		static ShapeViewHandler CreateShapeViewHandler(Func<ShapeViewHandler> createHandler, IView view)
 		{
 			var previousFactory = ShapeViewHandler.PlatformViewFactory;
 			ShapeViewHandler.PlatformViewFactory = _ => new object();
 			try
 			{
-				var handler = new BoxViewHandler();
-				handler.SetVirtualView(new BoxView());
+				var handler = createHandler();
+				handler.SetVirtualView(view);
 				return handler;
 			}
 			finally

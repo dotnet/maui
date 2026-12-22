@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public abstract partial class ItemsViewHandler<TItemsView> where TItemsView : ItemsView
 	{
+		internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
+
 		public ItemsViewHandler() : base(ItemsViewMapper)
 		{
 
