@@ -227,6 +227,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HeaderSourceIsRestoredAfterWebContentProcessTerminates()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = CreateWebViewWithHeaders(url);
+			var loaded = WaitForNavigatedAsync(webView, url);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var restored = WaitForNavigatedAsync(webView, url);
+				KillWebContentProcess(handler.PlatformView);
+				await restored;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();

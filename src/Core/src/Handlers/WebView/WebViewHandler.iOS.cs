@@ -220,7 +220,7 @@ namespace Microsoft.Maui.Handlers
 
 		// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them,
 		// so that Reload() behaves the same on every platform. Loading the current URL again replaces its history entry.
-		bool ReloadWithRequestHeaders()
+		internal bool ReloadWithRequestHeaders()
 		{
 			if (PlatformView is not MauiWKWebView webView || webView.Url is not { } nsUrl)
 				return false;

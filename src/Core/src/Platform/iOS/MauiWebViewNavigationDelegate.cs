@@ -343,7 +343,13 @@ namespace Microsoft.Maui.Platform
 			LastProcessTerminationReload = now;
 
 			// Restore an HTML source only while its document is shown; a page the user moved on to reloads itself.
-			if (webView is MauiWKWebView { HtmlUrl: { } htmlUrl } && webView.Url?.AbsoluteString?.Split('#')[0] is { } url && url != htmlUrl)
+			bool movedOnFromHtml = webView is MauiWKWebView { HtmlUrl: { } htmlUrl } &&
+				webView.Url?.AbsoluteString?.Split('#')[0] is { } url && url != htmlUrl;
+			if ((movedOnFromHtml || !WebViewExtensions.IsHtmlSource(virtualView.Source)) &&
+				handler is WebViewHandler webViewHandler && webViewHandler.ReloadWithRequestHeaders())
+				return;
+
+			if (movedOnFromHtml)
 				webView.Reload();
 			else
 				webView.UpdateReload(virtualView);
