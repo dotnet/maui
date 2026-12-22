@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool _firstActivated;
 
+		readonly Dictionary<Page, NavigationRootManager> _modalNavigationRoots = new();
+
 		// Tracks the AppWindow subscription used to update the top modal's title bar
 		// when the user enters or exits full-screen while a modal is visible.
 		AppWindow? _appWindowForPresenterChanges;
@@ -49,20 +51,13 @@ namespace Microsoft.Maui.Controls.Platform
 			_firstActivated = false;
 			UnsubscribeFromPresenterChanges();
 
-			if (!_useBuiltInPlatform)
-				return;
-
-			// This runs before the shared lifecycle handlers clear the platform stack.
-			// Unlike the main root, modal roots are not disconnected by the window handler.
-			for (int i = _platformModalPages.Count - 1; i >= 0; i--)
+			// A modal's native root can outlive its page handler.
+			foreach (var modalRoot in _modalNavigationRoots.Values)
 			{
-				var modalRoot = _platformModalPages[i].Handler?.MauiContext?.GetNavigationRootManager();
-				if (modalRoot is not null)
-				{
-					modalRoot.SetTitleBar(null, null);
-					modalRoot.Disconnect();
-				}
+				modalRoot.SetTitleBar(null, null);
+				modalRoot.Disconnect();
 			}
+			_modalNavigationRoots.Clear();
 		}
 
 		void OnWindowActivated(object? sender, EventArgs e)
@@ -99,20 +94,20 @@ namespace Microsoft.Maui.Controls.Platform
 			if (page is null)
 				return;
 
-			var mauiContext = page.FindMauiContext() ??
-				throw new InvalidOperationException("Maui Context removed from outgoing page too early");
+			if (!_modalNavigationRoots.TryGetValue(page, out var windowManager))
+			{
+				var mauiContext = page.FindMauiContext() ??
+					throw new InvalidOperationException("Maui Context removed from outgoing page too early");
+				windowManager = mauiContext.GetNavigationRootManager();
+			}
 
-			var windowManager = mauiContext.GetNavigationRootManager();
 			Container.RemovePage(windowManager.RootView);
 
 			if (!popping)
 				return;
 
-			page
-				.FindMauiContext()
-				?.GetNavigationRootManager()
-				?.Disconnect();
-
+			windowManager.Disconnect();
+			_modalNavigationRoots.Remove(page);
 			page.DisconnectHandlers();
 		}
 
@@ -163,6 +158,8 @@ namespace Microsoft.Maui.Controls.Platform
 					var windowManager = modalContext.GetNavigationRootManager();
 					if (windowManager is not null)
 					{
+						_modalNavigationRoots.Add(newPage, windowManager);
+
 						// The NavigationRootManager constructor unconditionally reserves 32px for the
 						// title bar based on ExtendsContentIntoTitleBar (true by default). Suppress
 						// this reservation when the app has hidden the title bar (IsVisible = false)

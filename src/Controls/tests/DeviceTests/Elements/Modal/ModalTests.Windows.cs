@@ -303,7 +303,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			WindowRootView firstRoot = null;
 			WindowRootView secondRoot = null;
-			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
 			{
 				await window.Navigation.PushModalAsync(firstModal, animated: false);
 				firstRoot = GetWindowRootView(firstModal.Handler);
@@ -311,9 +311,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				await window.Navigation.PushModalAsync(secondModal, animated: false);
 				secondRoot = GetWindowRootView(secondModal.Handler);
-				Assert.Same(window.TitleBar, secondRoot.TitleBar);
 				Assert.NotNull(firstRoot.AppWindowId);
+
+				secondModal.Handler.DisconnectHandler();
+				Assert.Null(secondModal.Handler);
+				Assert.Same(secondModal, window.Navigation.ModalStack.Last());
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				Assert.Contains(secondRoot, container.CachedChildren);
 				Assert.NotNull(secondRoot.AppWindowId);
+				Assert.Same(window.TitleBar, secondRoot.TitleBar);
 				// The fixture closes the native window with both modals still open.
 			});
 
