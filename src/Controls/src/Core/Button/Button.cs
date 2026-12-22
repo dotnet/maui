@@ -448,7 +448,7 @@ namespace Microsoft.Maui.Controls
 		{
 			ImageSource image = ImageSource;
 			if (image != null)
-				SetInheritedBindingContext(image, BindingContext);
+				Controls.ImageSource.SetInheritedBindingContextCoalesced(image, BindingContext);
 
 			base.OnBindingContextChanged();
 		}

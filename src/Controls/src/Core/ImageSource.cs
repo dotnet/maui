@@ -248,7 +248,38 @@ namespace Microsoft.Maui.Controls
 
 		protected void OnSourceChanged()
 		{
+			if (_sourceChangeDeferrals > 0)
+			{
+				_hasDeferredSourceChange = true;
+				return;
+			}
+
 			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+		}
+
+		int _sourceChangeDeferrals;
+		bool _hasDeferredSourceChange;
+
+		/// <summary>
+		/// Applies an inherited binding context and raises <see cref="SourceChanged"/> at most once,
+		/// after all the bindings were applied, so that consumers don't load intermediate sources
+		/// (for example the new glyph with the old color) when several bound properties change together.
+		/// </summary>
+		internal static void SetInheritedBindingContextCoalesced(ImageSource source, object context)
+		{
+			source._sourceChangeDeferrals++;
+			try
+			{
+				SetInheritedBindingContext(source, context);
+			}
+			finally
+			{
+				if (--source._sourceChangeDeferrals == 0 && source._hasDeferredSourceChange)
+				{
+					source._hasDeferredSourceChange = false;
+					source.OnSourceChanged();
+				}
+			}
 		}
 
 		internal event EventHandler SourceChanged

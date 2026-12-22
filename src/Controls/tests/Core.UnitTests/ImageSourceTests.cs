@@ -196,6 +196,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(context, source.BindingContext);
 		}
 
+		record GlyphRow(string Glyph, Microsoft.Maui.Graphics.Color Color);
+
+		static FontImageSource CreateBoundFontImageSource()
+		{
+			var source = new FontImageSource();
+			source.SetBinding(FontImageSource.GlyphProperty, nameof(GlyphRow.Glyph));
+			source.SetBinding(FontImageSource.ColorProperty, nameof(GlyphRow.Color));
+			return source;
+		}
+
+		[Fact]
+		public void ImageRaisesOneSourceChangeWhenSeveralSourceBindingsChangeTogether()
+		{
+			var source = CreateBoundFontImageSource();
+			var image = new Image { Source = source, BindingContext = new GlyphRow("a", Microsoft.Maui.Graphics.Colors.Red) };
+			var observed = new List<(string, Microsoft.Maui.Graphics.Color)>();
+			image.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == Image.SourceProperty.PropertyName)
+					observed.Add((source.Glyph, source.Color));
+			};
+
+			image.BindingContext = new GlyphRow("b", Microsoft.Maui.Graphics.Colors.Blue);
+
+			Assert.Equal([("b", Microsoft.Maui.Graphics.Colors.Blue)], observed);
+
+			// Changes outside a binding context change are still raised immediately and individually.
+			observed.Clear();
+			source.Color = Microsoft.Maui.Graphics.Colors.Green;
+			source.Glyph = "c";
+
+			Assert.Equal([("b", Microsoft.Maui.Graphics.Colors.Green), ("c", Microsoft.Maui.Graphics.Colors.Green)], observed);
+		}
+
+		[Fact]
+		public void ButtonRaisesOneImageSourceChangeWhenSeveralSourceBindingsChangeTogether()
+		{
+			var source = CreateBoundFontImageSource();
+			var button = new Button { ImageSource = source, BindingContext = new GlyphRow("a", Microsoft.Maui.Graphics.Colors.Red) };
+			var count = 0;
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == Button.ImageSourceProperty.PropertyName)
+					count++;
+			};
+
+			button.BindingContext = new GlyphRow("b", Microsoft.Maui.Graphics.Colors.Blue);
+
+			Assert.Equal(1, count);
+			Assert.Equal("b", source.Glyph);
+			Assert.Equal(Microsoft.Maui.Graphics.Colors.Blue, source.Color);
+		}
+
 		[Fact]
 		public void ImplicitCastOnAbsolutePathsShouldCreateAFileImageSource()
 		{
