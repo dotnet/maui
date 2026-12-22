@@ -27,11 +27,7 @@ namespace Microsoft.Maui.Controls.Platform
 		partial void InitializePlatform()
 		{
 			_window.Created += (_, _) => SyncModalStackWhenPlatformIsReady();
-			_window.Destroying += (_, _) =>
-			{
-				_firstActivated = false;
-				UnsubscribeFromPresenterChanges();
-			};
+			_window.Destroying += (_, _) => DisconnectPlatformWindow();
 			_window.Activated += OnWindowActivated;
 			_window.HandlerChanging += OnPlatformWindowHandlerChanging;
 		}
@@ -44,8 +40,28 @@ namespace Microsoft.Maui.Controls.Platform
 			// is resynced after the handler is reconnected.
 			if (e.OldHandler is not null)
 			{
-				_firstActivated = false;
-				UnsubscribeFromPresenterChanges();
+				DisconnectPlatformWindow();
+			}
+		}
+
+		void DisconnectPlatformWindow()
+		{
+			_firstActivated = false;
+			UnsubscribeFromPresenterChanges();
+
+			if (!_useBuiltInPlatform)
+				return;
+
+			// This runs before the shared lifecycle handlers clear the platform stack.
+			// Unlike the main root, modal roots are not disconnected by the window handler.
+			for (int i = _platformModalPages.Count - 1; i >= 0; i--)
+			{
+				var modalRoot = _platformModalPages[i].Handler?.MauiContext?.GetNavigationRootManager();
+				if (modalRoot is not null)
+				{
+					modalRoot.SetTitleBar(null, null);
+					modalRoot.Disconnect();
+				}
 			}
 		}
 

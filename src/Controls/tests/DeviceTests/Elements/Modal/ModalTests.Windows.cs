@@ -288,6 +288,40 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClosingWindowWithOpenModalsDisconnectsTheirTitleBars(bool transparent)
+		{
+			SetupBuilder();
+
+			var window = new Window(new ContentPage()) { TitleBar = new TitleBar { Title = "Modal close" } };
+			var firstModal = new ContentPage();
+			var secondModal = new ContentPage();
+			if (transparent)
+				secondModal.BackgroundColor = Colors.Transparent;
+
+			WindowRootView firstRoot = null;
+			WindowRootView secondRoot = null;
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await window.Navigation.PushModalAsync(firstModal, animated: false);
+				firstRoot = GetWindowRootView(firstModal.Handler);
+				Assert.Same(window.TitleBar, firstRoot.TitleBar);
+
+				await window.Navigation.PushModalAsync(secondModal, animated: false);
+				secondRoot = GetWindowRootView(secondModal.Handler);
+				Assert.Same(window.TitleBar, secondRoot.TitleBar);
+				Assert.NotNull(firstRoot.AppWindowId);
+				Assert.NotNull(secondRoot.AppWindowId);
+				// The fixture closes the native window with both modals still open.
+			});
+
+			Assert.Null(firstRoot.AppWindowId);
+			Assert.Null(secondRoot.AppWindowId);
+			Assert.Null(secondRoot.TitleBar);
+		}
+
 		// In full-screen mode, the NavigationRootManager constructor unconditionally reserves 32px
 		// for the title bar. ModalNavigationManager must suppress this for modal pages.
 		[Fact]
