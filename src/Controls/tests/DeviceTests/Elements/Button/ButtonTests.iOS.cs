@@ -243,7 +243,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				nativeButton.SetImage(template, UIControlState.Normal);
 				((ICrossPlatformLayout)button).CrossPlatformMeasure(60, 60);
-				nativeButton.LayoutIfNeeded();
 
 				var resized = nativeButton.ImageView.Image;
 				Assert.NotNull(resized);

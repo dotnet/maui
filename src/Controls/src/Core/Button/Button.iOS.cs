@@ -293,9 +293,14 @@ namespace Microsoft.Maui.Controls
 			return (horizontalSpace, verticalSpace);
 		}
 
-		static UIImage GetLayoutImage(UIButton platformButton) =>
+		static UIImage GetLayoutImage(UIButton platformButton)
+		{
 			// A configured button may still report its previously rendered image after SetImage.
-			platformButton.ImageForState(platformButton.State) ?? platformButton.CurrentImage;
+			var state = platformButton.State;
+			return platformButton.ImageForState(state) ??
+				(state == UIControlState.Normal ? null : platformButton.ImageForState(UIControlState.Normal)) ??
+				platformButton.CurrentImage;
+		}
 
 		bool ResizeImageDuringMeasure(UIButton platformButton, UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
 		{
@@ -373,6 +378,13 @@ namespace Microsoft.Maui.Controls
 					resizedImage = resizedImage?.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
 
 				platformButton.SetImage(resizedImage, UIControlState.Normal);
+				if (resizedImage?.RenderingMode == UIImageRenderingMode.AlwaysTemplate)
+				{
+					// Publish the resized template before SizeChanged observers read the native image view.
+					platformButton.ApplyPendingConfigurationUpdate();
+					platformButton.LayoutIfNeeded();
+				}
+
 				return true;
 			}
 			catch (Exception)
