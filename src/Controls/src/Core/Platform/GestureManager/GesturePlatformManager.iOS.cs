@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls.Platform
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 
 		readonly Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>> _gestureRecognizers = new Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>>();
-		Dictionary<UIGestureRecognizer, bool>? _itemTapCancellationDefaults;
+		Dictionary<UIGestureRecognizer, (bool CancelsTouches, bool DelaysTouchesEnded)>? _itemTapTouchDefaults;
 		readonly List<INativeObject> _interactions = new List<INativeObject>();
 		readonly IPlatformViewHandler _handler;
 		readonly View _view;
@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
-			_itemTapCancellationDefaults?.Clear();
+			_itemTapTouchDefaults?.Clear();
 
 			if (_view is IEntry entry &&
 				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField &&
@@ -1021,7 +1021,7 @@ namespace Microsoft.Maui.Controls.Platform
 						continue;
 
 					PlatformView?.RemoveGestureRecognizer(uiRecognizer);
-					_itemTapCancellationDefaults?.Remove(uiRecognizer);
+					_itemTapTouchDefaults?.Remove(uiRecognizer);
 
 					if (TryGetSwipeGestureRecognizer(gestureRecognizer, out SwipeGestureRecognizer? swipeGestureRecognizer) &&
 						swipeGestureRecognizer != null)
@@ -1164,13 +1164,16 @@ namespace Microsoft.Maui.Controls.Platform
 						platformView.GetParentOfType<UICollectionViewCell>() is { } cell &&
 						cell.GetParentOfType<UICollectionView>()?.IndexPathForCell(cell) is not null)
 					{
-						manager._itemTapCancellationDefaults ??= new();
-						manager._itemTapCancellationDefaults.TryAdd(recognizer, recognizer.CancelsTouchesInView);
+						manager._itemTapTouchDefaults ??= new();
+						manager._itemTapTouchDefaults.TryAdd(recognizer, (recognizer.CancelsTouchesInView, recognizer.DelaysTouchesEnded));
 						recognizer.CancelsTouchesInView = false;
+						// Deliver the first release while a double-tap recognizer is still waiting.
+						recognizer.DelaysTouchesEnded = false;
 					}
-					else if (manager._itemTapCancellationDefaults?.Remove(recognizer, out var cancelsTouches) == true)
+					else if (manager._itemTapTouchDefaults?.Remove(recognizer, out var defaults) == true)
 					{
-						recognizer.CancelsTouchesInView = cancelsTouches;
+						recognizer.CancelsTouchesInView = defaults.CancelsTouches;
+						recognizer.DelaysTouchesEnded = defaults.DelaysTouchesEnded;
 					}
 				}
 

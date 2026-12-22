@@ -49,6 +49,21 @@ public class Issue28449 : _IssuesUITest
 			AssertSelection("null", "0", "Normal", "Normal");
 	}
 
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView)]
+	public void ItemRootTapThenDoubleTapMovesSelection()
+	{
+		Configure(2, "Single");
+
+		App.Tap("FirstItem");
+		AssertSelection("FirstItem", "1", "Selected", "Normal");
+		AssertText("Tapped", "0");
+
+		App.DoubleTap("SecondItem");
+		AssertText("Tapped", "1");
+		AssertSelection("SecondItem", "2", "Normal", "Selected");
+	}
+
 	void Configure(int taps, string mode)
 	{
 		var id = $"Configure{taps}{mode}";
