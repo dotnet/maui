@@ -1291,6 +1291,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CancelingHeaderRefreshDoesNotDispatchRequest()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = CreateWebViewWithHeaders(url);
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				int refreshes = 0;
+				webView.Navigating += (_, args) =>
+				{
+					if (args.NavigationEvent == WebNavigationEvent.Refresh)
+					{
+						refreshes++;
+						args.Cancel = true;
+					}
+				};
+
+				webView.Reload();
+
+				Assert.Equal(1, refreshes);
+				Assert.Null(handler.RequestHeaders?.PendingScope);
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+			});
+		}
+
+		[Fact]
 		public async Task ReentrantRequestDelegateLoadKeepsNewRequest()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
