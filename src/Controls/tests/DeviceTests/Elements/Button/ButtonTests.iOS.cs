@@ -224,6 +224,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task BitmapButtonPreservesTemplateImageWhenMeasuredBeforeNativeLayout()
+		{
+			var button = new Button { Padding = 0 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(100, 50));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 100, 50)));
+				using var original = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				using var template = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+				nativeButton.Frame = new CGRect(0, 0, 120, 70);
+				nativeButton.SetImage(original, UIControlState.Normal);
+				nativeButton.LayoutIfNeeded();
+				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, nativeButton.ImageView.Image?.RenderingMode);
+
+				nativeButton.SetImage(template, UIControlState.Normal);
+				((ICrossPlatformLayout)button).CrossPlatformMeasure(60, 60);
+				nativeButton.LayoutIfNeeded();
+
+				var resized = nativeButton.ImageView.Image;
+				Assert.NotNull(resized);
+				Assert.InRange((double)resized.Size.Width, 59.9, 60.1);
+				Assert.Equal(UIImageRenderingMode.AlwaysTemplate, resized.RenderingMode);
+			});
+		}
+
 		[Theory]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Top)]
 		[InlineData(Button.ButtonContentLayout.ImagePosition.Bottom)]

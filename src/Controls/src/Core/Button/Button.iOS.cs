@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Controls
 			if (padding.IsNaN)
 				padding = ButtonHandler.DefaultPadding;
 
-			var image = platformButton.CurrentImage;
+			var image = GetLayoutImage(platformButton);
 			var hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
 
 			UpdateContentLayout(platformButton, layout, padding, borderWidth, image is not null && hasTitle);
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (ResizeImageDuringMeasure(platformButton, image, padding, layout, borderWidth, hasTitle, widthConstraint, heightConstraint))
 				{
-					image = platformButton.CurrentImage;
+					image = GetLayoutImage(platformButton);
 				}
 
 				imageSize = image?.Size;
@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Controls
 			var layout = button.ContentLayout;
 			var borderWidth = button.BorderWidth < 0 ? 0 : button.BorderWidth;
 
-			var image = platformButton.CurrentImage;
+			var image = GetLayoutImage(platformButton);
 			var hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
 			var padding = button.Padding;
 			if (padding.IsNaN)
@@ -278,6 +278,10 @@ namespace Microsoft.Maui.Controls
 
 			return (horizontalSpace, verticalSpace);
 		}
+
+		static UIImage GetLayoutImage(UIButton platformButton) =>
+			// A configured button may still report its previously rendered image after SetImage.
+			platformButton.ImageForState(platformButton.State) ?? platformButton.CurrentImage;
 
 		bool ResizeImageDuringMeasure(UIButton platformButton, UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
 		{
