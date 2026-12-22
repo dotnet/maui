@@ -579,20 +579,22 @@ namespace Microsoft.Maui.Controls
 				&& (specificity == SetterSpecificity.ManualValueSetter || (!currentlyApplying && specificity.IsBinding)))
 				RemoveDynamicResource(property);
 
+			BindingBase binding = context.Bindings.GetValue();
+			if (!currentlyApplying &&
+				CanWriteBack(context, binding, bindingUpdate.Binding, bindingUpdate.SourceVersion, !sameValue, !sameValue) &&
+				(bindingUpdate.Binding is null || bindingUpdate.WasCoerced || !IsSameValue(property, context.GetValue(), bindingUpdate.RequestedValue)))
+			{
+				_applying = true;
+				binding.Apply(true);
+				_applying = false;
+			}
+			else if (currentlyApplying && !sameValue)
+			{
+				context.HasStaleBindingWrite = false;
+			}
+
 			if (!sameValue)
 			{
-				BindingBase binding = context.Bindings.GetValue();
-				if (binding != null && !currentlyApplying &&
-					(bindingUpdate.Binding is null ||
-						(ReferenceEquals(binding, bindingUpdate.Binding) &&
-							(bindingUpdate.WasCoerced || !IsSameValue(property, context.GetValue(), bindingUpdate.RequestedValue)) &&
-							binding.SourceVersion == bindingUpdate.SourceVersion)))
-				{
-					_applying = true;
-					binding.Apply(true);
-					_applying = false;
-				}
-
 				OnBindablePropertySet(property, original, value);
 			}
 			else if (_tracksPropertySets)

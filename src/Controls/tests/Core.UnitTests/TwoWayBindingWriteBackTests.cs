@@ -266,17 +266,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(Kind.Reflection, false)]
-		[InlineData(Kind.CompiledHandlers, false)]
-		[InlineData(Kind.CompiledSubscriber, false)]
-		[InlineData(Kind.Reflection, true)]
-		[InlineData(Kind.CompiledHandlers, true)]
-		[InlineData(Kind.CompiledSubscriber, true)]
-		public void CoercedSourceUpdateDoesNotWriteToNewBindingContext(Kind kind, bool useStyleSpecificity)
+		[InlineData(Kind.Reflection, false, 5)]
+		[InlineData(Kind.CompiledHandlers, false, 5)]
+		[InlineData(Kind.CompiledSubscriber, false, 5)]
+		[InlineData(Kind.Reflection, true, 5)]
+		[InlineData(Kind.CompiledHandlers, true, 5)]
+		[InlineData(Kind.CompiledSubscriber, true, 5)]
+		[InlineData(Kind.Reflection, false, 30)]
+		[InlineData(Kind.CompiledHandlers, false, 30)]
+		[InlineData(Kind.CompiledSubscriber, false, 30)]
+		[InlineData(Kind.Reflection, true, 30)]
+		[InlineData(Kind.CompiledHandlers, true, 30)]
+		[InlineData(Kind.CompiledSubscriber, true, 30)]
+		public void CoercedSourceUpdateDoesNotWriteToNewBindingContext(Kind kind, bool useStyleSpecificity, double replacementAmount)
 		{
 			var original = new ViewModel("original");
 			var replacement = new ViewModel("replacement", notifyOnAmountWrite: false);
-			replacement.UpdateAmount(5);
+			replacement.UpdateAmount(replacementAmount);
 			var stepper = new Stepper { Maximum = 10, BindingContext = original };
 			var binding = CreateAmountBinding(kind);
 			if (useStyleSpecificity)
@@ -296,14 +302,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			stepper.PropertyChanging += SwitchContext;
 			original.UpdateAmount(20);
 
-			Assert.Equal(5, stepper.Value);
-			Assert.Equal(5, replacement.Amount);
 			Assert.Empty(original.AmountWrites);
-			Assert.Empty(replacement.AmountWrites);
+			if (replacementAmount > stepper.Maximum)
+			{
+				Assert.Equal(10, stepper.Value);
+				Assert.Equal(10, replacement.Amount);
+				Assert.Equal(new[] { 10d }, replacement.AmountWrites);
+			}
+			else
+			{
+				Assert.Equal(5, stepper.Value);
+				Assert.Equal(5, replacement.Amount);
+				Assert.Empty(replacement.AmountWrites);
 
-			replacement.UpdateAmount(30);
-			Assert.Equal(10, stepper.Value);
-			Assert.Equal(new[] { 10d }, replacement.AmountWrites);
+				replacement.UpdateAmount(30);
+				Assert.Equal(10, stepper.Value);
+				Assert.Equal(new[] { 10d }, replacement.AmountWrites);
+			}
 		}
 
 		[Theory]

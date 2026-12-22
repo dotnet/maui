@@ -23,8 +23,9 @@ namespace Microsoft.Maui.Controls
 		object _fallbackValue;
 		WeakReference<Element> _relativeSourceTargetOverride;
 
-		// Changing or disconnecting the source invalidates write-back from an in-flight target update.
+		// Refreshing the source path or disconnecting it invalidates write-back from an in-flight target update.
 		internal int SourceVersion { get; set; }
+		internal virtual int WriteBackVersion => SourceVersion;
 
 		internal BindingBase()
 		{

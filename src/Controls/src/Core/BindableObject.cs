@@ -1027,6 +1027,7 @@ namespace Microsoft.Maui.Controls
 
 		static bool EndPropertySet(BindablePropertyContext context)
 		{
+			context.HasStaleBindingWrite = false;
 			var attributes = context.Attributes;
 			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | BindableContextAttributes.NotifyWhenSetSettles);
 			return (attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0;
@@ -1231,36 +1232,37 @@ namespace Microsoft.Maui.Controls
 					|| (!currentlyApplying && (specificity == SetterSpecificity.FromHandler || specificity.IsBinding))))
 				RemoveDynamicResource(property);
 
+			bool notify = !silent && (!sameValue || raiseOnEqual);
 			BindingBase binding = context.Bindings.GetValue();
-
-			if (!silent && (!sameValue || raiseOnEqual))
+			// Animated values are presentation only: they never reach a binding source.
+			if (!silent && !currentlyApplying && specificity != SetterSpecificity.Animation &&
+				CanWriteBack(context, binding, bindingUpdate.Binding, bindingUpdate.SourceVersion, !sameValue, notify) &&
+				(bindingUpdate.Binding is null || !IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue)))
 			{
-				// Animated values are presentation only: they never reach a binding source.
-				// Coercion can only write back to the binding and source application that requested the value.
-				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation &&
-					(bindingUpdate.Binding is null ||
-						(ReferenceEquals(binding, bindingUpdate.Binding) &&
-							!IsSameValue(property, values.GetSpecificityAndValue().Value, bindingUpdate.RequestedValue) &&
-							binding.SourceVersion == bindingUpdate.SourceVersion)))
+				_applying = true;
+				try
 				{
-					_applying = true;
-					try
-					{
-						binding.Apply(true);
-					}
-					finally
-					{
-						_applying = currentlyApplying;
-					}
+					binding.Apply(true);
 				}
-
-				OnBindablePropertySet(property, original, value, !sameValue, true);
+				finally
+				{
+					_applying = currentlyApplying;
+				}
 			}
-			else
+			else if (!sameValue && (silent || currentlyApplying || specificity == SetterSpecificity.Animation))
 			{
-				OnBindablePropertySet(property, original, value, !sameValue, false);
+				context.HasStaleBindingWrite = false;
 			}
+			OnBindablePropertySet(property, original, value, !sameValue, notify);
+		}
 
+		static bool CanWriteBack(BindablePropertyContext context, BindingBase binding, BindingBase origin, int sourceVersion, bool changed, bool notify)
+		{
+			bool hadStaleWrite = context.HasStaleBindingWrite;
+			bool stale = origin is not null && (!ReferenceEquals(binding, origin) || origin.WriteBackVersion != sourceVersion);
+			// Keep an equal replay eligible for coercion if a stale source write already published its value.
+			context.HasStaleBindingWrite = stale && (changed || hadStaleWrite) && context.DelayedSetters is { Count: > 0 };
+			return binding is not null && !stale && (notify || (origin is not null && hadStaleWrite));
 		}
 
 		internal static bool ReplacesManualValueWithDynamicResource(BindablePropertyContext context, SetterSpecificity incoming, SetterSpecificity current)
@@ -2153,6 +2155,17 @@ namespace Microsoft.Maui.Controls
 				public Dictionary<SetterSpecificity, object> StyleRequests;
 				public SetterSpecificity NotifyingSetterSpecificity;
 				public SetterSpecificity? DeferredProjectedClear;
+				public bool HasStaleBindingWrite;
+			}
+
+			public bool HasStaleBindingWrite
+			{
+				get => _rare?.HasStaleBindingWrite == true;
+				set
+				{
+					if (_rare is not null)
+						_rare.HasStaleBindingWrite = value;
+				}
 			}
 
 			public SetterSpecificity NotifyingSetterSpecificity => _rare?.NotifyingSetterSpecificity ?? default;
