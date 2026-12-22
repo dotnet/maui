@@ -57,6 +57,17 @@ namespace Microsoft.Maui.Platform
 			materialCheckBox.ButtonIconTintList = themedCheckBox.ButtonIconTintList;
 		}
 
+		static ColorStateList? GetThemeButtonTint(this AppCompatCheckBox platformCheckBox)
+		{
+			if (platformCheckBox.Context is null)
+			{
+				return null;
+			}
+
+			using var themedCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(platformCheckBox.Context));
+			return themedCheckBox.ButtonTintList;
+		}
+
 		internal static ColorStateList GetColorStateList(this AppCompatCheckBox platformCheckBox, ICheckBox check)
 		{
 			// Cache the original theme button tint for this checkbox instance before we modify it.
@@ -81,10 +92,11 @@ namespace Microsoft.Maui.Platform
 
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
-				// Material 3: Use the original theme's buttonTint
-				if (defaultButtonTintList is not null)
+				// Material 3: Use the theme's buttonTint, read again so it follows the current light/dark theme
+				var themeButtonTintList = platformCheckBox.GetThemeButtonTint() ?? defaultButtonTintList;
+				if (themeButtonTintList is not null)
 				{
-					return defaultButtonTintList;
+					return themeButtonTintList;
 				}
 			}
 

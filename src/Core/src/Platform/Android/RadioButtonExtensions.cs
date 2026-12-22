@@ -38,7 +38,6 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			// The button tint is resolved from the theme when the view is created, so read it again from a new view.
 			using var themedRadioButton = new AppCompatRadioButton(platformRadioButton.Context);
 			platformRadioButton.ButtonTintList = themedRadioButton.ButtonTintList;
 		}
