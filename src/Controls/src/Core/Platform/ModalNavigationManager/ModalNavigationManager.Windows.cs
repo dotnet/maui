@@ -273,6 +273,16 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 
 						var platform = newPage.ToPlatform(modalContext);
+						// Handler creation can pop this modal and remove its root before it is attached.
+						if (!_modalNavigationRoots.TryGetValue(newPage, out var currentRoot) ||
+							!ReferenceEquals(currentRoot, windowManager))
+						{
+							if (newPage.Parent is null && ReferenceEquals(newPage.Handler?.MauiContext, modalContext))
+								newPage.DisconnectHandlers();
+							completion.TrySetResult(true);
+							return;
+						}
+
 						WaitForIncomingPage(newPage, platform, completion);
 						windowManager.Connect(platform);
 						Container.AddPage(windowManager.RootView);

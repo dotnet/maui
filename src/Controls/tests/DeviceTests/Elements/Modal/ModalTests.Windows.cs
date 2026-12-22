@@ -289,6 +289,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PoppingModalDuringHandlerCreationDoesNotAttachItsRoot()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(page);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await OnLoadedAsync(page);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				var root = GetWindowRootView(page.Handler);
+				Task<Page> pop = null;
+				modal.HandlerChanging += PopOnHandlerChanging;
+
+				void PopOnHandlerChanging(object sender, HandlerChangingEventArgs e)
+				{
+					modal.HandlerChanging -= PopOnHandlerChanging;
+					pop = window.Navigation.PopModalAsync(animated: false);
+				}
+
+				var push = window.Navigation.PushModalAsync(modal, animated: false);
+				Assert.NotNull(pop);
+				Assert.Same(modal, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Null(modal.Handler);
+				Assert.Same(root, Assert.Single(container.CachedChildren.OfType<WindowRootView>()));
+				Assert.True(root.IsHitTestVisible);
+			});
+		}
+
+		[Fact]
 		public async Task PoppingModalBeforeLoadedRestoresCustomTitleBar()
 		{
 			EnsureHandlerCreated(builder =>
