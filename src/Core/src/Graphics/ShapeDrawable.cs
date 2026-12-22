@@ -4,7 +4,15 @@ using System.Numerics;
 namespace Microsoft.Maui.Graphics
 {
 	public class ShapeDrawable : IDrawable
+#if ANDROID
+		, Platform.IDirectDrawable
+#endif
 	{
+#if ANDROID
+		// Subclasses may reimplement IDrawable.Draw and use blend modes.
+		bool Platform.IDirectDrawable.CanDrawDirectly => GetType() == typeof(ShapeDrawable);
+#endif
+
 		WeakReference<IShapeView>? _shapeView;
 		public ShapeDrawable()
 		{

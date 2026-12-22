@@ -229,9 +229,9 @@ public class BlendModeTests
 		}
 	}
 
-	sealed class ClippedBlendDrawable : IDrawable
+	sealed class ClippedBlendDrawable : ShapeDrawable, IDrawable
 	{
-		public void Draw(ICanvas canvas, RectF bounds)
+		void IDrawable.Draw(ICanvas canvas, RectF bounds)
 		{
 			canvas.FillColor = Colors.Red;
 			canvas.FillRectangle(bounds);
