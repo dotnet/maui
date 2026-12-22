@@ -193,6 +193,46 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(disabledUnchecked, color);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RepeatedForegroundMappingReusesNativeTint(bool useSolidColor)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { Foreground = useSolidColor ? new SolidPaint(Colors.Red) : null };
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				var property = nameof(ICheckBox.Foreground);
+				handler.UpdateValue(property);
+				var tint = native.ButtonTintList;
+				Assert.NotNull(tint);
+
+				int replacements = 0;
+				var previousTint = tint;
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+				{
+					handler.UpdateValue(property);
+					var currentTint = native.ButtonTintList;
+					if (!ReferenceEquals(previousTint, currentTint))
+						replacements++;
+					previousTint = currentTint;
+				}
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.True(replacements == 0, $"Repeated foreground mapping replaced the tint {replacements} times ({allocated:N0} bytes allocated in 100 updates).");
+
+				checkBox.Foreground = new SolidPaint(Colors.Blue);
+				handler.UpdateValue(property);
+				Assert.Equal(Colors.Blue.ToPlatform().ToArgb(), native.ButtonTintList.DefaultColor);
+
+				checkBox.Foreground = useSolidColor ? new SolidPaint(Colors.Red) : null;
+				handler.UpdateValue(property);
+				Assert.Equal(tint.DefaultColor, native.ButtonTintList.DefaultColor);
+			});
+		}
+
 		[Theory(DisplayName = "Color (Foreground) Updates Correctly")]
 		[InlineData(0xFFFF0000)]
 		[InlineData(0xFF0000FF)]
