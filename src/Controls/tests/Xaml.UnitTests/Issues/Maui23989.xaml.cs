@@ -31,7 +31,7 @@ public partial class Maui23989
 			//without x:DataType, bindings aren't compiled
 			Assert.IsType<Binding>(layout.picker0.ItemDisplayBinding);
 			if (inflator == XamlInflator.SourceGen)
-				Assert.IsType<TypedBinding<MockItemViewModel, string>>(layout.picker1.ItemDisplayBinding);
+				Assert.IsType<OneTimeBindingSlim<MockItemViewModel, string>>(Assert.IsType<BindingSlimAdapter>(layout.picker1.ItemDisplayBinding).Binding);
 			else
 				Assert.IsType<Binding>(layout.picker1.ItemDisplayBinding);
 

@@ -25,6 +25,12 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	/// </summary>
 	public bool InferDataTemplateDataType => !Options.IsFalse("build_property.MauiXamlInferDataTemplateDataType");
 
+	/// <summary>
+	/// Compiles bindings to typed bindable properties as slim bindings. Set <c>MauiXamlSlimBindings=false</c> to create a
+	/// <c>TypedBinding</c> for every compiled binding instead.
+	/// </summary>
+	public bool SlimBindings => !Options.IsFalse("build_property.MauiXamlSlimBindings");
+
 	public bool EnableLineInfo
 	{
 		get

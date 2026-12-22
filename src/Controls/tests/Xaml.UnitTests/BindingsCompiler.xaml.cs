@@ -112,7 +112,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 				var binding = layout.picker0.ItemDisplayBinding;
 				if (inflator == XamlInflator.SourceGen)
 				{
-					Assert.IsType<TypedBinding<MockItemViewModel, string>>(binding);
+					Assert.IsType<OneTimeBindingSlim<MockItemViewModel, string>>(Assert.IsType<BindingSlimAdapter>(binding).Binding);
 				}
 				else
 				{

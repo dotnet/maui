@@ -103,6 +103,8 @@ doesn't prevent a slim binding. Both it and `BindingBase` implement `IBinding`, 
   lambdas. It
   reports the diagnostics that compiling it as a `TypedBinding` would. A value that converts to the property's type
   with a user-defined operator of a reference type, or boxing after a user-defined operator, keeps a `TypedBinding`.
+- The MSBuild property `MauiXamlSlimBindings=false` turns slim bindings off in XAML, which then compiles every binding
+  to a `TypedBinding`.
 - `BindingContextProperty` is a `[BindableProperty<object>]`, so it is bound with a slim binding too. A binding of it
   reads the context inherited from the parent, not the value that it sets: the property context keeps the inherited
   context once it's bound, and `BindableObject` passes it to `IBinding.Apply` of any binding (#10792). Without an
