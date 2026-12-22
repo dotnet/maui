@@ -201,8 +201,21 @@ namespace Microsoft.Maui.Controls
 
 		public static implicit operator ImageSource(string source)
 		{
-			Uri uri;
-			return Uri.TryCreate(source, UriKind.Absolute, out uri) && uri.Scheme != "file" ? FromUri(uri) : FromFile(source);
+			return FromFileOrUri(source);
+		}
+
+		// Absolute URIs always contain a scheme delimiter. Skipping Uri.TryCreate for plain
+		// file names avoids allocating the UriFormatException it creates internally on failure.
+		// Strings without ':' can only parse as implicit file paths, which are loaded as files anyway.
+		internal static ImageSource FromFileOrUri(string source)
+		{
+			if (source is not null && source.IndexOf(':', StringComparison.Ordinal) >= 0
+				&& Uri.TryCreate(source, UriKind.Absolute, out Uri uri) && uri.Scheme != "file")
+			{
+				return FromUri(uri);
+			}
+
+			return FromFile(source);
 		}
 
 		public static implicit operator ImageSource(Uri uri)

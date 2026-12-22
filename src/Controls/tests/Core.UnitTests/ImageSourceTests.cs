@@ -175,6 +175,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("http://xamarin.com/img.png", ((UriImageSource)(image.Source)).Uri.AbsoluteUri);
 		}
 
+		[Theory]
+		[InlineData("foo.png", false)]
+		[InlineData("images/foo.png", false)]
+		[InlineData("/var/images/foo.png", false)]
+		[InlineData("\\\\server\\share\\foo.png", false)]
+		[InlineData("C:\\images\\foo.png", false)]
+		[InlineData("file:///var/images/foo.png", false)]
+		[InlineData("a%3Afoo.png", false)]
+		[InlineData("", false)]
+		[InlineData("http://xamarin.com/img.png", true)]
+		[InlineData(" https://xamarin.com/img.png", true)]
+		[InlineData("ms-appx:///foo.png", true)]
+		public void StringConversionClassifiesFilesAndUris(string value, bool isUri)
+		{
+			var converted = (ImageSource)new ImageSourceConverter().ConvertFromInvariantString(value);
+			ImageSource implicitConversion = value;
+
+			foreach (var source in new[] { converted, implicitConversion })
+			{
+				if (isUri)
+				{
+					Assert.Equal(new Uri(value), Assert.IsType<UriImageSource>(source).Uri);
+				}
+				else
+				{
+					Assert.Equal(value, Assert.IsType<FileImageSource>(source).File);
+				}
+			}
+		}
+
 		class MockImageSource : ImageSource
 		{
 		}
