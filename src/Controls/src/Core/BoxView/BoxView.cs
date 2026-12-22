@@ -173,7 +173,25 @@ namespace Microsoft.Maui.Controls
 
 		PathAspect IShapeView.Aspect => PathAspect.None;
 
-		Paint? IShapeView.Fill => Fill ?? Color?.AsPaint();
+		SolidPaint? _colorPaint;
+
+		Paint? IShapeView.Fill
+		{
+			get
+			{
+				if (Fill is { } fill)
+					return fill.GetPaint();
+
+				var color = Color;
+				if (color is null)
+					return _colorPaint = null;
+
+				if (!ReferenceEquals(_colorPaint?.Color, color))
+					_colorPaint = new SolidPaint(color);
+
+				return _colorPaint;
+			}
+		}
 
 		// Color and Fill take the place of the background instead of being drawn over it,
 		// so a translucent Color blends with what is behind the BoxView.
