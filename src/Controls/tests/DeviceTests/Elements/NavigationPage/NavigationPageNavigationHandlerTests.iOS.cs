@@ -209,10 +209,14 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
 			{
 				await OnNavigatedToAsync(root);
-				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
 				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
 
-				navController.PopViewController(true);
+				var detailController = navController.TopViewController;
+				Assert.Same(detailController, navController.PopViewController(true));
+				Assert.True(navController.GetTransitionCoordinator() is { IsAnimated: true },
+					"The native pop must still be animating when the managed push starts.");
+				Assert.Same(detail, navPage.Navigation.NavigationStack[^1]);
 				await navPage.PushAsync(next, animated: true).WaitAsync(TimeSpan.FromSeconds(5));
 
 				Assert.Equal(NavigationType.Push, Assert.Single(arrivals));
