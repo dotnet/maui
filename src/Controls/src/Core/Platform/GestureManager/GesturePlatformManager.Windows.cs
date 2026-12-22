@@ -1279,6 +1279,11 @@ namespace Microsoft.Maui.Controls.Platform
 			bool hasPinchGesture = gestures.HasAnyGesturesFor<PinchGestureRecognizer>();
 			bool hasPanGesture = gestures.HasAnyGesturesFor<PanGestureRecognizer>();
 
+			if (!hasPanGesture)
+			{
+				ClearRecoveredPanPointers();
+			}
+
 			if (!hasSwipeGesture && !hasPinchGesture && !hasPanGesture)
 			{
 				return;

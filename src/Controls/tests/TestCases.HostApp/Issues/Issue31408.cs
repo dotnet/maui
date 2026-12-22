@@ -1,5 +1,8 @@
 #if WINDOWS
+using Microsoft.Maui;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.UI.Xaml.Input;
+using UIElement = Microsoft.UI.Xaml.UIElement;
 
 namespace Maui.Controls.Sample.Issues;
 
@@ -8,15 +11,44 @@ public class Issue31408 : ContentPage
 {
 	public Issue31408()
 	{
-		var list = CreatePanSurface("List", LinearItemsLayout.Vertical);
-		var grid = CreatePanSurface("Grid", new GridItemsLayout(2, ItemsLayoutOrientation.Vertical));
-		Content = new VerticalStackLayout { Children = { list, grid } };
+		var rowPan = new PanGestureRecognizer();
+		var list = CreatePanSurface("List", LinearItemsLayout.Vertical, rowPan, out var listStatus);
+		var grid = CreatePanSurface("Grid", new GridItemsLayout(2, ItemsLayoutOrientation.Vertical), new PanGestureRecognizer(), out _);
+		var toggle = new Button { AutomationId = "TogglePan", Text = "Remove pan on next row press" };
+		toggle.Clicked += (_, _) =>
+		{
+			if (!list.GestureRecognizers.Contains(rowPan))
+			{
+				listStatus.Text = "Pan restored";
+				list.GestureRecognizers.Add(rowPan);
+				return;
+			}
+
+			var handler = (IViewHandler)list.Handler!;
+			var native = (UIElement)(handler.ContainerView ?? handler.PlatformView!);
+			PointerEventHandler removePan = null!;
+			removePan = (_, e) =>
+			{
+				if (!e.Handled)
+				{
+					return;
+				}
+
+				native.RemoveHandler(UIElement.PointerPressedEvent, removePan);
+				list.GestureRecognizers.Remove(rowPan);
+				listStatus.Text = "Pan removed during press";
+			};
+			// Run after the gesture manager has received the handled press, but before the contact lifts.
+			native.AddHandler(UIElement.PointerPressedEvent, removePan, true);
+		};
+
+		Content = new VerticalStackLayout { Children = { list, grid, toggle } };
 	}
 
-	static ContentView CreatePanSurface(string id, IItemsLayout layout)
+	static ContentView CreatePanSurface(string id, IItemsLayout layout, PanGestureRecognizer pan, out Label status)
 	{
 		var result = new Label { AutomationId = $"{id}PanStatus", Text = "Waiting" };
-		var pan = new PanGestureRecognizer();
+		status = result;
 		var stages = "";
 		int completed = 0;
 		pan.PanUpdated += (_, e) =>

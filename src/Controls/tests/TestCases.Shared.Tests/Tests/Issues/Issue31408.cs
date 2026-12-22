@@ -25,6 +25,21 @@ public class Issue31408 : _IssuesUITest
 		AssertPanCompleted(layout, 2);
 	}
 
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView)]
+	public void RemovingLastPanDuringItemPressDoesNotAffectNextPan()
+	{
+		App.WaitForElement("ListItem");
+		App.Tap("TogglePan");
+		DragAcross("ListItem");
+		Assert.That(App.WaitForTextEqualToElement("ListPanStatus", "Pan removed during press"), Is.True);
+
+		App.Tap("TogglePan");
+		Assert.That(App.WaitForTextEqualToElement("ListPanStatus", "Pan restored"), Is.True);
+		DragAcross("ListHeader");
+		AssertPanCompleted("List", 1);
+	}
+
 	void AssertPanCompleted(string layout, int completed) =>
 		Assert.That(App.WaitForTextEqualToElement($"{layout}PanStatus", $"Started, Running, Completed ({completed})"), Is.True,
 			() => $"{layout} parent pan: {App.FindElement($"{layout}PanStatus").GetText()}");
