@@ -233,7 +233,7 @@ namespace TestApp
 	{
 		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode);
 
-		AssertStaticResourceWarnings(result, 3);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("XamlServiceProvider", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("SimpleValueTargetProvider", generated, StringComparison.Ordinal);
@@ -250,7 +250,7 @@ namespace TestApp
 	{
 		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode, enableIncrementalHotReload: true);
 
-		AssertStaticResourceWarnings(result, 3);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.Internals.XamlServiceProvider(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("StaticResourceResolver", generated, StringComparison.Ordinal);
@@ -264,7 +264,7 @@ namespace TestApp
 	{
 		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode);
 
-		AssertStaticResourceWarnings(result, 3);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("AppThemeBindingExtension()", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
@@ -296,7 +296,7 @@ namespace TestApp
 
 		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
 
-		AssertStaticResourceWarnings(result, 1);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.Contains("StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = nullExtension, Default = object", generated, StringComparison.Ordinal);
@@ -319,7 +319,7 @@ namespace TestApp
 
 		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
 
-		AssertStaticResourceWarnings(result, 1);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		var target = keepsExtension ? "appThemeBindingExtension" : "null";
 		Assert.Contains($"[{target}, label, __root]", generated, StringComparison.Ordinal);
@@ -567,7 +567,7 @@ namespace TestApp
 	{
 		var (result, generated) = RunGenerator(AppResourcePageXaml, AppResourcePageCode, targetFramework: "netstandard2.0");
 
-		AssertStaticResourceWarnings(result, 3);
+		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		// AppThemeBinding is internal there, so the extension's ProvideValue builds it.
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
@@ -598,20 +598,10 @@ namespace TestApp
 
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
 
-		AssertStaticResourceWarnings(result, 3);
+		Assert.Empty(result.Diagnostics);
 		var generated = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal)).ToString();
 		foreach (var key in new[] { "AppColor", "LightColor", "DarkColor" })
 			Assert.Contains($"StaticResourceResolver.Resolve(\"{key}\"", generated, StringComparison.Ordinal);
-	}
-
-	static void AssertStaticResourceWarnings(GeneratorDriverRunResult result, int count)
-	{
-		Assert.Equal(count, result.Diagnostics.Length);
-		Assert.All(result.Diagnostics, diagnostic =>
-		{
-			Assert.Equal("MAUIG2065", diagnostic.Id);
-			Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-		});
 	}
 
 	[Fact]
