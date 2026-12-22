@@ -282,15 +282,19 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			var state = new WebViewRequestHeaders();
 			var headers = new Dictionary<string, string> { [header] = "earlier page" };
 			var scope = state.BeginAppleRequest(url, headers);
-			state.RememberAppleHistoryScope(1, scope);
+			state.RememberAppleHistoryScope(1, url, scope);
 			for (var i = 0; i < WebViewRequestHeaders.MaxScopes; i++)
 				state.OnCommitted(url, state.BeginAppleRequest(url, Headers($"Bearer newer-{i}")));
 
 			state.PruneAppleHistoryScopes(new() { 1, 2 });
+			Assert.Same(scope, state.GetAppleHistoryScope(1, url));
+			Assert.Null(state.GetAppleHistoryScope(1, "https://api.example.com/different"));
+			Assert.Null(state.GetAppleHistoryScope(2, url));
 			Assert.Contains(header, state.FindLeakedHeaders(url, headers));
 			Assert.Empty(state.FindLeakedHeaders(url, headers, scope));
 
 			state.PruneAppleHistoryScopes(new() { 2 });
+			Assert.Null(state.GetAppleHistoryScope(1, url));
 			Assert.Empty(state.FindLeakedHeaders(url, headers));
 		}
 

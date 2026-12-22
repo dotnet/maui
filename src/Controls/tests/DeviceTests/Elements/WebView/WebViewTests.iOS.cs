@@ -198,6 +198,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReloadAfterBackRestoresCommittedRequestHeaders()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => request.Path == "/plain"
+				? LoopbackHttpResponse.Html("plain page")
+				: HeaderGatedRoutes(request));
+			var url = $"{server.Origin}/protected";
+			var otherUrl = $"{server.Origin}/plain";
+			var webView = CreateWebViewWithHeaders(url);
+			var loaded = WaitForNavigatedAsync(webView, url);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var other = WaitForNavigatedAsync(webView, otherUrl);
+				webView.Source = new UrlWebViewSource { Url = otherUrl };
+				await other;
+				var back = WaitForNavigatedAsync(webView, url);
+				webView.GoBack();
+				await back;
+
+				Assert.Equal(RequestHeaderValue, handler.RequestHeaders?.GetReloadHeaders(url)?[RequestHeaderName]);
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				Assert.Equal(RequestHeaderValue, server.RequestsFor("/protected")[^1].GetHeader(RequestHeaderName));
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();

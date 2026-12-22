@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Handlers
 		internal const int MaxScopes = 16;
 
 		readonly List<WebViewRequestHeaderScope> _scopes = new();
-		Dictionary<nint, WebViewRequestHeaderScope>? _appleHistoryScopes;
+		Dictionary<nint, (string? Url, WebViewRequestHeaderScope Scope)>? _appleHistoryScopes;
 		WebViewRequestHeaderScope? _pending;
 		string? _pendingUrl;
 		ulong? _pendingNavigationId;
@@ -190,8 +190,12 @@ namespace Microsoft.Maui.Handlers
 
 		internal bool HasAppleHistoryScopes => _appleHistoryScopes is { Count: > 0 };
 
-		internal void RememberAppleHistoryScope(nint item, WebViewRequestHeaderScope scope) =>
-			(_appleHistoryScopes ??= new())[item] = scope;
+		internal void RememberAppleHistoryScope(nint item, string? url, WebViewRequestHeaderScope scope) =>
+			(_appleHistoryScopes ??= new())[item] = (NormalizeUrl(url), scope);
+
+		internal WebViewRequestHeaderScope? GetAppleHistoryScope(nint item, string? url) =>
+			_appleHistoryScopes?.TryGetValue(item, out var entry) == true && entry.Url is not null &&
+				string.Equals(entry.Url, NormalizeUrl(url), StringComparison.Ordinal) ? entry.Scope : null;
 
 		internal void PruneAppleHistoryScopes(HashSet<nint> liveItems)
 		{
@@ -335,9 +339,9 @@ namespace Microsoft.Maui.Handlers
 
 				if (_appleHistoryScopes is { } historyScopes)
 				{
-					foreach (var scope in historyScopes.Values)
+					foreach (var entry in historyScopes.Values)
 					{
-						if (scope.Owns(name, value))
+						if (entry.Scope.Owns(name, value))
 							return true;
 					}
 				}

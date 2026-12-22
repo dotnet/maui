@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 	{
 		readonly WeakReference<IWebViewHandler> _handler;
 		WebNavigationEvent _lastEvent;
+		nint _lastCommittedHistoryItem;
 
 		public MauiWebViewNavigationDelegate(IWebViewHandler handler)
 		{
@@ -288,9 +289,8 @@ namespace Microsoft.Maui.Platform
 		{
 			if (Handler is WebViewHandler handler && handler.IsConnected() && handler.PlatformView == webView)
 			{
+				var url = webView.Url?.AbsoluteString;
 				var scope = (webView as MauiWKWebView)?.TakeHeaderScope(navigation);
-				handler.OnRequestHeadersCommitted(webView.Url?.AbsoluteString, scope);
-
 				if (handler.RequestHeaders is { } state && (scope is not null || state.HasAppleHistoryScopes))
 				{
 					// WebKit can revisit a history item after its scope leaves the recent-request cache.
@@ -298,16 +298,25 @@ namespace Microsoft.Maui.Platform
 					var liveItems = new HashSet<nint>();
 					if (history.CurrentItem is { } current)
 					{
-						liveItems.Add((nint)current.Handle);
+						var item = (nint)current.Handle;
+						liveItems.Add(item);
 						if (scope is not null)
-							state.RememberAppleHistoryScope((nint)current.Handle, scope);
+							state.RememberAppleHistoryScope(item, url, scope);
+						else if (item != _lastCommittedHistoryItem)
+							scope = state.GetAppleHistoryScope(item, url);
+
+						_lastCommittedHistoryItem = item;
 					}
+					else
+						_lastCommittedHistoryItem = 0;
 					foreach (var item in history.BackList)
 						liveItems.Add((nint)item.Handle);
 					foreach (var item in history.ForwardList)
 						liveItems.Add((nint)item.Handle);
 					state.PruneAppleHistoryScopes(liveItems);
 				}
+
+				handler.OnRequestHeadersCommitted(url, scope);
 			}
 		}
 
