@@ -35,9 +35,11 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.TintTypedArray;
@@ -711,6 +713,12 @@ public class PlatformInterop {
             }
         }
         return null;
+    }
+
+    @Nullable
+    public static Drawable getBottomCompoundDrawable(@NonNull TextView view) {
+        // Keep the array on the Java side; callers only need the bottom slot.
+        return view.getCompoundDrawablesRelative()[3];
     }
 
     /**
