@@ -192,16 +192,7 @@ namespace Microsoft.Maui.Handlers
 		/// </summary>
 		public virtual bool NeedsContainer
 		{
-			get
-			{
-#if WINDOWS
-				// Wrap WebView2 before it enters the visual tree; changing Shadow must not reparent it.
-				if (this is WebViewHandler && VirtualView is not null)
-					return true;
-#endif
-
-				return VirtualView.NeedsContainer();
-			}
+			get => VirtualView.NeedsContainer();
 		}
 
 		/// <summary>

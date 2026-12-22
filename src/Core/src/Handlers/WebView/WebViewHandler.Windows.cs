@@ -17,6 +17,9 @@ namespace Microsoft.Maui.Handlers
 		readonly WebView2Proxy _proxy = new();
 		readonly HashSet<string> _loadedCookies = new();
 
+		// Reparenting a loaded WebView2 into a WrapperView throws (https://github.com/dotnet/maui/issues/42194).
+		public override bool NeedsContainer => true;
+
 		protected override WebView2 CreatePlatformView() => new MauiWebView(this);
 
 		internal WebNavigationEvent CurrentNavigationEvent

@@ -297,7 +297,6 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForNoElement(WebViewControl);
 	}
 
-#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/29812
 	[Test]
 	[Category(UITestCategories.WebView)]
 	public void VerifyWebViewWithShadow()
@@ -309,5 +308,4 @@ public class WebViewFeatureTests : _GalleryUITest
 		TapApplyAndWaitForMainPage();
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
 	}
-#endif
 }
