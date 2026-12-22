@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 		}
 
-		static BindingBase AppliedBinding(BindableObject target, BindableProperty property)
+		static IBinding AppliedBinding(BindableObject target, BindableProperty property)
 			=> target.GetContext(property).Bindings.GetValue();
 
 		// The bindings that the interceptors created before: of the type of the getter, converted by the runtime.

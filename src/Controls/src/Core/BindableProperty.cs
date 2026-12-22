@@ -186,9 +186,9 @@ namespace Microsoft.Maui.Controls
 
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode = BindingMode.OneWay,
 								 ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
-								 CoerceValueDelegate coerceValue = null, BindablePropertyBindingChanging bindingChanging = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
+								 CoerceValueDelegate coerceValue = null, bool isReadOnly = false, CreateDefaultValueDelegate defaultValueCreator = null)
 			: this(propertyName, returnType, declaringType, DefaultValueOrInstance(returnType, defaultValue), defaultBindingMode, validateValue, propertyChanged, propertyChanging,
-				coerceValue, bindingChanging, isReadOnly, defaultValueCreator, isStrict: false)
+				coerceValue, isReadOnly, defaultValueCreator, isStrict: false)
 		{
 		}
 
@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Controls
 		// so returnType needs no trimming annotation.
 		private protected BindableProperty(string propertyName, Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode,
 								 ValidateValueDelegate validateValue, BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging,
-								 CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging, bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator, bool isStrict)
+								 CoerceValueDelegate coerceValue, bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator, bool isStrict)
 		{
 			if (propertyName == null)
 				throw new ArgumentNullException(nameof(propertyName));
@@ -229,7 +229,6 @@ namespace Microsoft.Maui.Controls
 			PropertyChanging = propertyChanging;
 			ValidateValue = validateValue;
 			CoerceValue = coerceValue;
-			BindingChanging = bindingChanging;
 			IsReadOnly = isReadOnly;
 			DefaultValueCreator = defaultValueCreator;
 			IsStrict = isStrict;
@@ -259,8 +258,6 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets the type of the BindableProperty.</summary>
 		public Type ReturnType { get; }
-
-		internal BindablePropertyBindingChanging BindingChanging { get; private set; }
 
 		internal int ImplicitStyleRemovalOrder { get; set; }
 
@@ -406,7 +403,7 @@ namespace Microsoft.Maui.Controls
 													  ValidateValueDelegate validateValue = null, BindingPropertyChangedDelegate propertyChanged = null, BindingPropertyChangingDelegate propertyChanging = null,
 													  CoerceValueDelegate coerceValue = null, CreateDefaultValueDelegate defaultValueCreator = null)
 		{
-			return CreateAttached(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, null, false, defaultValueCreator);
+			return CreateAttached(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, false, defaultValueCreator);
 		}
 
 		/// <summary>Creates a new instance of the BindableProperty class for attached read-only properties.</summary>
@@ -435,7 +432,7 @@ namespace Microsoft.Maui.Controls
 																 CoerceValueDelegate coerceValue = null, CreateDefaultValueDelegate defaultValueCreator = null)
 		{
 			return
-				new BindablePropertyKey(CreateAttached(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, null, true,
+				new BindablePropertyKey(CreateAttached(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, true,
 					defaultValueCreator));
 		}
 
@@ -467,23 +464,15 @@ namespace Microsoft.Maui.Controls
 					isReadOnly: true, defaultValueCreator: defaultValueCreator));
 		}
 
-		internal static BindableProperty Create(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode, ValidateValueDelegate validateValue,
-												BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging, CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging,
-												CreateDefaultValueDelegate defaultValueCreator = null)
-		{
-			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, bindingChanging,
-				defaultValueCreator: defaultValueCreator);
-		}
-
 		// Same ReturnType and DefaultValue as template: its default is already an instance of a value-type ReturnType.
 		internal static BindableProperty CreateAttached(string propertyName, BindableProperty template, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType)
-			=> new BindableProperty(propertyName, template.ReturnType, declaringType, template.DefaultValue, BindingMode.OneWay, null, null, null, null, null, false, null, isStrict: false);
+			=> new BindableProperty(propertyName, template.ReturnType, declaringType, template.DefaultValue, BindingMode.OneWay, null, null, null, null, false, null, isStrict: false);
 
 		internal static BindableProperty CreateAttached(string propertyName, [DynamicallyAccessedMembers(ReturnTypeMembers)] Type returnType, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, object defaultValue, BindingMode defaultBindingMode, ValidateValueDelegate validateValue,
-														BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging, CoerceValueDelegate coerceValue, BindablePropertyBindingChanging bindingChanging,
+														BindingPropertyChangedDelegate propertyChanged, BindingPropertyChangingDelegate propertyChanging, CoerceValueDelegate coerceValue,
 														bool isReadOnly, CreateDefaultValueDelegate defaultValueCreator = null)
 		{
-			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, bindingChanging, isReadOnly,
+			return new BindableProperty(propertyName, returnType, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, isReadOnly,
 				defaultValueCreator);
 		}
 
@@ -629,6 +618,5 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		internal delegate void BindablePropertyBindingChanging(BindableObject bindable, BindingBase oldValue, BindingBase newValue);
 	}
 }

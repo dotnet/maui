@@ -282,7 +282,7 @@ namespace Microsoft.Maui.Controls
 		/// A TwoWay or OneWayToSource binding attached while a run owns the property without showing a value (its begin
 		/// delay): the run gives the property up, as it would if it were showing one.
 		/// </summary>
-		void RelinquishClaimForBinding(BindablePropertyContext context, BindingBase binding)
+		void RelinquishClaimForBinding(BindablePropertyContext context, IBinding binding)
 		{
 			var mode = binding?.GetRealizedMode(context.Property) ?? BindingMode.Default;
 			if (mode != BindingMode.TwoWay && mode != BindingMode.OneWayToSource)
@@ -375,7 +375,7 @@ namespace Microsoft.Maui.Controls
 
 		// SetBinding on a held property operates on the highest non-Animation entry and keeps the hold, except
 		// for a TwoWay or OneWayToSource binding, which ends it first so its source never sees an animated value.
-		SetterSpecificity PrepareBindingUnderAnimation(BindablePropertyContext context, BindingBase binding)
+		SetterSpecificity PrepareBindingUnderAnimation(BindablePropertyContext context, IBinding binding)
 		{
 			var mode = binding?.GetRealizedMode(context.Property) ?? BindingMode.Default;
 			if (mode != BindingMode.TwoWay && mode != BindingMode.OneWayToSource)
@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Controls
 		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null, object request = null)
 		{
 			var property = context.Property;
-			bool notifyAfterSet = false;
+			BindableContextAttributes settled = 0;
 
 			// Nested inside the property's own write (a commit refused under rule 13 releases its hold here): that write
 			// stays marked as being set and drains the queue itself.
@@ -522,10 +522,10 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				if (!nested)
-					notifyAfterSet = EndPropertySet(context);
+					settled = EndPropertySet(context);
 			}
-			if (notifyAfterSet)
-				OnPropertySetSettled(property);
+			if (settled != 0)
+				OnPropertySetSettled(context, settled);
 		}
 	}
 }
