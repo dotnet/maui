@@ -3,6 +3,7 @@ using Android.Content.Res;
 using Android.Graphics;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Widget;
+using Google.Android.Material.CheckBox;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
 
@@ -37,6 +38,23 @@ namespace Microsoft.Maui.Platform
 
 			CompoundButtonCompat.SetButtonTintList(platformCheckBox, platformCheckBox.GetColorStateList(check));
 			CompoundButtonCompat.SetButtonTintMode(platformCheckBox, mode);
+
+			if (RuntimeFeature.IsMaterial3Enabled)
+			{
+				platformCheckBox.UpdateButtonIconTint();
+			}
+		}
+
+		static void UpdateButtonIconTint(this AppCompatCheckBox platformCheckBox)
+		{
+			if (platformCheckBox is not MaterialCheckBox materialCheckBox || platformCheckBox.Context is null)
+			{
+				return;
+			}
+
+			// The checkmark tint is resolved from the theme when the view is created, so read it again from a new view.
+			using var themedCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(platformCheckBox.Context));
+			materialCheckBox.ButtonIconTintList = themedCheckBox.ButtonIconTintList;
 		}
 
 		internal static ColorStateList GetColorStateList(this AppCompatCheckBox platformCheckBox, ICheckBox check)

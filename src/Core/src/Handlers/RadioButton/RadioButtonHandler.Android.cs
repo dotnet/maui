@@ -52,7 +52,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTextColor(IRadioButtonHandler handler, ITextStyle textStyle)
 		{
-			GetPlatformRadioButton(handler)?.UpdateTextColor(textStyle);
+			var platformRadioButton = GetPlatformRadioButton(handler);
+			platformRadioButton?.UpdateTextColor(textStyle);
+
+			if (RuntimeFeature.IsMaterial3Enabled)
+			{
+				platformRadioButton?.UpdateButtonTint();
+			}
 		}
 
 		public static void MapCharacterSpacing(IRadioButtonHandler handler, ITextStyle textStyle)
