@@ -1440,7 +1440,7 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void ApplyBindings(bool fromBindingContextChanged)
+		private protected virtual void ApplyBindings(bool fromBindingContextChanged)
 		{
 			// With no bound context, ApplyBinding would be a no-op for every context and could not run
 			// user code, so skipping the snapshot is equivalent.

@@ -60,6 +60,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RebindingWebViewSourceLoadsUrlAndHeadersTogether()
+		{
+			var source = new UrlWebViewSource();
+			source.SetBinding(UrlWebViewSource.UrlProperty, nameof(ViewModel.URL));
+			source.SetBinding(UrlWebViewSource.HeadersProperty, nameof(ViewModel.Headers));
+			var webView = new WebView
+			{
+				BindingContext = new ViewModel { Headers = new Dictionary<string, string> { ["X-Test"] = "previous" } },
+				Source = source,
+				Handler = new HandlerStub(),
+			};
+			var requests = new List<(string Url, string Header)>();
+			webView.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(WebView.Source))
+				{
+					var loader = new RecordingWebViewDelegate();
+					source.Load(loader);
+					requests.Add((loader.RequestUrl, loader.RequestHeaders["X-Test"]));
+				}
+			};
+
+			webView.BindingContext = new ViewModel
+			{
+				URL = "https://example.org",
+				Headers = new Dictionary<string, string> { ["X-Test"] = "current" },
+			};
+
+			Assert.Equal(("https://example.org", "current"), Assert.Single(requests));
+		}
+
+		[Fact]
 		public void UrlSourceWithHeadersLoadsThroughRequestDelegate()
 		{
 			var headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" };
@@ -141,6 +173,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			public string URL { get; set; } = "http://xamarin.com";
 
+			public IDictionary<string, string> Headers { get; set; }
 		}
 
 		[Fact]

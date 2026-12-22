@@ -9,14 +9,50 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public class UrlWebViewSource : WebViewSource
 	{
+		bool _applyingBindings;
+		bool _sourceChanged;
+
 		/// <summary>Bindable property for <see cref="Url"/>.</summary>
 		[BindableProperty<string>]
 		public static readonly BindableProperty UrlProperty = BindableProperty<string>.CreateCompatible(nameof(Url), typeof(UrlWebViewSource), default(string),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
+			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
 
 		/// <summary>Bindable property for <see cref="Headers"/>.</summary>
 		public static readonly BindableProperty HeadersProperty = BindableProperty<IDictionary<string, string>>.CreateCompatible(nameof(Headers), typeof(UrlWebViewSource), default(IDictionary<string, string>),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
+			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
+
+		void OnRequestChanged()
+		{
+			if (_applyingBindings)
+				_sourceChanged = true;
+			else
+				OnSourceChanged();
+		}
+
+		private protected override void ApplyBindings(bool fromBindingContextChanged)
+		{
+			if (_applyingBindings)
+			{
+				base.ApplyBindings(fromBindingContextChanged);
+				return;
+			}
+
+			_applyingBindings = true;
+			bool sourceChanged;
+			try
+			{
+				base.ApplyBindings(fromBindingContextChanged);
+				sourceChanged = _sourceChanged;
+			}
+			finally
+			{
+				_applyingBindings = false;
+				_sourceChanged = false;
+			}
+
+			if (sourceChanged)
+				OnSourceChanged();
+		}
 
 		/// <summary>
 		/// Gets or sets the URL to load in the <see cref="WebView"/>. This is a bindable property.
