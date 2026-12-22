@@ -218,7 +218,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void StrictBrushPropertyRejectsColor(bool reassigned)
+		public void StrictBrushPropertyTakesAConvertedColor(bool reassigned)
 		{
 			var target = new Target { BindingContext = new Item() };
 			if (reassigned)
@@ -227,8 +227,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				target.SetBinding(Target.StrictBrushProperty, static (Item i) => i.Tint, BindingMode.OneWay);
 
 			var property = reassigned ? Target.ReassignedBrushProperty : Target.StrictBrushProperty;
-			Assert.IsType<TypedBinding<Item, Color>>(AppliedBinding(target, property));
-			Assert.Null(target.GetValue(property));
+			// The binding converts the color with the operator, so the property never sees a Color.
+			Assert.IsType<OneWayBindingSlim<Item, Brush>>(AppliedBinding(target, property));
+			Assert.Equal(Colors.Red, Assert.IsAssignableFrom<SolidColorBrush>(target.GetValue(property)).Color);
 		}
 
 		[Fact]

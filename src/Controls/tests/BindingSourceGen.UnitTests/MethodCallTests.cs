@@ -2544,7 +2544,7 @@ public class MethodCallTests
 		Assert.Equal(["setter"], values);
 	}
 
-	static string?[] RunScenario(string source, Action<string>? checkGenerated = null)
+	internal static string?[] RunScenario(string source, Action<string>? checkGenerated = null)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.WithAssemblyName($"MethodBindingScenario_{Guid.NewGuid():N}")

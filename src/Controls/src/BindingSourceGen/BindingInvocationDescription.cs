@@ -23,6 +23,9 @@ public sealed record BindingInvocationDescription(
 {
 	internal TypeDescription? GetterConversionSourceType { get; init; }
 
+	/// <summary>The slim binding that a <c>SetBinding</c> call creates instead of a <c>TypedBinding</c>.</summary>
+	internal SlimBindingDescription? SlimBinding { get; init; }
+
 	internal bool CanEmitOptionalUnsafeAccessors { get; init; } = true;
 
 	/// <summary>

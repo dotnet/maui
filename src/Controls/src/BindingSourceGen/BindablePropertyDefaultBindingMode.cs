@@ -2,23 +2,23 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Operations;
 
-namespace Microsoft.Maui.Controls.SourceGen;
+namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 /// <summary>
-/// Resolves the default binding mode of a BindableProperty at compile time, when it can be determined reliably.
+/// Resolves the default binding mode of a BindableProperty at compile time, when it can be determined reliably, for both
+/// source generators.
 /// </summary>
-static class BindablePropertyDefaultBindingMode
+public static class BindablePropertyDefaultBindingMode
 {
 	const string ControlsAssemblyName = "Microsoft.Maui.Controls";
 
-	// BindableProperties of Microsoft.Maui.Controls whose default binding mode lets the target update the source.
-	// Initializers of referenced assemblies aren't available to the generator, so they're listed here.
+	// BindableProperties of Microsoft.Maui.Controls whose default binding mode isn't OneWay and that don't declare it with
+	// [BindableProperty<T>(DefaultBindingMode = ...)]. Initializers of referenced assemblies aren't available to the
+	// generator, so they're listed here.
 	// Keys are "<namespace>.<metadata type name>.<field name>", with '+' separating nested types.
 	// BindablePropertyDefaultBindingModeTests verifies this table against the runtime values.
-	internal static readonly IReadOnlyDictionary<string, string> KnownControlsDefaultModes = new Dictionary<string, string>
+	public static readonly IReadOnlyDictionary<string, string> KnownControlsDefaultModes = new Dictionary<string, string>
 	{
 		{ "Microsoft.Maui.Controls.BaseShellItem.IsCheckedProperty", "OneWayToSource" },
 		{ "Microsoft.Maui.Controls.BaseShellItem.WindowProperty", "OneWayToSource" },
@@ -96,18 +96,50 @@ static class BindablePropertyDefaultBindingMode
 	};
 
 	/// <summary>
-	/// Returns "TwoWay" or "OneWayToSource" when the default binding mode of <paramref name="bindableProperty"/> is known
-	/// to update the source, "OneWay" or "OneTime" when it's known not to, and null when it can't be determined.
+	/// Returns the default binding mode of <paramref name="bindableProperty"/>, "TwoWay", "OneWay", "OneWayToSource" or
+	/// "OneTime", or null when it can't be determined.
 	/// </summary>
-	public static string? Get(IFieldSymbol bindableProperty, SourceGenContext context)
+	public static string? Get(IFieldSymbol bindableProperty, Compilation compilation)
 	{
+		if (GetFromAttribute(bindableProperty) is { } declared)
+			return declared;
+
 		if (bindableProperty.ContainingAssembly?.Name == ControlsAssemblyName)
 			return KnownControlsDefaultModes.TryGetValue(GetKey(bindableProperty), out var mode) ? mode : "OneWay";
 
-		return GetFromSource(bindableProperty, context.Compilation, depth: 0);
+		return GetFromSource(bindableProperty, compilation);
 	}
 
-	internal static string GetKey(IFieldSymbol field)
+	// [BindableProperty<T>] declares the default mode of its field, OneWay unless set.
+	static string? GetFromAttribute(IFieldSymbol field)
+	{
+		foreach (var attribute in field.GetAttributes())
+		{
+			if (attribute.AttributeClass is not { IsGenericType: true } attributeClass
+				|| attributeClass.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) != "global::Microsoft.Maui.Controls.BindablePropertyAttribute<T>")
+				continue;
+
+			foreach (var argument in attribute.NamedArguments)
+			{
+				if (argument.Key == "DefaultBindingMode")
+					return argument.Value.Value is int value ? ToName(value) : null;
+			}
+			return "OneWay";
+		}
+		return null;
+	}
+
+	/// <summary>The name of a value of <c>BindingMode</c>, or null for <c>Default</c> and unknown values.</summary>
+	internal static string? ToName(int value) => value switch
+	{
+		1 => "TwoWay",
+		2 => "OneWay",
+		3 => "OneWayToSource",
+		4 => "OneTime",
+		_ => null,
+	};
+
+	static string GetKey(IFieldSymbol field)
 	{
 		var type = field.ContainingType.OriginalDefinition;
 		var typeName = type.MetadataName;
@@ -118,48 +150,10 @@ static class BindablePropertyDefaultBindingMode
 		return $"{typeName}.{field.Name}";
 	}
 
-	static string? GetFromSource(IFieldSymbol field, Compilation compilation, int depth)
-	{
-		if (depth > 1 || field.DeclaringSyntaxReferences.Length != 1)
-			return null;
-
-		if (field.DeclaringSyntaxReferences[0].GetSyntax(CancellationToken.None) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer })
-			return null;
-
-		// Compilation references can expose syntax that belongs to a different project.
-		if (!compilation.ContainsSyntaxTree(initializer.SyntaxTree))
-			return null;
-
-		var operation = compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer, CancellationToken.None);
-		while (operation is IConversionOperation conversion)
-			operation = conversion.Operand;
-
-		switch (operation)
-		{
-			// XProperty = XPropertyKey.BindableProperty
-			case IPropertyReferenceOperation { Property.Name: "BindableProperty", Instance: IFieldReferenceOperation keyField }
-				when keyField.Field.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.BindablePropertyKey":
-				return GetFromSource(keyField.Field, compilation, depth + 1);
-
-			// BindableProperty.Create(...), CreateAttached(...), CreateReadOnly(...), CreateAttachedReadOnly(...)
-			case IInvocationOperation invocation
-				when invocation.TargetMethod.ContainingType.ToFQDisplayString() == "global::Microsoft.Maui.Controls.BindableProperty"
-					&& invocation.TargetMethod.Name.StartsWith("Create", System.StringComparison.Ordinal):
-				var argument = invocation.Arguments.FirstOrDefault(a => a.Parameter?.Name == "defaultBindingMode");
-				if (argument?.Value.ConstantValue is not { HasValue: true, Value: int value })
-					return null;
-				return value switch
-				{
-					// Values of Microsoft.Maui.Controls.BindingMode
-					1 => "TwoWay",
-					2 => "OneWay",
-					3 => "OneWayToSource",
-					4 => "OneTime",
-					_ => null,
-				};
-
-			default:
-				return null;
-		}
-	}
+	// BindableProperty.Create*(..., defaultBindingMode: ...) in this compilation.
+	static string? GetFromSource(IFieldSymbol field, Compilation compilation)
+		=> BindablePropertyInitializer.GetCreateCall(field, compilation, CancellationToken.None) is { } create
+			&& create.Arguments.FirstOrDefault(a => a.Parameter?.Name == "defaultBindingMode")?.Value.ConstantValue is { HasValue: true, Value: int value }
+			? ToName(value)
+			: null;
 }
