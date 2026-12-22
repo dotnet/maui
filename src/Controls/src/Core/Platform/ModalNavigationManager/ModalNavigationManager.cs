@@ -1323,6 +1323,8 @@ namespace Microsoft.Maui.Controls.Platform
 			return PushModalNowAsync(modal, animated);
 		}
 
+		partial void ValidateModalPush(Page modal);
+
 		async Task PushModalNowAsync(Page modal, bool animated, Action? releaseSuccessor = null, QueueExecution? owner = null)
 		{
 			var operationVersion = GetModalOperationVersion();
@@ -1331,6 +1333,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (IsModalOperationInvalidated(operationVersion))
 				return;
 
+			ValidateModalPush(modal);
 			TrackStartingModalPush(modal);
 			try
 			{
@@ -1344,6 +1347,8 @@ namespace Microsoft.Maui.Controls.Platform
 			if (IsModalOperationInvalidated(operationVersion))
 				return;
 
+			// ModalPushing can run navigation inline, so recheck before committing the request.
+			ValidateModalPush(modal);
 			var previousPage = CurrentPage;
 			var request = new NavigationStepRequest(modal, true, animated);
 			_modalPages.Add(request);

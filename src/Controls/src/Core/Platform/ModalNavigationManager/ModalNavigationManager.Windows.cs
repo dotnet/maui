@@ -78,6 +78,12 @@ namespace Microsoft.Maui.Controls.Platform
 			return tcs.Task;
 		}
 
+		partial void ValidateModalPush(Page modal)
+		{
+			if (_modalPages.TryGetValue(modal, out _) || _modalNavigationRoots.ContainsKey(modal))
+				throw new InvalidOperationException("The page is already on the modal stack.");
+		}
+
 		Task PushModalPlatformCoreAsync(Page modal, bool animated)
 		{
 			_ = modal ?? throw new ArgumentNullException(nameof(modal));

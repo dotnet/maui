@@ -288,6 +288,31 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Fact]
+		public async Task RejectingDuplicateModalPushLeavesOriginalModalVisibleAndPoppable()
+		{
+			SetupBuilder();
+
+			var window = new Window(new ContentPage());
+			var modal = new ContentPage();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await window.Navigation.PushModalAsync(modal, animated: false);
+				var modalRoot = GetWindowRootView(modal.Handler);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+
+				await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal, animated: false));
+
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Contains(modalRoot, container.Children);
+				Assert.True(modalRoot.IsHitTestVisible);
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.DoesNotContain(modalRoot, container.CachedChildren);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
