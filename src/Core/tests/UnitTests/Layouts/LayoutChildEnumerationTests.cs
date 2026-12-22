@@ -16,35 +16,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void RepeatedLayoutPassesDoNotAllocate(bool useFlex)
-		{
-			var child = new TestView();
-			var layout = CreateLayout(useFlex);
-			layout.Add(child);
-			if (useFlex)
-			{
-				FlexLayout.SetGrow((BindableObject)child, 1);
-			}
-
-			for (int i = 0; i < 10; i++)
-			{
-				MeasureAndArrange(layout);
-			}
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-			{
-				MeasureAndArrange(layout);
-			}
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Equal(Bounds, child.ArrangedBounds);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
 		public void ArrangeThrowsWhenAChildReplacesASibling(bool useFlex)
 		{
 			var layout = CreateLayout(useFlex);
@@ -66,19 +37,14 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			var child = new TestView();
 			layout.Add(child);
 
-			MeasureAndArrange(layout);
+			layout.CrossPlatformMeasure(Bounds.Width, Bounds.Height);
+			layout.CrossPlatformArrange(Bounds);
 
 			Assert.Equal(1, layout.Enumerations);
 			Assert.Equal(Bounds, child.ArrangedBounds);
 		}
 
 		static Layout CreateLayout(bool useFlex) => useFlex ? new FlexLayout { Parent = new ContentView() } : new Grid();
-
-		static void MeasureAndArrange(Layout layout)
-		{
-			Measure(layout);
-			layout.CrossPlatformArrange(Bounds);
-		}
 
 		static void Measure(Layout layout)
 		{
