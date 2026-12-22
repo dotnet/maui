@@ -351,6 +351,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReloadFromRefreshNavigatingSendsUpdatedCookies(bool withHeaders)
+		{
+			SetupBuilder();
+			var cookieName = $"MauiReload{Guid.NewGuid():N}";
+			var updatedRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var server = new LoopbackHttpServer(request =>
+			{
+				if (request.Path == "/refresh" && request.GetHeader("Cookie")?.Contains($"{cookieName}=updated", StringComparison.Ordinal) == true)
+					updatedRequest.TrySetResult();
+				return LoopbackHttpResponse.Html("ready");
+			});
+			var url = $"{server.Origin}/refresh";
+			var webView = withHeaders ? CreateWebViewWithHeaders(url) : new WebView
+			{
+				Source = new UrlWebViewSource { Url = url },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			webView.Cookies = new CookieContainer();
+			var loaded = WaitForNavigatedAsync(webView, url);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var pendingReload = new TaskCompletionSource<(Task Reload, bool WasPending)>(TaskCreationOptions.RunContinuationsAsynchronously);
+				webView.Navigating += (_, args) =>
+				{
+					if (args.NavigationEvent != WebNavigationEvent.Refresh || pendingReload.Task.IsCompleted)
+						return;
+
+					var cookies = new CookieContainer();
+					cookies.Add(new Uri(url), new Cookie(cookieName, "updated", "/"));
+					webView.Cookies = cookies;
+					var reload = WebViewHandler.ReloadAsync(handler, webView);
+					pendingReload.SetResult((reload, !reload.IsCompleted));
+				};
+
+				webView.Reload();
+				var (reload, wasPending) = await pendingReload.Task.WaitAsync(RequestHeadersTimeout);
+				Assert.True(wasPending, "The second reload must wait for native cookie synchronization.");
+				await reload.WaitAsync(RequestHeadersTimeout);
+				await updatedRequest.Task.WaitAsync(RequestHeadersTimeout);
+			});
+		}
+
 		[Fact]
 		public async Task ReloadAfterAssigningHtmlDoesNotReplayPreviousUrl()
 		{

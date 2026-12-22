@@ -182,7 +182,7 @@ namespace Microsoft.Maui.Platform
 			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.TryConsumeHeaderRetry(request) == true)
 			{
 				ReloadingWithRequestHeaders = false;
-				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, null, decisionHandler);
+				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, null, supersedesReload: false, decisionHandler);
 				return;
 			}
 
@@ -239,7 +239,9 @@ namespace Microsoft.Maui.Platform
 			}
 			else if (!cancel && navigationAction.TargetFrame.MainFrame && webViewHandler is not null)
 			{
-				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, issuingScope, decisionHandler);
+				// Accepting a refresh must not retire a newer refresh still waiting for cookies.
+				DecideRequestHeaders(webView, webViewHandler, virtualView, navigationVersion, request, issuingScope,
+					supersedesReload: navEvent != WebNavigationEvent.Refresh, decisionHandler);
 			}
 			else
 			{
@@ -250,11 +252,12 @@ namespace Microsoft.Maui.Platform
 		// Request headers on their way to another origin (a redirect, or the reload or back navigation of a redirected
 		// page): the request is cancelled and loaded again without them. Otherwise the navigation is allowed.
 		static void DecideRequestHeaders(WKWebView webView, WebViewHandler handler, IWebView virtualView, int? navigationVersion,
-			NSUrlRequest request, WebViewRequestHeaderScope? issuingScope, Action<WKNavigationActionPolicy> decisionHandler)
+			NSUrlRequest request, WebViewRequestHeaderScope? issuingScope, bool supersedesReload, Action<WKNavigationActionPolicy> decisionHandler)
 		{
 			if (handler.CheckLeakedRequestHeaders(request, issuingScope) is not { Cancel: true } check)
 			{
-				(webView as MauiWKWebView)?.InvalidatePendingReload();
+				if (supersedesReload)
+					(webView as MauiWKWebView)?.InvalidatePendingReload();
 				decisionHandler(WKNavigationActionPolicy.Allow);
 				return;
 			}
@@ -263,7 +266,11 @@ namespace Microsoft.Maui.Platform
 			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView &&
 				handler.VirtualView == virtualView &&
 				navigationVersion == (webView as MauiWKWebView)?.NavigationVersion)
+			{
+				if (supersedesReload)
+					(webView as MauiWKWebView)?.InvalidatePendingReload();
 				LoadPolicyRequest(webView, clean);
+			}
 		}
 
 		static void LoadPolicyRequest(WKWebView webView, NSUrlRequest request)
@@ -281,10 +288,7 @@ namespace Microsoft.Maui.Platform
 		void DidStartProvisionalNavigation(WKWebView webView, WKNavigation navigation)
 		{
 			if (webView is MauiWKWebView mauiWebView && Handler is { } handler && handler.IsConnected() && handler.PlatformView == webView)
-			{
-				mauiWebView.InvalidatePendingReload();
 				mauiWebView.OnProvisionalNavigationStarted(navigation);
-			}
 		}
 
 		// A new top-level document was committed, after any redirect: tells which page was loaded with request headers.
