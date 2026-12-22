@@ -174,8 +174,10 @@ namespace Microsoft.Maui.Platform
 		{
 			// Clearing Source only abandons a pending header load, not the navigation being decided.
 			if (replacesNavigation)
+			{
 				++_navigationVersion;
-			++_reloadVersion;
+				++_reloadVersion;
+			}
 			return ++_loadVersion;
 		}
 

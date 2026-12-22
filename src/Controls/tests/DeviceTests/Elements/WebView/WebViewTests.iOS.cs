@@ -156,6 +156,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingSourceUrlDoesNotCancelCookieBackedReload()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var source = new UrlWebViewSource { Url = url };
+			var webView = new WebView { Source = source, Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				var reload = WebViewHandler.ReloadAsync(handler, webView);
+				source.Url = null;
+				await reload;
+				await reloaded;
+				Assert.Equal(2, server.RequestsFor("/plain").Count);
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();
