@@ -55,6 +55,8 @@ namespace Microsoft.Maui.Controls.Platform
 			_firstActivated = false;
 			UnsubscribeFromPresenterChanges();
 
+			ClearIncomingPage()?.TrySetCanceled();
+
 			foreach (var dismissal in _pendingModalDismissals.Values)
 				dismissal.TrySetCanceled();
 			_pendingModalDismissals.Clear();
@@ -97,13 +99,17 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		Task<Page> PopModalPlatformCoreAsync(bool animated)
+		async Task<Page> PopModalPlatformCoreAsync(bool animated)
 		{
-			var tcs = new TaskCompletionSource<Page>();
+			var generation = ScopeGeneration;
+			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var poppedPage = CurrentPlatformModalPage;
 			_platformModalPages.Remove(poppedPage);
-			SetCurrent(CurrentPlatformPage, poppedPage, true, () => tcs.SetResult(poppedPage));
-			return tcs.Task;
+			SetCurrent(CurrentPlatformPage, poppedPage, true, completion);
+			await completion.Task;
+			if (generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			return poppedPage;
 		}
 
 		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal)
@@ -127,15 +133,18 @@ namespace Microsoft.Maui.Controls.Platform
 				throw new InvalidOperationException("The page is already on the modal stack.");
 		}
 
-		Task PushModalPlatformCoreAsync(Page modal, bool animated)
+		async Task PushModalPlatformCoreAsync(Page modal, bool animated)
 		{
 			_ = modal ?? throw new ArgumentNullException(nameof(modal));
 
-			var tcs = new TaskCompletionSource<bool>();
+			var generation = ScopeGeneration;
+			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var currentPage = CurrentPlatformPage;
 			_platformModalPages.Add(modal);
-			SetCurrent(modal, currentPage, false, () => tcs.SetResult(true));
-			return tcs.Task;
+			SetCurrent(modal, currentPage, false, completion);
+			await completion.Task;
+			if (generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
 		}
 
 		void RemovePage(Page page, bool popping)
@@ -162,20 +171,32 @@ namespace Microsoft.Maui.Controls.Platform
 
 		IDisposable? _waitingForIncomingPage;
 		Page? _incomingPage;
-		Action? _incomingPageCompleted;
+		TaskCompletionSource<bool>? _incomingPageCompletion;
 
-		void WaitForIncomingPage(Page page, UI.Xaml.FrameworkElement platform, Action? completedCallback)
+		TaskCompletionSource<bool>? ClearIncomingPage()
 		{
+			var completion = _incomingPageCompletion;
+			_waitingForIncomingPage?.Dispose();
+			_waitingForIncomingPage = null;
+			_incomingPage = null;
+			_incomingPageCompletion = null;
+			return completion;
+		}
+
+		void WaitForIncomingPage(Page page, UI.Xaml.FrameworkElement platform, TaskCompletionSource<bool> completion)
+		{
+			if (platform.IsLoaded)
+			{
+				completion.TrySetResult(true);
+				return;
+			}
+
 			_incomingPage = page;
-			_incomingPageCompleted = completedCallback;
+			_incomingPageCompletion = completion;
 			_waitingForIncomingPage = platform.OnLoaded(() =>
 			{
-				if (ReferenceEquals(_incomingPage, page))
-				{
-					_incomingPage = null;
-					_incomingPageCompleted = null;
-				}
-				completedCallback?.Invoke();
+				if (ReferenceEquals(_incomingPageCompletion, completion))
+					ClearIncomingPage()?.TrySetResult(true);
 			});
 		}
 
@@ -183,17 +204,15 @@ namespace Microsoft.Maui.Controls.Platform
 			Page newPage,
 			Page previousPage,
 			bool popping,
-			Action? completedCallback = null)
+			TaskCompletionSource<bool> completion)
 		{
-			// A deferred dismissal can remove a modal before it loads; finish its push rather than abandoning it.
-			var supersededCallback = popping && ReferenceEquals(_incomingPage, previousPage) ? _incomingPageCompleted : null;
+			var completesDismissedPush = popping && ReferenceEquals(_incomingPage, previousPage);
+			var previousCompletion = ClearIncomingPage();
+			if (!completesDismissedPush)
+				previousCompletion?.TrySetCanceled();
+
 			try
 			{
-				_waitingForIncomingPage?.Dispose();
-				_waitingForIncomingPage = null;
-				_incomingPage = null;
-				_incomingPageCompleted = null;
-
 				if (popping)
 				{
 					RemovePage(previousPage, popping);
@@ -254,7 +273,7 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 
 						var platform = newPage.ToPlatform(modalContext);
-						WaitForIncomingPage(newPage, platform, completedCallback);
+						WaitForIncomingPage(newPage, platform, completion);
 						windowManager.Connect(platform);
 						Container.AddPage(windowManager.RootView);
 
@@ -316,7 +335,7 @@ namespace Microsoft.Maui.Controls.Platform
 						((IShellController)shell).AppearanceChanged(shellPage, false);
 					}
 
-					WaitForIncomingPage(newPage, platform, completedCallback);
+					WaitForIncomingPage(newPage, platform, completion);
 					Container.AddPage(windowManager.RootView);
 				}
 			}
@@ -331,12 +350,9 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 			finally
 			{
-				// Post it so the push's lifecycle callbacks don't run in the middle of reconciliation.
-				if (supersededCallback is not null &&
-					(_window.Handler?.PlatformView as UI.Xaml.Window)?.DispatcherQueue?.TryEnqueue(() => supersededCallback()) != true)
-				{
-					supersededCallback();
-				}
+				// A deferred dismissal can remove a modal before it loads. Its push no longer needs to wait for Loaded.
+				if (completesDismissedPush)
+					previousCompletion?.TrySetResult(true);
 			}
 		}
 

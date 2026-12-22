@@ -396,6 +396,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (closeWindow)
 				{
 					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repush.WaitAsync(TimeSpan.FromSeconds(5)));
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstPush.WaitAsync(TimeSpan.FromSeconds(5)));
 					Assert.Empty(window.Navigation.ModalStack);
 					Assert.Null(modal.Parent);
 					Assert.DoesNotContain(modal, pushedModals);
