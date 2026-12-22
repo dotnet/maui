@@ -323,6 +323,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PushingAnotherModalFromNativeLoadedCompletesBothPushes()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var firstModal = new ContentPage();
+			var secondModal = new ContentPage();
+			var window = new Window(page);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(page);
+				var pushedModals = new List<Page>();
+				window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
+
+				Task secondPush = null;
+				firstModal.HandlerChanged += SubscribeToNativeLoaded;
+				void SubscribeToNativeLoaded(object sender, EventArgs e)
+				{
+					firstModal.HandlerChanged -= SubscribeToNativeLoaded;
+					firstModal.ToPlatform().Loaded += PushSecondModal;
+				}
+
+				void PushSecondModal(object sender, UI.Xaml.RoutedEventArgs e)
+				{
+					((UI.Xaml.FrameworkElement)sender).Loaded -= PushSecondModal;
+					secondPush = window.Navigation.PushModalAsync(secondModal, animated: false);
+				}
+
+				await window.Navigation.PushModalAsync(firstModal, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.NotNull(secondPush);
+				await secondPush.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(new Page[] { firstModal, secondModal }, window.Navigation.ModalStack);
+				Assert.Equal(2, pushedModals.Count);
+				Assert.Contains(firstModal, pushedModals);
+				Assert.Contains(secondModal, pushedModals);
+			});
+		}
+
+		[Fact]
 		public async Task PoppingModalBeforeLoadedRestoresCustomTitleBar()
 		{
 			EnsureHandlerCreated(builder =>

@@ -171,6 +171,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		IDisposable? _waitingForIncomingPage;
 		Page? _incomingPage;
+		UI.Xaml.FrameworkElement? _incomingPlatformView;
 		TaskCompletionSource<bool>? _incomingPageCompletion;
 
 		TaskCompletionSource<bool>? ClearIncomingPage()
@@ -179,6 +180,7 @@ namespace Microsoft.Maui.Controls.Platform
 			_waitingForIncomingPage?.Dispose();
 			_waitingForIncomingPage = null;
 			_incomingPage = null;
+			_incomingPlatformView = null;
 			_incomingPageCompletion = null;
 			return completion;
 		}
@@ -192,6 +194,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_incomingPage = page;
+			_incomingPlatformView = platform;
 			_incomingPageCompletion = completion;
 			_waitingForIncomingPage = platform.OnLoaded(() =>
 			{
@@ -207,9 +210,16 @@ namespace Microsoft.Maui.Controls.Platform
 			TaskCompletionSource<bool> completion)
 		{
 			var completesDismissedPush = popping && ReferenceEquals(_incomingPage, previousPage);
+			// A user's Loaded handler can start another transition before our Loaded callback runs.
+			var previousPageLoaded = _incomingPlatformView?.IsLoaded == true;
 			var previousCompletion = ClearIncomingPage();
-			if (!completesDismissedPush)
-				previousCompletion?.TrySetCanceled();
+			if (!completesDismissedPush && previousCompletion is not null)
+			{
+				if (previousPageLoaded)
+					previousCompletion.TrySetResult(true);
+				else
+					previousCompletion.TrySetCanceled();
+			}
 
 			try
 			{
