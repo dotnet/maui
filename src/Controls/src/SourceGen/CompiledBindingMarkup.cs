@@ -102,6 +102,318 @@ internal struct CompiledBindingMarkup
 	private static string NormalizeLiteralMode(string mode)
 		=> mode.Length == 0 ? "Default" : mode.Trim();
 
+	/// <summary>
+	/// Writes the assignment of a <c>{Binding}</c> with nothing but a path, a mode, a source and a string format as a slim binding,
+	/// to a bindable property whose value type (see <see cref="SlimBinding.GetValueType"/>) the value of the path converts to
+	/// implicitly without boxing. A binding with a source reads the type
+	/// that a <c>TypedBinding</c> would, and a <c>SourcedBindingSlim</c> applies it to the source.
+	/// </summary>
+	/// <returns><see langword="false"/> when the binding needs a <c>TypedBinding</c>, and nothing was written.</returns>
+	internal static bool TryWriteSlimBinding(ElementNode node, ILocalValue target, XmlName targetName, SourceGenContext context)
+	{
+		if (target is ElidedValue
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject") is not { } bindableObject
+			|| !target.Type.InheritsFrom(bindableObject, context)
+			|| !TryGetSlimBindingMarkup(node, context, out var markup, out var parts))
+			return false;
+
+		var localName = targetName.LocalName;
+		if (target.Type.GetBindableProperty(targetName.NamespaceURI, ref localName, out _, context, node) is not { } field
+			|| GetSlimValueType(field, context) is not { } targetType)
+			return false;
+
+		var setBinding = $"{target.ValueAccessor}.SetBinding({field.ToFQDisplayString()}, ";
+		if (!markup.TryWriteSlimBinding(context.Writer, parts, targetType, parts.Mode ?? BindablePropertyDefaultBindingMode.Get(field, context.Compilation), setBinding, out var binding))
+			return false;
+
+		if (binding is not null)
+			context.Writer.WriteLine($"{setBinding}{binding});");
+		return true;
+	}
+
+	/// <summary>
+	/// Provides a <c>{Binding}</c> that isn't assigned with <c>SetBinding</c> as a slim binding, under the conditions of
+	/// <see cref="TryWriteSlimBinding(ElementNode, ILocalValue, XmlName, SourceGenContext)"/>:
+	/// <list type="bullet">
+	/// <item>the <c>Value</c> of a <c>Setter</c>, which applies a copy of the slim binding to each target, to the setter's
+	/// <c>Property</c>;</item>
+	/// <item>a binding of a <c>MultiBinding</c>, which updates a property of type <see cref="object"/> of the multi-binding, in
+	/// the mode of the multi-binding by default;</item>
+	/// <item><c>Picker.ItemDisplayBinding</c>, which reads each item once into a string.</item>
+	/// </list>
+	/// The last two take a <c>BindingBase</c>, so a <c>BindingSlimAdapter</c> wraps the slim binding.
+	/// </summary>
+	/// <returns><see langword="false"/> when the binding needs a <c>TypedBinding</c>, and nothing was written.</returns>
+	internal static bool TryProvideSlimBinding(ElementNode node, IndentedTextWriter writer, SourceGenContext context, out ITypeSymbol? returnType, out string value)
+	{
+		returnType = null;
+		value = string.Empty;
+		if (node.Parent is not { } parent
+			|| !TryGetSlimBindingMarkup(node, context, out var markup, out var parts))
+			return false;
+
+		var compilation = context.Compilation;
+		ITypeSymbol? targetType;
+		string? realizedMode;
+		string? adapterType = null;
+		if (markup.TryGetEnclosingMultiBinding(node, out var multiBinding))
+		{
+			// A relative source of a MultiBinding's binding resolves from the target of the multi-binding, which a slim binding
+			// can't.
+			if (HasRelativeSource(node)
+				|| (realizedMode = parts.Mode ?? markup.GetMultiBindingMode(multiBinding)) is null)
+				return false;
+			targetType = compilation.ObjectType;
+			adapterType = BindingSlimAdapterTypeName;
+		}
+		else if (parent is ElementNode element && context.Variables.TryGetValue(element, out var parentVariable))
+		{
+			var isProperty = node.TryGetPropertyName(element, out var propertyName);
+			if (parentVariable.Type.ToFQDisplayString() == "global::Microsoft.Maui.Controls.Setter"
+				&& ((isProperty && propertyName.LocalName == "Value") || (!isProperty && element.CollectionItems.Count == 1)))
+			{
+				if (!element.Properties.TryGetValue("Property", out var setterProperty)
+					|| setterProperty is not ValueNode setterPropertyValue
+					|| setterPropertyValue.GetBindableProperty(context) is not { } field
+					|| (targetType = GetSlimValueType(field, context)) is null)
+					return false;
+				realizedMode = parts.Mode ?? BindablePropertyDefaultBindingMode.Get(field, compilation);
+			}
+			else if (isProperty && propertyName.LocalName == "ItemDisplayBinding"
+				&& compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Picker") is { } picker
+				&& parentVariable.Type.InheritsFrom(picker, context))
+			{
+				// The picker applies the binding to read an item into its string property and unapplies it right away, so a
+				// OneWay binding reads it once too, and one that writes back keeps a TypedBinding.
+				if (parts.HasSource || parts.Mode is "TwoWay" or "OneWayToSource")
+					return false;
+				targetType = compilation.GetSpecialType(SpecialType.System_String);
+				realizedMode = "OneTime";
+				adapterType = BindingSlimAdapterTypeName;
+			}
+			else
+			{
+				return false;
+			}
+		}
+		else
+		{
+			return false;
+		}
+
+		var resultType = compilation.GetTypeByMetadataName(adapterType ?? "Microsoft.Maui.Controls.IBinding");
+		if (resultType is null
+			|| !markup.TryWriteSlimBinding(writer, parts, targetType, realizedMode, setBinding: null, out var binding)
+			|| binding is null)
+			return false;
+
+		returnType = resultType;
+		value = adapterType is null ? binding : $"new global::{adapterType}({binding})";
+		return true;
+	}
+
+	const string BindingSlimAdapterTypeName = "Microsoft.Maui.Controls.Internals.BindingSlimAdapter";
+
+	/// <summary>
+	/// What a slim binding is made of: its source type, whether it has a source, its literal mode (null for the default) and its
+	/// string format.
+	/// </summary>
+	readonly record struct SlimBindingParts(ITypeSymbol SourceType, bool HasSource, string? Mode, string? StringFormat);
+
+	static bool TryGetSlimBindingMarkup(ElementNode node, SourceGenContext context, out CompiledBindingMarkup markup, out SlimBindingParts parts)
+	{
+		markup = default;
+		parts = default;
+		// Hot Reload deltas can't contain the static lambdas.
+		if (context.ProjectItem.EnableIncrementalHotReload
+			|| !context.Variables.TryGetValue(node, out var extension)
+			|| extension is not InlinedBindingExtensionValue { IsTemplateBinding: false }
+			|| node.Properties.Keys.Any(key => key != XmlName.xDataType && key.LocalName is not ("Path" or "Mode" or "Source" or "StringFormat"))
+			|| !SlimBinding.IsAvailable(context.Compilation))
+			return false;
+
+		string? mode = null;
+		if (node.Properties.TryGetValue("Mode", out var modeNode))
+		{
+			var literal = modeNode is ValueNode { Value: string literalMode } ? NormalizeLiteralMode(literalMode) : null;
+			if (literal is not ("Default" or "OneWay" or "OneTime" or "TwoWay" or "OneWayToSource"))
+				return false;
+			mode = literal == "Default" ? null : literal;
+		}
+
+		string? stringFormat = null;
+		if (node.Properties.TryGetValue("StringFormat", out var stringFormatNode))
+		{
+			if (stringFormatNode is not ValueNode { Value: string literalFormat })
+				return false;
+			// A string value that starts with the "{}" escape is the rest of it, as in a TypedBinding's StringFormat.
+			stringFormat = literalFormat.StartsWith("{}", StringComparison.Ordinal) ? literalFormat.Substring(2) : literalFormat;
+		}
+
+		var pathNode = node.Properties.TryGetValue("Path", out var explicitPath) ? explicitPath : node.CollectionItems.SingleOrDefault();
+		var path = pathNode switch
+		{
+			ValueNode { Value: string literalPath } => literalPath.Trim(),
+			null => ".",
+			_ => null,
+		};
+		// The source type is the one that a TypedBinding would read, which an explicit source decides.
+		if (path is null
+			|| KnownMarkups.GetCompiledBindingSource(node, context, isTemplateBinding: false, reportDiagnostics: false) is not { DataType: { } sourceType } bindingSource)
+			return false;
+
+		var hasSource = node.HasProperty("Source");
+		if (hasSource && !SlimBinding.IsSourceAvailable(context.Compilation))
+			return false;
+
+		markup = new CompiledBindingMarkup(node, path, extension, context) { ReferencedBindingContextType = bindingSource.XReferenceBindingContextType };
+		parts = new SlimBindingParts(sourceType, hasSource, mode, stringFormat);
+		return true;
+	}
+
+	// The value type of a property that a slim binding can update.
+	static ITypeSymbol? GetSlimValueType(IFieldSymbol field, SourceGenContext context)
+		=> field is { IsStatic: true, IsReadOnly: true }
+			&& SlimBinding.GetValueType(field, context.Compilation) is { } valueType
+			&& context.Compilation.IsSymbolAccessibleWithin(valueType, context.Compilation.Assembly)
+			? valueType
+			: null;
+
+	static bool HasRelativeSource(ElementNode node)
+		=> node.Properties.TryGetValue("Source", out var source)
+			&& source is ElementNode { XmlType.Name: "RelativeSource" or "RelativeSourceExtension" };
+
+	// The mode of the properties that a MultiBinding updates with its bindings: its literal mode, or the default mode of the
+	// property that it is assigned to.
+	string? GetMultiBindingMode(ElementNode multiBinding)
+	{
+		if (multiBinding.Properties.TryGetValue("Mode", out var modeNode))
+		{
+			var mode = modeNode is ValueNode { Value: string literalMode } ? NormalizeLiteralMode(literalMode) : null;
+			if (mode is "OneWay" or "OneTime" or "TwoWay" or "OneWayToSource")
+				return mode;
+			if (mode != "Default")
+				return null;
+		}
+
+		return TryGetTargetBindableProperty(multiBinding, out var targetProperty, out _) && targetProperty is not null
+			? BindablePropertyDefaultBindingMode.Get(targetProperty, _context.Compilation)
+			: null;
+	}
+
+	/// <param name="parts">The source type, whether it has a source, the literal mode and the <c>StringFormat</c> of the binding.</param>
+	/// <param name="realizedMode">The mode that the binding realizes for its property, or null when the generator can't tell it.</param>
+	/// <param name="setBinding">
+	/// The start of the <c>SetBinding</c> call that a binding without a source is written into, or null to write the binding
+	/// into a variable.
+	/// </param>
+	/// <param name="binding">
+	/// The expression of the binding, the variable or the <c>SourcedBindingSlim</c> of a binding with a source, or null when it
+	/// was written into <paramref name="setBinding"/>.
+	/// </param>
+	/// <remarks>
+	/// The <c>StringFormat</c> is applied by the getter (see <see cref="SlimStringFormat"/>) of a binding that only updates a
+	/// <see cref="string"/> or <see cref="object"/> property. A binding that only updates its source doesn't format, and a
+	/// TwoWay binding, which would write the formatted value back, keeps a <c>TypedBinding</c>.
+	/// </remarks>
+	bool TryWriteSlimBinding(IndentedTextWriter code, SlimBindingParts parts, ITypeSymbol targetType, string? realizedMode, string? setBinding, out string? binding)
+	{
+		binding = null;
+		var (sourceType, hasSource, mode, stringFormat) = parts;
+		if (!TryParsePath(ref sourceType, out var propertyType, out var setterOptions, out var parsedPath, out _)
+			|| propertyType is null || setterOptions is null || !parsedPath.HasValue
+			|| !_context.Compilation.IsSymbolAccessibleWithin(propertyType, _context.Compilation.Assembly))
+			return false;
+
+		// A TypedBinding resolves a default mode that the generator can't tell from the property, converts the value back to the
+		// source, and reports a path that can't be written to.
+		var format = realizedMode == "OneWayToSource" ? null : stringFormat;
+		var formats = format is not null;
+		if (formats
+			? realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)
+			: !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation))
+			return false;
+
+		var converts = !formats && !SymbolEqualityComparer.Default.Equals(propertyType, targetType);
+		// A value of the target is written back when it's an instance of the property's type, or null.
+		var castsValue = converts && realizedMode is not ("OneWay" or "OneTime");
+		if (realizedMode is null
+			|| (castsValue && !SlimBinding.WritesBackByReference(propertyType, _context.Compilation.ClassifyCommonConversion(propertyType, targetType)))
+			|| (mode is "TwoWay" or "OneWayToSource" && !setterOptions.IsWritable))
+			return false;
+
+		var description = new BindingInvocationDescription(
+			InterceptableLocation: null,
+			SimpleLocation: null,
+			SourceType: sourceType.CreateTypeDescription(enabledNullable: true),
+			PropertyType: propertyType.CreateTypeDescription(enabledNullable: true),
+			Path: parsedPath.Value,
+			SetterOptions: setterOptions,
+			NullableContextEnabled: true,
+			MethodType: InterceptedMethodType.Create,
+			IsPublic: false,
+			RequiresAllUnsafeGetters: true);
+
+		var argumentGuard = new MethodArgumentGuard("source");
+		var path = GenerateGetterExpression(description, "source", argumentGuard: argumentGuard);
+		var expression = format is null ? path : SlimStringFormat.TryCompile(format, propertyType, path);
+		if (argumentGuard.HasChecks || expression is null)
+			return false;
+
+		var source = hasSource && _bindingExtension is InlinedBindingExtensionValue extension
+			? BindingExtensionInlining.GetPropertyExpression(_node, extension, "Source", code, _context)
+			: null;
+		if (hasSource && source is null)
+			return false;
+
+		// The diagnostics that compiling the binding as a TypedBinding would report.
+		KnownMarkups.GetCompiledBindingSource(_node, _context, isTemplateBinding: false, reportDiagnostics: true);
+		ReportIfSourceNotWritable(description, sourceType, mode);
+
+		// The getter converts the value to the type of the property implicitly. A null object of the path gives null, through
+		// the conditional accesses of the expression.
+		var valueType = formats
+			? targetType.SpecialType == SpecialType.System_String ? "string" : "object"
+			: converts
+			? targetType.WithNullableAnnotation(targetType.IsValueType ? targetType.NullableAnnotation : NullableAnnotation.Annotated).ToFQDisplayStringWithNullability()
+			: description.PropertyType.ToString();
+		var self = this;
+		string? bindingVariable = null;
+		if (source is null && setBinding is not null)
+		{
+			code.Write(setBinding);
+		}
+		else
+		{
+			var bindingType = _context.Compilation.GetTypeByMetadataName(source is null ? "Microsoft.Maui.Controls.IBinding" : SlimBinding.SourcedTypeName)!;
+			bindingVariable = NamingHelpers.CreateUniqueVariableName(_context, bindingType);
+			code.Write($"global::Microsoft.Maui.Controls.IBinding {bindingVariable} = ");
+		}
+		SlimBinding.AppendNew(code, realizedMode, $"{description.SourceType}, {valueType}", $"static source => {expression}",
+			appendSetter: terminator =>
+			{
+				if (setterOptions.IsWritable)
+					self.AppendSetterLambda(code, description, terminator, castsValue);
+				else
+					code.WriteLine($"null{terminator}");
+			},
+			appendSubscriber: () => BindingCodeWriter.AppendSubscriber(code, description),
+			close: bindingVariable is null ? "));" : ");");
+		if (bindingVariable is null)
+			return true;
+
+		if (source is null)
+		{
+			binding = bindingVariable;
+			return true;
+		}
+
+		var objectType = _context.Compilation.GetSpecialType(SpecialType.System_Object);
+		var sourceVariable = NamingHelpers.CreateUniqueVariableName(_context, objectType);
+		binding = SlimBinding.Sourced(bindingVariable, source, sourceVariable);
+		return true;
+	}
+
 	private void ReportIfSourceNotWritable(BindingInvocationDescription binding, ITypeSymbol sourceType, string? mode)
 	{
 		// Self-bindings (empty path) have no member to set, so only report paths ending in a member.
@@ -1327,7 +1639,7 @@ internal struct CompiledBindingMarkup
 			};
 	}
 
-	void AppendSetterLambda(IndentedTextWriter code, BindingInvocationDescription binding)
+	void AppendSetterLambda(IndentedTextWriter code, BindingInvocationDescription binding, string terminator = ";", bool castValue = false)
 	{
 		code.Write("static (source, value) =>");
 		code.WriteLine();
@@ -1335,6 +1647,17 @@ internal struct CompiledBindingMarkup
 		code.Indent++;
 
 		var assignedValueExpression = "value";
+
+		// The target holds a value of a supertype of the source property: only an instance of the property's type, or null,
+		// is written back, as a TypedBinding does.
+		if (castValue)
+		{
+			code.WriteLine($"if (value is not (null or {binding.PropertyType.GlobalName}))");
+			using (PrePost.NewBlock(code))
+			{
+				code.WriteLine("return;");
+			}
+		}
 
 		// TProperty can be nullable either because the final member is declared nullable
 		// (AcceptsNullValue) or because null-conditional access somewhere in the path widened it.
@@ -1357,6 +1680,14 @@ internal struct CompiledBindingMarkup
 			{
 				assignedValueExpression = "value!";
 			}
+		}
+
+		// Runtime bindings write null through to the source, as above.
+		if (castValue)
+		{
+			assignedValueExpression = binding.PropertyType.IsNullable && binding.SetterOptions.AcceptsNullValue
+				? $"({binding.PropertyType})value"
+				: $"({binding.PropertyType.GlobalName})value!";
 		}
 
 		var argumentGuard = new MethodArgumentGuard("source");
@@ -1410,7 +1741,7 @@ internal struct CompiledBindingMarkup
 			code.WriteLine($"{MethodArgumentGuard.Catch} {{ }}");
 		}
 		code.Indent--;
-		code.WriteLine("};");
+		code.WriteLine("}" + terminator);
 	}
 }
 

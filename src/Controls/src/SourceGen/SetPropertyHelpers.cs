@@ -1595,7 +1595,8 @@ static class SetPropertyHelpers
 	}
 
 	/// <summary>
-	/// Generates a TypedBinding for a C# expression that references x:DataType members.
+	/// Generates the binding of a C# expression that references x:DataType members: a slim binding when it can be one (see
+	/// <see cref="TryDescribeExpressionSlimBinding"/>), otherwise a TypedBinding.
 	/// </summary>
 	static void SetExpressionBinding(IndentedTextWriter writer, ILocalValue parentVar, IFieldSymbol? bpFieldSymbol, string localName, string? explicitPropertyName, string expression, string? bindBack, ITypeSymbol dataTypeSymbol, SourceGenContext context, ValueNode valueNode, string? sourceExpression = null, ITypeSymbol? expressionTypeOverride = null)
 	{
@@ -1626,15 +1627,38 @@ static class SetPropertyHelpers
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
 		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var memberType = expressionType;
 		var setterType = bindBackMethod?.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
 			expressionType ??= setterType;
 		var propertyTypeName = expressionType?.ToFQDisplayString() ?? "object";
 
+		// Generate setter if expression is a simple property chain AND the terminal property is writable
+		var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
+		var hasSetter = bindBack is not null
+			|| (analysis.IsSettable && (writeInfo.Chain is not null || writeInfo.Kind == ExpressionWriteKind.DirectAssignment));
+		// Emit diagnostics when binding a complex expression to a TwoWay property
+		if (!hasSetter && bpFieldSymbol != null && IsTwoWayByDefault(bpFieldSymbol))
+		{
+			var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
+			context.ReportDiagnostic(Diagnostic.Create(
+				writeInfo.Kind == ExpressionWriteKind.StructIntermediateNotSettable
+					? Descriptors.StructIntermediateNotSettable
+					: Descriptors.ExpressionNotSettable,
+				location,
+				expression,
+				bpFieldSymbol.Name));
+		}
+
+		var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
+		var slim = TryDescribeExpressionSlimBinding(parentVar, bpFieldSymbol, getterExpression, analysis, dataTypeSymbol, memberType, expressionType,
+			bindBackMethod, hasSetter, sourceExpression, context);
+
 		// Wrap in scoped block if we have captures to avoid duplicate variable names
 		// when multiple expressions capture the same local member
 		bool hasCaptures = analysis.Captures.Count > 0;
+		inferGetterType &= slim is null;
 		if (hasCaptures || inferGetterType)
 		{
 			writer.WriteLine("{");
@@ -1648,60 +1672,189 @@ static class SetPropertyHelpers
 			}
 		}
 
-		// The getter must return (TProperty value, bool success) tuple
 		using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)valueNode, context.ProjectItem) : PrePost.NoBlock())
 		{
-			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
-			writer.Indent++;
-			WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
-			writer.Indent++;
-			// TransformedExpression already has identifiers prefixed with __source. where needed
-			// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
-			var getterExpression = GetBindBackGetterExpression(analysis.TransformedExpression, setterType, context.Compilation);
-			if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
-				getterExpression += "!";
-			WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType, dataTypeSymbol,
-				context.RootType as INamedTypeSymbol, context, context.Compilation, analysis.Captures);
-
-			// Generate setter if expression is a simple property chain AND the terminal property is writable
-			var writeInfo = GetExpressionWriteInfo(transformedExpression, dataTypeSymbol, context);
-			if (bindBack is not null)
+			if (slim is { } slimBinding)
 			{
-				WriteBindBackSetter(writer, bindBack);
-			}
-			else if (analysis.IsSettable && writeInfo.Chain is { } chain)
-			{
-				WriteChainBindingSetter(writer, chain);
-			}
-			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
-			{
-				WriteExpressionBindingSetter(writer, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
+				WriteExpressionSlimBinding(writer, parentVar, bpName, sourceTypeName, slimBinding, WriteSetter, handlers, dataTypeSymbol, sourceExpression, context);
 			}
 			else
 			{
-				writer.WriteLine($"null,");
-				// Emit diagnostics when binding a complex expression to a TwoWay property
-				if (bpFieldSymbol != null && IsTwoWayByDefault(bpFieldSymbol))
-				{
-					var location = LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression);
-					context.ReportDiagnostic(Diagnostic.Create(
-						writeInfo.Kind == ExpressionWriteKind.StructIntermediateNotSettable
-							? Descriptors.StructIntermediateNotSettable
-							: Descriptors.ExpressionNotSettable,
-						location,
-						expression,
-						bpFieldSymbol.Name));
-				}
+				writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName},");
+				writer.Indent++;
+				WriteExpressionBindingConstructor(writer, inferGetterType, sourceTypeName, propertyTypeName);
+				writer.Indent++;
+				// TransformedExpression already has identifiers prefixed with __source. where needed
+				// Add null-forgiving operator if expression contains ?. to suppress nullability warnings
+				if ((getterExpression.Contains("?.") || getterExpression.Contains("?[")) && !getterExpression.EndsWith("!", StringComparison.Ordinal))
+					getterExpression += "!";
+				WriteExpressionBindingGetter(writer, inferGetterType, sourceTypeName, getterExpression, expressionType, dataTypeSymbol,
+					context.RootType as INamedTypeSymbol, context, context.Compilation, analysis.Captures);
+				WriteSetter(writer);
+				AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation, sourceExpression);
+				writer.Indent -= 2;
 			}
-
-			AppendExpressionListeners(writer, sourceTypeName, dataTypeSymbol, handlers, context, context.Compilation, sourceExpression);
-			writer.Indent -= 2;
 		}
 
 		if (hasCaptures || inferGetterType)
 		{
 			writer.Indent--;
 			writer.WriteLine("}");
+		}
+
+		void WriteSetter(IndentedTextWriter setterWriter)
+		{
+			if (bindBack is not null)
+				WriteBindBackSetter(setterWriter, bindBack);
+			else if (analysis.IsSettable && writeInfo.Chain is { } chain)
+				WriteChainBindingSetter(setterWriter, chain);
+			else if (analysis.IsSettable && writeInfo.Kind == ExpressionWriteKind.DirectAssignment)
+				WriteExpressionBindingSetter(setterWriter, analysis.TransformedExpression, dataTypeSymbol, context, context.Compilation);
+			else
+				setterWriter.WriteLine("null,");
+		}
+	}
+
+	/// <summary>The slim binding of a C# expression: its realized mode, the type of its value and its getter.</summary>
+	sealed record ExpressionSlimBinding(string Mode, string ValueType, string Getter);
+
+	/// <summary>
+	/// Describes the slim binding that a C# expression binding creates, as a <c>{Binding}</c> with nothing but a path and a mode
+	/// does: the expression is the getter, which observes the members that it reads, and a <c>BindBack</c> method or the
+	/// member that it reads is the setter. The rules are those of the <c>{Binding}</c>: the realized mode and the value type of
+	/// the property must be known, the value converts to the property's type implicitly in a mode that doesn't write back and
+	/// has the property's type in one that does, and Hot Reload deltas can't contain the static lambdas.
+	/// </summary>
+	/// <param name="memberType">The type of the member that the expression reads, when it's a member chain.</param>
+	/// <param name="typedBindingType">The value type of the TypedBinding that the expression would create otherwise.</param>
+	/// <returns><see langword="null"/> when the expression needs a TypedBinding.</returns>
+	static ExpressionSlimBinding? TryDescribeExpressionSlimBinding(ILocalValue parentVar, IFieldSymbol? field, string getterExpression,
+		ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? memberType, ITypeSymbol? typedBindingType, IMethodSymbol? bindBackMethod,
+		bool hasSetter, string? sourceExpression, SourceGenContext context)
+	{
+		var compilation = context.Compilation;
+		if (context.ProjectItem.EnableIncrementalHotReload
+			|| parentVar is ElidedValue
+			|| field is not { IsStatic: true, IsReadOnly: true }
+			|| !SlimBinding.IsAvailable(compilation)
+			|| (sourceExpression is not null && !SlimBinding.IsSourceAvailable(compilation))
+			|| compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject") is not { } bindableObject
+			|| !parentVar.Type.InheritsFrom(bindableObject, context)
+			|| SlimBinding.GetValueType(field, compilation) is not { } targetType
+			|| !compilation.IsSymbolAccessibleWithin(targetType, compilation.Assembly)
+			|| BindablePropertyDefaultBindingMode.Get(field, compilation) is not { } mode
+			// The contextual conversion of a BindBack parameter changes the getter.
+			|| getterExpression != analysis.TransformedExpression)
+			return null;
+
+		// A TypedBinding gives a missing object of a lifted value the default value of the property, which a getter can't.
+		var lifts = getterExpression.Contains("?.") || getterExpression.Contains("?[");
+		if (lifts && typedBindingType is { IsValueType: true } && !IsNullableValueType(typedBindingType))
+			return null;
+
+		var syntax = SyntaxFactory.ParseExpression(getterExpression);
+		var model = BindExpressionReceivers(ref syntax, dataType.ToFQDisplayString(), context.RootType as INamedTypeSymbol, compilation, analysis.Captures);
+		var guard = CreateExpressionGuard(syntax);
+		var rewriter = new ExpressionReceiverRewriter(syntax, dataType, context, compilation, guard, model);
+		// A getter that checks the objects that it dereferences fails for a missing one, which a slim binding can't.
+		if (rewriter.Visit(syntax)?.ToFullString() is not { } getter || guard.HasChecks || rewriter.HandlerChecks is not null)
+			return null;
+
+		// The type of the expression: of the member it reads, or that C# gives it, in the probe that binds it.
+		var valueType = memberType is not null && !lifts
+			? memberType
+			: InCompilation((model ?? BindExpressionReceivers(ref syntax, dataType.ToFQDisplayString(), context.RootType as INamedTypeSymbol, compilation, analysis.Captures, always: true))
+				?.GetTypeInfo(syntax).Type, compilation);
+		if (valueType is null || valueType.IsAnonymousType || !compilation.IsSymbolAccessibleWithin(valueType, compilation.Assembly))
+			return null;
+
+		// The getter of an expression that can read the members of the page (a capture, or a name that isn't a member of an
+		// object) isn't static. Neither allocates unless it reads them.
+		var lambda = analysis.Captures.Count > 0 || syntax.DescendantNodesAndSelf().Any(static node => node is ThisExpressionSyntax or BaseExpressionSyntax
+				|| (node is IdentifierNameSyntax { Identifier.ValueText: not "__source" } name && !IsMemberName(name)))
+			? $"__source => {getter}"
+			: $"static __source => {getter}";
+		var writes = hasSetter && mode is "TwoWay" or "OneWayToSource";
+		if (writes)
+		{
+			// The setter takes the value of the property as is, as the TypedBinding of the expression's type does, and passes
+			// it to a BindBack method that takes it.
+			var parameter = bindBackMethod?.Parameters[0].Type;
+			return !lifts && SymbolEqualityComparer.Default.Equals(valueType, targetType)
+				&& (parameter is null
+					|| (SymbolEqualityComparer.Default.Equals(parameter, valueType)
+						&& (valueType.NullableAnnotation != NullableAnnotation.Annotated || parameter.NullableAnnotation == NullableAnnotation.Annotated)))
+				? new ExpressionSlimBinding(mode, valueType.ToFQDisplayStringWithNullability(), lambda)
+				: null;
+		}
+
+		// The lambda converts the value to the property's type. An interpolated string would convert to the property's type
+		// itself, rather than to a string first.
+		if (!TargetTypeConversion.CanUseSlimConversion(valueType, targetType, compilation)
+			|| HasContextualInterpolationConversion(targetType, compilation))
+			return null;
+
+		var type = targetType.WithNullableAnnotation(targetType.IsValueType ? targetType.NullableAnnotation : NullableAnnotation.Annotated);
+		return new ExpressionSlimBinding(mode, type.ToFQDisplayStringWithNullability(), lambda);
+	}
+
+	static bool IsMemberName(IdentifierNameSyntax name) => name.Parent switch
+	{
+		MemberAccessExpressionSyntax access => access.Name == name,
+		QualifiedNameSyntax qualified => qualified.Right == name,
+		MemberBindingExpressionSyntax or NameColonSyntax => true,
+		_ => false,
+	};
+
+	// The same type in another compilation, with its top-level nullability.
+	static ITypeSymbol? InCompilation(ITypeSymbol? type, Compilation compilation)
+	{
+		if (type is null || type.TypeKind is TypeKind.Error or TypeKind.Dynamic or TypeKind.TypeParameter)
+			return null;
+		var mapped = type.SpecialType != SpecialType.None
+			? compilation.GetSpecialType(type.SpecialType)
+			: DocumentationCommentId.GetSymbolsForReferenceId(DocumentationCommentId.CreateReferenceId(type), compilation).OfType<ITypeSymbol>().FirstOrDefault();
+		return mapped?.WithNullableAnnotation(type.NullableAnnotation);
+	}
+
+	/// <summary>
+	/// Writes the slim binding of a C# expression, applied to <paramref name="sourceExpression"/> when it has one.
+	/// </summary>
+	static void WriteExpressionSlimBinding(IndentedTextWriter writer, ILocalValue parentVar, string bpName, string sourceTypeName, ExpressionSlimBinding slim,
+		Action<IndentedTextWriter> writeSetter, List<BindingHandler> handlers, ITypeSymbol dataType, string? sourceExpression, SourceGenContext context)
+	{
+		string? bindingVariable = null;
+		if (sourceExpression is null)
+		{
+			writer.Write($"{parentVar.ValueAccessor}.SetBinding({bpName}, ");
+		}
+		else
+		{
+			var sourcedType = context.Compilation.GetTypeByMetadataName(SlimBinding.SourcedTypeName)
+				?? throw new InvalidOperationException("The slim bindings with a source aren't available.");
+			bindingVariable = NamingHelpers.CreateUniqueVariableName(context, sourcedType);
+			writer.Write($"global::Microsoft.Maui.Controls.IBinding {bindingVariable} = ");
+		}
+
+		SlimBinding.AppendNew(writer, slim.Mode, $"{sourceTypeName}, {slim.ValueType}", slim.Getter,
+			appendSetter: terminator =>
+			{
+				// The setters of the TypedBinding end with a comma.
+				using var setter = new System.IO.StringWriter();
+				using (var setterWriter = new IndentedTextWriter(setter, "\t"))
+					writeSetter(setterWriter);
+				var text = setter.ToString().TrimEnd();
+				var lines = (text.Substring(0, text.Length - 1) + terminator).Split('\n');
+				foreach (var line in lines)
+					writer.WriteLine(line.TrimEnd('\r'));
+			},
+			appendSubscriber: () => AppendExpressionSubscriber(writer, sourceTypeName, dataType, handlers, context, context.Compilation, named: true, close: null),
+			close: bindingVariable is null ? "));" : ");");
+
+		if (sourceExpression is not null && bindingVariable is not null)
+		{
+			var sourceVariable = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetSpecialType(SpecialType.System_Object));
+			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName}, {SlimBinding.Sourced(bindingVariable, sourceExpression, sourceVariable)});");
 		}
 	}
 
@@ -2037,9 +2190,9 @@ static class SetPropertyHelpers
 	}
 
 	static SemanticModel? BindExpressionReceivers(ref ExpressionSyntax syntax, string sourceTypeName, INamedTypeSymbol? rootType,
-		Compilation compilation, List<LocalCapture> captures)
+		Compilation compilation, List<LocalCapture> captures, bool always = false)
 	{
-		if (rootType is null || !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
+		if (rootType is null || !always && !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
 			or MemberAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
 			or ElementAccessExpressionSyntax
 			or InvocationExpressionSyntax { ArgumentList.Arguments.Count: > 0 }
@@ -2598,18 +2751,26 @@ static class SetPropertyHelpers
 	/// changes aren't observed.
 	/// </summary>
 	static void AppendExpressionListeners(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers, SourceGenContext? context, Compilation? compilation, string? sourceExpression = null)
+		=> AppendExpressionSubscriber(writer, sourceTypeName, dataType, handlers, context, compilation, named: false,
+			close: sourceExpression is null ? "));" : $") {{ Source = {sourceExpression} }});");
+
+	/// <summary>
+	/// Writes the listener count and the subscriber, as named arguments when <paramref name="named"/>, followed by
+	/// <paramref name="close"/> and a new line, or by nothing when it's null.
+	/// </summary>
+	static void AppendExpressionSubscriber(IndentedTextWriter writer, string sourceTypeName, ITypeSymbol dataType, List<BindingHandler> handlers,
+		SourceGenContext? context, Compilation? compilation, bool named, string? close)
 	{
 		var statements = GetExpressionListeners(handlers, dataType, context, compilation);
-		writer.WriteLine($"{handlers.Count},");
+		writer.WriteLine(named ? $"listenerCount: {handlers.Count}," : $"{handlers.Count},");
+		var subscriber = named ? "subscriber: " : "";
 		if (statements.Count == 0)
 		{
-			writer.WriteLine(sourceExpression is null
-				? "null));"
-				: $"null) {{ Source = {sourceExpression} }});");
+			WriteEnd($"{subscriber}null");
 			return;
 		}
 
-		writer.WriteLine($"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) =>");
+		writer.WriteLine($"{subscriber}static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) =>");
 		writer.WriteLine("{");
 		writer.Indent++;
 		if (!dataType.IsValueType || IsNullableValueType(dataType))
@@ -2617,9 +2778,15 @@ static class SetPropertyHelpers
 		foreach (var statement in statements)
 			writer.WriteLine(statement);
 		writer.Indent--;
-		writer.WriteLine(sourceExpression is null
-			? "}));"
-			: $"}}) {{ Source = {sourceExpression} }});");
+		WriteEnd("}");
+
+		void WriteEnd(string text)
+		{
+			if (close is null)
+				writer.Write(text);
+			else
+				writer.WriteLine(text + close);
+		}
 	}
 
 	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)

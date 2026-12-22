@@ -341,6 +341,11 @@ class SetPropertiesVisitor(SourceGenContext context, bool stopOnResourceDictiona
 			return;
 		}
 
+		if (!valuePrecomputePass && propertyName != XmlName.Empty
+			&& parentNode is ElementNode bindingTarget && Context.Variables.TryGetValue(bindingTarget, out var targetVariable)
+			&& CompiledBindingMarkup.TryWriteSlimBinding(node, targetVariable, propertyName, Context))
+			return;
+
 		//IMarkupExtension or IValueProvider => ProvideValue()
 		// For Setters, only inline-initialized instances should call TryProvideValue; otherwise
 		// the normal property assignments should remain intact.
