@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Primitives;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
@@ -504,17 +505,26 @@ namespace Microsoft.Maui.Controls.Shapes
 			result.Width = boundsByFlattening.Width;
 
 			var strokeInset = GetPathStrokeInset();
+			bool includesMargin = this is Line or Path or Polyline;
 			bool isWidthBounded = false;
 			bool isHeightBounded = false;
 
 			if (Aspect == Stretch.Uniform)
 			{
+				if (includesMargin)
+				{
+					widthConstraint = Math.Max(0, widthConstraint - Margin.HorizontalThickness);
+					heightConstraint = Math.Max(0, heightConstraint - Margin.VerticalThickness);
+				}
+
 				IView view = this;
-				// Explicit requests constrain Uniform scaling, even on a stack's unbounded axis.
+				// Use the same min/max-clamped explicit requests for scaling and frame sizing.
 				widthConstraint = LayoutManager.ResolveConstraints(
-					widthConstraint, view.Width, widthConstraint, view.MinimumWidth, view.MaximumWidth);
+					Dimension.IsExplicitSet(view.Width) ? double.PositiveInfinity : widthConstraint,
+					view.Width, widthConstraint, view.MinimumWidth, view.MaximumWidth);
 				heightConstraint = LayoutManager.ResolveConstraints(
-					heightConstraint, view.Height, heightConstraint, view.MinimumHeight, view.MaximumHeight);
+					Dimension.IsExplicitSet(view.Height) ? double.PositiveInfinity : heightConstraint,
+					view.Height, heightConstraint, view.MinimumHeight, view.MaximumHeight);
 
 				isWidthBounded = !double.IsInfinity(widthConstraint);
 				isHeightBounded = !double.IsInfinity(heightConstraint);
@@ -593,7 +603,7 @@ namespace Microsoft.Maui.Controls.Shapes
 					view.Height, result.Height, view.MinimumHeight, view.MaximumHeight);
 			}
 
-			if (this is Line or Path or Polyline)
+			if (includesMargin)
 			{
 				result.Height += Margin.VerticalThickness;
 				result.Width += Margin.HorizontalThickness;
