@@ -792,6 +792,7 @@ public class MemoryTests : ControlsHandlerTestBase
 	// https://github.com/dotnet/maui/issues/35472
 	// CarouselViewController2 leaked because the block-based NSNotificationCenter observer token was
 	// discarded and the subsequent RemoveObserver(this,...) call targeted the wrong observer type.
+#if IOS || MACCATALYST
 	[Fact("CarouselViewController2 Controller Does Not Leak After Navigation Pop (Issue 35472)")]
 	public async Task CarouselViewController2ControllerDoesNotLeakAfterNavigationPop()
 	{
@@ -1194,6 +1195,7 @@ public class MemoryTests : ControlsHandlerTestBase
 
 		await AssertionExtensions.WaitForGC(pageReference);
 	}
+#endif
 
 #if IOS || MACCATALYST
 	[Theory]
@@ -1252,6 +1254,7 @@ public class MemoryTests : ControlsHandlerTestBase
 			new(nativeView.Delegate)
 		];
 	}
+#endif
 }
 
 sealed class AnimationPage : ContentPage
