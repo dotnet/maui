@@ -226,33 +226,22 @@ namespace Microsoft.Maui.Controls
 				return CGRect.Empty;
 			}
 
-			var titleWidthConstraint = widthConstraint - ((nfloat)borderWidth * 2);
+			var titleWidthConstraint = widthConstraint - borderWidth * 2 - padding.HorizontalThickness;
 			var titleHeightConstraint = heightConstraint - ((nfloat)borderWidth * 2);
+			var layout = button.ContentLayout;
+			var isHorizontal = layout.Position is ButtonContentLayout.ImagePosition.Left or ButtonContentLayout.ImagePosition.Right;
 
-			if (imageSize is { } image && titleWidthConstraint != double.PositiveInfinity
-			&& (button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right))
+			if (imageSize is { } image && isHorizontal && titleWidthConstraint != double.PositiveInfinity)
 			{
 				// The image is placed beside the title, so it reduces the width available to the title.
-				titleWidthConstraint -= image.Width;
-			}
-
-			if (imageSize is not null && button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right)
-			{
-				titleWidthConstraint -= (nfloat)(button.ContentLayout.Spacing + padding.Left + padding.Right);
-			}
-
-			else if (imageSize is null)
-			{
-				titleWidthConstraint -= (nfloat)(padding.Left + padding.Right);
+				titleWidthConstraint -= image.Width + layout.Spacing;
 			}
 
 			var titleRect = platformButton.GetTitleBoundingRect(titleWidthConstraint, titleHeightConstraint);
 
 			var currentTitleText = platformButton.CurrentTitle;
 
-			// We will only do this for buttons with image on left and right because the left and right padding are handled differently
-			// when the image is on the top or bottom
-			if (currentTitleText.Length > 0 && button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right)
+			if (isHorizontal && currentTitleText.Length > 0)
 			{
 				// Measure the width of the first character in the string using the same font as the TitleLabel. If a character cannot fit in the titleRect, let's use a zero size.
 				var minimumCharacterWidth = new Foundation.NSString(currentTitleText.Substring(0, 1)).GetSizeUsingAttributes(new UIStringAttributes { Font = platformButton.TitleLabel.Font });

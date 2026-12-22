@@ -225,6 +225,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(Button.ButtonContentLayout.ImagePosition.Top)]
+		[InlineData(Button.ButtonContentLayout.ImagePosition.Bottom)]
+		public async Task StackedButtonTitleWrapsWithinHorizontalPadding(Button.ButtonContentLayout.ImagePosition imagePosition)
+		{
+			var button = new Button
+			{
+				Text = "Alpha Bravo",
+				FontSize = 16,
+				FontAutoScalingEnabled = false,
+				LineBreakMode = LineBreakMode.WordWrap,
+				Padding = 0,
+				ContentLayout = new Button.ButtonContentLayout(imagePosition, 4)
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+
+				var layout = (ICrossPlatformLayout)button;
+				var wide = layout.CrossPlatformMeasure(120, 100);
+				var narrow = layout.CrossPlatformMeasure(70, 100);
+				Assert.True(narrow.Height > wide.Height);
+
+				button.Padding = new Thickness(25, 0);
+				Assert.Equal(narrow.Height, layout.CrossPlatformMeasure(120, 100).Height);
+			});
+		}
+
+		[Theory]
 		[InlineData(-1, 16)]
 		[InlineData(28, 20)]
 		public async Task BitmapButtonMeasuresHeightUsingWidthBeforeApplyingMinimum(double widthRequest, double expectedHeight)
