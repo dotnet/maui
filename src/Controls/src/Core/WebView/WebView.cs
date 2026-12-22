@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView
 	{
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
+		[BindableProperty<WebViewSource>]
 		public static readonly BindableProperty SourceProperty = BindableProperty<WebViewSource>.CreateCompatible(nameof(Source), typeof(WebView), default(WebViewSource),
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
@@ -45,17 +46,21 @@ namespace Microsoft.Maui.Controls
 		static readonly BindablePropertyKey CanGoBackPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoBack), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoBack"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CanGoBackProperty = CanGoBackPropertyKey.BindableProperty;
 
 		static readonly BindablePropertyKey CanGoForwardPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(CanGoForward), typeof(WebView), false);
 
 		/// <summary>Bindable property for <see cref="CanGoForward"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CanGoForwardProperty = CanGoForwardPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="UserAgent"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty UserAgentProperty = BindableProperty<string>.CreateCompatible(nameof(UserAgent), typeof(WebView), null);
 
 		/// <summary>Bindable property for <see cref="Cookies"/>.</summary>
+		[BindableProperty<CookieContainer>]
 		public static readonly BindableProperty CookiesProperty = BindableProperty<CookieContainer>.CreateCompatible(nameof(Cookies), typeof(WebView), null);
 
 		readonly Lazy<PlatformConfigurationRegistry<WebView>> _platformConfigurationRegistry;

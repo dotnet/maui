@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls
 	public abstract class FlyoutBase : Element, IFlyout
 	{
 		/// <summary>Bindable property for the attached primary-action <c>Menu</c> property.</summary>
+		[BindableProperty<MenuFlyout>]
 		public static readonly BindableProperty MenuProperty = BindableProperty<MenuFlyout>.CreateCompatible(
 			"Menu", typeof(FlyoutBase), null,
 			validateValue: (bindable, value) => bindable is Button || bindable is ImageButton
@@ -31,6 +32,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for attached property <c>ContextFlyout</c>.</summary>
 		/// <remarks>Use <see cref="ShowContextFlyout"/> to request programmatic presentation on supported platforms.</remarks>
+		[BindableProperty<FlyoutBase>]
 		public static readonly BindableProperty ContextFlyoutProperty = BindableProperty<FlyoutBase>.CreateCompatible("ContextFlyout", typeof(FlyoutBase), null,
 			propertyChanged: (bo, oldV, newV) =>
 			{

@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls
 	public class ShellGroupItem : BaseShellItem
 	{
 		/// <summary>Bindable property for <see cref="FlyoutDisplayOptions"/>.</summary>
+		[BindableProperty<FlyoutDisplayOptions>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutDisplayOptionsProperty =
 			BindableProperty<FlyoutDisplayOptions>.CreateCompatible(nameof(FlyoutDisplayOptions), typeof(ShellGroupItem), FlyoutDisplayOptions.AsSingleItem, BindingMode.OneTime, propertyChanged: OnFlyoutDisplayOptionsPropertyChanged);
 

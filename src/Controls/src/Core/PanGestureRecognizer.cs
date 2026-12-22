@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		public static AutoId CurrentId { get; } = new();
 
 		/// <summary>Bindable property for <see cref="TouchPoints"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty TouchPointsProperty = BindableProperty<int>.CreateCompatible(nameof(TouchPoints), typeof(PanGestureRecognizer), 1);
 
 		/// <summary>Gets or sets the number of touch points in the gesture. This is a bindable property.</summary>

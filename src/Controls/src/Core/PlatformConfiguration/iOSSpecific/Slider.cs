@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class Slider
 	{
 		/// <summary>Bindable property for attached property <c>UpdateOnTap</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UpdateOnTapProperty = BindableProperty<bool>.CreateCompatible("UpdateOnTap", typeof(Slider), false);
 
 		/// <summary>Gets whether the slider value updates when the user taps on the track on iOS.</summary>

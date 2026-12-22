@@ -121,9 +121,9 @@ $"""
 		""");
 
 		Assert.DoesNotContain("BindingExtension()", generated, StringComparison.Ordinal);
-		Assert.Contains("global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
-		Assert.Contains("(global::System.Object? bindingSource)", generated, StringComparison.Ordinal);
-		Assert.Contains("Source = bindingSource,", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("? new global::Microsoft.Maui.Controls.Internals.SourcedBindingSlim(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -231,8 +231,9 @@ $"""
 		</Label>
 		""");
 
+		// A converter element that sets nothing is shared by every binding, which is a slim binding.
 		Assert.DoesNotContain("BindingExtension()", generated, StringComparison.Ordinal);
-		Assert.Contains("CreateTypedBindingFrom_bindingExtension((global::Microsoft.Maui.Controls.IValueConverter)testConverter", generated, StringComparison.Ordinal);
+		Assert.Contains("converter: (global::Microsoft.Maui.Controls.IValueConverter)global::Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<global::Test.TestConverter>(),", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

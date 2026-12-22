@@ -94,8 +94,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Mode"/>.</summary>
+		[BindableProperty<SwipeMode>]
 		public static readonly BindableProperty ModeProperty = BindableProperty<SwipeMode>.CreateCompatible(nameof(Mode), typeof(SwipeItems), SwipeMode.Reveal);
 		/// <summary>Bindable property for <see cref="SwipeBehaviorOnInvoked"/>.</summary>
+		[BindableProperty<SwipeBehaviorOnInvoked>]
 		public static readonly BindableProperty SwipeBehaviorOnInvokedProperty = BindableProperty<SwipeBehaviorOnInvoked>.CreateCompatible(nameof(SwipeBehaviorOnInvoked), typeof(SwipeItems), SwipeBehaviorOnInvoked.Auto);
 
 		/// <summary>

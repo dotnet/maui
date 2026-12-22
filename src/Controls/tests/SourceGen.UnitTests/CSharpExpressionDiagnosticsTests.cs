@@ -1807,9 +1807,9 @@ namespace Repro.Views
 		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(output);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Repro.MainViewModel, string>(", output, StringComparison.Ordinal);
-		Assert.Contains("__source => (__source.Nickname, true),", output, StringComparison.Ordinal);
-		Assert.Contains("(__source, __value) => __source.Nickname = __value,", output, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::Repro.MainViewModel, string?>(", output, StringComparison.Ordinal);
+		Assert.Contains("getter: static __source => __source.Nickname,", output, StringComparison.Ordinal);
+		Assert.Contains("setter: (__source, __value) => __source.Nickname = __value,", output, StringComparison.Ordinal);
 
 		var siblingGenerated =
 """

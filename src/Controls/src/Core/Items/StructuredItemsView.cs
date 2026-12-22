@@ -14,8 +14,9 @@ namespace Microsoft.Maui.Controls
 	public class StructuredItemsView : ItemsView
 	{
 		/// <summary>Bindable property for <see cref="Header"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty HeaderProperty =
-			BindableProperty.Create(nameof(Header), typeof(object), typeof(ItemsView), null);
+			BindableProperty<object>.CreateCompatible(nameof(Header), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the object to display as the header of the items view.
@@ -32,6 +33,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HeaderTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty HeaderTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(HeaderTemplate), typeof(ItemsView), null);
 
@@ -49,8 +51,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Footer"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty FooterProperty =
-			BindableProperty.Create(nameof(Footer), typeof(object), typeof(ItemsView), null);
+			BindableProperty<object>.CreateCompatible(nameof(Footer), typeof(ItemsView), null);
 
 		/// <summary>
 		/// Gets or sets the object to display as the footer of the items view.
@@ -67,6 +70,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="FooterTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty FooterTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(FooterTemplate), typeof(ItemsView), null);
 
@@ -84,6 +88,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsLayout"/>.</summary>
+		[BindableProperty<IItemsLayout>]
 		public static readonly BindableProperty ItemsLayoutProperty = InternalItemsLayoutProperty;
 
 		/// <summary>
@@ -101,6 +106,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="ItemSizingStrategy"/>.</summary>
+		[BindableProperty<ItemSizingStrategy>]
 		public static readonly BindableProperty ItemSizingStrategyProperty =
 			BindableProperty<ItemSizingStrategy>.CreateCompatible(nameof(ItemSizingStrategy), typeof(ItemsView));
 
@@ -120,6 +126,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="AnchorMode"/>.</summary>
+		[BindableProperty<ScrollAnchorMode>]
 		public static readonly BindableProperty AnchorModeProperty =
 			BindableProperty<ScrollAnchorMode>.CreateCompatible(nameof(AnchorMode), typeof(StructuredItemsView), ScrollAnchorMode.None,
 				propertyChanged: OnAnchorModeChanged);
@@ -172,6 +179,7 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsAnchored), typeof(StructuredItemsView), false);
 
 		/// <summary>Bindable property for <see cref="IsAnchored"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsAnchoredProperty = IsAnchoredPropertyKey.BindableProperty;
 
 		/// <summary>
@@ -290,6 +298,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Marks the root view of a realized item, header, or footer template.
 		/// </summary>
+		[BindableProperty<bool>]
 		internal static readonly BindableProperty IsItemTemplateRootProperty =
 			BindableProperty<bool>.CreateCompatible("IsItemTemplateRoot", typeof(StructuredItemsView), false);
 

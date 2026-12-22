@@ -80,7 +80,7 @@ public partial class Maui35564 : ContentPage
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
-				Assert.IsAssignableFrom<TypedBindingBase>(binding);
+				Assert.IsType<SourcedBindingSlim>(binding);
 			}
 		}
 
@@ -114,12 +114,12 @@ public partial class Maui35564 : ContentPage
 			Assert.NotNull(tapGesture.Command);
 			Assert.Same(page.ItemTappedCommand, tapGesture.Command);
 
-			// For the SourceGen inflator, the binding must be a TypedBinding — not a reflective
+			// For the SourceGen inflator, the binding must be compiled — not a reflective
 			// Binding — so it survives AOT linker trimming.
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var binding = tapGesture.GetContext(TapGestureRecognizer.CommandProperty).Bindings.GetValue();
-				Assert.IsAssignableFrom<TypedBindingBase>(binding);
+				Assert.IsType<SourcedBindingSlim>(binding);
 			}
 		}
 		/// <summary>
@@ -174,7 +174,7 @@ public partial class Maui35564 : ContentPage
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var binding = label.GetContext(Label.TextProperty).Bindings.GetValue();
-				Assert.IsType<TypedBinding<Label, string>>(binding);
+				Assert.IsType<OneWayBindingSlim<Label, string>>(Assert.IsType<SourcedBindingSlim>(binding).Binding);
 			}
 		}
 	}

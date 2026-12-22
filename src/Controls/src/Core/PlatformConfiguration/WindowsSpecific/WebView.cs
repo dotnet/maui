@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class WebView
 	{
 		/// <summary>Bindable property for <see cref="IsJavaScriptAlertEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsJavaScriptAlertEnabledProperty = BindableProperty<bool>.CreateCompatible("IsJavaScriptAlertEnabled", typeof(WebView), false);
 
 		/// <summary>Returns a Boolean value that tells whether the web view allows JavaScript alerts.</summary>
@@ -46,6 +47,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ExecutionMode</c>.</summary>
+		[BindableProperty<WebViewExecutionMode>]
 		public static readonly BindableProperty ExecutionModeProperty = BindableProperty<WebViewExecutionMode>.CreateCompatible("ExecutionMode", typeof(WebView), WebViewExecutionMode.SameThread);
 
 		public static WebViewExecutionMode GetExecutionMode(BindableObject element)

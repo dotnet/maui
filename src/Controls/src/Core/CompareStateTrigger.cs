@@ -27,8 +27,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Property"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty PropertyProperty =
-		BindableProperty.Create(nameof(Property), typeof(object), typeof(CompareStateTrigger), null,
+		BindableProperty<object>.CreateCompatible(nameof(Property), typeof(CompareStateTrigger), null,
 			propertyChanged: OnPropertyChanged);
 
 		static void OnPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
@@ -46,8 +47,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Value"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ValueProperty =
-		BindableProperty.Create(nameof(Value), typeof(object), typeof(CompareStateTrigger), null,
+		BindableProperty<object>.CreateCompatible(nameof(Value), typeof(CompareStateTrigger), null,
 			propertyChanged: OnValueChanged);
 
 		static void OnValueChanged(BindableObject bindable, object oldvalue, object newvalue)

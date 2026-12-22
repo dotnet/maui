@@ -218,7 +218,8 @@ public class MemorySafetyRulesTests
 	[Fact]
 	public void LegacyRulesKeepBindingMembersMarkedUnsafe()
 	{
-		var source = CreateUnsafeMemberSource("private unsafe string Value { get; set; } = \"\";", "sc.Value");
+		// The default mode of Entry.TextProperty writes to the source.
+		var source = CreateUnsafeMemberSource("private unsafe string Value { get; set; } = \"\";", "sc.Value", targetProperty: "Entry.TextProperty");
 		var result = SourceGenHelpers.RunWithMemorySafetyRules(source, updatedMemorySafetyRules: false, allowUnsafe: true);
 
 		Assert.Empty(result.SourceGeneratorDiagnostics);
@@ -301,10 +302,13 @@ public class MemorySafetyRulesTests
 	public void UnsafeExpressionWithLegacyRulesMatchesPlainBinding()
 	{
 		const string member = "private unsafe string Value { get; set; } = \"\";";
+		// A literal null converter counts as absent: both calls create a slim binding, which takes the getter as is, so the
+		// generated code is the same for both.
+		const string mode = "BindingMode.TwoWay, converter: null";
 		var unsafeResult = SourceGenHelpers.RunWithMemorySafetyRules(
-			CreateUnsafeMemberSource(member, "unsafe(sc.Value)", mode: "BindingMode.TwoWay", unsafeBlock: false), updatedMemorySafetyRules: false, allowUnsafe: true);
+			CreateUnsafeMemberSource(member, "unsafe(sc.Value)", mode: mode, unsafeBlock: false, targetProperty: "Entry.TextProperty"), updatedMemorySafetyRules: false, allowUnsafe: true);
 		var plainResult = SourceGenHelpers.RunWithMemorySafetyRules(
-			CreateUnsafeMemberSource(member, "sc.Value", mode: "BindingMode.TwoWay", unsafeBlock: false), updatedMemorySafetyRules: false, allowUnsafe: true);
+			CreateUnsafeMemberSource(member, "sc.Value", mode: mode, unsafeBlock: false, targetProperty: "Entry.TextProperty"), updatedMemorySafetyRules: false, allowUnsafe: true);
 
 		Assert.DoesNotContain(unsafeResult.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 		Assert.Empty(unsafeResult.SourceGeneratorDiagnostics);
@@ -346,7 +350,7 @@ public class MemorySafetyRulesTests
 
 	// By default, the caller discharges the member's obligation in its own unsafe block, which must not carry over to
 	// generated code.
-	static string CreateUnsafeMemberSource(string member, string path, string method = "SetBinding", string? mode = null, bool unsafeBlock = true) => $$"""
+	static string CreateUnsafeMemberSource(string member, string path, string method = "SetBinding", string? mode = null, bool unsafeBlock = true, string targetProperty = "Label.TextProperty") => $$"""
 		using Microsoft.Maui.Controls;
 
 		namespace MyNamespace
@@ -360,7 +364,7 @@ public class MemorySafetyRulesTests
 					var label = new Label();
 					{{(unsafeBlock ? "unsafe" : "")}}
 					{
-						{{(method == "SetBinding" ? "label.SetBinding(Label.TextProperty, " : $"_ = {method}(")}}static (MySourceClass sc) => {{path}}{{(mode is null ? "" : ", " + mode)}});
+						{{(method == "SetBinding" ? $"label.SetBinding({targetProperty}, " : $"_ = {method}(")}}static (MySourceClass sc) => {{path}}{{(mode is null ? "" : ", " + mode)}});
 					}
 				}
 			}

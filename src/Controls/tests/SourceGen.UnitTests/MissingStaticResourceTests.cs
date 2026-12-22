@@ -21,6 +21,15 @@ public class MissingStaticResourceTests
 			public Page() => InitializeComponent();
 		}
 		""";
+	const string AppCode = """
+
+		public partial class App : Application
+		{
+			public App() => InitializeComponent();
+
+			protected override Window CreateWindow(IActivationState? activationState) => new Window();
+		}
+		""";
 
 	[Theory]
 	[InlineData(Reference, 8)]
@@ -67,10 +76,11 @@ public class MissingStaticResourceTests
 		var page = File("Views/Page.xaml", Page(PageResources("""<ResourceDictionary Source="../Themes/Colors.xaml" />""")));
 		var dictionary = File("Themes/Colors.xaml", Dictionary(Resource));
 		var editedDictionary = File("Themes/Colors.xaml", Dictionary(""));
-		var (before, after) = RunGeneratorWithChanges<XamlGenerator>(Compilation(),
+		var app = AppXaml();
+		var (before, after) = RunGeneratorWithChanges<XamlGenerator>(Compilation(extraCode: AppCode),
 			(driver, compilation) => (driver.ReplaceAdditionalText(dictionary.Text, editedDictionary.Text)
-				.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(page, editedDictionary)), compilation),
-			page, dictionary);
+				.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(page, editedDictionary, app)), compilation),
+			page, dictionary, app);
 
 		AssertNoWarning(before);
 		Assert.Single(after.Diagnostics, d => d.Id == WarningId);
@@ -103,6 +113,19 @@ public class MissingStaticResourceTests
 	}
 
 	[Fact]
+	public void LibraryWithoutApplicationXamlDoesNotWarn()
+		=> AssertNoWarning(RunGenerator<XamlGenerator>(Compilation(), File("Page.xaml", Page(Reference))));
+
+	[Fact]
+	public void ApplicationXamlWithoutKeyWarns()
+	{
+		var result = RunGenerator<XamlGenerator>(Compilation(extraCode: AppCode), [File("Page.xaml", Page(Reference)), AppXaml()]);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+		Assert.Single(result.Diagnostics, d => d.Id == WarningId);
+	}
+
+	[Fact]
 	public void UnresolvedSourceDoesNotWarn()
 	{
 		var result = Run(File("Page.xaml", Page(PageResources("""<ResourceDictionary Source="Unknown.xaml" />"""))));
@@ -121,7 +144,7 @@ public class MissingStaticResourceTests
 				{{content}}
 			</ResourceDictionary>
 			""") with { TargetFramework = targetFramework };
-		var result = RunGenerator<XamlGenerator>(Compilation(), [File("Page.xaml", Page(Reference)), malformed]);
+		var result = RunGenerator<XamlGenerator>(Compilation(extraCode: AppCode), [File("Page.xaml", Page(Reference)), malformed, AppXaml()]);
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "CS8785");
 		Assert.Contains(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error &&
@@ -181,7 +204,7 @@ public class MissingStaticResourceTests
 				}
 			}
 			""";
-		var result = RunGenerator<XamlGenerator>(Compilation(code), File("Page.xaml", Page(Reference)));
+		var result = RunGenerator<XamlGenerator>(Compilation(code, AppCode), [File("Page.xaml", Page(Reference)), AppXaml()]);
 
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 		Assert.Equal(warns ? 1 : 0, result.Diagnostics.Count(d => d.Id == WarningId));
@@ -312,6 +335,12 @@ public class MissingStaticResourceTests
 		</ResourceDictionary>
 		""";
 
+	static AdditionalFile AppXaml(string resources = "") => File("App.xaml", $$"""
+		<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.App">
+			<Application.Resources>{{resources}}</Application.Resources>
+		</Application>
+		""");
+
 	static AdditionalFile File(string path, string content) =>
 		new(ToAdditionalText(path, content), "Xaml", path, path, $"Test.{path.Replace('/', '.')}", null, null);
 
@@ -319,7 +348,7 @@ public class MissingStaticResourceTests
 		CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText("using Microsoft.Maui;\n" + code + extraCode,
 			cancellationToken: TestContext.Current.CancellationToken));
 
-	static GeneratorDriverRunResult Run(AdditionalFile file) => RunGenerator<XamlGenerator>(Compilation(), file);
+	static GeneratorDriverRunResult Run(AdditionalFile file) => RunGenerator<XamlGenerator>(Compilation(extraCode: AppCode), [file, AppXaml()]);
 
 	static bool IsInitializeComponent(GeneratedSourceResult source) => source.HintName == "Views_Page.xaml.xsg.cs";
 

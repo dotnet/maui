@@ -22,10 +22,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(RadiusX), typeof(Rectangle), 0.0d);
 
 		/// <summary>Bindable property for <see cref="RadiusY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(RadiusY), typeof(Rectangle), 0.0d);
 

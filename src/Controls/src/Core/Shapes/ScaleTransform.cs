@@ -41,21 +41,25 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="ScaleX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ScaleXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ScaleX), typeof(ScaleTransform), 1.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="ScaleY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ScaleYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ScaleY), typeof(ScaleTransform), 1.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterX), typeof(ScaleTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterY), typeof(ScaleTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);

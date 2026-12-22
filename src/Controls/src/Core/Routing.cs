@@ -168,6 +168,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for attached property <c>Route</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty RouteProperty = CreateRouteProperty();
 
 		// Internal attached property storing the resolved route URI for pages

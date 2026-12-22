@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		#region UseDefaultPadding
 		/// <summary>Bindable property for <see cref="UseDefaultPadding"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UseDefaultPaddingProperty = BindableProperty<bool>.CreateCompatible("UseDefaultPadding", typeof(Button), false);
 
 		/// <summary>Returns a Boolean value that tells whether the default padding will be used.</summary>
@@ -49,6 +50,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 
 		#region UseDefaultShadow
 		/// <summary>Bindable property for <see cref="UseDefaultShadow"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UseDefaultShadowProperty = BindableProperty<bool>.CreateCompatible("UseDefaultShadow", typeof(Button), false);
 
 		/// <summary>Returns a Boolean value that tells whether the default shadow will be used.</summary>
@@ -89,6 +91,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region RippleColor
 
 		/// <summary>Bindable property for attached property <c>RippleColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty RippleColorProperty = BindableProperty<Color>.CreateCompatible("RippleColor", typeof(Button), default);
 
 		public static Color GetRippleColor(BindableObject element)

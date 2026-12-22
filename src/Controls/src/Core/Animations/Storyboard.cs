@@ -26,45 +26,55 @@ namespace Microsoft.Maui.Controls.Animations
 	public sealed partial class Storyboard : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Duration"/>.</summary>
+		[BindableProperty<TimeSpan>]
 		public static readonly BindableProperty DurationProperty =
 			BindableProperty<TimeSpan>.CreateCompatible(nameof(Duration), typeof(Storyboard), TimeSpan.Zero,
 				validateValue: (_, value) => value >= TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="TargetName"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TargetNameProperty =
 			BindableProperty<string?>.CreateCompatible(nameof(TargetName), typeof(Storyboard), null);
 
 		/// <summary>Bindable property for <see cref="BeginTime"/>.</summary>
+		[BindableProperty<TimeSpan>]
 		public static readonly BindableProperty BeginTimeProperty =
 			BindableProperty<TimeSpan>.CreateCompatible(nameof(BeginTime), typeof(Storyboard), TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="RepeatBehavior"/>.</summary>
+		[BindableProperty<RepeatBehavior>]
 		public static readonly BindableProperty RepeatBehaviorProperty =
 			BindableProperty<RepeatBehavior>.CreateCompatible(nameof(RepeatBehavior), typeof(Storyboard), default(RepeatBehavior));
 
 		/// <summary>Bindable property for <see cref="IterationDelay"/>.</summary>
+		[BindableProperty<TimeSpan>]
 		public static readonly BindableProperty IterationDelayProperty =
 			BindableProperty<TimeSpan>.CreateCompatible(nameof(IterationDelay), typeof(Storyboard), TimeSpan.Zero,
 				validateValue: (_, value) => value >= TimeSpan.Zero);
 
 		/// <summary>Bindable property for <see cref="Direction"/>.</summary>
+		[BindableProperty<AnimationDirection>]
 		public static readonly BindableProperty DirectionProperty =
 			BindableProperty<AnimationDirection>.CreateCompatible(nameof(Direction), typeof(Storyboard), AnimationDirection.Normal);
 
 		/// <summary>Bindable property for <see cref="FillMode"/>.</summary>
+		[BindableProperty<AnimationFillMode>]
 		public static readonly BindableProperty FillModeProperty =
 			BindableProperty<AnimationFillMode>.CreateCompatible(nameof(FillMode), typeof(Storyboard), AnimationFillMode.Forward);
 
 		/// <summary>Bindable property for <see cref="SpeedRatio"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty SpeedRatioProperty =
 			BindableProperty<double>.CreateCompatible(nameof(SpeedRatio), typeof(Storyboard), 1.0,
 				validateValue: (_, value) => value > 0 && !double.IsInfinity(value));
 
 		/// <summary>Bindable property for <see cref="Easing"/>.</summary>
+		[BindableProperty<Easing>]
 		public static readonly BindableProperty EasingProperty =
 			BindableProperty<Easing?>.CreateCompatible(nameof(Easing), typeof(Storyboard), null);
 
 		/// <summary>Bindable property for <see cref="ReducedMotion"/>.</summary>
+		[BindableProperty<ReducedMotionBehavior>]
 		public static readonly BindableProperty ReducedMotionProperty =
 			BindableProperty<ReducedMotionBehavior>.CreateCompatible(nameof(ReducedMotion), typeof(Storyboard), ReducedMotionBehavior.SkipToEnd);
 

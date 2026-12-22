@@ -109,13 +109,9 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.NameScope.SetNameScope(__root, iNameScope);
 #endif
-		var bindingBase = CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.BindingMode.TwoWay);
-		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 2);
-		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, bindingBase);
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension(global::Microsoft.Maui.Controls.BindingMode mode)
-		{
-			global::System.Action<global::Test.TestPage, string?>? setter = static (source, value) =>
+		__root.SetBinding(global::Microsoft.Maui.Controls.Page.TitleProperty, new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::Test.TestPage, string?>(
+			getter: static source => source.Foo?.Bar.Title,
+			setter: static (source, value) =>
 			{
 				if (source.Foo is {} p0
 				&& p0.Bar is {} p1)
@@ -123,30 +119,19 @@ public partial class TestPage
 					p1.Title = value!;
 					p0.Bar = p1;
 				}
-			};
-
-			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
-				getter: source => (source.Foo?.Bar.Title, true),
-				setter,
-				listenerCount: 3,
-				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
-				{
-					if (source is null) return;
-					listeners.Listen(source, "Foo");
-					if (source.Foo is not { } part1) return;
-					listeners.Listen(part1, "Bar");
-					if (source.Foo?.Bar is not { } part2) return;
-					listeners.Listen(part2, "Title");
-				})
+			},
+			listenerCount: 3,
+			subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 			{
-				Mode = mode,
-			};
-		}
-
-		
+				if (source is null) return;
+				listeners.Listen(source, "Foo");
+				if (source.Foo is not { } part1) return;
+				listeners.Listen(part1, "Bar");
+				if (source.Foo?.Bar is not { } part2) return;
+				listeners.Listen(part2, "Title");
+			}));
 	}
 }
-
 """;
 
 		var (result, generated) = RunGenerator(xaml, code);
@@ -409,40 +394,28 @@ public partial class TestPage
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		entry.transientNamescope = iNameScope;
 #endif
-		var bindingBase = CreateTypedBindingFrom_bindingExtension();
-		if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(bindingBase!) == null)
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(bindingBase!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 9);
-		entry.SetBinding(global::Microsoft.Maui.Controls.Entry.TextProperty, bindingBase);
-#line 8 "{{testXamlFilePath}}"
-		__root.SetValue(global::Microsoft.Maui.Controls.ContentPage.ContentProperty, entry);
-#line default
-		static global::Microsoft.Maui.Controls.BindingBase CreateTypedBindingFrom_bindingExtension()
-		{
-			global::System.Action<global::Test.TestPage, string?>? setter = static (source, value) =>
+		entry.SetBinding(global::Microsoft.Maui.Controls.Entry.TextProperty, new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::Test.TestPage, string?>(
+			getter: static source => source.Product?.Name,
+			setter: static (source, value) =>
 			{
 				if (source.Product is {} p0)
 				{
 					p0.Name = value!;
 				}
-			};
-
-			return new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Test.TestPage, string?>(
-				getter: source => (source.Product?.Name, true),
-				setter,
-				listenerCount: 2,
-				subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
-				{
-					if (source is null) return;
-					listeners.Listen(source, "Product");
-					if (source.Product is not { } part1) return;
-					listeners.Listen(part1, "Name");
-				});
-		}
-
-		
+			},
+			listenerCount: 2,
+			subscriber: static (global::Test.TestPage source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
+			{
+				if (source is null) return;
+				listeners.Listen(source, "Product");
+				if (source.Product is not { } part1) return;
+				listeners.Listen(part1, "Name");
+			}));
+#line 8 "{{testXamlFilePath}}"
+		__root.SetValue(global::Microsoft.Maui.Controls.ContentPage.ContentProperty, entry);
+#line default
 	}
 }
-
 """;
 
 		var (result, generated) = RunGenerator(xaml, code);
@@ -836,7 +809,8 @@ public class TestChild
 		}
 		else
 		{
-			Assert.Matches(@"listenerCount:\s*0,\s*subscriber:\s*null\)", generated);
+			Assert.Contains("new global::Microsoft.Maui.Controls.Internals.OneTimeBindingSlim<", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("listenerCount:", generated, StringComparison.Ordinal);
 			Assert.DoesNotContain("TypedBindingListeners", generated, StringComparison.Ordinal);
 		}
 	}
@@ -999,8 +973,8 @@ public class Container
 		// The setter should just use pattern matching without null check on value
 		Assert.Contains("if (source.Container is {} p0)", generated, StringComparison.Ordinal);
 
-		// Check the setter signature accepts nullable
-		Assert.Contains("global::System.Action<global::Test.TestPage, string?>", generated, StringComparison.Ordinal);
+		// Check the setter accepts nullable values
+		Assert.Contains("BindingSlim<global::Test.TestPage, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the pattern "if (value is null)" followed by "return;" does NOT appear
 		// This would indicate an early return that we don't want for nullable target properties
@@ -1125,7 +1099,7 @@ public class C
 
 		// The getter must use null-conditional access for the intermediate reference-type members
 		// so that a null A, B, or C at runtime yields null instead of a NullReferenceException.
-		Assert.Contains("getter: source => (source.A?.B?.C?.Text, true)", generated, StringComparison.Ordinal);
+		Assert.Contains("source => source.A?.B?.C?.Text", generated, StringComparison.Ordinal);
 
 		// The non-null-conditional form would NRE at runtime and must not be emitted.
 		Assert.DoesNotContain("source.A.B.C.Text", generated, StringComparison.Ordinal);
@@ -1261,7 +1235,7 @@ $$"""
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		Assert.Contains("getter: source => (source.ReadItem()?.Name, true),", generated, StringComparison.Ordinal);
+		Assert.Contains("getter: static source => source.ReadItem()?.Name,", generated, StringComparison.Ordinal);
 		Assert.Contains("listeners.Listen(source, \"ReadItem\");", generated, StringComparison.Ordinal);
 		Assert.Contains("listeners.Listen(part1, \"Name\");", generated, StringComparison.Ordinal);
 		// A member of a returned reference type is assignable.

@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 	public static class NavigationPage
 	{
 		/// <summary>Bindable property for attached property <c>BarHeight</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty BarHeightProperty = BindableProperty<int>.CreateCompatible("BarHeight", typeof(NavigationPage), default(int));
 
 		/// <summary>Returns the height of the navigation bar.</summary>

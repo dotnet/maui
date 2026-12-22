@@ -20,13 +20,13 @@ namespace Microsoft.Maui.Controls
 	/// <see cref="BindableObject.GetValue(BindableProperty)"/>) keeps working against the same storage.
 	/// </remarks>
 	[DebuggerDisplay("{PropertyName}")]
-	internal sealed class BindableProperty<T> : BindableProperty
+	public sealed class BindableProperty<T> : BindableProperty
 	{
 		BindableProperty(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue, BindingMode defaultBindingMode,
 			ValidateValueDelegate<T> validateValue, BindingPropertyChangedDelegate<T> propertyChanged, BindingPropertyChangingDelegate<T> propertyChanging,
 			CoerceValueDelegate<T> coerceValue, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator, bool isReadOnly, bool isStrict)
 			: base(propertyName, typeof(T), declaringType, BindableObject.BindablePropertyContext<T>.Box(defaultValue), defaultBindingMode,
-				null, null, null, null, bindingChanging: null, isReadOnly, null, isStrict)
+				null, null, null, null, isReadOnly, null, isStrict)
 		{
 			// The object pipeline (bindings, styles, legacy SetValue) still needs the untyped delegates.
 			UseTypedCallbacks(validateValue is not null, propertyChanged is not null, propertyChanging is not null, coerceValue is not null, defaultValueCreator is not null);
@@ -70,6 +70,9 @@ namespace Microsoft.Maui.Controls
 
 		// SetValue<T> can skip validation, coercion and the read-only check.
 		internal readonly bool IsPlainTypedSet;
+
+		// A binding can write values with BindableObject.SetValueFromBinding, which neither validates nor coerces them.
+		internal bool HasUncheckedValues => TypedValidateValue is null && TypedCoerceValue is null && TypedCoerceValueForSet is null && !RecoerceAfterPropertyChanging;
 
 		internal T TypedDefaultValue { get; }
 		internal ValidateValueDelegate<T> TypedValidateValue { get; }
@@ -127,7 +130,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="coerceValue">A delegate used to coerce the range of a value.</param>
 		/// <param name="defaultValueCreator">A delegate that creates the default value for each object.</param>
 		/// <returns>A newly created <see cref="BindableProperty{T}"/>.</returns>
-		internal static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
+		public static BindableProperty<T> Create(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default, BindingMode defaultBindingMode = BindingMode.OneWay,
 			ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null, BindingPropertyChangingDelegate<T> propertyChanging = null,
 			CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
 			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: true);
@@ -201,7 +204,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property for which to get the value.</param>
 		/// <returns>The value that is contained in the <see cref="BindableProperty{T}"/>.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		internal T GetValue<T>(BindableProperty<T> property)
+		public T GetValue<T>(BindableProperty<T> property)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -229,7 +232,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="property">The bindable property on which to assign a value.</param>
 		/// <param name="value">The value to set.</param>
 		/// <exception cref="ArgumentNullException">Thrown when <paramref name="property"/> is <see langword="null"/>.</exception>
-		internal void SetValue<T>(BindableProperty<T> property, T value)
+		public void SetValue<T>(BindableProperty<T> property, T value)
 		{
 			if (property is null)
 				throw new ArgumentNullException(nameof(property));
@@ -348,6 +351,20 @@ namespace Microsoft.Maui.Controls
 				|| specificity == SetterSpecificity.DynamicResourceSetter
 				|| originalSpecificity == SetterSpecificity.Animation;
 
+		// Writes a value that a slim binding read from its source to a property that HasUncheckedValues. Unlike
+		// SetValueTyped, it doesn't box for the handler specificity of a TwoWay binding, unless the property is in a state
+		// that only the object pipeline implements.
+		internal void SetValueFromBinding<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetterSpecificity specificity)
+		{
+			const BindableContextAttributes objectPipelineStates = BindableContextAttributes.IsBeingSet
+				| BindableContextAttributes.IsDynamicResource | BindableContextAttributes.IsValueProjection;
+			var originalSpecificity = context.GetSpecificity();
+			if ((context.Attributes & objectPipelineStates) == 0 && context.AnimationOwner is null && originalSpecificity != SetterSpecificity.Animation)
+				SetValueTypedGuarded(property, context, value, SetValueFlags.ClearDynamicResource, specificity, originalSpecificity);
+			else
+				SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+		}
+
 		// Share the object fallback across typed instantiations without changing inlining on the legacy path.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool isValueProjection = false)
@@ -462,7 +479,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null)
 		{
 			bool currentlyApplying = _applying;
-			bool notifyAfterSet;
+			BindableContextAttributes settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -476,10 +493,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				notifyAfterSet = EndPropertySet(context);
+				settled = EndPropertySet(context);
 			}
-			if (notifyAfterSet)
-				OnPropertySetSettled(property);
+			if (settled != 0)
+				OnPropertySetSettled(context, settled);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
@@ -511,7 +528,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and not from the handler.
+		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and no handler projection.
 		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box)
 		{
 			T original = context.GetValue();
@@ -523,7 +540,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			bool removeProjection = false;
-			if (originalSpecificity == SetterSpecificity.FromHandler)
+			if (specificity != SetterSpecificity.FromHandler && originalSpecificity == SetterSpecificity.FromHandler)
 			{
 				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true)
 				{
@@ -553,6 +570,10 @@ namespace Microsoft.Maui.Controls
 
 			if (removeProjection)
 				context.Remove(SetterSpecificity.FromHandler);
+			// Only a TwoWay binding writes the handler specificity here (see SetValueFromBinding). As SetBinding does, it
+			// replaces a manual value, which it has written back to its source and would otherwise keep beneath its own.
+			else if (specificity == SetterSpecificity.FromHandler && originalSpecificity == SetterSpecificity.ManualValueSetter)
+				context.Remove(SetterSpecificity.ManualValueSetter);
 			context.SetValue(specificity, value);
 			// Now the highest value: object reads return the caller's box, as an object-storing property would. Not for
 			// bool, whose boxes are shared, nor for other structs (see KeepsBoxes).
@@ -568,7 +589,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!sameValue)
 			{
-				BindingBase binding = context.Bindings.GetValue();
+				IBinding binding = context.Bindings.GetValue();
 				if (binding != null && !currentlyApplying)
 				{
 					_applying = true;
@@ -608,7 +629,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (!currentlyApplying && GetContext(property) is { } context)
 			{
-				BindingBase binding = context.Bindings.GetValue();
+				IBinding binding = context.Bindings.GetValue();
 				if (binding is not null)
 				{
 					bool wasApplying = _applying;
@@ -633,7 +654,7 @@ namespace Microsoft.Maui.Controls
 		internal void FinishUnstoredPropertySet(BindablePropertyContext context, bool published)
 		{
 			bool currentlyApplying = _applying;
-			bool notifyAfterSet;
+			BindableContextAttributes settled;
 			try
 			{
 				if (published && context.DelayedSetters is { } delayQueue)
@@ -643,10 +664,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				notifyAfterSet = EndPropertySet(context);
+				settled = EndPropertySet(context);
 			}
-			if (notifyAfterSet && published)
-				OnPropertySetSettled(context.Property);
+			if (settled != 0 && published)
+				OnPropertySetSettled(context, settled);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -727,7 +748,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (specificity > SecondSpecificity)
 				{
-					SetOverflow(SecondSpecificity, Box(_second));
+					SetOverflow(SecondSpecificity, BoxForOverflow(SecondSpecificity, _second));
 					if (specificity > TopSpecificity)
 					{
 						_second = _top;
@@ -743,7 +764,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					SetOverflow(specificity, Box(value));
+					SetOverflow(specificity, BoxForOverflow(specificity, value));
 				}
 			}
 
@@ -772,6 +793,26 @@ namespace Microsoft.Maui.Controls
 				{
 					RemoveOverflow(specificity);
 				}
+			}
+
+			// The default value, the most common entry below the two highest, is already boxed by the property: a binding that
+			// writes the handler specificity above a binding value pushes it down on every attach.
+			object BoxForOverflow(SetterSpecificity specificity, T value)
+				=> typeof(T).IsValueType && specificity == SetterSpecificity.DefaultValue && Property is BindableProperty<T> property
+					&& EqualityComparer<T>.Default.Equals(value, property.TypedDefaultValue)
+					? property.DefaultValue
+					: Box(value);
+
+			// The two highest values are copied unboxed, unless the copy would land below them, where the object pipeline
+			// stores values.
+			public override void CopyValue(SetterSpecificity from, SetterSpecificity to)
+			{
+				int count = Count;
+				bool fromTop = count >= 1 && TopSpecificity == from;
+				if ((fromTop || (count >= 2 && SecondSpecificity == from)) && (count < 2 || to >= SecondSpecificity))
+					SetValue(to, fromTop ? _top : _second);
+				else
+					CopyBoxedValue(from, to);
 			}
 
 			void RefillSecond()

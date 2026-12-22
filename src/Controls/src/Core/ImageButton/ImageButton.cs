@@ -24,40 +24,51 @@ namespace Microsoft.Maui.Controls
 		const int DefaultCornerRadius = -1;
 
 		/// <summary>Bindable property for <see cref="Command"/>. This is a bindable property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = ButtonElement.CommandProperty;
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>. This is a bindable property.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty = ButtonElement.CommandParameterProperty;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>. This is a bindable property.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty CornerRadiusProperty = BorderElement.CornerRadiusProperty;
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty BorderWidthProperty = BorderElement.BorderWidthProperty;
 
 		/// <summary>Bindable property for <see cref="BorderColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>Bindable property for <see cref="Source"/>. This is a bindable property.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty SourceProperty = ImageElement.SourceProperty;
 
 		/// <summary>Bindable property for <see cref="Aspect"/>. This is a bindable property.</summary>
+		[BindableProperty<Aspect>]
 		public static readonly BindableProperty AspectProperty = ImageElement.AspectProperty;
 
 		/// <summary>Bindable property for <see cref="IsOpaque"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsOpaqueProperty = ImageElement.IsOpaqueProperty;
 
 		internal static readonly BindablePropertyKey IsLoadingPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsLoading), typeof(ImageButton), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsLoading"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsLoadingProperty = IsLoadingPropertyKey.BindableProperty;
 
 		internal static readonly BindablePropertyKey IsPressedPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ImageButton), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsPressed"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Padding"/>. This is a bindable property.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>

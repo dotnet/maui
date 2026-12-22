@@ -12,15 +12,17 @@ namespace Microsoft.Maui.Controls
 	public partial class MenuItem : BaseMenuItem, IMenuItemController, ICommandElement, IMenuElement, IPropertyPropagationController
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty;
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty;
 
 		static MenuItem()
 		{
-			CommandParameterProperty = BindableProperty.Create(
-				nameof(CommandParameter), typeof(object), typeof(MenuItem), null,
+			CommandParameterProperty = BindableProperty<object>.CreateCompatible(
+				nameof(CommandParameter), typeof(MenuItem), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
 			CommandProperty = BindableProperty<ICommand>.CreateCompatible(
@@ -34,9 +36,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsDestructive"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsDestructiveProperty = BindableProperty<bool>.CreateCompatible(nameof(IsDestructive), typeof(MenuItem), false);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(MenuItem), default(ImageSource),
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
@@ -46,11 +50,13 @@ namespace Microsoft.Maui.Controls
 		);
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(
 			nameof(IsEnabled), typeof(MenuItem), true,
 			propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(MenuItem), null,
 			propertyChanged: (bindable, oldValue, newValue) => MenuBar.UpdateWindowMenuBar((Element)bindable));
 

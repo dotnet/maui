@@ -24,10 +24,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
+		[BindableProperty<PointCollection>]
 		public static readonly BindableProperty PointsProperty =
 			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polyline), FillRule.EvenOdd);
 

@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SnapPointsAlignment"/>.</summary>
+		[BindableProperty<SnapPointsAlignment>]
 		public static readonly BindableProperty SnapPointsAlignmentProperty =
 			BindableProperty<SnapPointsAlignment>.CreateCompatible(nameof(SnapPointsAlignment), typeof(ItemsLayout),
 				SnapPointsAlignment.Start);
@@ -49,6 +50,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SnapPointsType"/>.</summary>
+		[BindableProperty<SnapPointsType>]
 		public static readonly BindableProperty SnapPointsTypeProperty =
 			BindableProperty<SnapPointsType>.CreateCompatible(nameof(SnapPointsType), typeof(ItemsLayout),
 				SnapPointsType.None);

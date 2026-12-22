@@ -40,9 +40,11 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="ProgressColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ProgressColorProperty = BindableProperty<Color>.CreateCompatible(nameof(ProgressColor), typeof(ProgressBar), null);
 
 		/// <summary>Bindable property for <see cref="Progress"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ProgressProperty = BindableProperty<double>.CreateCompatible(nameof(Progress), typeof(ProgressBar), 0d,
 			coerceValue: (bo, v) =>
 			{

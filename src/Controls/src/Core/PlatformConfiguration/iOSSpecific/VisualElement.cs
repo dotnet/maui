@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class VisualElement
 	{
 		/// <summary>Bindable property for attached property <c>BlurEffect</c>.</summary>
+		[BindableProperty<BlurEffectStyle>]
 		public static readonly BindableProperty BlurEffectProperty = BindableProperty<BlurEffectStyle>.CreateCompatible("BlurEffect", typeof(VisualElement), BlurEffectStyle.None);
 
 		/// <summary>
@@ -68,6 +69,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>IsShadowEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsShadowEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsShadowEnabled", typeof(VisualElement), false, propertyChanged: OnIsShadowEnabledChanged);
 
@@ -135,6 +137,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ShadowColorProperty =
 			BindableProperty<Color>.CreateCompatible("ShadowColor", typeof(VisualElement), null);
 
@@ -181,6 +184,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowRadius</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ShadowRadiusProperty =
 			BindableProperty<double>.CreateCompatible("ShadowRadius", typeof(VisualElement), 10.0);
 
@@ -227,6 +231,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowOffset</c>.</summary>
+		[BindableProperty<Size>]
 		public static readonly BindableProperty ShadowOffsetProperty =
 		BindableProperty<Size>.CreateCompatible("ShadowOffset", typeof(VisualElement), Size.Zero);
 
@@ -273,6 +278,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowOpacity</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ShadowOpacityProperty =
 		BindableProperty<double>.CreateCompatible("ShadowOpacity", typeof(VisualElement), 0.5);
 
@@ -323,6 +329,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		#region IsLegacyColorModeEnabled
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
 
@@ -372,6 +379,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		#endregion
 
 		/// <summary>Bindable property for <see cref="CanBecomeFirstResponder"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CanBecomeFirstResponderProperty = BindableProperty<bool>.CreateCompatible(nameof(CanBecomeFirstResponder), typeof(VisualElement), false);
 
 		/// <summary>

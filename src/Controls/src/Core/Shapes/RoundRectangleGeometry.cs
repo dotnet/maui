@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Rect"/>.</summary>
+		[BindableProperty<Rect>]
 		public static readonly BindableProperty RectProperty =
 		   BindableProperty<Rect>.CreateCompatible(nameof(Rect), typeof(RoundRectangleGeometry), new Rect(),
 			   propertyChanged: OnRectChanged);
@@ -50,6 +51,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty =
 			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(RoundRectangleGeometry), new CornerRadius(),
 				propertyChanged: OnCornerRadiusChanged);

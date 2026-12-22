@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Controls
 		public const string DefaultItemVisualState = "DefaultItem";
 
 		/// <summary>Bindable property for <see cref="Loop"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty LoopProperty = BindableProperty<bool>.CreateCompatible(nameof(Loop), typeof(CarouselView), true, BindingMode.OneTime);
 
 		/// <summary>
@@ -69,6 +70,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="PeekAreaInsets"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PeekAreaInsetsProperty = BindableProperty<Thickness>.CreateCompatible(nameof(PeekAreaInsets), typeof(CarouselView), default(Thickness));
 
 		/// <summary>
@@ -88,6 +90,7 @@ namespace Microsoft.Maui.Controls
 		static readonly BindablePropertyKey VisibleViewsPropertyKey = BindableProperty<ObservableCollection<View>>.CreateReadOnlyCompatible(nameof(VisibleViews), typeof(CarouselView), null, defaultValueCreator: (b) => new ObservableCollection<View>());
 
 		/// <summary>Bindable property for <see cref="VisibleViews"/>.</summary>
+		[BindableProperty<ObservableCollection<View>>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty VisibleViewsProperty = VisibleViewsPropertyKey.BindableProperty;
 
 		/// <summary>
@@ -103,6 +106,7 @@ namespace Microsoft.Maui.Controls
 		static readonly BindablePropertyKey IsDraggingPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsDragging), typeof(CarouselView), false);
 
 		/// <summary>Bindable property for <see cref="IsDragging"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsDraggingProperty = IsDraggingPropertyKey.BindableProperty;
 
 		/// <summary>
@@ -116,6 +120,7 @@ namespace Microsoft.Maui.Controls
 		public bool IsDragging => GetValue((BindableProperty<bool>)IsDraggingProperty);
 
 		/// <summary>Bindable property for <see cref="IsBounceEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsBounceEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsBounceEnabled), typeof(CarouselView), true);
 
@@ -134,6 +139,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsSwipeEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSwipeEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsSwipeEnabled), typeof(CarouselView), true);
 
@@ -152,6 +158,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsScrollAnimated"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsScrollAnimatedProperty =
 		BindableProperty<bool>.CreateCompatible(nameof(IsScrollAnimated), typeof(CarouselView), true);
 
@@ -170,17 +177,20 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty CurrentItemProperty =
-		BindableProperty.Create(nameof(CurrentItem), typeof(object), typeof(CarouselView), default, BindingMode.TwoWay,
+		BindableProperty<object>.CreateCompatible(nameof(CurrentItem), typeof(CarouselView), default, BindingMode.TwoWay,
 			propertyChanged: CurrentItemPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CurrentItemChangedCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CurrentItemChangedCommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(CurrentItemChangedCommand), typeof(CarouselView));
 
 		/// <summary>Bindable property for <see cref="CurrentItemChangedCommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CurrentItemChangedCommandParameterProperty =
-			BindableProperty.Create(nameof(CurrentItemChangedCommandParameter), typeof(object), typeof(CarouselView));
+			BindableProperty<object>.CreateCompatible(nameof(CurrentItemChangedCommandParameter), typeof(CarouselView));
 
 		/// <summary>
 		/// Gets or sets the currently displayed item in the carousel.
@@ -240,18 +250,20 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Position"/>.</summary>
+		[BindableProperty<int>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty PositionProperty =
 		BindableProperty<int>.CreateCompatible(nameof(Position), typeof(CarouselView), default(int), BindingMode.TwoWay,
 			propertyChanged: PositionPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="PositionChangedCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PositionChangedCommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(PositionChangedCommand), typeof(CarouselView));
 
 		/// <summary>Bindable property for <see cref="PositionChangedCommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty PositionChangedCommandParameterProperty =
-			BindableProperty.Create(nameof(PositionChangedCommandParameter), typeof(object),
-				typeof(CarouselView));
+			BindableProperty<object>.CreateCompatible(nameof(PositionChangedCommandParameter), typeof(CarouselView));
 
 		/// <summary>
 		/// Gets or sets the index of the currently displayed item in the carousel.
@@ -288,6 +300,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="ItemsLayout"/>.</summary>
+		[BindableProperty<LinearItemsLayout>]
 		public static readonly BindableProperty ItemsLayoutProperty =
 			BindableProperty<LinearItemsLayout>.CreateCompatible(nameof(ItemsLayout), typeof(ItemsView),
 				null, defaultValueCreator: (b) => LinearItemsLayout.CreateCarouselHorizontalDefault());

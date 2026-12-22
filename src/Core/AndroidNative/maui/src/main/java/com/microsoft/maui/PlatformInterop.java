@@ -698,21 +698,42 @@ public class PlatformInterop {
     }
 
     /**
-     * Creates a ColorStateList for EditText if the existing colors do not match
+     * Gets a ColorStateList for EditText if the existing colors do not match
      * @return a ColorStateList, or null if one is not needed
      */
     public static ColorStateList createEditTextColorStateList(ColorStateList colorStateList, int color)
     {
         if (colorStateList == null) {
-            return getEditTextColorStateList(color, color);
+            return EditTextColorCache.get(color);
         }
         int[][] editTextState = ColorStates.getEditTextState();
         for (int i = 0; i < editTextState.length; i++) {
             if (colorStateList.getColorForState(editTextState[i], color) != color) {
-                return getEditTextColorStateList(color, color);
+                return EditTextColorCache.get(color);
             }
         }
         return null;
+    }
+
+    private static class EditTextColorCache
+    {
+        private static final ColorStateList[] colors = new ColorStateList[16];
+        private static int next;
+
+        static synchronized ColorStateList get(int color)
+        {
+            for (ColorStateList list : colors) {
+                if (list != null && list.getDefaultColor() == color) {
+                    return list;
+                }
+            }
+
+            // Only cache the uniform recolor recipe, never a caller's state list.
+            ColorStateList list = getEditTextColorStateList(color, color);
+            colors[next] = list;
+            next = (next + 1) % colors.length;
+            return list;
+        }
     }
 
     @Nullable

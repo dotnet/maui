@@ -21,10 +21,12 @@ namespace Microsoft.Maui.Controls.Animations
 	public sealed class KeyFrame : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Cue"/>.</summary>
+		[BindableProperty<Cue>]
 		public static readonly BindableProperty CueProperty =
 			BindableProperty<Cue>.CreateCompatible(nameof(Cue), typeof(KeyFrame), Cue.Unspecified);
 
 		/// <summary>Bindable property for <see cref="Easing"/>.</summary>
+		[BindableProperty<Easing>]
 		public static readonly BindableProperty EasingProperty =
 			BindableProperty<Easing?>.CreateCompatible(nameof(Easing), typeof(KeyFrame), null);
 

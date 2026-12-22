@@ -214,7 +214,9 @@ namespace Microsoft.Maui.Handlers
 
 		void OnCheckedChange(bool isChecked)
 		{
-			if (VirtualView is { } view)
+			// MapIsChecked's own update echoes back here while the property is still being set; writing the same value again
+			// would only queue a redundant handler write.
+			if (VirtualView is { } view && view.IsChecked != isChecked)
 				view.IsChecked = isChecked;
 		}
 

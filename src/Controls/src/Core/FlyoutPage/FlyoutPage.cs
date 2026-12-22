@@ -21,13 +21,16 @@ namespace Microsoft.Maui.Controls
 	public partial class FlyoutPage : Page, IFlyoutPageController, IElementConfiguration<FlyoutPage>, IFlyoutView
 	{
 		/// <summary>Bindable property for <see cref="IsGestureEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsGestureEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsGestureEnabled), typeof(FlyoutPage), true);
 
 		/// <summary>Bindable property for <see cref="IsPresented"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsPresentedProperty = BindableProperty<bool>.CreateCompatible(nameof(IsPresented), typeof(FlyoutPage), false,
 			propertyChanged: OnIsPresentedPropertyChanged, propertyChanging: OnIsPresentedPropertyChanging, defaultValueCreator: GetDefaultValue);
 
 		/// <summary>Bindable property for <see cref="FlyoutLayoutBehavior"/>.</summary>
+		[BindableProperty<FlyoutLayoutBehavior>]
 		public static readonly BindableProperty FlyoutLayoutBehaviorProperty = BindableProperty<FlyoutLayoutBehavior>.CreateCompatible(nameof(FlyoutLayoutBehavior), typeof(FlyoutPage), default(FlyoutLayoutBehavior),
 			propertyChanged: OnFlyoutLayoutBehaviorPropertyChanged);
 

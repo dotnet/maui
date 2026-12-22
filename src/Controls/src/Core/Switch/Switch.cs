@@ -51,6 +51,7 @@ namespace Microsoft.Maui.Controls
 		public const string SwitchOffVisualState = "Off";
 
 		/// <summary>Bindable property for <see cref="IsToggled"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsToggledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsToggled), typeof(Switch), false, propertyChanged: (bindable, oldValue, newValue) =>
 		{
 			((Switch)bindable).Toggled?.Invoke(bindable, new ToggledEventArgs(newValue));
@@ -60,6 +61,7 @@ namespace Microsoft.Maui.Controls
 		}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="OnColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty OnColorProperty = BindableProperty<Color>.CreateCompatible(nameof(OnColor), typeof(Switch), null,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
@@ -67,6 +69,7 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="OffColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty OffColorProperty = BindableProperty<Color>.CreateCompatible(nameof(OffColor), typeof(Switch), null,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
@@ -74,6 +77,7 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="ThumbColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ThumbColorProperty = BindableProperty<Color>.CreateCompatible(nameof(ThumbColor), typeof(Switch), null);
 
 		/// <summary>

@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Internals
 	//FIXME: need a better name for this, and share with Binding, so we can share more unittests
 	/// <summary>Provides the base class for type-safe bindings with compile-time property access.</summary>
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	public abstract class TypedBindingBase : BindingBase
+	public abstract class TypedBindingBase : BindingBase, TypedBindingSubscriptions.IOwner
 	{
 		internal const string SwallowCompiledBindingExceptionsSwitch = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
 
@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			_targetProperty = targetProperty;
 			this._specificity = specificity;
-			var source = Source ?? Context ?? context;
+			var source = Source ?? context;
 			var isApplied = IsApplied;
 
 			if (Source != null && isApplied && fromBindingContextChanged)
@@ -235,28 +235,12 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			catch (Exception ex)
 			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				RelativeBindingSource.ReportFailure(ex, this, relativeSource, targetObject, targetProperty);
 				return;
 			}
 
 			if (pending is not null)
-				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
-		}
-
-#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
-#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
-		{
-			try
-			{
-				await pending;
-			}
-			catch (Exception ex)
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
-			}
+				RelativeBindingSource.ReportFailure(pending, this, relativeSource, targetObject, targetProperty);
 		}
 
 		internal void ApplyToResolvedSource(object source, BindableObject target, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
@@ -403,7 +387,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected TypedBindingSubscriptions CreateSubscriptions() =>
-			_subscriptions = new TypedBindingSubscriptions(_listenerCount, OnSourceChanged);
+			_subscriptions = new TypedBindingSubscriptions(_listenerCount, this);
 
 		// Completes a walk of the path that TryBeginWalk started, when it returned true, and the applies and unapplies that
 		// user code requested while an event accessor ran. Returns the first exception of the walk.
@@ -480,7 +464,7 @@ namespace Microsoft.Maui.Controls.Internals
 			return version == _version;
 		}
 
-		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions, FindAncestryIndex, and
+		// SubscribeToAncestryChanges, ClearAncestryChangeSubscriptions and
 		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
 		// there has been an ancestry change requiring re-applying the binding, and to minimize
 		// re-applications especially during visual tree building.
@@ -490,13 +474,8 @@ namespace Microsoft.Maui.Controls.Internals
 			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
 		}
 
-		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-			=> _ancestryChain?.Clear(beginningWith);
-
-		// Returns -1 if the member is not in the chain or the
-		// chain is no longer valid.
-		int FindAncestryIndex(Element elem)
-			=> _ancestryChain?.IndexOf(elem) ?? -1;
+		void ClearAncestryChangeSubscriptions()
+			=> _ancestryChain?.Clear();
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -530,34 +509,30 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.RealParent == null)
-			{
-				// Remove anything further up in the chain
-				// than the element with the null parent
-				int index = FindAncestryIndex(elem);
-				if (index == -1)
-				{
-					Unapply();
-					return;
-				}
-				if (index + 1 < _ancestryChain.Count)
-					ClearAncestryChangeSubscriptions(index + 1);
+			if (_ancestryChain is null)
+				return;
 
-				// Force the binding expression to resolve to null
-				// for now, until someone in the chain gets a new
-				// non-null parent.
-				_weakSource.SetTarget(null);
-				_version++;
-				ApplyCore(null, target, _targetProperty, false, _specificity);
-			}
-			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			var relativeSource = Source as RelativeBindingSource;
+			switch (_ancestryChain.OnParentSet(elem, relativeSource))
 			{
-				ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
-			}
-			else
-			{
-				Unapply();
-				Apply(null, target, _targetProperty, false, _specificity);
+				case RelativeSourceAncestryChain.ParentChange.Invalid:
+					Unapply();
+					break;
+				case RelativeSourceAncestryChain.ParentChange.Truncated:
+					// Force the binding expression to resolve to null
+					// for now, until someone in the chain gets a new
+					// non-null parent.
+					_weakSource.SetTarget(null);
+					_version++;
+					ApplyCore(null, target, _targetProperty, false, _specificity);
+					break;
+				case RelativeSourceAncestryChain.ParentChange.Extended:
+					ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
+					break;
+				default:
+					Unapply();
+					Apply(null, target, _targetProperty, false, _specificity);
+					break;
 			}
 		}
 
@@ -606,8 +581,86 @@ namespace Microsoft.Maui.Controls.Internals
 		// A missing key or index of the path applies the fallback value without a diagnostic, as it does in a reflection
 		// binding. A NullReferenceException is only a null object of the path when the handlers of the binding find one;
 		// otherwise it comes from user code and is reported and thrown like any other exception.
-		private protected static bool IsPathException(Exception ex) =>
+		internal static bool IsPathException(Exception ex) =>
 			ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
+
+		// The conversions of a binding with a converter, which ConverterBindingSlim shares. The converter takes the boxed value,
+		// the type of the other side, the parameter and the current UI culture, as ConverterCulture defaults to it. Its result
+		// is converted as BindingExpressionHelper.TryConvert converts it. A result of Binding.DoNothing, or one that can't be
+		// converted, which is reported, doesn't update the other side. An exception of the converter is reported and rethrown.
+
+		/// <summary>Converts a value of the source to the type of the target property.</summary>
+		/// <returns><see langword="false"/> when the target isn't updated.</returns>
+		internal static bool TryConvertToTarget<TValue, TProperty>(IValueConverter converter, object parameter, TValue value,
+			object source, BindableObject target, BindableProperty property, out TProperty result)
+		{
+			object converted = value;
+			if (converter is not null)
+			{
+				try
+				{
+					converted = converter.Convert(converted, property.ReturnType, parameter, CultureInfo.CurrentUICulture);
+				}
+				catch (Exception ex)
+				{
+					ReportConverterException(ex, source, target, property);
+					throw;
+				}
+			}
+
+			return TryCast(converted, property, property.ReturnType, toTarget: true, source, target, out result);
+		}
+
+		/// <summary>Converts a value of the target property back to the type of the source.</summary>
+		/// <returns><see langword="false"/> when the source isn't updated.</returns>
+		internal static bool TryConvertToSource<TProperty, TValue>(IValueConverter converter, object parameter, TProperty value,
+			object source, BindableObject target, BindableProperty property, out TValue result)
+		{
+			object converted = value;
+			if (converter is not null)
+			{
+				try
+				{
+					converted = converter.ConvertBack(converted, typeof(TValue), parameter, CultureInfo.CurrentUICulture);
+				}
+				catch (Exception ex)
+				{
+					ReportConverterException(ex, source, target, property);
+					throw;
+				}
+			}
+
+			return TryCast(converted, property, typeof(TValue), toTarget: false, source, target, out result);
+		}
+
+		static bool TryCast<T>(object value, BindableProperty property, Type type, bool toTarget, object source, BindableObject target, out T result)
+		{
+			result = default;
+			if (ReferenceEquals(value, MultiBinding.DoNothing))
+				return false;
+
+			// A value of the type needs no conversion.
+			if (value is not T || value.GetType() != type)
+			{
+				var original = value;
+				if (!BindingExpressionHelper.TryConvert(ref value, property, type, toTarget))
+				{
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(null, source, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, original, type);
+					return false;
+				}
+			}
+
+			// The conversion accepts null for a reference or nullable type.
+			result = (T)value;
+			return true;
+		}
+
+		static void ReportConverterException(Exception exception, object source, BindableObject target, BindableProperty property)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(null, source, target, property, "Binding", BindingExpression.ConverterExceptionErrorMessage, exception.Message);
+		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
@@ -648,8 +701,7 @@ namespace Microsoft.Maui.Controls.Internals
 			return value;
 		}
 
-		// Called, through the dispatcher of the sender, when an observed property changes.
-		void OnSourceChanged()
+		void TypedBindingSubscriptions.IOwner.OnSourceChanged()
 		{
 			var subscriptions = _subscriptions;
 			if (!subscriptions.IsActive || !_weakTarget.TryGetTarget(out var target) || !_weakSource.TryGetTarget(out var source) || source == null)
@@ -709,8 +761,6 @@ namespace Microsoft.Maui.Controls.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public sealed class TypedBinding<TSource, TProperty> : TypedBindingBase
 	{
-		const string ReadOnlySetterMessage = "Cannot set value on the source object.";
-
 #nullable enable
 		/// <summary>Gets the setter marker used by generated bindings to a read-only source.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -719,7 +769,7 @@ namespace Microsoft.Maui.Controls.Internals
 		static class ReadOnlySetterCache
 		{
 			internal static readonly Action<TSource, TProperty> Value =
-				static (_, _) => throw new InvalidOperationException(ReadOnlySetterMessage);
+				static (_, _) => throw new InvalidOperationException(BindingExpression.ReadOnlySourceErrorMessage);
 		}
 #nullable disable
 

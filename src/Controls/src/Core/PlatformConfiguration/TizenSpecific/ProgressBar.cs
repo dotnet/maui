@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class ProgressBar
 	{
 		/// <summary>Bindable property for attached property <c>ProgressBarPulsingStatus</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty ProgressBarPulsingStatusProperty =
 			BindableProperty<bool>.CreateCompatible("ProgressBarPulsingStatus", typeof(FormsElement), false);
 

@@ -496,6 +496,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public int Reads { get; private set; }
 			public AlternatingChild Child => Reads++ % 2 == 0 ? null! : new();
+			// Declared nullable, so that the generator creates a TypedBinding, which skips the null object of the path.
+			public AlternatingChild? MaybeChild => Reads++ % 2 == 0 ? null : new();
 		}
 
 		public sealed class AlternatingChild
@@ -515,7 +517,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			try
 			{
 				var target = new Label();
-				target.SetBinding(VisualElement.RotationProperty, static (AlternatingSource vm) => vm.Child.Angle, BindingMode.OneTime);
+#pragma warning disable CS8602 // The binding skips the null object.
+				target.SetBinding(VisualElement.RotationProperty, static (AlternatingSource vm) => vm.MaybeChild.Angle, BindingMode.OneTime);
+#pragma warning restore CS8602
 				var source = new AlternatingSource();
 				target.BindingContext = source;
 				Assert.Equal(0d, target.Rotation);

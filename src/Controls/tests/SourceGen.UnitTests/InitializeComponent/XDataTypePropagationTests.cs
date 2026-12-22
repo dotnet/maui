@@ -71,8 +71,9 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.BindingSource, int>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.RootViewModel, int>", generated, StringComparison.Ordinal);
+		// The int boxes into the object of BindingContext.
+		Assert.Contains("OneWayBindingSlim<global::Test.BindingSource, object?>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.RootViewModel,", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -97,8 +98,8 @@ public sealed class RequiredOwner : ContentView
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
-		Assert.Equal(1, Count(generated, "TypedBinding<global::Test.RootViewModel,"));
-		Assert.Contains("TypedBinding<global::Test.RootViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Equal(1, Count(generated, "BindingSlim<global::Test.RootViewModel,"));
+		Assert.Contains("BindingSlim<global::Test.RootViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -120,8 +121,8 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.RootViewModel, object>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.BindingSource,", generated, StringComparison.Ordinal);
+		Assert.Contains("OneWayBindingSlim<global::Test.RootViewModel, object>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.BindingSource,", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -144,7 +145,8 @@ public sealed class RequiredOwner : ContentView
 		Assert.Contains(result.Diagnostics, diagnostic =>
 			diagnostic.Id == "MAUIX2000"
 			&& diagnostic.GetMessage().Contains("MissingViewModel", StringComparison.Ordinal));
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -245,7 +247,7 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		Assert.Equal(1, Count(generated, "TypedBinding<global::Test.RootViewModel,"));
+		Assert.Equal(1, Count(generated, "BindingSlim<global::Test.RootViewModel,"));
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -277,8 +279,8 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.NotNull(generated);
 		Assert.Single(result.Diagnostics.Where(diagnostic => diagnostic.Id == "MAUIG2024"));
-		Assert.Equal(2, Count(generated, "TypedBinding<global::Test.RootViewModel, string>"));
-		Assert.Contains("TypedBinding<global::Test.ItemViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Equal(2, Count(generated, "BindingSlim<global::Test.RootViewModel, string>"));
+		Assert.Contains("BindingSlim<global::Test.ItemViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -308,8 +310,8 @@ public sealed class RequiredOwner : ContentView
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -363,7 +365,7 @@ public sealed class RequiredOwner : ContentView
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIG2045");
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Slider, double>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.RootViewModel,", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.RootViewModel,", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 

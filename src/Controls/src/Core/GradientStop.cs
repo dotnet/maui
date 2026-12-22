@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls
 	public class GradientStop : Element
 	{
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(
 			nameof(Color), typeof(GradientStop), null);
 
@@ -18,6 +19,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Offset"/>.</summary>
+		[BindableProperty<float>]
 		public static readonly BindableProperty OffsetProperty = BindableProperty<float>.CreateCompatible(
 			nameof(Offset), typeof(GradientStop), 0f);
 

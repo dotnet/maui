@@ -45,25 +45,30 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Threshold"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ThresholdProperty =
 			BindableProperty<double>.CreateCompatible(nameof(Threshold), typeof(SwipeView), default(double));
 
 		/// <summary>Bindable property for <see cref="LeftItems"/>.</summary>
+		[BindableProperty<SwipeItems>]
 		public static readonly BindableProperty LeftItemsProperty =
 			BindableProperty<SwipeItems>.CreateCompatible(nameof(LeftItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="RightItems"/>.</summary>
+		[BindableProperty<SwipeItems>]
 		public static readonly BindableProperty RightItemsProperty =
 			BindableProperty<SwipeItems>.CreateCompatible(nameof(RightItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="TopItems"/>.</summary>
+		[BindableProperty<SwipeItems>]
 		public static readonly BindableProperty TopItemsProperty =
 			BindableProperty<SwipeItems>.CreateCompatible(nameof(TopItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);
 
 		/// <summary>Bindable property for <see cref="BottomItems"/>.</summary>
+		[BindableProperty<SwipeItems>]
 		public static readonly BindableProperty BottomItemsProperty =
 			BindableProperty<SwipeItems>.CreateCompatible(nameof(BottomItems), typeof(SwipeView), null, BindingMode.OneWay, null, defaultValueCreator: SwipeItemsDefaultValueCreator,
 				propertyChanged: OnSwipeItemsChanged);

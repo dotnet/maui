@@ -173,7 +173,7 @@ namespace Microsoft.Maui.Controls
 			object src = _source;
 			var isApplied = IsApplied;
 
-			var bindingContext = src ?? Context ?? context;
+			var bindingContext = src ?? context;
 			base.Apply(bindingContext, bindObj, targetProperty, fromBindingContextChanged, specificity);
 
 			if (src != null && isApplied && fromBindingContextChanged)
@@ -230,28 +230,12 @@ namespace Microsoft.Maui.Controls
 			}
 			catch (Exception ex)
 			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				RelativeBindingSource.ReportFailure(ex, this, relativeSource, targetObject, targetProperty);
 				return;
 			}
 
 			if (pending is not null)
-				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
-		}
-
-#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
-#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
-		{
-			try
-			{
-				await pending;
-			}
-			catch (Exception ex)
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
-			}
+				RelativeBindingSource.ReportFailure(pending, this, relativeSource, targetObject, targetProperty);
 		}
 
 		internal override BindingBase Clone()

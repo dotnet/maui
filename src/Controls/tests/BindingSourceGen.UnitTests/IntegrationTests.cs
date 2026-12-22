@@ -13,8 +13,14 @@ public class IntegrationTests
 	{
 		var source = """
         using Microsoft.Maui.Controls;
-        var label = new Label();
-        label.SetBinding(Label.RotationProperty, static (string s) => s.Length);
+        // A nongeneric property, whose type the generator infers from its initializer.
+        var dial = new Dial();
+        dial.SetBinding(Dial.RotationProperty, static (string s) => s.Length);
+
+        public sealed class Dial : BindableObject
+        {
+            public static readonly BindableProperty RotationProperty = BindableProperty.Create("Rotation", typeof(double), typeof(Dial), 0d);
+        }
         """;
 
 		var result = SourceGenHelpers.Run(source);
@@ -344,8 +350,13 @@ public class IntegrationTests
         using Microsoft.Maui.Controls;
         using MyNamespace;
 
-        var label = new Label();
-        label.SetBinding(Label.RotationProperty, static (A a) => a.B.C);
+        var dial = new Dial();
+        dial.SetBinding(Dial.RotationProperty, static (A a) => a.B.C);
+
+        public sealed class Dial : BindableObject
+        {
+            public static readonly BindableProperty RotationProperty = BindableProperty.Create("Rotation", typeof(double), typeof(Dial), 0d);
+        }
 
         namespace MyNamespace
             {
@@ -494,8 +505,13 @@ public class IntegrationTests
         using System.Collections.Generic;
         using MyNamespace;
 
-        var label = new Label();
-        label.SetBinding(Label.RotationProperty, static (A a) => a.B[0].C);
+        var dial = new Dial();
+        dial.SetBinding(Dial.RotationProperty, static (A a) => a.B[0].C);
+
+        public sealed class Dial : BindableObject
+        {
+            public static readonly BindableProperty RotationProperty = BindableProperty.Create("Rotation", typeof(double), typeof(Dial), 0d);
+        }
 
         namespace MyNamespace
             {
@@ -1414,7 +1430,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
+                        if (global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.A, string?>(
                                 {{AssertExtensions.GuardedGetter("getter(source).ToString()", "source.X is {} p0 && (p0 as global::MyNamespace.Wrapper) is {} p1 && p1.Wrapped.Y.Value is {} p2")}}
@@ -1713,24 +1729,15 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        global::System.Action<global::MyNamespace.MySourceClass, string>? setter = null;
-                        if (ShouldUseSetter(mode, bindableProperty))
-                        {
-                            setter = static (source, value) =>
+                        bindableObject.SetBinding(bindableProperty, new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::MyNamespace.MySourceClass, string>(
+                            getter: getter,
+                            setter: static (source, value) =>
                             {
                                 if (GetUnsafeField__button(source) is {} p0)
                                 {
                                     p0.Text = value;
                                 }
-                            };
-                        }
-
-                        var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
-                            getter: source => {
-                                if (GetUnsafeField__button(source) is not { } receiver0) return (default!, false);
-                                return (receiver0.Text, true);
                             },
-                            setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
@@ -1738,27 +1745,7 @@ public class IntegrationTests
                                 listeners.Listen(source, "_button");
                                 if (GetUnsafeField__button(source) is not { } part1) return;
                                 listeners.Listen(part1, "Text");
-                            })
-
-                            {
-
-                            	Mode = mode,
-
-                            	Converter = converter,
-
-                            	ConverterParameter = converterParameter,
-
-                            	StringFormat = stringFormat,
-
-                            	Source = source,
-
-                            	FallbackValue = fallbackValue,
-
-                            	TargetNullValue = targetNullValue,
-
-                            };
-
-                        bindableObject.SetBinding(bindableProperty, binding);
+                            }));
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_button")]
                         static extern ref global::Microsoft.Maui.Controls.Button GetUnsafeField__button(global::MyNamespace.MySourceClass source);
@@ -1849,24 +1836,15 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        global::System.Action<global::MyNamespace.MySourceClass, string>? setter = null;
-                        if (ShouldUseSetter(mode, bindableProperty))
-                        {
-                            setter = static (source, value) =>
+                        bindableObject.SetBinding(bindableProperty, new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::MyNamespace.MySourceClass, string>(
+                            getter: getter,
+                            setter: static (source, value) =>
                             {
                                 if (GetUnsafeProperty_Button(source) is {} p0)
                                 {
                                     p0.Text = value;
                                 }
-                            };
-                        }
-
-                        var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
-                            getter: source => {
-                                if (GetUnsafeProperty_Button(source) is not { } receiver0) return (default!, false);
-                                return (receiver0.Text, true);
                             },
-                            setter,
                             listenerCount: 2,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
@@ -1874,27 +1852,7 @@ public class IntegrationTests
                                 listeners.Listen(source, "Button");
                                 if (GetUnsafeProperty_Button(source) is not { } part1) return;
                                 listeners.Listen(part1, "Text");
-                            })
-
-                            {
-
-                            	Mode = mode,
-
-                            	Converter = converter,
-
-                            	ConverterParameter = converterParameter,
-
-                            	StringFormat = stringFormat,
-
-                            	Source = source,
-
-                            	FallbackValue = fallbackValue,
-
-                            	TargetNullValue = targetNullValue,
-
-                            };
-
-                        bindableObject.SetBinding(bindableProperty, binding);
+                            }));
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "get_Button")]
                         static extern global::Microsoft.Maui.Controls.Button GetUnsafeProperty_Button(global::MyNamespace.MySourceClass source);
@@ -1984,44 +1942,18 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        global::System.Action<global::MyNamespace.MySourceClass, string>? setter = null;
-                        if (ShouldUseSetter(mode, bindableProperty))
-                        {
-                            setter = static (source, value) =>
+                        bindableObject.SetBinding(bindableProperty, new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::MyNamespace.MySourceClass, string>(
+                            getter: getter,
+                            setter: static (source, value) =>
                             {
                                 SetUnsafeProperty_Text(source, value);
-                            };
-                        }
-
-                        var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string>(
-                            getter: source => (getter(source), true),
-                            setter,
+                            },
                             listenerCount: 1,
                             subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
                                 if (source is null) return;
                                 listeners.Listen(source, "Text");
-                            })
-
-                            {
-
-                            	Mode = mode,
-
-                            	Converter = converter,
-
-                            	ConverterParameter = converterParameter,
-
-                            	StringFormat = stringFormat,
-
-                            	Source = source,
-
-                            	FallbackValue = fallbackValue,
-
-                            	TargetNullValue = targetNullValue,
-
-                            };
-
-                        bindableObject.SetBinding(bindableProperty, binding);
+                            }));
 
                         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_Text")]
                         static extern void SetUnsafeProperty_Text(global::MyNamespace.MySourceClass source, string value);
@@ -2111,7 +2043,7 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        if (bindableProperty.ReturnType == typeof(string) && global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
+                        if (global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) && !ShouldUseSetter(mode, bindableProperty))
                         {
                             var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, string?>(
                                 getter: source => {
@@ -2260,41 +2192,14 @@ public class IntegrationTests
                         object? fallbackValue = null,
                         object? targetNullValue = null)
                     {
-                        global::System.Action<global::MyNamespace.MyClass, string>? setter = null;
-                        if (ShouldUseSetter(mode, bindableProperty))
-                        {
-                            setter = global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MyClass, string>.ReadOnlySetter;
-                        }
-
-                        var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MyClass, string>(
-                            getter: source => (getter(source), true),
-                            setter,
+                        bindableObject.SetBinding(bindableProperty, new global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::MyNamespace.MyClass, string>(
+                            getter: getter,
                             listenerCount: 1,
                             subscriber: static (global::MyNamespace.MyClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
                             {
                                 if (source is null) return;
                                 listeners.Listen(source, "Text");
-                            })
-
-                            {
-
-                            	Mode = mode,
-
-                            	Converter = converter,
-
-                            	ConverterParameter = converterParameter,
-
-                            	StringFormat = stringFormat,
-
-                            	Source = source,
-
-                            	FallbackValue = fallbackValue,
-
-                            	TargetNullValue = targetNullValue,
-
-                            };
-
-                        bindableObject.SetBinding(bindableProperty, binding);
+                            }));
                     }
                 }
             }
@@ -2730,25 +2635,8 @@ public class IntegrationTests
 			            object? fallbackValue = null,
 			            object? targetNullValue = null)
 			        {
-			            global::System.Action<global::Foo, string?>? setter = null;
-			            if (ShouldUseSetter(mode, bindableProperty))
-			            {
-			                setter = static (source, value) =>
-			                {
-			                    if (value is null)
-			                    {
-			                        return;
-			                    }
-			                    if (source.NullableObject is {} p0)
-			                    {
-			                        p0.StringProperty = value;
-			                    }
-			                };
-			            }
-
-			            var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Foo, string?>(
-			                getter: source => (getter(source), true),
-			                setter,
+			            bindableObject.SetBinding(bindableProperty, new global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::Foo, string?>(
+			                getter: getter,
 			                listenerCount: 2,
 			                subscriber: static (global::Foo source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
 			                {
@@ -2756,17 +2644,7 @@ public class IntegrationTests
 			                    listeners.Listen(source, "NullableObject");
 			                    if (source.NullableObject is not { } part1) return;
 			                    listeners.Listen(part1, "StringProperty");
-			                })
-			                {
-			                	Mode = mode,
-			                	Converter = converter,
-			                	ConverterParameter = converterParameter,
-			                	StringFormat = stringFormat,
-			                	Source = source,
-			                	FallbackValue = fallbackValue,
-			                	TargetNullValue = targetNullValue,
-			                };
-			            bindableObject.SetBinding(bindableProperty, binding);
+			                }));
 			        }
 			    }
 			}

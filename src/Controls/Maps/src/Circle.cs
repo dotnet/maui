@@ -11,18 +11,21 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Circle : MapElement
 	{
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
+		[BindableProperty<Location>]
 		public static readonly BindableProperty CenterProperty = BindableProperty<Location?>.CreateCompatible(
 			nameof(Center),
 			typeof(Circle),
 			default(Location));
 
 		/// <summary>Bindable property for <see cref="Radius"/>.</summary>
+		[BindableProperty<Distance>]
 		public static readonly BindableProperty RadiusProperty = BindableProperty<Distance>.CreateCompatible(
 			nameof(Radius),
 			typeof(Circle),
 			default(Distance));
 
 		/// <summary>Bindable property for <see cref="FillColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty FillColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(FillColor),
 			typeof(Circle),

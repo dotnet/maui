@@ -197,9 +197,9 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			}
 		}
 
-		if (CodeCanSupplyResources(document) || _appIsOpaque ||
-			_app is { } app && (CodeCanSupplyResources(app) ||
-				!ResourcesExclude(app, app.Root, key, active)))
+		// Without an Application XAML root (e.g. a class library), the app's resources are unknown.
+		if (CodeCanSupplyResources(document) || _appIsOpaque || _app is not { } app ||
+			CodeCanSupplyResources(app) || !ResourcesExclude(app, app.Root, key, active))
 			return;
 
 		var lines = document.Text.Lines;

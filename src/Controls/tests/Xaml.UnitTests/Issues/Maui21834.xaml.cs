@@ -37,7 +37,7 @@ public partial class Maui21834 : ContentPage
 
 			Assert.Equal("carousel", label.Text);
 			if (inflator == XamlInflator.SourceGen)
-				Assert.IsType<TypedBinding<Maui21834Item, string>>(label.GetContext(Label.TextProperty).Bindings.GetValue());
+				Assert.IsType<OneWayBindingSlim<Maui21834Item, string>>(label.GetContext(Label.TextProperty).Bindings.GetValue());
 		}
 
 		[Theory]
@@ -67,8 +67,8 @@ public partial class Maui21834 : ContentPage
 
 			Assert.Equal("factory", page.FactoryLabel.Text);
 			Assert.Equal("shared", page.IdiomLabel.Text);
-			Assert.IsType<TypedBinding<Maui21834Item, string>>(page.FactoryLabel.GetContext(Label.TextProperty).Bindings.GetValue());
-			Assert.IsType<TypedBinding<Maui21834Item, string>>(page.IdiomLabel.GetContext(Label.TextProperty).Bindings.GetValue());
+			Assert.IsType<OneWayBindingSlim<Maui21834Item, string>>(page.FactoryLabel.GetContext(Label.TextProperty).Bindings.GetValue());
+			Assert.IsType<OneWayBindingSlim<Maui21834Item, string>>(page.IdiomLabel.GetContext(Label.TextProperty).Bindings.GetValue());
 		}
 	}
 }

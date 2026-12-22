@@ -17,12 +17,15 @@ namespace Microsoft.Maui.Controls
 	public partial class Frame : ContentView, IElementConfiguration<Frame>, IPaddingElement, IBorderElement, IView, IContentView
 	{
 		/// <summary>Bindable property for <see cref="BorderColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>Bindable property for <see cref="HasShadow"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasShadowProperty = BindableProperty<bool>.CreateCompatible(nameof(HasShadow), typeof(Frame), true);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<float>]
 		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<float>.CreateCompatible(nameof(CornerRadius), typeof(Frame), -1.0f,
 									validateValue: (bindable, value) => value == -1.0f || value >= 0f);
 

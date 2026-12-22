@@ -23,9 +23,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Navigation"/>.</summary>
+		[BindableProperty<INavigation>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty NavigationProperty = NavigationPropertyKey.BindableProperty;
 
 		/// <inheritdoc cref="StyleableElement.StyleProperty" />
+		[BindableProperty<Style>]
 		public static readonly new BindableProperty StyleProperty = StyleableElement.StyleProperty;
 
 		internal NavigableElement()

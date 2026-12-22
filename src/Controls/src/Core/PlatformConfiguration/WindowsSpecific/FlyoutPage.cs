@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		#region CollapsedStyle
 
 		/// <summary>Bindable property for <see cref="CollapseStyle"/>.</summary>
+		[BindableProperty<CollapseStyle>]
 		public static readonly BindableProperty CollapseStyleProperty =
 			BindableProperty<CollapseStyle>.CreateCompatible("CollapseStyle", typeof(FlyoutPage), CollapseStyle.Full, propertyChanged: OnCollapseStylePropertyChanged);
 
@@ -72,6 +73,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		#region CollapsedPaneWidth
 
 		/// <summary>Bindable property for attached property <c>CollapsedPaneWidth</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CollapsedPaneWidthProperty =
 			BindableProperty<double>.CreateCompatible("CollapsedPaneWidth", typeof(FlyoutPage), 48d, validateValue: (bindable, value) => value >= 0, propertyChanged : OnCollapsedPaneWidthChanged);
 

@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class Entry
 	{
 		/// <summary>Bindable property for <see cref="ImeOptions"/>.</summary>
+		[BindableProperty<ImeFlags>]
 		public static readonly BindableProperty ImeOptionsProperty = BindableProperty<ImeFlags>.CreateCompatible(nameof(ImeOptions), typeof(Entry), ImeFlags.Default);
 
 		/// <summary>Returns flags that specify input method editor options, such as the kind of action that is sent by the editor.</summary>

@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public static readonly DependencyProperty IsGroupHeaderProperty = DependencyProperty.Register("IsGroupHeader", typeof(bool), typeof(CellControl), null);
 
 #pragma warning disable CS0618 // Type or member is obsolete
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty<double>.CreateCompatible("MeasuredEstimate", typeof(ListView), -1d);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete

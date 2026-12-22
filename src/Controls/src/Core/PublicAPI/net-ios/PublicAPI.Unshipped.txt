@@ -658,6 +658,39 @@ static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Ma
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
 ~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty
+~Microsoft.Maui.Controls.BindableObject.GetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property) -> T
+~Microsoft.Maui.Controls.BindableObject.SetBinding(Microsoft.Maui.Controls.BindableProperty targetProperty, Microsoft.Maui.Controls.IBinding binding) -> void
+~Microsoft.Maui.Controls.BindableObject.SetValue<T>(Microsoft.Maui.Controls.BindableProperty<T> property, T value) -> void
+Microsoft.Maui.Controls.BindableProperty<T>
+~static Microsoft.Maui.Controls.BindableProperty<T>.Create(string propertyName, System.Type declaringType, T defaultValue = default(T), Microsoft.Maui.Controls.BindingMode defaultBindingMode = Microsoft.Maui.Controls.BindingMode.OneWay, Microsoft.Maui.Controls.BindableProperty.ValidateValueDelegate<T> validateValue = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangedDelegate<T> propertyChanged = null, Microsoft.Maui.Controls.BindableProperty.BindingPropertyChangingDelegate<T> propertyChanging = null, Microsoft.Maui.Controls.BindableProperty.CoerceValueDelegate<T> coerceValue = null, Microsoft.Maui.Controls.BindableProperty.CreateDefaultValueDelegate<Microsoft.Maui.Controls.BindableObject, T> defaultValueCreator = null) -> Microsoft.Maui.Controls.BindableProperty<T>
+Microsoft.Maui.Controls.IBinding
+Microsoft.Maui.Controls.IBinding.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.OneTimeBindingSlim<TSource, TProperty>
+Microsoft.Maui.Controls.Internals.OneTimeBindingSlim<TSource, TProperty>.OneTimeBindingSlim(System.Func<TSource, TProperty>! getter) -> void
+Microsoft.Maui.Controls.Internals.OneWayBindingSlim<TSource, TProperty>
+Microsoft.Maui.Controls.Internals.OneWayBindingSlim<TSource, TProperty>.OneWayBindingSlim(System.Func<TSource, TProperty>! getter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>? subscriber) -> void
+Microsoft.Maui.Controls.Internals.OneWayToSourceBindingSlim<TSource, TProperty>
+Microsoft.Maui.Controls.Internals.OneWayToSourceBindingSlim<TSource, TProperty>.OneWayToSourceBindingSlim(System.Action<TSource, TProperty>? setter) -> void
+Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<TSource, TProperty>
+Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<TSource, TProperty>.TwoWayBindingSlim(System.Func<TSource, TProperty>! getter, System.Action<TSource, TProperty>? setter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>? subscriber) -> void
+Microsoft.Maui.Controls.Internals.OneTimeBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.OneWayBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.OneWayToSourceBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<TSource, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.BindablePropertyAttribute() -> void
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.DefaultBindingMode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.BindablePropertyAttribute<T>.DefaultBindingMode.set -> void
+Microsoft.Maui.Controls.Internals.BindingSlimAdapter
+Microsoft.Maui.Controls.Internals.BindingSlimAdapter.BindingSlimAdapter(Microsoft.Maui.Controls.IBinding! binding) -> void
+Microsoft.Maui.Controls.Internals.SourcedBindingSlim
+Microsoft.Maui.Controls.Internals.SourcedBindingSlim.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.SourcedBindingSlim.SourcedBindingSlim(Microsoft.Maui.Controls.IBinding! binding, object! source) -> void
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>.ConverterBindingSlim(Microsoft.Maui.Controls.BindingMode mode, Microsoft.Maui.Controls.IValueConverter? converter, object? converterParameter, System.Func<TSource, TValue>? getter = null, System.Action<TSource, TValue>? setter = null, int listenerCount = 0, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>? subscriber = null) -> void
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.ConverterHelper
+static Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<TConverter>() -> TConverter!
 Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.get -> bool
 Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.set -> void
-static readonly Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtlProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtlProperty -> Microsoft.Maui.Controls.BindableProperty

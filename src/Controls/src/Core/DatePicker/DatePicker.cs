@@ -39,41 +39,52 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="Format"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FormatProperty = BindableProperty<string>.CreateCompatible(nameof(Format), typeof(DatePicker), "d");
 
 		/// <summary>Bindable property for <see cref="Date"/>.</summary>
+		[BindableProperty<DateTime?>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty DateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(Date), typeof(DatePicker), default, BindingMode.TwoWay,
 			coerceValue: CoerceDate,
 			propertyChanged: DatePropertyChanged,
 			defaultValueCreator: (bindable) => DateTime.Today);
 
 		/// <summary>Bindable property for <see cref="MinimumDate"/>.</summary>
+		[BindableProperty<DateTime?>]
 		public static readonly BindableProperty MinimumDateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(MinimumDate), typeof(DatePicker), new DateTime(1900, 1, 1),
 			validateValue: ValidateMinimumDate, coerceValue: CoerceMinimumDate);
 
 		/// <summary>Bindable property for <see cref="MaximumDate"/>.</summary>
+		[BindableProperty<DateTime?>]
 		public static readonly BindableProperty MaximumDateProperty = BindableProperty<DateTime?>.CreateCompatible(nameof(MaximumDate), typeof(DatePicker), new DateTime(2100, 12, 31),
 			validateValue: ValidateMaximumDate, coerceValue: CoerceMaximumDate);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsOpenProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IDatePicker.IsOpen), typeof(DatePicker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);

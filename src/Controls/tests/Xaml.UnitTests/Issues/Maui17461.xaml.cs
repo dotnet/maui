@@ -26,7 +26,21 @@ public partial class Maui17461 : ContentPage
 		{
 			if (inflator == XamlInflator.SourceGen)
 			{
-				var result = MockSourceGenerator.RunMauiSourceGenerator(MockSourceGenerator.CreateMauiCompilation(), typeof(Maui17461), targetFramework);
+				// MAUIG2065 needs a known Application XAML root; without one the app's resources are unknown.
+				var app = new MockSourceGenerator.AdditionalXamlFile("App.xaml", """
+					<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Maui17461Test.App" />
+					""", TargetFramework: targetFramework);
+				var compilation = MockSourceGenerator.CreateMauiCompilation().WithAdditionalSource("""
+					namespace Maui17461Test;
+
+					public partial class App : Microsoft.Maui.Controls.Application
+					{
+						public App() => InitializeComponent();
+
+						protected override Microsoft.Maui.Controls.Window CreateWindow(Microsoft.Maui.IActivationState activationState) => new Microsoft.Maui.Controls.Window();
+					}
+					""");
+				var result = compilation.RunMauiSourceGenerator(typeof(Maui17461), targetFramework, app);
 				if (!warns)
 				{
 					Assert.Empty(result.Diagnostics);

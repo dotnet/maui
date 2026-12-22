@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class Picker
 	{
 		/// <summary>Bindable property for <see cref="UpdateMode"/>.</summary>
+		[BindableProperty<iOSSpecific.UpdateMode>]
 		public static readonly BindableProperty UpdateModeProperty = BindableProperty<iOSSpecific.UpdateMode>.CreateCompatible(nameof(UpdateMode), typeof(Picker), default(UpdateMode));
 
 		/// <summary>Returns a value that tells whether elements in the picker are continuously updated while scrolling or updated once after scrolling has completed.</summary>

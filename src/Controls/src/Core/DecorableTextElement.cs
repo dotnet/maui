@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls
 	static class DecorableTextElement
 	{
 		/// <summary>Bindable property for <see cref="TextDecorations"/>.</summary>
+		[BindableProperty<TextDecorations>]
 		public static readonly BindableProperty TextDecorationsProperty = BindableProperty<TextDecorations>.CreateCompatible(nameof(IDecorableTextElement.TextDecorations), typeof(IDecorableTextElement), TextDecorations.None);
 	}
 

@@ -52,9 +52,9 @@ namespace Microsoft.Maui.Controls
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty BindingContextProperty =
-			BindableProperty.Create(nameof(BindingContext), typeof(object), typeof(BindableObject), default(object),
-									BindingMode.OneWay, null, BindingContextPropertyChanged, null, null, BindingContextPropertyBindingChanging);
+			BindableProperty<object>.CreateCompatible(nameof(BindingContext), typeof(BindableObject), propertyChanged: BindingContextPropertyChanged);
 
 		/// <summary>
 		/// Gets or sets an object that contains the properties that will be targeted by the bound properties that belong to this <see cref="BindableObject" />.
@@ -395,9 +395,19 @@ namespace Microsoft.Maui.Controls
 		/// <param name="targetProperty">The bindable property on which to apply <paramref name="binding"/>.</param>
 		/// <param name="binding">The binding to set for <paramref name="targetProperty"/>.</param>
 		public void SetBinding(BindableProperty targetProperty, BindingBase binding)
+			=> SetBinding(targetProperty, (IBinding)binding);
+
+		/// <summary>Assigns a binding to a bindable property.</summary>
+		/// <param name="targetProperty">The bindable property on which to apply <paramref name="binding"/>.</param>
+		/// <param name="binding">
+		/// A <see cref="BindingBase"/>, or a slim binding such as <see cref="Internals.OneWayBindingSlim{TSource, TProperty}"/> for a
+		/// <see cref="BindableProperty{T}"/> of its value type.
+		/// </param>
+		/// <exception cref="ArgumentException"><paramref name="binding"/> can't be assigned to <paramref name="targetProperty"/>.</exception>
+		public void SetBinding(BindableProperty targetProperty, IBinding binding)
 			=> SetBinding(targetProperty, binding, binding != null && targetProperty != null && binding.GetRealizedMode(targetProperty) == BindingMode.TwoWay ? SetterSpecificity.FromHandler : SetterSpecificity.FromBinding);
 
-		internal void SetBinding(BindableProperty targetProperty, BindingBase binding, SetterSpecificity specificity)
+		internal void SetBinding(BindableProperty targetProperty, IBinding binding, SetterSpecificity specificity)
 		{
 			if (targetProperty == null)
 				throw new ArgumentNullException(nameof(targetProperty));
@@ -448,7 +458,7 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			BindingBase oldBinding = null;
+			IBinding oldBinding = null;
 			SetterSpecificity oldSpecificity = default;
 			if (context.Bindings.Count > 0)
 			{
@@ -467,9 +477,11 @@ namespace Microsoft.Maui.Controls
 
 			context.Rare.Bindings.SetValue(specificity, binding ?? throw new ArgumentNullException(nameof(binding)));
 
-			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
+			// A binding of the binding context reads the context inherited from the parent, which it keeps once it's bound (#10792).
+			if (ReferenceEquals(targetProperty, BindingContextProperty) && _inheritedContext?.Target is { } inherited)
+				context.InheritedBindingContext = inherited;
 
-			binding.Apply(BindingContext, this, targetProperty, false, specificity);
+			binding.Apply(GetBindingSource(context), this, targetProperty, false, specificity);
 		}
 
 		/// <summary>
@@ -489,11 +501,9 @@ namespace Microsoft.Maui.Controls
 			if (ReferenceEquals(bindable._inheritedContext?.Target, value))
 				return;
 
-			var binding = bpContext?.Bindings.GetValue();
-
-			if (binding != null)
+			if (bpContext is { Bindings.Count: > 0 })
 			{
-				binding.Context = value;
+				bpContext.InheritedBindingContext = value;
 				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
 				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
@@ -937,7 +947,7 @@ namespace Microsoft.Maui.Controls
 		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
 		{
 			bool currentlyApplying = _applying;
-			bool notifyAfterSet;
+			BindableContextAttributes settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -953,10 +963,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				notifyAfterSet = EndPropertySet(context);
+				settled = EndPropertySet(context);
 			}
-			if (notifyAfterSet)
-				OnPropertySetSettled(property);
+			if (settled != 0)
+				OnPropertySetSettled(context, settled);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -989,7 +999,7 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull)
 		{
-			bool notifyAfterSet;
+			BindableContextAttributes settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -1001,10 +1011,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				notifyAfterSet = EndPropertySet(context);
+				settled = EndPropertySet(context);
 			}
-			if (notifyAfterSet)
-				OnPropertySetSettled(property);
+			if (settled != 0)
+				OnPropertySetSettled(context, settled);
 		}
 
 		private protected void NotifyWhenPropertySetSettles(BindableProperty property)
@@ -1024,11 +1034,21 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		static bool EndPropertySet(BindablePropertyContext context)
+		// Returns the work that waits for the set to settle.
+		static BindableContextAttributes EndPropertySet(BindablePropertyContext context)
 		{
+			const BindableContextAttributes settleRequests = BindableContextAttributes.NotifyWhenSetSettles | BindableContextAttributes.RefreshBindingWhenSetSettles;
 			var attributes = context.Attributes;
-			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | BindableContextAttributes.NotifyWhenSetSettles);
-			return (attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0;
+			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | settleRequests);
+			return attributes & settleRequests;
+		}
+
+		void OnPropertySetSettled(BindablePropertyContext context, BindableContextAttributes requests)
+		{
+			if ((requests & BindableContextAttributes.RefreshBindingWhenSetSettles) != 0)
+				context.Bindings.GetValue()?.Apply(fromTarget: false);
+			if ((requests & BindableContextAttributes.NotifyWhenSetSettles) != 0)
+				OnPropertySetSettled(context.Property);
 		}
 
 		private protected virtual void OnPropertySetSettled(BindableProperty property)
@@ -1230,7 +1250,7 @@ namespace Microsoft.Maui.Controls
 					|| (!currentlyApplying && (specificity == SetterSpecificity.FromHandler || specificity.IsBinding))))
 				RemoveDynamicResource(property);
 
-			BindingBase binding = context.Bindings.GetValue();
+			IBinding binding = context.Bindings.GetValue();
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
@@ -1490,7 +1510,7 @@ namespace Microsoft.Maui.Controls
 			foreach (var context in _properties.Contexts)
 			{
 				if (context.Bindings.Count != 0
-					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource })
+					&& context.Bindings.GetSpecificityAndValue().Value is Binding { Source: RelativeBindingSource } or TypedBindingBase { Source: RelativeBindingSource } or SourcedBindingSlim { HasRelativeSource: true })
 				{
 					(contexts ??= new()).Add(context);
 				}
@@ -1522,19 +1542,13 @@ namespace Microsoft.Maui.Controls
 
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
-			binding.Apply(BindingContext, this, context.Property, fromBindingContextChanged, specificity);
+			binding.Apply(GetBindingSource(context), this, context.Property, fromBindingContextChanged, specificity);
 		}
 
-		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
-		{
-			// Applies to every BindingBase (Binding, TypedBinding, MultiBinding), not only Binding (#10792)
-			object context = bindable._inheritedContext?.Target;
-
-			if (context == null && oldBindingBase != null)
-				context = oldBindingBase.Context;
-			if (context != null && newBindingBase != null)
-				newBindingBase.Context = context;
-		}
+		// The binding of BindingContextProperty reads the context inherited from the parent, not the value that it sets.
+		// Without an inherited context, it reads the one of this object.
+		object GetBindingSource(BindablePropertyContext context)
+			=> ReferenceEquals(context.Property, BindingContextProperty) ? context.InheritedBindingContext ?? BindingContext : BindingContext;
 
 		static void BindingContextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
@@ -1570,7 +1584,7 @@ namespace Microsoft.Maui.Controls
 		internal bool HasContext(BindableProperty property) => _properties.TryGetValue(property.InternalId, out _);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		BindablePropertyContext GetOrCreateContext(BindableProperty property)
+		internal BindablePropertyContext GetOrCreateContext(BindableProperty property)
 		{
 			if (_properties.TryGetValue(property.InternalId, out var context))
 			{
@@ -1860,9 +1874,7 @@ namespace Microsoft.Maui.Controls
 						RelinquishClaimForBinding(context, currentbinding);
 				}
 
-				property.BindingChanging?.Invoke(this, binding, currentbinding);
-
-				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
+				currentbinding?.Apply(GetBindingSource(context), this, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
 			context.Rare.Bindings.Remove(specificity);
@@ -2003,6 +2015,12 @@ namespace Microsoft.Maui.Controls
 
 			public abstract void Remove(SetterSpecificity specificity);
 
+			/// <summary>Stores the value at one specificity at another one too.</summary>
+			public abstract void CopyValue(SetterSpecificity from, SetterSpecificity to);
+
+			// Copies through objects, for values that only the object pipeline stores.
+			private protected void CopyBoxedValue(SetterSpecificity from, SetterSpecificity to) => SetBoxedValue(to, GetBoxedValue(from));
+
 			// The highest value is default(T) while Count is 0, so slot 0 covers that case too.
 			[MethodImpl(MethodImplOptions.NoInlining)]
 			internal object BoxTop()
@@ -2109,7 +2127,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[Flags]
-		internal enum BindableContextAttributes : byte
+		internal enum BindableContextAttributes : ushort
 		{
 			IsValueProjection = 1 << 0,
 			IsBeingSet = 1 << 1,
@@ -2122,6 +2140,9 @@ namespace Microsoft.Maui.Controls
 			// (see BindableProperty.DefersDefaultValueCreation).
 			IsDefaultValueDeferred = 1 << 6,
 			NotifyWhenSetSettles = 1 << 7,
+			// A binding whose source changed while the property was being set reads it again once the set settles
+			// (see TypedBindingSlimHelpers).
+			RefreshBindingWhenSetSettles = 1 << 8,
 		}
 
 		internal abstract class BindablePropertyContext
@@ -2137,7 +2158,9 @@ namespace Microsoft.Maui.Controls
 
 			internal sealed class RareState
 			{
-				public SetterSpecificityList<BindingBase> Bindings;
+				public SetterSpecificityList<IBinding> Bindings;
+				// The binding context of the parent, which a binding of BindingContextProperty reads.
+				public object InheritedBindingContext;
 				public Queue<SetValueArgs> DelayedSetters;
 				public SetValueArgs PendingValueProjection;
 				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
@@ -2150,6 +2173,12 @@ namespace Microsoft.Maui.Controls
 			}
 
 			public SetterSpecificity NotifyingSetterSpecificity => _rare?.NotifyingSetterSpecificity ?? default;
+
+			public object InheritedBindingContext
+			{
+				get => _rare?.InheritedBindingContext;
+				set => Rare.InheritedBindingContext = value;
+			}
 
 			// Keep the unsnapped setter without changing the specificity of the displayed value.
 			public void RecordStyleRequest(SetterSpecificity specificity, object projected, object request)
@@ -2165,7 +2194,7 @@ namespace Microsoft.Maui.Controls
 
 			public void RemoveStyleRequest(SetterSpecificity specificity) => _rare?.StyleRequests?.Remove(specificity);
 
-			static readonly SetterSpecificityList<BindingBase> s_noBindings;
+			static readonly SetterSpecificityList<IBinding> s_noBindings;
 
 			/// <summary>The rare state, allocated on first use. Use it to change bindings.</summary>
 			public RareState Rare
@@ -2178,7 +2207,7 @@ namespace Microsoft.Maui.Controls
 			RareState CreateRare() => _rare = new RareState();
 
 			/// <summary>The bindings, read-only: change them through <see cref="Rare"/>.</summary>
-			public ref readonly SetterSpecificityList<BindingBase> Bindings
+			public ref readonly SetterSpecificityList<IBinding> Bindings
 			{
 				[MethodImpl(MethodImplOptions.AggressiveInlining)]
 				get
@@ -2366,7 +2395,7 @@ namespace Microsoft.Maui.Controls
 					if (to == SetterSpecificity.Animation)
 						_context.IncrementAnimationVersion();
 					if (_context.IsTyped)
-						Typed.SetBoxedValue(to, Typed.GetBoxedValue(from));
+						Typed.CopyValue(from, to);
 					else
 						_context.ObjectValues.SetValue(to, _context.ObjectValues.GetValue(from));
 				}

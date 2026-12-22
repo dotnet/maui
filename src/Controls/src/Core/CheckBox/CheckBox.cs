@@ -111,6 +111,7 @@ namespace Microsoft.Maui.Controls
 		public const string IsCheckedVisualState = "IsChecked";
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsCheckedProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsChecked), typeof(CheckBox), false,
 				propertyChanged: (bindable, oldValue, newValue) =>
@@ -131,10 +132,12 @@ namespace Microsoft.Maui.Controls
 				}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for the <see cref="Command"/> property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(CheckBox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for the <see cref="CommandParameter"/> property.</summary>
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(CheckBox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
+		[BindableProperty<object>]
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(CheckBox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>
 		/// Gets or sets the command that is executed when the CheckBox is checked or unchecked. This is a bindable property.
@@ -155,6 +158,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Color"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = ColorElement.ColorProperty;
 
 		/// <summary>

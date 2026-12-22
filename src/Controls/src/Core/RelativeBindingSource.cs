@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
 {
@@ -97,6 +98,32 @@ namespace Microsoft.Maui.Controls
 
 		internal Task? Apply(TypedBindingBase binding, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
 			=> Apply(new TypedBindingAdapter(binding, targetObject, targetProperty, specificity), relativeSourceTarget, relativeSourceTargetIsCandidate: targetObject is Behavior);
+
+		// The version is the one of the slim binding when it resolves its source, which a later resolution supersedes.
+		internal Task? Apply(SourcedBindingSlim binding, Element relativeSourceTarget, BindableObject targetObject, int version)
+			=> Apply(new SourcedBindingSlimAdapter(binding, version), relativeSourceTarget, relativeSourceTargetIsCandidate: targetObject is Behavior);
+
+		// Reports an exception that resolving the source threw.
+		internal static void ReportFailure(Exception exception, BindingBase? binding, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(binding, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, exception.Message);
+		}
+
+		// Reports an exception that resolving the templated parent throws once it is in the tree.
+#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
+		internal static async void ReportFailure(Task pending, BindingBase? binding, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
+#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
+		{
+			try
+			{
+				await pending;
+			}
+			catch (Exception ex)
+			{
+				ReportFailure(ex, binding, relativeSource, targetObject, targetProperty);
+			}
+		}
 
 		private Task? Apply<TAdapter>(TAdapter bindingAdapter, Element relativeSourceTarget, bool relativeSourceTargetIsCandidate)
 			where TAdapter : struct, IBindingAdapter
@@ -236,6 +263,18 @@ namespace Microsoft.Maui.Controls
 
 			public void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 				=> binding.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource);
+		}
+
+		private struct SourcedBindingSlimAdapter(SourcedBindingSlim binding, int version) : IBindingAdapter
+		{
+			public void Apply(object? resolvedSource)
+				=> binding.ApplyToResolvedSource(resolvedSource, version);
+
+			public void Unapply()
+				=> ((IBinding)binding).Unapply();
+
+			public void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
+				=> binding.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource, version);
 		}
 	}
 }

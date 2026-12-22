@@ -30,14 +30,17 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Point1"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty Point1Property =
 			BindableProperty<Point>.CreateCompatible(nameof(Point1), typeof(BezierSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Point2"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty Point2Property =
 			BindableProperty<Point>.CreateCompatible(nameof(Point2), typeof(BezierSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Point3"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty Point3Property =
 			BindableProperty<Point>.CreateCompatible(nameof(Point3), typeof(BezierSegment), new Point(0, 0));
 

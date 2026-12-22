@@ -54,9 +54,11 @@ namespace Microsoft.Maui.Controls
 		static readonly object s_resourceNotFoundSentinel = new();
 
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AutomationIdProperty = BindableProperty<string>.CreateCompatible(nameof(AutomationId), typeof(Element), null);
 
 		/// <summary>Bindable property for <see cref="ClassId"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ClassIdProperty = BindableProperty<string>.CreateCompatible(nameof(ClassId), typeof(Element), null);
 
 		IList<BindableObject> _bindableResources;

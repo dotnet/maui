@@ -5,6 +5,7 @@ namespace Microsoft.Maui.Controls
 	{
 
 		/// <summary>Bindable property for <see cref="Spacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty SpacingProperty = BindableProperty<double>.CreateCompatible(nameof(Spacing), typeof(StackBase), 0d,
 				propertyChanged: (bindable, oldvalue, newvalue) => ((IView)bindable).InvalidateMeasure());
 

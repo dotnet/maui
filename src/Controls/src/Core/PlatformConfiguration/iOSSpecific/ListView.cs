@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>Bindable property for <see cref="SeparatorStyle"/>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<SeparatorStyle>]
 		public static readonly BindableProperty SeparatorStyleProperty = BindableProperty<SeparatorStyle>.CreateCompatible(nameof(SeparatorStyle), typeof(FormsElement), SeparatorStyle.Default);
 #pragma warning restore CS0618 // Type or member is obsolete
 
@@ -61,6 +62,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>Bindable property for <see cref="GroupHeaderStyle"/>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<GroupHeaderStyle>]
 		public static readonly BindableProperty GroupHeaderStyleProperty = BindableProperty<GroupHeaderStyle>.CreateCompatible(nameof(GroupHeaderStyle), typeof(FormsElement), GroupHeaderStyle.Plain);
 #pragma warning restore CS0618 // Type or member is obsolete
 
@@ -110,6 +112,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		/// <summary>Bindable property for <see cref="RowAnimationsEnabled"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<bool>]
 		public static readonly BindableProperty RowAnimationsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(RowAnimationsEnabled), typeof(ListView), true);
 
 		/// <param name="element">The element parameter.</param>	

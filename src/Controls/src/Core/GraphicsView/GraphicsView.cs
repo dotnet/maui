@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler CancelInteraction;
 
 		/// <summary>Bindable property for <see cref="Drawable"/>.</summary>
+		[BindableProperty<IDrawable>]
 		public static readonly BindableProperty DrawableProperty =
 			BindableProperty<IDrawable>.CreateCompatible(nameof(Drawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
 
@@ -32,7 +33,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>
 		/// Gets or sets a value indicating whether the drawn content is mirrored horizontally
-		/// when the view uses a right-to-left <see cref="View.FlowDirection"/> on Android.
+		/// when the view uses a right-to-left <see cref="VisualElement.FlowDirection"/> on Android.
 		/// The default is <c>false</c>, so text and other content keep their normal orientation.
 		/// Set it to <c>true</c> to restore the mirrored drawing behavior of earlier versions.
 		/// </summary>
