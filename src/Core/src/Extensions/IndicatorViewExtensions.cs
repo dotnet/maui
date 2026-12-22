@@ -29,16 +29,11 @@ namespace Microsoft.Maui
 		/// <returns><see langword="true"/> if the indicator items are circle shaped, otherwise <see langword="false"/>.</returns>
 		public static bool IsCircleShape(this IIndicatorView indicatorView)
 		{
-			var sH = indicatorView.IndicatorsShape;
-			var pointsCount = 13;
-			if (sH != null)
-			{
-				var path = sH.PathForBounds(new Rect(0, 0, 6, 6));
-				pointsCount = path.Count;
-			}
+			if (indicatorView is IIndicatorViewShapeHint { IsCircle: bool isCircle })
+				return isCircle;
 
-			return pointsCount == 13;
-
+			var shape = indicatorView.IndicatorsShape;
+			return shape == null || shape.PathForBounds(new Rect(0, 0, 6, 6)).Count == 13;
 		}
 	}
 }

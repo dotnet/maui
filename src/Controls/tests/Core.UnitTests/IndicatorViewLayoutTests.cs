@@ -11,6 +11,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class IndicatorViewTests : BaseTestFixture
 	{
+		[Fact]
+		public void ShapeClassificationHonorsSubclassThatReimplementsInterface()
+		{
+			IIndicatorView indicator = new CustomShapeIndicatorView();
+			Assert.False(indicator.IsCircleShape());
+		}
+
 		[Theory]
 		[InlineData(4)]
 		[InlineData(3)]
@@ -298,6 +305,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Same(second, indicator.ItemsSource);
 			Assert.Equal(3, indicator.Count);
+		}
+
+		sealed class CustomShapeIndicatorView : IndicatorView, IIndicatorView
+		{
+			Graphics.IShape IIndicatorView.IndicatorsShape => new Controls.Shapes.Rectangle();
 		}
 
 		class NotifyingEnumerable : IEnumerable, INotifyCollectionChanged
