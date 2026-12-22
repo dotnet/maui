@@ -40,6 +40,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void FillPaintTracksBrushAndColorChanges()
+		{
+			var brush = new SolidColorBrush(Colors.Red);
+			var box = new BoxView { Color = Colors.Blue, Fill = brush };
+			IShapeView shape = box;
+			var originalBrushPaint = Assert.IsType<SolidPaint>(shape.Fill);
+
+			brush.Color = Colors.Green;
+			Assert.Same(Colors.Green, Assert.IsType<SolidPaint>(shape.Fill).Color);
+			Assert.Same(Colors.Red, originalBrushPaint.Color);
+
+			box.Fill = null;
+			var originalColorPaint = Assert.IsType<SolidPaint>(shape.Fill);
+			Assert.Same(Colors.Blue, originalColorPaint.Color);
+			box.Color = Colors.Purple;
+			Assert.Same(Colors.Purple, Assert.IsType<SolidPaint>(shape.Fill).Color);
+			Assert.Same(Colors.Blue, originalColorPaint.Color);
+
+			box.Color = null;
+			Assert.Null(shape.Fill);
+		}
+
+		[Fact]
 		public void PathWithoutCornerRadiusIsRectangle()
 		{
 			var path = ((IShape)new BoxView()).PathForBounds(new Rect(0, 0, 20, 10));
