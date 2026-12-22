@@ -76,8 +76,8 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 		[Fact]
 		[Trait(Traits.UI, Traits.FeatureSupport.Supported)]
-		public Task HasText_Is_True_When_A_Clip_Advertises_Uri_And_Plain_Text() =>
-			Utils.OnMainThread(() =>
+		public Task Mixed_Clip_Advertises_Text_But_First_Item_Has_No_Text() =>
+			Utils.OnMainThread(async () =>
 			{
 				var uri = global::Android.Net.Uri.Parse("https://example.com");
 				var clip = new ClipData("test", new[] { "text/uri-list", "text/plain" }, new ClipData.Item(uri));
@@ -85,6 +85,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				GetAndroidClipboard().PrimaryClip = clip;
 
 				Assert.True(Clipboard.HasText);
+				Assert.Null(await Clipboard.GetTextAsync());
 			});
 
 		[Fact]
