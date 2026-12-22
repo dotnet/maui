@@ -130,12 +130,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"None: top label Y ({topLabelRect.Y}) should be = 0 (edge-to-edge), safe area top inset is ignored");
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: bottom label bottom edge should be ≈ screenHeight (edge-to-edge, no safe area applied)
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None: bottom label Y ({bottomLabelRect.Bottom}) should be ≈ screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(2)]
@@ -149,7 +158,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: top label Y should be ≈ insets.Top (Border padding absorbs safe area top)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -160,6 +169,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All: bottom label Y ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(3)]
@@ -173,7 +191,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: top label Y should be ≈ insets.Top (Border padding absorbs safe area top)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -184,10 +202,19 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Container: bottom label Y ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(4)]
-		[Description("Border SoftInput leaves the bottom edge-to-edge without a keyboard and ignores the top system inset")]
+		[Description("Border SoftInput: all edges are edge-to-edge without keyboard, allowing for the Border stroke")]
 		public void ValidateSafeAreaEdges_SoftInput_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -197,15 +224,26 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
+			// Portrait: SoftInput ignores system bars and notches
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "SoftInput: top label Y");
+			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"SoftInput: top label Y ({topLabelRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			// Portrait: bottom label bottom edge should be ≈ screenHeight (edge-to-edge, no safe area applied)
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"SoftInput: bottom label Y ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 #if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/34872
@@ -220,7 +258,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: top label Y should be 0 (edge-to-edge, Default on Border = None)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -231,6 +269,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Default: bottom label Y ({bottomLabelRect.Bottom}) should be ≈ screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 #endif
 
@@ -256,7 +303,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:None"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: Container — Border top padding absorbs safe area
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -267,6 +314,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None: bottom label Y ({bottomLabelRect.Bottom}) should be ≈ screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(7)]
@@ -287,9 +343,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:SoftInput"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
-			// Portrait: only validate top and bottom — no left/right safe area insets in portrait
 			// Top: Container — Border top padding absorbs safe area
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
@@ -299,6 +354,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"SoftInput: bottom label Y ({bottomLabelRect.Bottom}) should be ≈ screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(8)]
@@ -319,7 +383,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:All, R:None, B:All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: top label Y should be ≈ insets.Top (All applies safe area on top)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -330,6 +394,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All: bottom label Y ({bottomLabelRect.Bottom}) should be = (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(9)]
@@ -350,7 +423,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Portrait: top label Y should be ≈ insets.Top (safe area applied)
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -361,6 +434,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All: bottom label Y ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		// ──────────────────────────────────────────────
@@ -375,7 +457,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.DismissKeyboard();
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Step 1: Click None and verify ──
 			App.WaitForElement("SafeAreaNoneButton");
@@ -390,6 +472,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None: bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
 
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Step 2: Click All and verify ──
 			App.Tap("SafeAreaAllButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
@@ -401,6 +491,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All: bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Step 3: Open keyboard and verify (All adjusts for keyboard) ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -418,6 +516,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"All (keyboard open): bottom label Bottom ({bottomLabelRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Step 4: Switch to Container while keyboard is open ──
 			App.Tap("SafeAreaContainerButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
@@ -426,11 +532,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
 				$"Container (keyboard open): top label Y ({topLabelRect.Y}) should be equal to insets.Top ({insets.Top})");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Container (keyboard open): bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Step 5: Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -447,6 +563,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All (after dismiss): bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		// ──────────────────────────────────────────────
@@ -468,7 +593,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -478,6 +603,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -497,6 +630,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringRect.Y, Is.EqualTo(topLabelBeforeRect.Y).Within(_positionTolerance),
 				$"During keyboard - top label Y ({topLabelDuringRect.Y}) should remain at ({topLabelBeforeRect.Y})");
 
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -511,6 +652,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(12)]
@@ -525,15 +675,24 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelBeforeRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelBeforeRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Before keyboard - top label Y ({topLabelBeforeRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -553,6 +712,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringRect.Y, Is.EqualTo(topLabelBeforeRect.Y).Within(_positionTolerance),
 				$"During keyboard - top label Y ({topLabelDuringRect.Y}) should remain at ({topLabelBeforeRect.Y})");
 
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -567,6 +734,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(13)]
@@ -579,7 +755,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("SafeAreaNoneButton");
 			App.Tap("SafeAreaNoneButton");
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -589,6 +765,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -600,11 +784,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - top label Y ({topLabelDuringRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			var bottomLabelDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
@@ -616,6 +810,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(14)]
@@ -631,7 +834,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -642,21 +845,39 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
 
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			// Bottom should not have moved up to the keyboard top
 			var bottomLabelDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should equal (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
 			// Top should remain unchanged
 			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
 			Assert.That(topLabelDuringRect.Y, Is.EqualTo(topLabelBeforeRect.Y).Within(_positionTolerance),
 				$"During keyboard - top label Y ({topLabelDuringRect.Y}) should remain at ({topLabelBeforeRect.Y})");
+
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -671,6 +892,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		// ──────────────────────────────────────────────
@@ -690,7 +920,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaNoneButton");
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard (None) ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -700,6 +930,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard (None) ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -712,11 +950,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringNoneRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - top label Y ({topLabelDuringNoneRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			var bottomLabelDuringNoneRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringNoneRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - bottom label Bottom ({bottomLabelDuringNoneRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringNoneRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringNoneRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringNoneRect.X ({leftLabelDuringNoneRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringNoneRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width ({rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch to All while keyboard is open ──
 			App.Tap("SafeAreaAllButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
@@ -732,6 +980,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelDuringAllRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (All) - bottom label Bottom ({bottomLabelDuringAllRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			var leftLabelDuringAllRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringAllRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringAllRect.X ({leftLabelDuringAllRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringAllRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width ({rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -745,6 +1001,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(16)]
@@ -757,8 +1022,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("SafeAreaNoneButton");
 			App.Tap("SafeAreaNoneButton");
 
-			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard (None) ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -768,6 +1032,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard (None) ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -780,11 +1052,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringNoneRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - top label Y ({topLabelDuringNoneRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			var bottomLabelDuringNoneRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringNoneRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - bottom label Bottom ({bottomLabelDuringNoneRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringNoneRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringNoneRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringNoneRect.X ({leftLabelDuringNoneRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringNoneRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width ({rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch to SoftInput while keyboard is open ──
 			App.Tap("SafeAreaSoftInputButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
@@ -793,23 +1075,43 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// With SoftInput, bottom should move up to keyboard top
 			var topLabelDuringSoftInputRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"During keyboard (SoftInput) - top label Y ({topLabelDuringSoftInputRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var bottomLabelDuringSoftInputRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringSoftInputRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (SoftInput) - bottom label Bottom ({bottomLabelDuringSoftInputRect.Bottom}) should equal keyboard Y ({keyboardY})");
+
+			var leftLabelDuringSoftInputRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringSoftInputRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringSoftInputRect.X ({leftLabelDuringSoftInputRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringSoftInputRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width ({rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			// After keyboard (SoftInput): top is edge-to-edge, bottom at screenHeight (edge-to-edge without keyboard)
 			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "After keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"After keyboard - top label Y ({topLabelAfterRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 #endif
 
@@ -831,7 +1133,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaAllButton");
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard (All) ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -841,6 +1143,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard (All) ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -859,6 +1169,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelDuringAllRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (All) - bottom label Bottom ({bottomLabelDuringAllRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			var leftLabelDuringAllRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringAllRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringAllRect.X ({leftLabelDuringAllRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringAllRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width ({rightLabelDuringAllRect.X + rightLabelDuringAllRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Switch to None while keyboard is open ──
 			App.Tap("SafeAreaNoneButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
@@ -868,11 +1186,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringNoneRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - top label Y ({topLabelDuringNoneRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			var bottomLabelDuringNoneRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringNoneRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (None) - bottom label Bottom ({bottomLabelDuringNoneRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringNoneRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringNoneRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringNoneRect.X ({leftLabelDuringNoneRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringNoneRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width ({rightLabelDuringNoneRect.X + rightLabelDuringNoneRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -886,8 +1214,18 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
+#if TEST_FAILS_ON_IOS //Issue Link: https://github.com/dotnet/maui/issues/42148
 		[Test, Order(18)]
 		[Description("Switch Container to SoftInput while keyboard is open — bottom indicator moves up")]
 		public void ValidateKeyboardRuntime_SwitchContainerToSoftInput_WhileKeyboardOpen_Border()
@@ -905,7 +1243,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaContainerButton");
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard (Container) ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -915,6 +1253,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Show keyboard (Container) ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -927,11 +1273,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelDuringContainerRect.Y, Is.EqualTo(topLabelBeforeRect.Y).Within(_positionTolerance),
 				$"During keyboard (Container) - top label Y ({topLabelDuringContainerRect.Y}) should remain at ({topLabelBeforeRect.Y})");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			var bottomLabelDuringContainerRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringContainerRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (Container) - bottom label Bottom ({bottomLabelDuringContainerRect.Bottom}) should equal (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringContainerRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringContainerRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringContainerRect.X ({leftLabelDuringContainerRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringContainerRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringContainerRect.X + rightLabelDuringContainerRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringContainerRect.X + rightLabelDuringContainerRect.Width ({rightLabelDuringContainerRect.X + rightLabelDuringContainerRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch to SoftInput while keyboard is open ──
 			App.Tap("SafeAreaSoftInputButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
@@ -940,24 +1296,45 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// With SoftInput, bottom should move up to keyboard top
 			var topLabelDuringSoftInputRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelDuringSoftInputRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"During keyboard (SoftInput) - top label Y ({topLabelDuringSoftInputRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var bottomLabelDuringSoftInputRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringSoftInputRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard (SoftInput) - bottom label Bottom ({bottomLabelDuringSoftInputRect.Bottom}) should equal keyboard Y ({keyboardY})");
+
+			var leftLabelDuringSoftInputRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringSoftInputRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringSoftInputRect.X ({leftLabelDuringSoftInputRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringSoftInputRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width ({rightLabelDuringSoftInputRect.X + rightLabelDuringSoftInputRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			// After keyboard (SoftInput): top is edge-to-edge, bottom at screenHeight (edge-to-edge without keyboard)
 			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "After keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"After keyboard - top label Y ({topLabelAfterRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
+#endif
 
 #if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/34847
 
@@ -974,7 +1351,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Verify None positions before keyboard ──
 			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -984,6 +1361,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None (before keyboard) - bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Open keyboard ──
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
@@ -998,11 +1383,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"None (keyboard open) - top label Y ({topLabelRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None (keyboard open) - bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch to All (keyboard still open) ──
 			App.Tap("SafeAreaAllButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
@@ -1017,6 +1412,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"All (keyboard open) - bottom label Bottom ({bottomLabelRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			// ── Switch to Container (keyboard still open) ──
 			App.Tap("SafeAreaContainerButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
@@ -1025,21 +1428,40 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
 				$"Container (keyboard open) - top label Y ({topLabelRect.Y}) should be equal to insets.Top ({insets.Top})");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Container (keyboard open) - bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch to SoftInput (keyboard still open) ──
 			App.Tap("SafeAreaSoftInputButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
 			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "During keyboard: SoftInput top label Y");
+			Assert.That(Math.Abs(topLabelRect.Y), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"SoftInput (keyboard open) - top label Y ({topLabelRect.Y}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"SoftInput (keyboard open) - bottom label Bottom ({bottomLabelRect.Bottom}) should equal keyboard Y ({keyboardY})");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			// ── Switch to Default (keyboard still open) ── (Default on Border = None = edge-to-edge)
 			App.Tap("SafeAreaDefaultButton");
@@ -1049,11 +1471,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"Default (keyboard open) - top label Y ({topLabelRect.Y}) should be 0 (edge-to-edge, Default on Border = None)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Default (keyboard open) - bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Switch back to None (keyboard still open) ──
 			App.Tap("SafeAreaNoneButton");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
@@ -1062,11 +1494,37 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"None (keyboard open, after cycle) - top label Y ({topLabelRect.Y}) should be 0 (edge-to-edge)");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None (keyboard open, after cycle) - bottom label Bottom ({bottomLabelRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 			// ── Dismiss keyboard ──
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -1119,6 +1577,24 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			App.WaitForElement("SafeAreaEdgesValueLabel");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
 		}
 
 		// ──────────────────────────────────────────────
@@ -1136,14 +1612,14 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// Left: edge-to-edge
-			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(leftRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
-				$"None: left X ({leftRect.X}) should be = 0 (edge-to-edge)");
+			Assert.That(() => App.WaitForElement("LeftEdgeIndicator").GetRect().X,
+				Is.EqualTo(BorderStrokePx).Within(_positionTolerance).After(15_000, 500),
+				"None: left X should be edge-to-edge");
 
 			// Right: edge-to-edge
 			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
@@ -1151,13 +1627,17 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
 				$"None: right edge ({rightEdge}) should be = screenWidth ({screenWidth})");
 
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
 			// Bottom: edge-to-edge
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"None: bottom edge ({bottomRect.Bottom}) should be = screenHeight ({screenHeight})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(23)]
@@ -1171,7 +1651,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
@@ -1188,13 +1668,17 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
 				$"All: right edge ({rightEdge}) should be = screenWidth - expectedRight ({screenWidth - expectedRight})");
 
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			// Bottom: inset by safe area
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomRect.Bottom), Is.EqualTo(screenHeight - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"All: bottom edge ({bottomRect.Bottom}) should be = screenHeight - insetsLandscape.Bottom ({screenHeight - insetsLandscape.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(24)]
@@ -1208,7 +1692,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
@@ -1225,17 +1709,21 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
 				$"Container: right edge ({rightEdge}) should be = screenWidth - expectedRight ({screenWidth - expectedRight})");
 
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			// Bottom: inset by safe area
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomRect.Bottom), Is.EqualTo(screenHeight - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Container: bottom edge ({bottomRect.Bottom}) should be = screenHeight - insetsLandscape.Bottom ({screenHeight - insetsLandscape.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(25)]
-		[Description("SoftInput: landscape left/right/bottom are edge-to-edge")]
+		[Description("SoftInput: landscape all edges are edge-to-edge without keyboard, allowing for the Border stroke")]
 		public void ValidateOrientation_SoftInput_Landscape_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -1245,16 +1733,24 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
+			// Left: edge-to-edge
 			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "SoftInput: left label X");
+			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"SoftInput: left X ({leftRect.X}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
+			// Right: edge-to-edge
 			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightEdge = rightRect.X + rightRect.Width;
-			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance), "SoftInput: right label edge");
+			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"SoftInput: right edge ({rightEdge}) should equal screenWidth - BorderStrokePx ({screenWidth - BorderStrokePx})");
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
 
 			// Bottom: edge-to-edge (SoftInput doesn't avoid bottom without keyboard)
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1262,7 +1758,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				$"SoftInput: bottom edge ({bottomRect.Bottom}) should be = screenHeight ({screenHeight})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 #if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/34872
@@ -1277,7 +1773,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
@@ -1292,13 +1788,17 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
 				$"Default: right edge ({rightEdge}) should be = screenWidth ({screenWidth})");
 
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
 			// Bottom: edge-to-edge
 			var bottomRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Default: bottom edge ({bottomRect.Bottom}) should be = screenHeight ({screenHeight})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 #endif
 
@@ -1320,7 +1820,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
@@ -1335,6 +1835,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - insetsLandscape.Right - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - right edge ({rightBeforeEdge}) should be = screenWidth - insetsLandscape.Right ({screenWidth - insetsLandscape.Right})");
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom edge ({bottomBeforeRect.Bottom}) should be = screenHeight - insetsLandscape.Bottom ({screenHeight - insetsLandscape.Bottom})");
@@ -1344,6 +1848,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
 
 			var keyboardY = GetKeyboardY();
 
@@ -1377,16 +1885,20 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(rightAfterEdge, Is.EqualTo(rightBeforeEdge).Within(_positionTolerance),
 				$"After keyboard - right edge ({rightAfterEdge}) should return to original ({rightBeforeEdge})");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			var bottomAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomAfterRect.Bottom, Is.EqualTo(bottomBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom edge ({bottomAfterRect.Bottom}) should return to original ({bottomBeforeRect.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(28)]
-		[Description("Landscape SoftInput: bottom moves up to keyboard while left/right stay in place")]
+		[Description("Landscape SoftInput: bottom avoids keyboard; top and sides remain edge-to-edge, allowing for the Border stroke")]
 		public void ValidateKeyboard_SoftInput_Landscape_Border()
 		{
 			ClickBorderSafeAreaButton();
@@ -1397,17 +1909,23 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var leftBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput left label X");
+			Assert.That(Math.Abs(leftBeforeRect.X), Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Before keyboard - left X ({leftBeforeRect.X}) should be equal to {BorderStrokePx} (edge-to-edge inside the Border stroke)");
 
 			var rightBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightBeforeEdge = rightBeforeRect.X + rightBeforeRect.Width;
-			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance), "Before keyboard: SoftInput right label edge");
+			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Before keyboard - right edge ({rightBeforeEdge}) should equal screenWidth - BorderStrokePx ({screenWidth - BorderStrokePx})");
+
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {BorderStrokePx}");
 
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
@@ -1419,6 +1937,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
 
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {BorderStrokePx}");
+
 			var keyboardY = GetKeyboardY();
 
 			// Bottom should move up to keyboard top
@@ -1451,12 +1973,16 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(rightAfterEdge, Is.EqualTo(rightBeforeEdge).Within(_positionTolerance),
 				$"After keyboard - right edge ({rightAfterEdge}) should return to original ({rightBeforeEdge})");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {BorderStrokePx}");
+
 			var bottomAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomAfterRect.Bottom, Is.EqualTo(bottomBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom edge ({bottomAfterRect.Bottom}) should return to original ({bottomBeforeRect.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(29)]
@@ -1471,14 +1997,22 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard ──
 			var leftBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(leftBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
-				$"Before keyboard - left X ({leftBeforeRect.X}) should be = 0 (edge-to-edge)");
+			Assert.That(() =>
+			{
+				leftBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+				return leftBeforeRect.X;
+			}, Is.EqualTo(BorderStrokePx).Within(_positionTolerance).After(15_000, 500),
+				"Before keyboard - left X should be edge-to-edge");
+
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {0 + BorderStrokePx}");
 
 			var rightBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightBeforeEdge = rightBeforeRect.X + rightBeforeRect.Width;
@@ -1494,6 +2028,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {0 + BorderStrokePx}");
 
 			// Bottom should NOT move (None ignores keyboard)
 			var bottomDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1515,6 +2053,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {0 + BorderStrokePx}");
+
 			var leftAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
 			Assert.That(leftAfterRect.X, Is.EqualTo(leftBeforeRect.X).Within(_positionTolerance),
 				$"After keyboard - left X ({leftAfterRect.X}) should return to original ({leftBeforeRect.X})");
@@ -1529,7 +2071,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				$"After keyboard - bottom edge ({bottomAfterRect.Bottom}) should return to original ({bottomBeforeRect.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		[Test, Order(30)]
@@ -1544,7 +2086,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
@@ -1559,6 +2101,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - insetsLandscape.Right - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - right edge ({rightBeforeEdge}) should be = screenWidth - insetsLandscape.Right ({screenWidth - insetsLandscape.Right})");
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom edge ({bottomBeforeRect.Bottom}) should be = screenHeight - insetsLandscape.Bottom ({screenHeight - insetsLandscape.Bottom})");
@@ -1568,6 +2114,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
 
 			// Bottom should NOT move (Container ignores keyboard)
 			var bottomDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1598,12 +2148,16 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(rightAfterEdge, Is.EqualTo(rightBeforeEdge).Within(_positionTolerance),
 				$"After keyboard - right edge ({rightAfterEdge}) should return to original ({rightBeforeEdge})");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
 			var bottomAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomAfterRect.Bottom, Is.EqualTo(bottomBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom edge ({bottomAfterRect.Bottom}) should return to original ({bottomBeforeRect.Bottom})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 #if TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/34872
@@ -1619,7 +2173,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 
@@ -1633,6 +2187,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(rightBeforeEdge), Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - right edge ({rightBeforeEdge}) should be = screenWidth ({screenWidth})");
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {0 + BorderStrokePx}");
+
 			var bottomBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom edge ({bottomBeforeRect.Bottom}) should be = screenHeight ({screenHeight})");
@@ -1642,6 +2200,10 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {0 + BorderStrokePx}");
 
 			// Bottom should NOT move (Default = None ignores keyboard)
 			var bottomDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
@@ -1663,12 +2225,24 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {0 + BorderStrokePx}");
+
 			var bottomAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomAfterRect.Bottom, Is.EqualTo(bottomBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom edge ({bottomAfterRect.Bottom}) should return to original ({bottomBeforeRect.Bottom})");
 
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 #endif
 #endif
@@ -1690,7 +2264,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
 			// ── Before keyboard (Default on Border = None = edge-to-edge) ──
 			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
@@ -1701,21 +2275,39 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
 
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+#if IOS
 			// Bottom should NOT move (Default = None on Border — ignores keyboard)
 			var bottomLabelDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
 			// Top should remain unchanged (edge-to-edge)
 			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
 			Assert.That(topLabelDuringRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - top label Y ({topLabelDuringRect.Y}) should be 0 (edge-to-edge)");
+
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
@@ -1728,6 +2320,15 @@ namespace Microsoft.Maui.TestCases.Tests
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 #endif
 
@@ -1753,29 +2354,69 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("SafeAreaEdgesValueLabel");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:None"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var insets = GetSafeAreaInsets();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insets.Top + BorderStrokePx}");
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
+#if IOS
 			var bottomLabelDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelDuringRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should stay at screenHeight ({screenHeight})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(34)]
@@ -1797,29 +2438,68 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:Container"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insets.Top + BorderStrokePx}");
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
 
-#if !ANDROID // On Android, Appium does not find the bottom label when the keyboard is open
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
+#if IOS
 			var bottomLabelDuringRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelDuringRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should stay at (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+#else
+			App.WaitForNoElement("BottomEdgeIndicator");
 #endif
+
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(35)]
@@ -1840,16 +2520,32 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.WaitForElement("SafeAreaEdgesValueLabel");
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:SoftInput"));
 
-			var (_, screenHeight) = GetScreenSize();
+			var insets = GetSafeAreaInsets();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insets.Top + BorderStrokePx}");
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to screenHeight ({screenHeight})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insets.Top + BorderStrokePx}");
 
 			var keyboardY = GetKeyboardY();
 
@@ -1857,13 +2553,34 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelDuringRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		[Test, Order(36)]
@@ -1885,16 +2602,31 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
+			var topLabelBeforeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelBeforeRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelBeforeRect.Y ({topLabelBeforeRect.Y}) should equal {insets.Top + BorderStrokePx}");
 			var bottomLabelBeforeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(bottomLabelBeforeRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
 				$"Before keyboard - bottom label Bottom ({bottomLabelBeforeRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+
+			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelBeforeRect.X ({leftLabelBeforeRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelBeforeRect.X + rightLabelBeforeRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelBeforeRect.X + rightLabelBeforeRect.Width ({rightLabelBeforeRect.X + rightLabelBeforeRect.Width}) should equal {screenWidth - BorderStrokePx}");
 
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should not be visible before tapping entry");
 			App.Tap("SafeAreaTestEntry");
 			App.WaitForKeyboardToShow();
 			Assert.That(App.IsKeyboardShown(), Is.True, "Keyboard should be visible after tapping entry");
+
+			var topLabelDuringRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelDuringRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelDuringRect.Y ({topLabelDuringRect.Y}) should equal {insets.Top + BorderStrokePx}");
 
 			var keyboardY = GetKeyboardY();
 
@@ -1902,13 +2634,34 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(bottomLabelDuringRect.Bottom, Is.EqualTo(keyboardY - BorderStrokePx).Within(_positionTolerance),
 				$"During keyboard - bottom label Bottom ({bottomLabelDuringRect.Bottom}) should equal keyboard Y ({keyboardY})");
 
+			var leftLabelDuringRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelDuringRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelDuringRect.X ({leftLabelDuringRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelDuringRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelDuringRect.X + rightLabelDuringRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelDuringRect.X + rightLabelDuringRect.Width ({rightLabelDuringRect.X + rightLabelDuringRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.DismissKeyboard();
 			App.WaitForKeyboardToHide();
 			Assert.That(App.IsKeyboardShown(), Is.False, "Keyboard should be hidden after dismissal");
 
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
 			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelBeforeRect.Bottom).Within(_positionTolerance),
 				$"After keyboard - bottom label Bottom ({bottomLabelAfterRect.Bottom}) should return to original ({bottomLabelBeforeRect.Bottom})");
+
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 		}
 
 		// ──────────────────────────────────────────────
@@ -1934,12 +2687,20 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:Container, T:None, R:None, B:None"));
 
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
 
 			// Left: inset by safe area (Container)
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
 			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
 			Assert.That(Math.Abs(leftRect.X), Is.EqualTo(insetsLandscape.Left + BorderStrokePx).Within(_positionTolerance),
 				$"Left (Container): X ({leftRect.X}) should be = insetsLandscape.Left ({insetsLandscape.Left})");
@@ -1951,7 +2712,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				$"Right (None): right edge ({rightEdge}) should be = screenWidth ({screenWidth})");
 
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 		}
 
 		// ──────────────────────────────────────────────
@@ -1959,6 +2720,96 @@ namespace Microsoft.Maui.TestCases.Tests
 		// ──────────────────────────────────────────────
 
 		[Test, Order(38)]
+		[Description("Landscape per-edge: T:Container — top inset by safe area, remaining edges edge-to-edge")]
+		public void ValidatePerEdge_TopContainerOnly_Landscape_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+
+			App.WaitForElement("Options");
+			App.Tap("Options");
+			App.WaitForElement("TopContainer");
+			App.Tap("TopContainer");
+			App.Tap("BottomNone");
+			App.Tap("LeftNone");
+			App.Tap("RightNone");
+			App.WaitForElement("Apply");
+			App.Tap("Apply");
+
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:Container, R:None, B:None"));
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+			var insetsLandscape = GetSafeAreaInsets();
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insetsLandscape.Top + BorderStrokePx}");
+
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+		}
+
+		[Test, Order(39)]
+		[Description("Landscape per-edge: B:Container — bottom inset by safe area, remaining edges edge-to-edge")]
+		public void ValidatePerEdge_BottomContainerOnly_Landscape_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+
+			App.WaitForElement("Options");
+			App.Tap("Options");
+			App.WaitForElement("TopNone");
+			App.Tap("TopNone");
+			App.Tap("BottomContainer");
+			App.Tap("LeftNone");
+			App.Tap("RightNone");
+			App.WaitForElement("Apply");
+			App.Tap("Apply");
+
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("L:None, T:None, R:None, B:Container"));
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+			var insetsLandscape = GetSafeAreaInsets();
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insetsLandscape.Bottom - BorderStrokePx}");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+		}
+
+		[Test, Order(40)]
 		[Description("Rotate to landscape and back to portrait — positions restore correctly")]
 		public void ValidateOrientation_Roundtrip_PositionsRestore_Border()
 		{
@@ -1970,60 +2821,632 @@ namespace Microsoft.Maui.TestCases.Tests
 			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
 
 			var insets = GetSafeAreaInsets();
-			var (_, screenHeight) = GetScreenSize();
+			var (screenWidth, screenHeight) = GetScreenSize();
 
-			// ── Record portrait positions ──
-			var topPortraitRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			var bottomPortraitRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			var topLabelPortraitRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			var bottomLabelPortraitRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 
-			Assert.That(Math.Abs(topPortraitRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
-				$"Portrait: top label Y ({topPortraitRect.Y}) should be equal to insets.Top ({insets.Top})");
-			Assert.That(Math.Abs(bottomPortraitRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
-				$"Portrait: bottom label Bottom ({bottomPortraitRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeight - insets.Bottom})");
+			Assert.That(Math.Abs(topLabelPortraitRect.Y), Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(topLabelPortraitRect.Y) ({Math.Abs(topLabelPortraitRect.Y)}) should equal {insets.Top + BorderStrokePx}");
+			Assert.That(Math.Abs(bottomLabelPortraitRect.Bottom), Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(bottomLabelPortraitRect.Bottom) ({Math.Abs(bottomLabelPortraitRect.Bottom)}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			var leftLabelPortraitRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelPortraitRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelPortraitRect.X ({leftLabelPortraitRect.X}) should equal {0 + BorderStrokePx}");
 
-			// ── Rotate to landscape ──
+			var rightLabelPortraitRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelPortraitRect.X + rightLabelPortraitRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelPortraitRect.X + rightLabelPortraitRect.Width ({rightLabelPortraitRect.X + rightLabelPortraitRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
 			App.SetOrientationLandscape();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var (screenWidthLandscape, screenHeightLandscape) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
+			var topLabelLandscapeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(Math.Abs(topLabelLandscapeRect.Y), Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(topLabelLandscapeRect.Y) ({Math.Abs(topLabelLandscapeRect.Y)}) should equal {insetsLandscape.Top + BorderStrokePx}");
 
-			var topLandscapeRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topLandscapeRect.Y), Is.EqualTo(insetsLandscape.Top + BorderStrokePx).Within(_positionTolerance),
-				$"Landscape: top label Y ({topLandscapeRect.Y}) should be equal to insetsLandscape.Top ({insetsLandscape.Top})");
+			var leftLabelLandscapeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(Math.Abs(leftLabelLandscapeRect.X), Is.EqualTo(insetsLandscape.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(leftLabelLandscapeRect.X) ({Math.Abs(leftLabelLandscapeRect.X)}) should equal {insetsLandscape.Left + BorderStrokePx}");
+			var bottomLabelLandscapeRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelLandscapeRect.Bottom, Is.EqualTo(screenHeightLandscape - insetsLandscape.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelLandscapeRect.Bottom ({bottomLabelLandscapeRect.Bottom}) should equal {screenHeightLandscape - insetsLandscape.Bottom - BorderStrokePx}");
 
-			var leftLandscapeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(leftLandscapeRect.X), Is.EqualTo(insetsLandscape.Left + BorderStrokePx).Within(_positionTolerance),
-				$"Landscape: left X ({leftLandscapeRect.X}) should be equal to insetsLandscape.Left ({insetsLandscape.Left})");
 
-			var rightLandscapeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
-			var rightLandscapeEdge = rightLandscapeRect.X + rightLandscapeRect.Width;
+			var rightLabelLandscapeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			var rightLandscapeEdge = rightLabelLandscapeRect.X + rightLabelLandscapeRect.Width;
 			var expectedRight = GetLandscapeRightInset(insetsLandscape.Right, insetsLandscape.CutoutR);
 			Assert.That(Math.Abs(rightLandscapeEdge), Is.EqualTo(screenWidthLandscape - expectedRight - BorderStrokePx).Within(_positionTolerance),
-				$"Landscape: right edge ({rightLandscapeEdge}) should be equal to screenWidth - expectedRight ({screenWidthLandscape - expectedRight})");
+				$"Border: Math.Abs(rightLandscapeEdge) ({Math.Abs(rightLandscapeEdge)}) should equal {screenWidthLandscape - expectedRight - BorderStrokePx}");
 
-			// ── Rotate back to portrait ──
 			App.SetOrientationPortrait();
-			Thread.Sleep(1000);
+			App.WaitForElement("SafeAreaEdgesValueLabel");
 
 			var insetsAfter = GetSafeAreaInsets();
-			var (_, screenHeightAfter) = GetScreenSize();
+			var (screenWidthAfter, screenHeightAfter) = GetScreenSize();
+			var topLabelAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(Math.Abs(topLabelAfterRect.Y), Is.EqualTo(insetsAfter.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(topLabelAfterRect.Y) ({Math.Abs(topLabelAfterRect.Y)}) should equal {insetsAfter.Top + BorderStrokePx}");
 
-			var topAfterRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(topAfterRect.Y), Is.EqualTo(insetsAfter.Top + BorderStrokePx).Within(_positionTolerance),
-				$"After roundtrip: top label Y ({topAfterRect.Y}) should be equal to insets.Top ({insetsAfter.Top})");
+			var bottomLabelAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(Math.Abs(bottomLabelAfterRect.Bottom), Is.EqualTo(screenHeightAfter - insetsAfter.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: Math.Abs(bottomLabelAfterRect.Bottom) ({Math.Abs(bottomLabelAfterRect.Bottom)}) should equal {screenHeightAfter - insetsAfter.Bottom - BorderStrokePx}");
+			var leftLabelAfterRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelAfterRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelAfterRect.X ({leftLabelAfterRect.X}) should equal {0 + BorderStrokePx}");
 
-			var bottomAfterRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
-			Assert.That(Math.Abs(bottomAfterRect.Bottom), Is.EqualTo(screenHeightAfter - insetsAfter.Bottom - BorderStrokePx).Within(_positionTolerance),
-				$"After roundtrip: bottom label Bottom ({bottomAfterRect.Bottom}) should be equal to (screenHeight - insets.Bottom) ({screenHeightAfter - insetsAfter.Bottom})");
+			var rightLabelAfterRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelAfterRect.X + rightLabelAfterRect.Width, Is.EqualTo(screenWidthAfter - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelAfterRect.X + rightLabelAfterRect.Width ({rightLabelAfterRect.X + rightLabelAfterRect.Width}) should equal {screenWidthAfter - BorderStrokePx}");
 
-			// Verify positions match the original portrait positions
-			Assert.That(topAfterRect.Y, Is.EqualTo(topPortraitRect.Y).Within(_positionTolerance),
-				$"After roundtrip: top label Y ({topAfterRect.Y}) should match original portrait ({topPortraitRect.Y})");
 
-			Assert.That(bottomAfterRect.Bottom, Is.EqualTo(bottomPortraitRect.Bottom).Within(_positionTolerance),
-				$"After roundtrip: bottom label Bottom ({bottomAfterRect.Bottom}) should match original portrait ({bottomPortraitRect.Bottom})");
+			Assert.That(topLabelAfterRect.Y, Is.EqualTo(topLabelPortraitRect.Y).Within(_positionTolerance),
+				$"Border: topLabelAfterRect.Y ({topLabelAfterRect.Y}) should equal {topLabelPortraitRect.Y}");
+
+			Assert.That(bottomLabelAfterRect.Bottom, Is.EqualTo(bottomLabelPortraitRect.Bottom).Within(_positionTolerance),
+				$"Border: bottomLabelAfterRect.Bottom ({bottomLabelAfterRect.Bottom}) should equal {bottomLabelPortraitRect.Bottom}");
 		}
+
+		[Test, Order(41)]
+		[Description("None: all labels remain edge-to-edge through two landscape and portrait rotation roundtrips")]
+		public void ValidateOrientation_None_RepeatedRoundtrip_PositionsRestore_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+			App.SetOrientationPortrait();
+
+			App.WaitForElement("SafeAreaNoneButton");
+			App.Tap("SafeAreaNoneButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
+			Assert.That(() => App.GetOrientation(), Is.EqualTo(OpenQA.Selenium.ScreenOrientation.Portrait).After(15_000, 500),
+				"Initial orientation should be Portrait before validating the labels");
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"First rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Second rotation should change the device from Landscape to Portrait");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"Third rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Fourth rotation should return the device to its original Portrait orientation");
+			(screenWidth, screenHeight) = GetScreenSize();
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("None"));
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+		}
+
+		[Test, Order(42)]
+		[Description("All: all labels respect safe-area insets through two landscape and portrait rotation roundtrips")]
+		public void ValidateOrientation_All_RepeatedRoundtrip_PositionsRestore_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+			App.SetOrientationPortrait();
+
+			App.WaitForElement("SafeAreaAllButton");
+			App.Tap("SafeAreaAllButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
+			Assert.That(() => App.GetOrientation(), Is.EqualTo(OpenQA.Selenium.ScreenOrientation.Portrait).After(15_000, 500),
+				"Initial orientation should be Portrait before validating the labels");
+
+			var insets = GetSafeAreaInsets();
+			var (screenWidth, screenHeight) = GetScreenSize();
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(insets.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {insets.Left + BorderStrokePx}");
+
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - insets.Right - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - insets.Right - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"First rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			var expectedRight = GetLandscapeRightInset(insets.Right, insets.CutoutR);
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(insets.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {insets.Left + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - expectedRight - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Second rotation should change the device from Landscape to Portrait");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"Third rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			expectedRight = GetLandscapeRightInset(insets.Right, insets.CutoutR);
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(insets.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {insets.Left + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - expectedRight - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Fourth rotation should return the device to its original Portrait orientation");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("All"));
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+		}
+
+		[Test, Order(43)]
+		[Description("Container: all labels respect safe-area insets through two landscape and portrait rotation roundtrips")]
+		public void ValidateOrientation_Container_RepeatedRoundtrip_PositionsRestore_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+			App.SetOrientationPortrait();
+
+			App.WaitForElement("SafeAreaContainerButton");
+			App.Tap("SafeAreaContainerButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
+			Assert.That(() => App.GetOrientation(), Is.EqualTo(OpenQA.Selenium.ScreenOrientation.Portrait).After(15_000, 500),
+				"Initial orientation should be Portrait before validating the labels");
+
+			var insets = GetSafeAreaInsets();
+			var (screenWidth, screenHeight) = GetScreenSize();
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"First rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			var expectedRight = GetLandscapeRightInset(insets.Right, insets.CutoutR);
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(insets.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {insets.Left + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - expectedRight - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Second rotation should change the device from Landscape to Portrait");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"Third rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			expectedRight = GetLandscapeRightInset(insets.Right, insets.CutoutR);
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(insets.Left + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {insets.Left + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - expectedRight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - expectedRight - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Fourth rotation should return the device to its original Portrait orientation");
+			(screenWidth, screenHeight) = GetScreenSize();
+			insets = GetSafeAreaInsets();
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(insets.Top + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {insets.Top + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insets.Bottom - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - insets.Bottom - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+		}
+
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/34872
+		[Test, Order(44)]
+		[Description("Default: all labels remain edge-to-edge through two landscape and portrait rotation roundtrips")]
+		public void ValidateOrientation_Default_RepeatedRoundtrip_PositionsRestore_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+			App.SetOrientationPortrait();
+
+			App.WaitForElement("SafeAreaDefaultButton");
+			App.Tap("SafeAreaDefaultButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
+			Assert.That(() => App.GetOrientation(), Is.EqualTo(OpenQA.Selenium.ScreenOrientation.Portrait).After(15_000, 500),
+				"Initial orientation should be Portrait before validating the labels");
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"First rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Second rotation should change the device from Landscape to Portrait");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"Third rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Fourth rotation should return the device to its original Portrait orientation");
+			(screenWidth, screenHeight) = GetScreenSize();
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Default"));
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {0 + BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+		}
+#endif
+
+#if TEST_FAILS_ON_IOS //Issue Link: https://github.com/dotnet/maui/issues/42148
+		[Test, Order(45)]
+		[Description("SoftInput: all labels remain edge-to-edge through two landscape and portrait rotation roundtrips, allowing for the Border stroke")]
+		public void ValidateOrientation_SoftInput_RepeatedRoundtrip_PositionsRestore_Border()
+		{
+			ClickBorderSafeAreaButton();
+			App.DismissKeyboard();
+			App.SetOrientationPortrait();
+
+			App.WaitForElement("SafeAreaSoftInputButton");
+			App.Tap("SafeAreaSoftInputButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+			Assert.That(() => App.GetOrientation(), Is.EqualTo(OpenQA.Selenium.ScreenOrientation.Portrait).After(15_000, 500),
+				"Initial orientation should be Portrait before validating the labels");
+
+			var (screenWidth, screenHeight) = GetScreenSize();
+
+			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
+			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"First rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Second rotation should change the device from Landscape to Portrait");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationLandscape();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Width, Is.GreaterThan(screenWidth).After(15_000, 500),
+				"Third rotation should change the device from Portrait to Landscape");
+			(screenWidth, screenHeight) = GetScreenSize();
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+
+			App.SetOrientationPortrait();
+			App.WaitForElement("SafeAreaEdgesValueLabel");
+			Assert.That(() => GetScreenSize().Height, Is.GreaterThan(screenHeight).After(15_000, 500),
+				"Fourth rotation should return the device to its original Portrait orientation");
+			(screenWidth, screenHeight) = GetScreenSize();
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+
+			topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
+			Assert.That(topLabelRect.Y, Is.EqualTo(BorderStrokePx).Within(_positionTolerance),
+				$"Border: topLabelRect.Y ({topLabelRect.Y}) should equal {BorderStrokePx}");
+			bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
+			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - BorderStrokePx).Within(_positionTolerance),
+				$"Border: bottomLabelRect.Bottom ({bottomLabelRect.Bottom}) should equal {screenHeight - BorderStrokePx}");
+			leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftLabelRect.X, Is.EqualTo(0 + BorderStrokePx).Within(_positionTolerance),
+				$"Border: leftLabelRect.X ({leftLabelRect.X}) should equal {0 + BorderStrokePx}");
+			rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			Assert.That(rightLabelRect.X + rightLabelRect.Width, Is.EqualTo(screenWidth - BorderStrokePx).Within(_positionTolerance),
+				$"Border: rightLabelRect.X + rightLabelRect.Width ({rightLabelRect.X + rightLabelRect.Width}) should equal {screenWidth - BorderStrokePx}");
+		}
+#endif
 	}
 }
 #endif
