@@ -27,6 +27,62 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task UnobservedScrollCallbacksDoNotAllocate()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" } };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					LayoutAndGetViewHolder(recycler);
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+
+					listener.OnScrolled(recycler, 0, 1);
+					long before = System.GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+						listener.OnScrolled(recycler, 0, 1);
+					long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+					Assert.Equal(0, allocated);
+
+					int thresholdReached = 0;
+					view.RemainingItemsThreshold = 0;
+					view.RemainingItemsThresholdReached += (_, _) => thresholdReached++;
+					listener.OnScrolled(recycler, 0, 0);
+					Assert.Equal(0, thresholdReached);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, thresholdReached);
+
+					ItemsViewScrolledEventArgs first = null;
+					ItemsViewScrolledEventArgs second = null;
+					view.Scrolled += (_, args) =>
+					{
+						if (first is null)
+							first = args;
+						else
+							second = args;
+					};
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrolled(recycler, 0, 2);
+
+					Assert.NotNull(first);
+					Assert.NotNull(second);
+					Assert.NotSame(first, second);
+					Assert.Equal(recycler.Context.FromPixels(102), first.VerticalOffset);
+					Assert.Equal(recycler.Context.FromPixels(104), second.VerticalOffset);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task MovesDuringItemBindingKeepOrderAfterLayout()
 		{
 			SetupBuilder();
