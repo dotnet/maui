@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Platform
 		int? _pendingUrlLoadVersion;
 		bool _pendingUrlLoadHasHeaders;
 		int _navigationVersion;
+		int _issuedSourceVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope, bool FromSource)>? _headerNavigations;
 		List<(string? Url, WebViewRequestHeaderScope Scope, WebNavigationEvent? ApprovedEvent)>? _initialHeaderPolicies;
@@ -124,6 +125,7 @@ namespace Microsoft.Maui.Platform
 					? ResolveBaseUrl(baseUrl)
 					: new NSUrl(NSBundle.MainBundle.BundlePath, true);
 				HtmlUrl = resolvedBaseUrl.AbsoluteString;
+				++_issuedSourceVersion;
 
 				// LoadSimulatedRequest (iOS 15+ / macCatalyst 15+) is preferred over LoadHtmlString because:
 				//   1. History  — creates a back/forward history entry for both the null and non-null
@@ -192,6 +194,7 @@ namespace Microsoft.Maui.Platform
 
 		internal int LoadVersion => _loadVersion;
 		internal int NavigationVersion => _navigationVersion;
+		internal int IssuedSourceVersion => _issuedSourceVersion;
 
 		internal bool IsIndependentView(IWebViewHandler handler) =>
 			!_hasDisconnected && _handler.TryGetTarget(out var owner) && ReferenceEquals(handler, owner) &&
@@ -303,7 +306,10 @@ namespace Microsoft.Maui.Platform
 				if (headerSnapshot is not null)
 					LoadRequestWithHeaders(handler, request, headerSnapshot);
 				else
+				{
+					++_issuedSourceVersion;
 					LoadRequest(request);
+				}
 			}
 			catch (UriFormatException)
 			{
@@ -331,7 +337,9 @@ namespace Microsoft.Maui.Platform
 
 		void LoadBundledFile(string url, WebViewHandler? handler)
 		{
-			if (!LoadFile(url))
+			if (LoadFile(url))
+				++_issuedSourceVersion;
+			else
 				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning("Unable to load bundled URL {Url}.", url);
 		}
 
@@ -357,6 +365,8 @@ namespace Microsoft.Maui.Platform
 
 			var url = request.Url?.AbsoluteString;
 			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(url, headers);
+			if (!isReload)
+				++_issuedSourceVersion;
 			LoadTrackedRequest(request, scope, fromSource: true, approvedEvent);
 		}
 

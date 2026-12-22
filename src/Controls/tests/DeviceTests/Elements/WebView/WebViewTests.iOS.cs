@@ -306,6 +306,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task VetoedCookieBackedReplacementDoesNotCancelAllowedLink()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>Continue</a>" : request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var replacementUrl = $"{server.Origin}/replacement";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				Cookies = new CookieContainer(),
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await first;
+				var platformView = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+				var next = WaitForNavigatedAsync(webView, nextUrl);
+				var replacementPending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementVetoed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == nextUrl)
+					{
+						webView.Source = new UrlWebViewSource { Url = replacementUrl };
+						replacementPending.TrySetResult(platformView.HasPendingUrlLoad);
+					}
+					else if (args.Url == replacementUrl)
+					{
+						args.Cancel = true;
+						replacementVetoed.TrySetResult();
+					}
+				};
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				Assert.True(await replacementPending.Task.WaitAsync(RequestHeadersTimeout));
+				await replacementVetoed.Task.WaitAsync(RequestHeadersTimeout);
+				await next;
+				await AssertPageTextAsync(webView, "/next");
+				Assert.Empty(server.RequestsFor("/replacement"));
+			});
+		}
+
+		[Fact]
 		public async Task NativeBackSupersedesCookieBackedReloadAfterRefresh()
 		{
 			SetupBuilder();
