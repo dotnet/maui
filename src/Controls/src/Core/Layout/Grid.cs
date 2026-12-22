@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="ColumnDefinitions"/>.</summary>
+		[BindableProperty<ColumnDefinitionCollection>]
 		public static readonly BindableProperty ColumnDefinitionsProperty = BindableProperty<ColumnDefinitionCollection>.CreateCompatible(nameof(ColumnDefinitions),
 			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
@@ -32,6 +33,7 @@ namespace Microsoft.Maui.Controls
 			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowDefinitions"/>.</summary>
+		[BindableProperty<RowDefinitionCollection>]
 		public static readonly BindableProperty RowDefinitionsProperty = BindableProperty<RowDefinitionCollection>.CreateCompatible(nameof(RowDefinitions),
 			typeof(Grid), null, validateValue: (bindable, value) => value != null,
 			propertyChanged: UpdateSizeChangedHandlers, defaultValueCreator: bindable =>
@@ -42,31 +44,37 @@ namespace Microsoft.Maui.Controls
 			}).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="RowSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RowSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(RowSpacing),
 			typeof(Grid), 0d, propertyChanged: (bindable, _, _) => Invalidate(bindable, null, null));
 
 		/// <summary>Bindable property for <see cref="ColumnSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ColumnSpacingProperty = BindableProperty<double>.CreateCompatible(nameof(ColumnSpacing),
 			typeof(Grid), 0d, propertyChanged: (bindable, _, _) => Invalidate(bindable, null, null));
 
 		#region Row/Column/Span Attached Properties
 
 		/// <summary>Bindable property for attached property <c>Row</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty RowProperty = BindableProperty<int>.CreateCompatible("Row",
 			typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0,
 			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>RowSpan</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty RowSpanProperty = BindableProperty<int>.CreateCompatible("RowSpan",
 			typeof(Grid), 1, validateValue: (bindable, value) => value >= 1,
 			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>Column</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty ColumnProperty = BindableProperty<int>.CreateCompatible("Column",
 			typeof(Grid), default(int), validateValue: (bindable, value) => value >= 0,
 			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));
 
 		/// <summary>Bindable property for attached property <c>ColumnSpan</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty ColumnSpanProperty = BindableProperty<int>.CreateCompatible("ColumnSpan",
 			typeof(Grid), 1, validateValue: (bindable, value) => value >= 1,
 			propertyChanged: (bindable, _, _) => InvalidateParent(bindable, null, null));

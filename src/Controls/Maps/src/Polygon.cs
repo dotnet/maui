@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Polygon : MapElement
 	{
 		/// <summary>Bindable property for <see cref="FillColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty FillColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(FillColor),
 			typeof(Polygon),

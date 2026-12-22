@@ -686,6 +686,8 @@ public partial class CSharpExpressions : ContentPage
 				// Change Name - binding should update
 				vm.Name = "MAUI";
 				Assert.Equal("Hello MAUI!", page.vmInterpolationLabel.Text);
+				// The interpolated string is the getter of a slim binding.
+				Assert.IsType<Microsoft.Maui.Controls.Internals.OneWayBindingSlim<SimpleViewModel, string>>(page.vmInterpolationLabel.GetContext(Label.TextProperty).Bindings.GetValue());
 			}
 			finally
 			{

@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler CancelInteraction;
 
 		/// <summary>Bindable property for <see cref="Drawable"/>.</summary>
+		[BindableProperty<IDrawable>]
 		public static readonly BindableProperty DrawableProperty =
 			BindableProperty<IDrawable>.CreateCompatible(nameof(Drawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
 

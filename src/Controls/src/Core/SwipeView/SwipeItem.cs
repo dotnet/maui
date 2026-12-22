@@ -13,15 +13,19 @@ namespace Microsoft.Maui.Controls
 	public partial class SwipeItem : MenuItem, Controls.ISwipeItem, Maui.ISwipeItemMenuItem, Maui.ISwipeItemMenuItemIconColor
 	{
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(SwipeItem), null, propertyChanged: OnBackgroundColorChanged);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(SwipeItem), true, propertyChanged: OnIsVisibleChanged);
 
 		/// <summary>Bindable property for <see cref="IconColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty IconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(IconColor), typeof(SwipeItem), null);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = BindableProperty<Color>.CreateCompatible(nameof(TextColor), typeof(SwipeItem), null);
 
 		/// <summary>

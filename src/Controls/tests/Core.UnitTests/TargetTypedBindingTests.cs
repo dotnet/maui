@@ -123,7 +123,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.SetBinding(VisualElement.RotationProperty, static (Item i) => i.Count);
 			target.SetBinding(Target.LevelProperty, static (Item i) => i.Count);
 
-			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(label, VisualElement.RotationProperty));
+			// A slim binding takes a lambda that converts the value of the getter; a property that stores its values boxed
+			// needs a TypedBinding.
+			Assert.IsType<OneWayBindingSlim<Item, double>>(AppliedBinding(label, VisualElement.RotationProperty));
 			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(target, Target.LevelProperty));
 			Assert.Equal(5d, label.Rotation);
 			Assert.Equal(5d, target.Level);
@@ -322,7 +324,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var border = new Border { BindingContext = item };
 			border.SetBinding(Border.StrokeProperty, static (Item i) => i.Tint);
 
-			Assert.IsType<TypedBinding<Item, Brush>>(AppliedBinding(border, Border.StrokeProperty));
+			Assert.IsType<OneWayBindingSlim<Item, Brush>>(AppliedBinding(border, Border.StrokeProperty));
 			Assert.Equal(Colors.Red, Assert.IsAssignableFrom<SolidColorBrush>(border.Stroke).Color);
 
 			item.Tint = Colors.Blue;
@@ -407,10 +409,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void CallsThatNeedTheRuntimeKeepTheBindingOfTheTypeOfTheGetter()
 		{
 			var label = new Label { BindingContext = new Item() };
-			label.SetBinding(Label.TextProperty, static (Item i) => i.Count, stringFormat: "#{0}");
+			// The runtime catches the FormatException of this format, and shows the unformatted value.
+			label.SetBinding(Label.TextProperty, static (Item i) => i.Count, stringFormat: "#{0:Q}");
 
 			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(label, Label.TextProperty));
-			Assert.Equal("#5", label.Text);
+			Assert.Equal("5", label.Text);
 		}
 	}
 }

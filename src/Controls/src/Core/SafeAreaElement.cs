@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ISafeAreaElement.SafeAreaEdges" /> bindable property.
 		/// </summary>
+		[BindableProperty<SafeAreaEdges>]
 		public static readonly BindableProperty SafeAreaEdgesProperty =
 			BindableProperty<SafeAreaEdges>.CreateCompatible(nameof(ISafeAreaElement.SafeAreaEdges), typeof(ISafeAreaElement), SafeAreaEdges.Default,
 									defaultValueCreator: SafeAreaEdgesDefaultValueCreator);

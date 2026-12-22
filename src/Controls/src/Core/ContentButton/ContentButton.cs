@@ -19,21 +19,26 @@ namespace Microsoft.Maui.Controls
 		IElementConfiguration<ContentButton>, ICrossPlatformLayout
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = ButtonElement.CommandProperty;
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty = ButtonElement.CommandParameterProperty;
 
 		/// <summary>Bindable property for <see cref="BorderColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty =
 			BindableProperty<Color?>.CreateCompatible(nameof(BorderColor), typeof(ContentButton), null);
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty BorderWidthProperty =
 			BindableProperty<double>.CreateCompatible(nameof(BorderWidth), typeof(ContentButton), -1d,
 				propertyChanged: OnBorderWidthChanged);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty CornerRadiusProperty =
 			BindableProperty<int>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), BorderElement.DefaultCornerRadius);
 
@@ -41,6 +46,7 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ContentButton), false);
 
 		/// <summary>Bindable property for the read-only <see cref="IsPressed"/> property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<ContentButton>> _platformConfigurationRegistry;

@@ -15,9 +15,11 @@ namespace Microsoft.Maui.Controls.Compatibility
 	public class AbsoluteLayout : Layout<View>, IElementConfiguration<AbsoluteLayout>
 	{
 		/// <summary>Bindable property for attached property <c>LayoutFlags</c>.</summary>
+		[BindableProperty<AbsoluteLayoutFlags>]
 		public static readonly BindableProperty LayoutFlagsProperty = BindableProperty<AbsoluteLayoutFlags>.CreateCompatible("LayoutFlags", typeof(AbsoluteLayout), AbsoluteLayoutFlags.None);
 
 		/// <summary>Bindable property for attached property <c>LayoutBounds</c>.</summary>
+		[BindableProperty<Rect>]
 		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty<Rect>.CreateCompatible("LayoutBounds", typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize));
 
 		readonly AbsoluteElementCollection _children;

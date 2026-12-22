@@ -27,18 +27,22 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="X1"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty X1Property =
 			BindableProperty<double>.CreateCompatible(nameof(X1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y1"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty Y1Property =
 			BindableProperty<double>.CreateCompatible(nameof(Y1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="X2"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty X2Property =
 			BindableProperty<double>.CreateCompatible(nameof(X2), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y2"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty Y2Property =
 			BindableProperty<double>.CreateCompatible(nameof(Y2), typeof(Line), 0.0d);
 

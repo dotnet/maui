@@ -26,16 +26,19 @@ namespace Microsoft.Maui.Controls
 		internal const string UseStreamingCacheSwitch = "Microsoft.Maui.Controls.UriImageSource.UseStreamingCache";
 
 		/// <summary>Bindable property for <see cref="Uri"/>.</summary>
+		[BindableProperty<Uri>]
 		public static readonly BindableProperty UriProperty = BindableProperty<Uri>.CreateCompatible(
 			nameof(Uri), typeof(UriImageSource), default(Uri),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UriImageSource)bindable).OnUriChanged(),
 			validateValue: (bindable, value) => value == null || value.IsAbsoluteUri);
 
 		/// <summary>Bindable property for <see cref="CacheValidity"/>.</summary>
+		[BindableProperty<TimeSpan>]
 		public static readonly BindableProperty CacheValidityProperty = BindableProperty<TimeSpan>.CreateCompatible(
 			nameof(CacheValidity), typeof(UriImageSource), TimeSpan.FromDays(1));
 
 		/// <summary>Bindable property for <see cref="CachingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CachingEnabledProperty = BindableProperty<bool>.CreateCompatible(
 			nameof(CachingEnabled), typeof(UriImageSource), true);
 

@@ -52,6 +52,7 @@ namespace Microsoft.Maui.Controls
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty BindingContextProperty =
 			BindableProperty<object>.CreateCompatible(nameof(BindingContext), typeof(BindableObject), propertyChanged: BindingContextPropertyChanged);
 

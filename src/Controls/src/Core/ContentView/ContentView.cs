@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls
 	public partial class ContentView : TemplatedView, IContentView, ISafeAreaView2, ISafeAreaElementController
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentView), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
 		/// <summary>
@@ -33,6 +34,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
+		[BindableProperty<SafeAreaEdges>]
 		public static readonly BindableProperty SafeAreaEdgesProperty = SafeAreaElement.SafeAreaEdgesProperty;
 
 		/// <summary>

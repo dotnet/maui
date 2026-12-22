@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls
 	public partial class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ImageSource), typeof(ImageCell), null,
 			propertyChanging: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanging(oldvalue, newvalue),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((ImageCell)bindable).OnSourcePropertyChanged(oldvalue, newvalue));

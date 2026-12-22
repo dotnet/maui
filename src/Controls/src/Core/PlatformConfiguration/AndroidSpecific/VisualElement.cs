@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region Elevation
 
 		/// <summary>Bindable property for attached property <c>Elevation</c>.</summary>
+		[BindableProperty<float?>]
 		public static readonly BindableProperty ElevationProperty =
 			BindableProperty<float?>.CreateCompatible("Elevation", typeof(FormsElement));
 
@@ -62,6 +63,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region IsLegacyColorModeEnabled
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
 

@@ -1482,10 +1482,11 @@ $$"""
 		var lines = output!.Split('\n').Select(static line => line.Trim()).ToList();
 		var start = lines.FindIndex(static line => line.EndsWith("ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) =>", StringComparison.Ordinal));
 		Assert.True(start > 0, "The binding has no subscriber.");
-		Assert.Equal($"{listenerCount},", lines[start - 1]);
+		// A TypedBinding passes the listener count positionally, a slim binding by name.
+		Assert.Contains(lines[start - 1], new[] { $"{listenerCount},", $"listenerCount: {listenerCount}," });
 		Assert.Equal("{", lines[start + 1]);
 
-		var end = lines.IndexOf("}));", start);
+		var end = lines.FindIndex(start, static line => line is "}));" or "}");
 		Assert.Equal(new[] { "if (__source is null) return;" }.Concat(statements), lines.Skip(start + 2).Take(end - start - 2));
 	}
 }

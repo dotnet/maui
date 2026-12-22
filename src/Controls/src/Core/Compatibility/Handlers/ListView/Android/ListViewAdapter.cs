@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		static int s_dividerHorizontalDarkId = int.MinValue;
 
 #pragma warning disable CS0618 // Type or member is obsolete
+		[BindableProperty<bool>]
 		internal static readonly BindableProperty IsSelectedProperty = BindableProperty<bool>.CreateCompatible("IsSelected", typeof(Cell), false);
 #pragma warning restore CS0618 // Type or member is obsolete
 

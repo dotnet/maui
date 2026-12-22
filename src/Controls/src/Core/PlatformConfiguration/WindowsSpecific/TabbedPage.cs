@@ -13,10 +13,12 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class TabbedPage
 	{
 		/// <summary>Bindable property for attached property <c>HeaderIconsEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HeaderIconsEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(HeaderIconsEnabledProperty), typeof(TabbedPage), true);
 
 		/// <summary>Bindable property for attached property <c>HeaderIconsSize</c>.</summary>
+		[BindableProperty<Size>]
 		public static readonly BindableProperty HeaderIconsSizeProperty =
 			BindableProperty<Size>.CreateCompatible(nameof(HeaderIconsSizeProperty), typeof(TabbedPage), new Size(16, 16));
 

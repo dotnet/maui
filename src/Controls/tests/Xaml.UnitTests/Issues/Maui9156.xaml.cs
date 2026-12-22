@@ -186,7 +186,8 @@ public partial class Maui9156 : ContentPage
 				if (inflator is XamlInflator.Runtime)
 					Assert.IsType<Binding>(binding);
 				else
-					Assert.IsAssignableFrom<TypedBindingBase>(binding);
+					// A compiled binding: a TypedBinding, or a slim binding to a typed property.
+					Assert.IsNotType<Binding>(binding);
 			}
 		}
 	}

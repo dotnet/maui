@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Controls
 		bool _canReuseNativeStop;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
 			nameof(Minimum), typeof(Slider), 0d,
 			propertyChanged: (bindable, oldValue, newValue) =>
@@ -62,6 +63,7 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Maximum"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MaximumProperty = BindableProperty<double>.CreateCompatible(
 			nameof(Maximum), typeof(Slider), 1d,
 			propertyChanged: (bindable, oldValue, newValue) =>
@@ -71,12 +73,14 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="StepSize"/>.</summary>
+		[BindableProperty<double?>]
 		public static readonly BindableProperty StepSizeProperty = BindableProperty<double?>.CreateCompatible(
 			nameof(StepSize), typeof(Slider),
 			validateValue: static (_, value) => value is null || value is double width && width > 0 && SliderSteps.IsFinite(width),
 			propertyChanged: static (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
+		[BindableProperty<double>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay,
 			coerceValue: static (bindable, value) => ((Slider)bindable).CoerceSliderValue(value, null),
 			propertyChanged: static (bindable, oldValue, newValue) =>
@@ -201,21 +205,27 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="MinimumTrackColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty MinimumTrackColorProperty = BindableProperty<Color>.CreateCompatible(nameof(MinimumTrackColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="MaximumTrackColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty MaximumTrackColorProperty = BindableProperty<Color>.CreateCompatible(nameof(MaximumTrackColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="ThumbColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ThumbColorProperty = BindableProperty<Color>.CreateCompatible(nameof(ThumbColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="ThumbImageSource"/>. This is a bindable property.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ThumbImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ThumbImageSource), typeof(Slider), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="DragStartedCommand"/>. This is a bindable property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DragStartedCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragStartedCommand), typeof(Slider), default(ICommand));
 
 		/// <summary>Bindable property for <see cref="DragCompletedCommand"/>. This is a bindable property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DragCompletedCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragCompletedCommand), typeof(Slider), default(ICommand));
 
 		readonly Lazy<PlatformConfigurationRegistry<Slider>> _platformConfigurationRegistry;

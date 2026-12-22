@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 	public class StackLayout : StackBase, IStackLayout
 	{
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
+		[BindableProperty<StackOrientation>]
 		public static readonly BindableProperty OrientationProperty = BindableProperty<StackOrientation>.CreateCompatible(nameof(Orientation), typeof(StackLayout), StackOrientation.Vertical,
 			propertyChanged: OrientationChanged);
 

@@ -94,12 +94,15 @@ namespace Microsoft.Maui.Controls.Compatibility
 	{
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClippedToBoundsProperty = ClippedToBoundsElement.IsClippedToBoundsProperty;
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		bool _hasDoneLayout;

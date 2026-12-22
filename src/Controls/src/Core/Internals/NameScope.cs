@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.Internals
 	public class NameScope : INameScope
 	{
 		/// <summary>Bindable property for <see cref="NameScope"/>.</summary>
+		[BindableProperty<INameScope>]
 		public static readonly BindableProperty NameScopeProperty =
 			BindableProperty<INameScope>.CreateCompatible("NameScope", typeof(NameScope), default(INameScope));
 

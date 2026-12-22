@@ -20,69 +20,85 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsActivated), typeof(Window), false, propertyChanged: OnIsActivatedPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IsActivated"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsActivatedProperty = IsActivatedPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty = BindableProperty<string?>.CreateCompatible(
 			nameof(Title), typeof(Window), default(string?));
 
 		/// <summary>Bindable property for <see cref="Page"/>.</summary>
+		[BindableProperty<Page>]
 		public static readonly BindableProperty PageProperty = BindableProperty<Page?>.CreateCompatible(
 			nameof(Page), typeof(Window), default(Page?),
 			propertyChanging: OnPageChanging,
 			propertyChanged: (b, o, n) => ((Window)b).OnPageChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="FlowDirection"/>.</summary>
+		[BindableProperty<FlowDirection>]
 		public static readonly BindableProperty FlowDirectionProperty =
 			BindableProperty<FlowDirection>.CreateCompatible(nameof(FlowDirection), typeof(Window), FlowDirection.MatchParent, propertyChanging: FlowDirectionChanging, propertyChanged: FlowDirectionChanged);
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty XProperty = BindableProperty<double>.CreateCompatible(
 			nameof(X), typeof(Window), Primitives.Dimension.Unset);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty YProperty = BindableProperty<double>.CreateCompatible(
 			nameof(Y), typeof(Window), Primitives.Dimension.Unset);
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty WidthProperty = BindableProperty<double>.CreateCompatible(
 			nameof(Width), typeof(Window), Primitives.Dimension.Unset,
 			propertyChanged: OnSizePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty HeightProperty = BindableProperty<double>.CreateCompatible(
 			nameof(Height), typeof(Window), Primitives.Dimension.Unset,
 			propertyChanged: OnSizePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="MaximumWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MaximumWidthProperty = BindableProperty<double>.CreateCompatible(
 			nameof(MaximumWidth), typeof(Window), Primitives.Dimension.Maximum);
 
 		/// <summary>Bindable property for <see cref="MaximumHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MaximumHeightProperty = BindableProperty<double>.CreateCompatible(
 			nameof(MaximumHeight), typeof(Window), Primitives.Dimension.Maximum);
 
 		/// <summary>Bindable property for <see cref="MinimumWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinimumWidthProperty = BindableProperty<double>.CreateCompatible(
 			nameof(MinimumWidth), typeof(Window), Primitives.Dimension.Minimum);
 
 		/// <summary>Bindable property for <see cref="MinimumHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinimumHeightProperty = BindableProperty<double>.CreateCompatible(
 			nameof(MinimumHeight), typeof(Window), Primitives.Dimension.Minimum);
 
 		/// <summary>Bindable property for <see cref="TitleBar"/>.</summary>
+		[BindableProperty<ITitleBar>]
 		public static readonly BindableProperty TitleBarProperty = BindableProperty<ITitleBar?>.CreateCompatible(
 			nameof(TitleBar), typeof(Window), null, propertyChanged: TitleBarChanged);
 
 		/// <summary>Bindable property for <see cref="IsMinimizable"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsMinimizableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsMinimizable),
 			typeof(Window), defaultValue: true);
 
 		/// <summary>Bindable property for <see cref="IsMaximizable"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsMaximizableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsMaximizable),
 			typeof(Window), defaultValue: true);
 
 		/// <summary>Bindable property for <see cref="StatusBarTheme"/>.</summary>
+		[BindableProperty<StatusBarTheme>]
 		public static readonly BindableProperty StatusBarThemeProperty = BindableProperty<StatusBarTheme>.CreateCompatible(
 			nameof(StatusBarTheme), typeof(Window), StatusBarTheme.Default);
 

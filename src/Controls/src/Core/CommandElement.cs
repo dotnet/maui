@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls
 			commandElement.CanExecuteChanged(bo, EventArgs.Empty);
 		}
 
-		public static void OnCommandParameterChanged(BindableObject bo, object o, object n)
+		public static void OnCommandParameterChanged(BindableObject bo, object? o, object? n)
 		{
 			var commandElement = (ICommandElement)bo;
 			commandElement.CanExecuteChanged(bo, EventArgs.Empty);

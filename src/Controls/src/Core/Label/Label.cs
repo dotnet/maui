@@ -39,39 +39,51 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(nameof(VerticalTextAlignment), typeof(Label), TextAlignment.Start);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(Label), default(string), propertyChanged: OnTextPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Bindable property for <see cref="TextDecorations"/>.</summary>
+		[BindableProperty<TextDecorations>]
 		public static readonly BindableProperty TextDecorationsProperty = DecorableTextElement.TextDecorationsProperty;
 
 		/// <summary>Bindable property for <see cref="FormattedText"/>.</summary>
+		[BindableProperty<FormattedString>]
 		public static readonly BindableProperty FormattedTextProperty = BindableProperty<FormattedString>.CreateCompatible(nameof(FormattedText), typeof(Label), default(FormattedString),
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
@@ -119,23 +131,29 @@ namespace Microsoft.Maui.Controls
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
 		/// <summary>Bindable property for <see cref="LineBreakMode"/>.</summary>
+		[BindableProperty<LineBreakMode>]
 		public static readonly BindableProperty LineBreakModeProperty = BindableProperty<LineBreakMode>.CreateCompatible(nameof(LineBreakMode), typeof(Label), LineBreakMode.WordWrap,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
 		/// <summary>Bindable property for <see cref="LineHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty LineHeightProperty = LineHeightElement.LineHeightProperty;
 
 		/// <summary>Bindable property for <see cref="IsTextSelectable"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsTextSelectableProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTextSelectable), typeof(Label), false);
 
 		/// <summary>Bindable property for <see cref="MaxLines"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty MaxLinesProperty = BindableProperty<int>.CreateCompatible(nameof(MaxLines), typeof(Label), -1,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="TextType"/>.</summary>
+		[BindableProperty<TextType>]
 		public static readonly BindableProperty TextTypeProperty = BindableProperty<TextType>.CreateCompatible(nameof(TextType), typeof(Label), TextType.Text,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
@@ -472,12 +490,12 @@ namespace Microsoft.Maui.Controls
 			// any other property that would require a measure invalidation.
 		}
 
-		static void OnTextPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
+		static void OnTextPropertyChanged(BindableObject bindable, string oldvalue, string newvalue)
 		{
 			var label = (Label)bindable;
 
-			var wasEmpty = string.IsNullOrEmpty(oldvalue as string);
-			var isEmpty = string.IsNullOrEmpty(newvalue as string);
+			var wasEmpty = string.IsNullOrEmpty(oldvalue);
+			var isEmpty = string.IsNullOrEmpty(newvalue);
 
 			// Always invalidate when text transitions between empty and non-empty
 			// for labels that can grow in at least one direction (IsLabelSizeable),

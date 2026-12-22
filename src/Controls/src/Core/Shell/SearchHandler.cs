@@ -47,6 +47,7 @@ namespace Microsoft.Maui.Controls
 		internal event EventHandler<EventArgs> HideSoftInputRequested;
 
 		/// <summary>Bindable property for <see cref="IsFocused"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsFocusedProperty = IsFocusedPropertyKey.BindableProperty;
 
 		/// <summary>Gets a value indicating whether this search handler currently has focus. This is a bindable property.</summary>
@@ -131,6 +132,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Keyboard"/>.</summary>
+		[BindableProperty<Keyboard>]
 		public static readonly BindableProperty KeyboardProperty = BindableProperty<Keyboard>.CreateCompatible(nameof(Keyboard), typeof(SearchHandler), Keyboard.Default, coerceValue: (o, v) => v ?? Keyboard.Default);
 
 		/// <summary>Gets or sets the keyboard type for the search input. This is a bindable property.</summary>
@@ -141,9 +143,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = TextAlignmentElement.VerticalTextAlignmentProperty;
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)
@@ -165,9 +169,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Gets or sets the color of the search text. This is a bindable property.</summary>
@@ -178,27 +184,35 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CancelButtonColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchHandler), default(Color));
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="Placeholder"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty PlaceholderProperty = PlaceholderElement.PlaceholderProperty;
 
 		/// <summary>Bindable property for <see cref="PlaceholderColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty PlaceholderColorProperty = PlaceholderElement.PlaceholderColorProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Gets or sets the text transformation applied to the search text. This is a bindable property.</summary>
@@ -293,6 +307,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(SearchHandler), null);
 
 		/// <summary>Gets or sets the background color of the search box. This is a bindable property.</summary>
@@ -348,101 +363,122 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AutomationIdProperty = BindableProperty<string>.CreateCompatible(nameof(AutomationId), typeof(SearchHandler), null);
 
 		/// <summary>Bindable property for <see cref="ClearIconHelpText"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearIconHelpTextProperty =
 			BindableProperty<string>.CreateCompatible(nameof(ClearIconHelpText), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="ClearIconName"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearIconNameProperty =
 			BindableProperty<string>.CreateCompatible(nameof(ClearIconName), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="ClearIcon"/>.</summary>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearIconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(ClearIcon), typeof(SearchHandler), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderCommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ClearPlaceholderCommandParameterProperty =
-			BindableProperty.Create(nameof(ClearPlaceholderCommandParameter), typeof(object), typeof(SearchHandler), null,
+			BindableProperty<object>.CreateCompatible(nameof(ClearPlaceholderCommandParameter), typeof(SearchHandler), null,
 				propertyChanged: OnClearPlaceholderCommandParameterChanged);
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderCommand"/>.</summary>
+		[BindableProperty<ICommand>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearPlaceholderCommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(ClearPlaceholderCommand), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: OnClearPlaceholderCommandChanged);
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty ClearPlaceholderEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(ClearPlaceholderEnabled), typeof(SearchHandler), false);
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderHelpText"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearPlaceholderHelpTextProperty =
 			BindableProperty<string>.CreateCompatible(nameof(ClearPlaceholderHelpText), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderIcon"/>.</summary>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearPlaceholderIconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(ClearPlaceholderIcon), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="ClearPlaceholderName"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ClearPlaceholderNameProperty =
 			BindableProperty<string>.CreateCompatible(nameof(ClearPlaceholderName), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty =
-			BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(SearchHandler), null,
+			BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(SearchHandler), null,
 				propertyChanged: OnCommandParameterChanged);
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty CommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: OnCommandChanged);
 
 #pragma warning disable CS0618
 		/// <summary>Bindable property for <see cref="DisplayMemberName"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty DisplayMemberNameProperty =
 			BindableProperty<string>.CreateCompatible(nameof(DisplayMemberName), typeof(SearchHandler), null, BindingMode.OneTime);
 #pragma warning restore CS0618
 
 		/// <summary>Bindable property for <see cref="IsSearchEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSearchEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsSearchEnabled), typeof(SearchHandler), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IEnumerable>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ItemsSourceProperty =
 			BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ItemTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(SearchHandler), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="QueryIconHelpText"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty QueryIconHelpTextProperty =
 			BindableProperty<string>.CreateCompatible(nameof(QueryIconHelpText), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="QueryIconName"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty QueryIconNameProperty =
 			BindableProperty<string>.CreateCompatible(nameof(QueryIconName), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="QueryIcon"/>.</summary>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty QueryIconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(QueryIcon), typeof(SearchHandler), null, BindingMode.OneTime,
 				propertyChanged: (b, o, n) => ((SearchHandler)b).UpdateAutomationProperties());
 
 		/// <summary>Bindable property for <see cref="Query"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty QueryProperty =
 			BindableProperty<string>.CreateCompatible(nameof(Query), typeof(SearchHandler), null, BindingMode.TwoWay,
 				propertyChanged: OnQueryChanged);
 
 		/// <summary>Bindable property for <see cref="SearchBoxVisibility"/>.</summary>
+		[BindableProperty<SearchBoxVisibility>]
 		public static readonly BindableProperty SearchBoxVisibilityProperty =
 			BindableProperty<SearchBoxVisibility>.CreateCompatible(nameof(SearchBoxVisibility), typeof(SearchHandler), SearchBoxVisibility.Expanded, BindingMode.OneWay);
 
@@ -453,6 +489,7 @@ namespace Microsoft.Maui.Controls
 		public static BindableProperty SelectedItemProperty = SelectedItemPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="ShowsResults"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ShowsResultsProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(ShowsResults), typeof(SearchHandler), false, BindingMode.OneTime);
 

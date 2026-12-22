@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		private protected override Stretch DefaultAspect => Stretch.Fill;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty =
 			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(RoundRectangle), new CornerRadius());
 

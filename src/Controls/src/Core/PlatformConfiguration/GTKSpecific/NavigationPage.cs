@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	public static class NavigationPage
 	{
 		/// <summary>Bindable property for attached property <c>BackButtonIcon</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BackButtonIconProperty =
 			BindableProperty<string>.CreateCompatible("BackButtonIcon", typeof(NavigationPage), default(string));
 

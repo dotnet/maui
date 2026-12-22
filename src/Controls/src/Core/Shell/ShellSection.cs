@@ -238,11 +238,13 @@ namespace Microsoft.Maui.Controls
 		#endregion
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
+		[BindableProperty<ShellContent>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty CurrentItemProperty =
 			BindableProperty<ShellContent>.CreateCompatible(nameof(CurrentItem), typeof(ShellSection), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
+		[BindableProperty<ShellContentCollection>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ItemsProperty = ItemsPropertyKey.BindableProperty;
 
 		Page _displayedPage;

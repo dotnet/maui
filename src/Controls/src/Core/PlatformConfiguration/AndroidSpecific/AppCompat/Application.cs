@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 	public static class Application
 	{
 		/// <summary>Bindable property for <see cref="SendDisappearingEventOnPause"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty SendDisappearingEventOnPauseProperty = BindableProperty<bool>.CreateCompatible(nameof(SendDisappearingEventOnPause), typeof(Application), true);
 
 		/// <summary>Returns a Boolean value that controls whether the disappearing event is sent when the application is paused.</summary>
@@ -44,6 +45,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 		}
 
 		/// <summary>Bindable property for <see cref="SendAppearingEventOnResume"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty SendAppearingEventOnResumeProperty = BindableProperty<bool>.CreateCompatible(nameof(SendAppearingEventOnResume), typeof(Application), true);
 
 		/// <summary>Returns a Boolean value that controls whether the appearing event is sent when the application resumes.</summary>
@@ -80,6 +82,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 		}
 
 		/// <summary>Bindable property for <see cref="ShouldPreserveKeyboardOnResume"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty ShouldPreserveKeyboardOnResumeProperty = BindableProperty<bool>.CreateCompatible(nameof(ShouldPreserveKeyboardOnResume), typeof(Application), false);
 
 		/// <summary>Returns a Boolean value that controls whether the keyboard state should be preserved when the application resumes.</summary>

@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="IndicatorTemplate"/>.</summary>
 		[Experimental(RefreshViewDiagnostics.Experimental)]
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty IndicatorTemplateProperty =
 			BindableProperty<DataTemplate?>.CreateCompatible(nameof(IndicatorTemplate), typeof(RefreshView), null,
 				propertyChanged: static (bindable, _, _) => ((RefreshView)bindable).UpdateIndicator());

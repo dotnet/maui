@@ -10,17 +10,19 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ICommandElement.Command" /> bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="ICommandElement.CommandParameter" /> bindable property.
 		/// </summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty;
 
 		static ButtonElement()
 		{
-			CommandParameterProperty = BindableProperty.Create(
-				nameof(IButtonElement.CommandParameter), typeof(object), typeof(IButtonElement), null,
+			CommandParameterProperty = BindableProperty<object>.CreateCompatible(
+				nameof(IButtonElement.CommandParameter), typeof(IButtonElement), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
 			CommandProperty = BindableProperty<ICommand>.CreateCompatible(

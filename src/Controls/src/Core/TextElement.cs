@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ITextElement.TextColor" /> bindable property.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty =
 			BindableProperty<Color>.CreateCompatible(nameof(ITextElement.TextColor), typeof(ITextElement), null,
 									propertyChanged: OnTextColorPropertyChanged);
@@ -15,6 +16,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ITextElement.CharacterSpacing" /> bindable property.
 		/// </summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ITextElement.CharacterSpacing), typeof(ITextElement), 0.0d,
 				propertyChanged: OnCharacterSpacingPropertyChanged);
@@ -32,6 +34,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ITextElement.TextTransform" /> bindable property.
 		/// </summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty =
 			BindableProperty<TextTransform>.CreateCompatible(nameof(ITextElement.TextTransform), typeof(ITextElement), TextTransform.Default,
 							propertyChanged: OnTextTransformPropertyChanged);

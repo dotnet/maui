@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls
 		static readonly BindablePropertyKey ColorPropertyKey =
 			BindableProperty<Color>.CreateReadOnlyCompatible(nameof(Color), typeof(ImmutableBrush), null);
 
+		[BindableProperty<Color>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public new static readonly BindableProperty ColorProperty = ColorPropertyKey.BindableProperty;
 
 		public ImmutableBrush(Color color)

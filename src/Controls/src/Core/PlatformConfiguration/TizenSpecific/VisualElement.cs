@@ -15,34 +15,44 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class VisualElement
 	{
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty StyleProperty = BindableProperty<string>.CreateCompatible("ThemeStyle", typeof(VisualElement), default(string));
 
 		/// <summary>Bindable property for attached property <c>IsFocusAllowed</c>.</summary>
+		[BindableProperty<bool?>]
 		public static readonly BindableProperty IsFocusAllowedProperty = BindableProperty<bool?>.CreateCompatible("IsFocusAllowed", typeof(VisualElement), default);
 
 		/// <summary>Bindable property for attached property <c>NextFocusDirection</c>.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
+		[BindableProperty<string>]
 		public static readonly BindableProperty NextFocusDirectionProperty = BindableProperty<string>.CreateCompatible("NextFocusDirection", typeof(VisualElement), FocusDirection.None, propertyChanged: OnNextFocusDirectionPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>NextFocusUpView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusUpViewProperty = BindableProperty<View>.CreateCompatible("NextFocusUpView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusDownView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusDownViewProperty = BindableProperty<View>.CreateCompatible("NextFocusDownView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusLeftView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusLeftViewProperty = BindableProperty<View>.CreateCompatible("NextFocusLeftView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusRightView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusRightViewProperty = BindableProperty<View>.CreateCompatible("NextFocusRightView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusBackView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusBackViewProperty = BindableProperty<View>.CreateCompatible("NextFocusBackView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusForwardView</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty NextFocusForwardViewProperty = BindableProperty<View>.CreateCompatible("NextFocusForwardView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for <see cref="ToolTip"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ToolTipProperty = BindableProperty<string>.CreateCompatible("ToolTip", typeof(VisualElement), default(string));
 
 		/// <summary>

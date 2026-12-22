@@ -56,7 +56,7 @@ public partial class TestPage : ContentPage
 		Assert.NotNull(generated);
 
 		// Should compile as a property binding to Name property
-		Assert.Contains("TypedBinding<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestPage, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("source.Name", generated, StringComparison.Ordinal);
 	}
 }

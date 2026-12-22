@@ -95,6 +95,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClippedToBoundsProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsClippedToBounds), typeof(Layout), false,
 				propertyChanged: IsClippedToBoundsPropertyChanged);
@@ -120,6 +121,7 @@ namespace Microsoft.Maui.Controls
 		bool Maui.ILayout.ClipsToBounds => IsClippedToBounds;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>
@@ -134,6 +136,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
+		[BindableProperty<SafeAreaEdges>]
 		public static readonly BindableProperty SafeAreaEdgesProperty = SafeAreaElement.SafeAreaEdgesProperty;
 
 		/// <summary>
@@ -591,6 +594,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>

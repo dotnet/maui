@@ -21,12 +21,15 @@ namespace Microsoft.Maui.Controls
 		EventHandler _fillChanged;
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = ColorElement.ColorProperty;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty = CornerElement.CornerRadiusProperty;
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>

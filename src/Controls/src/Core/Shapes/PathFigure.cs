@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		~PathFigure() => _segmentsCollectionProxy.Unsubscribe();
 
 		/// <summary>Bindable property for <see cref="Segments"/>.</summary>
+		[BindableProperty<PathSegmentCollection>]
 		public static readonly BindableProperty SegmentsProperty =
 			BindableProperty<PathSegmentCollection>.CreateCompatible(nameof(Segments), typeof(PathFigure), null,
 				propertyChanged: OnPathSegmentCollectionChanged);
@@ -39,14 +40,17 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty StartPointProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(StartPoint), typeof(PathFigure), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="IsClosed"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClosedProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsClosed), typeof(PathFigure), false);
 
 		/// <summary>Bindable property for <see cref="IsFilled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsFilledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsFilled), typeof(PathFigure), true);
 

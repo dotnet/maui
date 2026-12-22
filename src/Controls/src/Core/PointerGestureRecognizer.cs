@@ -14,66 +14,79 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer has entered the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerEnteredCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerEnteredCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerEnteredCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerEnteredCommandParameterProperty = BindableProperty.Create(nameof(PointerEnteredCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerEnteredCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerEnteredCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer has exited the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerExitedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerExitedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerExitedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerExitedCommandParameterProperty = BindableProperty.Create(nameof(PointerExitedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerExitedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerExitedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer has moved within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerMovedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerMovedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerMovedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerMovedCommandParameterProperty = BindableProperty.Create(nameof(PointerMovedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerMovedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerMovedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer initiates a press within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerPressedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerPressedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerPressedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerPressedCommandParameterProperty = BindableProperty.Create(nameof(PointerPressedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerPressedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerPressedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// A command to invoke when the pointer that has previous initiated a press is released within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerReleasedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerReleasedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerReleasedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerReleasedCommandParameterProperty = BindableProperty.Create(nameof(PointerReleasedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerReleasedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerReleasedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer wheel changes within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerWheelChangedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerWheelChangedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerWheelChangedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerWheelChangedCommandParameterProperty = BindableProperty.Create(nameof(PointerWheelChangedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerWheelChangedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerWheelChangedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// Bindable property for <see cref="Buttons"/>.
 		/// </summary>
+		[BindableProperty<ButtonsMask>]
 		public static readonly BindableProperty ButtonsProperty = BindableProperty<ButtonsMask>.CreateCompatible(nameof(Buttons), typeof(PointerGestureRecognizer), ButtonsMask.Primary);
 
 		/// <summary>

@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class InputView
 	{
 		/// <summary>Bindable property for attached property <c>DetectReadingOrderFromContent</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty DetectReadingOrderFromContentProperty = BindableProperty<bool>.CreateCompatible("DetectReadingOrderFromContent", typeof(FormsElement), false);
 
 		/// <summary>Sets whether reading order (LTR/RTL) is detected from content on Windows.</summary>

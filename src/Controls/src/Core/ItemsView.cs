@@ -22,11 +22,13 @@ namespace Microsoft.Maui.Controls
 		}*/
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty =
 			BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(ItemsView<TVisual>), null,
 									propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(ItemsView<TVisual>), null,
 									validateValue: (b, v) => ((ItemsView<TVisual>)b).ValidateItemTemplate(v));

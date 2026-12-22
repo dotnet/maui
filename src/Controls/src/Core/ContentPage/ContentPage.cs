@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 	public partial class ContentPage : TemplatedPage, IContentView, HotReload.IHotReloadableView, ISafeAreaElementController, ISafeAreaView2
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentPage), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
 		/// <summary>Gets or sets the view that contains the content of the page. This is a bindable property.</summary>
@@ -27,10 +28,12 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HideSoftInputOnTapped"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HideSoftInputOnTappedProperty
 			= BindableProperty<bool>.CreateCompatible(nameof(HideSoftInputOnTapped), typeof(ContentPage), false);
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
+		[BindableProperty<SafeAreaEdges>]
 		public static readonly BindableProperty SafeAreaEdgesProperty = SafeAreaElement.SafeAreaEdgesProperty;
 
 		/// <summary>

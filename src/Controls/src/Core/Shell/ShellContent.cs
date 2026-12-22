@@ -40,20 +40,25 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator: bo => new MenuItemCollection());
 
 		/// <summary>Bindable property for <see cref="MenuItems"/>.</summary>
+		[BindableProperty<MenuItemCollection>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty MenuItemsProperty = MenuItemsPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ContentProperty =
-			BindableProperty.Create(nameof(Content), typeof(object), typeof(ShellContent), null, BindingMode.OneTime, propertyChanged: OnContentChanged);
+			BindableProperty<object>.CreateCompatible(nameof(Content), typeof(ShellContent), null, BindingMode.OneTime, propertyChanged: OnContentChanged);
 
 		/// <summary>Bindable property for <see cref="ContentTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ContentTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(ContentTemplate), typeof(ShellContent), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="QueryString"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty QueryStringProperty =
 			BindableProperty<string>.CreateCompatible(nameof(QueryString), typeof(ShellContent), default(string), propertyChanged: OnQueryStringChanged);
 
+		[BindableProperty<ShellRouteParameters>]
 		internal static readonly BindableProperty QueryAttributesProperty =
 			BindableProperty<ShellRouteParameters>.CreateCompatible("QueryAttributes", typeof(ShellContent), defaultValue: null, propertyChanged: OnQueryAttributesPropertyChanged);
 

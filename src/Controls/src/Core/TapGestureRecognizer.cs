@@ -9,15 +9,19 @@ namespace Microsoft.Maui.Controls
 	public sealed class TapGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="Command"/>. This is a bindable property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(TapGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(TapGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(CommandParameter), typeof(TapGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="NumberOfTapsRequired"/>. This is a bindable property.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty NumberOfTapsRequiredProperty = BindableProperty<int>.CreateCompatible(nameof(NumberOfTapsRequired), typeof(TapGestureRecognizer), 1);
 
 		/// <summary>Bindable property for <see cref="Buttons"/>. This is a bindable property.</summary>
+		[BindableProperty<ButtonsMask>]
 		public static readonly BindableProperty ButtonsProperty = BindableProperty<ButtonsMask>.CreateCompatible(nameof(Buttons), typeof(TapGestureRecognizer), ButtonsMask.Primary);
 
 		/// <summary>Initializes a new instance of the <see cref="TapGestureRecognizer"/> class.</summary>

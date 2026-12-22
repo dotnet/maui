@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls
 	public partial class StreamImageSource : ImageSource, IStreamImageSource
 	{
 		/// <summary>Bindable property for <see cref="Stream"/>.</summary>
+		[BindableProperty<Func<CancellationToken, Task<Stream>>>]
 		public static readonly BindableProperty StreamProperty = BindableProperty<Func<CancellationToken, Task<Stream>>>.CreateCompatible(nameof(Stream), typeof(StreamImageSource),
 			default(Func<CancellationToken, Task<Stream>>));
 

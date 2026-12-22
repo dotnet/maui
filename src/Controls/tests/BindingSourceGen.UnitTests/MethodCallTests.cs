@@ -500,7 +500,9 @@ public class MethodCallTests
 				}
 			}
 			""");
-		Assert.Equal(["5", "2:3", "2:2"], values);
+		// Label.Rotation is a BindableProperty<double>, so this is a slim binding, which reads the path only to write back:
+		// the copy comes from First, and the reevaluated collection that it's written back to is Second.
+		Assert.Equal(["2", "1:1", "1:3"], values);
 	}
 
 	[Fact]
@@ -2435,7 +2437,12 @@ public class MethodCallTests
 		Assert.True(result.Binding.HasBindBack);
 		var code = result.GeneratedFiles.Values.Single(file => file.Contains("ThrowIfNull(setter)", StringComparison.Ordinal));
 		Assert.Contains("global::System.Action<global::Person, string> setter,", code, StringComparison.Ordinal);
-		Assert.Contains("bindingSetter = setter;", code, StringComparison.Ordinal);
+		// Label.TextProperty is a BindableProperty<string>: SetBinding passes the setter to a TwoWayBindingSlim, and creates
+		// a OneWayBindingSlim, which takes no setter, in the default mode of the property.
+		if (call.Contains("Binding.Create", StringComparison.Ordinal))
+			Assert.Contains("bindingSetter = setter;", code, StringComparison.Ordinal);
+		else
+			Assert.Equal(call.Contains("TwoWay", StringComparison.Ordinal), code.Contains("setter: setter,", StringComparison.Ordinal));
 		Assert.DoesNotContain(".ReadOnlySetter;", code, StringComparison.Ordinal);
 		Assert.DoesNotContain("source.Name = value", code, StringComparison.Ordinal);
 	}
@@ -2460,8 +2467,15 @@ public class MethodCallTests
 		AssertExtensions.AssertNoDiagnostics(result);
 		Assert.NotNull(result.Binding);
 		Assert.False(result.Binding.HasBindBack);
-		var code = result.GeneratedFiles.Values.Single(file => file.Contains(".ReadOnlySetter;", StringComparison.Ordinal));
+		var code = result.GeneratedFiles.Values.Single(file => file.Contains("GeneratedBindingInterceptors", StringComparison.Ordinal)
+			&& file.Contains("InterceptsLocation", StringComparison.Ordinal));
 		Assert.DoesNotContain("ThrowIfNull(setter)", code, StringComparison.Ordinal);
+		// Without a mode that writes to the source, a slim binding only reads it; a TwoWay one has no setter, and reports the
+		// writes that the path can't take, as the TypedBinding that Binding.Create creates does.
+		var readOnlySetter = call.Contains("Binding.Create", StringComparison.Ordinal);
+		Assert.Equal(readOnlySetter, code.Contains(".ReadOnlySetter;", StringComparison.Ordinal));
+		Assert.Equal(!readOnlySetter, code.Contains("BindingSlim<", StringComparison.Ordinal));
+		Assert.Equal(call.Contains("TwoWay", StringComparison.Ordinal), code.Contains("setter: null,", StringComparison.Ordinal));
 	}
 
 	[Theory]

@@ -16,10 +16,12 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for <see cref="ControlTemplate"/>.</summary>
+		[BindableProperty<ControlTemplate>]
 		public static readonly BindableProperty ControlTemplateProperty = BindableProperty<ControlTemplate>.CreateCompatible(nameof(ControlTemplate), typeof(TemplatedView), null,
 			propertyChanged: TemplateUtilities.OnControlTemplateChanged);
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty IsClippedToBoundsProperty =
 			ClippedToBoundsElement.IsClippedToBoundsProperty;
 
@@ -44,6 +46,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>
@@ -64,6 +67,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="Padding" /> bindable property.
 		/// </summary>
+		[BindableProperty<Thickness>]
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <inheritdoc cref="IPaddingElement.Padding"/>

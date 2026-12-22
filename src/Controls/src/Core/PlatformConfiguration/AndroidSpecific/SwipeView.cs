@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class SwipeView
 	{
 		/// <summary>Bindable property for <see cref="SwipeTransitionMode"/>.</summary>
+		[BindableProperty<SwipeTransitionMode>]
 		public static readonly BindableProperty SwipeTransitionModeProperty = BindableProperty<SwipeTransitionMode>.CreateCompatible("SwipeTransitionMode", typeof(SwipeView), SwipeTransitionMode.Reveal);
 
 		/// <summary>Gets the swipe transition animation mode on Android.</summary>

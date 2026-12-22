@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <summary>Bindable property for attached property <c>IsContextActionsLegacyModeEnabled</c>.</summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsContextActionsLegacyModeEnabledProperty = BindableProperty<bool>.CreateCompatible("IsContextActionsLegacyModeEnabled", typeof(Maui.Controls.ViewCell), false, propertyChanged: OnIsContextActionsLegacyModeEnabledPropertyChanged);
 #pragma warning restore CS0618 // Type or member is obsolete
 

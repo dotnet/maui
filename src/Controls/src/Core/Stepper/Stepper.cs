@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 		bool _isRecoercing = false;
 
 		/// <summary>Bindable property for <see cref="Maximum"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MaximumProperty = BindableProperty<double>.CreateCompatible(nameof(Maximum), typeof(Stepper), 100.0,
 			validateValue: (bindable, value) => value >= ((Stepper)bindable).Minimum,
 			propertyChanged: (bindable, oldValue, newValue) =>
@@ -34,6 +35,7 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(nameof(Minimum), typeof(Stepper), 0.0,
 			validateValue: (bindable, value) => value <= ((Stepper)bindable).Maximum,
 			propertyChanged: (bindable, oldValue, newValue) =>
@@ -43,6 +45,7 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
+		[BindableProperty<double>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Stepper), 0.0, BindingMode.TwoWay,
 			coerceValue: (bindable, value) =>
 			{
@@ -84,6 +87,7 @@ namespace Microsoft.Maui.Controls
 		//'-log10(increment) + 4' as rounding digits gives us 4 significant decimal digits after the most significant one.
 		//If your increment uses more than 4 significant digits, you're holding it wrong.
 		/// <summary>Bindable property for <see cref="Increment"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty IncrementProperty = BindableProperty<double>.CreateCompatible(nameof(Increment), typeof(Stepper), 1.0,
 			propertyChanged: (b, o, n) => { ((Stepper)b).digits = (int)(-Math.Log10(n) + 4).Clamp(1, 15); });
 

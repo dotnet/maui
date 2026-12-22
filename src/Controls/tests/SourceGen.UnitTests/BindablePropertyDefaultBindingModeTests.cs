@@ -26,7 +26,7 @@ public class BindablePropertyDefaultBindingModeTests
 		Assert.Empty(mismatches);
 
 		var actual = fields
-			.Where(entry => entry.Declared is null && entry.Mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
+			.Where(entry => entry.Declared is null && entry.Mode is not BindingMode.OneWay)
 			.OrderBy(entry => entry.Key, StringComparer.Ordinal)
 			.Select(entry => $"{entry.Key}={entry.Mode}")
 			.ToArray();

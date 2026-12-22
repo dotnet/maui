@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls
 	public class TemplatedPage : Page, IControlTemplated
 	{
 		/// <summary>Bindable property for <see cref="ControlTemplate"/>.</summary>
+		[BindableProperty<ControlTemplate>]
 		public static readonly BindableProperty ControlTemplateProperty = BindableProperty<ControlTemplate>.CreateCompatible(nameof(ControlTemplate), typeof(TemplatedPage), null,
 			propertyChanged: TemplateUtilities.OnControlTemplateChanged);
 

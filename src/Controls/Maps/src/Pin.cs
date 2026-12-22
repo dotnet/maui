@@ -16,21 +16,27 @@ namespace Microsoft.Maui.Controls.Maps
 		public const string DefaultClusteringIdentifier = "maui_default_cluster";
 
 		/// <summary>Bindable property for <see cref="Type"/>.</summary>
+		[BindableProperty<PinType>]
 		public static readonly BindableProperty TypeProperty = BindableProperty<PinType>.CreateCompatible(nameof(Type), typeof(Pin), default(PinType));
 
 		/// <summary>Bindable property for <see cref="Location"/>.</summary>
+		[BindableProperty<Location>]
 		public static readonly BindableProperty LocationProperty = BindableProperty<Location?>.CreateCompatible(nameof(Location), typeof(Pin), default(Location));
 
 		/// <summary>Bindable property for <see cref="Address"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AddressProperty = BindableProperty<string?>.CreateCompatible(nameof(Address), typeof(Pin), default(string));
 
 		/// <summary>Bindable property for <see cref="Label"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty LabelProperty = BindableProperty<string?>.CreateCompatible(nameof(Label), typeof(Pin), default(string));
 
 		/// <summary>Bindable property for <see cref="ClusteringIdentifier"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ClusteringIdentifierProperty = BindableProperty<string>.CreateCompatible(nameof(ClusteringIdentifier), typeof(Pin), DefaultClusteringIdentifier);
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(ImageSource), typeof(Pin), default(ImageSource));
 
 		private object? _markerId;

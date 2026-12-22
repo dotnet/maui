@@ -16,18 +16,23 @@ namespace Microsoft.Maui.Controls.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for attached property <c>XConstraint</c>.</summary>
+		[BindableProperty<Compatibility.Constraint>]
 		public static readonly BindableProperty XConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("XConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>YConstraint</c>.</summary>
+		[BindableProperty<Compatibility.Constraint>]
 		public static readonly BindableProperty YConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("YConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>WidthConstraint</c>.</summary>
+		[BindableProperty<Compatibility.Constraint>]
 		public static readonly BindableProperty WidthConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("WidthConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>HeightConstraint</c>.</summary>
+		[BindableProperty<Compatibility.Constraint>]
 		public static readonly BindableProperty HeightConstraintProperty = BindableProperty<Compatibility.Constraint>.CreateCompatible("HeightConstraint", typeof(RelativeLayout), null, propertyChanged: ConstraintChanged);
 
 		/// <summary>Bindable property for attached property <c>BoundsConstraint</c>.</summary>
+		[BindableProperty<BoundsConstraint>]
 		public static readonly BindableProperty BoundsConstraintProperty = BindableProperty<BoundsConstraint>.CreateCompatible("BoundsConstraint", typeof(RelativeLayout), null);
 
 		readonly RelativeElementCollection _children;

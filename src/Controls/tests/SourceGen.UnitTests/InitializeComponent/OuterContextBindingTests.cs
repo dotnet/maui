@@ -446,7 +446,7 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		var xaml = Page(Body.Replace("""<DataTemplate x:DataType="local:Model">""", "<DataTemplate>", StringComparison.Ordinal));
 		var (_, generated) = Generate(xaml);
 		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.CollectionView, global::System.Windows.Input.ICommand?>", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Test.Model, global::Test.Model>", generated, StringComparison.Ordinal);
+		Assert.Contains("OneWayBindingSlim<global::Test.Model, object?>", generated, StringComparison.Ordinal);
 
 		var page = CreatePage(xaml);
 		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
@@ -873,7 +873,8 @@ public static class BindingSources
 		var (_, generated) = Generate(Page("""
 <Button x:Name="outer" Text="row" CommandParameter="{outer.Text}" />
 """), preview: false);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Button, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("OneWayBindingSlim<global::Microsoft.Maui.Controls.Button, object?>", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.SourcedBindingSlim(", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

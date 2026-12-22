@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="MinWindowHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinWindowHeightProperty =
 			BindableProperty<double>.CreateCompatible(nameof(MinWindowHeight), typeof(AdaptiveTrigger), -1d,
 				propertyChanged: OnMinWindowDimensionChanged);
@@ -44,6 +45,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="MinWindowWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinWindowWidthProperty =
 			BindableProperty<double>.CreateCompatible(nameof(MinWindowWidth), typeof(AdaptiveTrigger), -1d,
 				propertyChanged: OnMinWindowDimensionChanged);

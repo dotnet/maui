@@ -43,21 +43,25 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="AngleX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty AngleXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(AngleX), typeof(SkewTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="AngleY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty AngleYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(AngleY), typeof(SkewTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterX), typeof(SkewTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterY), typeof(SkewTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);

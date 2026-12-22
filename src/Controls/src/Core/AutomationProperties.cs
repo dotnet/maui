@@ -8,20 +8,25 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <c>HelpText</c>.</summary>
 		[Obsolete("Use SemanticProperties.Hint instead. See the conceptual docs about accessibility for more information.")]
+		[BindableProperty<string>]
 		public static readonly BindableProperty HelpTextProperty = BindableProperty<string>.CreateCompatible("HelpText", typeof(AutomationProperties), default(string));
 
 		/// <summary>Bindable property for <c>IsInAccessibleTree</c>.</summary>
+		[BindableProperty<bool?>]
 		public static readonly BindableProperty IsInAccessibleTreeProperty = BindableProperty<bool?>.CreateCompatible("IsInAccessibleTree", typeof(AutomationProperties), default);
 
 		/// <summary>Bindable property for <c>ExcludedWithChildren</c>.</summary>
+		[BindableProperty<bool?>]
 		public static readonly BindableProperty ExcludedWithChildrenProperty = BindableProperty<bool?>.CreateCompatible("ExcludedWithChildren", typeof(AutomationProperties), default);
 
 		/// <summary>Bindable property for <c>LabeledBy</c>.</summary>
 		[Obsolete("Use a SemanticProperties.Description binding instead. See the conceptual docs about accessibility for more information.")]
+		[BindableProperty<VisualElement>]
 		public static readonly BindableProperty LabeledByProperty = BindableProperty<VisualElement>.CreateCompatible("LabeledBy", typeof(AutomationProperties), default(VisualElement));
 
 		/// <summary>Bindable property for <c>Name</c>.</summary>
 		[Obsolete("Use SemanticProperties.Description instead. See the conceptual docs about accessibility for more information.")]
+		[BindableProperty<string>]
 		public static readonly BindableProperty NameProperty = BindableProperty<string>.CreateCompatible("Name", typeof(AutomationProperties), default(string));
 
 		/// <summary>Returns the help text, if any, for the bindable object.</summary>

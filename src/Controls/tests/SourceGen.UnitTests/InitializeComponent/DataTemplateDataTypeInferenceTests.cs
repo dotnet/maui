@@ -76,8 +76,8 @@ public sealed class ItemsExtension : IMarkupExtension
 }
 """;
 
-	const string ItemBinding = "TypedBinding<global::Test.ItemViewModel, string>";
-	const string PageBinding = "TypedBinding<global::Test.PageViewModel, string>";
+	const string ItemBinding = "BindingSlim<global::Test.ItemViewModel, string>";
+	const string PageBinding = "BindingSlim<global::Test.PageViewModel, string>";
 
 	static (GeneratorDriverRunResult result, string? generated) RunWithInferenceOption(string xaml, bool? enabled, string noWarn = "")
 	{
@@ -143,7 +143,7 @@ public sealed class ItemsExtension : IMarkupExtension
 		Assert.Equal(Array.FindIndex(xaml.Split('\n'), line => line.Contains("<DataTemplate", StringComparison.Ordinal)),
 			diagnostic.Location.GetLineSpan().StartLinePosition.Line);
 		Assert.NotNull(generated);
-		Assert.Contains($"TypedBinding<global::{explicitType}, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"BindingSlim<global::{explicitType}, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
 	}
 
@@ -166,7 +166,7 @@ public sealed class ItemsExtension : IMarkupExtension
 		var (result, generated) = RunWithInferenceOption(xaml, enabled, noWarn);
 
 		Assert.NotNull(generated);
-		Assert.Contains($"TypedBinding<global::Test.{dataType.Substring("local:".Length)}, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"BindingSlim<global::Test.{dataType.Substring("local:".Length)}, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2047");
 	}
 
@@ -292,7 +292,7 @@ $"""
 		var (result, generated) = RunGenerator(xaml, Code);
 
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ItemGroup, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ItemGroup, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
 	}
 
@@ -324,7 +324,7 @@ $"""
 
 		Assert.NotNull(generated);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2024");
-		Assert.Equal(2, Count(generated!, "TypedBinding<global::Test.ItemGroup, string>"));
+		Assert.Equal(2, Count(generated!, "BindingSlim<global::Test.ItemGroup, string>"));
 		Assert.Contains(ItemBinding, generated, StringComparison.Ordinal);
 	}
 
@@ -421,7 +421,7 @@ $"""
 
 		Assert.NotNull(generated);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2024");
-		Assert.Contains("TypedBinding<global::Test.ItemGroup, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ItemGroup, string>", generated, StringComparison.Ordinal);
 		Assert.Contains(ItemBinding, generated, StringComparison.Ordinal);
 	}
 
@@ -442,8 +442,9 @@ $"""
 """);
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain(ItemBinding, generated, StringComparison.Ordinal);
-		Assert.Contains(PageBinding, generated, StringComparison.Ordinal);
+		// A binding with a Source reads the type of the source.
+		Assert.DoesNotContain("<global::Test.ItemViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -462,7 +463,8 @@ $"""
 """);
 		var (result, generated) = RunWithInferenceOption(xaml, enabled);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2047");
 	}

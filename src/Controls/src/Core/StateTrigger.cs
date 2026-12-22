@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsActive"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsActiveProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsActive), typeof(StateTrigger), false,
 				propertyChanged: OnIsActiveChanged);

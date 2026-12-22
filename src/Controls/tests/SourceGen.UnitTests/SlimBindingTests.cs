@@ -96,9 +96,9 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData(", Mode=OneWayToSource", "OneWayToSourceBindingSlim", false, false, true)]
 	public void EmitsOnlyWhatTheModeNeeds(string mode, string type, bool reads, bool observes, bool writes)
 	{
-		var generated = Generate($"<local:Gauge Text=\"{{Binding Name{mode}}}\" />");
+		var generated = Generate($"<Label Text=\"{{Binding Name{mode}}}\" />");
 
-		Assert.Contains($"global::TestApp.Gauge.TextProperty, {Slim(type)}string>(", generated, StringComparison.Ordinal);
+		Assert.Contains($"global::Microsoft.Maui.Controls.Label.TextProperty, {Slim(type)}string>(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(".Create(", generated, StringComparison.Ordinal);
 		Assert.Equal(reads, generated.Contains("getter: static source => source.Name", StringComparison.Ordinal));
 		Assert.Equal(observes, generated.Contains("listeners.Listen(source, \"Name\");", StringComparison.Ordinal));
@@ -130,11 +130,63 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[Fact]
 	public void NestedPathObservesEveryObject()
 	{
-		var generated = Generate("<local:Gauge Text=\"{Binding Child.Name}\" />");
+		var generated = Generate("<Label Text=\"{Binding Child.Name}\" />");
 
 		Assert.Contains($"{Slim("OneWayBindingSlim")}string?>(", generated, StringComparison.Ordinal);
 		Assert.Contains("listenerCount: 2,", generated, StringComparison.Ordinal);
 		Assert.Contains("listeners.Listen(source, \"Child\");", generated, StringComparison.Ordinal);
+	}
+
+	// The object properties of Controls, such as CommandParameter, declare their value type. A value type is boxed, as a
+	// TypedBinding would box it.
+	[Theory]
+	[InlineData("<Button CommandParameter=\"{Binding Child}\" />", "getter: static source => source.Child,")]
+	[InlineData("<Button CommandParameter=\"{Binding Count}\" />", "getter: static source => source.Count,")]
+	[InlineData("<CollectionView SelectionChangedCommandParameter=\"{Binding Item}\" />", "getter: static source => source.Item,")]
+	public void ObjectPropertyOfControlsCreatesASlimBinding(string control, string getter)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"{Slim("OneWayBindingSlim")}object?>(", generated, StringComparison.Ordinal);
+		Assert.Contains(getter, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// The default mode of SelectedItem is TwoWay: the setter writes back only an instance of the source property's type, or
+	// null, as a TypedBinding does.
+	[Theory]
+	[InlineData("<CollectionView SelectedItem=\"{Binding Child}\" />", "TwoWayBindingSlim", "global::TestApp.Model", "source.Child = (global::TestApp.Model?)value;")]
+	[InlineData("<Picker SelectedItem=\"{Binding Item}\" />", "TwoWayBindingSlim", "global::TestApp.Item", "source.Item = (global::TestApp.Item)value!;")]
+	[InlineData("<ListView SelectedItem=\"{Binding Item}\" />", "OneWayToSourceBindingSlim", "global::TestApp.Item", "source.Item = (global::TestApp.Item)value!;")]
+	public void SelectedItemWritesBackAnInstanceOfTheSourceType(string control, string slim, string type, string assignment)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"{Slim(slim)}object?>(", generated, StringComparison.Ordinal);
+		Assert.Contains($"if (value is not (null or {type}))", generated, StringComparison.Ordinal);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SelectedItemsBindsTwoWayWithoutConverting()
+	{
+		var generated = Generate("<CollectionView SelectedItems=\"{Binding Tags, Mode=TwoWay}\" />");
+
+		Assert.Contains($"{Slim("TwoWayBindingSlim")}global::System.Collections.Generic.IList<object>>(", generated, StringComparison.Ordinal);
+		Assert.Contains("source.Tags = value;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// "." binds the source itself, which no change of the source replaces.
+	[Fact]
+	public void SelfPathReadsTheSource()
+	{
+		var generated = Generate("<Button CommandParameter=\"{Binding .}\" />");
+
+		Assert.Contains($"{Slim("OneWayBindingSlim")}object?>(", generated, StringComparison.Ordinal);
+		Assert.Contains("getter: static source => source,", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -143,21 +195,21 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<CollectionView SelectedItem=\"{Binding Name}\" />")]
 	// A value converted to an inferred type couldn't be converted to the actual one.
 	[InlineData("<Slider Value=\"{Binding Count}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Name, FallbackValue=None}\" />")]
+	[InlineData("<Label Text=\"{Binding Name, FallbackValue=None}\" />")]
 	// The runtime formats the value that the converter returns, and a parameter is only passed to a converter.
-	[InlineData("<local:Gauge Text=\"{Binding Count, Converter={x:Static local:Doubler.Instance}, StringFormat='{0}'}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Count, ConverterParameter=1}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Count, Converter={x:Static local:Doubler.Instance}, ConverterCulture=de-DE}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Name, StringFormat='{0}', TargetNullValue=None}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, Converter={x:Static local:Doubler.Instance}, StringFormat='{0}'}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, ConverterParameter=1}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, Converter={x:Static local:Doubler.Instance}, ConverterCulture=de-DE}\" />")]
+	[InlineData("<Label Text=\"{Binding Name, StringFormat='{0}', TargetNullValue=None}\" />")]
 	// A TwoWay binding would write the formatted value back, and a property of another type converts the formatted string.
 	[InlineData("<Entry Text=\"{Binding Name, StringFormat='{0}'}\" />")]
 	[InlineData("<local:Gauge Level=\"{Binding Count, StringFormat='{0}'}\" />")]
 	// The runtime catches the FormatException of these formats, and shows the unformatted value.
-	[InlineData("<local:Gauge Text=\"{Binding Count, StringFormat='{0:Q}'}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Count, StringFormat='{0} {1}'}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Count, StringFormat='{0'}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding Tags, StringFormat='{0:N2}'}\" />")]
-	[InlineData("<local:Gauge Text=\"{Binding ReadOnlyName, Mode=TwoWay}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, StringFormat='{0:Q}'}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, StringFormat='{0} {1}'}\" />")]
+	[InlineData("<Label Text=\"{Binding Count, StringFormat='{0'}\" />")]
+	[InlineData("<Label Text=\"{Binding Tags, StringFormat='{0:N2}'}\" />")]
+	[InlineData("<Label Text=\"{Binding ReadOnlyName, Mode=TwoWay}\" />")]
 	[InlineData("<local:Gauge Level=\"{Binding Count, Mode=TwoWay}\" />")]
 	// The initializer of OpaqueModeProperty doesn't tell its default mode, which the TypedBinding resolves.
 	[InlineData("<local:Gauge OpaqueMode=\"{Binding Name}\" />")]
@@ -172,13 +224,14 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 	// The getter formats the value as string.Format would, with the current culture: an interpolated string boxes no value.
 	[Theory]
-		[InlineData("<local:Gauge Text=\"{Binding Count, StringFormat='{0:N2} items'}\" />", "string", "$\"{source.Count:N2} items\"")]
-	[InlineData("<local:Gauge Text=\"{Binding Count, StringFormat='{0,-5:X}'}\" />", "string", "$\"{source.Count,-5:X}\"")]
-	[InlineData("<local:Gauge Text=\"{Binding Name, StringFormat='{{{0}}}&quot;'}\" />", "string", "$\"{{{source.Name}}}\\\"\"")]
-	[InlineData("<local:Gauge Text=\"{Binding Child.Count, StringFormat='Count: {0}'}\" />", "string", "$\"Count: {(source.Child?.Count ?? default)}\"")]
-	[InlineData("<local:Gauge Text=\"{Binding Item, StringFormat='{0:N2}', Mode=OneTime}\" />", "string", "$\"{source.Item:N2}\"")]
+		[InlineData("<Label Text=\"{Binding Count, StringFormat='{0:N2} items'}\" />", "string", "$\"{source.Count:N2} items\"")]
+	[InlineData("<Label Text=\"{Binding Count, StringFormat='{0,-5:X}'}\" />", "string", "$\"{source.Count,-5:X}\"")]
+	[InlineData("<Label Text=\"{Binding Name, StringFormat='{{{0}}}&quot;'}\" />", "string", "$\"{{{source.Name}}}\\\"\"")]
+	[InlineData("<Label Text=\"{Binding Child.Count, StringFormat='Count: {0}'}\" />", "string", "$\"Count: {(source.Child?.Count ?? default)}\"")]
+	[InlineData("<Label Text=\"{Binding Item, StringFormat='{0:N2}', Mode=OneTime}\" />", "string", "$\"{source.Item:N2}\"")]
+	[InlineData("<Button CommandParameter=\"{Binding Name, StringFormat='Hello {0}'}\" />", "object", "$\"Hello {source.Name}\"")]
 	// A format that starts with a placeholder escapes it with "{}".
-	[InlineData("<local:Gauge Text=\"{Binding Name, StringFormat='{}{0} Color'}\" />", "string", "$\"{source.Name} Color\"")]
+	[InlineData("<Label Text=\"{Binding Name, StringFormat='{}{0} Color'}\" />", "string", "$\"{source.Name} Color\"")]
 	public void StringFormatIsCompiledIntoTheGetter(string control, string type, string getter)
 	{
 		var generated = Generate(control);
@@ -192,20 +245,35 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[Fact]
 	public void OneWayToSourceIgnoresTheStringFormat()
 	{
-		var generated = Generate("<local:Gauge Text=\"{Binding Name, StringFormat='Hello {0}', Mode=OneWayToSource}\" />");
+		var generated = Generate("<Label Text=\"{Binding Name, StringFormat='Hello {0}', Mode=OneWayToSource}\" />");
 
 		Assert.Contains($"{Slim("OneWayToSourceBindingSlim")}string>(", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("Hello", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
-	// Declared by the attribute.
+	// Declared by the attribute, and inferred from the CLR property.
 	[InlineData("<local:Gauge Declared=\"{Binding Count}\" />", "OneWayBindingSlim", "double")]
+	[InlineData("<Switch IsToggled=\"{Binding Enabled}\" />", "TwoWayBindingSlim", "bool")]
 	public void NongenericFieldOfAKnownTypeCreatesASlimBinding(string control, string slim, string type)
 	{
 		var generated = Generate(control);
 
 		Assert.Contains($"{Slim(slim)}{type}>(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// A binding of the binding context reads the context of the parent, whose x:DataType is in scope even when the
+	// element declares its own.
+	[Theory]
+	[InlineData("<Label BindingContext=\"{Binding Child}\" />")]
+	[InlineData("<Label BindingContext=\"{Binding Child}\" x:DataType=\"local:Model\" Text=\"{Binding Name}\" />")]
+	public void BindingContextCreatesASlimBinding(string control)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"global::Microsoft.Maui.Controls.BindableObject.BindingContextProperty, {Slim("OneWayBindingSlim")}object?>(", generated, StringComparison.Ordinal);
+		Assert.Contains("getter: static source => source.Child", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
@@ -215,19 +283,19 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	// A binding with a source reads the type that a TypedBinding would, and is applied to the source instead of the binding
 	// context.
 	[Theory]
-	[InlineData("<Label x:Name=\"other\" /><local:Gauge Text=\"{Binding Text, Source={x:Reference other}}\" />",
+	[InlineData("<Label x:Name=\"other\" /><Label Text=\"{Binding Text, Source={x:Reference other}}\" />",
 		"OneWayBindingSlim<global::Microsoft.Maui.Controls.Label, string>", "getter: static source => source.Text")]
-	[InlineData("<local:Gauge Text=\"{Binding StyleId, Source={RelativeSource Self}}\" />",
-		"OneWayBindingSlim<global::TestApp.Gauge, string>", "getter: static source => source.StyleId")]
-	[InlineData("<local:Gauge Text=\"{Binding Title, Source={RelativeSource AncestorType={x:Type ContentPage}}}\" />",
+	[InlineData("<Label Text=\"{Binding StyleId, Source={RelativeSource Self}}\" />",
+		"OneWayBindingSlim<global::Microsoft.Maui.Controls.Label, string>", "getter: static source => source.StyleId")]
+	[InlineData("<Label Text=\"{Binding Title, Source={RelativeSource AncestorType={x:Type ContentPage}}}\" />",
 		"OneWayBindingSlim<global::Microsoft.Maui.Controls.ContentPage, string>", "getter: static source => source.Title")]
 	[InlineData("<local:Gauge Caption=\"{Binding Title, Source={RelativeSource AncestorType={x:Type ContentPage}, AncestorLevel=2}}\" />",
 		"TwoWayBindingSlim<global::Microsoft.Maui.Controls.ContentPage, string>", "source.Title = value")]
-	[InlineData("<local:Gauge Text=\"{Binding Name, Source={RelativeSource AncestorType={x:Type local:Model}}}\" />",
+	[InlineData("<Label Text=\"{Binding Name, Source={RelativeSource AncestorType={x:Type local:Model}}}\" />",
 		"OneWayBindingSlim<global::TestApp.Model, string>", "getter: static source => source.Name")]
-	[InlineData("<local:Gauge Text=\"{Binding Name, Source={x:Static local:Model.Shared}}\" />",
+	[InlineData("<Label Text=\"{Binding Name, Source={x:Static local:Model.Shared}}\" />",
 		"OneWayBindingSlim<global::TestApp.Model, string>", "getter: static source => source.Name")]
-	[InlineData("<Label x:Name=\"other\" /><local:Gauge Text=\"{Binding BindingContext.Name, Source={x:Reference other}}\" />",
+	[InlineData("<Label x:Name=\"other\" /><Label Text=\"{Binding BindingContext.Name, Source={x:Reference other}}\" />",
 		"OneWayBindingSlim<global::Microsoft.Maui.Controls.Label, string?>", "listeners.Listen(source, \"BindingContext\");")]
 	public void BindingWithASourceCreatesASourcedSlimBinding(string controls, string slim, string expected)
 	{
@@ -239,9 +307,28 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void TemplatedParentIsTheTargetTypeOfTheTemplate()
+	{
+		var generated = Generate("""
+			<ContentView>
+				<ContentView.ControlTemplate>
+					<ControlTemplate TargetType="local:Gauge">
+						<Label Text="{Binding Caption, Source={RelativeSource TemplatedParent}}" />
+					</ControlTemplate>
+				</ContentView.ControlTemplate>
+			</ContentView>
+			""");
+
+		Assert.Contains($"new {Internals}OneWayBindingSlim<global::TestApp.Gauge, string>(", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent", generated, StringComparison.Ordinal);
+		Assert.Contains(Sourced, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	// Only a TypedBinding converts the value.
-	[InlineData("<Label x:Name=\"other\" /><local:Gauge Text=\"{Binding Text, Source={x:Reference other}, FallbackValue=None}\" />", "CreateTypedBindingFrom_")]
+	[InlineData("<Label x:Name=\"other\" /><Label Text=\"{Binding Text, Source={x:Reference other}, FallbackValue=None}\" />", "CreateTypedBindingFrom_")]
 	// The source of a relative source in a style is unknown, so a Binding reads it.
 	[InlineData("<Label><Label.Style><Style TargetType=\"Label\"><Setter Property=\"Text\" Value=\"{Binding StyleId, Source={RelativeSource Self}}\" /></Style></Label.Style></Label>", "new global::Microsoft.Maui.Controls.Binding(")]
 	public void BindingWithASourceThatOnlyAnotherBindingSupports(string controls, string expected)
@@ -254,13 +341,14 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 	// A C# expression is the getter of a slim binding, which observes the members that it reads.
 	[Theory]
-	[InlineData("<local:Gauge Text=\"{Name}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Name,")]
-	[InlineData("<local:Gauge Text=\"{$'{Count} items'}\" />", "OneWayBindingSlim", "string?", "getter: static __source => $\"{__source.Count} items\",")]
-	[InlineData("<local:Gauge Text=\"{Format('a')}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Format(\"a\"),")]
-	[InlineData("<local:Gauge Text=\"{Child?.Name}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Child?.Name,")]
+	[InlineData("<Label Text=\"{Name}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Name,")]
+	[InlineData("<Label Text=\"{$'{Count} items'}\" />", "OneWayBindingSlim", "string?", "getter: static __source => $\"{__source.Count} items\",")]
+	[InlineData("<Label Text=\"{Format('a')}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Format(\"a\"),")]
+	[InlineData("<Label Text=\"{Child?.Name}\" />", "OneWayBindingSlim", "string?", "getter: static __source => __source.Child?.Name,")]
 	[InlineData("<local:Gauge Level=\"{Count * 2}\" />", "OneWayBindingSlim", "double", "getter: static __source => __source.Count * 2,")]
+	[InlineData("<Button CommandParameter=\"{Count}\" />", "OneWayBindingSlim", "object?", "getter: static __source => __source.Count,")]
 	// The getter captures the members of the page.
-	[InlineData("<local:Gauge Text=\"{Prefix + Name}\" />", "OneWayBindingSlim", "string?", "getter: __source => Prefix + __source.Name,")]
+	[InlineData("<Label Text=\"{Prefix + Name}\" />", "OneWayBindingSlim", "string?", "getter: __source => Prefix + __source.Name,")]
 	// The default mode of Caption is TwoWay: the member or the BindBack method is the setter.
 	[InlineData("<local:Gauge Caption=\"{Name}\" />", "TwoWayBindingSlim", "string", "setter: (__source, __value) => __source.Name = __value")]
 	[InlineData("<local:Gauge Caption=\"{Format('a'), BindBack=SetName}\" />", "TwoWayBindingSlim", "string", "setter: (__source, __value) => __source.SetName(__value)")]
@@ -278,7 +366,7 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[Fact]
 	public void ExpressionOfANamedElementIsAppliedToTheElement()
 	{
-		var generated = Generate("<VerticalStackLayout><Label x:Name=\"other\" /><local:Gauge Text=\"{other.Text}\" /></VerticalStackLayout>");
+		var generated = Generate("<VerticalStackLayout><Label x:Name=\"other\" /><Label Text=\"{other.Text}\" /></VerticalStackLayout>");
 
 		Assert.Contains($"global::Microsoft.Maui.Controls.IBinding sourcedBindingSlim = new {Internals}OneWayBindingSlim<global::Microsoft.Maui.Controls.Label, string?>(", generated, StringComparison.Ordinal);
 		Assert.Contains($"new {Internals}SourcedBindingSlim(sourcedBindingSlim, ", generated, StringComparison.Ordinal);
@@ -290,7 +378,7 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Slider Value=\"{Count}\" />")]
 	// A TypedBinding gives a missing object of the path the default value of the property, which a getter can't.
 	[InlineData("<local:Gauge Level=\"{Child?.Count}\" />")]
-	[InlineData("<local:Gauge Text=\"{Child.Name}\" />")]
+	[InlineData("<Label Text=\"{Child.Name}\" />")]
 	// The initializer of OpaqueModeProperty doesn't tell its default mode.
 	[InlineData("<local:Gauge OpaqueMode=\"{Name}\" />")]
 	public void OtherExpressionsCreateATypedBinding(string control)
@@ -299,6 +387,45 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		Assert.Contains("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	// The value of a setter is a slim binding of its property, of which the setter applies a copy to each target.
+	[Theory]
+	[InlineData("<Label><Label.Style><Style TargetType=\"Label\"><Setter Property=\"Text\" Value=\"{Binding Name}\" /></Style></Label.Style></Label>",
+		"OneWayBindingSlim", "string", "getter: static source => source.Name,")]
+	[InlineData("<Label><Label.Triggers><Trigger TargetType=\"Label\" Property=\"IsEnabled\" Value=\"False\"><Setter Property=\"Text\" Value=\"{Binding Name}\" /></Trigger></Label.Triggers></Label>",
+		"OneWayBindingSlim", "string", "getter: static source => source.Name,")]
+	[InlineData("<Label><VisualStateManager.VisualStateGroups><VisualStateGroup><VisualState x:Name=\"Selected\"><VisualState.Setters><Setter Property=\"SemanticProperties.Description\" Value=\"{Binding Name, StringFormat='{0}, Selected'}\" /></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups></Label>",
+		"OneWayBindingSlim", "string", "getter: static source => $\"{source.Name}, Selected\"")]
+	[InlineData("<Label><Label.Style><Style TargetType=\"Label\"><Setter Property=\"Text\"><Binding Path=\"Name\" Mode=\"OneTime\" /></Setter></Style></Label.Style></Label>",
+		"OneTimeBindingSlim", "string", "getter: static source => source.Name")]
+	// The default mode of the setter's property, TwoWay for Entry.Text.
+	[InlineData("<Entry><Entry.Style><Style TargetType=\"Entry\"><Setter Property=\"Text\" Value=\"{Binding Name}\" /></Style></Entry.Style></Entry>",
+		"TwoWayBindingSlim", "string", "source.Name = value")]
+	public void SetterValueIsASlimBindingOfItsProperty(string control, string slim, string type, string expected)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"global::Microsoft.Maui.Controls.IBinding iBinding = {Slim(slim)}{type}>(", generated, StringComparison.Ordinal);
+		Assert.Contains(expected, generated, StringComparison.Ordinal);
+		Assert.Contains(".Value = (object)iBinding1;", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
+	}
+
+	// The binding that OnPlatform selects at compile time, as the sample-content template's visual states do.
+	[Theory]
+	[InlineData("net10.0-android", "getter: static source => source.Name,")]
+	[InlineData("net10.0-ios", "getter: static source => $\"{source.Name}, Selected\"")]
+	public void SetterValueSelectedByOnPlatformIsASlimBinding(string targetFramework, string expected)
+	{
+		var (result, generated) = RunGenerator(Page("<Label><VisualStateManager.VisualStateGroups><VisualStateGroup><VisualState x:Name=\"Selected\"><VisualState.Setters><Setter Property=\"SemanticProperties.Description\" Value=\"{OnPlatform Default={Binding Name}, iOS={Binding Name, StringFormat='{0}, Selected'}}\" /></VisualState.Setters></VisualState></VisualStateGroup></VisualStateManager.VisualStateGroups></Label>"),
+			Code, targetFramework: targetFramework);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains($"{Slim("OneWayBindingSlim")}string>(", generated, StringComparison.Ordinal);
+		Assert.Contains(expected, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateTypedBindingFrom_", generated, StringComparison.Ordinal);
 	}
 
 	// A binding of a MultiBinding updates a property of type object of the multi-binding, in the mode of the multi-binding, or
@@ -360,7 +487,7 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[Fact]
 	public void IncrementalHotReloadCreatesATypedBinding()
 	{
-		var (_, generated) = RunGenerator(Page("<VerticalStackLayout><local:Gauge Text=\"{Binding Name}\" /><local:Gauge Text=\"{Name}\" /></VerticalStackLayout>"), Code, enableIncrementalHotReload: true);
+		var (_, generated) = RunGenerator(Page("<VerticalStackLayout><Label Text=\"{Binding Name}\" /><Label Text=\"{Name}\" /></VerticalStackLayout>"), Code, enableIncrementalHotReload: true);
 
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);

@@ -8,11 +8,13 @@
 		/// <summary>
 		/// Bindable property for <see cref="Modifiers"/>.
 		/// </summary>
+		[BindableProperty<KeyboardAcceleratorModifiers>]
 		public static readonly BindableProperty ModifiersProperty = BindableProperty<KeyboardAcceleratorModifiers>.CreateCompatible(nameof(Modifiers), typeof(KeyboardAccelerator), KeyboardAcceleratorModifiers.None);
 
 		/// <summary>
 		/// Bindable property for <see cref="Key"/>.
 		/// </summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty KeyProperty = BindableProperty<string?>.CreateCompatible(nameof(Key), typeof(KeyboardAccelerator), null);
 
 		/// <summary>

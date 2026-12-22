@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls
 	public partial class TabbedPage : MultiPage<Page>, IBarElement, IElementConfiguration<TabbedPage>, ITabbedView
 	{
 		/// <summary>Bindable property for <see cref="TabBarDisplayMode"/>.</summary>
+		[BindableProperty<TabBarDisplayMode>]
 		public static readonly BindableProperty TabBarDisplayModeProperty =
 			BindableProperty<TabBarDisplayMode>.CreateCompatible(nameof(TabBarDisplayMode), typeof(TabbedPage),
 				TabBarDisplayMode.Default, validateValue: static (_, value) => IsValidTabBarDisplayMode(value));
@@ -32,29 +33,37 @@ namespace Microsoft.Maui.Controls
 			mode >= TabBarDisplayMode.Default && mode <= TabBarDisplayMode.Sidebar;
 
 		/// <summary>Bindable property for <see cref="BarBackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarBackgroundColorProperty = BarElement.BarBackgroundColorProperty;
 
 		/// <summary>Bindable property for <see cref="BarBackground"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty BarBackgroundProperty = BarElement.BarBackgroundProperty;
 
 		/// <summary>Bindable property for <see cref="BarTextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarTextColorProperty = BarElement.BarTextColorProperty;
 
 		/// <summary>Bindable property for <see cref="UnselectedTabColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty UnselectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(UnselectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for <see cref="SelectedTabColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty SelectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SelectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for attached property <c>BadgeText</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BadgeTextProperty =
 			BindableProperty<string>.CreateCompatible("BadgeText", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeColorProperty =
 			BindableProperty<Color>.CreateCompatible("BadgeColor", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeTextColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeTextColorProperty =
 			BindableProperty<Color>.CreateCompatible("BadgeTextColor", typeof(TabbedPage), null);
 
