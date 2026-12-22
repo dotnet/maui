@@ -108,6 +108,80 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(DependencyProperty.UnsetValue, values.Reset);
 		}
 
+		[Theory]
+		[InlineData(16, 32, 1.1)]
+		[InlineData(32, 16, 1.1)]
+		[InlineData(16, 32, 0)]
+		public async Task LineHeightTracksFontSize(double initialSize, double newSize, double lineHeight)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub
+				{
+					Text = "The quick brown fox jumps over the lazy dog and runs away.",
+					Font = Font.SystemFontOfSize(initialSize),
+					LineHeight = lineHeight
+				};
+				var reference = new LabelStub
+				{
+					Text = label.Text,
+					Font = Font.SystemFontOfSize(newSize),
+					LineHeight = lineHeight
+				};
+				var handler = CreateHandler(label);
+				var referenceHandler = CreateHandler(reference);
+				var constraint = new global::Windows.Foundation.Size(600, double.PositiveInfinity);
+				handler.PlatformView.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+				referenceHandler.PlatformView.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+				handler.PlatformView.Measure(constraint);
+
+				label.Font = Font.SystemFontOfSize(newSize);
+				handler.UpdateValue(nameof(ILabel.Font));
+
+				Assert.Equal(newSize, handler.PlatformView.FontSize);
+				Assert.Equal(referenceHandler.PlatformView.LineHeight, handler.PlatformView.LineHeight);
+				handler.PlatformView.Measure(constraint);
+				referenceHandler.PlatformView.Measure(constraint);
+				Assert.True(referenceHandler.PlatformView.DesiredSize.Height > 0);
+				Assert.Equal(referenceHandler.PlatformView.DesiredSize.Height, handler.PlatformView.DesiredSize.Height);
+			});
+		}
+
+		[Fact]
+		public async Task FontChangePreservesNativeLineHeightWhenUnset()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Test", Font = Font.SystemFontOfSize(16) };
+				var handler = CreateHandler(label);
+				handler.PlatformView.LineHeight = 42;
+
+				label.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+
+				Assert.Equal(42, handler.PlatformView.LineHeight);
+			});
+		}
+
+		[Fact]
+		public async Task FontChangeUsesCustomLineHeightMapping()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Test", Font = Font.SystemFontOfSize(16), LineHeight = 1.1 };
+				var mapper = new PropertyMapper<ILabel, LabelHandler>(LabelHandler.Mapper);
+				mapper.AppendToMapping(nameof(ILabel.LineHeight), (handler, view) =>
+					handler.PlatformView.LineHeight = handler.PlatformView.FontSize * view.LineHeight + 10);
+				var handler = new LabelHandler(mapper);
+				InitializeViewHandler(label, handler);
+
+				label.Font = Font.SystemFontOfSize(32);
+				handler.UpdateValue(nameof(ILabel.Font));
+
+				Assert.Equal(32 * label.LineHeight + 10, handler.PlatformView.LineHeight, 4);
+			});
+		}
+
 		TextBlock GetPlatformLabel(LabelHandler labelHandler) =>
 			labelHandler.PlatformView;
 

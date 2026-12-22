@@ -68,6 +68,9 @@ namespace Microsoft.Maui.Handlers
 			var fontManager = handler.GetRequiredService<IFontManager>();
 
 			handler.PlatformView?.UpdateFont(label, fontManager);
+
+			if (label.LineHeight >= 0)
+				handler.UpdateValue(nameof(ILabel.LineHeight));
 		}
 
 		public static void MapHorizontalTextAlignment(ILabelHandler handler, ILabel label) =>
