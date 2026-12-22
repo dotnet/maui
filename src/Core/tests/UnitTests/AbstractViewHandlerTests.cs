@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -205,6 +206,74 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void InvokeFrameDoesNotBoxTheBuiltInBoxViewFrame()
+		{
+			var handler = CreateBoxViewHandler();
+			var frame = new Rect(1, 2, 3, 4);
+
+			for (var i = 0; i < 100; i++)
+				ViewHandler.InvokeFrame(handler, frame);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < 100; i++)
+				ViewHandler.InvokeFrame(handler, frame);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			GC.KeepAlive(handler);
+			Assert.Equal(0, allocated);
+		}
+
+		[Fact]
+		public void InvokeFrameGivesTheFrameToACustomizedBoxViewCommand()
+		{
+			var previousMapper = ShapeViewHandler.CommandMapper;
+			object received = null;
+			var mapper = new CommandMapper<IShapeView, IShapeViewHandler>(previousMapper);
+			mapper.AppendToMapping(nameof(IView.Frame), (_, _, args) => received = args);
+			ShapeViewHandler.CommandMapper = mapper;
+			try
+			{
+				var handler = CreateBoxViewHandler();
+				var frame = new Rect(1, 2, 3, 4);
+
+				ViewHandler.InvokeFrame(handler, frame);
+
+				Assert.Equal(frame, Assert.IsType<Rect>(received));
+			}
+			finally
+			{
+				ShapeViewHandler.CommandMapper = previousMapper;
+			}
+		}
+
+		[Fact]
+		public void InvokeFrameGivesTheFrameToADerivedBoxViewHandler()
+		{
+			var handler = new InvokeRecordingBoxViewHandler();
+			var frame = new Rect(1, 2, 3, 4);
+
+			ViewHandler.InvokeFrame(handler, frame);
+
+			Assert.Equal(frame, Assert.IsType<Rect>(handler.FrameArgs));
+		}
+
+		static BoxViewHandler CreateBoxViewHandler()
+		{
+			var previousFactory = ShapeViewHandler.PlatformViewFactory;
+			ShapeViewHandler.PlatformViewFactory = _ => new object();
+			try
+			{
+				var handler = new BoxViewHandler();
+				handler.SetVirtualView(new BoxView());
+				return handler;
+			}
+			finally
+			{
+				ShapeViewHandler.PlatformViewFactory = previousFactory;
+			}
+		}
+
+		[Fact]
 		public void CoreHandlersDoNotOverrideInvoke()
 		{
 			// ViewHandler.InvokeFrame relies on this to box the frame only for a Frame command that might read it.
@@ -226,6 +295,17 @@ namespace Microsoft.Maui.UnitTests
 					FrameArgs = args;
 
 				base.Invoke(command, args);
+			}
+		}
+
+		sealed class InvokeRecordingBoxViewHandler : BoxViewHandler, IElementHandler
+		{
+			public object FrameArgs { get; private set; }
+
+			void IElementHandler.Invoke(string command, object args)
+			{
+				if (command == nameof(IView.Frame))
+					FrameArgs = args;
 			}
 		}
 	}

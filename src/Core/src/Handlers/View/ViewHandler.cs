@@ -140,13 +140,17 @@ namespace Microsoft.Maui.Handlers
 			_mayOverrideInvoke = GetType().Assembly != typeof(ViewHandler).Assembly;
 		}
 
+		// Framework handlers in other assemblies can opt in for their exact type, not for subclasses that may
+		// override Invoke or reimplement IElementHandler.Invoke.
+		internal virtual bool UsesBaseInvokeForFrame => false;
+
 		/// <summary>
 		/// Invokes the <see cref="IView.Frame"/> command of <paramref name="viewHandler"/>, whose platform view has been
 		/// arranged to <paramref name="frame"/>. The frame is boxed for the command only if something might read it.
 		/// </summary>
 		internal static void InvokeFrame(IViewHandler viewHandler, Rect frame)
 		{
-			if (viewHandler is not ViewHandler { _mayOverrideInvoke: false } handler)
+			if (viewHandler is not ViewHandler handler || (handler._mayOverrideInvoke && !handler.UsesBaseInvokeForFrame))
 			{
 				viewHandler.Invoke(nameof(IView.Frame), frame);
 				return;
