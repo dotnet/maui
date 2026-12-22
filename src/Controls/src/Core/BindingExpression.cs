@@ -124,13 +124,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
 		{
-			var sourceVersion = Binding.SourceVersion;
 			BindingMode mode = Binding.GetRealizedMode(_targetProperty);
 			if ((mode == BindingMode.OneWay || mode == BindingMode.OneTime) && fromTarget)
 				return;
 
 			bool needsGetter = (mode == BindingMode.TwoWay && !fromTarget) || mode == BindingMode.OneWay || mode == BindingMode.OneTime;
 			bool needsSetter = !needsGetter && ((mode == BindingMode.TwoWay && fromTarget) || mode == BindingMode.OneWayToSource);
+			var sourceVersion = needsGetter ? ++Binding.SourceVersion : Binding.SourceVersion;
 
 			object current = sourceObject;
 			BindingExpressionPart part = null;

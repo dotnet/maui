@@ -117,6 +117,7 @@ namespace Microsoft.Maui.Controls.Internals
 		// Changes whenever an apply reads the source to update the target. A later read supersedes the value that an earlier
 		// one read, but doesn't cancel the update of the source that a TwoWay edit makes.
 		private protected int _refresh;
+		internal override int WriteBackVersion => _refresh;
 
 		// The target and property that the binding is being removed from, which user code that runs until then doesn't apply
 		// it to again.
@@ -269,7 +270,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_weakTarget.SetTarget(target);
 			_weakSource.SetTarget(source);
 			SourceVersion++;
-
+			_refresh++;
 			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
 		}
 
@@ -303,6 +304,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			SourceVersion++;
+			_refresh++;
 
 			// The binding is removed or replaced: user code that runs until then, in event accessors or diagnostic handlers,
 			// doesn't apply it to its target again. It can apply it to another target or property, which the removal then
@@ -446,7 +448,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity,
-				(this, value, version));
+				(this, value, refresh));
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -545,6 +547,7 @@ namespace Microsoft.Maui.Controls.Internals
 				// non-null parent.
 				_weakSource.SetTarget(null);
 				SourceVersion++;
+				_refresh++;
 				ApplyCore(null, target, _targetProperty, false, _specificity);
 			}
 			else if (Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
@@ -993,7 +996,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity,
-				bindingOrigin: (this, version));
+				bindingOrigin: (this, refresh));
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.

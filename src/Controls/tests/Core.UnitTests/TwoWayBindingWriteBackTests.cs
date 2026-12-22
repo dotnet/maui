@@ -323,6 +323,75 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData(Kind.Reflection, false)]
+		[InlineData(Kind.CompiledHandlers, false)]
+		[InlineData(Kind.CompiledSubscriber, false)]
+		[InlineData(Kind.Reflection, true)]
+		[InlineData(Kind.CompiledHandlers, true)]
+		[InlineData(Kind.CompiledSubscriber, true)]
+		public void CoercedSourceUpdateDoesNotWriteToReplacementPathReceiver(Kind kind, bool useStyleSpecificity)
+		{
+			var original = new ViewModel("original");
+			var replacement = new ViewModel("replacement", notifyOnAmountWrite: false);
+			replacement.UpdateAmount(5);
+			var root = new Selection(original);
+			var stepper = new Stepper { Maximum = 10, BindingContext = root };
+			BindingBase binding = kind switch
+			{
+				Kind.Reflection => new Binding("Item.Amount", BindingMode.TwoWay),
+				Kind.CompiledHandlers => new TypedBinding<Selection, double>(
+					vm => (vm.Item.Amount, true), (vm, value) => vm.Item.Amount = value,
+					new[]
+					{
+						Tuple.Create<Func<Selection, object>, string>(vm => vm, nameof(Selection.Item)),
+						Tuple.Create<Func<Selection, object>, string>(vm => vm.Item, nameof(ViewModel.Amount))
+					})
+				{ Mode = BindingMode.TwoWay },
+				_ => new TypedBinding<Selection, double>(
+					vm => (vm.Item.Amount, true), (vm, value) => vm.Item.Amount = value, 2,
+					(Selection vm, ref TypedBindingListeners listeners) =>
+					{
+						listeners.Listen(vm, nameof(Selection.Item));
+						listeners.Listen(vm.Item, nameof(ViewModel.Amount));
+					})
+				{ Mode = BindingMode.TwoWay }
+			};
+			if (useStyleSpecificity)
+				stepper.SetBinding(Stepper.ValueProperty, binding, SetterSpecificity.FromBinding);
+			else
+				stepper.SetBinding(Stepper.ValueProperty, binding);
+
+			void SwitchItem(object? sender, PropertyChangingEventArgs args)
+			{
+				if (args.PropertyName != nameof(Stepper.Value))
+					return;
+
+				stepper.PropertyChanging -= SwitchItem;
+				root.Select(replacement);
+			}
+
+			stepper.PropertyChanging += SwitchItem;
+			original.UpdateAmount(20);
+
+			Assert.Equal(5, stepper.Value);
+			Assert.Equal(5, replacement.Amount);
+			Assert.Empty(original.AmountWrites);
+			Assert.Empty(replacement.AmountWrites);
+		}
+
+		sealed class Selection(ViewModel item) : INotifyPropertyChanged
+		{
+			public ViewModel Item { get; private set; } = item;
+			public event PropertyChangedEventHandler? PropertyChanged;
+
+			public void Select(ViewModel replacement)
+			{
+				Item = replacement;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Item)));
+			}
+		}
+
+		[Theory]
+		[InlineData(Kind.Reflection, false)]
 		[InlineData(Kind.Reflection, true)]
 		[InlineData(Kind.CompiledHandlers, false)]
 		[InlineData(Kind.CompiledHandlers, true)]
