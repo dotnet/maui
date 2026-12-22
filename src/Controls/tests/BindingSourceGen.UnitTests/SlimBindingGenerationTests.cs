@@ -39,25 +39,18 @@ public class SlimBindingGenerationTests
 
 		public sealed class Gauge : BindableObject
 		{
-			// The generator only reads the attributes: BindableProperty<T> isn't public, so the fields are nongeneric.
-			[BindableProperty<double>]
-			public static readonly BindableProperty LevelProperty = BindableProperty.Create("Level", typeof(double), typeof(Gauge), 0d);
-			[BindableProperty<string>]
-			public static readonly BindableProperty TextProperty = BindableProperty.Create("Text", typeof(string), typeof(Gauge), "");
-			[BindableProperty<TargetDefined>]
-			public static readonly BindableProperty ConvertedProperty = BindableProperty.Create("Converted", typeof(TargetDefined), typeof(Gauge), default(TargetDefined));
-			[BindableProperty<object>]
-			public static readonly BindableProperty BoxedProperty = BindableProperty.Create("Boxed", typeof(object), typeof(Gauge));
-			[BindableProperty<double>(DefaultBindingMode = BindingMode.TwoWay)]
-			public static readonly BindableProperty TwoWayProperty = BindableProperty.Create("TwoWay", typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
+			public static readonly BindableProperty<double> LevelProperty = BindableProperty<double>.Create("Level", typeof(Gauge));
+			public static readonly BindableProperty<TargetDefined> ConvertedProperty = BindableProperty<TargetDefined>.Create("Converted", typeof(Gauge));
+			public static readonly BindableProperty<object> BoxedProperty = BindableProperty<object>.Create("Boxed", typeof(Gauge));
+			public static readonly BindableProperty<double> TwoWayProperty = BindableProperty<double>.Create("TwoWay", typeof(Gauge), defaultBindingMode: BindingMode.TwoWay);
 			// Neither the type of these fields nor their initializers tell the type of their values; only the attribute does.
 			[BindableProperty<double>]
 			public static readonly BindableProperty DeclaredProperty = Opaque();
 			[BindableProperty<double>(DefaultBindingMode = BindingMode.TwoWay)]
 			public static readonly BindableProperty DeclaredTwoWayProperty = OpaqueTwoWay();
 			public static readonly BindableProperty OpaqueProperty = Opaque();
-			static BindableProperty Opaque() => BindableProperty.Create("Opaque", typeof(double), typeof(Gauge), 0d);
-			static BindableProperty OpaqueTwoWay() => BindableProperty.Create("DeclaredTwoWay", typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
+			static BindableProperty Opaque() => BindableProperty<double>.Create("Opaque", typeof(Gauge));
+			static BindableProperty OpaqueTwoWay() => BindableProperty<double>.Create("DeclaredTwoWay", typeof(Gauge), defaultBindingMode: BindingMode.TwoWay);
 		}
 		""";
 

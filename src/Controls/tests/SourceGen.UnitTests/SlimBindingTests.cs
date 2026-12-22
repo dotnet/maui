@@ -58,21 +58,15 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 		public sealed class Gauge : View
 		{
-			// The generator only reads the attributes: BindableProperty<T> isn't public, so the fields are nongeneric.
+			public static readonly BindableProperty<double> LevelProperty = BindableProperty<double>.Create(nameof(Level), typeof(Gauge));
 			[BindableProperty<double>]
-			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Gauge), 0d);
-			[BindableProperty<double>]
-			public static readonly BindableProperty DeclaredProperty = BindableProperty.Create("Declared", typeof(double), typeof(Gauge), 0d);
-			[BindableProperty<string>]
-			public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(Gauge));
-			[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
-			public static readonly BindableProperty CaptionProperty = BindableProperty.Create(nameof(Caption), typeof(string), typeof(Gauge), defaultBindingMode: BindingMode.TwoWay);
-			public static readonly BindableProperty OpaqueModeProperty = Opaque();
-			static BindableProperty Opaque() => BindableProperty.Create(nameof(OpaqueMode), typeof(string), typeof(Gauge));
-			public double Level => (double)GetValue(LevelProperty);
-			public string Text => (string)GetValue(TextProperty);
-			public string OpaqueMode => (string)GetValue(OpaqueModeProperty);
-			public string Caption => (string)GetValue(CaptionProperty);
+			public static readonly BindableProperty DeclaredProperty = BindableProperty<double>.Create("Declared", typeof(Gauge));
+			public static readonly BindableProperty<string> CaptionProperty = BindableProperty<string>.Create(nameof(Caption), typeof(Gauge), defaultBindingMode: BindingMode.TwoWay);
+			public static readonly BindableProperty<string> OpaqueModeProperty = Opaque();
+			static BindableProperty<string> Opaque() => BindableProperty<string>.Create(nameof(OpaqueMode), typeof(Gauge));
+			public double Level => GetValue(LevelProperty);
+			public string OpaqueMode => GetValue(OpaqueModeProperty);
+			public string Caption => GetValue(CaptionProperty);
 		}
 
 		[XamlProcessing(XamlInflator.SourceGen)]
@@ -545,7 +539,7 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	public void OptOutCreatesATypedBinding(bool? slimBindings, bool slim)
 	{
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation().AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(Code, cancellationToken: TestContext.Current.CancellationToken));
-		var file = new SourceGeneratorDriver.AdditionalFile(SourceGeneratorDriver.ToAdditionalText("Test.xaml", Page("<local:Gauge Text=\"{Binding Name}\" />")), "Xaml", "Test.xaml",
+		var file = new SourceGeneratorDriver.AdditionalFile(SourceGeneratorDriver.ToAdditionalText("Test.xaml", Page("<Label Text=\"{Binding Name}\" />")), "Xaml", "Test.xaml",
 			TargetPath: null, ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml", TargetFramework: null, NoWarn: "", SlimBindings: slimBindings);
 		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, file);
 		var generated = result.Results.Single().GeneratedSources.Single(s => s.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
