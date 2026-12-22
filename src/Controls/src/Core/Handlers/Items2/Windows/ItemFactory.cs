@@ -472,15 +472,16 @@ internal partial class ElementWrapper : ContentControl
 
 			var platformView = VirtualView.ToPlatform(_context);
 			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = CreateViewHost(VirtualView, platformView);
+			Content = CreateViewHost(VirtualView, platformView, isSupplementary: IsHeaderOrFooter);
 			UpdateAccessibilityView();
 		}
 	}
 
 	internal static FrameworkElement CreateViewHost(IView view, FrameworkElement platformView, bool isSupplementary = false, FrameworkElement? previousHost = null)
 	{
-		// A root ContentView needs MAUI Arrange to populate its Frame before gesture callbacks read it.
-		bool arrangeContentView = view is ContentView;
+		// Item templates need MAUI Arrange to populate a root ContentView's Frame before gesture callbacks read it.
+		// Supplementary views already receive their MAUI margin through the native host.
+		bool arrangeContentView = !isSupplementary && view is ContentView;
 		if ((!arrangeContentView && view is ICrossPlatformLayout) ||
 			view.Handler is not IViewHandler handler ||
 			!ReferenceEquals(handler.ContainerView ?? handler.PlatformView, platformView))

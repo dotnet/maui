@@ -251,6 +251,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView2 applies header ContentView margin once")]
+		public async Task CollectionView2AppliesHeaderContentViewMarginOnce()
+		{
+			SetupBuilderCollectionView2();
+
+			var header = new ContentView
+			{
+				HeightRequest = 40,
+				Margin = new Thickness(0, 12, 0, 12),
+				Content = new Label { Text = "Header" }
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				Header = header,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var scrollViewer = Assert.IsType<UI.Xaml.Controls.ScrollViewer>(
+					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>());
+				UI.Xaml.Controls.ItemContainer firstItem = null;
+
+				await AssertEventually(() =>
+				{
+					firstItem = handler.PlatformView.GetChildren<UI.Xaml.Controls.ItemContainer>()
+						.FirstOrDefault(item => item.IsLoaded && item.ActualHeight > 0);
+					return firstItem is not null;
+				});
+
+				var realizedFirstItem = Assert.IsType<UI.Xaml.Controls.ItemContainer>(firstItem);
+				var firstItemTop = realizedFirstItem.TransformToVisual(scrollViewer).TransformPoint(default).Y;
+				var expectedTop = header.HeightRequest + header.Margin.VerticalThickness;
+				Assert.Equal(expectedTop, firstItemTop, 1);
+			});
+		}
+
 		[Theory]
 		[InlineData("Empty", false, false)]
 		[InlineData("Empty", false, true)]
