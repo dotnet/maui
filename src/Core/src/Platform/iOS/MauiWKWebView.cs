@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Platform
 		int _navigationVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope, bool FromSource)>? _headerNavigations;
-		List<(string? Url, WebViewRequestHeaderScope Scope, bool SourceAlreadyApproved)>? _initialHeaderPolicies;
+		List<(string? Url, WebViewRequestHeaderScope Scope, WebNavigationEvent? ApprovedEvent)>? _initialHeaderPolicies;
 		NativeHandle? _provisionalNavigation;
 		bool _loadingPolicyRequest;
 		readonly WeakReference<WebViewHandler> _handler;
@@ -340,19 +340,24 @@ namespace Microsoft.Maui.Platform
 		{
 			// Old WebKit needs the previous provisional load stopped before it can distinguish the new initial action.
 			// Give the app its veto before stopping that load, without preempting a custom policy delegate.
-			bool sourceAlreadyApproved = false;
-			if (!isReload && HasLegacyProvisionalHeaderLoad && NavigationDelegate is MauiWebViewNavigationDelegate policy &&
-				policy.GetType() == typeof(MauiWebViewNavigationDelegate))
+			WebNavigationEvent? approvedEvent = null;
+			if (NavigationDelegate is MauiWebViewNavigationDelegate policy)
 			{
-				if (!policy.ApproveSourceReplacement(this, request))
-					return;
+				if (HasLegacyProvisionalHeaderLoad && policy.GetType() == typeof(MauiWebViewNavigationDelegate))
+				{
+					var navigationEvent = isReload ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
+					if (!policy.ApproveReplacement(this, request, navigationEvent))
+						return;
 
-				sourceAlreadyApproved = true;
+					approvedEvent = navigationEvent;
+				}
+				else if (isReload)
+					policy.ReloadingWithRequestHeaders = true;
 			}
 
 			var url = request.Url?.AbsoluteString;
 			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(url, headers);
-			LoadTrackedRequest(request, scope, fromSource: true, sourceAlreadyApproved);
+			LoadTrackedRequest(request, scope, fromSource: true, approvedEvent);
 		}
 
 		/// <inheritdoc />
@@ -398,7 +403,7 @@ namespace Microsoft.Maui.Platform
 			FindHeaderScope(_provisionalNavigation, remove: false) is not null;
 
 		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource,
-			bool sourceAlreadyApproved = false)
+			WebNavigationEvent? approvedEvent = null)
 		{
 			// Older WebKit cannot identify the navigation in a policy action. Stop the
 			// superseded provisional load before registering a new initial action: its
@@ -414,7 +419,7 @@ namespace Microsoft.Maui.Platform
 			var policies = _initialHeaderPolicies ??= new();
 			if (policies.Count == WebViewRequestHeaders.MaxScopes)
 				policies.RemoveAt(0);
-			policies.Add((WebViewRequestHeaders.NormalizeUrl(url), scope, sourceAlreadyApproved));
+			policies.Add((WebViewRequestHeaders.NormalizeUrl(url), scope, approvedEvent));
 
 			var navigation = fromSource ? LoadPolicyRequest(request) : base.LoadRequest(request);
 			if (navigation is null)
@@ -442,9 +447,10 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation, out bool sourceAlreadyApproved)
+		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation,
+			out WebNavigationEvent? approvedEvent)
 		{
-			sourceAlreadyApproved = false;
+			approvedEvent = null;
 			if (navigation is not null)
 				return FindHeaderScope(navigation.Handle, remove: false);
 
@@ -457,7 +463,7 @@ namespace Microsoft.Maui.Platform
 					if (string.Equals(initial.Url, url, StringComparison.Ordinal) && MatchesInitialHeaders(request, initial.Scope))
 					{
 						policies.RemoveRange(0, i + 1);
-						sourceAlreadyApproved = initial.SourceAlreadyApproved;
+						approvedEvent = initial.ApprovedEvent;
 						return initial.Scope;
 					}
 				}

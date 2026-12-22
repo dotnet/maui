@@ -237,9 +237,6 @@ namespace Microsoft.Maui.Handlers
 			if (RequestHeaders?.GetReloadHeaders(url) is not { } headers)
 				return false;
 
-			if (webView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
-				mauiDelegate.ReloadingWithRequestHeaders = true;
-
 			webView.LoadRequestWithHeaders(this, MauiWKWebView.CreateRequest(nsUrl, headers), headers, isReload: true);
 			return true;
 		}

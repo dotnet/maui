@@ -1466,6 +1466,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task VetoedHeaderRefreshDoesNotStopProvisionalHeaderLoad()
+		{
+			SetupBuilder();
+			var nextRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var finishNext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var server = new LoopbackHttpServer(async (request, token) =>
+			{
+				if (request.Path == "/next")
+				{
+					nextRequested.TrySetResult();
+					await finishNext.Task.WaitAsync(token);
+				}
+				return LoopbackHttpResponse.Html(request.Path);
+			});
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = CreateWebViewWithHeaders(firstUrl);
+			var first = WaitForNavigatedAsync(webView, firstUrl);
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await first;
+				var next = WaitForNavigatedAsync(webView, nextUrl);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = nextUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				await nextRequested.Task.WaitAsync(RequestHeadersTimeout);
+
+				var refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				webView.Navigating += (_, args) =>
+				{
+					if (args.NavigationEvent == WebNavigationEvent.Refresh)
+					{
+						args.Cancel = true;
+						refresh.TrySetResult();
+					}
+				};
+				webView.Reload();
+				await refresh.Task.WaitAsync(RequestHeadersTimeout);
+				finishNext.SetResult();
+
+				await next;
+				await AssertPageTextAsync(webView, "/next");
+				AssertAllCarryHeader(server.RequestsFor("/first"), expectedCount: 1);
+				AssertAllCarryHeader(server.RequestsFor("/next"), expectedCount: 1);
+			});
+		}
+
+		[Fact]
 		public async Task ReplacementSourceKeepsHeadersBeforeFirstPolicy()
 		{
 			SetupBuilder();
