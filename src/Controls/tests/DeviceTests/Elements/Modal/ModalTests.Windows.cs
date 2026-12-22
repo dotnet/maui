@@ -313,8 +313,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ModalCanBePushedAgainFromModalPoppedBeforeNativeDismissalCompletes()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReopeningModalPoppedBeforeLoadedWaitsForDeferredDismissal(bool closeWindow)
 		{
 			SetupBuilder();
 
@@ -322,29 +324,52 @@ namespace Microsoft.Maui.DeviceTests
 			var modal = new ContentPage();
 			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
 			{
-				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				var platformWindow = handler.PlatformView;
+				var container = (WindowRootViewContainer)platformWindow.Content;
 				WindowRootView firstRoot = null;
 				Task repush = null;
+				var pushedModals = new List<Page>();
+				window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
 				window.ModalPopped += OnModalPopped;
+
 				void OnModalPopped(object sender, ModalPoppedEventArgs e)
 				{
 					window.ModalPopped -= OnModalPopped;
-					// The native root is still attached because the modal has not loaded yet.
+					// The pop was deferred, so the unloaded native root is still presented.
 					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Null(modal.Parent);
 					Assert.Contains(firstRoot, container.CachedChildren);
 					repush = window.Navigation.PushModalAsync(modal, animated: false);
+					Assert.False(repush.IsCompleted);
+
+					if (closeWindow)
+						platformWindow.Close();
 				}
 
-				// Pop before WinUI loads the modal so the native dismissal is deferred.
-				_ = window.Navigation.PushModalAsync(modal, animated: false);
+				// Pop before WinUI raises Loaded for the modal so the native dismissal is deferred.
+				var firstPush = window.Navigation.PushModalAsync(modal, animated: false);
 				firstRoot = GetWindowRootView(modal.Handler);
 				Assert.False(modal.IsLoadedOnPlatform());
+				Assert.False(firstPush.IsCompleted);
 				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
-
 				Assert.NotNull(repush);
+
+				if (closeWindow)
+				{
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repush.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Null(modal.Parent);
+					Assert.DoesNotContain(modal, pushedModals);
+					return;
+				}
+
+				// Reconciliation removes the tracked root even though the pop disconnected the unloaded handler.
+				await firstPush.WaitAsync(TimeSpan.FromSeconds(5));
 				await repush.WaitAsync(TimeSpan.FromSeconds(5));
 
 				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				Assert.Same(modal, pushedModals.Last());
 				await AssertEventually(() => modal.Handler is not null && modal.IsLoadedOnPlatform(), timeout: 5000);
 				var secondRoot = GetWindowRootView(modal.Handler);
 				Assert.NotSame(firstRoot, secondRoot);
@@ -353,6 +378,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
 				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Null(modal.Parent);
 				await AssertEventually(() => !container.CachedChildren.Contains(secondRoot), timeout: 5000);
 			});
 		}

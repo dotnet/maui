@@ -52,6 +52,10 @@ namespace Microsoft.Maui.Controls.Platform
 			_firstActivated = false;
 			UnsubscribeFromPresenterChanges();
 
+			foreach (var dismissal in _pendingModalDismissals.Values)
+				dismissal.TrySetCanceled();
+			_pendingModalDismissals.Clear();
+
 			// A modal's native root can outlive its page handler.
 			foreach (var modalRoot in _modalNavigationRoots.Values)
 			{
@@ -59,24 +63,26 @@ namespace Microsoft.Maui.Controls.Platform
 				modalRoot.Disconnect();
 			}
 			_modalNavigationRoots.Clear();
-			CompletePendingModalDismissals();
 		}
 
-		void CompletePendingModalDismissals()
+		partial void CheckPendingPlatformDismissalReady(ref bool ready)
 		{
-			if (_pendingModalDismissals.Count == 0)
-				return;
-
-			var dismissals = new List<TaskCompletionSource<bool>>(_pendingModalDismissals.Values);
-			_pendingModalDismissals.Clear();
-			foreach (var dismissal in dismissals)
-				dismissal.TrySetResult(true);
+			// A deferred pop can remove its tracked root without an outgoing page handler.
+			ready = _useBuiltInPlatform && IsWindowReady && IsWindowReadyForModals &&
+				_platformModalPages.Count > 0 &&
+				_pendingPopAnimations.ContainsKey(CurrentPlatformModalPage) &&
+				_modalNavigationRoots.ContainsKey(CurrentPlatformModalPage);
 		}
 
-		void CompletePendingModalDismissal(Page page)
+		partial void CompletePendingModalDismissal(Page page, Exception? error)
 		{
 			if (_pendingModalDismissals.Remove(page, out var dismissal))
-				dismissal.TrySetResult(true);
+			{
+				if (error is null)
+					dismissal.TrySetResult(true);
+				else
+					dismissal.TrySetException(error);
+			}
 		}
 
 		void OnWindowActivated(object? sender, EventArgs e)
@@ -100,7 +106,7 @@ namespace Microsoft.Maui.Controls.Platform
 		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal)
 		{
 			// A page still on the logical stack is a real duplicate; ValidateModalPush rejects it.
-			if (_modalPages.TryGetValue(modal, out _) || !_modalNavigationRoots.ContainsKey(modal))
+			if (!_useBuiltInPlatform || _modalPages.TryGetValue(modal, out _) || !_pendingPopAnimations.ContainsKey(modal))
 				return;
 
 			if (!_pendingModalDismissals.TryGetValue(modal, out var pending))
@@ -149,19 +155,41 @@ namespace Microsoft.Maui.Controls.Platform
 			windowManager.Disconnect();
 			_modalNavigationRoots.Remove(page);
 			page.DisconnectHandlers();
-			CompletePendingModalDismissal(page);
 		}
 
 		IDisposable? _waitingForIncomingPage;
+		Page? _incomingPage;
+		Action? _incomingPageCompleted;
+
+		void WaitForIncomingPage(Page page, UI.Xaml.FrameworkElement platform, Action? completedCallback)
+		{
+			_incomingPage = page;
+			_incomingPageCompleted = completedCallback;
+			_waitingForIncomingPage = platform.OnLoaded(() =>
+			{
+				if (ReferenceEquals(_incomingPage, page))
+				{
+					_incomingPage = null;
+					_incomingPageCompleted = null;
+				}
+				completedCallback?.Invoke();
+			});
+		}
+
 		void SetCurrent(
 			Page newPage,
 			Page previousPage,
 			bool popping,
 			Action? completedCallback = null)
 		{
+			// A deferred dismissal can remove a modal before it loads; finish its push rather than abandoning it.
+			var supersededCallback = popping && ReferenceEquals(_incomingPage, previousPage) ? _incomingPageCompleted : null;
 			try
 			{
 				_waitingForIncomingPage?.Dispose();
+				_waitingForIncomingPage = null;
+				_incomingPage = null;
+				_incomingPageCompleted = null;
 
 				if (popping)
 				{
@@ -223,7 +251,7 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 
 						var platform = newPage.ToPlatform(modalContext);
-						_waitingForIncomingPage = platform.OnLoaded(() => completedCallback?.Invoke());
+						WaitForIncomingPage(newPage, platform, completedCallback);
 						windowManager.Connect(platform);
 						Container.AddPage(windowManager.RootView);
 
@@ -287,7 +315,7 @@ namespace Microsoft.Maui.Controls.Platform
 						((IShellController)shell).AppearanceChanged(shellPage, false);
 					}
 
-					_waitingForIncomingPage = platform.OnLoaded(() => completedCallback?.Invoke());
+					WaitForIncomingPage(newPage, platform, completedCallback);
 					Container.AddPage(windowManager.RootView);
 				}
 			}
@@ -299,6 +327,15 @@ namespace Microsoft.Maui.Controls.Platform
 				throw new InvalidOperationException(
 					"Changing the current page is only allowed if it's being called from the same UI thread." +
 					"Please ensure that the new page is in the same UI thread as the current page.", error);
+			}
+			finally
+			{
+				// Post it so the push's lifecycle callbacks don't run in the middle of reconciliation.
+				if (supersededCallback is not null &&
+					(_window.Handler?.PlatformView as UI.Xaml.Window)?.DispatcherQueue?.TryEnqueue(() => supersededCallback()) != true)
+				{
+					supersededCallback();
+				}
 			}
 		}
 
