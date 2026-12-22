@@ -136,6 +136,11 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			_mapper?.UpdateProperty(this, VirtualView, property);
+			OnValueUpdated(property);
+		}
+
+		private protected virtual void OnValueUpdated(string property)
+		{
 		}
 
 		public virtual void Invoke(string command, object? args)

@@ -68,9 +68,15 @@ namespace Microsoft.Maui.Handlers
 			var fontManager = handler.GetRequiredService<IFontManager>();
 
 			handler.PlatformView?.UpdateFont(label, fontManager);
+		}
 
-			if (label.LineHeight >= 0)
-				handler.UpdateValue(nameof(ILabel.LineHeight));
+		private protected override void OnValueUpdated(string property)
+		{
+			// Bulk mapping invokes mappers directly; explicit updates return here after custom font mappings.
+			if (property == nameof(ILabel.Font) && VirtualView is { LineHeight: >= 0 })
+			{
+				UpdateValue(nameof(ILabel.LineHeight));
+			}
 		}
 
 		public static void MapHorizontalTextAlignment(ILabelHandler handler, ILabel label) =>
