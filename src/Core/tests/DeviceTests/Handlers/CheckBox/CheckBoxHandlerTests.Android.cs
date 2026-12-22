@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Views;
+using Android.Widget;
 using AndroidX.AppCompat.Widget;
+using Google.Android.Material.CheckBox;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -11,6 +14,81 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
+		[Fact]
+		public Task NativeCheckedChangeSubscribersSurviveHandlerDisconnect()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub();
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				int notifications = 0;
+				EventHandler<CompoundButton.CheckedChangeEventArgs> listener =
+					(_, _) => notifications++;
+
+				native.CheckedChange += listener;
+				native.Checked = true;
+				Assert.True(checkBox.IsChecked);
+				Assert.Equal(1, notifications);
+
+				((MaterialCheckBox)native).CheckedState = MaterialCheckBox.StateIndeterminate;
+				Assert.True(checkBox.IsChecked);
+				Assert.Equal(1, notifications);
+
+				native.CheckedChange -= listener;
+				native.Checked = false;
+				Assert.False(checkBox.IsChecked);
+				Assert.Equal(1, notifications);
+
+				native.CheckedChange += listener;
+				((IElementHandler)handler).DisconnectHandler();
+				native.Checked = true;
+				Assert.False(checkBox.IsChecked);
+				Assert.Equal(2, notifications);
+				native.CheckedChange -= listener;
+			});
+		}
+
+		[Fact]
+		public Task ReplacingNativeCheckedChangeListenerKeepsMauiInSync()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub();
+				var handler = CreateHandler(checkBox);
+				var native = GetNativeCheckBox(handler);
+				int replacedNotifications = 0;
+				var notifications = new List<(bool NativeIsChecked, bool MauiIsChecked)>();
+				using var replaced = new NativeCheckedChangeListener(_ => replacedNotifications++);
+				using var listener = new NativeCheckedChangeListener(isChecked => notifications.Add((isChecked, checkBox.IsChecked)));
+
+				try
+				{
+					native.SetOnCheckedChangeListener(replaced);
+					native.SetOnCheckedChangeListener(listener);
+					native.Checked = true;
+					Assert.True(checkBox.IsChecked);
+					Assert.Equal((true, true), Assert.Single(notifications));
+
+					((IElementHandler)handler).DisconnectHandler();
+					native.Checked = false;
+					Assert.True(checkBox.IsChecked);
+					Assert.Equal(new[] { (true, true), (false, true) }, notifications);
+					Assert.Equal(0, replacedNotifications);
+				}
+				finally
+				{
+					native.SetOnCheckedChangeListener(null);
+				}
+			});
+		}
+
+		sealed class NativeCheckedChangeListener(Action<bool> callback) : Java.Lang.Object, CompoundButton.IOnCheckedChangeListener
+		{
+			void CompoundButton.IOnCheckedChangeListener.OnCheckedChanged(CompoundButton buttonView, bool isChecked) =>
+				callback(isChecked);
+		}
+
 		[Fact]
 		public Task NativeCaptionSurvivesUnsetContentAndIsRestoredWhenCleared()
 		{
