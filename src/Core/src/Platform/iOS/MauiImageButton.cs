@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly NativeHandle ButtonWithTypeSelector = Selector.GetHandle("buttonWithType:");
 
+		internal UIUserInterfaceLayoutDirection? InsetsLayoutDirection { get; set; }
+
 		protected MauiImageButton(NativeHandle handle) : base(handle)
 		{
 		}
@@ -50,7 +52,20 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			var insets = config.ContentInsets;
-			var isRightToLeft = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			var layoutDirection = EffectiveUserInterfaceLayoutDirection;
+			if (InsetsLayoutDirection is { } previousDirection && previousDirection != layoutDirection)
+			{
+				InsetsLayoutDirection = layoutDirection;
+				if (insets.Leading != insets.Trailing)
+				{
+					// MAUI padding is physical, but UIKit insets follow the effective direction.
+					insets = new NSDirectionalEdgeInsets(insets.Top, insets.Trailing, insets.Bottom, insets.Leading);
+					config.ContentInsets = insets;
+					Configuration = config;
+				}
+			}
+
+			var isRightToLeft = layoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
 			var left = isRightToLeft ? insets.Trailing : insets.Leading;
 			var right = isRightToLeft ? insets.Leading : insets.Trailing;
 

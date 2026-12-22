@@ -228,7 +228,10 @@ namespace Microsoft.Maui.Platform
 		/// <param name="imagePadding">The space between the image and the title.</param>
 		internal static void UpdateContentLayout(this UIButton platformButton, Thickness insets, NSDirectionalRectEdge imagePlacement, double imagePadding)
 		{
-			var isRightToLeft = platformButton.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			var layoutDirection = platformButton.EffectiveUserInterfaceLayoutDirection;
+			var isRightToLeft = layoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			if (platformButton is MauiImageButton imageButton)
+				imageButton.InsetsLayoutDirection = layoutDirection;
 
 			var contentInsets = new NSDirectionalEdgeInsets(
 				(nfloat)insets.Top,
