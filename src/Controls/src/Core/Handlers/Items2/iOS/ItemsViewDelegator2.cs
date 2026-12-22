@@ -56,17 +56,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
 
-			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
-			{
-				HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
-				VerticalDelta = contentOffsetY - PreviousVerticalOffset,
-				HorizontalOffset = contentOffsetX,
-				VerticalOffset = contentOffsetY,
-				FirstVisibleItemIndex = firstVisibleItemIndex,
-				CenterItemIndex = centerItemIndex,
-				LastVisibleItemIndex = lastVisibleItemIndex
-			};
-
 			var viewController = ViewController;
 			if (viewController is null)
 				return;
@@ -81,7 +70,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			viewController.ScrolledNotificationDepth++;
 			try
 			{
-				itemsView.SendScrolled(itemsViewScrolledEventArgs);
+				if (itemsView.HasScrolledObservers)
+				{
+					itemsView.SendScrolled(new ItemsViewScrolledEventArgs
+					{
+						HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
+						VerticalDelta = contentOffsetY - PreviousVerticalOffset,
+						HorizontalOffset = contentOffsetX,
+						VerticalOffset = contentOffsetY,
+						FirstVisibleItemIndex = firstVisibleItemIndex,
+						CenterItemIndex = centerItemIndex,
+						LastVisibleItemIndex = lastVisibleItemIndex
+					});
+				}
 
 				PreviousHorizontalOffset = (float)contentOffsetX;
 				PreviousVerticalOffset = (float)contentOffsetY;
