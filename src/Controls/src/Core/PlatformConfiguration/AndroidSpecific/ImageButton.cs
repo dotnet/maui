@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		#region Shadow
 		/// <summary>Bindable property for attached property <c>IsShadowEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsShadowEnabledProperty = BindableProperty<bool>.CreateCompatible("IsShadowEnabled", typeof(Maui.Controls.ImageButton), false);
 
 		/// <summary>Gets whether the shadow effect is enabled on Android.</summary>
@@ -47,6 +48,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ShadowColorProperty = BindableProperty<Color>.CreateCompatible("ShadowColor", typeof(ImageButton), null);
 
 		/// <summary>Gets the shadow color on Android.</summary>
@@ -84,6 +86,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowRadius</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ShadowRadiusProperty = BindableProperty<double>.CreateCompatible("ShadowRadius", typeof(ImageButton), 10.0);
 
 		/// <summary>Gets the shadow blur radius on Android.</summary>
@@ -121,6 +124,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowOffset</c>.</summary>
+		[BindableProperty<Size>]
 		public static readonly BindableProperty ShadowOffsetProperty = BindableProperty<Size>.CreateCompatible("ShadowOffset", typeof(VisualElement), Size.Zero);
 
 		/// <summary>Gets the shadow offset on Android.</summary>
@@ -161,6 +165,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region RippleColor
 
 		/// <summary>Bindable property for attached property <c>RippleColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty RippleColorProperty = BindableProperty<Color>.CreateCompatible("RippleColor", typeof(ImageButton), default);
 
 		public static Color GetRippleColor(BindableObject element)

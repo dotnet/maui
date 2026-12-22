@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <c>IsHeadless</c>.</summary>
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsHeadlessProperty =
 			BindableProperty<bool>.CreateCompatible("IsHeadless", typeof(CompressedLayout), default(bool),
 				propertyChanged: OnIsHeadlessPropertyChanged);
@@ -45,6 +46,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <c>HeadlessOffset</c>.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
+		[BindableProperty<Point>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty HeadlessOffsetProperty = HeadlessOffsetPropertyKey.BindableProperty;
 
 		/// <summary>For internal use by the Microsoft.Maui.Controls platform.</summary>

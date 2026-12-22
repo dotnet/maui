@@ -26,11 +26,13 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="X"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty XProperty =
 			BindableProperty<double>.CreateCompatible(nameof(X), typeof(TranslateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Y"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty YProperty =
 			BindableProperty<double>.CreateCompatible(nameof(Y), typeof(TranslateTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);

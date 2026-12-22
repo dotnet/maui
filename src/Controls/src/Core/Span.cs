@@ -36,13 +36,16 @@ namespace Microsoft.Maui.Controls
 		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
+		[BindableProperty<Style>]
 		public static readonly BindableProperty StyleProperty = BindableProperty<Style>.CreateCompatible(nameof(Style), typeof(Span), default(Style),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Span)bindable).MergedStyle.Style = newvalue, defaultBindingMode: BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="TextDecorations"/>.</summary>
+		[BindableProperty<TextDecorations>]
 		public static readonly BindableProperty TextDecorationsProperty = DecorableTextElement.TextDecorationsProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Gets or sets the style for the span. This is a bindable property.</summary>
@@ -77,6 +80,7 @@ namespace Microsoft.Maui.Controls
 		IList<string> IStyleSelectable.Classes => StyleClass;
 
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BackgroundColorProperty
 			= BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(Span), default(Color), defaultBindingMode: BindingMode.OneWay);
 
@@ -88,6 +92,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Gets or sets the text color for the span. This is a bindable property.</summary>
@@ -98,6 +103,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Gets or sets the character spacing for the span. This is a bindable property.</summary>
@@ -122,6 +128,7 @@ namespace Microsoft.Maui.Controls
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty
 			= BindableProperty<string>.CreateCompatible(nameof(Text), typeof(Span), "", defaultBindingMode: BindingMode.OneWay);
 
@@ -133,18 +140,23 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="LineHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty LineHeightProperty = LineHeightElement.LineHeightProperty;
 
 		/// <summary>Gets or sets the font attributes for the span. This is a bindable property.</summary>
@@ -183,6 +195,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextDecorationColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextDecorationColorProperty
 			= BindableProperty<Color>.CreateCompatible(nameof(TextDecorationColor), typeof(Span), default(Color), defaultBindingMode: BindingMode.OneWay);
 
@@ -201,6 +214,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextDecorationThickness"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty TextDecorationThicknessProperty
 			= BindableProperty<double>.CreateCompatible(nameof(TextDecorationThickness), typeof(Span), -1d, defaultBindingMode: BindingMode.OneWay);
 

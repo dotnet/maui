@@ -60,6 +60,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Controls the behavior of the page's back button.
 		/// </summary>
+		[BindableProperty<BackButtonBehavior>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty BackButtonBehaviorProperty =
 			BindableProperty<BackButtonBehavior>.CreateCompatible("BackButtonBehavior", typeof(Shell), null, BindingMode.OneTime,
 				propertyChanged: OnBackButonBehaviorPropertyChanged);
@@ -76,6 +77,7 @@ namespace Microsoft.Maui.Controls
 		/// Defines the navigation animation that occurs when a page is navigated to with the <see cref="GoToAsync(ShellNavigationState, bool)"/> method.
 		/// Also controls if the content is presented in a modal way or not.
 		/// </summary>
+		[BindableProperty<PresentationMode>]
 		public static readonly BindableProperty PresentationModeProperty = BindableProperty<PresentationMode>.CreateCompatible("PresentationMode", typeof(Shell), PresentationMode.Animated);
 
 		/// <summary>
@@ -85,6 +87,7 @@ namespace Microsoft.Maui.Controls
 		/// The flyout can be accessed through the hamburger icon or by swiping from the side of the screen. 
 		/// This behavior can be changed by setting the <see cref = "FlyoutBehavior" /> property.
 		/// </remarks>
+		[BindableProperty<FlyoutBehavior>]
 		public static readonly BindableProperty FlyoutBehaviorProperty =
 			BindableProperty<FlyoutBehavior>.CreateCompatible(nameof(FlyoutBehavior), typeof(Shell), FlyoutBehavior.Flyout,
 				propertyChanged: OnFlyoutBehaviorChanged);
@@ -92,12 +95,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Manages if the navigation bar is visible when a page is presented. 
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty NavBarIsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible("NavBarIsVisible", typeof(Shell), true, propertyChanged: OnNavBarIsVisibleChanged);
 
 		/// <summary>
 		/// Determines if the navigation bar visibility change should be animated.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty NavBarVisibilityAnimationEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("NavBarVisibilityAnimationEnabled", typeof(Shell), true);
 
@@ -114,6 +119,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Controls whether the navigation bar has a shadow.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty NavBarHasShadowProperty =
 			BindableProperty<bool>.CreateCompatible("NavBarHasShadow", typeof(Shell), false,
 				defaultValueCreator: (b) => DeviceInfo.Platform == DevicePlatform.Android);
@@ -126,6 +132,7 @@ namespace Microsoft.Maui.Controls
 		/// platform search views can be trimmed from apps that never create a <see cref="SearchHandler"/>.
 		/// Values must still be <see cref="SearchHandler"/> instances or <see langword="null"/>.
 		/// </remarks>
+		[BindableProperty<ISearchHandlerController>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty SearchHandlerProperty =
 			BindableProperty<ISearchHandlerController>.CreateCompatible("SearchHandler", typeof(Shell), null, BindingMode.OneTime,
 				validateValue: static (bindable, value) => value is null or SearchHandler,
@@ -143,6 +150,7 @@ namespace Microsoft.Maui.Controls
 		/// The <see cref = "FlyoutItem" /> visibility.
 		/// Flyout items are visible in the flyout by default.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FlyoutItemIsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible("FlyoutItemIsVisible", typeof(Shell), true, propertyChanged: OnFlyoutItemIsVisibleChanged);
 		public static bool GetFlyoutItemIsVisible(BindableObject obj) => obj.GetValue((BindableProperty<bool>)FlyoutItemIsVisibleProperty);
@@ -172,18 +180,21 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// The tab bar and tabs are visible in <see cref = "Shell" /> applications by default. 
 		/// </remarks>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty TabBarIsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible("TabBarIsVisible", typeof(Shell), true);
 
 		/// <summary>
 		/// Enables any <see cref = "View" /> to be displayed in the navigation bar.
 		/// </summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty TitleViewProperty =
 			BindableProperty<View>.CreateCompatible("TitleView", typeof(Shell), null, propertyChanged: OnTitleViewChanged);
 
 		/// <summary>
 		/// Customizes the appearance of each <see cref = "MenuItem" />.
 		/// </summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty MenuItemTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(MenuItemTemplate), typeof(Shell), null, BindingMode.OneTime);
 
@@ -208,6 +219,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		///  The <see cref = "DataTemplate" /> applied to each <see cref = "FlyoutItem" /> object managed by Shell.
 		/// </summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty ItemTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(Shell), null, BindingMode.OneTime);
 
@@ -465,6 +477,7 @@ namespace Microsoft.Maui.Controls
 		/// Defines the background color in the Shell chrome. 
 		/// The color won't fill in behind the Shell content.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly new BindableProperty BackgroundColorProperty =
 			BindableProperty<Color>.CreateCompatible("BackgroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -472,6 +485,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the color to shade text and icons that are disabled.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty DisabledColorProperty =
 			BindableProperty<Color>.CreateCompatible("DisabledColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -479,6 +493,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the color to shade text and icons.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ForegroundColorProperty =
 			BindableProperty<Color>.CreateCompatible("ForegroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -486,6 +501,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the background color for the tab bar. If the property is unset, the <see cref = "BackgroundColorProperty" /> value is used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TabBarBackgroundColorProperty =
 			BindableProperty<Color>.CreateCompatible("TabBarBackgroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -493,11 +509,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the disabled color for the tab bar. If the property is unset, the <see cref = "DisabledColorProperty" /> value is used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TabBarDisabledColorProperty =
 			BindableProperty<Color>.CreateCompatible("TabBarDisabledColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
 
 		/// <summary>Bindable property for attached property <c>TabBarForegroundColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TabBarForegroundColorProperty =
 			BindableProperty<Color>.CreateCompatible("TabBarForegroundColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -505,6 +523,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the title color for the tab bar. If the property is unset, the <see cref = "TitleColorProperty" /> value will be used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TabBarTitleColorProperty =
 			BindableProperty<Color>.CreateCompatible("TabBarTitleColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -512,6 +531,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the unselected color for the tab bar. If the property is unset, the <see cref = "UnselectedColorProperty" /> value is used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TabBarUnselectedColorProperty =
 			BindableProperty<Color>.CreateCompatible("TabBarUnselectedColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -519,6 +539,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the title color for the tab bar. If the property is unset, the <see cref = "TitleColorProperty" /> value will be used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TitleColorProperty =
 			BindableProperty<Color>.CreateCompatible("TitleColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -526,6 +547,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the unselected color for the tab bar. If the property is unset, the <see cref = "UnselectedColorProperty" /> value is used.
 		/// </summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty UnselectedColorProperty =
 			BindableProperty<Color>.CreateCompatible("UnselectedColor", typeof(Shell), null,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -533,6 +555,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Defines the background brush for the Shell toolbar. Supports gradient brushes.
 		/// </summary>
+		[BindableProperty<Brush>]
 		public static readonly new BindableProperty BackgroundProperty =
 			BindableProperty<Brush>.CreateCompatible("Background", typeof(Shell), Brush.Default,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -540,6 +563,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backdrop of the flyout, which is the appearance of the flyout overlay.
 		/// </summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty FlyoutBackdropProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(FlyoutBackdrop), typeof(Shell), Brush.Default,
 				propertyChanged: OnShellAppearanceValueChanged);
@@ -548,6 +572,7 @@ namespace Microsoft.Maui.Controls
 		/// The width of the flyout.
 		/// This enables scenarios such as expanding the flyout across the entire screen.
 		/// </summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FlyoutWidthProperty =
 			BindableProperty<double>.CreateCompatible(nameof(FlyoutWidth), typeof(Shell), -1d,
 				propertyChanged: (b, o, n) => OnShellAppearanceValueChanged(b, o, n));
@@ -556,6 +581,7 @@ namespace Microsoft.Maui.Controls
 		/// The height of the flyout.
 		/// This enables scenarios such as reducing the height of the flyout so that it doesn't obscure the tab bar.
 		/// </summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FlyoutHeightProperty =
 			BindableProperty<double>.CreateCompatible(nameof(FlyoutHeight), typeof(Shell), -1d,
 				propertyChanged: (b, o, n) => OnShellAppearanceValueChanged(b, o, n));
@@ -1380,12 +1406,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The currently selected ShellItem.
 		/// </summary>
+		[BindableProperty<ShellItem>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty CurrentItemProperty =
 			BindableProperty<ShellItem>.CreateCompatible(nameof(CurrentItem), typeof(Shell), null, BindingMode.TwoWay,
 				propertyChanging: OnCurrentItemChanging,
 				propertyChanged: OnCurrentItemChanged);
 
 		/// <summary>Bindable property for <see cref="CurrentState"/>.</summary>
+		[BindableProperty<ShellNavigationState>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty CurrentStateProperty = CurrentStatePropertyKey.BindableProperty;
 
 		/// <summary>
@@ -1394,26 +1422,31 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// The flyout background image appears beneath the flyout header and behind any flyout items, menu items, and the flyout footer. 
 		/// </remarks>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutBackgroundImageProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutBackgroundImage), typeof(Shell), default(ImageSource), BindingMode.OneTime);
 
 		/// <summary>
 		/// The aspect ratio of the background image.
 		/// </summary>
+		[BindableProperty<Aspect>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutBackgroundImageAspectProperty =
 			BindableProperty<Aspect>.CreateCompatible(nameof(FlyoutBackgroundImageAspect), typeof(Shell), default(Aspect), BindingMode.OneTime);
 
 		/// <summary>
 		/// The background color of the Shell Flyout.
 		/// </summary>
+		[BindableProperty<Color>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutBackgroundColorProperty =
 			BindableProperty<Color>.CreateCompatible(nameof(FlyoutBackgroundColor), typeof(Shell), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="FlyoutBackground"/>.</summary>
+		[BindableProperty<Brush>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutBackgroundProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(FlyoutBackground), typeof(Shell), SolidColorBrush.Default, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="FlyoutHeaderBehavior"/>.</summary>
+		[BindableProperty<FlyoutHeaderBehavior>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutHeaderBehaviorProperty =
 			BindableProperty<FlyoutHeaderBehavior>.CreateCompatible(nameof(FlyoutHeaderBehavior), typeof(Shell), FlyoutHeaderBehavior.Default, BindingMode.OneTime);
 
@@ -1421,21 +1454,24 @@ namespace Microsoft.Maui.Controls
 		/// The flyout header appearance.
 		/// The flyout header is the content that optionally appears at the top of the flyout.
 		/// </summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutHeaderProperty =
-			BindableProperty.Create(nameof(FlyoutHeader), typeof(object), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<object>.CreateCompatible(nameof(FlyoutHeader), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutHeaderChanging);
 
 		/// <summary>
 		/// The flyout footer appearance.
 		/// The flyout footer is the content that optionally appears at the bottom of the flyout.
 		/// </summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutFooterProperty =
-			BindableProperty.Create(nameof(FlyoutFooter), typeof(object), typeof(Shell), null, BindingMode.OneTime,
+			BindableProperty<object>.CreateCompatible(nameof(FlyoutFooter), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutFooterChanging);
 
 		/// <summary>
 		/// The flyout header appearance can be defined by setting a <see cref = "DataTemplate" />.
 		/// </summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutHeaderTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutHeaderTemplate), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutHeaderTemplateChanging);
@@ -1443,6 +1479,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The flyout footer appearance can be defined by setting a <see cref = "DataTemplate" />.
 		/// </summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutFooterTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutFooterTemplate), typeof(Shell), null, BindingMode.OneTime,
 				propertyChanging: OnFlyoutFooterTemplateChanging);
@@ -1450,16 +1487,19 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The flyout can be programmatically opened and closed by setting the FlyoutIsPresented property to a boolean value that indicates whether the flyout is currently open.
 		/// </summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty FlyoutIsPresentedProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(FlyoutIsPresented), typeof(Shell), false, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
+		[BindableProperty<ShellItemCollection>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ItemsProperty = ItemsPropertyKey.BindableProperty;
 
 		/// <summary>
 		/// By default, Shell applications have a hamburger icon which, when pressed, opens the flyout.
 		/// This icon can be changed by setting the FlyoutIcon property.
 		/// </summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty FlyoutIconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutIcon), typeof(Shell), null);
 
@@ -1467,6 +1507,7 @@ namespace Microsoft.Maui.Controls
 		/// Modifies the behavior of the flyout scroll.
 		/// By default, a flyout can be scrolled vertically when the flyout items don't fit in the flyout. 
 		/// </summary>
+		[BindableProperty<ScrollMode>]
 		public static readonly BindableProperty FlyoutVerticalScrollModeProperty =
 			BindableProperty<ScrollMode>.CreateCompatible(nameof(FlyoutVerticalScrollMode), typeof(Shell), ScrollMode.Auto);
 
@@ -2434,13 +2475,15 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// Can optionally be replaced with custom content.
 		/// </remarks>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutContentProperty =
-			BindableProperty.Create(nameof(FlyoutContent), typeof(object), typeof(Shell), null, BindingMode.OneTime, propertyChanging: OnFlyoutContentChanging);
+			BindableProperty<object>.CreateCompatible(nameof(FlyoutContent), typeof(Shell), null, BindingMode.OneTime, propertyChanging: OnFlyoutContentChanging);
 
 		/// <summary>
 		/// The flyout content can be defined by setting a <see cref = "DataTemplate" />.
 		/// A flyout header can optionally be displayed above your flyout content, and a flyout footer can optionally be displayed below your flyout content.
 		/// </summary>
+		[BindableProperty<DataTemplate>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutContentTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(FlyoutContentTemplate), typeof(Shell), null, BindingMode.OneTime, propertyChanging: OnFlyoutContentTemplateChanging);
 

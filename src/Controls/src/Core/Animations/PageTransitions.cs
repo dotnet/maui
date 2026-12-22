@@ -30,10 +30,12 @@ namespace Microsoft.Maui.Controls.Animations
 	public static class PageTransitions
 	{
 		/// <summary>Bindable property for the attached <c>Transition</c> property: the push and pop transition.</summary>
+		[BindableProperty<PageTransition>]
 		public static readonly BindableProperty TransitionProperty =
 			BindableProperty<PageTransition?>.CreateCompatible("Transition", typeof(PageTransitions), null);
 
 		/// <summary>Bindable property for the attached <c>ModalTransition</c> property: the modal present and dismiss transition.</summary>
+		[BindableProperty<PageTransition>]
 		public static readonly BindableProperty ModalTransitionProperty =
 			BindableProperty<PageTransition?>.CreateCompatible("ModalTransition", typeof(PageTransitions), null);
 
@@ -42,6 +44,7 @@ namespace Microsoft.Maui.Controls.Animations
 		/// Shell section or tab, or to a page of a <see cref="TabbedPage"/>. Set it on a <see cref="ShellContent"/>,
 		/// <see cref="ShellSection"/>, <see cref="ShellItem"/>, <see cref="Shell"/> or <see cref="TabbedPage"/>.
 		/// </summary>
+		[BindableProperty<PageTransition>]
 		public static readonly BindableProperty TabTransitionProperty =
 			BindableProperty<PageTransition?>.CreateCompatible("TabTransition", typeof(PageTransitions), null);
 

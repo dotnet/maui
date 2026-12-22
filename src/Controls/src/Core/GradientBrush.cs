@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler InvalidateGradientBrushRequested;
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
+		[BindableProperty<GradientStopCollection>]
 		public static readonly BindableProperty GradientStopsProperty =
 			BindableProperty<GradientStopCollection>.CreateCompatible(nameof(GradientStops), typeof(GradientBrush), null,
 				propertyChanged: OnGradientStopsChanged);

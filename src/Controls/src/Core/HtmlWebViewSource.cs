@@ -7,10 +7,12 @@ namespace Microsoft.Maui.Controls
 	public class HtmlWebViewSource : WebViewSource
 	{
 		/// <summary>Bindable property for <see cref="Html"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty HtmlProperty = BindableProperty<string>.CreateCompatible(nameof(Html), typeof(HtmlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((HtmlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>Bindable property for <see cref="BaseUrl"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BaseUrlProperty = BindableProperty<string>.CreateCompatible(nameof(BaseUrl), typeof(HtmlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((HtmlWebViewSource)bindable).OnSourceChanged());
 

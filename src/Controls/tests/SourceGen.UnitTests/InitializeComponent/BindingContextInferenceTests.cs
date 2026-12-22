@@ -109,8 +109,8 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -122,7 +122,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -135,7 +135,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -148,7 +148,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """, "x:DataType=\"{x:Null}\""), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -169,7 +169,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains($"TypedBinding<{type}, string>", generated, StringComparison.Ordinal);
+		Assert.Contains($"BindingSlim<{type}, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -182,7 +182,7 @@ public class IdentityConverter : IValueConverter
 <Label Text="{Binding Name, Source={StaticResource Child}}" />
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -202,7 +202,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """, "x:DataType=\"{x:Null}\""), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -218,7 +218,7 @@ public class IdentityConverter : IValueConverter
 </{{element}}>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -233,7 +233,7 @@ public class IdentityConverter : IValueConverter
 </{{element}}>
 """, "x:DataType=\"{x:Null}\""), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -259,11 +259,11 @@ public class IdentityConverter : IValueConverter
 		Assert.NotNull(generated);
 		if (inheritedNull || localNull)
 		{
-			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 		}
 		else
-			Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+			Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -284,7 +284,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """, ""), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -309,7 +309,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -328,8 +328,8 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.ChildExtension", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ChildExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -344,8 +344,9 @@ public class IdentityConverter : IValueConverter
 <Label Text="{Binding Name, Source={{source}}}" />
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.ChildExtension", generated, StringComparison.Ordinal);
+		// A markup extension that could observe the binding extension keeps it, which only a TypedBinding reads.
+		Assert.Contains(source == "{local:Child}" ? "TypedBinding<global::Test.ChildViewModel, string>" : "BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ChildExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -360,7 +361,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.IMarkupExtension<global::Test.ChildViewModel>", generated, StringComparison.Ordinal);
 	}
 
@@ -379,7 +380,7 @@ public class IdentityConverter : IValueConverter
 </Label>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -397,7 +398,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -423,7 +424,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -446,7 +447,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """, scope), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -460,6 +461,7 @@ public class IdentityConverter : IValueConverter
 """), Code);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -474,6 +476,7 @@ public class IdentityConverter : IValueConverter
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<global::Test.ChildViewModel", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -497,7 +500,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -514,8 +517,8 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.Factories", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.Factories", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -532,7 +535,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -552,8 +555,8 @@ public class IdentityConverter : IValueConverter
 	{
 		var (_, generated) = RunGenerator(Page(OnPlatformElement), Code, targetFramework: "net10.0-ios");
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.OnPlatform", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Microsoft.Maui.Controls.OnPlatform", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -561,7 +564,7 @@ public class IdentityConverter : IValueConverter
 	{
 		var (_, generated) = RunGenerator(Page(OnPlatformElement), Code, targetFramework: "net10.0-android");
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -581,7 +584,7 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code, targetFramework: targetFramework);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -602,8 +605,8 @@ public class IdentityConverter : IValueConverter
 </VerticalStackLayout>
 """), Code, targetFramework: targetFramework);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ChildViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Test.ParentViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -623,7 +626,7 @@ public class IdentityConverter : IValueConverter
 """), Code);
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.MultiBinding", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Microsoft.Maui.Controls.MultiBinding", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
 	}
 
@@ -654,8 +657,8 @@ public class IdentityConverter : IValueConverter
 		var (result, generated) = RunGenerator(Page(body), Code);
 		Assert.NotNull(generated);
 		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.DataTrigger", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.BindingCondition", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Microsoft.Maui.Controls.DataTrigger", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("<global::Microsoft.Maui.Controls.BindingCondition", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
 	}
 
@@ -684,6 +687,6 @@ public class IdentityConverter : IValueConverter
 	{
 		var (_, generated) = RunGenerator(Page(body), Code);
 		Assert.NotNull(generated);
-		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding", generated, StringComparison.Ordinal);
 	}
 }

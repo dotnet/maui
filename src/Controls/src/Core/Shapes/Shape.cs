@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		private protected double _fallbackHeight;
 
 		/// <summary>Bindable property for <see cref="Fill"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Fill), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
@@ -56,6 +57,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				});
 
 		/// <summary>Bindable property for <see cref="Stroke"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
@@ -79,31 +81,38 @@ namespace Microsoft.Maui.Controls.Shapes
 				});
 
 		/// <summary>Bindable property for <see cref="StrokeThickness"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty StrokeThicknessProperty =
 			BindableProperty<double>.CreateCompatible(nameof(StrokeThickness), typeof(Shape), 1.0);
 
 		/// <summary>Bindable property for <see cref="StrokeDashArray"/>.</summary>
+		[BindableProperty<DoubleCollection>]
 		public static readonly BindableProperty StrokeDashArrayProperty =
 			BindableProperty<DoubleCollection?>.CreateCompatible(nameof(StrokeDashArray), typeof(Shape), null,
 				defaultValueCreator: static bindable => new DoubleCollection()).WithDeferredDefaultValueCreation();
 
 		/// <summary>Bindable property for <see cref="StrokeDashOffset"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty StrokeDashOffsetProperty =
 			BindableProperty<double>.CreateCompatible(nameof(StrokeDashOffset), typeof(Shape), 0.0);
 
 		/// <summary>Bindable property for <see cref="StrokeLineCap"/>.</summary>
+		[BindableProperty<PenLineCap>]
 		public static readonly BindableProperty StrokeLineCapProperty =
 			BindableProperty<PenLineCap>.CreateCompatible(nameof(StrokeLineCap), typeof(Shape), PenLineCap.Flat);
 
 		/// <summary>Bindable property for <see cref="StrokeLineJoin"/>.</summary>
+		[BindableProperty<PenLineJoin>]
 		public static readonly BindableProperty StrokeLineJoinProperty =
 			BindableProperty<PenLineJoin>.CreateCompatible(nameof(StrokeLineJoin), typeof(Shape), PenLineJoin.Miter);
 
 		/// <summary>Bindable property for <see cref="StrokeMiterLimit"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty StrokeMiterLimitProperty =
 			BindableProperty<double>.CreateCompatible(nameof(StrokeMiterLimit), typeof(Shape), 10.0);
 
 		/// <summary>Bindable property for <see cref="Aspect"/>.</summary>
+		[BindableProperty<Stretch>]
 		public static readonly BindableProperty AspectProperty =
 			((BindableProperty<Stretch>)BindableProperty<Stretch>.CreateCompatible(nameof(Aspect), typeof(Shape), Stretch.None))
 				.WithInstanceDefault(static bindable => bindable is Shape shape ? shape.DefaultAspect : Stretch.None);

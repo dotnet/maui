@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	public class GeometryGroup : Geometry
 	{
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
+		[BindableProperty<GeometryCollection>]
 		public static readonly BindableProperty ChildrenProperty =
 			BindableProperty<GeometryCollection>.CreateCompatible(nameof(Children), typeof(GeometryGroup), null,
 				propertyChanged: OnChildrenChanged);
@@ -23,6 +24,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(GeometryGroup), FillRule.EvenOdd);
 

@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class TabbedPage
 	{
 		/// <summary>Bindable property for <see cref="IsSwipePagingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSwipePagingEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsSwipePagingEnabled", typeof(TabbedPage), true);
 
@@ -65,6 +66,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="IsSmoothScrollEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSmoothScrollEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsSmoothScrollEnabled", typeof(TabbedPage), true);
 
@@ -118,6 +120,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 
 		/// <summary>Bindable property for <see cref="OffscreenPageLimit"/>.</summary>
 		[System.Obsolete("OffscreenPageLimitProperty is obsolete. This property will be removed in a future version.")]
+		[BindableProperty<int>]
 		public static readonly BindableProperty OffscreenPageLimitProperty =
 			BindableProperty<int>.CreateCompatible("OffscreenPageLimit", typeof(TabbedPage), 3, validateValue: (binding, value) => value >= 0);
 
@@ -160,6 +163,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="ToolbarPlacement"/>.</summary>
+		[BindableProperty<ToolbarPlacement>]
 		public static readonly BindableProperty ToolbarPlacementProperty =
 			BindableProperty<ToolbarPlacement>.CreateCompatible("ToolbarPlacement", typeof(TabbedPage), ToolbarPlacement.Top);
 

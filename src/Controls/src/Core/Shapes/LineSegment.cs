@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Point"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty PointProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(Point), typeof(LineSegment), new Point(0, 0));
 

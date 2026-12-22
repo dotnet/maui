@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
+		[BindableProperty<Geometry>]
 		public static readonly BindableProperty DataProperty =
 			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
 				 propertyChanging: (bindable, oldValue, newValue) =>
@@ -45,6 +46,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				 });
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
+		[BindableProperty<Transform>]
 		public static readonly BindableProperty RenderTransformProperty =
 			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
 				propertyChanging: (bindable, oldValue, newValue) =>

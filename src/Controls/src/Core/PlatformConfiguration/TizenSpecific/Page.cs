@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	{
 		#region BreadCrumbName
 		/// <summary>Bindable property for attached property <c>BreadCrumb</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BreadCrumbProperty
 			= BindableProperty<string>.CreateCompatible("BreadCrumb", typeof(FormsElement), default(string));
 

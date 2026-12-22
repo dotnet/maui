@@ -19,16 +19,16 @@ namespace Microsoft.Maui.Controls
 	public partial class TextCell : Cell, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty;
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty;
 
 		static TextCell()
 		{
-			CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter),
-				typeof(object),
-				typeof(TextCell),
+			CommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(TextCell),
 				null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
@@ -42,15 +42,19 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(TextCell), default(string));
 
 		/// <summary>Bindable property for <see cref="Detail"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty DetailProperty = BindableProperty<string>.CreateCompatible(nameof(Detail), typeof(TextCell), default(string));
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = BindableProperty<Color>.CreateCompatible(nameof(TextColor), typeof(TextCell), null);
 
 		/// <summary>Bindable property for <see cref="DetailColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty DetailColorProperty = BindableProperty<Color>.CreateCompatible(nameof(DetailColor), typeof(TextCell), null);
 
 		/// <summary>Gets or sets the ICommand to be executed when the TextCell is tapped. This is a bindable property.</summary>

@@ -11,24 +11,30 @@ namespace Microsoft.Maui.Controls
 	public sealed class LongPressGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(LongPressGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(LongPressGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(CommandParameter), typeof(LongPressGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="MinimumPressDuration"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty MinimumPressDurationProperty = BindableProperty<int>.CreateCompatible(nameof(MinimumPressDuration), typeof(LongPressGestureRecognizer), 500,
 			validateValue: (_, value) => value >= 0);
 
 		/// <summary>Bindable property for <see cref="NumberOfTouchesRequired"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty NumberOfTouchesRequiredProperty = BindableProperty<int>.CreateCompatible(nameof(NumberOfTouchesRequired), typeof(LongPressGestureRecognizer), 1,
 			validateValue: (_, value) => value > 0);
 
 		/// <summary>Bindable property for <see cref="AllowableMovement"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty AllowableMovementProperty = BindableProperty<double>.CreateCompatible(nameof(AllowableMovement), typeof(LongPressGestureRecognizer), 10.0,
 			validateValue: (_, value) => value >= 0.0);
 
 		/// <summary>Bindable property for <see cref="State"/>.</summary>
+		[BindableProperty<GestureStatus>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty StateProperty = BindableProperty<GestureStatus>.CreateCompatible(nameof(State), typeof(LongPressGestureRecognizer), GestureStatus.Canceled, BindingMode.OneWayToSource);
 
 		/// <summary>

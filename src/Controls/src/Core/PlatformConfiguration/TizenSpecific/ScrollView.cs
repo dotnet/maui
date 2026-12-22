@@ -6,6 +6,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class ScrollView
 	{
 		/// <summary>Bindable property for attached property <c>VerticalScrollStep</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty VerticalScrollStepProperty = BindableProperty<int>.CreateCompatible("VerticalScrollStep", typeof(FormsElement), -1,
 			coerceValue: (bindable, value) =>
 			{
@@ -13,6 +14,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 			});
 
 		/// <summary>Bindable property for attached property <c>HorizontalScrollStep</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty HorizontalScrollStepProperty = BindableProperty<int>.CreateCompatible("HorizontalScrollStep", typeof(FormsElement), -1,
 			coerceValue: (bindable, value) =>
 			{

@@ -326,32 +326,39 @@ namespace Microsoft.Maui.Controls
 		#endregion IScrollViewController
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
+		[BindableProperty<ScrollOrientation>]
 		public static readonly BindableProperty OrientationProperty = BindableProperty<ScrollOrientation>.CreateCompatible(nameof(Orientation), typeof(ScrollView), ScrollOrientation.Vertical);
 
 		static readonly BindablePropertyKey ScrollXPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(ScrollX), typeof(ScrollView), 0d);
 
 		/// <summary>Bindable property for <see cref="ScrollX"/>.</summary>
+		[BindableProperty<double>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ScrollXProperty = ScrollXPropertyKey.BindableProperty;
 
 		static readonly BindablePropertyKey ScrollYPropertyKey = BindableProperty<double>.CreateReadOnlyCompatible(nameof(ScrollY), typeof(ScrollView), 0d);
 
 		/// <summary>Bindable property for <see cref="ScrollY"/>.</summary>
+		[BindableProperty<double>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ScrollYProperty = ScrollYPropertyKey.BindableProperty;
 
 		static readonly BindablePropertyKey ContentSizePropertyKey = BindableProperty<Size>.CreateReadOnlyCompatible(nameof(ContentSize), typeof(ScrollView), default(Size));
 
 		/// <summary>Bindable property for <see cref="ContentSize"/>.</summary>
+		[BindableProperty<Size>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ContentSizeProperty = ContentSizePropertyKey.BindableProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<ScrollView>> _platformConfigurationRegistry;
 
 		/// <summary>Bindable property for <see cref="HorizontalScrollBarVisibility"/>.</summary>
+		[BindableProperty<ScrollBarVisibility>]
 		public static readonly BindableProperty HorizontalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(nameof(HorizontalScrollBarVisibility), typeof(ScrollView), ScrollBarVisibility.Default);
 
 		/// <summary>Bindable property for <see cref="VerticalScrollBarVisibility"/>.</summary>
+		[BindableProperty<ScrollBarVisibility>]
 		public static readonly BindableProperty VerticalScrollBarVisibilityProperty = BindableProperty<ScrollBarVisibility>.CreateCompatible(nameof(VerticalScrollBarVisibility), typeof(ScrollView), ScrollBarVisibility.Default);
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
+		[BindableProperty<SafeAreaEdges>]
 		public static readonly BindableProperty SafeAreaEdgesProperty = SafeAreaElement.SafeAreaEdgesProperty;
 
 		View _content;
@@ -394,6 +401,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>
@@ -412,6 +420,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <inheritdoc cref="IPaddingElement.Padding"/>

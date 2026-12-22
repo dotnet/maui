@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for attached property <c>IsVisible</c>. This is a bindable property.</summary>
+		[BindableProperty<bool>]
 		public static readonly new BindableProperty IsVisibleProperty = BaseShellItem.IsVisibleProperty;
 		/// <summary>Gets the value of the attached <c>IsVisible</c> property for the specified <paramref name="obj"/>.</summary>
 		/// <param name="obj">The object from which to read the property value.</param>
@@ -238,6 +239,7 @@ namespace Microsoft.Maui.Controls
 		#endregion
 
 		/// <summary>Bindable property for <see cref="CurrentItem"/>.</summary>
+		[BindableProperty<ShellSection>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty CurrentItemProperty =
 			BindableProperty<ShellSection>.CreateCompatible(nameof(CurrentItem), typeof(ShellItem), null, BindingMode.TwoWay,
 				propertyChanged: OnCurrentItemChanged);
@@ -245,6 +247,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="Items"/>.</summary>
 
+		[BindableProperty<ShellSectionCollection>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ItemsProperty = ItemsPropertyKey.BindableProperty;
 		Lazy<PlatformConfigurationRegistry<ShellItem>> _platformConfigurationRegistry;
 

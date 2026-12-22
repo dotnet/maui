@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		/// <summary>Bindable property for <see cref="DefaultBackgroundColor"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<Color>]
 		public static readonly BindableProperty DefaultBackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(DefaultBackgroundColor), typeof(Cell), null);
 
 		/// <param name="element">The element parameter.</param>

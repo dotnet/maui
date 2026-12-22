@@ -5,6 +5,7 @@ namespace Microsoft.Maui.Controls
 	public class ToolTipProperties
 	{
 		/// <summary>Bindable property for attached property <c>Text</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty =
  			BindableProperty<string?>.CreateCompatible("Text", typeof(ToolTipProperties), defaultValue: null, propertyChanged: OnToolTipPropertyChanged);
 

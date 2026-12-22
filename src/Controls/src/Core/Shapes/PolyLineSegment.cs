@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
+		[BindableProperty<PointCollection>]
 		public static readonly BindableProperty PointsProperty =
 			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(PolyLineSegment), null);
 

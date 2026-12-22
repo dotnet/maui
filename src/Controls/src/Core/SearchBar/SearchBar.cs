@@ -42,84 +42,104 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="ReturnType"/>. This is a bindable property.</summary>
+		[BindableProperty<ReturnType>]
 		public static readonly BindableProperty ReturnTypeProperty = BindableProperty<ReturnType>.CreateCompatible(nameof(ReturnType), typeof(SearchBar), ReturnType.Search);
 
 		/// <summary>Bindable property for <see cref="SearchCommand"/>. This is a bindable property.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty SearchCommandProperty = BindableProperty<ICommand>.CreateCompatible(
 			nameof(SearchCommand), typeof(SearchBar), null,
 			propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="SearchCommandParameter"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty SearchCommandParameterProperty = BindableProperty.Create(
-			nameof(SearchCommandParameter), typeof(object), typeof(SearchBar), null,
+		[BindableProperty<object>]
+		public static readonly BindableProperty SearchCommandParameterProperty = BindableProperty<object>.CreateCompatible(
+			nameof(SearchCommandParameter), typeof(SearchBar), null,
 			propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>
 		/// Bindable property for the text displayed in the search bar.
 		/// This is a bindable property.
 		/// </summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
 		/// <summary>Bindable property for <see cref="CancelButtonColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchBar), default(Color));
 
 		/// <summary>Bindable property for <see cref="ClearButtonVisibility"/>.</summary>
+		[BindableProperty<ClearButtonVisibility>]
 		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(SearchBar), ClearButtonVisibility.WhileEditing);
 
 		/// <summary>Bindable property for <see cref="SearchIconColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty SearchIconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SearchIconColor), typeof(SearchBar), default(Color));
 
 		/// <summary>
 		/// Bindable property for the placeholder text displayed when the search bar is empty.
 		/// This is a bindable property.
 		/// </summary>
+		[BindableProperty<string>]
 		public new static readonly BindableProperty PlaceholderProperty = InputView.PlaceholderProperty;
 
 		/// <summary>
 		/// Bindable property for the color of the placeholder text.
 		/// This is a bindable property.
 		/// </summary>
+		[BindableProperty<Color>]
 		public new static readonly BindableProperty PlaceholderColorProperty = InputView.PlaceholderColorProperty;
 
 		/// <inheritdoc cref="InputView.FontFamilyProperty"/>
+		[BindableProperty<string>]
 		public new static readonly BindableProperty FontFamilyProperty = InputView.FontFamilyProperty;
 
 		/// <inheritdoc cref="InputView.FontSizeProperty"/>
+		[BindableProperty<double>]
 		public new static readonly BindableProperty FontSizeProperty = InputView.FontSizeProperty;
 
 		/// <inheritdoc cref="InputView.FontAttributesProperty"/>
+		[BindableProperty<FontAttributes>]
 		public new static readonly BindableProperty FontAttributesProperty = InputView.FontAttributesProperty;
 
 		/// <inheritdoc cref="InputView.FontAutoScalingEnabledProperty"/>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty FontAutoScalingEnabledProperty = InputView.FontAutoScalingEnabledProperty;
 
 		/// <summary>
 		/// Backing store for the <see cref="InputView.IsTextPredictionEnabled"/> property.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static new readonly BindableProperty IsTextPredictionEnabledProperty = InputView.IsTextPredictionEnabledProperty;
 
 		/// <inheritdoc cref="InputView.CursorPositionProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty CursorPositionProperty = InputView.CursorPositionProperty;
 
 		/// <inheritdoc cref="InputView.SelectionLengthProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty SelectionLengthProperty = InputView.SelectionLengthProperty;
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>. This is a bindable property.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>. This is a bindable property.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = TextAlignmentElement.VerticalTextAlignmentProperty;
 
 		/// <summary>
 		/// Bindable property for the color of the search text.
 		/// This is a bindable property.
 		/// </summary>
+		[BindableProperty<Color>]
 		public new static readonly BindableProperty TextColorProperty = InputView.TextColorProperty;
 
 		/// <summary>
 		/// Bindable property for the spacing between characters in the text.
 		/// This is a bindable property.
 		/// </summary>
+		[BindableProperty<double>]
 		public new static readonly BindableProperty CharacterSpacingProperty = InputView.CharacterSpacingProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<SearchBar>> _platformConfigurationRegistry;

@@ -322,6 +322,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(twoWay ? 2 : 1, source.Value);
 		}
 
+		// SelectedItem is TwoWay by default, and its change callback runs for values from either side.
+		[Fact]
+		public void SelectedItemRoundTrips()
+		{
+			var holder = new Holder { Child = "a" };
+			var collectionView = new CollectionView { BindingContext = holder };
+			var selections = 0;
+			collectionView.SelectionChanged += (_, _) => selections++;
+			collectionView.SetBinding(SelectableItemsView.SelectedItemProperty, new TwoWayBindingSlim<Holder, object?>(
+				static holder => holder.Child, static (holder, value) => holder.Child = value, 1,
+				static (Holder holder, ref TypedBindingListeners listeners) => listeners.Listen(holder, nameof(Holder.Child))));
+			Assert.Equal("a", collectionView.SelectedItem);
+
+			holder.Child = "b";
+			Assert.Equal("b", collectionView.SelectedItem);
+			collectionView.SelectedItem = "c";
+			Assert.Equal("c", holder.Child);
+			Assert.Equal(3, selections);
+		}
+
+		// A binding of CommandParameter evaluates CanExecute again when its source changes.
+		[Fact]
+		public void CommandParameterUpdatesCanExecute()
+		{
+			var source = new Source { Value = 1 };
+			var button = new Button { BindingContext = source, Command = new Command(static _ => { }, static parameter => parameter is 2) };
+			button.SetBinding(Button.CommandParameterProperty, new OneWayBindingSlim<Source, object?>(static source => source.Value, 1,
+				static (Source source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Source.Value))));
+			Assert.False(button.IsEnabled);
+
+			source.Update(2);
+			Assert.True(button.IsEnabled);
+		}
+
 		static OneWayBindingSlim<Holder, object?> HolderChild() => new(static holder => holder.Child, 1,
 			static (Holder holder, ref TypedBindingListeners listeners) => listeners.Listen(holder, nameof(Holder.Child)));
 

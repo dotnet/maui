@@ -36,42 +36,52 @@ namespace Microsoft.Maui.Controls
 		#endregion PropertyKeys
 
 		/// <summary>Bindable property for <see cref="FlyoutIcon"/>.</summary>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty FlyoutIconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(FlyoutIcon), typeof(BaseShellItem), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="Icon"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty IconProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(Icon), typeof(BaseShellItem), null, BindingMode.OneWay,
 				propertyChanged: OnIconChanged);
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsCheckedProperty = IsCheckedPropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(BaseShellItem), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty =
 			BindableProperty<string>.CreateCompatible(nameof(Title), typeof(BaseShellItem), null, BindingMode.OneWay, propertyChanged: OnTitlePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(BaseShellItem), true);
 
 		/// <summary>Bindable property for <see cref="FlyoutItemIsVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FlyoutItemIsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(FlyoutItemIsVisible), typeof(BaseShellItem), true, propertyChanged: OnFlyoutItemIsVisibleChanged);
 
 		/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BadgeTextProperty =
 			BindableProperty<string>.CreateCompatible(nameof(BadgeText), typeof(BaseShellItem), null, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="BadgeColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeColorProperty =
 			BindableProperty<Color>.CreateCompatible(nameof(BadgeColor), typeof(BaseShellItem), null, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="BadgeTextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeTextColorProperty =
 			BindableProperty<Color>.CreateCompatible(nameof(BadgeTextColor), typeof(BaseShellItem), null, BindingMode.OneWay);
 
@@ -385,6 +395,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Window"/>.</summary>
+		[BindableProperty<Window>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty WindowProperty = WindowPropertyKey.BindableProperty;
 
 		public Window Window => GetValue((BindableProperty<Window>)WindowProperty);

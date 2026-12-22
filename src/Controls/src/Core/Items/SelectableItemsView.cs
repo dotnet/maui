@@ -18,17 +18,20 @@ namespace Microsoft.Maui.Controls
 	public class SelectableItemsView : StructuredItemsView
 	{
 		/// <summary>Bindable property for <see cref="SelectionMode"/>.</summary>
+		[BindableProperty<SelectionMode>]
 		public static readonly BindableProperty SelectionModeProperty =
 			BindableProperty<SelectionMode>.CreateCompatible(nameof(SelectionMode), typeof(SelectableItemsView),
 				SelectionMode.None, propertyChanged: SelectionModePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty SelectedItemProperty =
-			BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(SelectableItemsView), default(object),
+			BindableProperty<object>.CreateCompatible(nameof(SelectedItem), typeof(SelectableItemsView), default(object),
 				defaultBindingMode: BindingMode.TwoWay,
 				propertyChanged: SelectedItemPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItems"/>.</summary>
+		[BindableProperty<IList<object>>]
 		public static readonly BindableProperty SelectedItemsProperty =
 			BindableProperty<IList<object>>.CreateCompatible(nameof(SelectedItems), typeof(SelectableItemsView), null,
 				defaultBindingMode: BindingMode.OneWay,
@@ -37,23 +40,26 @@ namespace Microsoft.Maui.Controls
 				defaultValueCreator: DefaultValueCreator);
 
 		/// <summary>Bindable property for <see cref="SelectionChangedCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty SelectionChangedCommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(SelectionChangedCommand), typeof(SelectableItemsView));
 
 		/// <summary>Bindable property for <see cref="SelectionChangedCommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty SelectionChangedCommandParameterProperty =
-			BindableProperty.Create(nameof(SelectionChangedCommandParameter), typeof(object),
-				typeof(SelectableItemsView));
+			BindableProperty<object>.CreateCompatible(nameof(SelectionChangedCommandParameter), typeof(SelectableItemsView));
 
 		/// <summary>Bindable property for <see cref="ItemTappedCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty ItemTappedCommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(ItemTappedCommand), typeof(SelectableItemsView), null,
 				propertyChanged: (bindable, oldValue, newValue) =>
 					((SelectableItemsView)bindable).OnIsItemTapEnabledChanged(oldValue is not null || ((SelectableItemsView)bindable)._itemTapped is not null));
 
 		/// <summary>Bindable property for <see cref="ItemTappedCommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ItemTappedCommandParameterProperty =
-			BindableProperty.Create(nameof(ItemTappedCommandParameter), typeof(object), typeof(SelectableItemsView));
+			BindableProperty<object>.CreateCompatible(nameof(ItemTappedCommandParameter), typeof(SelectableItemsView));
 
 		static readonly IList<object> s_empty = new List<object>(0);
 

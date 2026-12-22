@@ -34,56 +34,73 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Identifies the Text bindable property.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
 		/// <inheritdoc cref="InputView.FontFamilyProperty"/>
+		[BindableProperty<string>]
 		public new static readonly BindableProperty FontFamilyProperty = InputView.FontFamilyProperty;
 
 		/// <inheritdoc cref="InputView.FontSizeProperty"/>
+		[BindableProperty<double>]
 		public new static readonly BindableProperty FontSizeProperty = InputView.FontSizeProperty;
 
 		/// <inheritdoc cref="InputView.FontAttributesProperty"/>
+		[BindableProperty<FontAttributes>]
 		public new static readonly BindableProperty FontAttributesProperty = InputView.FontAttributesProperty;
 
 		/// <inheritdoc cref="InputView.FontAutoScalingEnabledProperty"/>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty FontAutoScalingEnabledProperty = InputView.FontAutoScalingEnabledProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.TextColor"/> property.</summary>
+		[BindableProperty<Color>]
 		public new static readonly BindableProperty TextColorProperty = InputView.TextColorProperty;
 
 		/// <summary>Bindable property for character spacing in the editor text. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public new static readonly BindableProperty CharacterSpacingProperty = InputView.CharacterSpacingProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.Placeholder"/> property.</summary>
+		[BindableProperty<string>]
 		public new static readonly BindableProperty PlaceholderProperty = InputView.PlaceholderProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.PlaceholderColor"/> property.</summary>
+		[BindableProperty<Color>]
 		public new static readonly BindableProperty PlaceholderColorProperty = InputView.PlaceholderColorProperty;
 
 		/// <inheritdoc cref="InputView.IsTextPredictionEnabledProperty"/>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty IsTextPredictionEnabledProperty = InputView.IsTextPredictionEnabledProperty;
 
 		/// <inheritdoc cref="InputView.CursorPositionProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty CursorPositionProperty = InputView.CursorPositionProperty;
 
 		/// <inheritdoc cref="InputView.SelectionLengthProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty SelectionLengthProperty = InputView.SelectionLengthProperty;
 
 		/// <summary>Bindable property for <see cref="AutoSize"/>.</summary>
+		[BindableProperty<EditorAutoSizeOption>]
 		public static readonly BindableProperty AutoSizeProperty = BindableProperty<EditorAutoSizeOption>.CreateCompatible(nameof(AutoSize), typeof(Editor), defaultValue: EditorAutoSizeOption.Disabled, propertyChanged: (bindable, oldValue, newValue)
 			=> ((Editor)bindable)?.UpdateAutoSizeOption());
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(nameof(VerticalTextAlignment), typeof(Editor), TextAlignment.Start);
 
 		/// <summary>Bindable property for <see cref="ReturnCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty ReturnCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(ReturnCommand), typeof(Editor), default(ICommand));
 
 		/// <summary>Bindable property for <see cref="ReturnCommandParameter"/>.</summary>
-		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty.Create(nameof(ReturnCommandParameter), typeof(object), typeof(Editor), default(object));
+		[BindableProperty<object>]
+		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(ReturnCommandParameter), typeof(Editor), default(object));
 
 		readonly Lazy<PlatformConfigurationRegistry<Editor>> _platformConfigurationRegistry;
 

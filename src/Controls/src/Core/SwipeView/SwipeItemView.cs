@@ -17,12 +17,14 @@ namespace Microsoft.Maui.Controls
 	public partial class SwipeItemView : ContentView, Controls.ISwipeItem, Maui.ISwipeItemView, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(SwipeItemView), null,
 			propertyChanging: CommandElement.OnCommandChanging,
 			propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(SwipeItemView), null,
+		[BindableProperty<object>]
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(SwipeItemView), null,
 			propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		static SwipeItemView()

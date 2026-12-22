@@ -4,6 +4,7 @@ namespace Microsoft.Maui.Controls
 {
 	public static class HandlerProperties
 	{
+		[BindableProperty<HandlerDisconnectPolicy>]
 		public static readonly BindableProperty DisconnectPolicyProperty = BindableProperty<HandlerDisconnectPolicy>.CreateCompatible(
 			"DisconnectPolicy",
 			typeof(HandlerProperties),

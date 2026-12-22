@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	{
 		#region HasBreadCrumbsBar
 		/// <summary>Bindable property for attached property <c>HasBreadCrumbsBar</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasBreadCrumbsBarProperty
 			= BindableProperty<bool>.CreateCompatible("HasBreadCrumbsBar", typeof(FormsElement), false);
 

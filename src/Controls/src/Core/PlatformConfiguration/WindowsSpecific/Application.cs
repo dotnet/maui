@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class Application
 	{
 		/// <summary>Bindable property for attached property <c>ImageDirectory</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ImageDirectoryProperty =
 			BindableProperty<string>.CreateCompatible("ImageDirectory", typeof(FormsElement), string.Empty,
 				propertyChanged: OnImageDirectoryChanged);

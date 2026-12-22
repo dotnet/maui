@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class WebView
 	{
 		/// <summary>Bindable property for <see cref="MixedContentMode"/>.</summary>
+		[BindableProperty<MixedContentHandling>]
 		public static readonly BindableProperty MixedContentModeProperty = BindableProperty<MixedContentHandling>.CreateCompatible("MixedContentMode", typeof(WebView), MixedContentHandling.NeverAllow);
 
 		/// <summary>Returns the mixed content mode for the web view.</summary>
@@ -55,6 +56,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="EnableZoomControls"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty EnableZoomControlsProperty = BindableProperty<bool>.CreateCompatible("EnableZoomControls", typeof(FormsElement), false);
 
 		/// <param name="element">The element on which to perform the operation.</param>
@@ -94,6 +96,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="DisplayZoomControls"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty DisplayZoomControlsProperty = BindableProperty<bool>.CreateCompatible("DisplayZoomControls", typeof(FormsElement), true);
 
 		/// <param name="element">The element on which to perform the operation.</param>
@@ -136,6 +139,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <summary>
 		/// Bindable property for controlling whether JavaScript is enabled in a Element.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty JavaScriptEnabledProperty = BindableProperty<bool>.CreateCompatible("JavaScriptEnabled", typeof(FormsElement), true);
 
 		/// <summary>

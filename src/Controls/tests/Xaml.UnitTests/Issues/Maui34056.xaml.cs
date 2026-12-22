@@ -52,11 +52,12 @@ public partial class Maui34056 : ContentPage
 			}
 			else
 			{
-				// SourceGen: produces a trim-safe TypedBinding using AncestorType as the source type (the PR fix).
-				var typedBinding = Assert.IsType<TypedBinding<Maui34056PageViewModel, ICommand>>(binding);
+				// SourceGen: produces a trim-safe compiled binding using AncestorType as the source type (the PR fix).
+				var sourced = Assert.IsType<SourcedBindingSlim>(binding);
+				Assert.IsType<OneWayBindingSlim<Maui34056PageViewModel, ICommand>>(sourced.Binding);
 
 				// Verify the RelativeSource is correctly configured (mode + ancestor type).
-				var relativeSource = Assert.IsType<RelativeBindingSource>(typedBinding.Source);
+				var relativeSource = Assert.IsType<RelativeBindingSource>(sourced.Source);
 				Assert.Equal(RelativeBindingSourceMode.FindAncestorBindingContext, relativeSource.Mode);
 				Assert.Equal(typeof(Maui34056PageViewModel), relativeSource.AncestorType);
 			}
@@ -68,7 +69,7 @@ public partial class Maui34056 : ContentPage
 		{
 			// Regression guard for SourceGen: the ambient DataTemplate x:DataType is
 			// Maui34056ItemViewModel (no TestCommand). If SourceGen regressed and used ambient
-			// x:DataType instead of AncestorType as the source, the TypedBinding assertion would
+			// x:DataType instead of AncestorType as the source, the compiled binding assertion would
 			// fail, catching the regression.
 			var page = new Maui34056(inflator);
 
@@ -87,10 +88,11 @@ public partial class Maui34056 : ContentPage
 			}
 			else
 			{
-				// SourceGen: compiles to TypedBinding using AncestorType as the source.
-				var typedBinding = Assert.IsType<TypedBinding<Maui34056PageViewModel, ICommand>>(binding);
+				// SourceGen: compiles to a slim binding using AncestorType as the source.
+				var sourced = Assert.IsType<SourcedBindingSlim>(binding);
+				Assert.IsType<OneWayBindingSlim<Maui34056PageViewModel, ICommand>>(sourced.Binding);
 
-				var relativeSource = Assert.IsType<RelativeBindingSource>(typedBinding.Source);
+				var relativeSource = Assert.IsType<RelativeBindingSource>(sourced.Source);
 				Assert.Equal(RelativeBindingSourceMode.FindAncestorBindingContext, relativeSource.Mode);
 				Assert.Equal(typeof(Maui34056PageViewModel), relativeSource.AncestorType);
 			}
@@ -125,7 +127,7 @@ public partial class Maui34056 : ContentPage
 		{
 			// Verifies that when AncestorType is an Element subclass (ContentPage), SourceGen selects
 			// RelativeBindingSourceMode.FindAncestor (not FindAncestorBindingContext) and produces a
-			// TypedBinding<ContentPage, string>. This exercises the HasImplicitConversion/FindAncestor
+			// compiled binding of ContentPage and string. This exercises the HasImplicitConversion/FindAncestor
 			// branch in KnownMarkups.cs that the other scenarios do not cover.
 			var page = new Maui34056(inflator);
 			page.Title = "TestTitle";
@@ -146,8 +148,9 @@ public partial class Maui34056 : ContentPage
 			else
 			{
 				// SourceGen: AncestorType=ContentPage (an Element subclass) → FindAncestor mode.
-				var typedBinding = Assert.IsType<TypedBinding<ContentPage, string>>(binding);
-				var relativeSource = Assert.IsType<RelativeBindingSource>(typedBinding.Source);
+				var sourced = Assert.IsType<SourcedBindingSlim>(binding);
+				Assert.IsType<OneWayBindingSlim<ContentPage, string>>(sourced.Binding);
+				var relativeSource = Assert.IsType<RelativeBindingSource>(sourced.Source);
 				Assert.Equal(RelativeBindingSourceMode.FindAncestor, relativeSource.Mode);
 				Assert.Equal(typeof(ContentPage), relativeSource.AncestorType);
 			}

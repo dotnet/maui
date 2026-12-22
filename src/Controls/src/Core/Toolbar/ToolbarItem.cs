@@ -9,27 +9,33 @@ namespace Microsoft.Maui.Controls;
 /// </summary>
 public class ToolbarItem : MenuItem
 {
+	[BindableProperty<ToolbarItemOrder>]
 	static readonly BindableProperty OrderProperty = BindableProperty<ToolbarItemOrder>.CreateCompatible(nameof(Order), typeof(ToolbarItem), ToolbarItemOrder.Default, validateValue: (bo, o) =>
 	{
 		var order = o;
 		return order == ToolbarItemOrder.Default || order == ToolbarItemOrder.Primary || order == ToolbarItemOrder.Secondary;
 	});
 
+	[BindableProperty<int>]
 	static readonly BindableProperty PriorityProperty = BindableProperty<int>.CreateCompatible(nameof(Priority), typeof(ToolbarItem), 0);
 
 	/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+	[BindableProperty<bool>]
 	public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
 		nameof(IsVisible), typeof(ToolbarItem), true);
 
 	/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
+	[BindableProperty<string>]
 	public static readonly BindableProperty BadgeTextProperty = BindableProperty<string>.CreateCompatible(
 		nameof(BadgeText), typeof(ToolbarItem), default(string));
 
 	/// <summary>Bindable property for <see cref="BadgeColor"/>.</summary>
+	[BindableProperty<Color>]
 	public static readonly BindableProperty BadgeColorProperty = BindableProperty<Color>.CreateCompatible(
 		nameof(BadgeColor), typeof(ToolbarItem), default(Color));
 
 	/// <summary>Bindable property for <see cref="BadgeTextColor"/>.</summary>
+	[BindableProperty<Color>]
 	public static readonly BindableProperty BadgeTextColorProperty = BindableProperty<Color>.CreateCompatible(
 		nameof(BadgeTextColor), typeof(ToolbarItem), default(Color));
 
@@ -105,6 +111,7 @@ public class ToolbarItem : MenuItem
 
 #nullable enable
 	/// <summary>Bindable property for <see cref="Group"/>.</summary>
+	[BindableProperty<string>]
 	public static readonly BindableProperty GroupProperty = BindableProperty<string?>.CreateCompatible(
 		nameof(Group), typeof(ToolbarItem), default(string));
 

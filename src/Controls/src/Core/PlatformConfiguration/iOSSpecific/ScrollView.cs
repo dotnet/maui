@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class ScrollView
 	{
 		/// <summary>Bindable property for <see cref="ShouldDelayContentTouches"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty ShouldDelayContentTouchesProperty = BindableProperty<bool>.CreateCompatible(nameof(ShouldDelayContentTouches), typeof(ScrollView), true);
 
 		/// <summary>Returns a Boolean value that tells whether iOS will wait to determine if a touch is intended as a scroll, or scroll immediately.</summary>

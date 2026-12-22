@@ -29,10 +29,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty StartPointProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(StartPoint), typeof(LineGeometry), new Point());
 
 		/// <summary>Bindable property for <see cref="EndPoint"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty EndPointProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(EndPoint), typeof(LineGeometry), new Point());
 

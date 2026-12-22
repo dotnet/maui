@@ -3,6 +3,7 @@ namespace Microsoft.Maui.Controls
 	public partial class Shell
 	{
 		/// <summary>Bindable property for the primary tab presentation on a Shell or ShellItem.</summary>
+		[BindableProperty<TabBarDisplayMode?>]
 		public static readonly BindableProperty TabBarDisplayModeProperty =
 			BindableProperty<TabBarDisplayMode?>.CreateCompatible("TabBarDisplayMode", typeof(Shell),
 				null, validateValue: static (_, value) => value is null || TabbedPage.IsValidTabBarDisplayMode(value.Value),

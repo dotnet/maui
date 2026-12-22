@@ -56,28 +56,34 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for attached property <c>IsEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsEnabled", typeof(BottomSheet), false);
 
 		/// <summary>Bindable property for attached property <c>Detents</c>.</summary>
+		[BindableProperty<IReadOnlyList<BottomSheetDetent>>]
 		public static readonly BindableProperty DetentsProperty =
 			BindableProperty<IReadOnlyList<BottomSheetDetent>>.CreateCompatible("Detents", typeof(BottomSheet), DefaultDetents,
 				validateValue: (_, value) => IsValidDetents(value),
 				coerceValue: (_, value) => Snapshot(value));
 
 		/// <summary>Bindable property for attached property <c>SelectedDetent</c>.</summary>
+		[BindableProperty<BottomSheetDetent>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty SelectedDetentProperty =
 			BindableProperty<BottomSheetDetent?>.CreateCompatible("SelectedDetent", typeof(BottomSheet), null, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for attached property <c>HasDragHandle</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasDragHandleProperty =
 			BindableProperty<bool>.CreateCompatible("HasDragHandle", typeof(BottomSheet), true);
 
 		/// <summary>Bindable property for attached property <c>IsDismissible</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsDismissibleProperty =
 			BindableProperty<bool>.CreateCompatible("IsDismissible", typeof(BottomSheet), true);
 
 		/// <summary>Bindable property for attached property <c>CornerRadius</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CornerRadiusProperty =
 			BindableProperty<double>.CreateCompatible("CornerRadius", typeof(BottomSheet), -1d,
 				validateValue: (_, value) => IsValidCornerRadius(value));

@@ -36,75 +36,95 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Backing store for the <see cref="ReturnType"/> property.
 		/// </summary>
+		[BindableProperty<ReturnType>]
 		public static readonly BindableProperty ReturnTypeProperty = BindableProperty<ReturnType>.CreateCompatible(nameof(ReturnType), typeof(Entry), ReturnType.Default);
 
 		/// <summary>
 		/// Backing store for the <see cref="ReturnCommand"/> property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty ReturnCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(ReturnCommand), typeof(Entry), default(ICommand));
 
 		/// <summary>
 		/// Backing store for the <see cref="ReturnCommandParameter"/> property.
 		/// </summary>
-		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty.Create(nameof(ReturnCommandParameter), typeof(object), typeof(Entry), default(object));
+		[BindableProperty<object>]
+		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(ReturnCommandParameter), typeof(Entry), default(object));
 
 		/// <inheritdoc cref="InputView.PlaceholderProperty"/>
+		[BindableProperty<string>]
 		public new static readonly BindableProperty PlaceholderProperty = InputView.PlaceholderProperty;
 
 		/// <inheritdoc cref="InputView.PlaceholderColorProperty"/>
+		[BindableProperty<Microsoft.Maui.Graphics.Color>]
 		public new static readonly BindableProperty PlaceholderColorProperty = InputView.PlaceholderColorProperty;
 
 		/// <summary>
 		/// Backing store for the <see cref="IsPassword"/> property.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsPasswordProperty = BindableProperty<bool>.CreateCompatible(nameof(IsPassword), typeof(Entry), false);
 
 		/// <inheritdoc cref="InputView.TextProperty"/>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
 		/// <inheritdoc cref="InputView.TextColorProperty"/>
+		[BindableProperty<Microsoft.Maui.Graphics.Color>]
 		public new static readonly BindableProperty TextColorProperty = InputView.TextColorProperty;
 
 		/// <inheritdoc cref="InputView.KeyboardProperty"/>
+		[BindableProperty<Keyboard>]
 		public new static readonly BindableProperty KeyboardProperty = InputView.KeyboardProperty;
 
 		/// <inheritdoc cref="InputView.CharacterSpacingProperty"/>
+		[BindableProperty<double>]
 		public new static readonly BindableProperty CharacterSpacingProperty = InputView.CharacterSpacingProperty;
 
 		/// <summary>
 		/// Backing store for the <see cref="HorizontalTextAlignment"/> property.
 		/// </summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>
 		/// Backing store for the <see cref="ReturnType"/> property.
 		/// </summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = TextAlignmentElement.VerticalTextAlignmentProperty;
 
 		/// <inheritdoc cref="InputView.FontFamilyProperty"/>
+		[BindableProperty<string>]
 		public static new readonly BindableProperty FontFamilyProperty = InputView.FontFamilyProperty;
 
 		/// <inheritdoc cref="InputView.FontSizeProperty"/>
+		[BindableProperty<double>]
 		public static new readonly BindableProperty FontSizeProperty = InputView.FontSizeProperty;
 
 		/// <inheritdoc cref="InputView.FontAttributesProperty"/>
+		[BindableProperty<FontAttributes>]
 		public static new readonly BindableProperty FontAttributesProperty = InputView.FontAttributesProperty;
 
 		/// <inheritdoc cref="InputView.FontAutoScalingEnabledProperty"/>
+		[BindableProperty<bool>]
 		public static new readonly BindableProperty FontAutoScalingEnabledProperty = InputView.FontAutoScalingEnabledProperty;
 
 		/// <inheritdoc cref="InputView.IsTextPredictionEnabledProperty"/>
+		[BindableProperty<bool>]
 		public static new readonly BindableProperty IsTextPredictionEnabledProperty = InputView.IsTextPredictionEnabledProperty;
 
 		/// <inheritdoc cref="InputView.CursorPositionProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty CursorPositionProperty = InputView.CursorPositionProperty;
 
 		/// <inheritdoc cref="InputView.SelectionLengthProperty"/>
+		[BindableProperty<int>]
 		public new static readonly BindableProperty SelectionLengthProperty = InputView.SelectionLengthProperty;
 
 		/// <summary>
 		/// Backing store for the <see cref="ClearButtonVisibility"/> property.
 		/// </summary>
+		[BindableProperty<ClearButtonVisibility>]
 		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(Entry), ClearButtonVisibility.Never);
 
 		readonly Lazy<PlatformConfigurationRegistry<Entry>> _platformConfigurationRegistry;

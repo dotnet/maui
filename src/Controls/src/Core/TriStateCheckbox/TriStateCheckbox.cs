@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls
 		public const string IsIndeterminateVisualState = "IsIndeterminate";
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>.</summary>
+		[BindableProperty<bool?>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsCheckedProperty =
 			BindableProperty<bool?>.CreateCompatible(nameof(IsChecked), typeof(TriStateCheckbox), false,
 				propertyChanged: OnIsCheckedChanged, defaultBindingMode: BindingMode.TwoWay,
@@ -33,6 +34,7 @@ namespace Microsoft.Maui.Controls
 					value is null && !((TriStateCheckbox)bindable).TriState ? false : value);
 
 		/// <summary>Bindable property for <see cref="TriState"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty TriStateProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(TriState), typeof(TriStateCheckbox), true,
 				propertyChanged: static (bindable, _, newValue) =>
@@ -44,12 +46,15 @@ namespace Microsoft.Maui.Controls
 				});
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(TriStateCheckbox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(TriStateCheckbox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
+		[BindableProperty<object>]
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(CommandParameter), typeof(TriStateCheckbox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = ColorElement.ColorProperty;
 
 		/// <summary>Initializes a new instance of the <see cref="TriStateCheckbox"/> class.</summary>
