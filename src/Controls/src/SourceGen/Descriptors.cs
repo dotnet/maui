@@ -456,6 +456,30 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor GenericResourceShadowed = new DiagnosticDescriptor(
+			id: "MAUIX2031",
+			title: "Application resource hides a Generic.xaml resource",
+			messageFormat: "Resource '{0}' is defined in both '{1}' and Generic.xaml. The definition in '{1}' takes precedence, so references to it are resolved at runtime. Move it to Generic.xaml to resolve them at build time.",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor ApplicationResourceCouldBeGeneric = new DiagnosticDescriptor(
+			id: "MAUIX2032",
+			title: "Application resource could move to Generic.xaml",
+			messageFormat: "Resource '{0}' is defined in the application resources, so references to it are resolved at runtime. Move it to Generic.xaml to resolve them at build time.",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Info,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor GenericResourceResolutionDisabled = new DiagnosticDescriptor(
+			id: "MAUIX2033",
+			title: "Generic.xaml resources are resolved at runtime",
+			messageFormat: "References to Generic.xaml resources are resolved at runtime because {0}",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
 		public static DiagnosticDescriptor ReadOnlyBindableProperty = new DiagnosticDescriptor(
 			id: "MAUIX2026",
 			title: new LocalizableResourceString(nameof(MauiGResources.ReadOnlyBindablePropertyTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),

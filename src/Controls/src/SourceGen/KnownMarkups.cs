@@ -1546,6 +1546,13 @@ internal class KnownMarkups
 				}
 			}
 
+			// Not defined in this file: a Generic.xaml resource nothing can hide is resolved at build time.
+			if (TryProvideGenericStaticResource(eNode, key, context, out var genericType, out value))
+			{
+				returnType = genericType;
+				return true;
+			}
+
 			// Not defined in this file (or not resolvable at compile time): look it up at runtime.
 			return TryProvideRuntimeStaticResource(eNode, key, context, out returnType, out value);
 		}
@@ -1749,6 +1756,73 @@ internal class KnownMarkups
 		value = arms.Count == 0
 			? fallback
 			: $"global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch {{ {string.Join(" ", arms)} _ => {fallback} }}";
+		return true;
+	}
+
+	/// <summary>
+	/// Resolves a <c>{StaticResource}</c> to the application's Generic.xaml at build time. At runtime the lookup checks
+	/// the objects of this file, the dictionaries being merged and <c>Application.Resources</c> before Generic.xaml,
+	/// so this only applies when none of them can define the key: the key isn't in this file (checked by the caller)
+	/// or in the application resources, this file isn't a resource dictionary that can be merged, and no type of this
+	/// project in the parent chain changes its resources in code.
+	/// </summary>
+	static bool TryProvideGenericStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
+	{
+		returnType = context.Compilation.ObjectType;
+		value = string.Empty;
+
+		if (context.GenericResources is not { } generic)
+			return false;
+
+		var info = generic.Info;
+		if (!generic.TryGetGenericResource(key, out var resource))
+		{
+			if (info.Enabled && generic.IsApplicationResource(key))
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.ApplicationResourceCouldBeGeneric, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)node, key), key));
+			return false;
+		}
+
+		if (!info.Enabled
+			|| generic.IsApplicationResource(key)
+			|| resource.NamespaceUri is null
+			|| resource.TypeName is null
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.ProjectItem.IsGeneric)
+			return false;
+
+		var resourceDictionaryType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
+		if (resourceDictionaryType is null || context.RootType.InheritsFrom(resourceDictionaryType, context))
+			return false;
+
+		var cancellationToken = context.SourceProductionContext.CancellationToken;
+		if (generic.ModifiesResourcesInCode(context.RootType, context.Compilation, cancellationToken))
+			return false;
+		foreach (var parent in node.ParentObjects(context))
+		{
+			if (generic.ModifiesResourcesInCode(parent.Type, context.Compilation, cancellationToken))
+				return false;
+		}
+
+		if (!new XmlType(resource.NamespaceUri, resource.TypeName, null).TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var resourceSymbol)
+			|| resourceSymbol is null)
+			return false;
+		ITypeSymbol resourceType = resourceSymbol;
+		if (resourceSymbol.IsValueProvider(context, out var providedType, out _, out _, out _))
+			resourceType = providedType;
+		if (resourceType.SpecialType == SpecialType.System_Object)
+			return false;
+
+		// Only conversions the generated cast performs; anything else keeps the runtime conversion.
+		var (bpFieldSymbol, propertySymbol, _) = node.GetValueTargetMembers(context);
+		var targetType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? propertySymbol?.Type;
+		if (targetType is null)
+			return false;
+		var conversion = context.Compilation.ClassifyCommonConversion(resourceType, targetType);
+		if (!conversion.Exists || !conversion.IsImplicit || conversion.IsUserDefined)
+			return false;
+
+		returnType = resourceType;
+		value = $"({resourceType.ToFQDisplayString()})global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources[{SymbolDisplay.FormatLiteral(key, true)}]";
 		return true;
 	}
 

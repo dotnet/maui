@@ -27,7 +27,8 @@ namespace Microsoft.Maui.Controls.Xaml
 
 			if (!TryGetResource(Key, valueProvider.ParentObjects, out var resource, out var resourceDictionary)
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(Key, out resource, out resourceDictionary)
-				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary))
+				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary)
+				&& !Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(Key, out resource, out resourceDictionary))
 			{
 				var rootObject = (serviceProvider.GetService(typeof(IRootObjectProvider)) as IRootObjectProvider)?.RootObject;
 				return OnResourceNotFound(Key, valueProvider.TargetObject, valueProvider.TargetProperty as PropertyInfo, rootObject, XamlLineInfo.FromServiceProvider(serviceProvider));

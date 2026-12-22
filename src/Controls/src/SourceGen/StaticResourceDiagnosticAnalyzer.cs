@@ -14,7 +14,7 @@ using static Microsoft.Maui.Controls.SourceGen.XamlTypeConflictAnalyzer;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
-sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation)
+sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation, string? genericPath)
 {
 	static readonly SymbolEqualityComparer Symbols = SymbolEqualityComparer.Default;
 	readonly INamedTypeSymbol? _dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
@@ -31,15 +31,16 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	readonly Dictionary<INamedTypeSymbol, bool> _opaqueCode = new(SymbolEqualityComparer.Default);
 	Document? _app;
 	bool _appIsOpaque;
+	bool _hasReferencedGenericResources;
 
 	sealed record Document(ProjectItem Item, SourceText Text, SGRootNode Root, INamedTypeSymbol? Class);
 
-	internal static void Analyze(SourceProductionContext output, ImmutableArray<XamlProjectItemForIC?> items, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation)
+	internal static void Analyze(SourceProductionContext output, ImmutableArray<XamlProjectItemForIC?> items, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation, string? genericPath)
 	{
 		if (!items.Any(IsConsumer))
 			return;
 
-		var analyzer = new StaticResourceDiagnosticAnalyzer(output, xmlns, compilation, inputCompilation);
+		var analyzer = new StaticResourceDiagnosticAnalyzer(output, xmlns, compilation, inputCompilation, genericPath);
 		if (analyzer._extensionType is not null && analyzer._dictionaryType is not null)
 			analyzer.Analyze(items);
 	}
@@ -51,6 +52,10 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	void Analyze(ImmutableArray<XamlProjectItemForIC?> items)
 	{
+		_hasReferencedGenericResources = compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is { } attribute &&
+			compilation.SourceModule.ReferencedAssemblySymbols.Any(assembly =>
+				assembly.GetAttributes().Any(a => Symbols.Equals(a.AttributeClass, attribute)));
+
 		var consumers = new List<Document>();
 		foreach (var item in items)
 		{
@@ -200,6 +205,11 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 		// Without an Application XAML root (e.g. a class library), the app's resources are unknown.
 		if (CodeCanSupplyResources(document) || _appIsOpaque || _app is not { } app ||
 			CodeCanSupplyResources(app) || !ResourcesExclude(app, app.Root, key, active))
+			return;
+
+		if (_hasReferencedGenericResources ||
+			genericPath is not null && (!_paths.TryGetValue(genericPath, out var generic) || generic is null ||
+				!DictionaryExcludes(generic, generic.Root, key, active)))
 			return;
 
 		var lines = document.Text.Lines;

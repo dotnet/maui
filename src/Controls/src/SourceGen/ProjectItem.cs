@@ -157,6 +157,29 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 		=> Options.GetValueOrNull("build_metadata.additionalfiles.RelativePath");
 
 	/// <summary>
+	/// Whether this XAML file is the project's Generic.xaml: <c>Themes/Generic.xaml</c>, or a file with the
+	/// <c>Generic="true"</c> metadata.
+	/// </summary>
+	public bool IsGeneric
+	{
+		get
+		{
+			if (Options.IsTrue("build_metadata.additionalfiles.Generic"))
+				return true;
+			if (Options.IsFalse("build_metadata.additionalfiles.Generic"))
+				return false;
+			return RelativePath is string path
+				&& string.Equals(GenericResources.Normalize(path), GenericResources.DefaultPath, StringComparison.OrdinalIgnoreCase);
+		}
+	}
+
+	/// <summary>
+	/// Whether <c>{StaticResource}</c> references to Generic.xaml resources are resolved at build time when that's
+	/// provably correct. Set <c>MauiXamlGenericResourceResolution=false</c> to always resolve them at runtime.
+	/// </summary>
+	public bool GenericResourceResolution => !Options.IsFalse("build_property.MauiXamlGenericResourceResolution");
+
+	/// <summary>
 	/// Uses the absolute XAML path to isolate Hot Reload state across projects in the shared
 	/// compiler process. Test harnesses without an absolute path fall back to the relative path.
 	/// </summary>

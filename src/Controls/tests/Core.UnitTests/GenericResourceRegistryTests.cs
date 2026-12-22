@@ -1,0 +1,99 @@
+using System;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	// The registry is process-wide: tests use keys no other test uses, and reset it afterwards.
+	public class GenericResourceRegistryTests : BaseTestFixture
+	{
+		protected override void Dispose(bool disposing)
+		{
+			GenericResourceRegistry.ResetForTests();
+			base.Dispose(disposing);
+		}
+
+		static ResourceDictionary Dictionary(string key, object value) => new() { { key, value } };
+
+		[Fact]
+		public void ApplicationGenericIsSearchedBeforeLibraries()
+		{
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Color", Colors.Blue), isApplication: false);
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Color", Colors.Red), isApplication: true);
+
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Color", out var value));
+			Assert.Equal(Colors.Red, value);
+		}
+
+		[Fact]
+		public void LibrariesAreSearchedInRegistrationOrder()
+		{
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Library", 1), isApplication: false);
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Library", 2), isApplication: false);
+
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Library", out var value));
+			Assert.Equal(1, value);
+		}
+
+		[Fact]
+		public void DictionariesAreCreatedOnFirstUseOnly()
+		{
+			var created = 0;
+			GenericResourceRegistry.Register(() => { created++; return Dictionary("GenericRegistry.Lazy", 1); }, isApplication: true);
+			Assert.Equal(0, created);
+
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Lazy", out _));
+			Assert.Same(GenericResourceRegistry.ApplicationResources, GenericResourceRegistry.ApplicationResources);
+			Assert.Equal(1, created);
+		}
+
+		[Fact]
+		public void LookupsWhileCreatingSkipTheDictionaryBeingCreated()
+		{
+			var nestedLookup = true;
+			GenericResourceRegistry.Register(() =>
+			{
+				nestedLookup = GenericResourceRegistry.TryGetValue("GenericRegistry.Reentrant", out _);
+				return Dictionary("GenericRegistry.Reentrant", 1);
+			}, isApplication: true);
+
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Reentrant", out _));
+			Assert.False(nestedLookup);
+		}
+
+		[Fact]
+		public void ApplicationResourcesThrowsWithoutApplicationGeneric()
+		{
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.LibraryOnly", 1), isApplication: false);
+
+			Assert.Throws<InvalidOperationException>(() => GenericResourceRegistry.ApplicationResources);
+		}
+
+		[Fact]
+		public void DynamicResourceFallsBackToGeneric()
+		{
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Dynamic", Colors.Red), isApplication: true);
+			var label = new Label();
+
+			label.SetDynamicResource(Label.TextColorProperty, "GenericRegistry.Dynamic");
+
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void ApplicationResourcesTakePrecedenceOverGeneric()
+		{
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Overridden", Colors.Red), isApplication: true);
+			var app = new MockApplication();
+			app.Resources["GenericRegistry.Overridden"] = Colors.Green;
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			app.LoadPage(page);
+
+			label.SetDynamicResource(Label.TextColorProperty, "GenericRegistry.Overridden");
+
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+	}
+}
