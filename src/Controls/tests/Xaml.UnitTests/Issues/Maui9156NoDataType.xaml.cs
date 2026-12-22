@@ -62,5 +62,14 @@ public partial class Maui9156NoDataType : ContentPage
 			if (inflator is XamlInflator.SourceGen)
 				Assert.IsAssignableFrom<TypedBindingBase>(binding);
 		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void AttachedPropertyAfterUnknownSegmentKeepsReflectionFallback(XamlInflator inflator)
+		{
+			var page = new Maui9156NoDataType(inflator);
+			page.nestedTagLabel.BindingContext = new Maui9156ObjectItemViewModel { Item = new Label() };
+			Assert.IsType<Binding>(page.nestedTagLabel.GetContext(Label.TextProperty).Bindings.GetValue());
+		}
 	}
 }
