@@ -278,6 +278,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SourceAssignedDuringProcessTerminationOwnsRecovery()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(request => request.Path == "/replacement"
+				? LoopbackHttpResponse.Html("replacement")
+				: HeaderGatedRoutes(request));
+			var firstUrl = $"{server.Origin}/protected";
+			var replacementUrl = $"{server.Origin}/replacement";
+			var webView = CreateWebViewWithHeaders(firstUrl);
+			webView.Cookies = new CookieContainer();
+			var loaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var restored = WaitForNavigatedAsync(webView, replacementUrl);
+				var navigationDelegate = Assert.IsType<MauiWebViewNavigationDelegate>(handler.PlatformView.NavigationDelegate);
+				webView.ProcessTerminated += (_, _) => webView.Source = new UrlWebViewSource { Url = replacementUrl };
+
+				KillWebContentProcess(handler.PlatformView);
+				await restored;
+
+				await AssertPageTextAsync(webView, "replacement");
+				Assert.Null(navigationDelegate.LastProcessTerminationReload);
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();

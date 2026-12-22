@@ -329,10 +329,14 @@ namespace Microsoft.Maui.Platform
 			if (handler is null || !handler.IsConnected() || handler.VirtualView is not IWebView virtualView)
 				return;
 
+			var mauiWebView = webView as MauiWKWebView;
+			var webViewHandler = handler as WebViewHandler;
+			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceVersion;
 			virtualView.ProcessTerminated(new WebProcessTerminatedEventArgs(webView));
 
-			// The app's ProcessTerminated handler may have disconnected the handler or swapped its views.
-			if (!handler.IsConnected() || handler.VirtualView != virtualView || handler.PlatformView != webView)
+			// A replacement Source can still be waiting for cookie sync when the event returns.
+			if (!handler.IsConnected() || handler.VirtualView != virtualView || handler.PlatformView != webView ||
+				navigationVersion != (mauiWebView?.NavigationVersion ?? webViewHandler?.SourceVersion))
 				return;
 
 			// Reload at most once per 30 seconds so a page that keeps crashing the process can't loop.
@@ -343,10 +347,10 @@ namespace Microsoft.Maui.Platform
 			LastProcessTerminationReload = now;
 
 			// Restore an HTML source only while its document is shown; a page the user moved on to reloads itself.
-			bool movedOnFromHtml = webView is MauiWKWebView { HtmlUrl: { } htmlUrl } &&
+			bool movedOnFromHtml = mauiWebView is { HtmlUrl: { } htmlUrl } &&
 				webView.Url?.AbsoluteString?.Split('#')[0] is { } url && url != htmlUrl;
 			if ((movedOnFromHtml || !WebViewExtensions.IsHtmlSource(virtualView.Source)) &&
-				handler is WebViewHandler webViewHandler && webViewHandler.ReloadWithRequestHeaders())
+				webViewHandler is not null && webViewHandler.ReloadWithRequestHeaders())
 				return;
 
 			if (movedOnFromHtml)
