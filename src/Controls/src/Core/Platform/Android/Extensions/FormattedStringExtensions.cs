@@ -41,28 +41,13 @@ namespace Microsoft.Maui.Controls.Platform
 				return new SpannableString(string.Empty);
 
 			var defaultFontSize = defaultFont?.Size ?? fontManager.DefaultFontSize;
-
-			var builder = new StringBuilder();
-
-			for (int i = 0; i < formattedString.Spans.Count; i++)
-			{
-				Span span = formattedString.Spans[i];
-
-				var transform = span.TextTransform != TextTransform.Default ? span.TextTransform : defaultTextTransform;
-
-				var text = TextTransformUtilities.GetTransformedText(span.Text, transform);
-				if (text == null)
-					continue;
-
-				builder.Append(text);
-			}
-
-			var spannable = new SpannableString(builder.ToString());
+			var spans = formattedString.Spans;
+			var spannable = new SpannableString(GetFormattedText(spans, defaultTextTransform));
 
 			var c = 0;
-			for (int i = 0; i < formattedString.Spans.Count; i++)
+			for (int i = 0; i < spans.Count; i++)
 			{
-				Span span = formattedString.Spans[i];
+				Span span = spans[i];
 				var text = span.Text;
 				if (text == null)
 					continue;
@@ -122,6 +107,31 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			return spannable;
+		}
+
+		static string GetFormattedText(IList<Span> spans, TextTransform defaultTransform)
+		{
+			switch (spans.Count)
+			{
+				case 0:
+					return string.Empty;
+				case 1:
+					return GetTransformedSpanText(spans[0], defaultTransform);
+				case 2:
+					return string.Concat(GetTransformedSpanText(spans[0], defaultTransform), GetTransformedSpanText(spans[1], defaultTransform));
+			}
+
+			var builder = new StringBuilder();
+			for (int i = 0; i < spans.Count; i++)
+				builder.Append(GetTransformedSpanText(spans[i], defaultTransform));
+
+			return builder.ToString();
+		}
+
+		static string GetTransformedSpanText(Span span, TextTransform defaultTransform)
+		{
+			var transform = span.TextTransform;
+			return TextTransformUtilities.GetTransformedText(span.Text, transform != TextTransform.Default ? transform : defaultTransform);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
