@@ -349,6 +349,25 @@ public class SlimBindingGenerationTests
 		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<", generated, StringComparison.Ordinal);
 	}
 
+	// A converter is applied between the getter, which reads the value unboxed, and the property, as a TypedBinding applies it.
+	[Theory]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Vm vm) => vm.Count, converter: label.BindingContext as IValueConverter)", "OneWay", "global::Vm, int, string?", true, false)]
+	[InlineData("label.SetBinding(Label.TextProperty, static (Vm vm) => vm.Count, BindingMode.OneTime, label.BindingContext as IValueConverter, 5)", "OneTime", "global::Vm, int, string?", true, false)]
+	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Name, BindingMode.TwoWay, converter: label.BindingContext as IValueConverter)", "TwoWay", "global::Vm, string, double", true, true)]
+	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Name, BindingMode.OneWayToSource, converter: label.BindingContext as IValueConverter, stringFormat: \"{0}\")", "OneWayToSource", "global::Vm, string, double", false, true)]
+	public void ConverterIsAppliedByAConverterBinding(string call, string mode, string typeArguments, bool reads, bool writes)
+	{
+		var generated = Generate(call);
+
+		Assert.Contains($"new {Internals}ConverterBindingSlim<{typeArguments}>(", generated, StringComparison.Ordinal);
+		Assert.Contains($"mode: global::Microsoft.Maui.Controls.BindingMode.{mode},", generated, StringComparison.Ordinal);
+		Assert.Contains("converter: converter,", generated, StringComparison.Ordinal);
+		Assert.Contains("converterParameter: converterParameter,", generated, StringComparison.Ordinal);
+		Assert.Equal(reads, generated.Contains("getter: getter", StringComparison.Ordinal));
+		Assert.Equal(writes, generated.Contains("source.Name = value;", StringComparison.Ordinal));
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
 	// The getter formats the value as string.Format would, without boxing it.
 	[Theory]
 	[InlineData("label.SetBinding(Label.TextProperty, static (Vm vm) => vm.Count, stringFormat: \"{0:N2} items\")", "OneWayBindingSlim<global::Vm, string>", "$\"{(getter(source)):N2} items\"")]

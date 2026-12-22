@@ -556,7 +556,10 @@ public static class BindingCodeWriter
 			var subscriberPrefixLength = 0;
 			// A source that is null at runtime is the binding context, as it is for a TypedBinding.
 			Append(slim.HasSource ? "global::Microsoft.Maui.Controls.IBinding binding = " : "bindableObject.SetBinding(bindableProperty, ");
-			SlimBinding.AppendNew(_indentedTextWriter, slim.Mode, $"{binding.SourceType}, {slim.ValueType}", getter,
+			var typeArguments = slim.HasConverter
+				? $"{binding.SourceType}, {binding.PropertyType}, {slim.ValueType}"
+				: $"{binding.SourceType}, {slim.ValueType}";
+			SlimBinding.AppendNew(_indentedTextWriter, slim.Mode, typeArguments, getter,
 				appendSetter: terminator =>
 				{
 					if (binding.HasBindBack)
@@ -574,7 +577,8 @@ public static class BindingCodeWriter
 					}
 				},
 				appendSubscriber: () => subscriberPrefixLength = AppendSubscriber(_indentedTextWriter, binding),
-				close: slim.HasSource ? ");" : "));");
+				close: slim.HasSource ? ");" : "));",
+				converter: slim.HasConverter ? ("converter", "converterParameter") : null);
 			if (slim.HasSource)
 				AppendLine($"bindableObject.SetBinding(bindableProperty, {SlimBinding.Sourced("binding", "source", "bindingSource")});");
 

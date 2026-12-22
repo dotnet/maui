@@ -686,3 +686,8 @@ Microsoft.Maui.Controls.Internals.BindingSlimAdapter.BindingSlimAdapter(Microsof
 Microsoft.Maui.Controls.Internals.SourcedBindingSlim
 Microsoft.Maui.Controls.Internals.SourcedBindingSlim.Mode.get -> Microsoft.Maui.Controls.BindingMode
 Microsoft.Maui.Controls.Internals.SourcedBindingSlim.SourcedBindingSlim(Microsoft.Maui.Controls.IBinding! binding, object! source) -> void
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>.ConverterBindingSlim(Microsoft.Maui.Controls.BindingMode mode, Microsoft.Maui.Controls.IValueConverter? converter, object? converterParameter, System.Func<TSource, TValue>? getter = null, System.Action<TSource, TValue>? setter = null, int listenerCount = 0, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource>? subscriber = null) -> void
+Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
+Microsoft.Maui.Controls.Internals.ConverterHelper
+static Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<TConverter>() -> TConverter!

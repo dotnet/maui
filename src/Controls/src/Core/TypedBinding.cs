@@ -584,6 +584,84 @@ namespace Microsoft.Maui.Controls.Internals
 		internal static bool IsPathException(Exception ex) =>
 			ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
 
+		// The conversions of a binding with a converter, which ConverterBindingSlim shares. The converter takes the boxed value,
+		// the type of the other side, the parameter and the current UI culture, as ConverterCulture defaults to it. Its result
+		// is converted as BindingExpressionHelper.TryConvert converts it. A result of Binding.DoNothing, or one that can't be
+		// converted, which is reported, doesn't update the other side. An exception of the converter is reported and rethrown.
+
+		/// <summary>Converts a value of the source to the type of the target property.</summary>
+		/// <returns><see langword="false"/> when the target isn't updated.</returns>
+		internal static bool TryConvertToTarget<TValue, TProperty>(IValueConverter converter, object parameter, TValue value,
+			object source, BindableObject target, BindableProperty property, out TProperty result)
+		{
+			object converted = value;
+			if (converter is not null)
+			{
+				try
+				{
+					converted = converter.Convert(converted, property.ReturnType, parameter, CultureInfo.CurrentUICulture);
+				}
+				catch (Exception ex)
+				{
+					ReportConverterException(ex, source, target, property);
+					throw;
+				}
+			}
+
+			return TryCast(converted, property, property.ReturnType, toTarget: true, source, target, out result);
+		}
+
+		/// <summary>Converts a value of the target property back to the type of the source.</summary>
+		/// <returns><see langword="false"/> when the source isn't updated.</returns>
+		internal static bool TryConvertToSource<TProperty, TValue>(IValueConverter converter, object parameter, TProperty value,
+			object source, BindableObject target, BindableProperty property, out TValue result)
+		{
+			object converted = value;
+			if (converter is not null)
+			{
+				try
+				{
+					converted = converter.ConvertBack(converted, typeof(TValue), parameter, CultureInfo.CurrentUICulture);
+				}
+				catch (Exception ex)
+				{
+					ReportConverterException(ex, source, target, property);
+					throw;
+				}
+			}
+
+			return TryCast(converted, property, typeof(TValue), toTarget: false, source, target, out result);
+		}
+
+		static bool TryCast<T>(object value, BindableProperty property, Type type, bool toTarget, object source, BindableObject target, out T result)
+		{
+			result = default;
+			if (ReferenceEquals(value, MultiBinding.DoNothing))
+				return false;
+
+			// A value of the type needs no conversion.
+			if (value is not T || value.GetType() != type)
+			{
+				var original = value;
+				if (!BindingExpressionHelper.TryConvert(ref value, property, type, toTarget))
+				{
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(null, source, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, original, type);
+					return false;
+				}
+			}
+
+			// The conversion accepts null for a reference or nullable type.
+			result = (T)value;
+			return true;
+		}
+
+		static void ReportConverterException(Exception exception, object source, BindableObject target, BindableProperty property)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(null, source, target, property, "Binding", BindingExpression.ConverterExceptionErrorMessage, exception.Message);
+		}
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{

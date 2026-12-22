@@ -231,8 +231,9 @@ $"""
 		</Label>
 		""");
 
+		// A converter element that sets nothing is shared by every binding, which is a slim binding.
 		Assert.DoesNotContain("BindingExtension()", generated, StringComparison.Ordinal);
-		Assert.Contains("CreateTypedBindingFrom_bindingExtension((global::Microsoft.Maui.Controls.IValueConverter)testConverter", generated, StringComparison.Ordinal);
+		Assert.Contains("converter: (global::Microsoft.Maui.Controls.IValueConverter)global::Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<global::Test.TestConverter>(),", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
