@@ -45,10 +45,17 @@ public class MacTemplateTest : BaseTemplateTests
 	[InlineData("maccatalyst", true, false)]
 	[InlineData("maccatalyst", false, false)]
 	public void BuildBlazorWithRawJsonAsset(string platform, bool enableMauiAssetProcessing, bool publishContentToBundleRoot)
+		=> BuildBlazorWithRawJsonAssetCore(platform, enableMauiAssetProcessing, publishContentToBundleRoot, enableMauiFontProcessing: true);
+
+	[Fact]
+	public void BuildBlazorWithRawJsonAssetWithoutFontProcessing()
+		=> BuildBlazorWithRawJsonAssetCore("maccatalyst", enableMauiAssetProcessing: true, publishContentToBundleRoot: false, enableMauiFontProcessing: false);
+
+	void BuildBlazorWithRawJsonAssetCore(string platform, bool enableMauiAssetProcessing, bool publishContentToBundleRoot, bool enableMauiFontProcessing)
 	{
 		Assert.SkipUnless(TestEnvironment.IsMacOS, "Building Apple templates requires macOS.");
 
-		SetTestIdentifier(platform, enableMauiAssetProcessing, publishContentToBundleRoot);
+		SetTestIdentifier(platform, enableMauiAssetProcessing, publishContentToBundleRoot, enableMauiFontProcessing);
 		var projectDir = TestDirectory;
 		var projectName = Path.GetFileName(projectDir);
 		var projectFile = Path.Combine(projectDir, $"{projectName}.csproj");
@@ -68,6 +75,11 @@ public class MacTemplateTest : BaseTemplateTests
 		var buildProps = BuildProps;
 		if (!enableMauiAssetProcessing)
 			buildProps.Add("EnableMauiAssetProcessing=false");
+		if (!enableMauiFontProcessing)
+		{
+			buildProps.Add("EnableMauiFontProcessing=false");
+			buildProps.Add("ResolveResourceItemsRelativeToProject=true");
+		}
 
 		if (!enableMauiAssetProcessing || publishContentToBundleRoot)
 		{
@@ -96,17 +108,22 @@ public class MacTemplateTest : BaseTemplateTests
 		var bundle = Path.Combine(projectDir, "bin", "Debug", framework, runtimeIdentifier, $"{projectName}.app");
 		var resourceDirectory = isMacCatalyst ? Path.Combine(bundle, "Contents", "Resources") : bundle;
 		var expectedFiles = new List<string>();
-		if (enableMauiAssetProcessing)
+		if (!enableMauiFontProcessing)
+			expectedFiles.Add(Path.Combine(resourceDirectory, "Raw", "appsettings.json"));
+		else if (enableMauiAssetProcessing)
 			expectedFiles.Add(Path.Combine(resourceDirectory, "appsettings.json"));
 		else
 			expectedFiles.Add(Path.Combine(resourceDirectory, "config", "appsettings.json"));
 
-		Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
-			Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+		if (enableMauiFontProcessing)
+		{
+			Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
+				Directory.EnumerateFiles(bundle, "appsettings.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+			Assert.False(Directory.Exists(Path.Combine(resourceDirectory, "Resources")));
+		}
 		foreach (var expectedFile in expectedFiles)
 			Assert.Equal(json, File.ReadAllText(expectedFile));
-		Assert.False(Directory.Exists(Path.Combine(resourceDirectory, "Resources")));
-		if (enableMauiAssetProcessing)
+		if (enableMauiAssetProcessing && enableMauiFontProcessing)
 			Assert.Equal(json, File.ReadAllText(Path.Combine(resourceDirectory, "wwwroot", "settings.json")));
 	}
 
