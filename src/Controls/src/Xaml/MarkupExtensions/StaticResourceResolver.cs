@@ -10,7 +10,8 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 	/// </summary>
 	/// <remarks>
 	/// The lookup order and missing-resource handling match <see cref="StaticResourceExtension.ProvideValue(IServiceProvider)"/>:
-	/// the target object and its parents, then the dictionaries being merged, then <see cref="Application.Resources"/>.
+	/// the target object and its parents, then the dictionaries being merged, then <see cref="Application.Resources"/>,
+	/// then the Generic.xaml dictionaries (see <see cref="Controls.Internals.GenericResourceRegistry"/>).
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static class StaticResourceResolver
@@ -44,7 +45,8 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			var targetObject = parentObjects.Length > 0 ? parentObjects[0] : null;
 			if (!TryGetResource(key, parentObjects, out var resource, out var resourceDictionary)
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(key, out resource, out resourceDictionary)
-				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary))
+				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary)
+				&& !Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(key, out resource, out resourceDictionary))
 			{
 				// Only a CLR property can be Style.BasedOn, and only when the root is a ResourceDictionary.
 				var targetProperty = targetObject is Style && rootObject is ResourceDictionary ? getTargetProperty?.Invoke() : null;

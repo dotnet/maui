@@ -131,14 +131,39 @@ public class XamlGenerator : IIncrementalGenerator
 			.Select(XamlTypeConflictAnalyzer.Analyze)
 			.WithTrackingName("XamlTypeConflictDiagnostics");
 
+		// Each file's resources only depend on its XAML; the project-wide Generic.xaml analysis is equatable, so
+		// pages are regenerated only when what they can resolve at build time changes.
+		var xamlResourceSummaryProvider = xamlProjectItemProviderForIC
+			.Combine(xmlnsDefinitionsProvider)
+			.Select(GenericResources.Summarize)
+			.WithTrackingName(TrackingNames.XamlResourceSummaryProvider);
+
+		var genericResourceInfoProvider = xamlResourceSummaryProvider
+			.Collect()
+			.Combine(xmlnsDefinitionsProviderForIC, compilationWithCodeBehindProvider)
+			.Select(GenericResources.Compute)
+			.WithTrackingName(TrackingNames.GenericResourceInfoProvider);
+
 		var xamlSourceProviderForIC = xamlProjectItemProviderForIC
-			.Combine(xmlnsDefinitionsProviderForIC, compilationWithCodeBehindProvider.Select(GetTypeCache), compilationWithCodeBehindProvider)
+			.Combine(xmlnsDefinitionsProviderForIC, compilationWithCodeBehindProvider.Select(GetTypeCache), compilationWithCodeBehindProvider, genericResourceInfoProvider)
 			.WithTrackingName(TrackingNames.XamlSourceProviderForIC);
 
 		initContext.RegisterSourceOutput(xamlProjectItemProviderForIC.Collect()
 			.Combine(xmlnsDefinitionsProviderForIC)
-			.Combine(compilationWithCodeBehindProvider.Combine(initContext.CompilationProvider)),
-			static (context, input) => StaticResourceDiagnosticAnalyzer.Analyze(context, input.Left.Left, input.Left.Right, input.Right.Left, input.Right.Right));
+			.Combine(compilationWithCodeBehindProvider.Combine(initContext.CompilationProvider))
+			.Combine(genericResourceInfoProvider.Select(static (info, _) => info.GenericPath)),
+			static (context, input) =>
+			{
+				var (((items, xmlns), (compilation, inputCompilation)), genericPath) = input;
+				StaticResourceDiagnosticAnalyzer.Analyze(context, items, xmlns, compilation, inputCompilation, genericPath);
+			});
+
+		initContext.RegisterSourceOutput(genericResourceInfoProvider, static (sourceProductionContext, info) =>
+		{
+			GenericResources.ReportDiagnostics(sourceProductionContext, info);
+			if (info.HasGeneric && info.RegistrationType is not null)
+				sourceProductionContext.AddSource("GenericResources.xsg.cs", GenericResources.GenerateRegistration(info));
+		});
 
 		// Register the XAML pipeline for CodeBehind
 		initContext.RegisterSourceOutput(xamlSourceProviderForCB, static (sourceProductionContext, provider) =>
@@ -168,7 +193,7 @@ public class XamlGenerator : IIncrementalGenerator
 		// Register the XAML pipeline for InitializeComponent
 		initContext.RegisterImplementationSourceOutput(xamlSourceProviderForIC, static (sourceProductionContext, provider) =>
 		{
-			var (xamlItem, xmlnsCache, typeCache, compilation) = provider;
+			var (xamlItem, xmlnsCache, typeCache, compilation, genericResources) = provider;
 
 			if (xamlItem?.ProjectItem?.RelativePath is null)
 			{
@@ -358,7 +383,7 @@ public class XamlGenerator : IIncrementalGenerator
 				// Generate IC — reads latest version from XamlHotReloadState
 				var reportedError = false;
 				var code = InitializeComponentCodeWriter.GenerateInitializeComponent(xamlItem, compilation, sourceProductionContext, xmlnsCache, typeCache,
-					diagnostic => reportedError |= FailsBuild(diagnostic, compilation, sourceProductionContext.CancellationToken));
+					diagnostic => reportedError |= FailsBuild(diagnostic, compilation, sourceProductionContext.CancellationToken), genericResources);
 				sourceProductionContext.AddSource(GetHintName(xamlItem.ProjectItem, "xsg"), code);
 
 				// A rude edit (https://github.com/dotnet/maui/issues/36156) fails the build, so it never

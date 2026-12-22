@@ -50,6 +50,9 @@
     <CompilerVisibleProperty Include="MauiXamlHotReload" />
     <CompilerVisibleProperty Include="MauiXamlLazyRD" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LazyRD" />
+		<!-- Generic.xaml: Themes/Generic.xaml by default, or a MauiXaml item with Generic="true". -->
+		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="Generic" />
+		<CompilerVisibleProperty Include="MauiXamlGenericResourceResolution" />
 		<CompilerVisibleProperty Include="_MauiBindingInterceptorsSupport" />
     <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
     <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
