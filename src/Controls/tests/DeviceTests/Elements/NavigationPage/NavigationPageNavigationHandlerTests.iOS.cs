@@ -161,6 +161,105 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingMiddlePagesAfterAnimatedPushUpdatesNativeStackBeforeNextNavigation()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var firstRemoved = new ContentPage();
+			var secondRemoved = new ContentPage();
+			var current = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(firstRemoved).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(secondRemoved).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(current).WaitAsync(TimeSpan.FromSeconds(5));
+
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				var currentController = navController.TopViewController;
+
+				navPage.Navigation.RemovePage(firstRemoved);
+				navPage.Navigation.RemovePage(secondRemoved);
+
+				Assert.Equal(new Page[] { root, current }, navPage.Navigation.NavigationStack);
+				Assert.Equal(new[] { rootController, currentController }, navController.ViewControllers);
+
+				await navPage.PushAsync(next).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(new Page[] { root, current, next }, navPage.Navigation.NavigationStack);
+				Assert.Equal(3, navController.ViewControllers.Length);
+				Assert.Same(currentController, navController.ViewControllers[1]);
+			});
+		}
+
+		[Fact]
+		public async Task RemovingPreviousPageFromPushedUpdatesNativeStackBeforePushCompletes()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var previous = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(previous, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				UIViewController nextController = null;
+				UIViewController[] controllersAfterRemoval = null;
+				navPage.Pushed += (_, args) =>
+				{
+					if (args.Page == next)
+					{
+						nextController = navController.TopViewController;
+						navPage.Navigation.RemovePage(previous);
+						controllersAfterRemoval = navController.ViewControllers;
+					}
+				};
+
+				await navPage.PushAsync(next, animated: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+				Assert.Equal(new[] { rootController, nextController }, controllersAfterRemoval);
+				Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+			});
+		}
+
+		[Fact]
+		public async Task AnimatedPushCompletingWithNativePopReportsPushArrival()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var arrivals = new List<NavigationType>();
+			next.NavigatedTo += (_, args) => arrivals.Add(args.NavigationType);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+
+				var detailController = navController.TopViewController;
+				Assert.Same(detailController, navController.PopViewController(true));
+				Assert.True(navController.GetTransitionCoordinator() is { IsAnimated: true },
+					"The native pop must still be animating when the managed push starts.");
+				Assert.Same(detail, navPage.Navigation.NavigationStack[^1]);
+				await navPage.PushAsync(next, animated: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(NavigationType.Push, Assert.Single(arrivals));
+				Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+			});
+		}
+
+		[Fact]
 		public async Task RemovingNonVisibleRootDisconnectsItsHandler()
 		{
 			SetupBuilder();
