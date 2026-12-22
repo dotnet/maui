@@ -32,6 +32,47 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(matches, WebViewHandler.CookieMatchesHost(cookieDomain, host));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppleResponseCookieUsesNativeNameCasing(bool originalStillExists)
+		{
+			SetupBuilder();
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var uri = new Uri($"https://{domain}/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("session", "old", "/"));
+			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var original = new NSHttpCookie(new Cookie("session", "original", "/", domain));
+				using var updated = new NSHttpCookie(new Cookie("Session", "new", "/", domain));
+				if (originalStillExists)
+					await store.SetCookieAsync(original);
+				await store.SetCookieAsync(updated);
+				try
+				{
+					await handler.SyncPlatformCookiesToVirtualViewAsync(uri.AbsoluteUri);
+
+					var managedCookies = jar.GetCookies(uri);
+					Assert.Equal(1, managedCookies.Count);
+					var managed = managedCookies[0];
+					Assert.Equal(originalStillExists ? "session" : "Session", managed.Name);
+					Assert.Equal(originalStillExists ? "original" : "new", managed.Value);
+					var native = await store.GetAllCookiesAsync();
+					Assert.Contains(native, cookie => cookie.Domain == domain && cookie.Name == "Session" && cookie.Value == "new");
+					Assert.Equal(originalStillExists, Array.Exists(native, cookie => cookie.Domain == domain && cookie.Name == "session"));
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(updated);
+					if (originalStillExists)
+						await store.DeleteCookieAsync(original);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ClearingSourceUrlDoesNotCancelAcceptedLink()
 		{

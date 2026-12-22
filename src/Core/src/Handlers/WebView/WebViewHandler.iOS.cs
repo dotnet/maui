@@ -423,30 +423,25 @@ namespace Microsoft.Maui.Handlers
 
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(cookies, nscookie) is null)
+				if (FindManagedCookie(cookies, nscookie, StringComparison.Ordinal) is not null)
+					continue;
+
+				// CookieContainer cannot hold names that differ only by case. Keep its
+				// existing spelling if that exact cookie still exists in WebKit.
+				var alias = FindManagedCookie(cookies, nscookie, StringComparison.OrdinalIgnoreCase);
+				if (alias is null || FindNativeCookie(retrieveCurrentWebCookies, alias) is null)
 					ImportCookie(myCookieJar, uri, nscookie);
 			}
 
 			foreach (Cookie cookie in cookies)
 			{
-				NSHttpCookie? nSHttpCookie = null;
-
-				foreach (var findCookie in retrieveCurrentWebCookies)
-				{
-					if (CookieIdentityMatches(cookie, findCookie))
-					{
-						nSHttpCookie = findCookie;
-						break;
-					}
-				}
-
-				if (nSHttpCookie == null)
+				if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is not { } nativeCookie)
 					cookie.Expired = true;
 				else
 				{
-					cookie.Value = nSHttpCookie.Value;
-					cookie.HttpOnly = nSHttpCookie.IsHttpOnly;
-					cookie.Secure = nSHttpCookie.IsSecure;
+					cookie.Value = nativeCookie.Value;
+					cookie.HttpOnly = nativeCookie.IsHttpOnly;
+					cookie.Secure = nativeCookie.IsSecure;
 				}
 			}
 
@@ -499,10 +494,11 @@ namespace Microsoft.Maui.Handlers
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(cookies, cookie) is not null)
+				// Do not delete a native spelling that the managed jar cannot represent separately.
+				if (FindManagedCookie(cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
 					continue;
 
-				deleteCookies.Add(cookie);
+				deleteCookies.Add(cookie.Cookie);
 			}
 
 			List<Cookie> cookiesToSet = new List<Cookie>();
@@ -519,15 +515,10 @@ namespace Microsoft.Maui.Handlers
 				// all the cookies
 				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst() || deleteCookies.Count == 0)
 				{
-					foreach (var nsCookie in retrieveCurrentWebCookies)
+					if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is { } nsCookie &&
+						nsCookie.Value == cookie.Value && nsCookie.IsSecure == cookie.Secure && nsCookie.IsHttpOnly == cookie.HttpOnly)
 					{
-						// if the cookie value hasn't changed don't set it again
-						if (CookieIdentityMatches(cookie, nsCookie) && nsCookie.Value == cookie.Value &&
-							nsCookie.IsSecure == cookie.Secure && nsCookie.IsHttpOnly == cookie.HttpOnly)
-						{
-							changeCookie = false;
-							break;
-						}
+						changeCookie = false;
 					}
 				}
 
@@ -559,34 +550,48 @@ namespace Microsoft.Maui.Handlers
 			var cookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in existingCookies)
 			{
-				if (FindManagedCookie(cookies, nscookie) is null)
+				if (FindManagedCookie(cookies, nscookie, StringComparison.OrdinalIgnoreCase) is null)
 					ImportCookie(myCookieJar, uri, nscookie);
 			}
 		}
 
-		static Cookie? FindManagedCookie(CookieCollection cookies, NSHttpCookie nativeCookie)
+		readonly record struct NativeCookieEntry(NSHttpCookie Cookie, string Name, string Domain, string Path);
+
+		static Cookie? FindManagedCookie(CookieCollection cookies, NativeCookieEntry nativeCookie, StringComparison nameComparison)
 		{
 			for (var i = 0; i < cookies.Count; i++)
 			{
-				if (CookieIdentityMatches(cookies[i], nativeCookie))
+				if (CookieIdentityMatches(cookies[i], nativeCookie, nameComparison))
 					return cookies[i];
 			}
 
 			return null;
 		}
 
-		static bool CookieIdentityMatches(Cookie cookie, NSHttpCookie nativeCookie) =>
-			string.Equals(cookie.Name, nativeCookie.Name, StringComparison.OrdinalIgnoreCase) &&
+		static NSHttpCookie? FindNativeCookie(List<NativeCookieEntry> cookies, Cookie managedCookie)
+		{
+			for (var i = 0; i < cookies.Count; i++)
+			{
+				var nativeCookie = cookies[i];
+				if (CookieIdentityMatches(managedCookie, nativeCookie, StringComparison.Ordinal))
+					return nativeCookie.Cookie;
+			}
+
+			return null;
+		}
+
+		static bool CookieIdentityMatches(Cookie cookie, NativeCookieEntry nativeCookie, StringComparison nameComparison) =>
+			string.Equals(cookie.Name, nativeCookie.Name, nameComparison) &&
 			cookie.Domain.AsSpan().TrimStart('.').Equals(nativeCookie.Domain.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
 			string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal);
 
-		static void ImportCookie(CookieContainer jar, Uri uri, NSHttpCookie nativeCookie)
+		static void ImportCookie(CookieContainer jar, Uri uri, NativeCookieEntry nativeCookie)
 		{
-			var cookie = new Cookie(nativeCookie.Name, nativeCookie.Value, nativeCookie.Path)
+			var cookie = new Cookie(nativeCookie.Name, nativeCookie.Cookie.Value, nativeCookie.Path)
 			{
-				Secure = nativeCookie.IsSecure,
-				HttpOnly = nativeCookie.IsHttpOnly,
-				Expires = nativeCookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue,
+				Secure = nativeCookie.Cookie.IsSecure,
+				HttpOnly = nativeCookie.Cookie.IsHttpOnly,
+				Expires = nativeCookie.Cookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue,
 			};
 			if (nativeCookie.Domain.StartsWith('.'))
 				cookie.Domain = nativeCookie.Domain;
@@ -596,7 +601,7 @@ namespace Microsoft.Maui.Handlers
 			jar.Add(cookieUri, cookie);
 		}
 
-		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, Uri uri, bool applicableOnly)
+		static async Task<List<NativeCookieEntry>> GetCookiesFromPlatformStore(WKWebView platformView, Uri uri, bool applicableOnly)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
@@ -611,14 +616,18 @@ namespace Microsoft.Maui.Handlers
 
 			_initialCookiesLoaded ??= Array.Empty<NSHttpCookie>();
 
-			List<NSHttpCookie> existingCookies = new List<NSHttpCookie>();
+			List<NativeCookieEntry> existingCookies = new();
 
 			foreach (var cookie in _initialCookiesLoaded)
 			{
-				if (CookieMatchesHost(cookie.Domain, uri.Host) &&
-					(!applicableOnly ||
-						((!cookie.IsSecure || uri.Scheme == Uri.UriSchemeHttps) && CookieMatchesPath(cookie.Path, uri.AbsolutePath))))
-					existingCookies.Add(cookie);
+				var domain = cookie.Domain;
+				if (!CookieMatchesHost(domain, uri.Host))
+					continue;
+
+				var path = cookie.Path;
+				if (!applicableOnly ||
+					((!cookie.IsSecure || uri.Scheme == Uri.UriSchemeHttps) && CookieMatchesPath(path, uri.AbsolutePath)))
+					existingCookies.Add(new(cookie, cookie.Name, domain, path));
 			}
 
 			return existingCookies;
