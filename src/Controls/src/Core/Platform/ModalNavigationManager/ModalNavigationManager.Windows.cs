@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.Platform
 		bool _firstActivated;
 
 		readonly Dictionary<Page, NavigationRootManager> _modalNavigationRoots = new();
+		readonly Dictionary<Page, TaskCompletionSource<bool>> _pendingModalDismissals = new();
 
 		// Tracks the AppWindow subscription used to update the top modal's title bar
 		// when the user enters or exits full-screen while a modal is visible.
@@ -58,6 +59,24 @@ namespace Microsoft.Maui.Controls.Platform
 				modalRoot.Disconnect();
 			}
 			_modalNavigationRoots.Clear();
+			CompletePendingModalDismissals();
+		}
+
+		void CompletePendingModalDismissals()
+		{
+			if (_pendingModalDismissals.Count == 0)
+				return;
+
+			var dismissals = new List<TaskCompletionSource<bool>>(_pendingModalDismissals.Values);
+			_pendingModalDismissals.Clear();
+			foreach (var dismissal in dismissals)
+				dismissal.TrySetResult(true);
+		}
+
+		void CompletePendingModalDismissal(Page page)
+		{
+			if (_pendingModalDismissals.Remove(page, out var dismissal))
+				dismissal.TrySetResult(true);
 		}
 
 		void OnWindowActivated(object? sender, EventArgs e)
@@ -76,6 +95,21 @@ namespace Microsoft.Maui.Controls.Platform
 			_platformModalPages.Remove(poppedPage);
 			SetCurrent(CurrentPlatformPage, poppedPage, true, () => tcs.SetResult(poppedPage));
 			return tcs.Task;
+		}
+
+		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal)
+		{
+			// A page still on the logical stack is a real duplicate; ValidateModalPush rejects it.
+			if (_modalPages.TryGetValue(modal, out _) || !_modalNavigationRoots.ContainsKey(modal))
+				return;
+
+			if (!_pendingModalDismissals.TryGetValue(modal, out var pending))
+			{
+				pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				_pendingModalDismissals[modal] = pending;
+			}
+
+			dismissal = pending.Task;
 		}
 
 		partial void ValidateModalPush(Page modal)
@@ -115,6 +149,7 @@ namespace Microsoft.Maui.Controls.Platform
 			windowManager.Disconnect();
 			_modalNavigationRoots.Remove(page);
 			page.DisconnectHandlers();
+			CompletePendingModalDismissal(page);
 		}
 
 		IDisposable? _waitingForIncomingPage;

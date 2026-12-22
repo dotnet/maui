@@ -313,6 +313,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ModalCanBePushedAgainFromModalPoppedBeforeNativeDismissalCompletes()
+		{
+			SetupBuilder();
+
+			var window = new Window(new ContentPage());
+			var modal = new ContentPage();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				WindowRootView firstRoot = null;
+				Task repush = null;
+				window.ModalPopped += OnModalPopped;
+				void OnModalPopped(object sender, ModalPoppedEventArgs e)
+				{
+					window.ModalPopped -= OnModalPopped;
+					// The native root is still attached because the modal has not loaded yet.
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Contains(firstRoot, container.CachedChildren);
+					repush = window.Navigation.PushModalAsync(modal, animated: false);
+				}
+
+				// Pop before WinUI loads the modal so the native dismissal is deferred.
+				_ = window.Navigation.PushModalAsync(modal, animated: false);
+				firstRoot = GetWindowRootView(modal.Handler);
+				Assert.False(modal.IsLoadedOnPlatform());
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+
+				Assert.NotNull(repush);
+				await repush.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				await AssertEventually(() => modal.Handler is not null && modal.IsLoadedOnPlatform(), timeout: 5000);
+				var secondRoot = GetWindowRootView(modal.Handler);
+				Assert.NotSame(firstRoot, secondRoot);
+				Assert.DoesNotContain(firstRoot, container.CachedChildren);
+				Assert.Contains(secondRoot, container.CachedChildren);
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				Assert.Empty(window.Navigation.ModalStack);
+				await AssertEventually(() => !container.CachedChildren.Contains(secondRoot), timeout: 5000);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

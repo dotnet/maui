@@ -1324,11 +1324,25 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		partial void ValidateModalPush(Page modal);
+		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal);
+
+		// A deferred pop leaves the page off the logical stack before its native presentation is removed.
+		async Task WaitForPendingModalDismissalAsync(Page modal)
+		{
+			Task? dismissal = null;
+			GetPendingModalDismissal(modal, ref dismissal);
+			if (dismissal is null)
+				return;
+
+			await dismissal;
+			await WaitForModalTransitionsAsync();
+		}
 
 		async Task PushModalNowAsync(Page modal, bool animated, Action? releaseSuccessor = null, QueueExecution? owner = null)
 		{
 			var operationVersion = GetModalOperationVersion();
 			await WaitForModalTransitionsAsync();
+			await WaitForPendingModalDismissalAsync(modal);
 
 			if (IsModalOperationInvalidated(operationVersion))
 				return;
@@ -1348,6 +1362,10 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 			// ModalPushing can run navigation inline, so recheck before committing the request.
+			await WaitForPendingModalDismissalAsync(modal);
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
+
 			ValidateModalPush(modal);
 			var previousPage = CurrentPage;
 			var request = new NavigationStepRequest(modal, true, animated);
