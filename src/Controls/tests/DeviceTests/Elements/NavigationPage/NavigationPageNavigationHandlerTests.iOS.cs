@@ -196,6 +196,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingPreviousPageFromPushedUpdatesNativeStackBeforePushCompletes()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var previous = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(previous, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				UIViewController nextController = null;
+				UIViewController[] controllersAfterRemoval = null;
+				navPage.Pushed += (_, args) =>
+				{
+					if (args.Page == next)
+					{
+						nextController = navController.TopViewController;
+						navPage.Navigation.RemovePage(previous);
+						controllersAfterRemoval = navController.ViewControllers;
+					}
+				};
+
+				await navPage.PushAsync(next, animated: true).WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(new Page[] { root, next }, navPage.Navigation.NavigationStack);
+				Assert.Equal(new[] { rootController, nextController }, controllersAfterRemoval);
+				Assert.Equal(new[] { rootController, nextController }, navController.ViewControllers);
+			});
+		}
+
+		[Fact]
 		public async Task AnimatedPushCompletingWithNativePopReportsPushArrival()
 		{
 			SetupBuilder();

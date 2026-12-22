@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CoreFoundation;
 using UIKit;
 
 namespace Microsoft.Maui.Handlers
@@ -48,12 +49,6 @@ namespace Microsoft.Maui.Handlers
 		/// The managed UINavigationController, exposed for Controls-layer appearance helpers.
 		/// </summary>
 		internal UINavigationController? NavigationController => _navManager?.NavigationController;
-
-		internal bool IsFinishingAnimatedNavigationTo(IView view) =>
-			NavigationController is { } controller &&
-			controller.GetTransitionCoordinator() is { IsAnimated: true, IsInteractive: false } &&
-			_viewControllerMap.TryGetValue(view, out var destination) &&
-			controller.TopViewController == destination;
 
 		UIViewController? IPlatformViewHandler.ViewController => _navManager?.NavigationController;
 
@@ -487,6 +482,31 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
+				if (handler._pendingNavigationStack is { } pendingStack &&
+					navigationController.GetTransitionCoordinator() is { IsAnimated: true, IsInteractive: false } &&
+					navigationController.TopViewController == viewController &&
+					handler._viewControllerMap.TryGetValue(pendingStack[pendingStack.Count - 1], out var destination) &&
+					destination == viewController)
+				{
+					// Leave DidShow before managed completion can trigger another UIKit stack edit.
+					DispatchQueue.MainQueue.DispatchAsync(() =>
+					{
+						if (handler._pendingNavigationStack == pendingStack &&
+							handler.NavigationController == navigationController &&
+							((IElementHandler)handler).VirtualView == navigationView)
+						{
+							CompleteNavigation(handler, navigationView, navigationController, destination);
+						}
+					});
+					return;
+				}
+
+				CompleteNavigation(handler, navigationView, navigationController, viewController);
+			}
+
+			static void CompleteNavigation(NavigationViewHandler handler, IStackNavigationView navigationView,
+				UINavigationController navigationController, UIViewController viewController)
+			{
 				IView[]? completedNativePops;
 				IView? completedDestination = null;
 				IReadOnlyList<IView>? requestedStack = null;
