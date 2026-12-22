@@ -1,4 +1,5 @@
 #if IOS
+#nullable enable
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using UIKit;
