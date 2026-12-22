@@ -42,11 +42,17 @@ namespace Microsoft.Maui.Controls.Platform
 				view.RequestLayout();
 		}
 
-		internal static void PreferDescendantFocus(this ViewPager2 pager)
+		internal static void FocusDescendantsOnly(this ViewPager2 pager)
 		{
-			// ViewPager2 prioritizes its internal RecyclerView, making the entire page a Tab stop.
+			// ViewPager2's internal RecyclerView is focusable and page-sized; keep it out of
+			// keyboard navigation (even when the page has no focusable controls) while
+			// still letting the page's controls receive focus.
 			if (pager.GetChildAt(0) is RecyclerView recyclerView)
+			{
 				recyclerView.DescendantFocusability = DescendantFocusability.AfterDescendants;
+				recyclerView.Focusable = false;
+				recyclerView.FocusableInTouchMode = false;
+			}
 		}
 	}
 }

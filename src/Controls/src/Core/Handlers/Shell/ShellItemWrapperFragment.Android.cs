@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             // Get ViewPager2 from the inflated layout
             _handler._viewPager = rootView.FindViewById<ViewPager2>(Resource.Id.shellitem_viewpager);
-            _handler._viewPager?.PreferDescendantFocus();
+            _handler._viewPager?.FocusDescendantsOnly();
 
             // BNV is created by TabbedViewManager in SetupTabbedViewManager().
             // It is placed into navigationlayout_bottomtabs via TabbedViewManager.SetTabLayout().

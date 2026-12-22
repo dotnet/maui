@@ -313,7 +313,40 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(lastView.RequestFocus());
 				Assert.Equal(firstView, lastView.FocusSearch(FocusSearchDirection.Forward));
+				AssertShellPagerContainersAreNotFocusable(firstView);
 			});
+		}
+
+		[Fact]
+		public async Task TabFocusSkipsShellPageContainersWithoutFocusableContent()
+		{
+			SetupBuilder();
+
+			var label = new Label { Text = "Only a label" };
+			var page = new ContentPage
+			{
+				Content = label,
+				ToolbarItems = { new ToolbarItem { Text = "Save" } }
+			};
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Disabled;
+				shell.Items.Add(page);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(label);
+				await OnFrameSetToNotEmpty(label);
+
+				AssertShellPagerContainersAreNotFocusable(Assert.IsAssignableFrom<AView>(label.Handler.PlatformView));
+			});
+		}
+
+		static void AssertShellPagerContainersAreNotFocusable(AView viewInWindow)
+		{
+			var focusables = viewInWindow.RootView.GetFocusables(FocusSearchDirection.Forward);
+			Assert.DoesNotContain(focusables, v => v is RecyclerView && v.Parent is ViewPager2);
 		}
 
 		[Theory]

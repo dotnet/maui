@@ -150,7 +150,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _rootLayout = rootView.FindViewById<LinearLayout>(Resource.Id.shellsection_coordinator);
             _viewPager = rootView.FindViewById<ViewPager2>(Resource.Id.shellsection_viewpager);
-            _viewPager?.PreferDescendantFocus();
+            _viewPager?.FocusDescendantsOnly();
 
             return rootView;
         }
