@@ -8,6 +8,12 @@ using ALayoutDirection = Android.Views.LayoutDirection;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
+	// Only framework drawables that never use blend modes or replace the canvas transform can opt in.
+	internal interface IDirectDrawable : IDrawable
+	{
+		bool CanDrawDirectly { get; }
+	}
+
 	public class PlatformGraphicsView : View
 	{
 		private int _width, _height;
@@ -66,7 +72,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void Draw(Canvas androidCanvas)
 		{
-			if (_drawable == null)
+			if (_drawable is not { } drawable)
 				return;
 
 			if (LayoutDirection == ALayoutDirection.Rtl)
@@ -76,7 +82,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				androidCanvas.Scale(-1, 1);
 				try
 				{
-					DrawContent(androidCanvas);
+					DrawContent(androidCanvas, drawable);
 				}
 				finally
 				{
@@ -85,11 +91,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			else
 			{
-				DrawContent(androidCanvas);
+				DrawContent(androidCanvas, drawable);
 			}
 		}
 
-		void DrawContent(Canvas androidCanvas)
+		void DrawContent(Canvas androidCanvas, IDrawable drawable)
 		{
 			var dirtyRect = new RectF(0, 0, _width, _height);
 
@@ -99,7 +105,10 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			try
 			{
-				_canvas.BeginDraw(androidCanvas, _width, _height);
+				if (drawable is IDirectDrawable { CanDrawDirectly: true })
+					_canvas.BeginDirectDraw(androidCanvas);
+				else
+					_canvas.BeginDraw(androidCanvas, _width, _height);
 				if (_backgroundColor != null)
 				{
 					_canvas.FillColor = _backgroundColor;
@@ -116,7 +125,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				_scalingCanvas.CaptureBaseTransform();
 				dirtyRect.Width = _logicalWidth;
 				dirtyRect.Height = _logicalHeight;
-				_drawable.Draw(_scalingCanvas, dirtyRect);
+				drawable.Draw(_scalingCanvas, dirtyRect);
 			}
 			finally
 			{

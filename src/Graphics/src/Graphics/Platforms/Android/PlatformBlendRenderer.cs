@@ -235,34 +235,34 @@ namespace Microsoft.Maui.Graphics.Platform
 			_deferred = false;
 		}
 
-		internal void Draw(Action<Canvas> draw, BlendMode mode, Action<Canvas> drawCoverage = null)
+		internal void Draw<T>(T state, Action<Canvas, T> draw, BlendMode mode, Action<Canvas, T> drawCoverage)
 		{
 			_needsIsolation |= mode != BlendMode.Normal;
 			if (!PlatformBlendModes.RequiresSoftware(mode))
 			{
 				if (_destinationCanvas is not null)
 				{
-					draw(_destinationCanvas);
+					draw(_destinationCanvas, state);
 				}
 				else if (!_deferred)
 				{
-					draw(_target);
+					draw(_target, state);
 				}
 
 				if (_recording is not null)
 				{
-					draw(_recording);
+					draw(_recording, state);
 				}
 			}
 			else
 			{
 				EnsureSoftwareSurface();
 				_source.EraseColor(global::Android.Graphics.Color.Transparent);
-				draw(_sourceCanvas);
+				draw(_sourceCanvas, state);
 				if (drawCoverage != null)
 				{
 					_coverage.EraseColor(global::Android.Graphics.Color.Transparent);
-					drawCoverage(_coverageCanvas);
+					drawCoverage(_coverageCanvas, state);
 					_coverage.GetPixels(_coveragePixels, 0, _width, 0, 0, _width, _height);
 				}
 				int width = _destination.Width;

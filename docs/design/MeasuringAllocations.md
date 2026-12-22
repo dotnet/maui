@@ -26,6 +26,12 @@ fixes (e.g. #41152, #41153, #41161, #41181, #41200). Coding rules:
 
 Counts are stable across runs; timing isn't. On a shared device, report counts only.
 
+For Android scrolling, measure BoxView draw allocations around the native view's `Draw`
+using `GC.GetAllocatedBytesForCurrentThread()`, and measure total process allocation
+separately across the same window. Custom `GraphicsView` drawables retain recording:
+a late blend mode can depend on earlier normal draws. The built-in shape drawable
+can bypass recording because it never sets a blend mode.
+
 ## Pitfalls that produced wrong conclusions
 
 - **`EnableDiagnostics=true` also enables MAUI XAML diagnostics.** `EnableMauiDiagnostics`

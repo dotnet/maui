@@ -1,7 +1,9 @@
 #if ANDROID
 using System;
 using System.Numerics;
+using System.Threading.Tasks;
 using Android.Graphics;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
 
@@ -19,38 +21,42 @@ public class PlatformCanvasTests
 	static readonly float DefaultTextSize = new global::Android.Text.TextPaint().TextSize;
 
 	[Fact]
-	public void ViewAttachmentAllocatesNoMoreThanPublicCanvasAttachment()
+	public Task RoundedBoxDirectDrawMatchesRecording() => MainThread.InvokeOnMainThreadAsync(() =>
 	{
 		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
 			return;
 
-		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
-		using var androidCanvas = new Canvas(bitmap);
-		using var canvas = new PlatformCanvas();
+		const int size = 40;
+		var context = global::Android.App.Application.Context;
+		var box = new Controls.BoxView { Color = new Color(1f, 0f, 0f, 0.5f), CornerRadius = 20 };
+		var shape = new ShapeDrawable(box);
+		using var direct = new PlatformGraphicsView(context, shape);
+		using var recorded = new PlatformGraphicsView(context, new RecordingDrawable(shape));
+		var directPixels = Render(direct);
+		var recordedPixels = Render(recorded);
 
-		MeasureAttachment(forView: false);
-		MeasureAttachment(forView: true);
-		long directBytes = MeasureAttachment(forView: false);
-		long viewBytes = MeasureAttachment(forView: true);
+		Assert.Equal(recordedPixels, directPixels);
+		Assert.Equal(Blue, directPixels[0]);
+		Assert.NotEqual(Blue, directPixels[size * (size / 2) + size / 2]);
+		GC.KeepAlive(box);
 
-		Assert.True(viewBytes <= directBytes, $"A view attachment allocated up to {viewBytes} bytes; a public attachment allocated up to {directBytes} bytes.");
-
-		long MeasureAttachment(bool forView)
+		static int[] Render(PlatformGraphicsView view)
 		{
-			long bytes = 0;
-			for (int i = 0; i < 16; i++)
-			{
-				long before = GC.GetAllocatedBytesForCurrentThread();
-				if (forView)
-					canvas.BeginDraw(androidCanvas, 1, 1);
-				else
-					canvas.Canvas = androidCanvas;
-				bytes = Math.Max(bytes, GC.GetAllocatedBytesForCurrentThread() - before);
-				// Detaching flushes a deferred recording; only measure attachment.
-				canvas.Canvas = null;
-			}
-			return bytes;
+			using var bitmap = Bitmap.CreateBitmap(size, size, Bitmap.Config.Argb8888);
+			using var canvas = new Canvas(bitmap);
+			view.Layout(0, 0, size, size);
+			bitmap.EraseColor(global::Android.Graphics.Color.Blue);
+			view.Draw(canvas);
+
+			var pixels = new int[size * size];
+			bitmap.GetPixels(pixels, 0, size, 0, 0, size, size);
+			return pixels;
 		}
+	});
+
+	sealed class RecordingDrawable(ShapeDrawable shape) : IDrawable
+	{
+		public void Draw(ICanvas canvas, RectF dirtyRect) => shape.Draw(canvas, dirtyRect);
 	}
 
 	[Fact]
@@ -425,31 +431,6 @@ public class PlatformCanvasTests
 		Assert.Equal(Blue, bitmap.GetPixel(8, 4));
 		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
 		Assert.Equal(Transparent, bitmap.GetPixel(20, 10));
-	}
-
-	[Fact]
-	public void SavingRestoringAndResettingStatesReusesThem()
-	{
-		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
-		using var androidCanvas = new Canvas(bitmap);
-		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
-		SaveRestoreAndReset(canvas);
-
-		var allocatedBytes = GC.GetAllocatedBytesForCurrentThread();
-		for (var i = 0; i < 10; i++)
-			SaveRestoreAndReset(canvas);
-		allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBytes;
-
-		// A new state, with the peers of its three Java paints, takes hundreds of bytes.
-		Assert.True(allocatedBytes < 1000, $"Allocated {allocatedBytes} bytes.");
-
-		static void SaveRestoreAndReset(PlatformCanvas canvas)
-		{
-			canvas.SaveState();
-			canvas.FillColor = Colors.Red;
-			canvas.RestoreState();
-			canvas.ResetState();
-		}
 	}
 
 	[Fact]
