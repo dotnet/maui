@@ -14,7 +14,8 @@ namespace Microsoft.Maui.Handlers
 		{
 			[nameof(IView.Background)] = MapBackground,
 			[nameof(IGraphicsView.Drawable)] = MapDrawable,
-			[nameof(IView.FlowDirection)] = MapFlowDirection
+			[nameof(IView.FlowDirection)] = MapFlowDirection,
+			[nameof(IGraphicsView.MirrorContentForRtl)] = MapMirrorContentForRtl
 		};
 
 		public static CommandMapper<IGraphicsView, IGraphicsViewHandler> CommandMapper = new(ViewCommandMapper)

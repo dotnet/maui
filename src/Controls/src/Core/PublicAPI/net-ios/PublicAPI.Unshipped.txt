@@ -658,3 +658,6 @@ static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Ma
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
 ~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.get -> bool
+Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.set -> void
+static readonly Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtlProperty -> Microsoft.Maui.Controls.BindableProperty
