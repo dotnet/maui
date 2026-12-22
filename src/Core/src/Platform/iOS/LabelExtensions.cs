@@ -69,8 +69,25 @@ namespace Microsoft.Maui.Platform
 		{
 			var modAttrText = platformLabel.AttributedText?.WithLineHeight(label.LineHeight);
 
-			if (modAttrText != null)
+			if (modAttrText is not null)
+			{
+				if (platformLabel is MauiLabel)
+				{
+					var range = new NSRange(0, modAttrText.Length);
+					if (label.LineHeight > 1)
+					{
+						// UIKit places glyphs at the bottom of the enlarged line box.
+						var offset = (double)platformLabel.Font.LineHeight * (label.LineHeight - 1) / 2;
+						modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, NSNumber.FromDouble(offset), range);
+					}
+					else
+					{
+						modAttrText.RemoveAttribute(UIStringAttributeKey.BaselineOffset, range);
+					}
+				}
+
 				platformLabel.AttributedText = modAttrText;
+			}
 		}
 
 		internal static void UpdateTextHtml(this UILabel platformLabel, string text)
