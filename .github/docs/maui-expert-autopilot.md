@@ -496,9 +496,9 @@ flowchart TD
     P -- "no" --> FU["[autopilot] follow-up PR, original superseded and closed"]
 ```
 
-- **Eligible automatically:** open, not a draft, targeting `main` or `net11`, updated in the last 30 days
-  (`vars.AUTOPILOT_CONFLICTS_STALE_DAYS`), not by a bot (Autopilot's own `autopilot/pr-<n>` follow-ups excepted) or
-  simonrozsival, not running an Autopilot loop (the loop resolves conflicts first) and not superseded. A head that
+- **Eligible automatically:** open (drafts included), targeting `main` or `net11`, updated in the last 30 days
+  (`vars.AUTOPILOT_CONFLICTS_STALE_DAYS`), not by a bot (Autopilot's own `autopilot/pr-<n>` follow-ups excepted),
+  not running an Autopilot loop (the loop resolves conflicts first) and not superseded. Every author is handled. A head that
   couldn't be resolved isn't tried again until it changes or a maintainer comments `/review resolve-conflicts`.
 - **Without AI first.** Each PR commit is replayed onto the latest target branch with `git merge-tree`, keeping its
   author, date and message. `PublicAPI.Unshipped.txt` conflicts are combined as in Autopilot's conflicts round (the

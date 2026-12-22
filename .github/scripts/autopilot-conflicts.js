@@ -36,7 +36,6 @@ const LABELS = {
 };
 const RUNNING = 's/autopilot-running';
 const MAX_LOOPS = 20;
-const DENIED_AUTHORS = ['simonrozsival'];
 const API = /(^|\/)PublicAPI\.Unshipped\.txt$/;
 const SHARED = /^(main|net\d+(\.\d+)?|release\/|inflight\/|candidate\/|feature\/|darc-|merge\/|backport\/)/;
 const USER = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
@@ -272,7 +271,6 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     const ownFollowUp = pr.head.repo?.full_name === pr.base.repo.full_name && /^autopilot\/pr-\d+$/.test(pr.head.ref);
     if (pr.state !== 'open') return reply('The PR is not open.');
     if ((pr.user?.type === 'Bot' || /\[bot\]$/.test(login)) && !ownFollowUp) return reply('PRs opened by bots are not handled.');
-    if (DENIED_AUTHORS.includes(login.toLowerCase())) return reply(`PRs by @${login} are not handled.`);
     if (labels.includes('s/autopilot-superseded')) return reply('MAUI Autopilot continues this PR in a replacement PR.');
     // Never rewrite a shared branch of this repository (a merge between release branches, for example). A fork PR from
     // its default branch continues in a follow-up PR instead (see pushable below).
