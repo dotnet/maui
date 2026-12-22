@@ -54,11 +54,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				editText.Text = newText;
 
-				// When updating from xplat->plat, we set the selection (cursor) to the end of the text
-				if (newText.Length <= editText.Text.Length)
-					editText.SetSelection(newText.Length);
-				else
-					editText.SetSelection(editText.Text.Length);
+				// Native filters and text callbacks can shorten the text before we move the caret.
+				editText.SetSelection(Math.Min(newText.Length, editText.Length()));
 			}
 		}
 
@@ -90,7 +87,7 @@ namespace Microsoft.Maui.Controls.Platform
 					editable.Replace(0, editable.Length(), newText);
 
 					// Clamp selection to new text length before restoring
-					int len = editText.Text?.Length ?? 0;
+					int len = editText.Length();
 					selStart = Math.Min(selStart, len);
 					selEnd = Math.Min(selEnd, len);
 
