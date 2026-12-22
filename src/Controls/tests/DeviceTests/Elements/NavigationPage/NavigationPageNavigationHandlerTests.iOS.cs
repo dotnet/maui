@@ -161,6 +161,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingMiddlePagesAfterAnimatedPushUpdatesNativeStackBeforeNextNavigation()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var firstRemoved = new ContentPage();
+			var secondRemoved = new ContentPage();
+			var current = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(firstRemoved).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(secondRemoved).WaitAsync(TimeSpan.FromSeconds(5));
+				await navPage.PushAsync(current).WaitAsync(TimeSpan.FromSeconds(5));
+
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				var currentController = navController.TopViewController;
+
+				navPage.Navigation.RemovePage(firstRemoved);
+				navPage.Navigation.RemovePage(secondRemoved);
+
+				Assert.Equal(new Page[] { root, current }, navPage.Navigation.NavigationStack);
+				Assert.Equal(new[] { rootController, currentController }, navController.ViewControllers);
+
+				await navPage.PushAsync(next).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(new Page[] { root, current, next }, navPage.Navigation.NavigationStack);
+				Assert.Equal(3, navController.ViewControllers.Length);
+				Assert.Same(currentController, navController.ViewControllers[1]);
+			});
+		}
+
+		[Fact]
 		public async Task RemovingNonVisibleRootDisconnectsItsHandler()
 		{
 			SetupBuilder();

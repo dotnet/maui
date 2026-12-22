@@ -49,6 +49,12 @@ namespace Microsoft.Maui.Handlers
 		/// </summary>
 		internal UINavigationController? NavigationController => _navManager?.NavigationController;
 
+		internal bool IsFinishingAnimatedNavigationTo(IView view) =>
+			NavigationController is { } controller &&
+			controller.GetTransitionCoordinator() is { IsAnimated: true, IsInteractive: false } &&
+			_viewControllerMap.TryGetValue(view, out var destination) &&
+			controller.TopViewController == destination;
+
 		UIViewController? IPlatformViewHandler.ViewController => _navManager?.NavigationController;
 
 		protected override UIView CreatePlatformView()

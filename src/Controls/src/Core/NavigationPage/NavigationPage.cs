@@ -833,6 +833,12 @@ namespace Microsoft.Maui.Controls
 					// Wait for the handler to finish processing the navigation
 					// This task completes once the handler calls INavigationView.Finished
 					await currentNavRequestTaskSource.Task;
+#if IOS || MACCATALYST
+					// UIKit can defer stack edits made inside the animated DidShow callback.
+					if (animated && Handler is NavigationViewHandler navigationHandler &&
+						navigationHandler.IsFinishingAnimatedNavigationTo(immutableNavigationStack[immutableNavigationStack.Count - 1]))
+						await Task.Yield();
+#endif
 				}
 			}
 			finally
