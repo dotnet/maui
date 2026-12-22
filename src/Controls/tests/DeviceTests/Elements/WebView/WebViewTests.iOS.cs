@@ -156,6 +156,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AppleResponseCookieUpdatesFlagsOnExistingManagedCookie()
+		{
+			SetupBuilder();
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var uri = new Uri($"https://{domain}/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("session", "old", "/") { HttpOnly = true });
+			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var updated = new NSHttpCookie(new Cookie("session", "new", "/", domain) { Secure = true });
+				await store.SetCookieAsync(updated);
+				try
+				{
+					await handler.SyncPlatformCookiesToVirtualViewAsync(uri.AbsoluteUri);
+
+					var managed = Assert.IsType<Cookie>(jar.GetCookies(uri)["session"]);
+					Assert.Equal("new", managed.Value);
+					Assert.False(managed.HttpOnly);
+					Assert.True(managed.Secure);
+					var native = Assert.Single(await store.GetAllCookiesAsync(), cookie => cookie.Domain == domain && cookie.Name == "session");
+					Assert.False(native.IsHttpOnly);
+					Assert.True(native.IsSecure);
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(updated);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotCancelCookieBackedReload()
 		{
 			SetupBuilder();

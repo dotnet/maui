@@ -443,7 +443,11 @@ namespace Microsoft.Maui.Handlers
 				if (nSHttpCookie == null)
 					cookie.Expired = true;
 				else
+				{
 					cookie.Value = nSHttpCookie.Value;
+					cookie.HttpOnly = nSHttpCookie.IsHttpOnly;
+					cookie.Secure = nSHttpCookie.IsSecure;
+				}
 			}
 
 			await SyncPlatformCookiesAsync(url, IsCurrentLoad);
