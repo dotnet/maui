@@ -124,19 +124,19 @@ namespace Microsoft.Maui.DeviceTests
 					using var replacementRequest = MauiWKWebView.CreateRequest(replacementUrl, headers);
 					var replacement = Assert.IsType<WKNavigation>(platformView.LoadRequest(replacementRequest));
 
-					var replacementScope = platformView.GetHeaderPolicyScope(replacementRequest, replacement);
+					var replacementScope = platformView.GetHeaderPolicyScope(replacementRequest, replacement, out _);
 					Assert.NotNull(replacementScope);
 					Assert.True(replacementScope.IsAllowed(replacementUrl.AbsoluteString));
-					var provisionalScope = platformView.GetHeaderPolicyScope(replacementRequest, first);
+					var provisionalScope = platformView.GetHeaderPolicyScope(replacementRequest, first, out _);
 					Assert.NotNull(provisionalScope);
 					Assert.False(provisionalScope.IsAllowed(replacementUrl.AbsoluteString));
-					var legacyScope = platformView.GetHeaderPolicyScope(replacementRequest, null);
+					var legacyScope = platformView.GetHeaderPolicyScope(replacementRequest, null, out _);
 					if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
 						Assert.Same(provisionalScope, legacyScope);
 					else
 					{
 						Assert.Same(replacementScope, legacyScope);
-						Assert.Null(platformView.GetHeaderPolicyScope(replacementRequest, null));
+						Assert.Null(platformView.GetHeaderPolicyScope(replacementRequest, null, out _));
 					}
 				}
 				finally

@@ -1359,6 +1359,63 @@ namespace Microsoft.Maui.DeviceTests
 				Finished.TrySetResult(webView.Url?.AbsoluteString);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ProvisionalHeaderLoadStopsOnlyWhenReplacementIsAccepted(bool cancel)
+		{
+			SetupBuilder();
+			var firstRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var finishFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var server = new LoopbackHttpServer(async (request, token) =>
+			{
+				if (request.Path == "/first")
+				{
+					firstRequested.TrySetResult();
+					await finishFirst.Task.WaitAsync(token);
+				}
+				return LoopbackHttpResponse.Html(request.Path);
+			});
+			var firstUrl = $"{server.Origin}/first";
+			var replacementUrl = $"{server.Origin}/replacement";
+			var webView = CreateWebViewWithHeaders(firstUrl);
+			var firstLoaded = cancel ? WaitForNavigatedAsync(webView, firstUrl) : null;
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await firstRequested.Task.WaitAsync(RequestHeadersTimeout);
+				var replacementPolicy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var replacementNavigatingCount = 0;
+				var destination = firstLoaded ?? WaitForNavigatedAsync(webView, replacementUrl);
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url != replacementUrl)
+						return;
+
+					replacementNavigatingCount++;
+					args.Cancel = cancel;
+					replacementPolicy.TrySetResult();
+				};
+				webView.Source = new UrlWebViewSource
+				{
+					Url = replacementUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+
+				await replacementPolicy.Task.WaitAsync(RequestHeadersTimeout);
+				if (cancel)
+					finishFirst.SetResult();
+				await destination;
+				await AssertPageTextAsync(webView, cancel ? "/first" : "/replacement");
+				Assert.Equal(1, replacementNavigatingCount);
+				AssertAllCarryHeader(server.RequestsFor("/first"), expectedCount: 1);
+				if (cancel)
+					Assert.Empty(server.RequestsFor("/replacement"));
+				else
+					AssertAllCarryHeader(server.RequestsFor("/replacement"), expectedCount: 1);
+			});
+		}
+
 		[Fact]
 		public async Task ReplacementSourceKeepsHeadersBeforeFirstPolicy()
 		{

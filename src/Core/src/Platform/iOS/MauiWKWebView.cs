@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Platform
 		int _navigationVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope, bool FromSource)>? _headerNavigations;
-		List<(string? Url, WebViewRequestHeaderScope Scope)>? _initialHeaderPolicies;
+		List<(string? Url, WebViewRequestHeaderScope Scope, bool SourceAlreadyApproved)>? _initialHeaderPolicies;
 		NativeHandle? _provisionalNavigation;
 		bool _loadingPolicyRequest;
 		readonly WeakReference<WebViewHandler> _handler;
@@ -335,11 +335,24 @@ namespace Microsoft.Maui.Platform
 				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning("Unable to load bundled URL {Url}.", url);
 		}
 
-		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)
+		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers,
+			bool isReload = false)
 		{
+			// Old WebKit needs the previous provisional load stopped before it can distinguish the new initial action.
+			// Give the app its veto before stopping that load, without preempting a custom policy delegate.
+			bool sourceAlreadyApproved = false;
+			if (!isReload && HasLegacyProvisionalHeaderLoad && NavigationDelegate is MauiWebViewNavigationDelegate policy &&
+				policy.GetType() == typeof(MauiWebViewNavigationDelegate))
+			{
+				if (!policy.ApproveSourceReplacement(this, request))
+					return;
+
+				sourceAlreadyApproved = true;
+			}
+
 			var url = request.Url?.AbsoluteString;
 			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(url, headers);
-			LoadTrackedRequest(request, scope, fromSource: true);
+			LoadTrackedRequest(request, scope, fromSource: true, sourceAlreadyApproved);
 		}
 
 		/// <inheritdoc />
@@ -380,13 +393,17 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource)
+		bool HasLegacyProvisionalHeaderLoad =>
+			!OperatingSystem.IsIOSVersionAtLeast(27) && !OperatingSystem.IsMacCatalystVersionAtLeast(27) &&
+			FindHeaderScope(_provisionalNavigation, remove: false) is not null;
+
+		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource,
+			bool sourceAlreadyApproved = false)
 		{
 			// Older WebKit cannot identify the navigation in a policy action. Stop the
 			// superseded provisional load before registering a new initial action: its
 			// redirect might otherwise look exactly like the independently issued request.
-			if (!OperatingSystem.IsIOSVersionAtLeast(27) && !OperatingSystem.IsMacCatalystVersionAtLeast(27) &&
-				FindHeaderScope(_provisionalNavigation, remove: false) is not null)
+			if (HasLegacyProvisionalHeaderLoad)
 			{
 				_provisionalNavigation = null;
 				_initialHeaderPolicies?.Clear();
@@ -397,7 +414,7 @@ namespace Microsoft.Maui.Platform
 			var policies = _initialHeaderPolicies ??= new();
 			if (policies.Count == WebViewRequestHeaders.MaxScopes)
 				policies.RemoveAt(0);
-			policies.Add((WebViewRequestHeaders.NormalizeUrl(url), scope));
+			policies.Add((WebViewRequestHeaders.NormalizeUrl(url), scope, sourceAlreadyApproved));
 
 			var navigation = fromSource ? LoadPolicyRequest(request) : base.LoadRequest(request);
 			if (navigation is null)
@@ -425,8 +442,9 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation)
+		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation, out bool sourceAlreadyApproved)
 		{
+			sourceAlreadyApproved = false;
 			if (navigation is not null)
 				return FindHeaderScope(navigation.Handle, remove: false);
 
@@ -439,6 +457,7 @@ namespace Microsoft.Maui.Platform
 					if (string.Equals(initial.Url, url, StringComparison.Ordinal) && MatchesInitialHeaders(request, initial.Scope))
 					{
 						policies.RemoveRange(0, i + 1);
+						sourceAlreadyApproved = initial.SourceAlreadyApproved;
 						return initial.Scope;
 					}
 				}

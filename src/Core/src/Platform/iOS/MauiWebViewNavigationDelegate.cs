@@ -166,6 +166,7 @@ namespace Microsoft.Maui.Platform
 			// A custom WKWebView may treat a Source update as a no-op. Let WebKit arbitrate its loads.
 			var navigationVersion = mauiWebView?.NavigationVersion;
 			WebViewRequestHeaderScope? issuingScope = null;
+			bool sourceAlreadyApproved = false;
 			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.RequestHeaders is not null && mauiWebView is not null &&
 				navigationAction.NavigationType == WKNavigationType.Other)
 			{
@@ -174,7 +175,7 @@ namespace Microsoft.Maui.Platform
 				if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
 					navigation = navigationAction.MainFrameNavigation;
 #endif
-				issuingScope = mauiWebView.GetHeaderPolicyScope(request, navigation);
+				issuingScope = mauiWebView.GetHeaderPolicyScope(request, navigation, out sourceAlreadyApproved);
 			}
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
@@ -208,15 +209,16 @@ namespace Microsoft.Maui.Platform
 					break;
 				case WKNavigationType.Other:
 					// Reload() of a page loaded with request headers loads its URL again (WebViewHandler.MapReload).
-					navEvent = ReloadingWithRequestHeaders ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
+					navEvent = !sourceAlreadyApproved && ReloadingWithRequestHeaders ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
 					break;
 			}
 
-			ReloadingWithRequestHeaders = false;
+			if (!sourceAlreadyApproved)
+				ReloadingWithRequestHeaders = false;
 
 			_lastEvent = navEvent;
 
-			bool cancel = virtualView.Navigating(navEvent, lastUrl);
+			bool cancel = !sourceAlreadyApproved && virtualView.Navigating(navEvent, lastUrl);
 			if (!handler.IsConnected() || handler.PlatformView != platformView || handler.VirtualView != virtualView ||
 				navigationVersion != mauiWebView?.NavigationVersion)
 			{
@@ -247,6 +249,18 @@ namespace Microsoft.Maui.Platform
 			{
 				decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
 			}
+		}
+
+		internal bool ApproveSourceReplacement(MauiWKWebView webView, NSUrlRequest request)
+		{
+			if (Handler is not { } handler || !handler.IsConnected() || handler.PlatformView != webView ||
+				handler.VirtualView is not { } view)
+				return false;
+
+			var version = webView.NavigationVersion;
+			return !view.Navigating(WebNavigationEvent.NewPage, request.Url?.ToString() ?? string.Empty) &&
+				handler.IsConnected() && handler.PlatformView == webView && handler.VirtualView == view &&
+				webView.NavigationVersion == version && webView.NavigationDelegate == this;
 		}
 
 		// Request headers on their way to another origin (a redirect, or the reload or back navigation of a redirected
