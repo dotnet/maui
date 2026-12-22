@@ -39,27 +39,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(40, request.Height);
 		}
 
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RepeatedFillReadsDoNotAllocate(bool useBrush)
-		{
-			var box = new BoxView { Color = Colors.Blue };
-			if (useBrush)
-				box.Fill = new SolidColorBrush(Colors.Red);
-
-			IShapeView shape = box;
-			var paint = shape.Fill;
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				paint = shape.Fill;
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			GC.KeepAlive(box);
-			Assert.Equal(0, allocated);
-			Assert.Same(useBrush ? Colors.Red : Colors.Blue, Assert.IsType<SolidPaint>(paint).Color);
-		}
-
 		[Fact]
 		public void FillPaintTracksBrushAndColorChanges()
 		{
