@@ -40,6 +40,7 @@ public class MacTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
+	[Trait("Category", "Blazor")]
 	[InlineData("ios", true)]
 	[InlineData("maccatalyst", true)]
 	[InlineData("maccatalyst", false)]
@@ -47,10 +48,12 @@ public class MacTemplateTest : BaseTemplateTests
 		=> BuildBlazorWithRawJsonAssetCore(platform, enableMauiAssetProcessing, publishContentToBundleRoot: false, enableMauiFontProcessing: true);
 
 	[Fact]
+	[Trait("Category", "Blazor")]
 	public void BuildBlazorPreservesConfiguredRawJsonContentDuringCleanup()
 		=> BuildBlazorWithRawJsonAssetCore("ios", enableMauiAssetProcessing: true, publishContentToBundleRoot: true, enableMauiFontProcessing: true);
 
 	[Fact]
+	[Trait("Category", "Blazor")]
 	public void BuildBlazorWithRawJsonAssetWithoutFontProcessing()
 		=> BuildBlazorWithRawJsonAssetCore("maccatalyst", enableMauiAssetProcessing: true, publishContentToBundleRoot: false, enableMauiFontProcessing: false);
 
@@ -132,6 +135,7 @@ public class MacTemplateTest : BaseTemplateTests
 	}
 
 	[Theory]
+	[Trait("Category", "Blazor")]
 	[InlineData("ios")]
 	[InlineData("maccatalyst")]
 	public void BuildBlazorClassLibraryWithRawJsonContent(string platform)
