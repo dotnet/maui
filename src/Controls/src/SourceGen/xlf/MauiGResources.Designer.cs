@@ -270,6 +270,8 @@ namespace Microsoft.Maui.Controls.SourceGen {
 		// Namescope diagnostics
 		internal static string NamescopeError => ResourceManager.GetString("NamescopeError", resourceCulture);
 		internal static string NamescopeDuplicate => ResourceManager.GetString("NamescopeDuplicate", resourceCulture);
+		internal static string StaticResourceNotFoundTitle => ResourceManager.GetString("StaticResourceNotFoundTitle", resourceCulture);
+		internal static string StaticResourceNotFound => ResourceManager.GetString("StaticResourceNotFound", resourceCulture);
 		// Event handler diagnostics
 		internal static string MissingEventHandlerTitle => ResourceManager.GetString("MissingEventHandlerTitle", resourceCulture);
 		internal static string MissingEventHandler => ResourceManager.GetString("MissingEventHandler", resourceCulture);

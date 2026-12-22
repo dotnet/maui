@@ -1,4 +1,4 @@
-using System.Linq;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -47,9 +47,9 @@ public partial class TestPage : ContentPage
 }
 """;
 
-		var (result, generated) = RunGenerator(xaml, code);
-		Assert.False(result.Diagnostics.Any());
-
-		// Assert.AreEqual(expected, generated);
+		var (result, _) = RunGenerator(xaml, code);
+		var warning = Assert.Single(result.Diagnostics);
+		Assert.Equal("MAUIG2065", warning.Id);
+		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
 	}
 }
