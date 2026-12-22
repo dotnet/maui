@@ -791,7 +791,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ItemsView.Position = position;
 		}
 
-		void SetCarouselViewCurrentItem(int carouselPosition)
+		void SetCarouselViewCurrentItem(int carouselPosition, bool isInternalUpdate = false)
 		{
 			if (!IsValidPosition(carouselPosition))
 				return;
@@ -802,7 +802,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var item = itemTemplateContext.Item;
 			var isPositionUpdateFromScroll = _positionUpdateFromScroll == carouselPosition;
 			// A handler-assigned item retargets the active request without dispatching another one.
-			var isInternalCurrentItemUpdate = _isInternalPositionUpdate || _initialVerticalLoopScrollRequest is not null;
+			var isInternalCurrentItemUpdate = isInternalUpdate || _isInternalPositionUpdate || _initialVerticalLoopScrollRequest is not null;
 			var hadCurrentItemUpdateFromScroll = _hasCurrentItemUpdateFromScroll;
 			var previousCurrentItemUpdateFromScroll = _currentItemUpdateFromScroll;
 			var hadInternalCurrentItemUpdate = _hasInternalCurrentItemUpdate;
@@ -1173,7 +1173,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_isInternalPositionUpdate = !_isSettingUnanimatedInitialCurrentItem;
 				try
 				{
-					SetCarouselViewCurrentItem(itemsView.Position);
+					// The default item must not overwrite an explicit scroll queued before startup.
+					SetCarouselViewCurrentItem(itemsView.Position, isInternalUpdate: _deferredInitialVerticalLoopScroll is not null);
 				}
 				finally
 				{
@@ -1183,7 +1184,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (IsInitialVerticalLoopSelectionActive(itemsView) && !wasInternalPositionUpdate
-				&& CollectionViewSource is not null && _gotoPosition == -1
+				&& CollectionViewSource is not null && _gotoPosition == -1 && _deferredInitialVerticalLoopScroll is null
 				&& itemsView.CurrentItem is { } currentItem)
 			{
 				var position = GetItemPositionInCarousel(currentItem);

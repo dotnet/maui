@@ -1580,6 +1580,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UnanimatedVerticalLoopHonorsScrollToAfterEmptyLayout()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(null, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() => GetPrivateField<bool>(handler, "_isCarouselViewReady")));
+				Assert.Null(carouselView.CurrentItem);
+				carouselView.ItemsSource = items;
+				carouselView.ScrollTo(2, position: ScrollToPosition.Start, animate: false);
+
+				var viewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await WaitForCenteredPositionAsync(handler, viewer, 2, items[2]) >= items.Length);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
