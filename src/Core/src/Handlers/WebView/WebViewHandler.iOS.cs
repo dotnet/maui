@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Handlers
 			if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 				mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-			if (platformHandler.ReloadWithRequestHeaders())
+			if (!(platformView is IWebViewDelegate && WebViewExtensions.IsHtmlSource(webView.Source)) &&
+				platformHandler.ReloadWithRequestHeaders())
 				return;
 
 			platformView.UpdateReload(webView);

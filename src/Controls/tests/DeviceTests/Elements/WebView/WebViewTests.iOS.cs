@@ -177,6 +177,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReloadAfterAssigningHtmlDoesNotReplayPreviousUrl()
+		{
+			SetupBuilder();
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = CreateWebViewWithHeaders(url);
+			var loaded = WaitForNavigatedAsync(webView, url);
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await loaded;
+				var htmlUrl = $"{server.Origin}/html";
+				var htmlLoaded = WaitForNavigatedAsync(webView, htmlUrl);
+				webView.Source = new HtmlWebViewSource { BaseUrl = htmlUrl, Html = "replacement HTML" };
+				webView.Reload();
+				await htmlLoaded;
+				await AssertPageTextAsync(webView, "replacement HTML");
+				Assert.Single(server.RequestsFor("/protected"));
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotDiscardResponseCookieSynchronization()
 		{
 			SetupBuilder();
