@@ -17,8 +17,8 @@ public class Issue5446 : _IssuesUITest
 	{
 		App.WaitForElement("Entry");
 		App.Tap("Entry");
-		App.WaitForElement("Second");
-		App.Tap("Second");
+		Assert.That(App.WaitForTextEqualToElement("EventLog", "Focused|"), Is.True);
+		App.TapElement("Second");
 
 		App.WaitForTextToBePresentInElement("EventLog", "SelectionChanged");
 		Assert.That(App.FindElement("EventLog").GetText(),

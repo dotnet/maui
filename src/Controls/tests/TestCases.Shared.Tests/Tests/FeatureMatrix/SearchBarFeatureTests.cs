@@ -381,12 +381,14 @@ public class SearchBarFeatureTests : _GalleryUITest
         {
             App.WaitForElement("Options");
             App.Tap("Options");
+            App.WaitForElement("TextEntry");
+            App.ClearText("TextEntry");
             App.WaitForElement("IsReadOnlyTrueButton");
             App.Tap("IsReadOnlyTrueButton");
             App.WaitForElement("Apply");
             App.Tap("Apply");
             App.WaitForElementTillPageNavigationSettled("SearchBar");
-            App.ClearText("SearchBar");
+            Assert.That(GetSearchBarText(), Is.EqualTo(string.Empty));
             App.EnterText("SearchBar", "ReadOnly");
             var text = GetSearchBarText();
             Assert.That(text, Is.EqualTo(string.Empty));

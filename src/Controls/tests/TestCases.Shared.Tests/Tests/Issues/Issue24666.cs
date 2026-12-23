@@ -22,7 +22,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		void TapCenterOf(string automationId)
 		{
 			var r = App.WaitForElement(automationId).GetRect();
-			App.TapCoordinates(r.CenterX(), r.CenterY());
+			App.TapElementCoordinates(r.CenterX(), r.CenterY());
 		}
 
 		[Test]

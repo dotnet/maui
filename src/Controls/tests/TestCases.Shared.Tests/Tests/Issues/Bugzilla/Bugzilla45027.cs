@@ -27,11 +27,20 @@ public class Bugzilla45027 : _IssuesUITest
 		App.ActivateContextMenu(firstItemList);
 		App.WaitForElement(BUTTON_ACTION_TEXT);
 		App.DoubleTap(BUTTON_ACTION_TEXT);
+		DismissRemainingWindowsContextMenu();
 		App.WaitForElement(secondItemList);
 		App.Tap(secondItemList);
 		App.ActivateContextMenu(firstItemList);
 		App.WaitForElement(BUTTON_DELETE_TEXT);
 		App.DoubleTap(BUTTON_DELETE_TEXT);
+	}
+
+	void DismissRemainingWindowsContextMenu()
+	{
+#if WINDOWS
+		App.DismissContextMenu();
+		App.WaitForNoElement(BUTTON_ACTION_TEXT);
+#endif
 	}
 }
 #endif

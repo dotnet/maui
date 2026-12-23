@@ -31,6 +31,7 @@ public class Issue2894 : _IssuesUITest
 			App.Tap($"TestSpan{i}");
 			App.WaitForElement($"{kGesture1}{i - 1}");
 			App.WaitForElement(kLabelAutomationId);
+			target = WaitForSpanUpdates(target);
 			PerformGestureActionForFirstSpan(target);
 			PerformGestureActionForSecondSpan(target);
 		}
@@ -42,9 +43,20 @@ public class Issue2894 : _IssuesUITest
 		App.WaitForElement($"{kGesture2}4");
 	}
 
+	Rectangle WaitForSpanUpdates(Rectangle previousBounds)
+	{
+#if WINDOWS
+		// Gesture attachment is not exposed by UIA; the sample delays it by up to 200 ms.
+		Task.Delay(TimeSpan.FromSeconds(0.5)).Wait();
+		return App.WaitForElement(kLabelAutomationId).GetRect();
+#else
+		return previousBounds;
+#endif
+	}
+
 	void PerformGestureAction(float x, float y)
 	{
-		App.TapCoordinates(x, y);
+		App.TapElementCoordinates(x, y);
 	}
 
 	void PerformGestureActionForFirstSpan(Rectangle target)

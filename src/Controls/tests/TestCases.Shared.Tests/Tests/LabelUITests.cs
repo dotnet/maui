@@ -39,10 +39,8 @@ public class LabelUITests : _ViewUITests
 		var textBeforeClick = remote.GetEventLabel().GetText();
 		ClassicAssert.AreEqual("Event: SpanTapped (none)", textBeforeClick);
 
-		// TODO: This will probably fail on desktops because the tap is in screen coordinates and the
-		//       view seems to either be in window or parent coordinates.
 		var r = remote.GetView().GetRect();
-		App.TapCoordinates(r.X + (r.Height * 3), r.CenterY()); // 3 "heights" in from the left
+		App.TapElementCoordinates(r.X + (r.Height * 3), r.CenterY()); // 3 "heights" in from the left
 
 		var textAfterClick = remote.GetEventLabel().GetText();
 		ClassicAssert.AreEqual("Event: SpanTapped (fired 1)", textAfterClick);
