@@ -265,71 +265,79 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Update(c => c.ReloadItems(CreateIndexesFrom(start, end)), args);
 		}
 
-		internal int ItemsCount()
+		internal int ItemsCount() =>
+			IsSynchronized ? SynchronizedItemsCount() : CountItems();
+
+		internal object ElementAt(int index) =>
+			IsSynchronized ? SynchronizedElementAt(index) : GetElementAt(index);
+
+		internal int IndexOf(object item) =>
+			IsSynchronized ? SynchronizedIndexOf(item) : GetIndexOf(item);
+
+		bool IsSynchronized => BindingBase.TryGetSynchronizedCollection(_itemsSource, out _);
+
+		int SynchronizedItemsCount()
 		{
 			int count = 0;
-			BindingBase.RunSynchronized(_itemsSource, () =>
-			{
-				if (_itemsSource is IList list)
-				{
-					count = list.Count;
-					return;
-				}
-
-				foreach (var item in _itemsSource)
-					count++;
-			});
+			BindingBase.RunSynchronized(_itemsSource, () => count = CountItems());
 			return count;
 		}
 
-		internal object ElementAt(int index)
+		object SynchronizedElementAt(int index)
 		{
 			object element = null;
-			BindingBase.RunSynchronized(_itemsSource, () =>
-			{
-				if (_itemsSource is IList list)
-				{
-					element = (index >= 0 && index < list.Count) ? list[index] : null;
-					return;
-				}
-
-				int count = 0;
-				foreach (var item in _itemsSource)
-				{
-					if (count == index)
-					{
-						element = item;
-						return;
-					}
-					count++;
-				}
-			});
+			BindingBase.RunSynchronized(_itemsSource, () => element = GetElementAt(index));
 			return element;
 		}
 
-		internal int IndexOf(object item)
+		int SynchronizedIndexOf(object item)
 		{
 			int index = -1;
-			BindingBase.RunSynchronized(_itemsSource, () =>
-			{
-				if (_itemsSource is IList list)
-				{
-					index = list.IndexOf(item);
-					return;
-				}
-
-				int count = 0;
-				foreach (var i in _itemsSource)
-				{
-					if (Equals(i, item))
-					{
-						index = count;
-						return;
-					}
-					count++;
-				}
-			});
+			BindingBase.RunSynchronized(_itemsSource, () => index = GetIndexOf(item));
 			return index;
+		}
+
+		int CountItems()
+		{
+			if (_itemsSource is IList list)
+				return list.Count;
+
+			int count = 0;
+			foreach (var item in _itemsSource)
+				count++;
+			return count;
+		}
+
+		object GetElementAt(int index)
+		{
+			if (_itemsSource is IList list)
+				return (index >= 0 && index < list.Count) ? list[index] : null;
+
+			int count = 0;
+			foreach (var item in _itemsSource)
+			{
+				if (count == index)
+					return item;
+				count++;
+			}
+
+			return null;
+		}
+
+		int GetIndexOf(object item)
+		{
+			if (_itemsSource is IList list)
+				return list.IndexOf(item);
+
+			int count = 0;
+			foreach (var i in _itemsSource)
+			{
+				if (Equals(i, item))
+					return count;
+				count++;
+			}
+
+			return -1;
 		}
 
 		void Update(Action<UICollectionView> update, NotifyCollectionChangedEventArgs args)
