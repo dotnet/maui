@@ -46,6 +46,22 @@ public class AttributedParagraphOffsetTests
 	}
 
 	[Fact]
+	public void StyleStartingAtParagraphEndCarriesToNextParagraph()
+	{
+		const string text = "Zero\r\nOne\r\nTwo";
+		var attributes = new TextAttributes { [TextAttribute.Bold] = "True" };
+		var run = new AttributedTextRun(9, 5, attributes);
+		var paragraphs = new AttributedText(text, new[] { run }).CreateParagraphs();
+
+		Assert.Equal(3, paragraphs.Count);
+		Assert.Empty(paragraphs[0].Runs);
+		Assert.Empty(paragraphs[1].Runs);
+		var block = Assert.Single(paragraphs[2].CreateBlocks());
+		Assert.Equal("Two", block.Text);
+		Assert.Same(attributes, block.Attributes);
+	}
+
+	[Fact]
 	public void MixedNewlinesAndEmptyParagraphsKeepOffsets()
 	{
 		const string text = "One\r\n\rTwo\nThree";

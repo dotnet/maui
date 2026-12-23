@@ -106,8 +106,8 @@ namespace Microsoft.Maui.Graphics.Text
 			{
 				var run = text.Runs[index];
 
-				// If the run is after the end index, then we can go ahead and return
-				if (end < run.Start)
+				// A run at or beyond the exclusive end belongs to a later paragraph.
+				if (end <= run.Start)
 					return index;
 
 				if (run.Intersects(start, length))
