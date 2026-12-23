@@ -281,15 +281,20 @@ namespace TestApp
 		Assert.NotNull(run.Registration);
 	}
 
-	[Fact]
-	public void ApplicationChangingItsResourcesInCodeDisablesBuildTimeResolution()
+	[Theory]
+	[InlineData("""Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;""")]
+	[InlineData("""var palette = Resources; palette["Primary"] = Microsoft.Maui.Graphics.Colors.Red;""")]
+	[InlineData("""SetPrimary(Resources);""")]
+	public void ApplicationChangingItsResourcesInCodeDisablesBuildTimeResolution(string mutation)
 	{
-		var code = AppCode.Replace("public App() => InitializeComponent();", """
+		var code = AppCode.Replace("public App() => InitializeComponent();", $$"""
 		public App()
 		{
 			InitializeComponent();
-			Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+			{{mutation}}
 		}
+
+		static void SetPrimary(ResourceDictionary palette) => palette["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
 """, StringComparison.Ordinal);
 		var run = Generate(code, AppXaml());
 

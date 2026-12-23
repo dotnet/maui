@@ -545,6 +545,12 @@ static class GenericResources
 			{
 				case AssignmentExpressionSyntax assignment when MentionsResources(assignment.Left):
 					return true;
+				case AssignmentExpressionSyntax assignment when IsResourceReference(assignment.Right):
+				case EqualsValueClauseSyntax initializer when IsResourceReference(initializer.Value):
+				case ArgumentSyntax argument when IsResourceReference(argument.Expression):
+				case ReturnStatementSyntax { Expression: { } expression } when IsResourceReference(expression):
+				case ArrowExpressionClauseSyntax arrow when IsResourceReference(arrow.Expression):
+					return true;
 				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax memberAccess }
 					when !s_readOnlyResourceMembers.Contains(memberAccess.Name.Identifier.Text) && MentionsResources(memberAccess.Expression):
 					return true;
@@ -556,6 +562,16 @@ static class GenericResources
 		static bool MentionsResources(SyntaxNode node)
 			=> node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
 				.Any(static identifier => identifier.Identifier.Text is "Resources" or "MergedDictionaries");
+
+		static bool IsResourceReference(ExpressionSyntax expression) => expression switch
+		{
+			IdentifierNameSyntax name => name.Identifier.ValueText is "Resources" or "MergedDictionaries",
+			MemberAccessExpressionSyntax access => IsResourceReference(access.Name),
+			ParenthesizedExpressionSyntax parenthesized => IsResourceReference(parenthesized.Expression),
+			CastExpressionSyntax cast => IsResourceReference(cast.Expression),
+			ConditionalExpressionSyntax conditional => IsResourceReference(conditional.WhenTrue) || IsResourceReference(conditional.WhenFalse),
+			_ => false,
+		};
 	}
 
 	public static string GenerateRegistration(GenericResourceInfo info)
