@@ -465,7 +465,7 @@ static class SetPropertyHelpers
 		// Case 1: String value - TargetType="Label"
 		if (targetTypeNode is ValueNode valueNode && valueNode.Value is string typeName)
 		{
-			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, valueNode, context.ProjectItem.RelativePath);
 		}
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
@@ -474,7 +474,7 @@ static class SetPropertyHelpers
 			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
 			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
-			targetType = ResolveTypeNameArgument(elementNode, node, context, reportDiagnostic);
+			targetType = ResolveTypeNameArgument(elementNode, context, reportDiagnostic);
 		}
 
 		return targetType;
@@ -490,7 +490,7 @@ static class SetPropertyHelpers
 
 		try
 		{
-			return ResolveTypeNameArgument(extension, node, context, static _ => { });
+			return ResolveTypeNameArgument(extension, context, static _ => { });
 		}
 		catch (XamlParseException)
 		{
@@ -499,7 +499,7 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
+	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
 	{
 		// Element attributes use an empty namespace; named markup arguments can use null.
 		var name = (extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument)
@@ -507,7 +507,7 @@ static class SetPropertyHelpers
 			? value
 			: extension.CollectionItems.FirstOrDefault() as ValueNode;
 		return name?.Value is string typeName
-			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, name, context.ProjectItem.RelativePath)
 			: null;
 	}
 
