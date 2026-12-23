@@ -112,7 +112,20 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal void BeginDirectDraw(Canvas canvas) =>
 			AttachCanvas(canvas, direct: true);
 
-		void AttachCanvas(Canvas canvas, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool direct = false)
+		internal void BeginUnrecordedDraw(Canvas canvas) =>
+			AttachCanvas(canvas, unrecorded: true);
+
+		/// <summary>
+		/// Detaches the Android canvas and returns whether the finished draw used a non-normal blend mode.
+		/// </summary>
+		internal bool EndDraw()
+		{
+			var usedBlendModes = _blendRenderer?.UsedBlendModes ?? false;
+			AttachCanvas(null);
+			return usedBlendModes;
+		}
+
+		void AttachCanvas(Canvas canvas, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool direct = false, bool unrecorded = false)
 		{
 			var previousRenderer = _blendRenderer;
 			_blendRenderer = null;
@@ -125,7 +138,9 @@ namespace Microsoft.Maui.Graphics.Platform
 				if (!direct)
 				{
 					_blendRenderer = _reusableBlendRenderer ??= new PlatformBlendRenderer();
-					if (deferred && PlatformBlendModes.IsEnabled)
+					if (unrecorded)
+						_blendRenderer.BeginUnrecorded(canvas);
+					else if (deferred && PlatformBlendModes.IsEnabled)
 						_blendRenderer.Begin(canvas, deferred: true, width: width, height: height);
 					else
 						_blendRenderer.Begin(canvas, bitmap);
@@ -349,7 +364,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					referenceScale = (1, 1);
 					shaderScale = pending.Scale;
 				}
-				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, bounds, CurrentState.Alpha, referenceScale);
+				var gradient = PlatformCanvasState.FillGradient.Get(gradientPaint, bounds, CurrentState.Alpha, referenceScale);
 				try
 				{
 					CurrentState.FillColor = Colors.White;

@@ -219,6 +219,53 @@ public class BlendModeTests
 		AssertGrayPixel(new AColor(context.Bitmap.GetPixel(10, 6)), 192, 255);
 	}
 
+	[Fact]
+	public Task ViewDrawsUnblendedDrawablesDirectlyAndRecordsAgainOnceABlendModeIsUsed() => MainThread.InvokeOnMainThreadAsync(() =>
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		var context = global::Android.App.Application.Context;
+		var drawable = new LateMultiplyDrawable();
+		using var view = new PlatformGraphicsView(context, drawable);
+		view.Layout(0, 0, 12, 12);
+
+		// The first draw is recorded; the second draws the same drawable type without recording.
+		var recorded = Render(view);
+		Assert.Equal(recorded, Render(view));
+		Assert.Equal(AColor.Red, new AColor(recorded[6 * 12 + 2]));
+		Assert.Equal(AColor.Green, new AColor(recorded[6 * 12 + 9]));
+
+		// An unrecorded draw can't isolate a late blend mode from the content behind the view,
+		// so blue multiplies onto the green background once, and the view records from then on.
+		drawable.Multiply = true;
+		var unrecorded = Render(view);
+		Assert.NotEqual(AColor.Blue, new AColor(unrecorded[6 * 12 + 9]));
+
+		using var fresh = new PlatformGraphicsView(context, drawable);
+		fresh.Layout(0, 0, 12, 12);
+		var expected = Render(fresh);
+		Assert.Equal(AColor.Blue, new AColor(expected[6 * 12 + 9]));
+		Assert.Equal(expected, Render(view));
+
+		drawable.Multiply = false;
+		Render(view);
+		drawable.Multiply = true;
+		Assert.Equal(expected, Render(view));
+
+		static int[] Render(PlatformGraphicsView view)
+		{
+			using var bitmap = Bitmap.CreateBitmap(12, 12, Bitmap.Config.Argb8888);
+			using var canvas = new Canvas(bitmap);
+			bitmap.EraseColor(AColor.Green);
+			view.Draw(canvas);
+
+			var pixels = new int[12 * 12];
+			bitmap.GetPixels(pixels, 0, 12, 0, 0, 12, 12);
+			return pixels;
+		}
+	});
+
 	static void AssertGrayPixel(AColor pixel, int gray, int alpha, int tolerance = 2)
 	{
 		Assert.InRange((int)pixel.R, gray - tolerance, gray + tolerance);
@@ -235,6 +282,24 @@ public class BlendModeTests
 				CurrentState.StrokePaint = paint;
 			else
 				CurrentState.FillPaint = paint;
+		}
+	}
+
+	sealed class LateMultiplyDrawable : IDrawable
+	{
+		public bool Multiply { get; set; }
+
+		public void Draw(ICanvas canvas, RectF bounds)
+		{
+			canvas.FillColor = Colors.Red;
+			canvas.FillRectangle(0, 0, bounds.Width / 2, bounds.Height);
+			if (!Multiply)
+				return;
+
+			// Within the view's own content, multiplying onto transparent pixels keeps the source color.
+			canvas.BlendMode = BlendMode.Multiply;
+			canvas.FillColor = Colors.Blue;
+			canvas.FillRectangle(bounds.Width / 2, 0, bounds.Width / 2, bounds.Height);
 		}
 	}
 

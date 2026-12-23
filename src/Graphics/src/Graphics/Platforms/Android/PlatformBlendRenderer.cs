@@ -31,11 +31,24 @@ namespace Microsoft.Maui.Graphics.Platform
 		bool _ownsDestination;
 		bool _needsIsolation;
 		bool _hasStateChanges;
+		bool _unrecorded;
 
-		internal void Begin(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
+		/// <summary>
+		/// Gets whether the current draw used a blend mode other than <see cref="BlendMode.Normal"/>.
+		/// </summary>
+		internal bool UsedBlendModes => _needsIsolation;
+
+		/// <summary>
+		/// Draws straight to <paramref name="target"/> without recording earlier draws. Blend modes then
+		/// composite against the target's existing content and the software modes fall back to normal blending.
+		/// </summary>
+		internal void BeginUnrecorded(Canvas target) => Begin(target, unrecorded: true);
+
+		internal void Begin(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool unrecorded = false)
 		{
 			_target = target;
 			_deferred = deferred;
+			_unrecorded = unrecorded;
 			_width = width > 0 ? width : target.Width;
 			_height = height > 0 ? height : target.Height;
 #pragma warning disable CS0618 // The initial matrix is needed to present the local backing surface.
@@ -46,14 +59,14 @@ namespace Microsoft.Maui.Graphics.Platform
 				_destination = bitmap;
 				_destinationCanvas = target;
 			}
-			else if (PlatformBlendModes.IsEnabled)
+			else if (PlatformBlendModes.IsEnabled && !_unrecorded)
 			{
 				_picture = new Picture();
 				_recording = _picture.BeginRecording(_width, _height);
 			}
 		}
 
-		bool NeedsStateReplay => PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null);
+		bool NeedsStateReplay => !_unrecorded && PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null);
 
 		internal void ChangeState(Action<Canvas> change) => ChangeState(change, NeedsStateReplay);
 
@@ -240,7 +253,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal void Draw<T>(T state, Action<Canvas, T> draw, BlendMode mode, Action<Canvas, T> drawCoverage)
 		{
 			_needsIsolation |= mode != BlendMode.Normal;
-			if (!PlatformBlendModes.RequiresSoftware(mode))
+			if (_unrecorded || !PlatformBlendModes.RequiresSoftware(mode))
 			{
 				if (_destinationCanvas is not null)
 				{
@@ -419,6 +432,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_ownsDestination = false;
 			_needsIsolation = false;
 			_hasStateChanges = false;
+			_unrecorded = false;
 			ClearStateChanges();
 			foreach (var resource in _resources)
 			{

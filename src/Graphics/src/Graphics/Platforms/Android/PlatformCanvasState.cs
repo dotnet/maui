@@ -564,7 +564,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		bool ApplyFillGradient(FillGradient gradient, float sx, float sy)
 		{
 			// Saved states share the original shader. Replace it on this paint rather than mutating it.
-			using var shader = gradient.CreateShader(sx, sy);
+			var shader = gradient.GetShader(sx, sy);
 			if (shader is not null)
 				SetFillPaintShader(shader);
 			else
@@ -577,19 +577,45 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal sealed class FillGradient
 		{
+			// The prepared gradient and its shader are reused while a paint, its stops and the bounds stay
+			// the same, so drawing an unchanged gradient doesn't create a Java shader or arrays every time.
+			static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GradientPaint, FillGradient> s_lastGradients = new();
+
 			readonly RectF _bounds;
 			readonly float _scaleX;
 			readonly float _scaleY;
+			readonly float _alpha;
 			readonly Point _start;
 			readonly Point _end;
 			readonly float? _radius;
+			readonly double _sourceRadius;
+			readonly Graphics.Color[] _sourceColors;
+			readonly float[] _sourceOffsets;
 			readonly int[] _colors;
 			readonly float[] _stops;
+
+			// The shader is shared by every paint and state that uses this gradient, possibly on other threads,
+			// so it's never disposed explicitly; the GC releases it with the last reference. It's published
+			// together with its scale so a concurrent reader never pairs a shader with another scale.
+			ScaledShader _shader;
+
+			sealed record ScaledShader(Shader Shader, float ScaleX, float ScaleY);
+
+			internal static FillGradient Get(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
+			{
+				if (s_lastGradients.TryGetValue(paint, out var gradient) && gradient.Matches(paint, bounds, alpha, boundsScale))
+					return gradient;
+
+				gradient = new FillGradient(paint, bounds, alpha, boundsScale);
+				s_lastGradients.AddOrUpdate(paint, gradient);
+				return gradient;
+			}
 
 			internal FillGradient(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
 			{
 				_bounds = bounds;
 				(_scaleX, _scaleY) = boundsScale;
+				_alpha = alpha;
 				if (paint is LinearGradientPaint linear)
 				{
 					_start = linear.StartPoint;
@@ -599,7 +625,17 @@ namespace Microsoft.Maui.Graphics.Platform
 				{
 					var radial = (RadialGradientPaint)paint;
 					_start = radial.Center;
+					_sourceRadius = radial.Radius;
 					_radius = (float)radial.Radius;
+				}
+
+				var sourceStops = paint.GradientStops;
+				_sourceColors = new Graphics.Color[sourceStops.Length];
+				_sourceOffsets = new float[sourceStops.Length];
+				for (int i = 0; i < sourceStops.Length; i++)
+				{
+					_sourceColors[i] = sourceStops[i].Color;
+					_sourceOffsets[i] = sourceStops[i].Offset;
 				}
 
 				var stops = paint.GetSortedStops();
@@ -615,7 +651,49 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 			}
 
-			internal Shader CreateShader(float sx, float sy)
+			bool Matches(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
+			{
+				if (!_bounds.Equals(bounds) || _scaleX != boundsScale.X || _scaleY != boundsScale.Y || _alpha != alpha)
+					return false;
+
+				if (paint is LinearGradientPaint linear)
+				{
+					if (_radius is not null || linear.StartPoint != _start || linear.EndPoint != _end)
+						return false;
+				}
+				else if (paint is not RadialGradientPaint radial || _radius is null || radial.Center != _start || radial.Radius != _sourceRadius)
+				{
+					return false;
+				}
+
+				// Stops are mutable and colors are immutable, so compare each stop's current color and offset.
+				var stops = paint.GradientStops;
+				if (stops.Length != _sourceColors.Length)
+					return false;
+
+				for (int i = 0; i < stops.Length; i++)
+				{
+					if (stops[i] is not { } stop || stop.Offset != _sourceOffsets[i] || !Equals(stop.Color, _sourceColors[i]))
+						return false;
+				}
+
+				return true;
+			}
+
+			internal Shader GetShader(float sx, float sy)
+			{
+				var cached = _shader;
+				if (cached is not null && cached.ScaleX == sx && cached.ScaleY == sy)
+					return cached.Shader;
+
+				var shader = CreateShader(sx, sy);
+				if (shader is not null)
+					_shader = new ScaledShader(shader, sx, sy);
+
+				return shader;
+			}
+
+			Shader CreateShader(float sx, float sy)
 			{
 				float ratioX = _scaleX == 0 ? 1 : sx / _scaleX;
 				float ratioY = _scaleY == 0 ? 1 : sy / _scaleY;

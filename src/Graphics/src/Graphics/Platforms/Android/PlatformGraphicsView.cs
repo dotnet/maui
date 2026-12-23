@@ -28,6 +28,13 @@ namespace Microsoft.Maui.Graphics.Platform
 		float _adjustedScaleY;
 		bool _mirrorContentForRtl;
 
+		// Recording lets a late blend mode composite only with the drawable's earlier draws, but costs a new
+		// Android Picture and its recording canvas on every draw. Once a recorded draw of a drawable type used
+		// no blend mode, later draws of that type go straight to the Android canvas. If such a draw does use a
+		// blend mode, that frame blends with the content behind the view, and the view records from then on.
+		Type _unblendedDrawableType;
+		bool _alwaysRecord;
+
 		public PlatformGraphicsView(Context context, IAttributeSet attrs, IDrawable drawable = null) : base(context, attrs)
 		{
 			_scale = Resources.DisplayMetrics.Density;
@@ -122,10 +129,15 @@ namespace Microsoft.Maui.Graphics.Platform
 			int save = androidCanvas.Save();
 			androidCanvas.ClipRect(0, 0, _width, _height);
 
+			bool direct = drawable is IDirectDrawable { CanDrawDirectly: true };
+			bool unrecorded = !direct && !_alwaysRecord && drawable.GetType() == _unblendedDrawableType;
+			bool usedBlendModes = false;
 			try
 			{
-				if (drawable is IDirectDrawable { CanDrawDirectly: true })
+				if (direct)
 					_canvas.BeginDirectDraw(androidCanvas);
+				else if (unrecorded)
+					_canvas.BeginUnrecordedDraw(androidCanvas);
 				else
 					_canvas.BeginDraw(androidCanvas, _width, _height);
 				if (_backgroundColor != null)
@@ -150,11 +162,28 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				try
 				{
-					_canvas.Canvas = null;
+					usedBlendModes = _canvas.EndDraw();
 				}
 				finally
 				{
 					androidCanvas.RestoreToCount(save);
+				}
+			}
+
+			if (direct)
+				return;
+
+			if (!usedBlendModes)
+			{
+				_unblendedDrawableType = drawable.GetType();
+			}
+			else
+			{
+				_unblendedDrawableType = null;
+				if (unrecorded)
+				{
+					_alwaysRecord = true;
+					Invalidate();
 				}
 			}
 		}
