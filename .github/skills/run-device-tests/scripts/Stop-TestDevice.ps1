@@ -156,11 +156,48 @@ elseif ($state.Platform -eq 'ios' -and $state.Device) {
     if ($LASTEXITCODE -ne 0) { throw "Could not delete job-owned simulator $($state.Device)." }
 }
 elseif ($state.Platform -eq 'catalyst') {
+    $startTime = (Get-Item -LiteralPath $ResultsDirectory).CreationTimeUtc
+    $hangReported = $false
+    # Diagnostics only: they never fail cleanup.
+    try {
+        $runStart = (Get-Item -LiteralPath $ResultsDirectory).CreationTime.ToString('yyyy-MM-dd HH:mm:ss')
+        $appLog = Join-Path $ResultsDirectory 'app.log'
+        & /usr/bin/log show --start $runStart --style compact --predicate 'process BEGINSWITH "Microsoft.Maui."' *> $appLog
+        $hangReported = [bool](Select-String -LiteralPath $appLog -SimpleMatch 'TEST_HANG' -Quiet)
+        # A main thread a hang watchdog finds waiting on the WindowServer (for example creating a CoreAnimation fence)
+        # needs the WindowServer's side of the story.
+        & /usr/bin/log show --last 20m --style compact --predicate 'process == "WindowServer"' *> (Join-Path $ResultsDirectory 'windowserver.log')
+        $global:LASTEXITCODE = 0
+    }
+    catch {
+        Write-Warning "Could not capture the Mac Catalyst unified logs: $_"
+    }
+
     # The test app runs as a host process, so its native crash reports (including a hang watchdog's
-    # fail-fast) are written to the agent user's DiagnosticReports.
+    # fail-fast) are written to the agent user's DiagnosticReports. ReportCrash writes them after the
+    # process ends: give a reported hang's fail-fast time to appear.
     $hostReports = Join-Path $HOME 'Library/Logs/DiagnosticReports'
+    for ($wait = 0; $hangReported -and $wait -lt 30; $wait++) {
+        if ((Test-Path -LiteralPath $hostReports) -and @(Get-ChildItem -LiteralPath $hostReports -Filter 'Microsoft.Maui.*.ips' -File |
+            Where-Object { $_.LastWriteTimeUtc -ge $startTime }).Count) {
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    try {
+        $systemReports = '/Library/Logs/DiagnosticReports'
+        $windowServerReports = @(Get-ChildItem -LiteralPath $systemReports -Filter 'WindowServer*' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTimeUtc -ge $startTime })
+        if ($windowServerReports.Count) {
+            $destination = Join-Path $ResultsDirectory 'crashes'
+            New-Item -ItemType Directory -Force -Path $destination | Out-Null
+            $windowServerReports | Copy-Item -Destination $destination
+        }
+    }
+    catch {
+        Write-Warning "Could not copy WindowServer diagnostic reports: $_"
+    }
     if (Test-Path -LiteralPath $hostReports) {
-        $startTime = (Get-Item -LiteralPath $ResultsDirectory).CreationTimeUtc
         $ownedReports = @(Get-ChildItem -LiteralPath $hostReports -Filter 'Microsoft.Maui.*.ips' -File |
             Where-Object { $_.LastWriteTimeUtc -ge $startTime })
         if ($ownedReports.Count) {
