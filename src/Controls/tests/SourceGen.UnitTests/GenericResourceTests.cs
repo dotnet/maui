@@ -405,17 +405,20 @@ namespace TestApp
 	}
 
 	[Theory]
-	[InlineData(false, "")]
-	[InlineData(null, """ Class="accent" """)]
-	public void TypedGenericDictionaryWithEagerMergeDependentResourceIsNotRegistered(bool? lazy, string styleAttributes)
+	[InlineData(false, false, "SourceGen", """<Style TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
+	[InlineData(null, false, "SourceGen", """<Style Class="accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
+	[InlineData(null, false, "SourceGen", """<SolidColorBrush x:Key="Accent" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />""", false)]
+	[InlineData(null, true, "SourceGen", """<Style Class="accent" TargetType="{x:Static local:Theme.LabelType}"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
+	[InlineData(null, true, "Runtime", """<Style x:Key="Accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
+	[InlineData(null, true, "SourceGen", """<Style Class="accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", true)]
+	public void TypedGenericDictionaryRegistrationAccountsForEagerResources(bool? lazy, bool trimmableStyles, string inflator, string resource, bool expectRegistration)
 	{
 		var theme = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:TestApp"
 			                    x:Class="TestApp.Theme">
-			    <Style TargetType="Label"{{styleAttributes}}>
-			        <Setter Property="TextColor" Value="{StaticResource PageAccent}" />
-			    </Style>
+			    {{resource}}
 			</ResourceDictionary>
 			""";
 		const string page = """
@@ -441,6 +444,7 @@ namespace TestApp
 			{
 			    public partial class Theme : ResourceDictionary
 			    {
+			        public static System.Type LabelType => typeof(Label);
 			        public Theme() => InitializeComponent();
 			    }
 			}
@@ -448,18 +452,21 @@ namespace TestApp
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation,
 		[
-			File("Themes/Generic.xaml", theme, lazy),
+			new AdditionalFile(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes/Generic.xaml"), theme),
+				"Xaml", "Themes/Generic.xaml", null, $"{compilation.AssemblyName}.Themes.Generic.xaml", null, null,
+				Inflator: inflator, LazyRD: lazy, TrimmableStyles: trimmableStyles ? "true" : "false"),
 			File("App.xaml", AppXaml()),
 			File("MainPage.xaml", page),
 		]).Results.Single();
 
-		Assert.DoesNotContain(result.GeneratedSources, source => source.HintName == "GenericResources.xsg.cs");
+		Assert.Equal(expectRegistration, result.GeneratedSources.Any(source => source.HintName == "GenericResources.xsg.cs"));
 		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2033");
-		Assert.Contains("may require an explicit merge", diagnostic.GetMessage(), StringComparison.Ordinal);
+		if (!expectRegistration)
+			Assert.Contains("may require an explicit merge", diagnostic.GetMessage(), StringComparison.Ordinal);
 
-		AdditionalFile File(string path, string xaml, bool? lazy = null)
+		AdditionalFile File(string path, string xaml)
 			=> new(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, path), xaml), "Xaml", path, null,
-				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null, LazyRD: lazy);
+				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null);
 	}
 
 	[Fact]

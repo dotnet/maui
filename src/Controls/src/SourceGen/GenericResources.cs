@@ -134,33 +134,69 @@ static class GenericResources
 			projectItem.GenericResourceResolution,
 			false,
 			xClass,
-			projectItem.IsGeneric && xClass is not null
-				&& (!projectItem.LazyRD ? HasStaticResourceReference(root)
-					: !projectItem.TrimmableStyles && HasEagerClassStyleResource(root)),
+			projectItem.IsGeneric && xClass is not null && HasEagerStaticResource(root, projectItem),
 			unanalyzedDictionary,
 			new EquatableArray<XamlResourceEntry>(resources.ToArray()),
 			new EquatableArray<XamlMergedDictionary>(merged.ToArray()));
 	}
 
-	static bool HasEagerClassStyleResource(ElementNode dictionary)
+	static bool HasEagerStaticResource(ElementNode dictionary, ProjectItem item)
 	{
-		// Class styles have to be added eagerly even when ordinary dictionary entries use factories.
-		foreach (var item in dictionary.CollectionItems)
+		// Runtime inflation doesn't use SourceGen's lazy resource factories or trimmable styles.
+		if (!item.LazyRD || (item.Inflator & XamlInflator.Runtime) != 0)
+			return HasStaticResourceReference(dictionary);
+
+		foreach (var child in dictionary.CollectionItems)
 		{
-			if (item is ElementNode style && IsMauiNamespace(style.XmlType.NamespaceUri) && style.XmlType.Name == "Style"
-				&& style.Properties.ContainsKey(new XmlName("", "Class")) && HasStaticResourceReference(style))
+			if (child is not ElementNode entry)
+			{
+				if (HasStaticResourceReference(child))
+					return true;
+				continue;
+			}
+
+			var isStyle = IsMauiNamespace(entry.XmlType.NamespaceUri) && entry.XmlType.Name == "Style";
+			var hasKnownTarget = isStyle && HasCompileTimeTargetType(entry);
+			// Named entries and class styles bypass the lazy dictionary factory.
+			var eager = entry.Properties.ContainsKey(XmlName.xName)
+				|| (isStyle && entry.Properties.ContainsKey(new XmlName("", "Class")))
+				|| (!entry.Properties.ContainsKey(XmlName.xKey) && !hasKnownTarget);
+			if (eager && (item.TrimmableStyles && hasKnownTarget
+				? entry.Properties.Any(p => !MarkDeferredStyleContentVisitor.IsContentProperty(p.Key) && HasStaticResourceReference(p.Value))
+				: HasStaticResourceReference(entry)))
 				return true;
 		}
 
-		if (!TryGetProperty(dictionary, "MergedDictionaries", out var merged))
-			return false;
+		foreach (var property in dictionary.Properties)
+		{
+			if (property.Key.LocalName == "MergedDictionaries")
+			{
+				var merged = property.Value;
+				if (merged is ListNode list ? list.CollectionItems.Any(HasEagerMergedResource) : HasEagerMergedResource(merged))
+					return true;
+			}
+			else if (HasStaticResourceReference(property.Value))
+				return true;
+		}
 
-		return merged is ListNode list
-			? list.CollectionItems.Any(IsInlineDictionaryWithEagerClassStyle)
-			: IsInlineDictionaryWithEagerClassStyle(merged);
+		return false;
 
-		static bool IsInlineDictionaryWithEagerClassStyle(INode node)
-			=> node is ElementNode element && IsResourceDictionary(element) && HasEagerClassStyleResource(element);
+		bool HasEagerMergedResource(INode node)
+			=> node is ElementNode element && IsResourceDictionary(element)
+				? HasEagerStaticResource(element, item)
+				: HasStaticResourceReference(node);
+
+		static bool HasCompileTimeTargetType(ElementNode style)
+			=> style.Properties.TryGetValue(new XmlName("", "TargetType"), out var target) && target switch
+			{
+				ValueNode { Value: string } => true,
+				ElementNode element => MarkDeferredStyleContentVisitor.IsTypeExtension(element),
+				MarkupNode markup when XamlTypeConflictAnalyzer.TryParseMarkup(markup.MarkupString) is { } parsed
+					&& parsed.Name.IndexOf(':') is var separator && separator >= 0
+					=> parsed.Name.Substring(separator + 1) is "Type" or "TypeExtension"
+						&& markup.NamespaceResolver.LookupNamespace(parsed.Name.Substring(0, separator)) == XamlParser.X2009Uri,
+				_ => false,
+			};
 	}
 
 	static bool HasStaticResourceReference(INode node) => node switch
