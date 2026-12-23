@@ -2572,17 +2572,23 @@ public class MethodCallTests
 		var emitted = output.Emit(stream);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
 		var assembly = Assembly.Load(stream.ToArray());
-		var previous = DispatcherProvider.Current;
-		DispatcherProvider.SetCurrent(new ImmediateDispatcher());
-		try
+		// DispatcherProvider is process-wide and test classes run in parallel, so scenarios take turns.
+		lock (s_dispatcherLock)
 		{
-			return Assert.IsType<string?[]>(assembly.GetType("Scenario")!.GetMethod("Run")!.Invoke(null, null));
-		}
-		finally
-		{
-			DispatcherProvider.SetCurrent(previous);
+			var previous = DispatcherProvider.Current;
+			DispatcherProvider.SetCurrent(new ImmediateDispatcher());
+			try
+			{
+				return Assert.IsType<string?[]>(assembly.GetType("Scenario")!.GetMethod("Run")!.Invoke(null, null));
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(previous);
+			}
 		}
 	}
+
+	static readonly object s_dispatcherLock = new();
 
 	sealed class ImmediateDispatcher : IDispatcherProvider, IDispatcher
 	{
