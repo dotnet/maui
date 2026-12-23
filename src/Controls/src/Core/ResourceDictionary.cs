@@ -372,21 +372,8 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (_innerDictionary.TryGetValue(index, out var value))
-					return ResolveValue(value);
-				if (_mergedInstance != null && _mergedInstance.ContainsKey(index))
-					return _mergedInstance[index];
-				if (_mergedDictionaries != null)
-				{
-					var dictionaries = (ObservableCollection<ResourceDictionary>)MergedDictionaries;
-					for (int i = dictionaries.Count - 1; i >= 0; i--)
-					{
-						if (dictionaries[i].TryGetValue(index, out value))
-						{
-							return value;
-						}
-					}
-				}
+				if (TryGetValue(index, out var value))
+					return value;
 
 				throw new KeyNotFoundException($"The resource '{index}' is not present in the dictionary.");
 			}

@@ -49,6 +49,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ApplicationGenericIndexerFindsKeysMergedIntoASourcedDictionary()
+		{
+			var wrapper = new ResourceDictionary();
+			wrapper.MergedDictionaries.Add(Dictionary("GenericRegistry.MergedColor", Colors.Red));
+			var generic = new ResourceDictionary();
+			generic.SetSource(new Uri("Wrapper.xaml", UriKind.Relative), wrapper);
+			GenericResourceRegistry.Register(() => generic, isApplication: true);
+
+			Assert.Equal(Colors.Red, GenericResourceRegistry.ApplicationResources["GenericRegistry.MergedColor"]);
+		}
+
+		[Fact]
 		public void LookupsWhileCreatingSkipTheDictionaryBeingCreated()
 		{
 			var nestedLookup = true;
