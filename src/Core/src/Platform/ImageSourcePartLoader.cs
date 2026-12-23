@@ -605,7 +605,7 @@ namespace Microsoft.Maui.Platform
 		async Task RedecodeAsync(IImageSource source, float density, ImageDecodeOptions options)
 		{
 			var generation = _fallbackGeneration;
-			var token = _fallbackCancellation?.Token ?? CancellationToken.None;
+			var token = GetFallbackToken();
 
 			IImageSourceServiceResult<PlatformImage>? result = null;
 			_isRedecoding = true;
