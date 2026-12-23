@@ -133,6 +133,23 @@ public class AttributedParagraphOffsetTests
 				Assert.Equal(1, run.Length);
 				Assert.Same(underline, run.Attributes);
 			});
+		Assert.Collection(paragraphs[0].CreateBlocks(),
+			block =>
+			{
+				Assert.Equal("a", block.Text);
+				Assert.Null(block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("b", block.Text);
+				Assert.Same(bold, block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("c", block.Text);
+				Assert.True(block.Attributes.GetBold());
+				Assert.True(block.Attributes.GetUnderline());
+			});
 		if (continues)
 		{
 			var run = Assert.Single(paragraphs[1].Runs);
@@ -144,5 +161,37 @@ public class AttributedParagraphOffsetTests
 		{
 			Assert.Empty(paragraphs[1].Runs);
 		}
+	}
+
+	[Fact]
+	public void CrossingStylesEndIndependentlyInParagraphBlocks()
+	{
+		var bold = new TextAttributes { [TextAttribute.Bold] = "True" };
+		var underline = new TextAttributes { [TextAttribute.Underline] = "True" };
+		var runs = new[] { new AttributedTextRun(0, 3, bold), new AttributedTextRun(1, 3, underline) };
+		var paragraph = new AttributedText("abcde\nf", runs).CreateParagraphs()[0];
+
+		Assert.Collection(paragraph.CreateBlocks(),
+			block =>
+			{
+				Assert.Equal("a", block.Text);
+				Assert.Same(bold, block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("bc", block.Text);
+				Assert.True(block.Attributes.GetBold());
+				Assert.True(block.Attributes.GetUnderline());
+			},
+			block =>
+			{
+				Assert.Equal("d", block.Text);
+				Assert.Same(underline, block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("e", block.Text);
+				Assert.Null(block.Attributes);
+			});
 	}
 }

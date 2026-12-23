@@ -135,15 +135,20 @@ namespace Microsoft.Maui.Graphics.Text
 			if (text?.Text == null)
 				return null;
 
+			var runs = text.Runs;
+			if (runs?.Count > 1 && HasOverlappingRuns(runs))
+				return CreateOverlappingBlocks(text.Text, runs);
+
 			var blocks = new List<AttributedTextBlock>();
 
 			var start = 0;
 			var end = text.Text.Length;
 
-			if (text.Runs?.Count > 0)
+			if (runs?.Count > 0)
 			{
-				foreach (var run in text.Runs)
+				for (var i = 0; i < runs.Count; i++)
 				{
+					var run = runs[i];
 					if (start < run.Start)
 					{
 						var noAttrLength = run.Start - start;
@@ -171,6 +176,78 @@ namespace Microsoft.Maui.Graphics.Text
 				var value = text.Text.Substring(start);
 				blocks.Add(new AttributedTextBlock(value, null));
 			}
+
+			return blocks;
+		}
+
+		private static bool HasOverlappingRuns(IReadOnlyList<IAttributedTextRun> runs)
+		{
+			var end = 0;
+			for (var i = 0; i < runs.Count; i++)
+			{
+				var run = runs[i];
+				if (run.Length <= 0)
+					continue;
+				if (run.Start < end)
+					return true;
+				end = run.GetEnd();
+			}
+
+			return false;
+		}
+
+		private static IList<AttributedTextBlock> CreateOverlappingBlocks(string text, IReadOnlyList<IAttributedTextRun> runs)
+		{
+			var boundaries = new List<(int Position, int RunIndex, bool IsStart)>();
+			for (var i = 0; i < runs.Count; i++)
+			{
+				var run = runs[i];
+				if (run.Length <= 0)
+					continue;
+				boundaries.Add((run.Start, i, true));
+				boundaries.Add((run.GetEnd(), i, false));
+			}
+			boundaries.Sort(static (first, second) => first.Position.CompareTo(second.Position));
+
+			var blocks = new List<AttributedTextBlock>();
+			// Preserve run order so later values win for the same attribute.
+			var active = new SortedSet<int>();
+			var start = 0;
+			foreach (var boundary in boundaries)
+			{
+				if (boundary.Position > start)
+				{
+					ITextAttributes attributes = null;
+					TextAttributes combined = null;
+					foreach (var index in active)
+					{
+						var next = runs[index].Attributes;
+						if (next == null)
+							continue;
+
+						if (attributes == null)
+							attributes = next;
+						else if (combined == null)
+							combined = new TextAttributes(attributes, next);
+						else
+						{
+							foreach (var entry in next)
+								combined[entry.Key] = entry.Value;
+						}
+					}
+
+					blocks.Add(new AttributedTextBlock(text.Substring(start, boundary.Position - start), combined ?? attributes));
+					start = boundary.Position;
+				}
+
+				if (boundary.IsStart)
+					active.Add(boundary.RunIndex);
+				else
+					active.Remove(boundary.RunIndex);
+			}
+
+			if (start < text.Length)
+				blocks.Add(new AttributedTextBlock(text.Substring(start), null));
 
 			return blocks;
 		}
