@@ -1665,9 +1665,20 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
-		internal void EnsureDynamicResourceCapacity(int capacity) => _dynamicResources.EnsureCapacity(capacity);
-
 		uint _dynamicResourceRegistrationVersion;
+
+		internal void RegisterImplicitStyleResources(DynamicResourceRegistrations.Registration[] levels)
+		{
+			for (var i = 0; i < levels.Length; i++)
+			{
+				var level = levels[i];
+				_dynamicResources.AddSharedRegistration(levels, i);
+
+				// Unlike a public DynamicResource, this private property cannot have a manual value
+				// or binding to track. Allocate its context only if a resource actually resolves.
+				OnDynamicResourceRegistered(level.Property, level.Key, level.Specificity);
+			}
+		}
 
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
@@ -1676,6 +1687,11 @@ namespace Microsoft.Maui.Controls
 			if (AppThemeSetterValues is not null)
 				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 			_dynamicResources.Set(property, specificity, key);
+			OnDynamicResourceRegistered(property, key, specificity);
+		}
+
+		void OnDynamicResourceRegistered(BindableProperty property, string key, SetterSpecificity specificity)
+		{
 			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
 

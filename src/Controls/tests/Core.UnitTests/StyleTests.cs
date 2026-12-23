@@ -3016,5 +3016,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, first.Opacity);
 			Assert.Equal(1, second.Opacity);
 		}
+
+		[Fact]
+		public void FileImageSourceReceivesImplicitStylesFromItsCurrentAncestors()
+		{
+			var source = new FileImageSource();
+			var image = new Image { Source = source };
+			var first = new StackLayout { Children = { image } };
+			var second = new StackLayout();
+			second.Resources.Add(new Style(typeof(FileImageSource))
+			{
+				Setters = { new Setter { Property = FileImageSource.FileProperty, Value = "second.png" } },
+			});
+			Assert.Null(source.File);
+
+			first.Resources.Add(new Style(typeof(FileImageSource))
+			{
+				Setters = { new Setter { Property = FileImageSource.FileProperty, Value = "first.png" } },
+			});
+			Assert.Equal("first.png", source.File);
+
+			first.Children.Remove(image);
+			second.Children.Add(image);
+			Assert.Equal("second.png", source.File);
+
+			second.Resources.Remove(typeof(FileImageSource).FullName);
+			Assert.Null(source.File);
+		}
 	}
 }
