@@ -193,7 +193,7 @@ namespace Microsoft.Maui.Graphics
 			else if (paint is LinearGradientPaint linearGradientBrush)
 			{
 				var data = linearGradientBrush.GetGradientData(null);
-				var angle = data.GetGradientNearestAngle();
+				var angle = linearGradientBrush.GetNearestOrientationAngle();
 				gradientDrawable.SetGradientType(GradientType.LinearGradient);
 				gradientDrawable.SetGradientOrientation(angle);
 				if (OperatingSystem.IsAndroidVersionAtLeast(29))
@@ -214,22 +214,22 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
-		private static double GetGradientNearestAngle(this LinearGradientData data)
+		internal static int GetNearestOrientationAngle(this LinearGradientPaint paint)
 		{
 			const double Rad2Deg = 180.0 / Math.PI;
 
-			float xDiff = data.X2 - data.X1;
-			float yDiff = data.Y2 - data.Y1;
+			float xDiff = (float)paint.EndPoint.X - (float)paint.StartPoint.X;
+			float yDiff = (float)paint.EndPoint.Y - (float)paint.StartPoint.Y;
 
 			double angle = Math.Atan2(yDiff, xDiff) * Rad2Deg;
 
 			if (angle < 0)
 				angle += 360;
 
-			return angle;
+			return angle % 45 == 0 ? (int)angle : 0;
 		}
 
-		internal static void SetGradientOrientation(this GradientDrawable drawable, double angle)
+		internal static void SetGradientOrientation(this GradientDrawable drawable, int angle)
 		{
 			AOrientation? orientation = AOrientation.LeftRight;
 

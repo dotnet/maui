@@ -1,7 +1,4 @@
-﻿using Android.Widget;
-using AButton = Android.Widget.Button;
-
-namespace Microsoft.Maui.Platform
+﻿namespace Microsoft.Maui.Platform
 {
 	public static class StepperExtensions
 	{
@@ -32,21 +29,12 @@ namespace Microsoft.Maui.Platform
 
 		internal static void UpdateButtons(this MauiStepper linearLayout, IStepper stepper)
 		{
-			AButton? downButton = null;
-			AButton? upButton = null;
-
-			for (int i = 0; i < linearLayout?.ChildCount; i++)
+			if (linearLayout is not null)
 			{
-				var childButton = linearLayout.GetChildAt(i) as AButton;
-
-				if (childButton?.Text == "－")
-					downButton = childButton;
-
-				if (childButton?.Text == "＋")
-					upButton = childButton;
+				PlatformInterop.UpdateStepperButtons(linearLayout,
+					stepper.IsEnabled && stepper.Value > stepper.Minimum,
+					stepper.IsEnabled && stepper.Value < stepper.Maximum);
 			}
-
-			StepperHandlerManager.UpdateButtons(stepper, downButton, upButton);
 		}
 	}
 }

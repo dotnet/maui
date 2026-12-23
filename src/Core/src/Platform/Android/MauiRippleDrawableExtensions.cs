@@ -72,12 +72,12 @@ static class MauiRippleDrawableExtensions
 		return true;
 	}
 
-	internal static void UpdateMauiRippleDrawableBackground(this AView platformView,
+	internal static void UpdateMauiRippleDrawableBackground<TView>(this TView platformView,
 		Paint? background,
 		IButtonStroke stroke,
-		Func<int?>? getEmptyBackgroundColor = null,
-		Func<ColorStateList?>? getDefaultRippleColor = null,
-		Action? beforeSet = null)
+		Func<TView, int?>? getEmptyBackgroundColor = null,
+		Func<TView, ColorStateList?>? getDefaultRippleColor = null,
+		Action<TView>? beforeSet = null) where TView : AView
 	{
 		// Solid colors are the common case, so update an existing MAUI background with a single call
 		// that does not expose any drawables to .NET and skips the update if nothing changed.
@@ -85,6 +85,26 @@ static class MauiRippleDrawableExtensions
 		{
 			var (solidStrokeWidth, solidRadius) = stroke.GetStrokeMetrics(platformView, false);
 			if (PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, solidColor.ToPlatform().ToArgb(), solidRadius, solidStrokeWidth))
+			{
+				return;
+			}
+		}
+
+		// Pass two stops as primitives so recycling a button does not marshal arrays or drawable peers.
+		// A stop without a color makes the paint empty, which the general path below handles.
+		if (background is LinearGradientPaint { GradientStops: [{ Color: { } firstColor } first, { Color: { } secondColor } second] } gradient)
+		{
+			var (strokeWidth, cornerRadius) = stroke.GetStrokeMetrics(platformView, false);
+			if (first.Offset > second.Offset)
+			{
+				(first, second) = (second, first);
+				(firstColor, secondColor) = (secondColor, firstColor);
+			}
+
+			var angle = gradient.GetNearestOrientationAngle();
+			if (PlatformInterop.UpdateMauiRippleLinearBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId,
+				firstColor.ToPlatform().ToArgb(), first.Offset,
+				secondColor.ToPlatform().ToArgb(), second.Offset, angle, cornerRadius, strokeWidth))
 			{
 				return;
 			}
@@ -118,7 +138,7 @@ static class MauiRippleDrawableExtensions
 		{
 			// The new background is null/empty.
 
-			var defaultColor = getEmptyBackgroundColor?.Invoke();
+			var defaultColor = getEmptyBackgroundColor?.Invoke(platformView);
 			if (defaultColor is null)
 			{
 				// There does not need to be any background so do nothing.
@@ -169,7 +189,7 @@ static class MauiRippleDrawableExtensions
 			strokeDrawable.SetStroke(width, strokeColorList);
 
 			// Create the entire drawable structure
-			var rippleColor = getDefaultRippleColor?.Invoke() ?? ColorStateList.ValueOf(Colors.White.WithAlpha(DefaultRippleAlpha).ToPlatform());
+			var rippleColor = getDefaultRippleColor?.Invoke(platformView) ?? ColorStateList.ValueOf(Colors.White.WithAlpha(DefaultRippleAlpha).ToPlatform());
 			Drawable[] layers;
 			rippleDrawable =
 				new RippleDrawable(
@@ -186,7 +206,7 @@ static class MauiRippleDrawableExtensions
 			idx = Array.IndexOf(layers, strokeDrawable);
 			layerDrawable.SetId(idx, MauiStrokeDrawableId);
 
-			beforeSet?.Invoke();
+			beforeSet?.Invoke(platformView);
 
 			// Finally, we replace the background and Android will tell us that we are now
 			// responsible for everything - which we want.

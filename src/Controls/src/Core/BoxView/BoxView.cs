@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// AppContext switch to <see langword="true"/> before creating your views.
 	/// </remarks>
 	[ElementHandler(typeof(BoxViewHandler))]
-	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath
+	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath, IShapeViewWithSolidFill
 	{
 		WeakBrushChangedProxy _fillProxy = null;
 		EventHandler _fillChanged;
@@ -195,6 +195,8 @@ namespace Microsoft.Maui.Controls
 				return _colorPaint;
 			}
 		}
+
+		Color? IShapeViewWithSolidFill.SolidFillColor => Fill is null ? Color : null;
 
 		// Color and Fill take the place of the background instead of being drawn over it,
 		// so a translucent Color blends with what is behind the BoxView.

@@ -65,17 +65,17 @@ namespace Microsoft.Maui.Platform
 			platformView.UpdateMauiRippleDrawableBackground(
 				button.Background ?? new SolidPaint(Colors.Transparent), // transparent to force some background
 				button,
-				beforeSet: () =>
+				beforeSet: static view =>
 				{
 					// We have a background, so we need to remove the things that were set on the
 					// platform view as they are now in the drawable.
 
-					platformView.StrokeColor = null;
+					view.StrokeColor = null;
 
-					platformView.StrokeWidth = 0;
+					view.StrokeWidth = 0;
 
-					platformView.ShapeAppearanceModel =
-						platformView.ShapeAppearanceModel
+					view.ShapeAppearanceModel =
+						view.ShapeAppearanceModel
 							.ToBuilder()
 							.SetAllCornerSizes(0)
 							.Build();

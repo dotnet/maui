@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Handlers
 
 		ButtonClickListener ClickListener { get; } = new ButtonClickListener();
 		ButtonTouchListener TouchListener { get; } = new ButtonTouchListener();
+		ButtonLayoutChangeListener LayoutChangeListener { get; } = new ButtonLayoutChangeListener();
 
 		// Cached default Material theme text colors, captured before any MAUI property mapping.
 		// Restored when TextColor is set to null (e.g. when a VisualState setter is unapplied).
@@ -57,7 +58,8 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = this;
 			platformView.SetOnTouchListener(TouchListener);
 
-			platformView.LayoutChange += OnPlatformViewLayoutChange;
+			LayoutChangeListener.Handler = this;
+			platformView.AddOnLayoutChangeListener(LayoutChangeListener);
 
 			// Capture Material theme defaults before MAUI property mapping is applied
 			_defaultTextColors = platformView.TextColors;
@@ -77,7 +79,8 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = null;
 			platformView.SetOnTouchListener(null);
 
-			platformView.LayoutChange -= OnPlatformViewLayoutChange;
+			LayoutChangeListener.Handler = null;
+			platformView.RemoveOnLayoutChangeListener(LayoutChangeListener);
 
 			_defaultTextColors = null;
 			UpdateHorizontalTextAlignment(platformView, null);
@@ -265,15 +268,17 @@ namespace Microsoft.Maui.Handlers
 			button?.Clicked();
 		}
 
-		void OnPlatformViewLayoutChange(object? sender, AView.LayoutChangeEventArgs e)
+		class ButtonLayoutChangeListener : Java.Lang.Object, AView.IOnLayoutChangeListener
 		{
-			// Only gradients depend on the size of the button.
-			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
-				return;
+			public ButtonHandler? Handler { get; set; }
 
-			if (sender is MaterialButton platformView && VirtualView is { Background: GradientPaint })
+			public void OnLayoutChange(AView? view, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom)
 			{
-				platformView.UpdateBackground(VirtualView);
+				if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop)
+					return;
+
+				if (view is MaterialButton platformView && Handler?.VirtualView is { Background: GradientPaint background } button)
+					platformView.UpdateButtonBackground(button, background);
 			}
 		}
 

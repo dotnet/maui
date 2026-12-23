@@ -36,6 +36,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
+import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -48,8 +50,10 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.StringRes;
 import androidx.appcompat.widget.SearchView;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.core.widget.CompoundButtonCompat;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 import androidx.window.layout.WindowMetricsCalculator;
@@ -160,28 +164,18 @@ public class PlatformInterop {
      * @return false if the view background is not a MAUI ripple background
      */
     public static boolean updateMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId, @ColorInt int color, int cornerRadius, int strokeWidth) {
-        if (!(view.getBackground() instanceof RippleDrawable)) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
             return false;
         }
 
-        RippleDrawable ripple = (RippleDrawable) view.getBackground();
-        if (ripple.getNumberOfLayers() < 2 ||
-            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
-            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
             return false;
         }
 
-        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
-        if (!(inner instanceof LayerDrawable)) {
-            return false;
-        }
-
-        LayerDrawable layers = (LayerDrawable) inner;
         Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
-        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
-            return false;
-        }
-
         if (background instanceof SolidBackgroundDrawable && ((SolidBackgroundDrawable) background).matches(color, cornerRadius, strokeWidth)) {
             return true;
         }
@@ -190,6 +184,69 @@ public class PlatformInterop {
         layers.setDrawableByLayerId(backgroundLayerId, new SolidBackgroundDrawable(color, cornerRadius, strokeWidth));
         ripple.invalidateSelf();
         return true;
+    }
+
+    public static boolean updateMauiRippleLinearBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId,
+            @ColorInt int first, float firstOffset, @ColorInt int second, float secondOffset, int angle, int cornerRadius, int strokeWidth) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
+            return false;
+        }
+
+        GradientDrawable background = new GradientDrawable();
+        background.setCornerRadius(cornerRadius);
+        background.setStroke(strokeWidth, Color.TRANSPARENT);
+        background.setOrientation(getGradientOrientation(angle));
+        int[] colors = { first, second };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            background.setColors(colors, new float[] { firstOffset, secondOffset });
+        } else {
+            background.setColors(colors);
+        }
+        layers.setDrawableByLayerId(backgroundLayerId, background);
+        ripple.invalidateSelf();
+        return true;
+    }
+
+    private static GradientDrawable.Orientation getGradientOrientation(int angle) {
+        switch (angle) {
+            case 45: return GradientDrawable.Orientation.TL_BR;
+            case 90: return GradientDrawable.Orientation.TOP_BOTTOM;
+            case 135: return GradientDrawable.Orientation.TR_BL;
+            case 180: return GradientDrawable.Orientation.RIGHT_LEFT;
+            case 225: return GradientDrawable.Orientation.BR_TL;
+            case 270: return GradientDrawable.Orientation.BOTTOM_TOP;
+            case 315: return GradientDrawable.Orientation.BL_TR;
+            default: return GradientDrawable.Orientation.LEFT_RIGHT;
+        }
+    }
+
+    @Nullable
+    private static LayerDrawable getMauiRippleLayers(RippleDrawable ripple, int backgroundLayerId, int strokeLayerId) {
+        if (ripple.getNumberOfLayers() < 2 ||
+            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
+            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
+            return null;
+        }
+
+        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
+        if (!(inner instanceof LayerDrawable)) {
+            return null;
+        }
+
+        LayerDrawable layers = (LayerDrawable) inner;
+        Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
+        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
+            return null;
+        }
+
+        return layers;
     }
 
     private static final class SolidBackgroundDrawable extends GradientDrawable {
@@ -719,6 +776,75 @@ public class PlatformInterop {
     public static ColorStateList getButtonColorStateList(int enabled, int disabled, int off, int pressed)
     {
         return new ColorStateList(ColorStates.getButtonState(), new int[] { enabled, disabled, off, pressed });
+    }
+
+    public static void setCheckBoxColor(@NonNull CompoundButton view, @ColorInt int color) {
+        ColorStateList tint = CompoundButtonCompat.getButtonTintList(view);
+        if (!(tint instanceof CheckBoxTint) || tint.getDefaultColor() != color) {
+            tint = new CheckBoxTint(color);
+        }
+        applyCheckBoxTint(view, tint);
+    }
+
+    public static void applyCheckBoxTint(@NonNull CompoundButton view, @NonNull ColorStateList tint) {
+        CompoundButtonCompat.setButtonTintList(view, tint);
+        CompoundButtonCompat.setButtonTintMode(view, PorterDuff.Mode.SRC_IN);
+    }
+
+    private static final class CheckBoxTint extends ColorStateList {
+        CheckBoxTint(@ColorInt int color) {
+            super(ColorStates.getCheckBoxState(), new int[] { color, color, color, color });
+        }
+    }
+
+    public static void setSwitchTrackTint(@NonNull SwitchCompat view, @ColorInt int color) {
+        view.setTrackTintList(ColorStateList.valueOf(color));
+    }
+
+    public static void setSwitchThumbTint(@NonNull SwitchCompat view, @ColorInt int color, boolean material3) {
+        view.setThumbTintList(material3 ? ColorStateList.valueOf(color) : getDefaultColorStateList(color));
+    }
+
+    public static void setSwitchTrackColorFilter(@NonNull SwitchCompat view, @ColorInt int color, int mode) {
+        Drawable track = view.getTrackDrawable();
+        if (track != null) {
+            setColorFilter(track, color, mode);
+        }
+    }
+
+    public static boolean updateEditTextColor(@NonNull TextView view, @ColorInt int color) {
+        ColorStateList tint = createEditTextColorStateList(view.getTextColors(), color);
+        if (tint == null) {
+            return false;
+        }
+        view.setTextColor(tint);
+        return true;
+    }
+
+    public static void updateStepperButtons(@NonNull LinearLayout layout, boolean enableDown, boolean enableUp) {
+        Button down = null;
+        Button up = null;
+        for (int i = 0; i < layout.getChildCount(); i++) {
+            if (layout.getChildAt(i) instanceof Button) {
+                Button button = (Button) layout.getChildAt(i);
+                CharSequence text = button.getText();
+                if (text == null) {
+                    continue;
+                }
+                // Match the fullwidth characters set by StepperHandlerManager.
+                if ("\uff0d".contentEquals(text)) {
+                    down = button;
+                } else if ("\uff0b".contentEquals(text)) {
+                    up = button;
+                }
+            }
+        }
+        if (down != null) {
+            down.setEnabled(enableDown);
+        }
+        if (up != null) {
+            up.setEnabled(enableUp);
+        }
     }
 
     /**

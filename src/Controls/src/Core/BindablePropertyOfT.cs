@@ -700,7 +700,9 @@ namespace Microsoft.Maui.Controls
 
 			[MethodImpl(MethodImplOptions.AggressiveInlining)]
 			internal static object Box(T value)
-				=> (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && value is bool b ? BooleanBoxes.Box(b) : value;
+				=> (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && value is bool b ? BooleanBoxes.Box(b)
+					: (typeof(T) == typeof(int) || typeof(T) == typeof(int?)) && value is int i ? Int32Boxes.Box(i)
+					: value;
 
 			// _top is default(T) while Count is 0 (Remove clears it), so reads need no count check.
 			public T GetValue() => _top;

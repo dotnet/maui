@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the Picker class.</summary>
 		public Picker()
 		{
-			((INotifyCollectionChanged)Items).CollectionChanged += OnItemsCollectionChanged;
+			Items = new LockableObservableListWrapper(OnItemsCollectionChanged);
 			_itemsSourceCollectionChangedEventHandler = CollectionChanged;
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Picker>>(() => new PlatformConfigurationRegistry<Picker>(this));
 		}
@@ -231,7 +231,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets the list of choices.</summary>
 		/// <remarks>This property is read-only, but exposes the IList interface, so items can be added using Add().</remarks>
-		public IList<string> Items { get; } = new LockableObservableListWrapper();
+		public IList<string> Items { get; }
 
 		/// <summary>Gets or sets the source list of items to template and display. This is a bindable property.</summary>
 		public IList ItemsSource
@@ -621,10 +621,19 @@ namespace Microsoft.Maui.Controls
 			if (ItemsSource == null)
 				return;
 
-			((LockableObservableListWrapper)Items).InternalClear();
+			var items = (LockableObservableListWrapper)Items;
+			items.InternalClear();
 
-			foreach (object item in ItemsSource)
-				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+			if (ItemsSource is object[] array)
+			{
+				foreach (var item in array)
+					items.InternalAdd(GetDisplayMember(item));
+			}
+			else
+			{
+				foreach (object item in ItemsSource)
+					items.InternalAdd(GetDisplayMember(item));
+			}
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
@@ -736,7 +745,7 @@ namespace Microsoft.Maui.Controls
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValue(SelectedIndexProperty, Int32Boxes.Box(selectedIndex), SetterSpecificity.FromHandler);
 			}
 			finally
 			{
