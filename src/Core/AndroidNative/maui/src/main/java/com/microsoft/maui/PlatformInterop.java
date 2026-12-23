@@ -1128,4 +1128,14 @@ public class PlatformInterop {
         return null;
     }
 
+    /**
+     * Returns the background of the view if MAUI created it, without making .NET wrap other backgrounds
+     * (for example the ColorDrawable of a solid background color) just to check their type.
+     */
+    @Nullable
+    public static PlatformDrawable getPlatformDrawableBackground(@NonNull View view) {
+        Drawable background = view.getBackground();
+        return background instanceof PlatformDrawable ? (PlatformDrawable) background : null;
+    }
+
 }

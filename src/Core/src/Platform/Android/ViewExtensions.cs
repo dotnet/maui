@@ -325,7 +325,9 @@ namespace Microsoft.Maui.Platform
 
 			if (!paint.IsNullOrEmpty())
 			{
-				if (platformView.Background is MauiDrawable mauiDrawable)
+				// Reuse or remove a previous MAUI background. Asking Java avoids creating a .NET peer for
+				// a background that MAUI didn't create, such as the ColorDrawable of a solid color.
+				if (PlatformInterop.GetPlatformDrawableBackground(platformView) is MauiDrawable mauiDrawable)
 				{
 					if (mauiDrawable.TryUpdateViewGradientBackground(paint))
 						return;
