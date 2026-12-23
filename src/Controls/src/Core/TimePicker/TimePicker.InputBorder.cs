@@ -59,6 +59,8 @@ namespace Microsoft.Maui.Controls
 			set => SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value);
 		}
 
+		InputBorderStrokeObserver? IInputBorderElement.StrokeObserver { get; set; }
+
 		Paint? IInputBorder.Stroke => InputBorderElement.GetStrokePaint(Stroke);
 
 		double? IInputBorder.StrokeThickness => InputBorderElement.GetStrokeThickness(StrokeThickness);

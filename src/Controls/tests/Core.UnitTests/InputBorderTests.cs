@@ -297,6 +297,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { nameof(IInputBorder.Stroke), nameof(IInputBorder.StrokeThickness), nameof(IInputBorder.CornerRadius) }, calls);
 		}
 
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void InlineStrokeBrushInheritsTheBindingContext(string control)
+		{
+			var view = Create(control);
+			var brush = new SolidColorBrush();
+			brush.SetBinding(SolidColorBrush.ColorProperty, "Color");
+
+			view.BindingContext = new { Color = Colors.Red };
+			view.SetValue(StrokeProperty, brush);
+			Assert.Equal(Colors.Red, brush.Color);
+
+			view.BindingContext = new { Color = Colors.Blue };
+			Assert.Equal(Colors.Blue, brush.Color);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void ReplacedStrokeBrushIsDetached(string control)
+		{
+			var view = Create(control);
+			var first = new SolidColorBrush();
+			first.SetBinding(SolidColorBrush.ColorProperty, "Color");
+			view.BindingContext = new { Color = Colors.Red };
+
+			view.SetValue(StrokeProperty, first);
+			Assert.Same(view.BindingContext, first.BindingContext);
+
+			view.SetValue(StrokeProperty, new SolidColorBrush(Colors.Green));
+			Assert.Null(first.BindingContext);
+
+			view.BindingContext = new { Color = Colors.Blue };
+			Assert.NotEqual(Colors.Blue, first.Color);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void InlineStrokeBrushResolvesDynamicResourcesFromTheControl(string control)
+		{
+			var parent = new ContentView();
+			var view = Create(control);
+			view.Parent = parent;
+			var brush = new SolidColorBrush(Colors.Transparent);
+			brush.SetDynamicResource(SolidColorBrush.ColorProperty, "BorderColor");
+
+			view.SetValue(StrokeProperty, brush);
+
+			parent.Resources["BorderColor"] = Colors.Red;
+			Assert.Equal(Colors.Red, brush.Color);
+
+			view.SetValue(StrokeProperty, null);
+			parent.Resources["BorderColor"] = Colors.Blue;
+			Assert.Equal(Colors.Red, brush.Color);
+		}
+
+		[Fact]
+		public void ChangingTheStrokeBrushUpdatesTheHandler()
+		{
+			var calls = 0;
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			mapper.ModifyMapping(nameof(IInputBorder.Stroke), (_, _, _) => calls++);
+
+			var brush = new SolidColorBrush(Colors.Red);
+			var entry = new Entry { Stroke = brush };
+			var handler = new PlatformlessEntryHandler(mapper);
+			handler.SetVirtualView(entry);
+			calls = 0;
+
+			brush.Color = Colors.Blue;
+			Assert.Equal(1, calls);
+
+			entry.Stroke = new SolidColorBrush(Colors.Green);
+			calls = 0;
+			brush.Color = Colors.Yellow;
+			Assert.Equal(0, calls);
+		}
+
 		sealed class PlatformlessEntryHandler(IPropertyMapper mapper) : EntryHandler(mapper)
 		{
 			protected override object CreatePlatformView() => new object();
