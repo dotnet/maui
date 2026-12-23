@@ -34,8 +34,85 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 ### Windows-Specific
 
 - Enable Developer Mode in Windows Settings
-- Install Windows App Driver v1.2.1 from https://github.com/microsoft/WinAppDriver/releases
+- Windows UI tests use [Appium WinCore Driver](https://github.com/appium/appium-wincore-driver);
+  WinAppDriver is not required.
+- `ProvisionAppium` installs the Windows Appium and WinCore versions pinned in
+  `eng/Versions.props`. If Node.js is older than 24 or npm is older than 10, it
+  downloads a checksum-verified Windows Node.js distribution under
+  `artifacts/tools/node` and uses it for provisioning. Azure Pipelines also
+  prepends that directory to `PATH` for subsequent test steps. This allows
+  selected-test runs to use older trusted pipeline templates without inheriting
+  an incompatible Node.js runtime.
+- For local runs, install Node.js 24 LTS before provisioning, or add the
+  downloaded Node.js directory to the test process's `PATH`.
 - Ensure `%USERPROFILE%\AppData\Roaming\npm` is in PATH
+- Windows provisioning applies `eng/scripts/patch-wincore-mouse-input.cjs` to the
+  pinned WinCore driver. Version 3.3.2 repositions the cursor with
+  `SetCursorPos`, which does not trigger WinUI drag recognition in these tests.
+  The workaround injects mouse movement with `SendInput`, using physical-pixel
+  virtual-desktop coordinates. It runs locally and in CI, is idempotent, and fails
+  provisioning for an unsupported version or unexpected implementation. Recheck
+  upstream and update or remove the workaround when upgrading WinCore.
+- WinCore 3.3.2 supports mouse, but not touch, W3C pointer actions. The shared
+  `TouchAndHold`, `SwipeLeftToRight`, and `SwipeRightToLeft` helpers use Windows
+  touch injection so XAML holding and swipe controls receive real touch input
+  instead of mouse clicks or row-selecting mouse drags. Swipe contacts move
+  continuously to the requested endpoint over the supplied duration. Injection
+  temporarily sets per-monitor DPI
+  awareness on the calling thread to interpret physical-pixel coordinates
+  correctly, then restores the previous context. Run the test runner and Appium
+  on the same interactive Windows desktop; native injection failures are reported
+  explicitly. Mouse drag-and-drop and other platforms' gesture implementations
+  are unchanged.
+- On WinCore, `ScrollStrategy.Gesture` also uses native touch input, including
+  pull-to-refresh gestures. `Auto` and `Programmatically` retain wheel-based
+  scrolling. Use swipe helpers for SwipeView interactions; `DragCoordinates`
+  intentionally remains a mouse drag on WinCore for drag-and-drop tests.
+- WinCore can find offscreen controls in its automation tree. `ScrollTo` keeps
+  scrolling until the target is displayed, rather than stopping as soon as the
+  target exists. This prevents subsequent physical taps from targeting controls
+  that are still outside the visible scroll area. Core-gallery state tests also
+  scroll their state-change buttons into view before tapping them.
+- WinCore element taps and left clicks use direct, element-origin mouse actions
+  after the target stops moving. This avoids the driver's ancestor pre-focus,
+  which can produce extra focus/unfocus events or dismiss a popup. A 50 ms
+  press-to-release interval lets WinUI publish asynchronous focus changes before
+  a button's click callback reads them. Calendar-day selection must use the
+  selection API: WinCore's XML snapshot does not contain `IsSelected`.
+  These WinCore paths do not change other drivers' failed-tap fallbacks: iOS
+  uses element-relative `mobile: tap`, while the remaining tap fallback uses
+  the driver's `ClickablePoint` rather than assuming the element center.
+- Time-picker hours can exist in the automation tree with zero bounds while
+  virtualized. Windows tests use `windows: select` on the hour's selection
+  pattern before accepting or canceling. For asynchronous button commands,
+  wait for the expected result text before asserting it.
+- For asynchronous formatted-span updates, label existence alone does not mean
+  the spans are ready. The Windows `Issue2894` test allows 500 ms for the sample's
+  deliberately delayed updates before refreshing the tap coordinates. Each
+  gesture is sent once, and the original counter checks are unchanged.
+- Windows alert lookup recognizes WinCore's visible `ContentDialog`, dialog
+  `Popup`, and action-sheet `Flyout`/`FlyoutPresenter` containers, accepting both
+  `False` and `false` visibility values. Popup dialog markers and the action-sheet
+  title distinguish dialogs from unrelated popups. After dismissal, wait for the
+  result label as well as popup removal: the result can arrive after the dialog
+  leaves the accessibility tree.
+- After double-tapping a Windows context-menu item, dismiss any remaining menu
+  and wait for it to disappear before tapping a row behind it.
+- WinCore screenshots are cropped to the visible window frame returned by
+  `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` before the existing
+  title-bar and test-specific crops. The WinCore root rectangle and DWM bounds
+  use physical screen pixels; screenshots are never resized. This removes
+  invisible resize margins without changing `includeTitleBar` or app content.
+  The test runner must run on the same Windows desktop as Appium. Invalid or
+  changing capture bounds fail explicitly instead of producing clipped baselines.
+  Window size and display scaling must match the baseline environment; image
+  dimension differences are not percentage-tolerance failures.
+
+Run the Node provisioning regression checks with
+`Invoke-Pester ./src/Provisioning/Provisioning.Tests.ps1`.
+
+Run the WinCore mouse-input workaround checks with
+`node --test ./src/Provisioning/WinCoreMouseInput.test.cjs`.
 
 ### Android-Specific
 

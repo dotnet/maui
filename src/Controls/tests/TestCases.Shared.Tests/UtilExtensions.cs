@@ -229,21 +229,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			return rect.Y + rect.Height / 2;
 		}
 
-		/// <summary>
-		/// Taps at the center of an element using touch coordinates.
-		/// Use this instead of App.Tap() for elements with TapGestureRecognizer,
-		/// because App.Tap() uses element.Click() which triggers Android's accessibility
-		/// click (performClick). MAUI uses GestureDetector for tap recognition through
-		/// touch events, not OnClickListener, so element.Click() doesn't fire TapGestureRecognizer.
-		/// </summary>
-		public static void TapElement(this IApp app, string automationId)
-		{
-			// The element can be re-rendered between the query and the geometry read (for example
-			// filtered SearchHandler results), so re-query on a stale reference before tapping.
-			var rect = app.WaitForElementAndGetRect(automationId);
-			app.TapCoordinates(rect.CenterX(), rect.CenterY());
-		}
-
 		public static void AssertMemoryTest(this IApp app)
 		{
 			try

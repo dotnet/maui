@@ -21,6 +21,9 @@ public class Bugzilla57515 : _IssuesUITest
 	[Category(UITestCategories.Gestures)]
 	public void Bugzilla57515Test()
 	{
+		if (!App.SupportsPinchToZoom())
+			Assert.Ignore("The WinCore driver does not support multi-touch pinch gestures.");
+
 		App.WaitForElement(ZoomImage);
 		App.WaitForElement("1");
 		App.PinchToZoomIn(ZoomContainer);

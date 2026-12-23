@@ -31,7 +31,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			// Tapping Button1 1 reordered the buttons in the grid; Button 0 should
 			// now be on top. Tapping at the Button 1 location should actually tap
 			// Button 0, and the label should indicate that
-			App.TapCoordinates(x, y);
+			App.TapElementCoordinates(x, y);
 
 			App.WaitForElement("Button 0 was tapped last");
 		}

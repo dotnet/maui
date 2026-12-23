@@ -446,10 +446,8 @@ function Resolve-RunTestsSelection {
     if ($mode -eq 'selected') {
         foreach ($platform in $orderedPlatforms) {
             $runnableHere = if ($Runnable) { @($Runnable[$platform]) } else { $allCategories }
-            # The pipeline never runs WebView on Windows, and Material3 only has an Android lane.
             $platformCategories[$platform] = @($expanded | Where-Object {
-                $_ -cin $runnableHere -and -not ($platform -eq 'windows' -and $_ -ceq 'WebView') -and
-                -not ($platform -ne 'android' -and $_ -ceq 'Material3')
+                $_ -cin $runnableHere -and -not ($platform -ne 'android' -and $_ -ceq 'Material3')
             })
         }
         if ($validCategories.Count -gt 0) {
