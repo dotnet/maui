@@ -1,4 +1,4 @@
-#if ANDROID // Android's gesture manager can consume the native touch before Entry receives it for focus and text input.
+#if ANDROID // Android must pass the native touch through to Entry without also passing it through to Switch.
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -20,11 +20,27 @@ public class Issue42259 : _IssuesUITest
 
 		App.Tap("Issue42259Entry");
 
-		App.WaitForTextToBePresentInElement("Issue42259TapCount", "Entry tap count: 1");
+		Assert.That(App.WaitForTextEqualToElement("Issue42259TapCount", "Entry tap count: 1"), Is.True,
+			"Tapping the Entry should fire Tapped exactly once.");
 		Assert.That(App.IsKeyboardShown(), Is.True);
 
 		App.EnterText("Issue42259Entry", " editable");
 		Assert.That(App.FindElement("Issue42259Entry").GetText(), Does.Contain("editable"));
+	}
+
+	[Test]
+	[Category(UITestCategories.Switch)]
+	public void SwitchWithTapGestureDoesNotToggle()
+	{
+		App.WaitForElement("Issue42259Switch");
+		Assert.That(App.WaitForElement("Issue42259SwitchStatus").GetText(), Is.EqualTo("Switch: Off"));
+
+		App.Tap("Issue42259Switch");
+
+		Assert.That(App.WaitForTextEqualToElement("Issue42259SwitchTapCount", "Switch tap count: 1"), Is.True,
+			"Tapping the Switch should fire Tapped exactly once.");
+		Assert.That(App.FindElement("Issue42259SwitchStatus").GetText(), Is.EqualTo("Switch: Off"),
+			"Recognizing the tap should not toggle the Switch.");
 	}
 }
 #endif

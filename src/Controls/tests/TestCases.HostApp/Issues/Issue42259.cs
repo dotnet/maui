@@ -23,6 +23,30 @@ public class Issue42259 : ContentPage
 		tapGesture.Tapped += OnEntryTapped;
 		entry.GestureRecognizers.Add(tapGesture);
 
+		var switchControl = new Switch
+		{
+			AutomationId = "Issue42259Switch",
+			HorizontalOptions = LayoutOptions.Start
+		};
+
+		var switchTapCountLabel = new Label
+		{
+			AutomationId = "Issue42259SwitchTapCount",
+			Text = "Switch tap count: 0"
+		};
+
+		var switchStatusLabel = new Label
+		{
+			AutomationId = "Issue42259SwitchStatus",
+			Text = "Switch: Off"
+		};
+		switchControl.Toggled += (_, e) => switchStatusLabel.Text = e.Value ? "Switch: On" : "Switch: Off";
+
+		int switchTapCount = 0;
+		var switchTapGesture = new TapGestureRecognizer();
+		switchTapGesture.Tapped += (_, _) => switchTapCountLabel.Text = $"Switch tap count: {++switchTapCount}";
+		switchControl.GestureRecognizers.Add(switchTapGesture);
+
 		Content = new VerticalStackLayout
 		{
 			Padding = 24,
@@ -34,7 +58,10 @@ public class Issue42259 : ContentPage
 					Text = "Tap the Entry, then edit its text. The tap count should increase and the Entry should remain interactive."
 				},
 				entry,
-				tapCountLabel
+				tapCountLabel,
+				switchControl,
+				switchTapCountLabel,
+				switchStatusLabel
 			}
 		};
 
