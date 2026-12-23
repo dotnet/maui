@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Platform
 		public static void UpdatePadding(this ShapeableImageView platformButton, IImageButton imageButton)
 		{
 			var padding = platformButton.Context!.ToPixels(imageButton.Padding);
-			var (strokeWidth, _, _) = imageButton.GetStrokeProperties(platformButton.Context!, true);
+			var (strokeWidth, _) = imageButton.GetStrokeMetrics(platformButton, true);
 			int additionalPadding = strokeWidth;
 			padding = new Thickness(padding.Left + additionalPadding, padding.Top + additionalPadding, padding.Right + additionalPadding, padding.Bottom + additionalPadding);
 
@@ -60,10 +60,13 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		public static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button)
+		public static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button) =>
+			platformView.UpdateButtonBackground(button, button.Background);
+
+		internal static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button, Paint? background)
 		{
 			platformView.UpdateMauiRippleDrawableBackground(
-				button.Background ?? new SolidPaint(Colors.Transparent), // transparent to force some background
+				background ?? new SolidPaint(Colors.Transparent), // transparent to force some background
 				button,
 				beforeSet: static view =>
 				{

@@ -71,6 +71,8 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 import com.google.android.material.textfield.TextInputEditText;
@@ -218,6 +220,51 @@ public class PlatformInterop {
         return true;
     }
 
+    /**
+     * Updates the stroke of a MAUI ripple background, and the corners of its background and mask, without exposing
+     * any drawables to .NET. The corners of a ShapeableImageView are rounded to match.
+     * @return false if the view background is not a MAUI ripple background
+     */
+    public static boolean updateMauiRippleStroke(@NonNull View view, int backgroundLayerId, int strokeLayerId, int strokeWidth, @ColorInt int strokeColor, int cornerRadius) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
+            return false;
+        }
+
+        GradientDrawable stroke = (GradientDrawable) layers.findDrawableByLayerId(strokeLayerId);
+        stroke.setStroke(strokeWidth, getButtonColorStateList(strokeColor, strokeColor, strokeColor, strokeColor));
+        stroke.setCornerRadius(cornerRadius);
+
+        // The background is inset by half the stroke width like the stroke.
+        GradientDrawable background = (GradientDrawable) layers.findDrawableByLayerId(backgroundLayerId);
+        if (background instanceof SolidBackgroundDrawable) {
+            ((SolidBackgroundDrawable) background).setGeometry(cornerRadius, strokeWidth);
+        } else {
+            background.setStroke(strokeWidth, Color.TRANSPARENT);
+            background.setCornerRadius(cornerRadius);
+        }
+        ((GradientDrawable) ripple.getDrawable(1)).setCornerRadius(cornerRadius);
+
+        if (view instanceof ShapeableImageView) {
+            // The image is clipped to the same corners, but at most half its size so that it does not disappear.
+            ShapeableImageView imageView = (ShapeableImageView) view;
+            int maxRadius = Math.min(view.getWidth(), view.getHeight()) / 2;
+            float shapeRadius = maxRadius > 0 ? Math.min(cornerRadius, maxRadius) : cornerRadius;
+            imageView.setShapeAppearanceModel(imageView.getShapeAppearanceModel()
+                .toBuilder()
+                .setAllCorners(CornerFamily.ROUNDED, shapeRadius)
+                .build());
+        }
+
+        return true;
+    }
+
     private static GradientDrawable.Orientation getGradientOrientation(int angle) {
         switch (angle) {
             case 45: return GradientDrawable.Orientation.TL_BR;
@@ -255,8 +302,8 @@ public class PlatformInterop {
 
     private static final class SolidBackgroundDrawable extends GradientDrawable {
         private final int color;
-        private final int cornerRadius;
-        private final int strokeWidth;
+        private int cornerRadius;
+        private int strokeWidth;
 
         SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
             this.color = color;
@@ -265,6 +312,13 @@ public class PlatformInterop {
             setCornerRadius(cornerRadius);
             setStroke(strokeWidth, Color.TRANSPARENT);
             setColor(color);
+        }
+
+        void setGeometry(int cornerRadius, int strokeWidth) {
+            this.cornerRadius = cornerRadius;
+            this.strokeWidth = strokeWidth;
+            setCornerRadius(cornerRadius);
+            setStroke(strokeWidth, Color.TRANSPARENT);
         }
 
         boolean matches(int color, int cornerRadius, int strokeWidth) {
