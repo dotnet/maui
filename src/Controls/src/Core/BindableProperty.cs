@@ -485,7 +485,7 @@ namespace Microsoft.Maui.Controls
 			}
 			if (KnownIValueConverters.TryGetValue(returnType, out IValueConverter valueConverter))
 			{
-				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentUICulture);
+				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentCulture);
 				return true;
 			}
 
