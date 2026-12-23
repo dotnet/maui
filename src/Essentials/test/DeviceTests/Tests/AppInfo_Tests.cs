@@ -2,6 +2,10 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices;
+#if __IOS__
+using Foundation;
+using UIKit;
+#endif
 using Xunit;
 
 namespace Microsoft.Maui.Essentials.DeviceTests
@@ -56,6 +60,77 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(AppTheme.Unspecified, AppInfo.RequestedTheme);
 #endif
 		});
+
+#if __IOS__
+		[Fact]
+		public Task App_Theme_Uses_Current_Window_Scene_Screen() => Utils.OnMainThread(() =>
+		{
+			// On devices such as iPhone Duo, the window's scene can be on a screen
+			// whose traits differ from UIScreen.MainScreen.
+			var mainStyle = UIScreen.MainScreen.TraitCollection.UserInterfaceStyle;
+			var sceneStyle = mainStyle == UIUserInterfaceStyle.Dark ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Dark;
+			var expected = sceneStyle == UIUserInterfaceStyle.Dark ? AppTheme.Dark : AppTheme.Light;
+
+			var screen = new TestScreen(UITraitCollection.FromUserInterfaceStyle(sceneStyle));
+			var window = new TestWindow(new TestWindowScene(screen));
+			var originalManager = WindowStateManager.Default;
+			try
+			{
+				WindowStateManager.SetDefault(new TestWindowStateManager(window));
+
+				Assert.Equal(expected, AppInfo.RequestedTheme);
+			}
+			finally
+			{
+				WindowStateManager.SetDefault(originalManager);
+			}
+		});
+
+		sealed class TestWindowStateManager : IWindowStateManager
+		{
+			readonly UIWindow window;
+
+			public TestWindowStateManager(UIWindow window) => this.window = window;
+
+			public void Init(Func<UIViewController> getCurrentUIViewController) { }
+
+			public UIViewController GetCurrentUIViewController() => null;
+
+			public UIWindow GetCurrentUIWindow() => window;
+		}
+
+		// These test doubles are never passed to UIKit, so they don't need native instances.
+		sealed class TestWindow : UIWindow
+		{
+			readonly UIWindowScene scene;
+
+			public TestWindow(UIWindowScene scene) : base(NSObjectFlag.Empty) => this.scene = scene;
+
+			public override UIWindowScene WindowScene
+			{
+				get => scene;
+				set { }
+			}
+		}
+
+		sealed class TestWindowScene : UIWindowScene
+		{
+			readonly UIScreen screen;
+
+			public TestWindowScene(UIScreen screen) : base(NSObjectFlag.Empty) => this.screen = screen;
+
+			public override UIScreen Screen => screen;
+		}
+
+		sealed class TestScreen : UIScreen
+		{
+			readonly UITraitCollection traits;
+
+			public TestScreen(UITraitCollection traits) : base(NSObjectFlag.Empty) => this.traits = traits;
+
+			public override UITraitCollection TraitCollection => traits;
+		}
+#endif
 
 		[Fact]
 		public void App_Build_Is_Correct()
