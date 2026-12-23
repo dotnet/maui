@@ -100,6 +100,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReferencedLibraryModuleCanResolveAnotherLibraryWithoutReenteringItself()
+		{
+			const string derivedKey = "GenericRegistry.Derived";
+			const string baseKey = "GenericRegistry.Base";
+			var loads = 0;
+			GenericResourceRegistry.RegisterReferencedLibrary(() =>
+			{
+				Assert.Equal(1, ++loads);
+				Assert.True(GenericResourceRegistry.TryGetValue(baseKey, out var value));
+				GenericResourceRegistry.Register(() => Dictionary(derivedKey, value), isApplication: false);
+			}, sortedKeys: null);
+			GenericResourceRegistry.RegisterReferencedLibrary(() =>
+				GenericResourceRegistry.Register(() => Dictionary(baseKey, 42), isApplication: false), [baseKey]);
+
+			Assert.True(GenericResourceRegistry.TryGetValue(derivedKey, out var result));
+			Assert.Equal(42, result);
+		}
+
+		[Fact]
+		public void LookupCanReachReferencesDiscoveredByTheModuleItLoads()
+		{
+			const string key = "GenericRegistry.Transitive";
+			GenericResourceRegistry.RegisterReferencedLibrary(() =>
+				GenericResourceRegistry.RegisterReferencedLibrary(() =>
+					GenericResourceRegistry.Register(() => Dictionary(key, 42), isApplication: false), [key]),
+				sortedKeys: null);
+
+			Assert.True(GenericResourceRegistry.TryGetValue(key, out var result));
+			Assert.Equal(42, result);
+		}
+
+		[Fact]
 		public void GeneratedLookupDefersToAnExistingLocalDictionary()
 		{
 			const string key = "GenericRegistry.Local";

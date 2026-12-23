@@ -224,8 +224,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	void CollectReferencedGenericKeys()
 	{
-		if (compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is not { } genericAttribute ||
-			compilation.GetTypeByMetadataName("System.Reflection.AssemblyMetadataAttribute") is not { } metadataAttribute)
+		if (compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is not { } genericAttribute)
 			return;
 
 		foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
@@ -235,9 +234,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			if (!attributes.Any(a => Symbols.Equals(a.AttributeClass, genericAttribute)))
 				continue;
 
-			var keyList = attributes.FirstOrDefault(a => Symbols.Equals(a.AttributeClass, metadataAttribute) &&
-				a.ConstructorArguments.Length == 2 && a.ConstructorArguments[0].Value is GenericResources.KeyListMetadataName);
-			if (keyList?.ConstructorArguments[1].Value is not string keys)
+			if (GenericResources.ReadKeyList(attributes) is not string keys)
 			{
 				// Older generators and opaque dictionaries do not advertise a complete key list.
 				_hasUnknownReferencedGenericResources = true;

@@ -163,7 +163,9 @@ The XAML source generator emits line directives by default in all configurations
 
 Starting in .NET 12, the XAML source generator registers an eligible `Themes/Generic.xaml` as a fallback resource dictionary. After local, merged, and application resources, MAUI searches the application's Generic.xaml first, then the libraries' dictionaries in registration order. Both XAML inflators use this fallback; dictionaries are created when a lookup first reaches them.
 
-The generated registration can initialize a referenced theme library at startup even if the app never uses its resource keys. Use SourceGen for theme dictionaries in trimmed or NativeAOT apps; runtime XAML inflation isn't supported in those configurations.
+On CoreCLR, a library used only by its resource keys is loaded when a lookup misses the registered dictionaries and could match a key from that library. If the library's complete key list isn't known at build time, any such miss can load it. Use distinct library keys or override them in application resources rather than relying on library load order. Rebuild the app when updating a theme library to refresh the key list.
+
+NativeAOT may run linked libraries' module initializers during startup. Use SourceGen for theme dictionaries and their merged dictionaries in fully trimmed or NativeAOT apps; runtime XAML inflation isn't supported in those configurations.
 
 An existing `Themes/Generic.xaml` can therefore become visible outside the scopes where it was explicitly merged. Use `Generic="false"` to keep it scoped to its explicit merges, or use `Generic="true"` on one `MauiXaml` item to select a different dictionary:
 

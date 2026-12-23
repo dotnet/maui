@@ -291,13 +291,14 @@ $$"""
 		if (xamlResourceIdAttribute is null)
 			return null;
 
-		// XamlResourceId paths use forward slashes, while ProjectItem.RelativePath uses the host separator.
+		// MSBuild item paths can use either separator, regardless of the host.
+		resourcePath = resourcePath.Replace('\\', '/');
 		var attribute = compilation.Assembly.GetAttributes()
 			.FirstOrDefault(attribute =>
 				SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, xamlResourceIdAttribute)
 				&& attribute.ConstructorArguments.Length > 2
 				&& attribute.ConstructorArguments[1].Value is string path
-				&& path.Replace('/', Path.DirectorySeparatorChar) == resourcePath);
+				&& path.Replace('\\', '/') == resourcePath);
 		return attribute?.ConstructorArguments[2].Value as INamedTypeSymbol;
 	}
 

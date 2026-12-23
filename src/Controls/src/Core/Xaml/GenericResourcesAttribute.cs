@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.Maui.Controls.Xaml
 {
@@ -11,13 +10,13 @@ namespace Microsoft.Maui.Controls.Xaml
 	{
 		/// <summary>Creates a new <see cref="GenericResourcesAttribute"/>.</summary>
 		/// <param name="type">The <see cref="ResourceDictionary"/> type created from Generic.xaml.</param>
-		public GenericResourcesAttribute([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+		public GenericResourcesAttribute(Type type)
 		{
 			Type = type;
 		}
 
 		/// <summary>Gets the <see cref="ResourceDictionary"/> type created from Generic.xaml.</summary>
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+		/// <remarks>The source generator uses this metadata to discover the dictionary, not to invoke its constructor.</remarks>
 		public Type Type { get; }
 	}
 }

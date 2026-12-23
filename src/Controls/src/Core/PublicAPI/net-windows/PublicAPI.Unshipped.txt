@@ -687,6 +687,7 @@ Microsoft.Maui.Controls.Internals.ConverterHelper
 static Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<TConverter>() -> TConverter!
 Microsoft.Maui.Controls.Internals.GenericResourceRegistry
 static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.Register(System.Func<Microsoft.Maui.Controls.ResourceDictionary!>! factory, bool isApplication) -> void
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.RegisterReferencedLibrary(System.Action! load, string![]? sortedKeys) -> void
 Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute
 Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.GenericResourcesAttribute(System.Type! type) -> void
 Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.Type.get -> System.Type!

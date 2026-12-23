@@ -352,9 +352,10 @@ namespace TestApp
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void LibraryUsedOnlyByResourceKeyIsReferencedByGeneratedCode(bool hasImplicitStyle)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public void LibraryUsedOnlyByResourceKeyIsReferencedByGeneratedCode(bool hasImplicitStyle, bool replaceWithOptedOutLibrary)
 	{
 		var themeXaml = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -392,23 +393,64 @@ namespace TestApp
 
 		using var appStream = new MemoryStream();
 		Emit(app.AddSyntaxTrees(run.Sources.Values.Select(static text => CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken))), appStream);
+		using var replacementStream = new MemoryStream();
+		if (replaceWithOptedOutLibrary)
+		{
+			var replacement = CreateMauiCompilation("ThemeLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+				"""[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]""",
+				cancellationToken: TestContext.Current.CancellationToken));
+			var optedOut = RunGenerator<XamlGenerator>(replacement, theme with { Generic = false });
+			Emit(replacement.AddSyntaxTrees(optedOut.GeneratedTrees), replacementStream);
+		}
+
+		var libraryLoads = 0;
 		var loadContext = new AssemblyLoadContext(app.AssemblyName, isCollectible: true);
 		loadContext.Resolving += LoadTheme;
+		var previousApplication = Application.Current;
 		try
 		{
 			var assembly = loadContext.LoadFromStream(appStream);
-			var contentPage = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("TestApp.MainPage", throwOnError: true)!));
-			Assert.Equal(Graphics.Colors.Red, Assert.IsType<Label>(contentPage.Content).TextColor);
+			_ = Activator.CreateInstance(assembly.GetType("TestApp.App", throwOnError: true)!);
+			Assert.Equal(0, libraryLoads);
+
+			// A dictionary with a complete key list needn't load for implicit style probes.
+			if (!hasImplicitStyle)
+			{
+				var label = new Label();
+				GC.KeepAlive(label);
+				Assert.Equal(0, libraryLoads);
+			}
+
+			var pageType = assembly.GetType("TestApp.MainPage", throwOnError: true)!;
+			if (replaceWithOptedOutLibrary)
+			{
+				var exception = Assert.Throws<TargetInvocationException>(() => Activator.CreateInstance(pageType));
+				Assert.NotNull(exception.InnerException);
+				Assert.Equal("Microsoft.Maui.Controls.Xaml.XamlParseException", exception.InnerException.GetType().FullName);
+				Assert.Contains("GenericResourceTests.LibraryAccent", exception.InnerException.Message, StringComparison.Ordinal);
+			}
+			else
+			{
+				var contentPage = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(pageType));
+				Assert.Equal(Graphics.Colors.Red, Assert.IsType<Label>(contentPage.Content).TextColor);
+			}
+			Assert.Equal(1, libraryLoads);
 		}
 		finally
 		{
 			ResetGenericResourceRegistry();
+			Application.Current = previousApplication;
 			loadContext.Resolving -= LoadTheme;
 			loadContext.Unload();
 		}
 
 		Assembly? LoadTheme(AssemblyLoadContext context, AssemblyName name)
-			=> name.Name == "ThemeLibrary" ? context.LoadFromStream(libraryStream) : null;
+		{
+			if (name.Name != "ThemeLibrary")
+				return null;
+			libraryLoads++;
+			return context.LoadFromStream(replaceWithOptedOutLibrary ? replacementStream : libraryStream);
+		}
 
 		static void Emit(Compilation compilation, MemoryStream stream)
 		{
@@ -416,6 +458,22 @@ namespace TestApp
 			Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
 			stream.Position = 0;
 		}
+	}
+
+	[Theory]
+	[InlineData("Themes/Generic.xaml")]
+	[InlineData(@"Themes\Generic.xaml")]
+	public void ClasslessGenericDictionaryCompilesWithEitherPathSeparator(string relativePath)
+	{
+		var library = CreateMauiCompilation("ThemeLibrary");
+		var theme = new AdditionalFile(
+			ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes", "Generic.xaml"), GenericXaml),
+			"Xaml", relativePath, null, "ThemeLibrary.Themes.Generic.xaml", null, null);
+		var generated = RunGenerator<XamlGenerator>(library, theme);
+
+		Assert.Contains(generated.GeneratedTrees, static tree => tree.FilePath.EndsWith("GenericResources.xsg.cs", StringComparison.Ordinal));
+		Assert.DoesNotContain(library.AddSyntaxTrees(generated.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken),
+			static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
 	}
 
 	[Fact]

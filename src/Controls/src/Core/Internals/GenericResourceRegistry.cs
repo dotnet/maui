@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
@@ -11,8 +12,8 @@ namespace Microsoft.Maui.Controls.Internals
 	/// </summary>
 	/// <remarks>
 	/// Resource lookups fall back to these dictionaries after <see cref="Application.Resources"/>: the application's
-	/// Generic.xaml first, then the libraries' in registration order. Each dictionary is created the first time
-	/// a lookup reaches it. The XAML source generator registers dictionary factories from module initializers.
+	/// Generic.xaml first, then the registered libraries' in registration order. Only after those miss does a
+	/// lookup activate eligible referenced libraries. Each dictionary is created the first time a lookup reaches it.
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static class GenericResourceRegistry
@@ -21,6 +22,7 @@ namespace Microsoft.Maui.Controls.Internals
 		static readonly object s_creationLock = new();
 		static volatile Entry? s_application;
 		static volatile Entry[] s_libraries = Array.Empty<Entry>();
+		static volatile ReferencedLibrary[] s_referencedLibraries = Array.Empty<ReferencedLibrary>();
 		static volatile bool s_hasEntries;
 
 		/// <summary>Registers the factory that creates a Generic.xaml resource dictionary.</summary>
@@ -47,6 +49,22 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
+		/// <summary>Registers a deferred theme-library reference emitted by the XAML source generator.</summary>
+		/// <param name="load">Loads the library's registration, if it is still available. May be called concurrently and must be idempotent.</param>
+		/// <param name="sortedKeys">The referenced version's complete ordinal-sorted key list, or <see langword="null"/> if unknown. Do not modify the array.</param>
+		public static void RegisterReferencedLibrary(Action load, string[]? sortedKeys)
+		{
+			ArgumentNullException.ThrowIfNull(load);
+			lock (s_lock)
+			{
+				var libraries = new ReferencedLibrary[s_referencedLibraries.Length + 1];
+				Array.Copy(s_referencedLibraries, libraries, s_referencedLibraries.Length);
+				libraries[^1] = new ReferencedLibrary(load, sortedKeys);
+				s_referencedLibraries = libraries;
+				s_hasEntries = true;
+			}
+		}
+
 		internal static bool TryGetApplicationGenericResource(string key, out object? value)
 		{
 			value = null;
@@ -66,12 +84,34 @@ namespace Microsoft.Maui.Controls.Internals
 			if (s_application is { } application && application.TryGetValueAndSource(key, out value, out source))
 				return true;
 
-			foreach (var library in s_libraries)
+			var libraries = s_libraries;
+			if (TryGetLibraryResource(libraries, 0, key, out value, out source))
+				return true;
+
+			// A referenced library can register more references when its module is loaded.
+			for (int i = 0; ; i++)
 			{
-				if (library.TryGetValueAndSource(key, out value, out source))
+				var references = s_referencedLibraries;
+				if (i >= references.Length)
+					return false;
+				references[i].TryLoad(key);
+				var registered = s_libraries;
+				if (TryGetLibraryResource(registered, libraries.Length, key, out value, out source))
+					return true;
+				libraries = registered;
+			}
+		}
+
+		static bool TryGetLibraryResource(Entry[] libraries, int start, string key, [NotNullWhen(true)] out object? value, out ResourceDictionary? source)
+		{
+			for (int i = start; i < libraries.Length; i++)
+			{
+				if (libraries[i].TryGetValueAndSource(key, out value, out source))
 					return true;
 			}
 
+			value = null;
+			source = null;
 			return false;
 		}
 
@@ -81,7 +121,35 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				s_application = null;
 				s_libraries = Array.Empty<Entry>();
+				s_referencedLibraries = Array.Empty<ReferencedLibrary>();
 				s_hasEntries = false;
+			}
+		}
+
+		sealed class ReferencedLibrary(Action load, string[]? sortedKeys)
+		{
+			[ThreadStatic] static HashSet<ReferencedLibrary>? s_loading;
+			Action? _load = load;
+
+			public void TryLoad(string key)
+			{
+				var activate = Volatile.Read(ref _load);
+				if (activate is null || sortedKeys is not null && Array.BinarySearch(sortedKeys, key, StringComparer.Ordinal) < 0)
+					return;
+
+				// Loading a module can execute user code. The CLR serializes its initializer.
+				var loading = s_loading ??= new();
+				if (!loading.Add(this))
+					return;
+				try
+				{
+					activate();
+					Volatile.Write(ref _load, null);
+				}
+				finally
+				{
+					loading.Remove(this);
+				}
 			}
 		}
 
