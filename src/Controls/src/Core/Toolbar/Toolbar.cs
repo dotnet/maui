@@ -17,9 +17,6 @@ namespace Microsoft.Maui.Controls
 		BackButton,
 	}
 
-#if WINDOWS || ANDROID || TIZEN
-	[ElementHandler(typeof(ToolbarHandler))]
-#endif
 	public partial class Toolbar : Maui.IToolbar, Maui.IToolbarDrawerToggleVisible, INotifyPropertyChanged
 	{
 		VisualElement _titleView;
@@ -27,16 +24,13 @@ namespace Microsoft.Maui.Controls
 		Color _iconColor;
 		Color _barTextColor;
 		Brush _barBackground;
-		WeakBrushChangedProxy _barBackgroundProxy;
+		BarBackgroundSubscription _barBackgroundSubscription;
 		EventHandler _barBackgroundChanged;
 		ImageSource _titleIcon;
 		string _backButtonTitle;
 		string _backButtonAccessibilityLabel;
 		double? _barHeight;
 		IEnumerable<ToolbarItem> _toolbarItems;
-#if ANDROID || WINDOWS
-		readonly HashSet<ToolbarItem> _trackedToolbarItems = new(ReferenceEqualityComparer.Instance);
-#endif
 		bool _dynamicOverflowEnabled;
 		bool _isVisible;
 		bool _backButtonVisible;
@@ -64,14 +58,14 @@ namespace Microsoft.Maui.Controls
 				if (ReferenceEquals(_barBackground, value))
 					return;
 
-				_barBackgroundProxy?.Unsubscribe();
+				_barBackgroundSubscription?.Proxy.Unsubscribe();
 				_barBackground = value;
 
 				// Platform implementations already listen for gradient invalidation.
 				if (value is SolidColorBrush && value is not ImmutableBrush)
 				{
 					_barBackgroundChanged ??= (_, _) => NotifyPropertyChanged(nameof(BarBackground));
-					(_barBackgroundProxy ??= new WeakBrushChangedProxy()).Subscribe(value, _barBackgroundChanged);
+					(_barBackgroundSubscription ??= new BarBackgroundSubscription()).Proxy.Subscribe(value, _barBackgroundChanged);
 				}
 
 				NotifyPropertyChanged(nameof(BarBackground));
@@ -131,10 +125,6 @@ namespace Microsoft.Maui.Controls
 				OnHandlerChanging(_handler, value);
 				_handler = value;
 
-				// Covers toolbar handlers that do not derive from ElementHandler, which calls this from SetVirtualView.
-				if (_handler is not null)
-					RemapForControls();
-
 				if (oldHandler?.VirtualView == this)
 					oldHandler?.DisconnectHandler();
 			}
@@ -142,48 +132,6 @@ namespace Microsoft.Maui.Controls
 
 		partial void OnHandlerChanging(IElementHandler oldHandler, IElementHandler newHandler);
 		public event PropertyChangedEventHandler PropertyChanged;
-
-#if ANDROID || WINDOWS
-		List<ToolbarItem> GetVisibleToolbarItems(PropertyChangedEventHandler itemChanged)
-		{
-			StopTrackingToolbarItems(itemChanged);
-			var visibleItems = new List<ToolbarItem>();
-			if (ToolbarItems is not null)
-			{
-				foreach (var item in ToolbarItems)
-				{
-					if (_trackedToolbarItems.Add(item))
-						item.PropertyChanged += itemChanged;
-
-					if (item.IsVisible)
-						visibleItems.Add(item);
-				}
-			}
-
-			return visibleItems;
-		}
-
-		void StopTrackingToolbarItems(PropertyChangedEventHandler itemChanged)
-		{
-			foreach (var item in _trackedToolbarItems)
-				item.PropertyChanged -= itemChanged;
-
-			_trackedToolbarItems.Clear();
-		}
-
-		void RefreshToolbarItems(ToolbarItem item)
-		{
-			var handler = Handler;
-			if (handler is null)
-				return;
-
-			item.Dispatcher.DispatchIfRequired(() =>
-			{
-				if (ReferenceEquals(Handler, handler) && _trackedToolbarItems.Contains(item))
-					handler.UpdateValue(nameof(ToolbarItems));
-			});
-		}
-#endif
 
 		public Maui.IElement Parent => _parent;
 
@@ -203,6 +151,14 @@ namespace Microsoft.Maui.Controls
 		{
 			Handler?.UpdateValue(propertyName);
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+		}
+
+		// The brush roots the proxy, not this subscription, so cleanup follows the toolbar's lifetime.
+		sealed class BarBackgroundSubscription
+		{
+			public WeakBrushChangedProxy Proxy { get; } = new();
+
+			~BarBackgroundSubscription() => Proxy?.Unsubscribe();
 		}
 	}
 }
