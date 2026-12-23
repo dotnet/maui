@@ -16,7 +16,7 @@ namespace Microsoft.Maui
 		/// Gets a value indicating whether the drawn content is mirrored horizontally when the
 		/// view uses a right-to-left layout direction. The default is <c>false</c>.
 		/// </summary>
-		bool MirrorContentForRtl { get; }
+		bool MirrorContentForRtl => false;
 
 		/// <summary>
 		/// Informs the canvas that it needs to redraw itself.
