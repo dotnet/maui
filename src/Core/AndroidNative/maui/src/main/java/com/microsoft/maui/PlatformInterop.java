@@ -1124,6 +1124,24 @@ public class PlatformInterop {
     }
 
     /**
+     * Starts or stops an animated drawable of the image view without creating a .NET peer for the drawable.
+     */
+    public static void updateImageViewAnimation(@NonNull ImageView imageView, boolean isAnimationPlaying) {
+        Drawable drawable = imageView.getDrawable();
+        if (!(drawable instanceof Animatable)) {
+            return;
+        }
+        Animatable animatable = (Animatable) drawable;
+        if (isAnimationPlaying) {
+            if (!animatable.isRunning()) {
+                animatable.start();
+            }
+        } else if (animatable.isRunning()) {
+            animatable.stop();
+        }
+    }
+
+    /**
      * Checks for a drawable without returning it, so no .NET peer is created for the drawable.
      */
     public static boolean hasImageViewDrawable(@NonNull ImageView imageView) {
