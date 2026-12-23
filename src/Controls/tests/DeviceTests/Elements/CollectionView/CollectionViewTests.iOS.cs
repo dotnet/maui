@@ -26,6 +26,136 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests
 	{
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task EnumerableItemsSourceCopyUsesCollectionSynchronization(bool carousel, bool generic) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				System.Collections.IEnumerable source = generic ? new HashSet<string> { "row" } : new HashSet<int> { 42 };
+				bool copied = false;
+				BindingBase.EnableCollectionSynchronization(source, new object(), (collection, _, access, writeAccess) =>
+				{
+					Assert.Same(source, collection);
+					Assert.False(writeAccess);
+					access();
+					copied = true;
+				});
+
+				try
+				{
+					using var items = carousel
+						? ItemsSourceFactory2.CreateForCarouselView(source, controller, loop: true)
+						: ItemsSourceFactory.Create(source, controller);
+					Assert.True(copied);
+					Assert.Equal(generic ? (object)"row" : 42, items[NSIndexPath.FromItemSection(0, 0)]);
+				}
+				finally
+				{
+					BindingBase.DisableCollectionSynchronization(source);
+				}
+			});
+
+		[Fact]
+		public Task ObservableItemsSourceSubscribesBeforeReleasingSynchronization() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				var source = new ObservableCollection<string>();
+				BindingBase.EnableCollectionSynchronization(source, new object(), (_, _, access, _) =>
+				{
+					access();
+					source.Add("first");
+				});
+
+				try
+				{
+					using var items = ItemsSourceFactory2.CreateForCarouselView(source, controller, loop: false);
+					Assert.Equal(1, items.ItemCount);
+				}
+				finally
+				{
+					BindingBase.DisableCollectionSynchronization(source);
+				}
+			});
+
+		[Fact]
+		public Task ObservableItemsSourceResetDoesNotCountQueuedAddsTwice() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				var source = new ObservableCollection<string> { "original" };
+				var gate = new object();
+				BindingBase.EnableCollectionSynchronization(source, gate, (_, _, access, _) =>
+				{
+					lock (gate)
+						access();
+				});
+
+				try
+				{
+					using var items = ItemsSourceFactory2.CreateForCarouselView(source, controller, loop: true);
+					await Task.Run(async () =>
+					{
+						lock (gate)
+						{
+							source.Clear();
+							source.Add("first");
+							source.Add("second");
+						}
+
+						await ApplicationModel.MainThread.InvokeOnMainThreadAsync(() =>
+						{
+							Assert.Equal(2, items.ItemCount);
+							Assert.Equal("second", items[NSIndexPath.FromItemSection(1, 0)]);
+						});
+					});
+				}
+				finally
+				{
+					BindingBase.DisableCollectionSynchronization(source);
+				}
+			});
+
+		[Fact]
+		public Task GroupedItemsSourceSynchronizesOuterCopyAndBoundsChildReads() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				var child = new ObservableCollection<string> { "row" };
+				var source = new ObservableCollection<ObservableCollection<string>> { child };
+				bool outerCopied = false;
+				BindingBase.EnableCollectionSynchronization(source, new object(), (_, _, access, _) =>
+				{
+					access();
+					outerCopied = true;
+				});
+				BindingBase.EnableCollectionSynchronization(child, new object(), (_, _, access, _) => access());
+
+				try
+				{
+					using var items = ItemsSourceFactory.CreateGrouped(source, controller);
+					Assert.True(outerCopied);
+					var index = NSIndexPath.FromItemSection(0, 0);
+					Assert.Same(child, items.Group(index));
+					Assert.Equal("row", items[index]);
+					child.Clear();
+					Assert.Equal(0, items.ItemCountInGroup(0));
+					Assert.Null(items[index]);
+				}
+				finally
+				{
+					BindingBase.DisableCollectionSynchronization(child);
+					BindingBase.DisableCollectionSynchronization(source);
+				}
+			});
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task ActivityIndicatorStaysVisibleAfterCellReuse2(bool wrapInGrid) =>

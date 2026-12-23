@@ -12,22 +12,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
-		readonly IList _groupSource;
+		readonly IEnumerable _observedSource;
+		readonly bool _synchronized;
+		IList _groupSource;
 		bool _disposed;
-		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
+		readonly List<(object Group, IItemsViewSource Items)> _groups = new();
 
 		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController)
 		{
 			_collectionViewController = new(collectionViewController);
-			_groupSource = groupSource as IList ?? new ListSource(groupSource);
-
-			if (_groupSource is INotifyCollectionChanged incc)
+			if (BindingBase.TryGetSynchronizedCollection(groupSource, out var context))
 			{
-				incc.CollectionChanged += CollectionChanged;
+				_synchronized = true;
+				_observedSource = groupSource;
+				context.Callback(groupSource, context.Context, InitializeSynchronizedGroups, false);
+			}
+			else
+			{
+				_groupSource = groupSource as IList ?? new ListSource(groupSource);
+				_observedSource = _groupSource;
+				Subscribe();
 			}
 
 			_groupCount = GroupsCount();
 			ResetGroupTracking();
+		}
+
+		void InitializeSynchronizedGroups()
+		{
+			_groupSource = CopyGroups(_observedSource);
+			Subscribe();
+		}
+
+		void Subscribe()
+		{
+			if (_observedSource is INotifyCollectionChanged incc)
+				incc.CollectionChanged += CollectionChanged;
+		}
+
+		static List<object> CopyGroups(IEnumerable source)
+		{
+			var groups = new List<object>();
+			foreach (var group in source)
+				groups.Add(group);
+			return groups;
 		}
 
 		public object this[NSIndexPath indexPath]
@@ -63,7 +91,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			for (int i = 0; i < _groupSource.Count; i++)
 			{
-				var j = IndexInGroup(item, _groupSource[i]);
+				var j = IndexInGroup(item, i);
 
 				if (j == -1)
 				{
@@ -78,13 +106,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public object Group(NSIndexPath indexPath)
 		{
+			if (_synchronized && (uint)indexPath.Section >= (uint)_groupSource.Count)
+				return null;
+
 			return _groupSource[indexPath.Section];
 		}
 
 		public IItemsViewSource GroupItemsViewSource(NSIndexPath indexPath)
 		{
-			return _groups[indexPath.Section];
+			var group = Group(indexPath);
+			return GetTrackedItems(indexPath.Section, group);
 		}
+
+		IItemsViewSource GetTrackedItems(int groupIndex, object group) =>
+			(uint)groupIndex < (uint)_groups.Count && ReferenceEquals(group, _groups[groupIndex].Group)
+				? _groups[groupIndex].Items
+				: null;
 
 		public int ItemCountInGroup(nint group)
 		{
@@ -108,7 +145,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disposing)
 			{
 				ClearGroupTracking();
-				if (_groupSource is INotifyCollectionChanged incc)
+				if (_observedSource is INotifyCollectionChanged incc)
 				{
 					incc.CollectionChanged -= CollectionChanged;
 				}
@@ -119,7 +156,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
-				_groups[n].Dispose();
+				_groups[n].Items?.Dispose();
 				_groups.RemoveAt(n);
 			}
 		}
@@ -135,10 +172,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var group = _groupSource[n];
 
-				if (group is INotifyCollectionChanged && group is IEnumerable list && group is not string)
+				if (group is IEnumerable list && group is not string)
 				{
-					_groups.Add(new ObservableItemsSource(list, controller, n));
+					if (group is INotifyCollectionChanged)
+					{
+						_groups.Add((group, new ObservableItemsSource(list, controller, n)));
+						continue;
+					}
+
+					if (BindingBase.TryGetSynchronizedCollection(list, out _))
+					{
+						_groups.Add((group, new ListSource(list)));
+						continue;
+					}
 				}
+
+				_groups.Add((group, null));
 			}
 		}
 
@@ -149,7 +198,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (!ApplicationModel.MainThread.IsMainThread)
+			if (_synchronized)
+			{
+				// Capture the groups at this notification, but build child sources
+				// on the UI thread after leaving the writer's call stack.
+				var groups = CopyGroups(_observedSource);
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => CollectionChanged(args, groups));
+			}
+			else if (!ApplicationModel.MainThread.IsMainThread)
 			{
 				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args));
 			}
@@ -159,18 +215,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, IList groups = null)
 		{
-			if (!_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			// For Remove and Reset, the source has already changed while UICollectionView still has its old sections.
-			if (args.Action != NotifyCollectionChangedAction.Remove && args.Action != NotifyCollectionChangedAction.Reset)
+			if (groups == null && args.Action is not (NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset))
 			{
 				UpdateSection(collectionView);
 			}
+
+			if (groups != null)
+				_groupSource = groups;
 
 			switch (args.Action)
 			{
@@ -364,7 +423,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int GetGroupCount(int groupIndex)
 		{
-			switch (_groupSource[groupIndex])
+			if (_synchronized && (uint)groupIndex >= (uint)_groupSource.Count)
+				return 0;
+
+			var group = _groupSource[groupIndex];
+			if (group is IEnumerable source && BindingBase.TryGetSynchronizedCollection(source, out _))
+				return GetTrackedItems(groupIndex, group)?.ItemCount ?? 0;
+
+			switch (group)
 			{
 				case IList list:
 					return list.Count;
@@ -383,7 +449,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		object GetGroupItemAt(int groupIndex, int index)
 		{
-			switch (_groupSource[groupIndex])
+			if (_synchronized && (uint)groupIndex >= (uint)_groupSource.Count)
+				return null;
+
+			var group = _groupSource[groupIndex];
+			if (group is IEnumerable source && BindingBase.TryGetSynchronizedCollection(source, out _))
+			{
+				return GetTrackedItems(groupIndex, group) switch
+				{
+					ObservableItemsSource observable => observable[index],
+					IList snapshot when (uint)index < (uint)snapshot.Count => snapshot[index],
+					_ => null
+				};
+			}
+
+			switch (group)
 			{
 				case IList list:
 					return list[index];
@@ -404,8 +484,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return null;
 		}
 
-		int IndexInGroup(object item, object group)
+		int IndexInGroup(object item, int groupIndex)
 		{
+			var group = _groupSource[groupIndex];
+			if (group is IEnumerable source && BindingBase.TryGetSynchronizedCollection(source, out _))
+			{
+				return GetTrackedItems(groupIndex, group) switch
+				{
+					ObservableItemsSource observable => observable.IndexOf(item),
+					IList snapshot => snapshot.IndexOf(item),
+					_ => -1
+				};
+			}
+
 			switch (group)
 			{
 				case IList list:
