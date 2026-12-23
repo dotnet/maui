@@ -13,10 +13,11 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 /// <remarks>
 /// The runtime order is mirrored: the value is kept when its type is the property type; then
 /// <c>SimpleConvertTypes</c> (numeric widening and <c>ToString()</c> of primitives); then the known type converters
-/// (left to the runtime); then assignability (nothing to convert); then implicit operators or, when the app doesn't
-/// look them up with reflection, type converters; then <c>ToStringValueConverter</c> for a <see cref="string"/> property.
-/// Of the implicit operators only Color to Brush is converted: <c>BrushTypeConverter</c> applies the same operator.
-/// Anything else is left to the runtime.
+/// (left to the runtime, except <c>ImageSourceConverter</c>, which reads a string with the same
+/// <c>ImageSource.FromFileOrUri</c> as the string operator); then assignability (nothing to convert); then implicit operators
+/// or, when the app doesn't look them up with reflection, type converters; then <c>ToStringValueConverter</c> for a
+/// <see cref="string"/> property. Of the implicit operators only Color to Brush is converted: <c>BrushTypeConverter</c>
+/// applies the same operator. The runtime keeps null in both. Anything else is left to the runtime.
 /// </remarks>
 public static class TargetTypeConversion
 {
@@ -120,11 +121,12 @@ public static class TargetTypeConversion
 
 		return true;
 	}
-	// Color is immutable, and its Brush operator returns a Brush for every Color.
+
 	static bool IsStringToImageSource(ITypeSymbol fromType, ITypeSymbol toType)
 		=> fromType.SpecialType == SpecialType.System_String
 			&& toType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName() == "global::Microsoft.Maui.Controls.ImageSource";
 
+	// Color is immutable, and its Brush operator returns a Brush for every Color.
 	static bool IsColorToBrush(ITypeSymbol fromType, ITypeSymbol toType)
 		=> fromType.ToFQName() == "global::Microsoft.Maui.Graphics.Color"
 			&& toType.ToFQName() == "global::Microsoft.Maui.Controls.Brush";
