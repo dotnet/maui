@@ -96,9 +96,11 @@ namespace Microsoft.Maui.Platform
 			state.Layer.SetBorderShape(state.Shape);
 			state.Layer.SetNeedsDisplay();
 
-			if (platformView is IInputBorderTextField borderTextField && state.OriginalBorderStyle is not null)
+			if (platformView is IInputBorderTextField borderTextField)
 			{
-				var horizontal = (nfloat)(RoundedRectHorizontalTextInset + thickness);
+				// Keep the text where the rounded-rect style had it, and clear of the stroke.
+				var nativeInset = state.OriginalBorderStyle == UITextBorderStyle.RoundedRect ? RoundedRectHorizontalTextInset : 0d;
+				var horizontal = (nfloat)(nativeInset + thickness);
 				borderTextField.UpdateInputBorder(state.Shape, new UIEdgeInsets(0, horizontal, 0, horizontal));
 			}
 
