@@ -8,12 +8,11 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// <summary>
 	/// Provides a XAML markup extension that creates a binding with different values for light and dark themes.
 	/// </summary>
-	/// <remarks>A keyed binding in a resource dictionary can be applied with a dynamic resource.</remarks>
 	[ContentProperty(nameof(Default))]
 	[RequireService(
 		[typeof(IProvideValueTarget),
 		 typeof(IValueConverterProvider),
-		 typeof(XamlLineInfo),
+		 typeof(IXmlLineInfoProvider),
 		 typeof(IConverterOptions)])]
 	public class AppThemeBindingExtension : IMarkupExtension<BindingBase>
 	{
@@ -87,22 +86,9 @@ namespace Microsoft.Maui.Controls.Xaml
 				bp = valueProvider.TargetProperty as BindableProperty;
 				pi = valueProvider.TargetProperty as PropertyInfo;
 			}
-			propertyType = bp?.ReturnType ?? pi?.PropertyType;
-			if (propertyType is null)
-			{
-				// A keyed binding in a resource dictionary has no target property until a dynamic resource applies it.
-				if (valueProvider.TargetObject is not ResourceDictionary)
-					throw new InvalidOperationException("Cannot determine property to provide the value for.");
-
-				var keyedBinding = new AppThemeBinding();
-				if (_haslight)
-					keyedBinding.Light = Light;
-				if (_hasdark)
-					keyedBinding.Dark = Dark;
-				if (_hasdefault)
-					keyedBinding.Default = Default;
-				return keyedBinding;
-			}
+			propertyType = bp?.ReturnType
+							  ?? pi?.PropertyType
+							  ?? throw new InvalidOperationException("Cannot determine property to provide the value for.");
 
 			var converterProvider = serviceProvider?.GetService<IValueConverterProvider>();
 
