@@ -73,7 +73,11 @@ namespace Microsoft.Maui.Graphics.Text
 					var paragraph = new AttributedText(line, runs);
 					paragraphs.Add(paragraph);
 
-					start += length + 1;
+					start += length;
+					if (start < attributedText.Text.Length && attributedText.Text[start] == '\r')
+						start++;
+					if (start < attributedText.Text.Length && attributedText.Text[start] == '\n')
+						start++;
 				}
 			}
 

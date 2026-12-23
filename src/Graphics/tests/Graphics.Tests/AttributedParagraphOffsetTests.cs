@@ -1,0 +1,38 @@
+using Microsoft.Maui.Graphics.Text;
+using Xunit;
+
+namespace Microsoft.Maui.Graphics.Tests;
+
+public class AttributedParagraphOffsetTests
+{
+	[Theory]
+	[InlineData("\r\n")]
+	[InlineData("\n")]
+	[InlineData("\r")]
+	public void ParagraphStylesUseOriginalNewlineLength(string newline)
+	{
+		var text = "One" + newline + "Two" + newline + "Three";
+		var run = new AttributedTextRun(3 + newline.Length, 3, new TextAttributes { [TextAttribute.Bold] = "True" });
+		var paragraphs = new AttributedText(text, new[] { run }).CreateParagraphs();
+		Assert.Equal(3, paragraphs.Count);
+		var actual = Assert.Single(paragraphs[1].Runs);
+		Assert.Equal(0, actual.Start);
+		Assert.Equal(3, actual.Length);
+		Assert.Empty(paragraphs[0].Runs);
+		Assert.Empty(paragraphs[2].Runs);
+	}
+
+	[Fact]
+	public void MixedNewlinesAndEmptyParagraphsKeepOffsets()
+	{
+		const string text = "One\r\n\rTwo\nThree";
+		var run = new AttributedTextRun(10, 5, new TextAttributes { [TextAttribute.Italic] = "True" });
+		var paragraphs = new AttributedText(text, new[] { run }).CreateParagraphs();
+		Assert.Equal(4, paragraphs.Count);
+		Assert.Equal("", paragraphs[1].Text);
+		Assert.Equal("Three", paragraphs[3].Text);
+		var actual = Assert.Single(paragraphs[3].Runs);
+		Assert.Equal(0, actual.Start);
+		Assert.Equal(5, actual.Length);
+	}
+}
