@@ -84,7 +84,7 @@ sealed class GenericResourceLookup
 static class GenericResources
 {
 	internal const string DefaultPath = "Themes/Generic.xaml";
-	const string RegistryTypeName = "Microsoft.Maui.Controls.Internals.GenericResourceRegistry";
+	internal const string RegistryTypeName = "Microsoft.Maui.Controls.Internals.GenericResourceRegistry";
 	internal const string AttributeTypeName = "Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute";
 	const string GeneratedNamespace = "__XamlGeneratedCode__";
 	const string ModuleInitializerTypeName = "System.Runtime.CompilerServices.ModuleInitializerAttribute";

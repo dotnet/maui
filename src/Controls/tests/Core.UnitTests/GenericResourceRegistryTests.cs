@@ -71,6 +71,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ApplicationResourceCanComeFromAMergeWithinASourcedDictionary()
+		{
+			var wrapper = new ResourceDictionary();
+			wrapper.MergedDictionaries.Add(Dictionary("GenericRegistry.Nested", Colors.Red));
+			var generic = new ResourceDictionary();
+			generic.SetSource(new Uri("Wrapper.xaml", UriKind.Relative), wrapper);
+			GenericResourceRegistry.Register(() => generic, isApplication: true);
+
+			Assert.Equal(Colors.Red, GenericResourceRegistry.GetApplicationResource("GenericRegistry.Nested"));
+		}
+
+		[Fact]
 		public void DynamicResourceFallsBackToGeneric()
 		{
 			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Dynamic", Colors.Red), isApplication: true);

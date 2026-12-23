@@ -1790,6 +1790,9 @@ internal class KnownMarkups
 			|| context.ProjectItem.IsGeneric)
 			return false;
 
+		if (context.Compilation.GetTypeByMetadataName(GenericResources.RegistryTypeName)?.GetMembers("GetApplicationResource").Length is not > 0)
+			return false;
+
 		var resourceDictionaryType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
 		if (resourceDictionaryType is null || context.RootType.InheritsFrom(resourceDictionaryType, context))
 			return false;
@@ -1822,7 +1825,7 @@ internal class KnownMarkups
 			return false;
 
 		returnType = resourceType;
-		value = $"({resourceType.ToFQDisplayString()})global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources[{SymbolDisplay.FormatLiteral(key, true)}]";
+		value = $"({resourceType.ToFQDisplayString()})global::{GenericResources.RegistryTypeName}.GetApplicationResource({SymbolDisplay.FormatLiteral(key, true)})";
 		return true;
 	}
 

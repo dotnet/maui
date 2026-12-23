@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
@@ -53,6 +54,14 @@ namespace Microsoft.Maui.Controls.Internals
 			=> s_application is { } entry && entry.TryGetResources(out var resources)
 				? resources
 				: throw new InvalidOperationException("The application's Generic.xaml resource dictionary is not available.");
+
+		/// <summary>Gets a resource from the application's Generic.xaml, including its sourced and merged dictionaries.</summary>
+		/// <param name="key">The resource key.</param>
+		/// <exception cref="KeyNotFoundException">The dictionary and its merges do not contain the key.</exception>
+		public static object GetApplicationResource(string key)
+			=> ApplicationResources.TryGetValue(key, out var value)
+				? value
+				: throw new KeyNotFoundException($"The application's Generic.xaml does not contain the key '{key}'.");
 
 		internal static bool TryGetValue(string key, [NotNullWhen(true)] out object? value)
 			=> TryGetValueAndSource(key, out value, out _);
