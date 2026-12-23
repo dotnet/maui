@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
+    <TargetFrameworks>$(_MauiDotNetTfm)-ios;$(_MauiDotNetTfm)-maccatalyst</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <SingleProject>true</SingleProject>
+    <AssemblyName>Microsoft.Maui.Benchmarks.Apple</AssemblyName>
+    <RootNamespace>Benchmarks.Apple</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <ApplicationTitle>MauiBenchmarks</ApplicationTitle>
+    <ApplicationId>com.microsoft.maui.benchmarks</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="$(TargetFramework.Contains('-maccatalyst'))">maccatalyst-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="$(TargetFramework.Contains('-ios')) and '$(RuntimeIdentifier)' == ''">iossimulator-arm64</RuntimeIdentifier>
+    <!-- BenchmarkDotNet's in-process toolchain uses reflection over the benchmark types. -->
+    <MtouchLink>None</MtouchLink>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="BenchmarkDotNet.Attributes" />
+    <Using Include="BenchmarkDotNet.Configs" />
+    <Using Include="BenchmarkDotNet.Exporters" />
+    <Using Include="BenchmarkDotNet.Jobs" />
+    <Using Include="BenchmarkDotNet.Loggers" />
+    <Using Include="BenchmarkDotNet.Order" />
+    <Using Include="BenchmarkDotNet.Running" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.13.10" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The scenarios and items are shared with the Android rebind suite. -->
+    <Compile Include="..\Benchmarks.Droid\RebindTemplates.cs" Link="Shared\RebindTemplates.cs" />
+    <Compile Include="..\Benchmarks.Droid\RebindItem.cs" Link="Shared\RebindItem.cs" />
+    <MauiImage Include="Resources\Images\*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Controls\src\Core\Controls.Core.csproj" />
+    <ProjectReference Include="..\..\..\Controls\src\Xaml\Controls.Xaml.csproj" />
+    <ProjectReference Include="..\..\src\Core.csproj" />
+  </ItemGroup>
+  <Import Project="$(MauiSrcDirectory)Maui.InTree.props" Condition=" '$(UseMaui)' != 'true' " />
+  <Import Project="$(MauiSrcDirectory)Maui.InTree.targets" Condition=" '$(UseMaui)' != 'true' " />
+</Project>
