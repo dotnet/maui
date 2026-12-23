@@ -398,7 +398,7 @@ namespace Microsoft.Maui.Controls.Platform
 				else
 				{
 					bool handled = OnTouchEvent(e.Event);
-					e.Handled = Control?.Focusable is not true && handled;
+					e.Handled = Element is not (Entry or Editor) && handled;
 				}
 			}
 		}
