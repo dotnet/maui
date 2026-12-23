@@ -69,6 +69,10 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 			public double Level => GetValue(LevelProperty);
 			public string OpaqueMode => GetValue(OpaqueModeProperty);
 			public string Caption => GetValue(CaptionProperty);
+			public static readonly BindableProperty<ImageSource> IconProperty = BindableProperty<ImageSource>.Create(nameof(Icon), typeof(Gauge));
+			public static readonly BindableProperty<string> UnitProperty = BindableProperty<string>.Create(nameof(Unit), typeof(Gauge));
+			public ImageSource Icon => GetValue(IconProperty);
+			public string Unit => GetValue(UnitProperty);
 		}
 
 		[XamlProcessing(XamlInflator.SourceGen)]
@@ -227,6 +231,10 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Image Source=\"{Binding Link}\" />")]
 	// A TwoWay binding would convert the value of the property back.
 	[InlineData("<Image Source=\"{Binding Name, Mode=TwoWay}\" />")]
+	// A strict property of another assembly takes values of its type only, so the runtime doesn't convert to it.
+	[InlineData("<local:Gauge Icon=\"{Binding Name}\" />")]
+	[InlineData("<local:Gauge Unit=\"{Binding Count}\" />")]
+	[InlineData("<local:Gauge><local:Gauge.Style><Style TargetType=\"local:Gauge\"><Setter Property=\"Unit\" Value=\"{Binding Count}\" /></Style></local:Gauge.Style></local:Gauge>")]
 	// The initializer of OpaqueModeProperty doesn't tell its default mode, which the TypedBinding resolves.
 	[InlineData("<local:Gauge OpaqueMode=\"{Binding Name}\" />")]
 	public void OtherBindingsCreateATypedBinding(string control)
