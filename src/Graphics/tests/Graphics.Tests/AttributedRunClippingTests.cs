@@ -48,4 +48,25 @@ public class AttributedRunClippingTests
 		source.CreateParagraphRun(5, 5, second, next);
 		Assert.Equal(5, Assert.Single(second).Length);
 	}
+
+	[Fact]
+	public void SpanningRunDoesNotHideOverlappingStyles()
+	{
+		var source = new AttributedText("abcdefghijklmnopqrst", new[]
+		{
+			new AttributedTextRun(2, 16, new TextAttributes { [TextAttribute.Bold] = "True" }),
+			new AttributedTextRun(8, 4, new TextAttributes { [TextAttribute.Italic] = "True" })
+		});
+		var first = new List<IAttributedTextRun>();
+		var next = source.CreateParagraphRun(5, 5, first);
+		Assert.Equal(0, next);
+		Assert.Equal(2, first.Count);
+		Assert.Equal(3, first[1].Start);
+		Assert.Equal(2, first[1].Length);
+		var second = new List<IAttributedTextRun>();
+		source.CreateParagraphRun(10, 5, second, next);
+		Assert.Equal(2, second.Count);
+		Assert.Equal(0, second[1].Start);
+		Assert.Equal(2, second[1].Length);
+	}
 }

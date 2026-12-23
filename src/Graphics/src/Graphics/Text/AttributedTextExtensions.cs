@@ -97,6 +97,7 @@ namespace Microsoft.Maui.Graphics.Text
 
 			var end = start + length;
 			var index = startIndexForSearch;
+			var nextIndex = text.Runs.Count;
 
 			do
 			{
@@ -104,7 +105,7 @@ namespace Microsoft.Maui.Graphics.Text
 
 				// If the run is after the end index, then we can go ahead and return
 				if (end <= run.Start)
-					return index;
+					return Math.Min(index, nextIndex);
 
 				if (run.Intersects(start, length))
 				{
@@ -115,12 +116,12 @@ namespace Microsoft.Maui.Graphics.Text
 
 				// A run extending beyond this paragraph must be considered again for the next one.
 				if (run.GetEnd() > end)
-					return index;
+					nextIndex = Math.Min(index, nextIndex);
 
 				index++;
 			} while (index < text.Runs.Count);
 
-			return index;
+			return nextIndex;
 		}
 
 		public static IList<AttributedTextBlock> CreateBlocks(this IAttributedText text)
