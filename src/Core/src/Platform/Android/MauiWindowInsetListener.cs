@@ -306,7 +306,10 @@ namespace Microsoft.Maui.Platform
 			if (IsImeAnimating)
 			{
 				// Resize views bypass the gate but still need per-frame insets while the IME closes.
-				_imeAnimationViews.Add(v);
+				if (!_viewsAttachedDuringImeAnimation.Remove(v) && v is ICrossPlatformLayoutBacking)
+				{
+					_imeAnimationViews.Add(v);
+				}
 
 				// The exemption is one-shot: it exists to give a freshly attached view its initial
 				// padding, and after this first successful apply the view is correct and gets gated
