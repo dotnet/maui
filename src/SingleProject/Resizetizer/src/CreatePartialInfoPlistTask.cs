@@ -5,8 +5,7 @@ using Microsoft.Build.Utilities;
 
 namespace Microsoft.Maui.Resizetizer
 {
-	[MSBuildMultiThreadableTask]
-	public class CreatePartialInfoPlistTask : MauiTask
+	public class CreatePartialInfoPlistTask : Task
 	{
 		public ITaskItem[] CustomFonts { get; set; }
 
@@ -34,11 +33,11 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			try
 			{
-				Directory.CreateDirectory(TaskEnvironment.GetAbsolutePath(IntermediateOutputPath));
+				Directory.CreateDirectory(IntermediateOutputPath);
 
 				var plistFilename = Path.Combine(IntermediateOutputPath, PlistName ?? "PartialInfo.plist");
 
-				using (var f = File.CreateText(TaskEnvironment.GetAbsolutePath(plistFilename)))
+				using (var f = File.CreateText(plistFilename))
 				{
 					f.WriteLine(plistHeader);
 
@@ -49,7 +48,9 @@ namespace Microsoft.Maui.Resizetizer
 
 						foreach (var font in CustomFonts)
 						{
-							f.WriteLine("	<string>" + Path.GetFileName(font.ItemSpec) + "</string>");
+							var fontFile = new FileInfo(font.ItemSpec);
+
+							f.WriteLine("	<string>" + fontFile.Name + "</string>");
 						}
 
 						f.WriteLine("  </array>");

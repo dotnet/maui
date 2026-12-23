@@ -8,22 +8,20 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	public static class RadioButtonGroup
 	{
-		[BindableProperty<RadioButtonGroupController>]
 		static readonly BindableProperty RadioButtonGroupControllerProperty =
-			BindableProperty<RadioButtonGroupController>.CreateCompatible("RadioButtonGroupController", typeof(Maui.ILayout), default(RadioButtonGroupController),
+			BindableProperty.CreateAttached("RadioButtonGroupController", typeof(RadioButtonGroupController), typeof(Maui.ILayout), default(RadioButtonGroupController),
 			defaultValueCreator: (b) => new RadioButtonGroupController(b as Maui.ILayout),
-			propertyChanged: (b, o, n) => OnControllerChanged(b, o, n));
+			propertyChanged: (b, o, n) => OnControllerChanged(b, (RadioButtonGroupController)o, (RadioButtonGroupController)n));
 
 		static RadioButtonGroupController GetRadioButtonGroupController(BindableObject b)
 		{
-			return b.GetValue((BindableProperty<RadioButtonGroupController>)RadioButtonGroupControllerProperty);
+			return (RadioButtonGroupController)b.GetValue(RadioButtonGroupControllerProperty);
 		}
 
 		/// <summary>Bindable property for attached property <c>GroupName</c>.</summary>
-		[BindableProperty<string>]
 		public static readonly BindableProperty GroupNameProperty =
-			BindableProperty<string>.CreateCompatible("GroupName", typeof(Maui.ILayout), null,
-			propertyChanged: (b, o, n) => { GetRadioButtonGroupController(b).GroupName = n; });
+			BindableProperty.Create("GroupName", typeof(string), typeof(Maui.ILayout), null,
+			propertyChanged: (b, o, n) => { GetRadioButtonGroupController(b).GroupName = (string)n; });
 
 		/// <summary>
 		/// Gets the group name for the specified layout, used to logically group radio buttons.
@@ -32,7 +30,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The group name assigned to the layout.</returns>
 		public static string GetGroupName(BindableObject b)
 		{
-			return b.GetValue((BindableProperty<string>)GroupNameProperty);
+			return (string)b.GetValue(GroupNameProperty);
 		}
 
 		/// <summary>
@@ -42,13 +40,12 @@ namespace Microsoft.Maui.Controls
 		/// <param name="groupName">The group name to assign.</param>
 		public static void SetGroupName(BindableObject bindable, string groupName)
 		{
-			bindable.SetValue((BindableProperty<string>)GroupNameProperty, groupName);
+			bindable.SetValue(GroupNameProperty, groupName);
 		}
 
 		/// <summary>Bindable property for attached property <c>SelectedValue</c>.</summary>
-		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty SelectedValueProperty =
-			BindableProperty<object>.CreateCompatible("SelectedValue", typeof(Maui.ILayout), null,
+			BindableProperty.Create("SelectedValue", typeof(object), typeof(Maui.ILayout), null,
 			defaultBindingMode: BindingMode.TwoWay,
 			propertyChanged: (b, o, n) => { GetRadioButtonGroupController(b).SelectedValue = n; });
 

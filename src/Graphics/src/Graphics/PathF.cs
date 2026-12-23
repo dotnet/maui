@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Graphics
 	/// Paths that start with <see cref="LineTo(PointF)"/> operations will automatically create an initial MoveTo operation.
 	/// </para>
 	/// </remarks>
-	public partial class PathF : IDisposable
+	public class PathF : IDisposable
 	{
 		private const float K_RATIO = 0.551784777779014f; // ideal ratio of cubic Bezier points for a quarter circle
 
@@ -32,8 +32,6 @@ namespace Microsoft.Maui.Graphics
 
 		private object _platformPath;
 		private RectF? _cachedBounds;
-		private bool _cachedBoundsAreExact;
-		private int _version;
 
 		private PathF(List<PointF> points, List<float> arcSizes, List<bool> arcClockwise, List<PathOperation> operations, int subPathCount)
 		{
@@ -378,7 +376,7 @@ namespace Microsoft.Maui.Graphics
 		/// </remarks>
 		public void Close()
 		{
-			if (!Closed)
+			if (_subPathCount > 0 && !Closed)
 			{
 				_subPathsClosed.RemoveAt(_subPathCount - 1);
 				_subPathsClosed.Add(true);
@@ -393,11 +391,12 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		public void Open()
 		{
-			if (_operations[_operations.Count - 1] == PathOperation.Close)
+			var lastOperation = _operations.Count - 1;
+			if (lastOperation >= 0 && _operations[lastOperation] == PathOperation.Close)
 			{
-				_subPathsClosed.RemoveAt(_subPathCount - 1);
-				_subPathsClosed.Add(false);
-				_operations.RemoveAt(_operations.Count - 1);
+				if (_subPathCount > 0 && !IsEmptyClose(lastOperation))
+					_subPathsClosed[_subPathCount - 1] = false;
+				_operations.RemoveAt(lastOperation);
 			}
 
 			Invalidate();
@@ -919,35 +918,36 @@ namespace Microsoft.Maui.Graphics
 			return null;
 		}
 
+		void RebuildSubPathState()
+		{
+			_subPathCount = 0;
+			_subPathsClosed.Clear();
+			for (var i = 0; i < _operations.Count; i++)
+			{
+				var operation = _operations[i];
+				if (operation == PathOperation.Move ||
+					(operation == PathOperation.Arc && (i == 0 || _operations[i - 1] == PathOperation.Close)))
+				{
+					_subPathCount++;
+					_subPathsClosed.Add(false);
+				}
+				else if (operation == PathOperation.Close && _subPathCount > 0 && !IsEmptyClose(i))
+				{
+					_subPathsClosed[_subPathCount - 1] = true;
+				}
+			}
+		}
+
+		// Deleting the only arc in a closed figure leaves its Close available to Open(), but no geometry.
+		bool IsEmptyClose(int index) => index == 0 || _operations[index - 1] == PathOperation.Close;
+
 		private void RemoveAllAfter(int pointIndex, int segmentIndex, int arcIndex, int arcClockwiseIndex)
 		{
 			_points.RemoveRange(pointIndex, _points.Count - pointIndex);
 			_operations.RemoveRange(segmentIndex, _operations.Count - segmentIndex);
 			_arcAngles.RemoveRange(arcIndex, _arcAngles.Count - arcIndex);
 			_arcClockwise.RemoveRange(arcClockwiseIndex, _arcClockwise.Count - arcClockwiseIndex);
-
-			_subPathCount = 0;
-			_subPathsClosed.Clear();
-
-			foreach (var operation in _operations)
-			{
-				if (operation == PathOperation.Move)
-				{
-					_subPathCount++;
-					_subPathsClosed.Add(false);
-				}
-				else if (operation == PathOperation.Close)
-				{
-					_subPathsClosed.RemoveAt(_subPathCount);
-					_subPathsClosed.Add(true);
-				}
-			}
-
-			if (_subPathCount > 0)
-			{
-				_subPathCount--;
-			}
-
+			RebuildSubPathState();
 			Invalidate();
 		}
 
@@ -1052,6 +1052,7 @@ namespace Microsoft.Maui.Graphics
 								}
 							}
 
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1063,6 +1064,7 @@ namespace Microsoft.Maui.Graphics
 						{
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1075,6 +1077,7 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1088,6 +1091,7 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1097,12 +1101,29 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							_points.RemoveAt(pointIndex);
-							_points.RemoveAt(pointIndex);
-							_operations.RemoveAt(segmentIndex);
-							_arcAngles.RemoveAt(arcIndex);
-							_arcAngles.RemoveAt(arcIndex);
+							var keepFigureStart = false;
+							if ((segmentIndex == 0 || _operations[segmentIndex - 1] == PathOperation.Close) &&
+								segmentIndex + 1 < _operations.Count)
+							{
+								var nextOperation = _operations[segmentIndex + 1];
+								keepFigureStart = nextOperation is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
+							}
+
+							if (keepFigureStart)
+							{
+								_points[pointIndex] = GetArcPoint(pointIndex, arcIndex + 1);
+								_points.RemoveAt(pointIndex + 1);
+								_operations[segmentIndex] = PathOperation.Move;
+							}
+							else
+							{
+								_points.RemoveRange(pointIndex, 2);
+								_operations.RemoveAt(segmentIndex);
+							}
+
+							_arcAngles.RemoveRange(arcIndex, 2);
 							_arcClockwise.RemoveAt(arcClockwiseIndex);
+							RebuildSubPathState();
 							return;
 						}
 
@@ -1114,12 +1135,29 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							_operations.RemoveAt(segmentIndex);
+							var end = segmentIndex + 1;
+							if (!IsEmptyClose(segmentIndex))
+							{
+								// Don't let an empty Close take the place of the real one.
+								while (end < _operations.Count && _operations[end] == PathOperation.Close)
+									end++;
+							}
+
+							_operations.RemoveRange(segmentIndex, end - segmentIndex);
+							RebuildSubPathState();
 							return;
 						}
 					}
 				}
 			}
+		}
+
+		PointF GetArcPoint(int pointIndex, int angleIndex)
+		{
+			var topLeft = _points[pointIndex];
+			var bottomRight = _points[pointIndex + 1];
+			return GeometryUtil.EllipseAngleToPoint(topLeft.X, topLeft.Y,
+				bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, -_arcAngles[angleIndex]);
 		}
 
 		/// <summary>
@@ -1255,7 +1293,7 @@ namespace Microsoft.Maui.Graphics
 				}
 				else if (operation == PathOperation.Close)
 				{
-					path.Close();
+					path?.Close();
 					path = null;
 				}
 			}
@@ -1279,8 +1317,13 @@ namespace Microsoft.Maui.Graphics
 			var arcClockwise = new List<bool>(_arcClockwise);
 			arcClockwise.Reverse();
 
-			var operations = new List<PathOperation>(_operations);
-			operations.Reverse();
+			var operations = new List<PathOperation>(_operations.Count);
+			for (var i = _operations.Count - 1; i >= 0; i--)
+			{
+				var operation = _operations[i];
+				if (operation != PathOperation.Close || !IsEmptyClose(i))
+					operations.Add(operation);
+			}
 
 			var segmentClosed = false;
 			var segmentStart = -1;
@@ -1622,19 +1665,11 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		/// <summary>
-		/// Gets a number that changes whenever the path is invalidated, which every change to the path does.
-		/// Lets platform canvases reuse what they built from a path until it changes.
-		/// </summary>
-		internal int Version => _version;
-
-		/// <summary>
 		/// Clears cached bounds and releases any native platform path.
 		/// </summary>
 		public void Invalidate()
 		{
-			_version++;
 			_cachedBounds = null;
-			_cachedBoundsAreExact = false;
 			ReleaseNative();
 		}
 
@@ -1804,7 +1839,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			get
 			{
-				if (_cachedBounds != null && _cachedBoundsAreExact)
+				if (_cachedBounds != null)
 					return (RectF)_cachedBounds;
 
 #if IOS || MACCATALYST || __IOS__
@@ -1816,10 +1851,9 @@ namespace Microsoft.Maui.Graphics
 
 				_cachedBounds = Platform.GraphicsExtensions.AsRectangleF(cgPath.PathBoundingBox);
 #else
-				_cachedBounds = GetBoundsByExtrema();
+				_cachedBounds = GetBoundsByFlattening();
 #endif
 
-				_cachedBoundsAreExact = true;
 				return (RectF)_cachedBounds;
 			}
 		}
@@ -1834,8 +1868,36 @@ namespace Microsoft.Maui.Graphics
 			if (_cachedBounds != null)
 				return (RectF)_cachedBounds;
 
-			_cachedBounds = CalculateBounds(false, flatness);
-			_cachedBoundsAreExact = false;
+			var path = GetFlattenedPath(flatness, true);
+
+			float l = 0f;
+			float t = 0f;
+			float r = l;
+			float b = t;
+
+			// Make sure the path actually has points in it.
+			if (path != null && path.Count > 0)
+			{
+				l = path[0].X;
+				t = path[0].Y;
+				r = l;
+				b = t;
+
+				for (int i = 1; i < path.Count; i++)
+				{
+					var point = path[i];
+					if (point.X < l)
+						l = point.X;
+					if (point.Y < t)
+						t = point.Y;
+					if (point.X > r)
+						r = point.X;
+					if (point.Y > b)
+						b = point.Y;
+				}
+			}
+
+			_cachedBounds = new RectF(l, t, r - l, b - t);
 			return (RectF)_cachedBounds;
 		}
 
@@ -1896,6 +1958,9 @@ namespace Microsoft.Maui.Graphics
 							flattenedPath.LineTo(point);
 						break;
 					case PathOperation.Close:
+						if (IsEmptyClose(i))
+							break;
+
 						flattenedPath.Close();
 						if (!includeSubPaths)
 						{
@@ -1934,11 +1999,72 @@ namespace Microsoft.Maui.Graphics
 
 		private void FlattenCubicSegment(int index, double flatness, List<PointF> curvePoints, List<PointF> flattenedPoints)
 		{
-			Span<PointF> curve = stackalloc PointF[4];
-			for (var i = 0; i < 4; i++)
-				curve[i] = curvePoints[index + i];
-			var sink = new ListPointSink(flattenedPoints);
-			FlattenCubicSegment(curve, flatness, ref sink);
+			int i, k;
+			var numberOfPoints = 1;
+			var vectors = new Vector2[4];
+
+			double rCurve = 0;
+
+			for (i = index + 1; i <= index + 2; i++)
+			{
+				vectors[0] = (GetPointAsVector(curvePoints, i - 1) + GetPointAsVector(curvePoints, i + 1)) * 0.5f - GetPointAsVector(curvePoints, i);
+
+				double r = vectors[0].Length();
+
+				if (r > rCurve)
+					rCurve = r;
+			}
+
+			if (rCurve <= 0.5 * flatness)
+			{
+				var vector = GetPointAsVector(curvePoints, index + 3);
+				flattenedPoints.Add(new Point(vector.X, vector.Y));
+				return;
+			}
+
+			numberOfPoints = (int)(Math.Sqrt(rCurve / flatness)) + 3;
+			if (numberOfPoints > 1000)
+				numberOfPoints = 1000;
+
+			var d = 1.0f / numberOfPoints;
+
+			vectors[0] = GetPointAsVector(curvePoints, index);
+			for (i = 1; i <= 3; i++)
+			{
+				vectors[i] = DeCasteljau(curvePoints, index, i * d);
+				flattenedPoints.Add(new Point(vectors[i].X, vectors[i].Y));
+			}
+
+			for (i = 1; i <= 3; i++)
+				for (k = 0; k <= (3 - i); k++)
+					vectors[k] = vectors[k + 1] - vectors[k];
+
+			for (i = 4; i <= numberOfPoints; i++)
+			{
+				for (k = 1; k <= 3; k++)
+					vectors[k] += vectors[k - 1];
+
+				flattenedPoints.Add(new Point(vectors[3].X, vectors[3].Y));
+			}
+		}
+
+		private Vector2 DeCasteljau(List<PointF> curvePoints, int index, float t)
+		{
+			var s = 1.0f - t;
+
+			var vector0 = s * GetPointAsVector(curvePoints, index) + t * GetPointAsVector(curvePoints, index + 1);
+			var vector1 = s * GetPointAsVector(curvePoints, index + 1) + t * GetPointAsVector(curvePoints, index + 2);
+			var vector2 = s * GetPointAsVector(curvePoints, index + 2) + t * GetPointAsVector(curvePoints, index + 3);
+
+			vector0 = s * vector0 + t * vector1;
+			vector1 = s * vector1 + t * vector2;
+			return s * vector0 + t * vector1;
+		}
+
+		private Vector2 GetPointAsVector(List<PointF> curvePoints, int index)
+		{
+			var point = curvePoints[index];
+			return new Vector2(point.X, point.Y);
 		}
 	}
 }
