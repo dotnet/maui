@@ -349,20 +349,16 @@ internal class KnownMarkups
 			styleNode = markupNode.CollectionItems[0];
 
 		if (sourceNode != null && styleNode != null)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetSourceOrContent, node, null);
+			throw new XamlParseException("StyleSheet cannot specify both Source and inline content.", markupNode);
 
 		if (sourceNode == null && styleNode == null)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetNoSourceOrContent, node, null);
+			throw new XamlParseException("StyleSheet requires either Source or inline content.", markupNode);
 
 		if (styleNode != null && styleNode is not ValueNode)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetStyleNotALiteral, node, null);
+			throw new XamlParseException("StyleSheet inline content must be a literal.", (IXmlLineInfo)styleNode);
 
 		if (sourceNode != null && sourceNode is not ValueNode)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetSourceNotALiteral, node, null);
+			throw new XamlParseException("StyleSheet Source must be a literal.", (IXmlLineInfo)sourceNode);
 
 		if (styleNode != null)
 		{
@@ -871,8 +867,6 @@ internal class KnownMarkups
 		}
 		else
 		{
-			// no path
-			// TODO report diagnostic
 			return ".";
 		}
 	}
@@ -1263,7 +1257,6 @@ internal class KnownMarkups
 			node = GetParentElement(node);
 		}
 
-		//TODO report diagnostic
 		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"ReferenceExtension: Name '{name}' not found in any NameScope"));
 		value = string.Empty;
 		return false; // or throw an exception?

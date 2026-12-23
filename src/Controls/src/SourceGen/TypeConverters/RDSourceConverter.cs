@@ -51,15 +51,11 @@ class RDSourceConverter : ISGTypeConverter
 		{
 			var parts = value.Split([";assembly="], StringSplitOptions.RemoveEmptyEntries);
 			if (parts.Length < 2)
-			{
-				// Invalid format: missing assembly name after ;assembly=
-				return "default";
-			}
+				throw new XamlParseException($"ResourceDictionary Source '{value}' requires an assembly name after ';assembly='.", node);
 			value = parts[0];
 			var asmName = parts[1];
-			asm = context.Compilation.GetAssembly(asmName)!;
-
-			//FIXME if asm is null, reportDiagnostic
+			asm = context.Compilation.GetAssembly(asmName)
+				?? throw new XamlParseException($"ResourceDictionary Source '{value}' references assembly '{asmName}', which was not found.", node);
 		}
 		else
 			asm = context.RootType.ContainingAssembly;
