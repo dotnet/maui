@@ -394,6 +394,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 
+		[Fact(DisplayName = "Clearing the input border keeps a background removed in platform code removed")]
+		public async Task ClearingInputBorderKeepsRemovedBackgroundRemoved()
+		{
+			var entry = new EntryStub();
+			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
+			{
+				["RemoveNativeBackground"] = (handler, view) => handler.PlatformView.Background = null
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				Assert.Null(handler.PlatformView.Background);
+
+				entry.StrokeThickness = 2;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.NotNull(handler.PlatformView.Background);
+
+				entry.StrokeThickness = null;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.Null(handler.PlatformView.Background);
+			});
+		}
+
+		[Fact(DisplayName = "Clearing the input border restores the replaced native background")]
+		public async Task ClearingInputBorderRestoresReplacedNativeBackground()
+		{
+			var entry = new EntryStub();
+			var custom = new global::Android.Graphics.Drawables.ColorDrawable(AColor.Orange);
+			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
+			{
+				["CustomNativeBackground"] = (handler, view) => handler.PlatformView.Background = custom
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				Assert.Same(custom, handler.PlatformView.Background);
+
+				entry.Stroke = new SolidPaint(Colors.Red);
+				handler.UpdateValue(nameof(IInputBorder.Stroke));
+				Assert.NotSame(custom, handler.PlatformView.Background);
+
+				entry.Stroke = null;
+				handler.UpdateValue(nameof(IInputBorder.Stroke));
+				Assert.Same(custom, handler.PlatformView.Background);
+			});
+		}
+
 		[Fact(DisplayName = "PlaceholderColor Initializes Correctly")]
 		public async Task PlaceholderColorInitializesCorrectly()
 		{

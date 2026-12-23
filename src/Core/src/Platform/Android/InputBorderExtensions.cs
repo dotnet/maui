@@ -63,10 +63,23 @@ namespace Microsoft.Maui.Platform
 
 				current.OriginalPadding = (platformView.PaddingLeft, platformView.PaddingTop, platformView.PaddingRight, platformView.PaddingBottom);
 
+				// A MAUI background is rebuilt by UpdateBackground once the border is removed, so it is disposed here
+				// and the default "line" restored later. Anything else (no background, the theme's drawable or one set
+				// in platform code) is kept and put back as it was; the view, not the border, owns it.
+				if (previous is MauiDrawable or MauiLayerDrawable)
+				{
+					current.ReplacedBackground = ReplacedBackground.Maui;
+				}
+				else
+				{
+					current.ReplacedBackground = previous is null ? ReplacedBackground.None : ReplacedBackground.Native;
+					current.OriginalBackground = previous;
+				}
+
 				platformView.SetBackgroundKeepingPadding(current);
 
-				if (previous is MauiDrawable or MauiLayerDrawable)
-					previous.Dispose();
+				if (current.ReplacedBackground == ReplacedBackground.Maui)
+					previous?.Dispose();
 			}
 
 			var stroke = border.GetStroke() ?? new SolidPaint(GetDefaultStrokeColor(platformView));
@@ -109,9 +122,25 @@ namespace Microsoft.Maui.Platform
 		{
 			var (padLeft, padTop, padRight, padBottom) = drawable.OriginalPadding;
 
-			// Going through the resource id (rather than a Drawable) lets AppCompat re-apply its
-			// internal colorControlNormal/colorControlActivated tint to the restored underline.
-			platformView.SetBackgroundResource(Resource.Drawable.abc_edit_text_material);
+			var original = drawable.OriginalBackground;
+			drawable.OriginalBackground = null;
+
+			if (drawable.ReplacedBackground == ReplacedBackground.None)
+			{
+				platformView.Background = null;
+			}
+			else if (drawable.ReplacedBackground == ReplacedBackground.Native && original is not null && !original.IsDisposed())
+			{
+				platformView.Background = original;
+			}
+			else
+			{
+				// A MAUI background was replaced: UpdateBackground layers the background over the default "line" again.
+				// Going through the resource id (rather than a Drawable) lets AppCompat re-apply its
+				// internal colorControlNormal/colorControlActivated tint to the restored underline.
+				platformView.SetBackgroundResource(Resource.Drawable.abc_edit_text_material);
+			}
+
 			platformView.SetPadding(padLeft, padTop, padRight, padBottom);
 
 			drawable.Dispose();
@@ -143,6 +172,18 @@ namespace Microsoft.Maui.Platform
 			platformView.SetPadding(padLeft, padTop, padRight, padBottom);
 		}
 
+		internal enum ReplacedBackground
+		{
+			/// <summary>The view had no background.</summary>
+			None,
+
+			/// <summary>The view had a background MAUI did not create: the theme's or one set in platform code.</summary>
+			Native,
+
+			/// <summary>The view had a MAUI background, which is rebuilt over the default "line".</summary>
+			Maui,
+		}
+
 		/// <summary>The drawable used for a MAUI drawn input border.</summary>
 		/// <remarks>
 		/// AppCompat applies the view's background tint (android:backgroundTint / app:backgroundTint in a theme)
@@ -158,6 +199,12 @@ namespace Microsoft.Maui.Platform
 
 			/// <summary>The view's padding before the border was applied, restored when it is removed.</summary>
 			public (int Left, int Top, int Right, int Bottom) OriginalPadding { get; set; }
+
+			/// <summary>What kind of background the border replaced.</summary>
+			public ReplacedBackground ReplacedBackground { get; set; }
+
+			/// <summary>The non-MAUI background the border replaced, restored when it is removed.</summary>
+			public Drawable? OriginalBackground { get; set; }
 
 			public override void SetTintList(ColorStateList? tint)
 			{
