@@ -35,6 +35,10 @@ straight to the Android canvas; a view whose unrecorded draw does use a blend mo
 from then on. The built-in shape drawable never records because it never sets a blend mode.
 Gradient fills reuse their Java shader while the paint, its stops and the bounds are unchanged.
 
+For built-in Controls shapes, measure repeated draws at the same bounds separately from draws
+that change the geometry or size. The internal drawing path can reuse the measured geometry,
+while public path getters still return mutable paths owned by their callers.
+
 ## Pitfalls that produced wrong conclusions
 
 - **`EnableDiagnostics=true` also enables MAUI XAML diagnostics.** `EnableMauiDiagnostics`

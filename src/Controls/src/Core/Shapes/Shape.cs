@@ -8,12 +8,13 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// Base class for shape elements, such as <see cref="Ellipse"/>, <see cref="Line"/>, <see cref="Polygon"/>, <see cref="Polyline"/>, and <see cref="Rectangle"/>.
 	/// </summary>
-	public abstract partial class Shape : View, IShapeView, IShape, IShapeWithStroke, IVersionedShape
+	public abstract partial class Shape : View, IShapeView, IShape, IShapeWithStroke, IVersionedShape, IShapeWithReusablePath
 	{
 		WeakBrushChangedProxy? _fillProxy = null;
 		WeakBrushChangedProxy? _strokeProxy = null;
 		EventHandler? _fillChanged, _strokeChanged;
 		int _version;
+		PathCache? _pathCache;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Shape"/> class.
@@ -26,6 +27,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		protected override void OnPropertyChanged(string? propertyName = null)
 		{
+			if (_pathCache is { } cache && (propertyName is null or "" ||
+				this is Rectangle && propertyName is (nameof(Rectangle.RadiusX) or nameof(Rectangle.RadiusY)) ||
+				this is Line && propertyName is (nameof(Line.X1) or nameof(Line.X2) or nameof(Line.Y1) or nameof(Line.Y2)) ||
+				this is (Polygon or Polyline) && propertyName == nameof(Polygon.Points) ||
+				this is Path && propertyName == nameof(Path.Data)))
+			{
+				cache.PendingPath = cache.DrawPath = null;
+			}
+
 			unchecked
 			{
 				// Increase the version before propagating the property changed notification
@@ -360,6 +370,91 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		bool _includeStrokeInPathForBounds;
 
+		PathF IShapeWithReusablePath.GetReusablePathForBounds(Graphics.Rect viewBounds)
+		{
+			// A subclass can reimplement IShape.PathForBounds.
+			if (this is not (Ellipse or Rectangle or Polygon or Polyline or Line or Path))
+				return ((IShape)this).PathForBounds(viewBounds);
+
+			_fallbackHeight = viewBounds.Height;
+			_fallbackWidth = viewBounds.Width;
+
+			var strokeInset = GetPathStrokeInset();
+			var cache = GetPathCache(strokeInset);
+			if (cache is null)
+				return ((IShape)this).PathForBounds(viewBounds);
+
+			var aspect = Aspect;
+			if (cache.DrawPath is null || cache.DrawBounds != viewBounds ||
+				cache.DrawStrokeInset != strokeInset || cache.DrawAspect != aspect)
+			{
+				// Consume the untransformed path from measurement. Keep only its bounds
+				// so transforming a new draw path never needs a second copy.
+				var path = cache.PendingPath ?? GetPath(strokeInset);
+#if PLATFORM
+				var transform = GetPathTransform(cache.RawBounds, viewBounds, strokeInset, aspect);
+				if (!transform.IsIdentity)
+					path.Transform(transform);
+#endif
+				cache.PendingPath = null;
+				cache.DrawBounds = viewBounds;
+				cache.DrawStrokeInset = strokeInset;
+				cache.DrawAspect = aspect;
+				cache.DrawPath = path;
+			}
+
+			return cache.DrawPath;
+		}
+
+		PathCache? GetPathCache(double strokeInset)
+		{
+			(double Width, double Height, double StrokeInset, int PointsVersion) key = default;
+			switch (this)
+			{
+				case Ellipse or Rectangle:
+					key = (WidthForPathComputation, HeightForPathComputation, strokeInset, 0);
+					break;
+				case Polygon polygon:
+					key.PointsVersion = polygon.Points?.Version ?? 0;
+					break;
+				case Polyline polyline:
+					key.PointsVersion = polyline.Points?.Version ?? 0;
+					break;
+				case Line or Path:
+					break;
+				default:
+					// Subclasses may generate a path from state that Shape cannot observe.
+					return null;
+			}
+
+			var cache = _pathCache;
+			if (cache is not null && cache.Key == key && (cache.PendingPath is not null || cache.DrawPath is not null))
+				return cache;
+
+			if (this is Path path && !path.CanCacheGeometry())
+				return null;
+
+			var rawPath = GetPath(strokeInset);
+			var rawBounds = rawPath.GetBoundsByFlattening(1);
+			cache ??= new PathCache();
+			cache.Key = key;
+			cache.PendingPath = rawPath;
+			cache.RawBounds = rawBounds;
+			cache.DrawPath = null;
+			return _pathCache = cache;
+		}
+
+		sealed class PathCache
+		{
+			public (double Width, double Height, double StrokeInset, int PointsVersion) Key;
+			public PathF? PendingPath;
+			public RectF RawBounds;
+			public PathF? DrawPath;
+			public Graphics.Rect DrawBounds;
+			public double DrawStrokeInset;
+			public Stretch DrawAspect;
+		}
+
 		PathF PathForBounds(Graphics.Rect viewBounds, bool includeStroke)
 		{
 			_fallbackHeight = viewBounds.Height;
@@ -383,11 +478,17 @@ namespace Microsoft.Maui.Controls.Shapes
 		internal static void TransformPathForBounds(PathF path, Graphics.Rect viewBounds, double strokeInset, Stretch aspect)
 		{
 #if PLATFORM
-
 			// TODO: not using this.GetPath().Bounds.Size;
 			//       since default GetBoundsByFlattening(0.001) returns incorrect results for curves
-			RectF pathBounds = path.GetBoundsByFlattening(1);
+			var transform = GetPathTransform(path.GetBoundsByFlattening(1), viewBounds, strokeInset, aspect);
+			if (!transform.IsIdentity)
+				path.Transform(transform);
+#endif
+		}
 
+#if PLATFORM
+		static Matrix3x2 GetPathTransform(RectF pathBounds, Graphics.Rect viewBounds, double strokeInset, Stretch aspect)
+		{
 			viewBounds.X += strokeInset / 2;
 			viewBounds.Y += strokeInset / 2;
 			viewBounds.Width -= strokeInset;
@@ -478,10 +579,9 @@ namespace Microsoft.Maui.Controls.Shapes
 				}
 			}
 
-			if (!transform.IsIdentity)
-				path.Transform(transform);
-#endif
+			return transform;
 		}
+#endif
 
 		protected override void OnBindingContextChanged()
 		{
@@ -519,7 +619,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 			else
 			{
-				pathBounds = this.GetPath().GetBoundsByFlattening(1);
+				pathBounds = GetPathCache(GetPathStrokeInset())?.RawBounds ?? GetPath().GetBoundsByFlattening(1);
 			}
 
 			SizeF boundsByFlattening = pathBounds.Size;
