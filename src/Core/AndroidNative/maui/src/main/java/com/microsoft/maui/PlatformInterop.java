@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
 import android.graphics.Canvas;
@@ -15,6 +16,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Animatable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -30,6 +32,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -77,6 +80,7 @@ import com.microsoft.maui.glide.MauiCustomTarget;
 import com.microsoft.maui.glide.MauiCustomViewTarget;
 import com.microsoft.maui.glide.MauiTarget;
 import com.microsoft.maui.glide.font.FontModel;
+import com.microsoft.maui.glide.font.FontModelResourceDecoder;
 
 import java.io.File;
 import java.io.IOException;
@@ -506,6 +510,54 @@ public class PlatformInterop {
         }
 
         target.load(builder);
+    }
+
+    // Glyph images are small and cheap to draw, so they are drawn right away instead of through Glide.
+    // Views that show the same glyph share its bitmap, which is never recycled while it is cached.
+    private static final LruCache<FontModel, Bitmap> fontImageCache =
+        new LruCache<FontModel, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 64, Integer.MAX_VALUE)) {
+            @Override
+            protected int sizeOf(@NonNull FontModel key, @NonNull Bitmap value) {
+                return value.getAllocationByteCount();
+            }
+        };
+
+    @NonNull
+    private static Bitmap getFontImage(@ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        FontModel fontModel = new FontModel(color, glyph, textSize, typeface);
+        Bitmap bitmap = fontImageCache.get(fontModel);
+        if (bitmap == null) {
+            bitmap = FontModelResourceDecoder.drawGlyph(fontModel);
+            fontImageCache.put(fontModel, bitmap);
+        }
+        return bitmap;
+    }
+
+    /**
+     * Shows the glyph in the view right away, replacing the view's image (and stopping a load into it).
+     * @return false if the view's activity was destroyed, so that nothing was shown
+     */
+    public static boolean setImageFromFont(@NonNull ImageView imageView, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(imageView.getContext())) {
+            return false;
+        }
+        Bitmap bitmap = getFontImage(color, glyph, typeface, textSize);
+        // Like starting a load into the view, so that an earlier load cannot replace the glyph later.
+        clearImageView(imageView);
+        imageView.setImageDrawable(new BitmapDrawable(imageView.getResources(), bitmap));
+        return true;
+    }
+
+    /**
+     * Gets a new drawable that shows the glyph.
+     * @return null if the context's activity was destroyed
+     */
+    @Nullable
+    public static Drawable getImageFromFont(@NonNull Context context, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(context)) {
+            return null;
+        }
+        return new BitmapDrawable(context.getResources(), getFontImage(color, glyph, typeface, textSize));
     }
 
     public static String getGlyphHex(String glyph) {
