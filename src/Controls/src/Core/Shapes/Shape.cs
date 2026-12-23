@@ -57,12 +57,12 @@ namespace Microsoft.Maui.Controls.Shapes
 			BindableProperty<Brush?>.CreateCompatible(nameof(Fill), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
-					if (oldvalue != null)
+					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
 						(bindable as Shape)?.StopNotifyingFillChanges();
 				},
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
-					if (newvalue != null)
+					if (newvalue != null && !ReferenceEquals(oldvalue, newvalue))
 						(bindable as Shape)?.NotifyFillChanges();
 				});
 
@@ -72,14 +72,14 @@ namespace Microsoft.Maui.Controls.Shapes
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Shape), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
-					if (oldvalue != null)
+					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
 						(bindable as Shape)?.StopNotifyingStrokeChanges();
 				},
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
 					var shape = (Shape)bindable;
 
-					if (newvalue != null)
+					if (newvalue != null && !ReferenceEquals(oldvalue, newvalue))
 					{
 						shape.NotifyStrokeChanges();
 					}
@@ -290,7 +290,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -303,10 +303,10 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			if (fill is not null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(fill.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
 				SetInheritedBindingContext(fill, null);
-				_fillProxy?.Unsubscribe();
+				_fillProxy?.Detach();
 			}
 		}
 
@@ -326,7 +326,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(stroke.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -339,10 +339,10 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			if (stroke is not null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 
 				SetInheritedBindingContext(stroke, null);
-				_strokeProxy?.Unsubscribe();
+				_strokeProxy?.Detach();
 			}
 		}
 

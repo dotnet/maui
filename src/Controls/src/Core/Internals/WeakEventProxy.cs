@@ -423,12 +423,17 @@ namespace Microsoft.Maui.Controls
 		}
 	}
 
-	class WeakBrushChangedProxy : WeakEventProxy<Brush, EventHandler>
+	sealed class WeakBrushChangedProxy : WeakEventProxy<Brush, EventHandler>
 	{
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		readonly bool _observeGradientInvalidation;
 		EventHandler? _gradientChangedHandler;
 
-		public WeakBrushChangedProxy() => _propertyChangedHandler = OnBrushChanged;
+		public WeakBrushChangedProxy(bool observeGradientInvalidation = true)
+		{
+			_propertyChangedHandler = OnBrushChanged;
+			_observeGradientInvalidation = observeGradientInvalidation;
+		}
 
 		void OnBrushChanged(object? sender, EventArgs e)
 		{
@@ -444,16 +449,19 @@ namespace Microsoft.Maui.Controls
 
 		public override void Subscribe(Brush source, EventHandler handler)
 		{
-			if (TryGetSource(out var s))
+			if (TryGetSource(out var previous))
 			{
-				s.PropertyChanged -= _propertyChangedHandler;
+				if (ReferenceEquals(previous, source))
+				{
+					base.Subscribe(source, handler);
+					return;
+				}
 
-				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
+				DetachFrom(previous);
 			}
 
 			source.PropertyChanged += _propertyChangedHandler;
-			if (source is GradientBrush gradientBrush)
+			if (_observeGradientInvalidation && source is GradientBrush gradientBrush)
 				gradientBrush.InvalidateGradientBrushRequested += _gradientChangedHandler ??= OnBrushChanged;
 
 			base.Subscribe(source, handler);
@@ -461,15 +469,27 @@ namespace Microsoft.Maui.Controls
 
 		public override void Unsubscribe()
 		{
-			if (TryGetSource(out var s))
-			{
-				s.PropertyChanged -= _propertyChangedHandler;
-
-				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
-			}
+			if (TryGetSource(out var source))
+				DetachFrom(source);
 
 			base.Unsubscribe();
+		}
+
+		/// <summary>Unsubscribes on rebind while retaining the reusable weak references.</summary>
+		/// <remarks>Finalizer cleanup must call <see cref="Unsubscribe"/> instead.</remarks>
+		public void Detach()
+		{
+			if (TryGetSource(out var source))
+				DetachFrom(source);
+
+			ClearTargets();
+		}
+
+		void DetachFrom(Brush source)
+		{
+			source.PropertyChanged -= _propertyChangedHandler;
+			if (_gradientChangedHandler is not null && source is GradientBrush gradientBrush)
+				gradientBrush.InvalidateGradientBrushRequested -= _gradientChangedHandler;
 		}
 	}
 }

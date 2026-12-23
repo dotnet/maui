@@ -373,20 +373,20 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty BackgroundProperty = BindableProperty<Brush>.CreateCompatible(nameof(Background), typeof(VisualElement), Brush.Default,
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
-				if (oldvalue == null)
+				if (oldvalue == null || ReferenceEquals(oldvalue, newvalue))
 					return;
 
 				(bindable as VisualElement)?.StopNotifyingBackgroundChanges();
 			},
 			propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
-				if (newvalue == null)
+				if (newvalue == null || ReferenceEquals(oldvalue, newvalue))
 					return;
 
 				(bindable as VisualElement)?.NotifyBackgroundChanges();
 			});
 
-		WeakBackgroundChangedProxy _backgroundProxy;
+		WeakBrushChangedProxy _backgroundProxy;
 		WeakClipChangedProxy _clipProxy;
 		EventHandler _backgroundChanged, _clipChanged;
 		WeakNotifyPropertyChangedProxy _shadowProxy = null;
@@ -407,7 +407,7 @@ namespace Microsoft.Maui.Controls
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(background.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(background.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -419,54 +419,10 @@ namespace Microsoft.Maui.Controls
 
 			if (background != null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(background.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(background.ParentResourcesChangedHandler);
 
 				SetInheritedBindingContext(background, null);
-				_backgroundProxy?.Unsubscribe();
-			}
-		}
-
-		class WeakBackgroundChangedProxy : WeakEventProxy<Brush, EventHandler>
-		{
-			void OnBackgroundChanged(object sender, EventArgs e)
-			{
-				if (TryGetHandler(out var handler))
-				{
-					handler(sender, e);
-				}
-				else
-				{
-					Unsubscribe();
-				}
-			}
-
-			public override void Subscribe(Brush source, EventHandler handler)
-			{
-				if (TryGetSource(out var s))
-				{
-					s.PropertyChanged -= OnBackgroundChanged;
-
-					if (s is GradientBrush g)
-						g.InvalidateGradientBrushRequested -= OnBackgroundChanged;
-				}
-
-				source.PropertyChanged += OnBackgroundChanged;
-				if (source is GradientBrush gradientBrush)
-					gradientBrush.InvalidateGradientBrushRequested += OnBackgroundChanged;
-
-				base.Subscribe(source, handler);
-			}
-
-			public override void Unsubscribe()
-			{
-				if (TryGetSource(out var s))
-				{
-					s.PropertyChanged -= OnBackgroundChanged;
-
-					if (s is GradientBrush g)
-						g.InvalidateGradientBrushRequested -= OnBackgroundChanged;
-				}
-				base.Unsubscribe();
+				_backgroundProxy?.Detach();
 			}
 		}
 
