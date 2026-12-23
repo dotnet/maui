@@ -19,8 +19,9 @@ public class AttributedTextTests
 		using var defaultFont = FontExtensions.GetDefaultCTFont(12);
 		using var boldFont = defaultFont.WithSymbolicTraits(12, CTFontSymbolicTraits.Bold, CTFontSymbolicTraits.Bold);
 		Assert.NotNull(boldFont);
-		using var boldFontName = boldFont.GetAttribute(CTFontDescriptorAttributeKey.Name);
-		Assert.NotNull(boldFontName);
+		var boldFontName = boldFont.PostScriptName;
+		Assert.False(string.IsNullOrEmpty(boldFontName));
+		Assert.NotEqual(defaultFont.PostScriptName, boldFontName);
 
 		for (var i = 0; i < text.Text.Length; i++)
 		{
@@ -28,8 +29,7 @@ public class AttributedTextTests
 			var attributes = new CTStringAttributes(dictionary);
 			using var font = attributes.Font;
 			Assert.NotNull(font);
-			using var fontName = font.GetAttribute(CTFontDescriptorAttributeKey.Name);
-			Assert.Equal(boldFontName.ToString(), fontName?.ToString());
+			Assert.Equal(boldFontName, font.PostScriptName);
 			Assert.Equal(i == 2, attributes.UnderlineStyle == CTUnderlineStyle.Single);
 		}
 	}
