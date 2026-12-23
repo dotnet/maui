@@ -279,6 +279,12 @@ public class PlatformInterop {
         }
     }
 
+    public static boolean hasMauiRippleBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId) {
+        Drawable background = view.getBackground();
+        return background instanceof RippleDrawable &&
+            getMauiRippleLayers((RippleDrawable) background, backgroundLayerId, strokeLayerId) != null;
+    }
+
     @Nullable
     private static LayerDrawable getMauiRippleLayers(RippleDrawable ripple, int backgroundLayerId, int strokeLayerId) {
         if (ripple.getNumberOfLayers() < 2 ||
@@ -895,6 +901,28 @@ public class PlatformInterop {
         return new ColorStateList(ColorStates.getCheckBoxState(), new int[] { enabledChecked, enabledUnchecked, disabledChecked, disabledUnchecked });
     }
 
+    private static final class CheckBoxColorCache
+    {
+        private static final int[] keys = new int[16];
+        private static final CheckBoxTint[] colors = new CheckBoxTint[keys.length];
+        private static int next;
+
+        static synchronized CheckBoxTint get(int color)
+        {
+            for (int i = 0; i < colors.length; i++) {
+                if (colors[i] != null && keys[i] == color) {
+                    return colors[i];
+                }
+            }
+
+            CheckBoxTint list = new CheckBoxTint(color);
+            keys[next] = color;
+            colors[next] = list;
+            next = (next + 1) % colors.length;
+            return list;
+        }
+    }
+
     @NonNull
     public static ColorStateList getSwitchColorStateList(int disabled, int on, int normal)
     {
@@ -910,9 +938,9 @@ public class PlatformInterop {
     public static void setCheckBoxColor(@NonNull CompoundButton view, @ColorInt int color) {
         ColorStateList tint = CompoundButtonCompat.getButtonTintList(view);
         if (!(tint instanceof CheckBoxTint) || tint.getDefaultColor() != color) {
-            tint = new CheckBoxTint(color);
+            CompoundButtonCompat.setButtonTintList(view, CheckBoxColorCache.get(color));
         }
-        applyCheckBoxTint(view, tint);
+        CompoundButtonCompat.setButtonTintMode(view, PorterDuff.Mode.SRC_IN);
     }
 
     public static void applyCheckBoxTint(@NonNull CompoundButton view, @NonNull ColorStateList tint) {
@@ -1285,4 +1313,28 @@ public class PlatformInterop {
         return background instanceof PlatformDrawable ? (PlatformDrawable) background : null;
     }
 
+    /**
+     * Resolves a theme color attribute for the enabled state of the view.
+     * @return the ARGB color as an unsigned 32-bit value, or -1 if the theme does not define the attribute as a color
+     */
+    public static long getThemeStateColor(@NonNull View view, int attribute) {
+        Context context = view.getContext();
+        android.content.res.Resources.Theme theme = context != null ? context.getTheme() : null;
+        if (theme == null) {
+            return -1;
+        }
+
+        android.content.res.TypedArray attributes = theme.obtainStyledAttributes(new int[] { attribute });
+        try {
+            ColorStateList colors = attributes.getColorStateList(0);
+            if (colors == null) {
+                return -1;
+            }
+
+            int[] state = new int[] { view.isEnabled() ? android.R.attr.state_enabled : -android.R.attr.state_enabled };
+            return colors.getColorForState(state, Color.BLACK) & 0xffffffffL;
+        } finally {
+            attributes.recycle();
+        }
+    }
 }
