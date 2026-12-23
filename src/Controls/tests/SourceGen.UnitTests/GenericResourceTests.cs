@@ -485,13 +485,15 @@ namespace TestApp
 		Assert.Empty(run.WithId("MAUIX2033"));
 	}
 
-	[Fact]
-	public void PagePassedToThemeServiceKeepsLocalResourceLookup()
+	[Theory]
+	[InlineData("Theme.Apply(this);")]
+	[InlineData("this.Apply();")]
+	public void PagePassedToThemeServiceKeepsLocalResourceLookup(string applyTheme)
 	{
-		var code = AppCode.Replace("public MainPage() => InitializeComponent();", """
+		var code = AppCode.Replace("public MainPage() => InitializeComponent();", $$"""
 		public MainPage()
 		{
-			Theme.Apply(this);
+			{{applyTheme}}
 			InitializeComponent();
 		}
 """, StringComparison.Ordinal) + """
@@ -500,7 +502,7 @@ namespace TestApp
 {
 	static class Theme
 	{
-		internal static void Apply(ContentPage page) => page.Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+		internal static void Apply(this ContentPage page) => page.Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
 	}
 }
 """;
@@ -553,6 +555,7 @@ namespace TestApp
 		public MainPage()
 		{
 			InitializeComponent();
+			_ = this.ToString();
 			_ = this.Resources.TryGetValue("Primary", out _);
 		}
 """, StringComparison.Ordinal);

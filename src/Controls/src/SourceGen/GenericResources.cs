@@ -635,7 +635,8 @@ static class GenericResources
 			}
 			foreach (var reference in current.DeclaringSyntaxReferences)
 			{
-				if (reference.GetSyntax(cancellationToken) is SyntaxNode declaration && ModifiesResources(declaration))
+				var declaration = reference.GetSyntax(cancellationToken);
+				if (ModifiesResources(declaration, compilation, cancellationToken))
 				{
 					result = true;
 					break;
@@ -647,8 +648,9 @@ static class GenericResources
 		return result;
 	}
 
-	static bool ModifiesResources(SyntaxNode declaration)
+	static bool ModifiesResources(SyntaxNode declaration, Compilation compilation, CancellationToken cancellationToken)
 	{
+		SemanticModel? semanticModel = null;
 		foreach (var node in declaration.DescendantNodes())
 		{
 			switch (node)
@@ -664,6 +666,10 @@ static class GenericResources
 				case ThisExpressionSyntax instance when instance.Parent is not MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
 					&& !IsGeneratedInitializer(instance):
 					// The owner can be used to change its dictionary without mentioning Resources here.
+					return true;
+				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } } invocation
+					when (semanticModel ??= compilation.GetSemanticModel(declaration.SyntaxTree))
+						.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { IsExtensionMethod: true }:
 					return true;
 				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax memberAccess }
 					when !s_readOnlyResourceMembers.Contains(memberAccess.Name.Identifier.Text) && MentionsResources(memberAccess.Expression):
