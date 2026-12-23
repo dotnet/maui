@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.Shapes
 				this is (Polygon or Polyline) && propertyName == nameof(Polygon.Points) ||
 				this is Path && propertyName == nameof(Path.Data)))
 			{
-				cache.RawPath = cache.DrawPath = null;
+				cache.PendingPath = cache.DrawPath = null;
 			}
 
 			unchecked
@@ -381,22 +381,22 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			var strokeInset = GetPathStrokeInset();
 			var cache = GetPathCache(strokeInset);
-			if (cache?.RawPath is not { } rawPath)
+			if (cache is null)
 				return ((IShape)this).PathForBounds(viewBounds);
 
 			var aspect = Aspect;
 			if (cache.DrawPath is null || cache.DrawBounds != viewBounds ||
 				cache.DrawStrokeInset != strokeInset || cache.DrawAspect != aspect)
 			{
-				var path = rawPath;
+				// Consume the untransformed path from measurement. Keep only its bounds
+				// so transforming a new draw path never needs a second copy.
+				var path = cache.PendingPath ?? GetPath(strokeInset);
 #if PLATFORM
 				var transform = GetPathTransform(cache.RawBounds, viewBounds, strokeInset, aspect);
 				if (!transform.IsIdentity)
-				{
-					path = new PathF(path);
 					path.Transform(transform);
-				}
 #endif
+				cache.PendingPath = null;
 				cache.DrawBounds = viewBounds;
 				cache.DrawStrokeInset = strokeInset;
 				cache.DrawAspect = aspect;
@@ -428,17 +428,18 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 
 			var cache = _pathCache;
-			if (cache?.RawPath is not null && cache.Key == key)
+			if (cache is not null && cache.Key == key && (cache.PendingPath is not null || cache.DrawPath is not null))
 				return cache;
 
 			if (this is Path path && !path.CanCacheGeometry())
 				return null;
 
 			var rawPath = GetPath(strokeInset);
+			var rawBounds = rawPath.GetBoundsByFlattening(1);
 			cache ??= new PathCache();
 			cache.Key = key;
-			cache.RawPath = rawPath;
-			cache.RawBounds = rawPath.GetBoundsByFlattening(1);
+			cache.PendingPath = rawPath;
+			cache.RawBounds = rawBounds;
 			cache.DrawPath = null;
 			return _pathCache = cache;
 		}
@@ -446,7 +447,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		sealed class PathCache
 		{
 			public (double Width, double Height, double StrokeInset, int PointsVersion) Key;
-			public PathF? RawPath;
+			public PathF? PendingPath;
 			public RectF RawBounds;
 			public PathF? DrawPath;
 			public Graphics.Rect DrawBounds;

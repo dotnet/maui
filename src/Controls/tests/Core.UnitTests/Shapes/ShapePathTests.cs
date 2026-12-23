@@ -69,6 +69,69 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 		}
 
 		[Fact]
+		public void RepeatedSegmentStillInvalidatesAfterOneOccurrenceIsRemoved()
+		{
+			var segment = new LineSegment { Point = new(10, 5) };
+			var figure = new PathFigure { Segments = { segment, segment } };
+			var shape = (IShapeWithReusablePath)new Path(new PathGeometry { Figures = { figure } });
+			AssertMatchesFreshPath(shape);
+
+			figure.Segments.RemoveAt(1);
+			AssertMatchesFreshPath(shape);
+
+			segment.Point = new(20, 8);
+			AssertMatchesFreshPath(shape);
+		}
+
+		[Fact]
+		public void PathUpdatesForFigureChangesAndDataReplacement()
+		{
+			var figure = new PathFigure { Segments = { new LineSegment { Point = new(10, 5) } } };
+			var geometry = new PathGeometry { Figures = { figure } };
+			var path = new Path(geometry);
+			AssertMatchesFreshPath(path);
+
+			figure.StartPoint = new(4, 2);
+			figure.IsClosed = true;
+			AssertMatchesFreshPath(path);
+
+			geometry.Figures.Clear();
+			AssertMatchesFreshPath(path);
+
+			var replacement = new LineGeometry { EndPoint = new(30, 12) };
+			path.Data = replacement;
+			AssertMatchesFreshPath(path);
+
+			replacement.EndPoint = new(35, 18);
+			AssertMatchesFreshPath(path);
+		}
+
+		[Fact]
+		public void MeasureUsesCurrentGeometryAfterADraw()
+		{
+			var shape = new Line { X2 = 10, Y2 = 5 };
+			_ = ((IShapeWithReusablePath)shape).GetReusablePathForBounds(Bounds);
+			Assert.Equal(new Size(10, 5), ((IView)shape).Measure(40, 30));
+
+			shape.X2 = 20;
+			shape.Y2 = 8;
+			Assert.Equal(new PointF(20, 8), ((IShapeWithReusablePath)shape).GetReusablePathForBounds(Bounds)[1]);
+			Assert.Equal(new Size(20, 8), ((IView)shape).Measure(80, 60));
+		}
+
+		[Fact]
+		public void PathUsingCustomSegmentCanChangeWithoutNotifications()
+		{
+			var segment = new CustomLineSegment { Point = new(10, 5) };
+			var figure = new PathFigure { Segments = { segment } };
+			var shape = new Path(new PathGeometry { Figures = { figure } });
+			AssertMatchesFreshPath(shape);
+
+			segment.Point = new(20, 8);
+			AssertMatchesFreshPath(shape);
+		}
+
+		[Fact]
 		public void PathUsingCustomGeometryCanChangeWithoutNotifications()
 		{
 			var geometry = new CustomGeometry();
@@ -77,6 +140,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 
 			geometry.End = 20;
 			Assert.Equal(new PointF(20, 0), shape.GetReusablePathForBounds(Bounds)[1]);
+		}
+
+		static void AssertMatchesFreshPath(IShapeWithReusablePath shape)
+		{
+			var cached = shape.GetReusablePathForBounds(Bounds);
+			Assert.Equal(shape.PathForBounds(Bounds), cached);
+		}
+
+		sealed class CustomLineSegment : LineSegment
+		{
+			protected override void OnPropertyChanged(string propertyName = null)
+			{
+			}
 		}
 
 		sealed class CustomGeometry : Geometry

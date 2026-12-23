@@ -148,15 +148,17 @@ namespace Microsoft.Maui.Controls.Shapes
 			var data = Data;
 			if (data is PathGeometry geometry)
 			{
-				// PathGeometry reports changes to figures and segments, but not edits to
-				// the contents of poly segments' point collections.
+				// Poly segments' point edits and custom segments may not raise change
+				// notifications, so only cache the known, individually observable types.
 				var figures = geometry.Figures;
 				for (int i = 0; i < figures.Count; i++)
 				{
 					var segments = figures[i].Segments;
 					for (int j = 0; j < segments.Count; j++)
 					{
-						if (segments[j] is PolyLineSegment or PolyBezierSegment or PolyQuadraticBezierSegment)
+						var segmentType = segments[j]?.GetType();
+						if (segmentType != typeof(LineSegment) && segmentType != typeof(ArcSegment) &&
+							segmentType != typeof(BezierSegment) && segmentType != typeof(QuadraticBezierSegment))
 							return false;
 					}
 				}

@@ -147,7 +147,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				foreach (var oldItem in e.OldItems)
 				{
-					if (!(oldItem is PathSegment oldPathSegment))
+					if (oldItem is not PathSegment oldPathSegment || Segments.Contains(oldPathSegment))
 						continue;
 
 					UnsubscribeFromPathSegmentPropertyChanged(oldPathSegment);
