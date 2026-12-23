@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -14,7 +15,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public Task TestImplementationHasDispatcher() => DispatcherTest.Run(() =>
 		{
 			Assert.False(DispatcherProviderStubOptions.SkipDispatcherCreation);
-			Assert.False(Device.IsInvokeRequired);
+			Assert.False(Dispatcher.GetForCurrentThread().IsDispatchRequired);
 
 			// can create things
 			var button = new Button();
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			MockPlatformServices(() => calledFromMainThread = true);
 
 			bool invoked = false;
-			Device.BeginInvokeOnMainThread(() => invoked = true);
+			Dispatcher.GetForCurrentThread().Dispatch(() => invoked = true);
 
 			Assert.True(invoked, "Action not invoked.");
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
@@ -50,7 +51,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			MockPlatformServices(() => calledFromMainThread = true);
 
 			bool invoked = false;
-			var result = await Device.InvokeOnMainThreadAsync(() => { invoked = true; return true; });
+			var result = await Dispatcher.GetForCurrentThread().DispatchAsync(() => { invoked = true; return true; });
 
 			Assert.True(invoked, "Action not invoked.");
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
@@ -64,7 +65,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			MockPlatformServices(() => calledFromMainThread = true);
 
 			bool invoked = false;
-			await Device.InvokeOnMainThreadAsync(() => { invoked = true; });
+			await Dispatcher.GetForCurrentThread().DispatchAsync(() => { invoked = true; });
 
 			Assert.True(invoked, "Action not invoked.");
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
@@ -79,7 +80,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				invokeOnMainThread: action => Task.Delay(50).ContinueWith(_ => action()));
 
 			bool invoked = false;
-			var task = Device.InvokeOnMainThreadAsync(async () => { invoked = true; return true; });
+			var task = Dispatcher.GetForCurrentThread().DispatchAsync(async () => { invoked = true; return true; });
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
 			Assert.False(invoked, "Action invoked early.");
 
@@ -102,7 +103,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				invoked = true;
 				throw new ApplicationException();
 			}
-			var task = Device.InvokeOnMainThreadAsync(boom);
+			var task = Dispatcher.GetForCurrentThread().DispatchAsync(boom);
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
 			Assert.False(invoked, "Action invoked early.");
 
@@ -119,7 +120,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				invokeOnMainThread: action => Task.Delay(50).ContinueWith(_ => action()));
 
 			bool invoked = false;
-			var task = Device.InvokeOnMainThreadAsync(async () => { invoked = true; });
+			var task = Dispatcher.GetForCurrentThread().DispatchAsync(async () => { invoked = true; });
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
 			Assert.False(invoked, "Action invoked early.");
 
@@ -138,7 +139,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			bool invoked = false;
 			async Task boom()
 			{ invoked = true; throw new ApplicationException(); }
-			var task = Device.InvokeOnMainThreadAsync(boom);
+			var task = Dispatcher.GetForCurrentThread().DispatchAsync(boom);
 			Assert.True(calledFromMainThread, "Action not invoked from main thread.");
 			Assert.False(invoked, "Action invoked early.");
 

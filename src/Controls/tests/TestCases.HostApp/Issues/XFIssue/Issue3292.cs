@@ -38,7 +38,7 @@ public class Issue3292 : TestContentPage
 				{
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-					Device.BeginInvokeOnMainThread(() =>
+					Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 					{
 						SectionTitle = "Hello World Changed";
 					});

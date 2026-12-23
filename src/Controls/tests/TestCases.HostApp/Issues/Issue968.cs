@@ -19,8 +19,8 @@
 			layout.Children.Add(new BoxView
 			{
 				BackgroundColor = Colors.Red,
-				VerticalOptions = LayoutOptions.FillAndExpand,
-				HorizontalOptions = LayoutOptions.FillAndExpand
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 			});
 #pragma warning restore CS0618 // Type or member is obsolete
 

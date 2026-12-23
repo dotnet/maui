@@ -88,14 +88,14 @@
                                       RowDefinitions="auto,auto,auto">
                                     <Label Text="Title1"
                                            Grid.Row="0"
-                                           HorizontalOptions="FillAndExpand"
+                                           HorizontalOptions="Fill"
                                            Style="{StaticResource LinkLLabelStyle}" />
                                     <Label Text="Title2"
-                                           HorizontalOptions="FillAndExpand"
+                                           HorizontalOptions="Fill"
                                            Style="{OnIdiom Desktop={StaticResource H4LabelStyle}, Phone={StaticResource H6LabelStyle}}"
                                            Grid.Row="1" />
                                     <Label Text="Title3"
-                                           HorizontalOptions="FillAndExpand"
+                                           HorizontalOptions="Fill"
                                            Style="{StaticResource BodySLabelStyle}"
                                            TextColor="{StaticResource Grey7}"
                                            Grid.Row="2" />

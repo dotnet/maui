@@ -4,7 +4,7 @@ using System;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Represents pre-defined font sizes.</summary>
-	[Obsolete]
+	[Obsolete("Named font sizes are obsolete. Use explicit font sizes instead. See https://github.com/dotnet/maui/issues/30927", error: true)]
 	public enum NamedSize
 	{
 		/// <summary>The default font size.</summary>

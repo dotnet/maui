@@ -27,7 +27,7 @@ public class Issue2767 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		Content = new Frame
 		{
-			HorizontalOptions = LayoutOptions.CenterAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true),
 			Content = grid
 		};
 #pragma warning restore CS0618 // Type or member is obsolete

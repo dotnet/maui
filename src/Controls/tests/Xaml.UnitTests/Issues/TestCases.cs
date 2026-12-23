@@ -115,19 +115,19 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 								<DataTemplate>
 									<ViewCell>
 										<ViewCell.View>
-											<cmp:StackLayout Orientation=""Horizontal"" HorizontalOptions=""FillAndExpand"" VerticalOptions=""CenterAndExpand"" BackgroundColor=""#fff4f4f4"">
+											<cmp:StackLayout Orientation=""Horizontal"" HorizontalOptions=""Fill"" VerticalOptions=""Center"" BackgroundColor=""#fff4f4f4"">
 												<BoxView WidthRequest=""10""/>
-												<cmp:Grid WidthRequest=""42"" HeightRequest=""32"" VerticalOptions=""CenterAndExpand"" HorizontalOptions=""Start"">
-													<Image WidthRequest=""32"" HeightRequest=""32"" Aspect=""AspectFill"" HorizontalOptions=""FillAndExpand"" Source=""Images/icone_nopic_members_42.png""/>
-													<!--<Image WidthRequest=""32"" HeightRequest=""32"" Aspect=""AspectFill"" HorizontalOptions=""FillAndExpand"">
+												<cmp:Grid WidthRequest=""42"" HeightRequest=""32"" VerticalOptions=""Center"" HorizontalOptions=""Start"">
+													<Image WidthRequest=""32"" HeightRequest=""32"" Aspect=""AspectFill"" HorizontalOptions=""Fill"" Source=""Images/icone_nopic_members_42.png""/>
+													<!--<Image WidthRequest=""32"" HeightRequest=""32"" Aspect=""AspectFill"" HorizontalOptions=""Fill"">
 														<Image.Source>
 															<UriImageSource Uri=""{Binding Picture}"" CacheValidity=""30""/>
 														</Image.Source>
 													</Image>-->
-													<Image Source=""Images/cropcircle.png"" HorizontalOptions=""FillAndExpand"" VerticalOptions=""FillAndExpand"" WidthRequest=""32"" HeightRequest=""32"" Aspect=""Fill""/>
+													<Image Source=""Images/cropcircle.png"" HorizontalOptions=""Fill"" VerticalOptions=""Fill"" WidthRequest=""32"" HeightRequest=""32"" Aspect=""Fill""/>
 												</cmp:Grid>
-												<Label Text=""{Binding FirstName}"" VerticalOptions=""CenterAndExpand""/>
-												<Label Text=""{Binding LastName}"" FontFamily=""HelveticaNeue-Bold"" FontSize=""Medium"" VerticalOptions=""CenterAndExpand"" />
+												<Label Text=""{Binding FirstName}"" VerticalOptions=""Center""/>
+												<Label Text=""{Binding LastName}"" FontFamily=""HelveticaNeue-Bold"" FontSize=""12"" VerticalOptions=""Center"" />
 											</cmp:StackLayout>
 										</ViewCell.View>
 									</ViewCell>

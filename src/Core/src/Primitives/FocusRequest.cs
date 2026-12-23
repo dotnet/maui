@@ -8,7 +8,7 @@ namespace Microsoft.Maui
 		{
 		}
 
-		[Obsolete("Use FocusRequest() instead.")]
+		[Obsolete("Use FocusRequest() instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public FocusRequest(bool isFocused)
 		{
 			if (isFocused)
@@ -20,9 +20,9 @@ namespace Microsoft.Maui
 		/// </summary>
 		public bool IsFocused
 		{
-			[Obsolete("Use Result instead.")]
+			[Obsolete("Use Result instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 			get => Result;
-			[Obsolete("Use SetResult(bool) or TrySetResult(bool) instead.")]
+			[Obsolete("Use SetResult(bool) or TrySetResult(bool) instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 			set => SetResult(value);
 		}
 	}

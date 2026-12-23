@@ -8,9 +8,12 @@ namespace Microsoft.Maui.Controls.Xaml;
 
 class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 {
-	public SimplifyOnPlatformVisitor(string targetFramework)
+	readonly Func<XmlType, bool> _hasRetiredUwpProperty;
+
+	public SimplifyOnPlatformVisitor(string targetFramework, Func<XmlType, bool> hasRetiredUwpProperty)
 	{
 		Target = GetTargetPlatform(targetFramework);
+		_hasRetiredUwpProperty = hasRetiredUwpProperty;
 	}
 
 	/// <summary>
@@ -43,7 +46,29 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	public bool StopOnStyle => false;
 	public bool IsResourceDictionary(ElementNode node) => false;
 	public bool IsStyle(ElementNode node) => false;
-	public bool SkipChildren(INode node, INode parentNode) => false;
+	public bool SkipChildren(INode node, INode parentNode)
+	{
+		// Validate before the bottom-up traversal can remove a nested value.
+		if (Target is not null && node is ElementNode element)
+		{
+			foreach (var property in element.Properties)
+			{
+				var name = property.Key;
+				// For undotted properties the runtime uses the element type, regardless of the key's namespace.
+				if ((name.LocalName == "UWP" ||
+					 (name.LocalName.EndsWith(".UWP", StringComparison.Ordinal) &&
+					  _hasRetiredUwpProperty(new XmlType(name.NamespaceURI ?? "",
+						  name.LocalName.Substring(0, name.LocalName.Length - ".UWP".Length), null)))) &&
+					_hasRetiredUwpProperty(element.XmlType))
+				{
+					throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
+						(System.Xml.IXmlLineInfo)property.Value);
+				}
+			}
+		}
+
+		return false;
+	}
 
 	public void Visit(ValueNode node, INode parentNode)
 	{

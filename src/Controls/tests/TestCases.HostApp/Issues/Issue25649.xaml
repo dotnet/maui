@@ -37,7 +37,7 @@
                 <DataTemplate x:DataType="local:_25649Person">
                     <VerticalStackLayout>
                         <Label Text="{Binding Name}"
-                               FontSize="Medium"/>
+                               FontSize="14"/>
                         <Rectangle HeightRequest="2"
                                    BackgroundColor="Black"/>
                     </VerticalStackLayout>

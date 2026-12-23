@@ -16,7 +16,7 @@
 			public MainPage()
 			{
 #pragma warning disable CS0618 // Type or member is obsolete
-				var btnModal = new Button { AutomationId = "btnModal", Text = "open", HorizontalOptions = LayoutOptions.FillAndExpand, VerticalOptions = LayoutOptions.FillAndExpand };
+				var btnModal = new Button { AutomationId = "btnModal", Text = "open", HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true), VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 				btnModal.Clicked += async (sender, e) => await Navigation.PushModalAsync(new Bugzilla32615Page2());
 				_textField = new Label { AutomationId = "lblCount" };
@@ -37,7 +37,7 @@
 				public Bugzilla32615Page2()
 				{
 #pragma warning disable CS0618 // Type or member is obsolete
-					var btnPop = new Button { AutomationId = "btnPop", Text = "pop", HorizontalOptions = LayoutOptions.FillAndExpand, VerticalOptions = LayoutOptions.FillAndExpand };
+					var btnPop = new Button { AutomationId = "btnPop", Text = "pop", HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true), VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true) };
 #pragma warning restore CS0618 // Type or member is obsolete
 					btnPop.Clicked += async (sender, e) => await Navigation.PopModalAsync();
 					Content = btnPop;

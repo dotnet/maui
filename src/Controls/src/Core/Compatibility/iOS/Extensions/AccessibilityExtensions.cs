@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				_defaultAccessibilityHint = Control.AccessibilityHint;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			Control.AccessibilityHint = (string)Element.GetValue(AutomationProperties.HelpTextProperty) ?? _defaultAccessibilityHint;
+			Control.AccessibilityHint = (string)Element.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? _defaultAccessibilityHint;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			return _defaultAccessibilityHint;
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				_defaultAccessibilityLabel = Control.AccessibilityLabel;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			Control.AccessibilityLabel = (string)Element.GetValue(AutomationProperties.NameProperty) ?? _defaultAccessibilityLabel;
+			Control.AccessibilityLabel = (string)Element.GetValue(AutomationProperties.LegacyNameProperty) ?? _defaultAccessibilityLabel;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			return _defaultAccessibilityLabel;
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				_defaultAccessibilityHint = Control.AccessibilityHint;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			Control.AccessibilityHint = (string)Element.GetValue(AutomationProperties.HelpTextProperty) ?? _defaultAccessibilityHint;
+			Control.AccessibilityHint = (string)Element.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? _defaultAccessibilityHint;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			return _defaultAccessibilityHint;
@@ -120,7 +120,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 				_defaultAccessibilityLabel = Control.AccessibilityLabel;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			Control.AccessibilityLabel = (string)Element.GetValue(AutomationProperties.NameProperty) ?? _defaultAccessibilityLabel;
+			Control.AccessibilityLabel = (string)Element.GetValue(AutomationProperties.LegacyNameProperty) ?? _defaultAccessibilityLabel;
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			return _defaultAccessibilityLabel;

@@ -30,7 +30,7 @@
 						new WebView()
 						{
 							Source = new HtmlWebViewSource { Html = GetHtml("string some Text") },
-							VerticalOptions = LayoutOptions.StartAndExpand
+							VerticalOptions = new LayoutOptions(LayoutAlignment.Start, true)
 						},
 						new Button()
 						{

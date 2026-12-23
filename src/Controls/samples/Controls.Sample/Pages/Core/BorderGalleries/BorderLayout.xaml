@@ -37,9 +37,9 @@
                     </Frame>
                     <Label
                         Text="Center"
-                        VerticalOptions="FillAndExpand"
-                        HorizontalOptions="FillAndExpand"
-                        FontSize="Medium"
+                        VerticalOptions="Fill"
+                        HorizontalOptions="Fill"
+                        FontSize="14"
                         FontFamily="Bold"
                         HorizontalTextAlignment="Center"
                         VerticalTextAlignment="Center" />

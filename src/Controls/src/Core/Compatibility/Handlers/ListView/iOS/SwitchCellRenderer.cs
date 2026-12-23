@@ -61,6 +61,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			UpdateIsEnabled(tvc, boolCell);
 			UpdateFlowDirection(tvc, boolCell);
 			UpdateOnColor(tvc, boolCell);
+			SetAccessibility(tvc, item);
 
 			return tvc;
 		}
