@@ -5,6 +5,12 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 {
 	public partial class EntryStub : StubBase, IEntry, ITextInputStub
 	{
+		public Paint Stroke { get; set; }
+
+		public double? StrokeThickness { get; set; }
+
+		public CornerRadius? CornerRadius { get; set; }
+
 		private string _text;
 
 		public string Text
