@@ -7,6 +7,38 @@ namespace Microsoft.Maui.Graphics.Tests;
 public class AttributedRunClippingTests
 {
 	[Theory]
+	[InlineData(5, 1, true)]
+	[InlineData(3, 3, false)]
+	public void OptimizedOverlappingRunsPreserveBothStylesInBlocks(int boldLength, int italicLength, bool lastIsBold)
+	{
+		var source = new AttributedText("abcde", new[]
+		{
+			new AttributedTextRun(0, boldLength, new TextAttributes { [TextAttribute.Bold] = "True" }),
+			new AttributedTextRun(2, italicLength, new TextAttributes { [TextAttribute.Italic] = "True" })
+		});
+
+		Assert.Collection(source.Optimize().CreateBlocks(),
+			block =>
+			{
+				Assert.Equal("ab", block.Text);
+				Assert.True(block.Attributes.GetBoolAttribute(TextAttribute.Bold));
+				Assert.False(block.Attributes.GetBoolAttribute(TextAttribute.Italic));
+			},
+			block =>
+			{
+				Assert.Equal("c", block.Text);
+				Assert.True(block.Attributes.GetBoolAttribute(TextAttribute.Bold));
+				Assert.True(block.Attributes.GetBoolAttribute(TextAttribute.Italic));
+			},
+			block =>
+			{
+				Assert.Equal("de", block.Text);
+				Assert.Equal(lastIsBold, block.Attributes.GetBoolAttribute(TextAttribute.Bold));
+				Assert.Equal(!lastIsBold, block.Attributes.GetBoolAttribute(TextAttribute.Italic));
+			});
+	}
+
+	[Theory]
 	[InlineData(5, 10, 10, 5, 0, 5)]
 	[InlineData(5, 5, 7, 5, 0, 3)]
 	[InlineData(5, 10, 7, 3, 0, 3)]

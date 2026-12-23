@@ -133,11 +133,29 @@ namespace Microsoft.Maui.Graphics.Text
 
 			var start = 0;
 			var end = text.Text.Length;
+			var runs = text.Runs;
 
-			if (text.Runs?.Count > 0)
+			if (runs?.Count > 0)
 			{
-				foreach (var run in text.Runs)
+				var previousEnd = 0;
+				for (var i = 0; i < runs.Count; i++)
 				{
+					var run = runs[i];
+					if (run.Length <= 0)
+						continue;
+
+					if (run.Start < previousEnd)
+					{
+						CreateBlocksFromOverlappingRuns(text, blocks);
+						return blocks;
+					}
+
+					previousEnd = run.GetEnd();
+				}
+
+				for (var i = 0; i < runs.Count; i++)
+				{
+					var run = runs[i];
 					if (start < run.Start)
 					{
 						var noAttrLength = run.Start - start;
@@ -167,6 +185,49 @@ namespace Microsoft.Maui.Graphics.Text
 			}
 
 			return blocks;
+		}
+
+		private static void CreateBlocksFromOverlappingRuns(IAttributedText text, List<AttributedTextBlock> blocks)
+		{
+			var runs = text.Runs;
+			var start = 0;
+			while (start < text.Text.Length)
+			{
+				// A block ends at the next boundary where the set of active styles can change.
+				var end = text.Text.Length;
+				ITextAttributes attributes = null;
+				TextAttributes combined = null;
+				for (var i = 0; i < runs.Count; i++)
+				{
+					var run = runs[i];
+					var runEnd = run.GetEnd();
+					if (run.Length <= 0 || runEnd <= start)
+						continue;
+
+					if (run.Start > start)
+					{
+						end = Math.Min(end, run.Start);
+						continue;
+					}
+
+					end = Math.Min(end, runEnd);
+					if (run.Attributes == null)
+						continue;
+
+					if (attributes == null)
+						attributes = run.Attributes;
+					else if (combined == null)
+						attributes = combined = new TextAttributes(attributes, run.Attributes);
+					else
+					{
+						foreach (var entry in run.Attributes)
+							combined[entry.Key] = entry.Value;
+					}
+				}
+
+				blocks.Add(new AttributedTextBlock(text.Text.Substring(start, end - start), attributes));
+				start = end;
+			}
 		}
 	}
 }
