@@ -625,6 +625,10 @@ static class GenericResources
 				case ReturnStatementSyntax { Expression: { } expression } when IsResourceReference(expression):
 				case ArrowExpressionClauseSyntax arrow when IsResourceReference(arrow.Expression):
 					return true;
+				case ThisExpressionSyntax instance when instance.Parent is not MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
+					&& !IsGeneratedInitializer(instance):
+					// The owner can be used to change its dictionary without mentioning Resources here.
+					return true;
 				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax memberAccess }
 					when !s_readOnlyResourceMembers.Contains(memberAccess.Name.Identifier.Text) && MentionsResources(memberAccess.Expression):
 					return true;
@@ -632,6 +636,14 @@ static class GenericResources
 		}
 
 		return false;
+
+		static bool IsGeneratedInitializer(ThisExpressionSyntax instance)
+			=> instance.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method
+				&& method.Identifier.ValueText is "InitializeComponent" or "InitializeComponentRuntime"
+				&& method.AttributeLists.SelectMany(static list => list.Attributes).Any(static attribute =>
+					attribute.Name.ToString() == "global::System.CodeDom.Compiler.GeneratedCode"
+					&& attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression is LiteralExpressionSyntax literal
+					&& literal.Token.ValueText == "Microsoft.Maui.Controls.SourceGen");
 
 		static bool MentionsResources(SyntaxNode node)
 			=> node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()

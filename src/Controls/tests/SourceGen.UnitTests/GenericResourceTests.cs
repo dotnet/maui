@@ -479,6 +479,32 @@ namespace TestApp
 	}
 
 	[Fact]
+	public void PagePassedToThemeServiceKeepsLocalResourceLookup()
+	{
+		var code = AppCode.Replace("public MainPage() => InitializeComponent();", """
+		public MainPage()
+		{
+			Theme.Apply(this);
+			InitializeComponent();
+		}
+""", StringComparison.Ordinal) + """
+
+namespace TestApp
+{
+	static class Theme
+	{
+		internal static void Apply(ContentPage page) => page.Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+	}
+}
+""";
+		var run = Generate(code, AppXaml());
+		var page = run.Source("MainPage.xaml");
+
+		Assert.DoesNotContain($"{GenericResolved}\"Primary\",", page, StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", page, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void BindablePropertyConvertsNumericRuntimeOverrideOfGenericResource()
 	{
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
@@ -520,7 +546,7 @@ namespace TestApp
 		public MainPage()
 		{
 			InitializeComponent();
-			_ = Resources.TryGetValue("Primary", out _);
+			_ = this.Resources.TryGetValue("Primary", out _);
 		}
 """, StringComparison.Ordinal);
 		var run = Generate(code, AppXaml());
