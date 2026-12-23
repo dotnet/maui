@@ -27,11 +27,13 @@ namespace Microsoft.Maui.Controls.Xaml
 
 			if (!TryGetResource(Key, valueProvider.ParentObjects, out var resource, out var resourceDictionary)
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(Key, out resource, out resourceDictionary)
-				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary)
-				&& !Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(Key, out resource, out resourceDictionary))
+				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary))
 			{
 				var rootObject = (serviceProvider.GetService(typeof(IRootObjectProvider)) as IRootObjectProvider)?.RootObject;
-				return OnResourceNotFound(Key, valueProvider.TargetObject, valueProvider.TargetProperty as PropertyInfo, rootObject, XamlLineInfo.FromServiceProvider(serviceProvider));
+				if (TryDeferBasedOn(Key, valueProvider.TargetObject, valueProvider.TargetProperty as PropertyInfo, rootObject))
+					return null;
+				if (!Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(Key, out resource, out resourceDictionary))
+					return OnResourceNotFound(Key, rootObject, XamlLineInfo.FromServiceProvider(serviceProvider));
 			}
 
 			Diagnostics.ResourceDictionaryDiagnostics.OnStaticResourceResolved(resourceDictionary, Key, valueProvider.TargetObject, valueProvider.TargetProperty);
@@ -39,7 +41,7 @@ namespace Microsoft.Maui.Controls.Xaml
 			return CastTo(resource, valueProvider.TargetProperty);
 		}
 
-		internal static object OnResourceNotFound(string key, object targetObject, PropertyInfo targetProperty, object rootObject, XamlLineInfo xamlLineInfo)
+		internal static bool TryDeferBasedOn(string key, object targetObject, PropertyInfo targetProperty, object rootObject)
 		{
 			// A base style living in a sibling merged dictionary isn't reachable while this
 			// ResourceDictionary is still being loaded (#24667): defer the lookup to apply time.
@@ -49,9 +51,13 @@ namespace Microsoft.Maui.Controls.Xaml
 				&& rootObject is ResourceDictionary)
 			{
 				style.BaseResourceKey = key;
-				return null;
+				return true;
 			}
+			return false;
+		}
 
+		internal static object OnResourceNotFound(string key, object rootObject, XamlLineInfo xamlLineInfo)
+		{
 			var ex = new XamlParseException($"StaticResource not found for key {key}", xamlLineInfo);
 			if (Controls.Internals.ResourceLoader.ExceptionHandler2 is var ehandler && ehandler != null)
 			{
