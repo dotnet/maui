@@ -7,11 +7,13 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	internal sealed class PlatformBlendRenderer : IDisposable
 	{
-		readonly Canvas _target;
-		readonly Matrix _initialMatrix;
+		const int MaxRetainedCommands = 64;
+
+		Canvas _target;
+		readonly Matrix _initialMatrix = new();
 		bool _deferred;
-		readonly int _width;
-		readonly int _height;
+		int _width;
+		int _height;
 		readonly List<(Action<Canvas> Apply, Path Clip)> _stateChanges = new();
 		readonly Stack<int> _savedStateChangeCounts = new();
 		readonly List<IDisposable> _resources = new List<IDisposable>();
@@ -29,29 +31,52 @@ namespace Microsoft.Maui.Graphics.Platform
 		bool _ownsDestination;
 		bool _needsIsolation;
 		bool _hasStateChanges;
+		bool _unrecorded;
 
-		internal PlatformBlendRenderer(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
+		/// <summary>
+		/// Gets whether the current draw used a blend mode other than <see cref="BlendMode.Normal"/>.
+		/// </summary>
+		internal bool UsedBlendModes => _needsIsolation;
+
+		/// <summary>
+		/// Draws straight to <paramref name="target"/> without recording earlier draws. Non-normal blend modes
+		/// are drawn with normal blending, so content behind the view is never cleared or replaced.
+		/// </summary>
+		internal void BeginUnrecorded(Canvas target) => Begin(target, unrecorded: true);
+
+		/// <summary>
+		/// Gets whether this draw goes straight to the target without recording earlier draws.
+		/// </summary>
+		internal bool IsUnrecorded => _unrecorded;
+
+		/// <summary>
+		/// Notes that the drawable asked for a non-normal blend mode that this draw renders as normal blending.
+		/// </summary>
+		internal void MarkBlendModeUsed() => _needsIsolation = true;
+
+		internal void Begin(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool unrecorded = false)
 		{
 			_target = target;
 			_deferred = deferred;
+			_unrecorded = unrecorded;
 			_width = width > 0 ? width : target.Width;
 			_height = height > 0 ? height : target.Height;
 #pragma warning disable CS0618 // The initial matrix is needed to present the local backing surface.
-			_initialMatrix = new Matrix(target.Matrix);
+			target.GetMatrix(_initialMatrix);
 #pragma warning restore CS0618
 			if (bitmap is not null)
 			{
 				_destination = bitmap;
 				_destinationCanvas = target;
 			}
-			else if (PlatformBlendModes.IsEnabled)
+			else if (PlatformBlendModes.IsEnabled && !_unrecorded)
 			{
 				_picture = new Picture();
 				_recording = _picture.BeginRecording(_width, _height);
 			}
 		}
 
-		bool NeedsStateReplay => PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null);
+		bool NeedsStateReplay => !_unrecorded && PlatformBlendModes.IsEnabled && (_deferred || _sourceCanvas is null);
 
 		internal void ChangeState(Action<Canvas> change) => ChangeState(change, NeedsStateReplay);
 
@@ -238,7 +263,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal void Draw<T>(T state, Action<Canvas, T> draw, BlendMode mode, Action<Canvas, T> drawCoverage)
 		{
 			_needsIsolation |= mode != BlendMode.Normal;
-			if (!PlatformBlendModes.RequiresSoftware(mode))
+			if (_unrecorded || !PlatformBlendModes.RequiresSoftware(mode))
 			{
 				if (_destinationCanvas is not null)
 				{
@@ -364,40 +389,85 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		public void Dispose()
+		internal void End()
 		{
-			if (_recording != null)
-			{
-				_picture.EndRecording();
-			}
+			if (_target is null)
+				return;
 
-			if (_deferred)
+			try
 			{
-				if (_ownsDestination)
+				if (_recording is not null)
+					_picture.EndRecording();
+
+				if (_deferred)
 				{
-					Present();
-				}
-				else
-				{
-					DrawRecording();
+					if (_ownsDestination)
+						Present();
+					else if (_recording is not null)
+						DrawRecording();
 				}
 			}
+			finally
+			{
+				ReleaseDrawResources();
+			}
+		}
+
+		void ReleaseDrawResources()
+		{
+			// Keep the recorder and its scratch matrix, not the previous draw's content or target.
 			_recording?.Dispose();
+			_recording = null;
 			_picture?.Dispose();
+			_picture = null;
 			_sourceCanvas?.Dispose();
+			_sourceCanvas = null;
 			_source?.Dispose();
+			_source = null;
 			_coverageCanvas?.Dispose();
+			_coverageCanvas = null;
 			_coverage?.Dispose();
+			_coverage = null;
 			if (_ownsDestination)
 			{
 				_destinationCanvas.Dispose();
 				_destination.Dispose();
 			}
-			_initialMatrix.Dispose();
+			_destinationCanvas = null;
+			_destination = null;
+			_sourcePixels = null;
+			_coveragePixels = null;
+			_destinationPixels = null;
+			_target = null;
+			_ownsDestination = false;
+			_needsIsolation = false;
+			_hasStateChanges = false;
+			_unrecorded = false;
 			ClearStateChanges();
 			foreach (var resource in _resources)
 			{
 				resource.Dispose();
+			}
+			_resources.Clear();
+
+			// A single complex drawing should not permanently grow the recorder's scratch storage.
+			if (_stateChanges.Capacity > MaxRetainedCommands)
+				_stateChanges.Capacity = 0;
+			if (_savedStateChangeCounts.Capacity > MaxRetainedCommands)
+				_savedStateChangeCounts.TrimExcess();
+			if (_resources.Capacity > MaxRetainedCommands)
+				_resources.Capacity = 0;
+		}
+
+		public void Dispose()
+		{
+			try
+			{
+				End();
+			}
+			finally
+			{
+				_initialMatrix.Dispose();
 			}
 		}
 	}

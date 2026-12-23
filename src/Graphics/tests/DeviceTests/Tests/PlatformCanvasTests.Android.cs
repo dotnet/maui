@@ -60,6 +60,39 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void ReusedGradientPaintReflectsChangedStopsAndBounds()
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas();
+		var paint = new LinearGradientPaint(new[] { new PaintGradientStop(0, Colors.Red), new PaintGradientStop(1, Colors.Red) }, new Point(0, 0), new Point(1, 0));
+
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.Equal(Red, bitmap.GetPixel(4, 4));
+
+		// The same stop objects are changed in place.
+		paint.GradientStops[0].Color = Colors.Blue;
+		paint.GradientStops[1].Color = Colors.Blue;
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(4, 4));
+
+		// A red-to-blue gradient over the left half clamps to blue on the right half.
+		paint.GradientStops[0].Color = Colors.Red;
+		Fill(new RectF(0, 0, 4, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(6, 4));
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.NotEqual(Blue, bitmap.GetPixel(4, 4));
+
+		void Fill(RectF bounds)
+		{
+			canvas.Canvas = androidCanvas;
+			canvas.SetFillPaint(paint, bounds);
+			canvas.FillRectangle(0, 0, 8, 8);
+			canvas.Canvas = null;
+		}
+	}
+
+	[Fact]
 	public void ConcatenatingTranslationMovesTheDrawingRight()
 	{
 		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);

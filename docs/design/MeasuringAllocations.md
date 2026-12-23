@@ -28,9 +28,12 @@ Counts are stable across runs; timing isn't. On a shared device, report counts o
 
 For Android scrolling, measure BoxView draw allocations around the native view's `Draw`
 using `GC.GetAllocatedBytesForCurrentThread()`, and measure total process allocation
-separately across the same window. Custom `GraphicsView` drawables retain recording:
-a late blend mode can depend on earlier normal draws. The built-in shape drawable
-can bypass recording because it never sets a blend mode.
+separately across the same window. Android records a custom `GraphicsView` drawable's
+first draw into a fresh `Picture`, so a late blend mode composites only with the drawable's
+earlier draws. If that draw used no blend mode, later draws of the same drawable type go
+straight to the Android canvas; a view whose unrecorded draw does use a blend mode records
+from then on. The built-in shape drawable never records because it never sets a blend mode.
+Gradient fills reuse their Java shader while the paint, its stops and the bounds are unchanged.
 
 ## Pitfalls that produced wrong conclusions
 
