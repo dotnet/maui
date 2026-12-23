@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
@@ -154,6 +155,16 @@ namespace Microsoft.Maui.Platform
 
 			States.Remove(platformView);
 		}
+
+		/// <summary>
+		/// Loads an image background for a control that can show an <see cref="IInputBorder"/>.
+		/// </summary>
+		/// <remarks>
+		/// The image is applied as the view's background layer, which would replace the border layer, so a load that
+		/// completes after a custom border has been turned on is dropped: the border draws the background by then.
+		/// </remarks>
+		internal static Task UpdateInputBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider) =>
+			platformView.UpdateBackgroundImageSourceAsync(imageSource, provider, null, () => !platformView.HasInputBorder());
 
 		/// <summary>
 		/// Insets a text rect for the custom border's text insets.
