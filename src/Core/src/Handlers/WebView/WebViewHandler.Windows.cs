@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -21,6 +22,11 @@ namespace Microsoft.Maui.Handlers
 		public override bool NeedsContainer => true;
 
 		protected override WebView2 CreatePlatformView() => new MauiWebView(this);
+
+		/// <inheritdoc/>
+		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
+			// The wrapper is measured, but MAUI maps explicit dimensions onto the WebView2.
+			this.GetDesiredSizeFromHandler(widthConstraint, heightConstraint, PlatformView);
 
 		internal WebNavigationEvent CurrentNavigationEvent
 		{

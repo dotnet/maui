@@ -15,6 +15,15 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public Task ExplicitSizeCanExceedParentConstraints() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub { Width = 300, Height = 250 });
+
+				AssertWithinTolerance(new Size(300, 250), handler.GetDesiredSize(200, 150));
+			});
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]

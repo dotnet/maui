@@ -1,2 +1,3 @@
 #nullable enable
+override Microsoft.Maui.Handlers.WebViewHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
 override Microsoft.Maui.Handlers.WebViewHandler.NeedsContainer.get -> bool
