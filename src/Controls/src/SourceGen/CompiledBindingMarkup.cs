@@ -1044,7 +1044,13 @@ internal struct CompiledBindingMarkup
 				}
 
 				// Let TypedBinding reject incompatible contexts before reading or observing the property.
-				sourceType = narrowerSourceType ?? sourceType;
+				if (narrowerSourceType is not null)
+				{
+					if (bindingPathParts.Count == 0)
+						sourceType = narrowerSourceType;
+					else
+						bindingPathParts.Add(new Cast(narrowerSourceType.CreateTypeDescription(enabledNullable: false)));
+				}
 
 				var attachedIsNullable = attachedType.IsTypeNullable(enabledNullable: true);
 				isNullable |= attachedIsNullable;
@@ -1557,7 +1563,8 @@ internal struct CompiledBindingMarkup
 
 		var bindableObjectType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
 		var bindablePropertyType = _context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
-		if (bindableObjectType is null || !receiverType.InheritsFrom(bindableObjectType, _context))
+		var isObjectReceiver = receiverType is INamedTypeSymbol { SpecialType: SpecialType.System_Object };
+		if (bindableObjectType is null || (!isObjectReceiver && !receiverType.InheritsFrom(bindableObjectType, _context)))
 			return false;
 
 		var name = propertyName;
@@ -1572,7 +1579,7 @@ internal struct CompiledBindingMarkup
 			m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public, ReturnsVoid: false, Parameters.Length: 1 });
 		var getter = getters.FirstOrDefault(m =>
 			receiverType.InheritsFrom(m.Parameters[0].Type, context) || receiverType.Implements(m.Parameters[0].Type));
-		if (getter is null && inferredReceiver)
+		if (getter is null && (inferredReceiver || isObjectReceiver))
 		{
 			var narrowerGetters = getters.Where(m => !m.IsGenericMethod && m.Parameters[0].Type.InheritsFrom(bindableObjectType, context)).Take(2).ToArray();
 			if (narrowerGetters.Length == 1)

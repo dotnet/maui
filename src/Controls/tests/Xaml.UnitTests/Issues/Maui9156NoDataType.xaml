@@ -7,6 +7,7 @@
     <VerticalStackLayout>
         <Label x:Name="source" local:Maui9156Layout.Tag="initial" />
         <Label x:Name="tagLabel" Text="{Binding (local:Maui9156Layout.Tag)}" />
+        <Label x:Name="nestedTagLabel" x:DataType="{x:Null}" Text="{Binding Item.(local:Maui9156Layout.Tag)}" />
         <Label x:Name="backButtonLabel" Text="{Binding (maui:NavigationPage.HasBackButton), FallbackValue=missing}" />
         <Label x:Name="visualStatesLabel" Text="{Binding (maui:VisualStateManager.VisualStateGroups), FallbackValue=missing}" />
     </VerticalStackLayout>

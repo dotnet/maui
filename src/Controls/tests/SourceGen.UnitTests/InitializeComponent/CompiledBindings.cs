@@ -1341,6 +1341,31 @@ public static class Layout
 		Assert.Contains("global::Test.Layout.TagProperty.PropertyName);", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void PrefixedAttachedPropertyAfterObjectSegmentIsCompiledAndObserved()
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml("{Binding Item.(test:Layout.Tag), Mode=TwoWay}"), AttachedPropertyObjectItemCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("global::Microsoft.Maui.Controls.BindableObject", generated, StringComparison.Ordinal);
+		Assert.Contains(" as global::Microsoft.Maui.Controls.BindableObject", generated, StringComparison.Ordinal);
+		Assert.Contains("GetValue(global::Test.Layout.TagProperty)", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Test.Layout.TagProperty.PropertyName);", generated, StringComparison.Ordinal);
+		Assert.Contains(".SetValue(global::Test.Layout.TagProperty, value);", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BuiltInAttachedPropertyAfterObjectSegmentIsCompiled()
+	{
+		var (result, generated) = RunGenerator(MethodCallXaml("{Binding Other.(Grid.Row)}"), AttachedPropertyCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains(" as global::Microsoft.Maui.Controls.BindableObject", generated, StringComparison.Ordinal);
+		Assert.Contains("GetValue(global::Microsoft.Maui.Controls.Grid.RowProperty)", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData(" x:DataType=\"{x:Null}\"")]
@@ -1368,7 +1393,6 @@ $$"""
 	}
 
 	[Theory]
-	[InlineData("{Binding Other.(Grid.Row)}")]
 	[InlineData("{Binding Item.(Grid.Missing)}")]
 	[InlineData("{Binding Item.(test:Missing.Row)}")]
 	public void UnresolvableAttachedPropertyIsNotCompiled(string binding)
@@ -1378,4 +1402,26 @@ $$"""
 		Assert.Equal("MAUIG2045", Assert.Single(result.Diagnostics).Id);
 		Assert.Contains("InitializeComponent", generated, StringComparison.Ordinal);
 	}
+
+	const string AttachedPropertyObjectItemCode =
+"""
+#nullable enable
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+	public object Item { get; set; } = new Label();
+}
+
+public static class Layout
+{
+	public static readonly BindableProperty TagProperty = BindableProperty.CreateAttached("Tag", typeof(string), typeof(Layout), null);
+	public static string? GetTag(BindableObject bindable) => (string?)bindable.GetValue(TagProperty);
+	public static void SetTag(BindableObject bindable, string? value) => bindable.SetValue(TagProperty, value);
+}
+""";
 }
