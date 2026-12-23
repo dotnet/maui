@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Devices
 
 	abstract class DeviceDisplayImplementationBase : IDeviceDisplay
 	{
-		event EventHandler<DisplayInfoChangedEventArgs>? MainDisplayInfoChangedInternal;
+		ScalableEventHandler<EventHandler<DisplayInfoChangedEventArgs>> _mainDisplayInfoChanged;
 
 		DisplayInfo _currentMetrics;
 
@@ -113,18 +113,18 @@ namespace Microsoft.Maui.Devices
 				if (value is null)
 					return;
 
-				if (MainDisplayInfoChangedInternal is null)
+				if (!_mainDisplayInfoChanged.HasHandlers)
 				{
 					SetCurrent(MainDisplayInfo);
 					StartScreenMetricsListeners();
 				}
-				MainDisplayInfoChangedInternal += value;
+				_mainDisplayInfoChanged.Add(value);
 			}
 			remove
 			{
-				var wasStopped = MainDisplayInfoChangedInternal is null;
-				MainDisplayInfoChangedInternal -= value;
-				if (!wasStopped && MainDisplayInfoChangedInternal is null)
+				var hadHandlers = _mainDisplayInfoChanged.HasHandlers;
+				_mainDisplayInfoChanged.Remove(value);
+				if (hadHandlers && !_mainDisplayInfoChanged.HasHandlers)
 					StopScreenMetricsListeners();
 			}
 		}
@@ -142,7 +142,7 @@ namespace Microsoft.Maui.Devices
 			if (!_currentMetrics.Equals(e.DisplayInfo))
 			{
 				SetCurrent(e.DisplayInfo);
-				MainDisplayInfoChangedInternal?.Invoke(null, e);
+				_mainDisplayInfoChanged.Invoke(null, e);
 			}
 		}
 

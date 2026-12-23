@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.Devices;
 using Xunit;
 
@@ -313,6 +314,32 @@ namespace Tests
 			}
 		}
 
+		[Fact]
+		public void SharedDisplayNotifiesRemainingSubscribersInOrderAndStopsAfterLastRemoval()
+		{
+			var display = new MyDisplay();
+			var calls = new List<int>();
+			var subscribers = new EventHandler<DisplayInfoChangedEventArgs>[12];
+			for (int i = 0; i < subscribers.Length; i++)
+			{
+				int index = i;
+				subscribers[i] = (_, _) => calls.Add(index);
+				display.MainDisplayInfoChanged += subscribers[i];
+			}
+
+			display.MainDisplayInfoChanged -= subscribers[5];
+			display.RaiseDisplayChanged(new DisplayInfo(1, 2, 1, DisplayOrientation.Portrait, DisplayRotation.Rotation0));
+
+			Assert.Equal(new[] { 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11 }, calls);
+			Assert.Equal(1, display.StartedCount);
+			Assert.Equal(0, display.StoppedCount);
+
+			foreach (var subscriber in subscribers)
+				display.MainDisplayInfoChanged -= subscriber;
+
+			Assert.Equal(1, display.StoppedCount);
+		}
+
 		class MyDisplay : DeviceDisplayImplementationBase, IDeviceDisplay
 		{
 			private bool _keepScreenOn;
@@ -336,6 +363,8 @@ namespace Tests
 			public int GetKeepScreenOnCount { get; private set; }
 
 			public int GetMainDisplayInfoCount { get; private set; }
+
+			internal void RaiseDisplayChanged(DisplayInfo info) => OnMainDisplayInfoChanged(new(info));
 
 			event EventHandler<DisplayInfoChangedEventArgs> IDeviceDisplay.MainDisplayInfoChanged
 			{
