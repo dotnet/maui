@@ -37,7 +37,7 @@ public partial class Maui9156ObjectItem : ContentPage
 
 			var binding = page.tagLabel.GetContext(Label.TextProperty).Bindings.GetValue();
 			if (inflator is XamlInflator.SourceGen)
-				Assert.IsAssignableFrom<TypedBindingBase>(binding);
+				Assert.IsType<OneWayBindingSlim<Maui9156ObjectItemViewModel, string>>(binding);
 		}
 	}
 }

@@ -35,7 +35,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	/// when a header/footer container is recycled for a regular item.
 	/// </summary>
 	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
-	[BindableProperty<DataTemplate?>]
+	[BindableProperty<DataTemplate>]
 	internal static readonly BindableProperty OriginTemplateProperty =
 		BindableProperty<DataTemplate?>.CreateCompatible(
 			"OriginTemplate", typeof(ItemFactory), null);
