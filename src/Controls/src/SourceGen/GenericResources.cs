@@ -28,6 +28,7 @@ sealed record XamlResourceSummary(
 	bool GenericResolutionEnabled,
 	bool ParseFailed,
 	string? XClass,
+	bool HasEagerStaticResource,
 	string? UnanalyzedDictionary,
 	EquatableArray<XamlResourceEntry> Resources,
 	EquatableArray<XamlMergedDictionary> MergedDictionaries);
@@ -100,7 +101,7 @@ static class GenericResources
 		var projectItem = item.ProjectItem;
 		var path = Normalize(relativePath);
 		if (item.Xaml is null)
-			return new XamlResourceSummary(path, projectItem.IsGeneric, projectItem.GenericResourceResolution, true, null, null, default, default);
+			return new XamlResourceSummary(path, projectItem.IsGeneric, projectItem.GenericResourceResolution, true, null, false, null, default, default);
 
 		SGRootNode? root;
 		try
@@ -113,7 +114,7 @@ static class GenericResources
 		}
 		cancellationToken.ThrowIfCancellationRequested();
 		if (root is null)
-			return new XamlResourceSummary(path, projectItem.IsGeneric, projectItem.GenericResourceResolution, true, null, null, default, default);
+			return new XamlResourceSummary(path, projectItem.IsGeneric, projectItem.GenericResourceResolution, true, null, false, null, default, default);
 
 		var xClass = root.Properties.TryGetValue(XmlName.xClass, out var classNode) ? (classNode as ValueNode)?.Value as string : null;
 
@@ -133,9 +134,31 @@ static class GenericResources
 			projectItem.GenericResourceResolution,
 			false,
 			xClass,
+			projectItem.IsGeneric && xClass is not null && !projectItem.LazyRD && HasStaticResourceReference(root),
 			unanalyzedDictionary,
 			new EquatableArray<XamlResourceEntry>(resources.ToArray()),
 			new EquatableArray<XamlMergedDictionary>(merged.ToArray()));
+	}
+
+	static bool HasStaticResourceReference(INode node) => node switch
+	{
+		MarkupNode markup => markup.MarkupString.IndexOf("StaticResource", StringComparison.Ordinal) >= 0
+			&& XamlTypeConflictAnalyzer.TryParseMarkup(markup.MarkupString) is { } parsed
+			&& HasStaticResourceReferenceInMarkup(parsed, markup.NamespaceResolver),
+		ElementNode element => (IsMauiNamespace(element.XmlType.NamespaceUri) && element.XmlType.Name is "StaticResource" or "StaticResourceExtension")
+			|| element.Properties.Values.Any(HasStaticResourceReference)
+			|| element.CollectionItems.Any(HasStaticResourceReference),
+		ListNode list => list.CollectionItems.Any(HasStaticResourceReference),
+		_ => false,
+	};
+
+	static bool HasStaticResourceReferenceInMarkup(XamlTypeConflictAnalyzer.ParsedMarkup markup, IXmlNamespaceResolver resolver)
+	{
+		var separator = markup.Name.IndexOf(':');
+		var prefix = separator < 0 ? "" : markup.Name.Substring(0, separator);
+		var name = markup.Name.Substring(separator + 1);
+		return (name is "StaticResource" or "StaticResourceExtension") && IsMauiNamespace(resolver.LookupNamespace(prefix))
+			|| markup.Properties.Any(p => p.Nested is { } nested && HasStaticResourceReferenceInMarkup(nested, resolver));
 	}
 
 	static bool TryGetProperty(ElementNode node, string localName, out INode value)
@@ -335,6 +358,14 @@ static class GenericResources
 	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, out string? error)
 	{
 		error = null;
+		// A typed dictionary can be constructed as part of an explicit merge. Its eager lookups may use that
+		// merge target, which isn't available to a factory invoked by an unrelated resource lookup.
+		if (generic.HasEagerStaticResource)
+		{
+			error = $"'{generic.RelativePath}' contains eager StaticResource references that may require an explicit merge";
+			return null;
+		}
+
 		if (compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute") is null)
 		{
 			error = "the target framework doesn't support module initializers";

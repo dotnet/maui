@@ -381,6 +381,62 @@ namespace TestApp
 	}
 
 	[Fact]
+	public void TypedGenericDictionaryWithEagerMergeDependentResourceIsNotRegistered()
+	{
+		const string theme = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    x:Class="TestApp.Theme">
+			    <Style TargetType="Label">
+			        <Setter Property="TextColor" Value="{StaticResource PageAccent}" />
+			    </Style>
+			</ResourceDictionary>
+			""";
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.MainPage">
+			    <ContentPage.Resources>
+			        <ResourceDictionary>
+			            <ResourceDictionary.MergedDictionaries>
+			                <ResourceDictionary>
+			                    <Color x:Key="PageAccent">Red</Color>
+			                </ResourceDictionary>
+			                <local:Theme />
+			            </ResourceDictionary.MergedDictionaries>
+			        </ResourceDictionary>
+			    </ContentPage.Resources>
+			    <Label />
+			</ContentPage>
+			""";
+		var code = AppCode + """
+			namespace TestApp
+			{
+			    public partial class Theme : ResourceDictionary
+			    {
+			        public Theme() => InitializeComponent();
+			    }
+			}
+			""";
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation,
+		[
+			File("Themes/Generic.xaml", theme, lazy: false),
+			File("App.xaml", AppXaml()),
+			File("MainPage.xaml", page),
+		]).Results.Single();
+
+		Assert.DoesNotContain(result.GeneratedSources, source => source.HintName == "GenericResources.xsg.cs");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2033");
+		Assert.Contains("may require an explicit merge", diagnostic.GetMessage(), StringComparison.Ordinal);
+
+		AdditionalFile File(string path, string xaml, bool? lazy = null)
+			=> new(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, path), xaml), "Xaml", path, null,
+				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null, LazyRD: lazy);
+	}
+
+	[Fact]
 	public void PageChangingItsResourcesInCodeIsResolvedAtRuntime()
 	{
 		var code = AppCode.Replace("public MainPage() => InitializeComponent();", """
