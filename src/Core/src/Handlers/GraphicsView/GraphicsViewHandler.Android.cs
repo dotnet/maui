@@ -27,6 +27,14 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.Invalidate();
 		}
 
+		public static void MapMirrorContentForRtl(IGraphicsViewHandler handler, IGraphicsView graphicsView)
+		{
+			if (handler.PlatformView is not null)
+			{
+				handler.PlatformView.MirrorContentForRtl = graphicsView.MirrorContentForRtl;
+			}
+		}
+
 		public static void MapInvalidate(IGraphicsViewHandler handler, IGraphicsView graphicsView, object? arg)
 		{
 			handler.PlatformView?.Invalidate();

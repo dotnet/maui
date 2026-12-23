@@ -682,3 +682,6 @@ Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TPropert
 Microsoft.Maui.Controls.Internals.ConverterBindingSlim<TSource, TValue, TProperty>.Mode.get -> Microsoft.Maui.Controls.BindingMode
 Microsoft.Maui.Controls.Internals.ConverterHelper
 static Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<TConverter>() -> TConverter!
+Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.get -> bool
+Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.set -> void
+~static readonly Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtlProperty -> Microsoft.Maui.Controls.BindableProperty

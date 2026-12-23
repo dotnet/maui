@@ -66,6 +66,30 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ShapeDrawingMirrorsInRtl()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				using var shapeView = new MauiShapeView(MauiContext.Context!)
+				{
+					Drawable = new RecordingDrawable(),
+					LayoutDirection = global::Android.Views.LayoutDirection.Rtl
+				};
+				const int size = 100;
+				shapeView.Layout(0, 0, size, size);
+				Assert.Equal(global::Android.Views.LayoutDirection.Rtl, shapeView.LayoutDirection);
+
+				using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(
+					size, size, global::Android.Graphics.Bitmap.Config.Argb8888!)!;
+				using var canvas = new global::Android.Graphics.Canvas(bitmap);
+				shapeView.Draw(canvas);
+
+				Assert.Equal(global::Android.Graphics.Color.Transparent.ToArgb(), bitmap.GetPixel(size / 4, size / 2));
+				Assert.Equal(global::Android.Graphics.Color.Red.ToArgb(), bitmap.GetPixel(size * 3 / 4, size / 2));
+			});
+		}
+
 		sealed class RecordingDrawable : IDrawable
 		{
 			public RectF DirtyRect { get; private set; }
@@ -74,7 +98,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				DirtyRect = dirtyRect;
 				canvas.FillColor = Colors.Red;
-				canvas.FillRectangle(dirtyRect);
+				canvas.FillRectangle(dirtyRect.X, dirtyRect.Y, dirtyRect.Width / 2, dirtyRect.Height);
 			}
 		}
 	}
