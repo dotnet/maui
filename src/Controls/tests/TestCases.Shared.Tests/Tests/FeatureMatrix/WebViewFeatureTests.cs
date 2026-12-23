@@ -576,6 +576,7 @@ public class WebViewFeatureTests : _GalleryUITest
 	void FollowExampleLink() =>
 		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
 
+#if TEST_FAILS_ON_WINDOWS // No Windows screenshot baseline; the Windows device test covers adding Shadow after navigation.
 	[Test, Order(23)]
 	public void VerifyWebViewWithShadow()
 	{
@@ -586,4 +587,5 @@ public class WebViewFeatureTests : _GalleryUITest
 		TapApplyAndWaitForMainPage(showDiagnostics: false);
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
 	}
+#endif
 }

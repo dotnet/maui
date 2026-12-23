@@ -52,6 +52,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task SettingShadowAfterNavigationKeepsWebViewWorking() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var webView = new WebViewStub { Width = 160, Height = 120 };
+
+				return AttachAndRun(webView, async handler =>
+				{
+					var navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+					webView.NavigatedDelegate = (_, _, result) => navigated.TrySetResult(result);
+					webView.Source = new HtmlWebViewSourceStub { Html = "<title>shadow test</title>" };
+					handler.UpdateValue(nameof(IWebView.Source));
+					Assert.Equal(WebNavigationResult.Success, await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+
+					var platformView = handler.PlatformView;
+					var parent = platformView.Parent;
+					webView.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 10, Opacity = 1 };
+					handler.UpdateValue(nameof(IView.Shadow));
+
+					var wrapper = Assert.IsType<WrapperView>(platformView.Parent);
+					Assert.Same(parent, wrapper);
+					Assert.Same(webView.Shadow, wrapper.Shadow);
+					Assert.Equal("\"shadow test\"", await platformView.CoreWebView2.ExecuteScriptAsync("document.title"));
+				});
+			});
+
+		[Fact]
 		public Task ReloadWithoutSourceIsANoOp() =>
 			InvokeOnMainThreadAsync(() =>
 			{
