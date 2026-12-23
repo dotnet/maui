@@ -139,8 +139,10 @@ $"""
 		Assert.EndsWith("App.xaml", shadowed.Location.GetLineSpan().Path, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void ResourcesOfMergedApplicationDictionariesTakePrecedence()
+	[Theory]
+	[InlineData("Resources/Styles/Colors.xaml")]
+	[InlineData("/Resources/Styles/Colors.xaml;assembly=SourceGeneratorDriver.Generated")]
+	public void ResourcesOfMergedApplicationDictionariesTakePrecedence(string source)
 	{
 		const string colors =
 """
@@ -150,9 +152,9 @@ $"""
 </ResourceDictionary>
 """;
 		var appXaml = AppXaml(
-"""
+$"""
 			<ResourceDictionary.MergedDictionaries>
-				<ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+				<ResourceDictionary Source="{source}" />
 			</ResourceDictionary.MergedDictionaries>
 """);
 		var run = Generate(AppCode, null,

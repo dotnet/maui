@@ -399,7 +399,7 @@ static class GenericResources
 			foreach (var merged in summary.MergedDictionaries)
 			{
 				var target = merged.Source is string source
-					? ResolveSource(summary.RelativePath, source, byPath)
+					? ResolveSource(summary.RelativePath, source, byPath, compilation.Assembly.Identity)
 					: ResolveType(merged.NamespaceUri!, merged.TypeName!, byClass, xmlnsCache, compilation);
 				if (target is null || target.ParseFailed)
 				{
@@ -413,10 +413,16 @@ static class GenericResources
 		return unresolved is null;
 	}
 
-	static XamlResourceSummary? ResolveSource(string declaringPath, string source, Dictionary<string, XamlResourceSummary> byPath)
+	static XamlResourceSummary? ResolveSource(string declaringPath, string source, Dictionary<string, XamlResourceSummary> byPath, AssemblyIdentity assembly)
 	{
-		if (source.IndexOf(";assembly=", StringComparison.OrdinalIgnoreCase) >= 0)
-			return null;
+		const string assemblyQualifier = ";assembly=";
+		var assemblyIndex = source.IndexOf(assemblyQualifier, StringComparison.Ordinal);
+		if (assemblyIndex >= 0)
+		{
+			if (!AssemblyIdentityComparer.Default.ReferenceMatchesDefinition(source.Substring(assemblyIndex + assemblyQualifier.Length), assembly))
+				return null;
+			source = source.Substring(0, assemblyIndex);
+		}
 
 		var queryIndex = source.IndexOf('?');
 		if (queryIndex >= 0)
