@@ -532,8 +532,7 @@ static class GenericResources
 
 	/// <summary>
 	/// Whether the code of a type declared in this project (or of its base types declared in this project) can
-	/// change its resources: an assignment to <c>Resources</c> or to one of its entries, or a call that isn't
-	/// read-only on <c>Resources</c> or <c>MergedDictionaries</c>.
+	/// change its resources or let them escape to code that can change them.
 	/// </summary>
 	internal static bool ModifiesResourcesInCode(ITypeSymbol type, Compilation compilation, Dictionary<ITypeSymbol, bool> cache, CancellationToken cancellationToken)
 	{
@@ -561,23 +560,23 @@ static class GenericResources
 
 	static bool ModifiesResources(SyntaxNode declaration)
 	{
-		foreach (var node in declaration.DescendantNodes())
+		foreach (var identifier in declaration.DescendantNodes().OfType<IdentifierNameSyntax>())
 		{
-			switch (node)
+			if (identifier.Identifier.ValueText is not ("Resources" or "MergedDictionaries"))
+				continue;
+
+			var receiver = identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier
+				? (ExpressionSyntax)access
+				: identifier;
+			if (receiver.Parent is MemberAccessExpressionSyntax member && member.Expression == receiver)
 			{
-				case AssignmentExpressionSyntax assignment when MentionsResources(assignment.Left):
-					return true;
-				case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax memberAccess }
-					when !s_readOnlyResourceMembers.Contains(memberAccess.Name.Identifier.Text) && MentionsResources(memberAccess.Expression):
-					return true;
+				if (member.Parent is InvocationExpressionSyntax && s_readOnlyResourceMembers.Contains(member.Name.Identifier.ValueText))
+					continue;
 			}
+			return true;
 		}
 
 		return false;
-
-		static bool MentionsResources(SyntaxNode node)
-			=> node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-				.Any(static identifier => identifier.Identifier.Text is "Resources" or "MergedDictionaries");
 	}
 
 	public static string GenerateRegistration(GenericResourceInfo info)
