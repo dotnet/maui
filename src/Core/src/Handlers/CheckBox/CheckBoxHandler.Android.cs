@@ -9,11 +9,12 @@ namespace Microsoft.Maui.Handlers
 	{
 		protected override AppCompatCheckBox CreatePlatformView()
 		{
-			var platformCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(Context))
-			{
-				SoundEffectsEnabled = false
-			};
+			var context = MauiMaterialContextThemeWrapper.Create(Context);
+			MaterialCheckBox platformCheckBox = context.UseMaterial3
+				? new MauiMaterialCheckBox(context)
+				: new MaterialCheckBox(context);
 
+			platformCheckBox.SoundEffectsEnabled = false;
 			platformCheckBox.SetClipToOutline(true);
 			return platformCheckBox;
 		}
