@@ -101,6 +101,7 @@ namespace Microsoft.Maui.Graphics.Text
 
 			var end = start + length;
 			var index = startIndexForSearch;
+			var firstPendingIndex = text.Runs.Count;
 
 			do
 			{
@@ -108,7 +109,7 @@ namespace Microsoft.Maui.Graphics.Text
 
 				// A run at or beyond the exclusive end belongs to a later paragraph.
 				if (end <= run.Start)
-					return index;
+					break;
 
 				if (run.Intersects(start, length))
 				{
@@ -118,17 +119,15 @@ namespace Microsoft.Maui.Graphics.Text
 					if (overlapLength > 0)
 						runs.Add(new AttributedTextRun(overlapStart - start, overlapLength, run.Attributes));
 
-					// Keep the run pending if it extends past this paragraph.
-					if (runEnd > end)
-						return index;
-					if (runEnd == end)
-						return index + 1;
+					// Retain the first spanning run without skipping later overlaps.
+					if (runEnd > end && index < firstPendingIndex)
+						firstPendingIndex = index;
 				}
 
 				index++;
 			} while (index < text.Runs.Count);
 
-			return index;
+			return Math.Min(index, firstPendingIndex);
 		}
 
 		public static IList<AttributedTextBlock> CreateBlocks(this IAttributedText text)

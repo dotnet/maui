@@ -108,4 +108,41 @@ public class AttributedParagraphOffsetTests
 		Assert.Equal(0, actual.Start);
 		Assert.Equal(5, actual.Length);
 	}
+
+	[Theory]
+	[InlineData(4, true)]
+	[InlineData(2, false)]
+	public void OverlappingStylesArePreservedWhenEarlierRunReachesParagraphEnd(int boldLength, bool continues)
+	{
+		var bold = new TextAttributes { [TextAttribute.Bold] = "True" };
+		var underline = new TextAttributes { [TextAttribute.Underline] = "True" };
+		var runs = new[] { new AttributedTextRun(1, boldLength, bold), new AttributedTextRun(2, 1, underline) };
+		var paragraphs = new AttributedText("abc\ndef", runs).CreateParagraphs();
+
+		Assert.Equal(2, paragraphs.Count);
+		Assert.Collection(paragraphs[0].Runs,
+			run =>
+			{
+				Assert.Equal(1, run.Start);
+				Assert.Equal(2, run.Length);
+				Assert.Same(bold, run.Attributes);
+			},
+			run =>
+			{
+				Assert.Equal(2, run.Start);
+				Assert.Equal(1, run.Length);
+				Assert.Same(underline, run.Attributes);
+			});
+		if (continues)
+		{
+			var run = Assert.Single(paragraphs[1].Runs);
+			Assert.Equal(0, run.Start);
+			Assert.Equal(1, run.Length);
+			Assert.Same(bold, run.Attributes);
+		}
+		else
+		{
+			Assert.Empty(paragraphs[1].Runs);
+		}
+	}
 }
