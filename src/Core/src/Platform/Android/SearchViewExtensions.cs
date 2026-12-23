@@ -1,13 +1,10 @@
 using System;
-using System.Runtime.CompilerServices;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
-using Android.Runtime;
 using Android.Text;
 using Android.Util;
-using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
 using Google.Android.Material.TextField;
@@ -21,26 +18,13 @@ namespace Microsoft.Maui.Platform
 	{
 		static readonly int[] s_DisabledState = [-AAttribute.StateEnabled];
 		static readonly int[] s_EnabledState = [AAttribute.StateEnabled];
-		static readonly ConditionalWeakTable<SearchView, CloseButtonVisibilityOverride> s_closeButtonOverrides = new();
-
-		sealed class CloseButtonVisibilityOverride(ImageView button, ViewStates nativeVisibility, ViewStates appliedVisibility, bool hasQuery)
-		{
-			internal ImageView Button { get; } = button;
-			internal ViewStates NativeVisibility = nativeVisibility;
-			internal ViewStates AppliedVisibility = appliedVisibility;
-			internal bool HasQuery = hasQuery;
-		}
-
-		public static void UpdateText(this SearchView searchView, ISearchBar searchBar) =>
-			searchView.UpdateQueryText(searchBar.Text);
-
-		internal static void UpdateQueryText(this SearchView searchView, string? query)
+		public static void UpdateText(this SearchView searchView, ISearchBar searchBar)
 		{
 			// Setting the same query again would move the cursor to the end and drop the selection
-			if ((searchView.Query ?? string.Empty) == (query ?? string.Empty))
+			if ((searchView.Query ?? string.Empty) == (searchBar.Text ?? string.Empty))
 				return;
 
-			searchView.SetQuery(query, false);
+			searchView.SetQuery(searchBar.Text, false);
 		}
 
 		public static void UpdatePlaceholder(this SearchView searchView, ISearchBar searchBar)
@@ -77,7 +61,7 @@ namespace Microsoft.Maui.Platform
 				searchView.GetFirstChildOfType<EditText>() is EditText editText)
 			{
 				if (entry.TextColor is null)
-					editText.SetTextColor(color);
+					editText.UpdateTextColor(entry);
 
 				var searchMagIconImage = searchView.FindViewById<ImageView>(Resource.Id.search_mag_icon);
 				SafeSetTint(searchMagIconImage, color);
@@ -148,80 +132,6 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void UpdateCancelButtonVisibility(this SearchView searchView, ISearchBar searchBar)
-		{
-			var mode = searchBar.GetClearButtonVisibilityOverride();
-			if (mode is null)
-			{
-				searchView.RestoreCancelButtonVisibility();
-				return;
-			}
-
-			s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride);
-			var allowsCancelButton = mode == ClearButtonVisibility.WhileEditing && searchBar.IsFocused;
-			if (searchView is MauiSearchView mauiSearchView)
-				mauiSearchView.PreserveMappedCancelButtonVisibility = !allowsCancelButton;
-
-			var cancelButton = searchView.GetCancelButton();
-			if (previousOverride is not null && !ReferenceEquals(previousOverride.Button, cancelButton))
-			{
-				ReleaseCancelButtonOverride(searchView, previousOverride);
-				previousOverride = null;
-			}
-
-			if (cancelButton is null)
-				return;
-
-			var hasQuery = HasQuery(searchView);
-			var visibility = cancelButton.Visibility;
-
-			var desiredVisibility = allowsCancelButton && hasQuery
-				? ViewStates.Visible
-				: ViewStates.Gone;
-
-			if (previousOverride is not null)
-			{
-				// AppCompat or the app can update the button while the override is active.
-				if (hasQuery != previousOverride.HasQuery || visibility != previousOverride.AppliedVisibility)
-					previousOverride.NativeVisibility = visibility;
-				previousOverride.AppliedVisibility = desiredVisibility;
-				previousOverride.HasQuery = hasQuery;
-			}
-			else if (visibility != desiredVisibility)
-				s_closeButtonOverrides.Add(searchView, new(cancelButton, visibility, desiredVisibility, hasQuery));
-
-			if (visibility != desiredVisibility)
-				cancelButton.Visibility = desiredVisibility;
-		}
-
-		internal static void RestoreCancelButtonVisibility(this SearchView searchView)
-		{
-			if (searchView is MauiSearchView mauiSearchView)
-				mauiSearchView.PreserveMappedCancelButtonVisibility = false;
-
-			if (s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride))
-				ReleaseCancelButtonOverride(searchView, previousOverride);
-		}
-
-		static void ReleaseCancelButtonOverride(SearchView searchView, CloseButtonVisibilityOverride previousOverride)
-		{
-			s_closeButtonOverrides.Remove(searchView);
-			if (previousOverride.Button.IsAlive() &&
-				previousOverride.Button.Visibility == previousOverride.AppliedVisibility &&
-				previousOverride.AppliedVisibility != previousOverride.NativeVisibility &&
-				HasQuery(searchView) == previousOverride.HasQuery)
-			{
-				previousOverride.Button.Visibility = previousOverride.NativeVisibility;
-			}
-		}
-
-		static bool HasQuery(SearchView searchView) =>
-			(searchView is MauiSearchView mauiSearchView && searchView.GetType() == typeof(MauiSearchView)
-				? mauiSearchView.NativeQueryEditor
-				: searchView.FindViewById<EditText>(Resource.Id.search_src_text)) is EditText editor
-				? editor.Length() > 0
-				: !string.IsNullOrEmpty(searchView.Query);
-
 		public static void UpdateCancelButtonColor(this SearchView searchView, ISearchBar searchBar)
 		{
 			var cancelButton = searchView.GetCancelButton();
@@ -270,12 +180,8 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static ImageView? GetCancelButton(this SearchView searchView)
+		static ImageView? GetCancelButton(this SearchView searchView)
 		{
-			// A custom SearchView subclass can replace its inflated parts.
-			if (searchView is MauiSearchView mauiSearchView && searchView.GetType() == typeof(MauiSearchView))
-				return mauiSearchView.NativeCancelButton;
-
 			if (searchView.Resources is null)
 			{
 				return null;
@@ -508,7 +414,7 @@ namespace Microsoft.Maui.Platform
 			editText.EnsureNoFullscreenFlag();
 
 			// Restart the input on the current focused EditText
-			var imm = editText.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
+			InputMethodManager? imm = (InputMethodManager?)editText.Context?.GetSystemService(Context.InputMethodService);
 			imm?.RestartInput(editText);
 		}
 

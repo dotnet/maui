@@ -20,13 +20,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public ListSource(IEnumerable<object> enumerable)
 		{
-			HasDeferredItems = true;
-			_itemsSource = new List<object>(enumerable);
+			var items = new List<object>();
+			BindingBase.RunSynchronized(enumerable, () => items.AddRange(enumerable));
+			_itemsSource = items;
 		}
 
 		public ListSource(IEnumerable enumerable)
 		{
-			HasDeferredItems = true;
 			_itemsSource = new List<object>();
 
 			if (enumerable == null)
@@ -39,9 +39,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		public int Count => _itemsSource.Count + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
-
-		internal bool HasDeferredItems { get; }
-		internal IList Items => _itemsSource;
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }

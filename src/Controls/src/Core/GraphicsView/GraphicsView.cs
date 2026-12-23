@@ -1,11 +1,9 @@
 #nullable disable
 using System;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
-	[ElementHandler(typeof(GraphicsViewHandler))]
 	public class GraphicsView : View, IGraphicsView
 	{
 		public event EventHandler<TouchEventArgs> StartHoverInteraction;
@@ -17,31 +15,13 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler CancelInteraction;
 
 		/// <summary>Bindable property for <see cref="Drawable"/>.</summary>
-		[BindableProperty<IDrawable>]
 		public static readonly BindableProperty DrawableProperty =
-			BindableProperty<IDrawable>.CreateCompatible(nameof(Drawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
+			BindableProperty.Create(nameof(Drawable), typeof(IDrawable), typeof(GraphicsView), null, propertyChanged: OnDrawablePropertyChanged);
 
 		public IDrawable Drawable
 		{
-			set { SetValue((BindableProperty<IDrawable>)DrawableProperty, value); }
-			get { return GetValue((BindableProperty<IDrawable>)DrawableProperty); }
-		}
-
-		/// <summary>Bindable property for <see cref="MirrorContentForRtl"/>.</summary>
-		[BindableProperty<bool>]
-		public static readonly BindableProperty MirrorContentForRtlProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(MirrorContentForRtl), typeof(GraphicsView), false);
-
-		/// <summary>
-		/// Gets or sets a value indicating whether the drawn content is mirrored horizontally
-		/// when the view uses a right-to-left <see cref="VisualElement.FlowDirection"/> on Android.
-		/// The default is <c>false</c>, so text and other content keep their normal orientation.
-		/// Set it to <c>true</c> to restore the mirrored drawing behavior of earlier versions.
-		/// </summary>
-		public bool MirrorContentForRtl
-		{
-			get => GetValue((BindableProperty<bool>)MirrorContentForRtlProperty);
-			set => SetValue((BindableProperty<bool>)MirrorContentForRtlProperty, value);
+			set { SetValue(DrawableProperty, value); }
+			get { return (IDrawable)GetValue(DrawableProperty); }
 		}
 
 		public void Invalidate()
