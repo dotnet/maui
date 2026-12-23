@@ -338,12 +338,20 @@ internal struct CompiledBindingMarkup
 		// source, and reports a path that can't be written to.
 		var format = realizedMode == "OneWayToSource" ? null : stringFormat;
 		var formats = format is not null;
-		// A converter takes the value of the path as is, and the runtime formats the value that the converter returns.
+		// A converter takes the value of the path as is, and the runtime formats the value that the converter returns. A
+		// conversion that C# doesn't make implicitly, or makes differently than the runtime (such as an operator of a reference
+		// type, which the runtime doesn't call for null), is compiled into the getter of a binding that only reads the source.
+		var runtimeConversion = false;
+		if (!hasConverter && !formats && !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation))
+		{
+			if (realizedMode is not ("OneWay" or "OneTime")
+				|| TargetTypeConversion.TryCreate("value", propertyType, targetType, _context.Compilation) is null)
+				return false;
+			runtimeConversion = true;
+		}
 		if (hasConverter
 			? formats
-			: (formats
-				? realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)
-				: !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation)))
+			: formats && (realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)))
 			return false;
 
 		var converts = !hasConverter && !formats && !SymbolEqualityComparer.Default.Equals(propertyType, targetType);
@@ -368,7 +376,10 @@ internal struct CompiledBindingMarkup
 
 		var argumentGuard = new MethodArgumentGuard("source");
 		var path = GenerateGetterExpression(description, "source", argumentGuard: argumentGuard);
-		var expression = format is null ? path : SlimStringFormat.TryCompile(format, propertyType, path);
+		var expression = format is not null ? SlimStringFormat.TryCompile(format, propertyType, path)
+			// A cast gives the "?? default" of a conditional access its type.
+			: runtimeConversion ? TargetTypeConversion.TryCreate(propertyType.IsValueType ? $"(({description.PropertyType})({path}))" : path, propertyType, targetType, _context.Compilation)
+			: path;
 		if (argumentGuard.HasChecks || expression is null)
 			return false;
 

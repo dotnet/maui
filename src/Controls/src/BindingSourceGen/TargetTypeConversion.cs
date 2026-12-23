@@ -78,6 +78,10 @@ public static class TargetTypeConversion
 	public static string? TryCreate(string expression, ITypeSymbol fromType, ITypeSymbol toType, Compilation compilation)
 	{
 		var from = fromType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName();
+		// ImageSourceConverter reads a string with ImageSource.FromFileOrUri, as the operator does; the runtime keeps null.
+		if (IsStringToImageSource(fromType, toType))
+			return $"({expression} switch {{ string __value => ({toType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName()})__value, _ => null }})";
+
 		switch (Classify(fromType, toType, compilation, out var op))
 		{
 			case Kind.Upcast:
@@ -117,6 +121,10 @@ public static class TargetTypeConversion
 		return true;
 	}
 	// Color is immutable, and its Brush operator returns a Brush for every Color.
+	static bool IsStringToImageSource(ITypeSymbol fromType, ITypeSymbol toType)
+		=> fromType.SpecialType == SpecialType.System_String
+			&& toType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQName() == "global::Microsoft.Maui.Controls.ImageSource";
+
 	static bool IsColorToBrush(ITypeSymbol fromType, ITypeSymbol toType)
 		=> fromType.ToFQName() == "global::Microsoft.Maui.Graphics.Color"
 			&& toType.ToFQName() == "global::Microsoft.Maui.Controls.Brush";
