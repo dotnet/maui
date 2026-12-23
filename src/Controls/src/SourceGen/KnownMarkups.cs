@@ -1257,7 +1257,7 @@ internal class KnownMarkups
 			node = GetParentElement(node);
 		}
 
-		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)refNameNode, name ?? string.Empty), $"ReferenceExtension: Name '{name}' not found in any NameScope"));
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.AdditionalText.Path, (IXmlLineInfo)refNameNode, name ?? string.Empty), $"ReferenceExtension: Name '{name}' not found in any NameScope"));
 		value = string.Empty;
 		return false; // or throw an exception?
 	}

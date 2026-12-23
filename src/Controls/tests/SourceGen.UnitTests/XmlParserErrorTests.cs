@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -25,15 +26,18 @@ public class XmlParserErrorTests : SourceGenTestsBase
 		"MAUIG1001", "x:FactoryMethod must be a literal method name")]
 	[InlineData("""<Label Text="{x:Reference Missing}" />""",
 		"MAUIG1001", "Name 'Missing' not found")]
-	[InlineData("""<Label local:MissingOwner.Row="1" />""",
-		"MAUIX2000", "MissingOwner")]
-	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message, int line = 3)
+	[InlineData("<Label><Label.BindingContext><x:Reference\nName=\"Missing\" /></Label.BindingContext></Label>",
+		"MAUIG1001", "Name 'Missing' not found", 4, true)]
+	[InlineData("<Label\nlocal:MissingOwner.Row=\"1\" />",
+		"MAUIX2000", "MissingOwner", 4, true)]
+	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message, int line = 3, bool linked = false)
 	{
 		const string pageCode = """
 			namespace Test;
 			public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
 			""";
-		const string path = "Test.xaml";
+		const string logicalPath = "Test.xaml";
+		var path = linked ? Path.Combine(Environment.CurrentDirectory, "Source", logicalPath) : logicalPath;
 		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -42,7 +46,8 @@ public class XmlParserErrorTests : SourceGenTestsBase
 			</ContentPage>
 			""";
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(pageCode, cancellationToken: TestContext.Current.CancellationToken));
-		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile(path, xaml), assertNoCompilationErrors: false);
+		var result = RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(path, xaml, RelativePath: logicalPath, TargetPath: logicalPath), assertNoCompilationErrors: false);
 
 		Assert.Contains(result.Diagnostics, d => d.Id == id && d.Severity == DiagnosticSeverity.Error
 			&& d.GetMessage().Contains(message, StringComparison.Ordinal)

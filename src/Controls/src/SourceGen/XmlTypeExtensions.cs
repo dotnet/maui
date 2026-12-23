@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Controls.SourceGen;
 static class XmlTypeExtensions
 {
 	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context, IXmlLineInfo? lineInfo)
-		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, context.ProjectItem.RelativePath, lineInfo);
+		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, context.ProjectItem.AdditionalText.Path, lineInfo);
 
 	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, string? filePath = null, IXmlLineInfo? lineInfo = null)
 	{
@@ -29,7 +29,7 @@ static class XmlTypeExtensions
 	}
 
 	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, SourceGenContext context, INode node)
-		=> GetTypeSymbol(nameAndPrefix, context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node, context.ProjectItem.RelativePath);
+		=> GetTypeSymbol(nameAndPrefix, context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node, context.ProjectItem.AdditionalText.Path);
 
 	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, INode node, string? filePath = null)
 		=> GetTypeSymbol(nameAndPrefix, reportDiagnostic, compilation, xmlnsCache, typeCache, node.NamespaceResolver, (IXmlLineInfo)node, filePath);
