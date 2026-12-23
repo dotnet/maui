@@ -28,6 +28,7 @@ static class MauiRippleDrawableExtensions
 	// There is a different default for Android 22-27, but we are not using that one:
 	// https://github.com/material-components/material-components-android/blob/778a9f2a490394906e97881bb29ac491a64c23d7/lib/java/com/google/android/material/resources/res/values-v21/dimens.xml#L36-L48
 	const float DefaultRippleAlpha = 0.24f;
+	static readonly Color DefaultRippleColor = Colors.White.WithAlpha(DefaultRippleAlpha);
 
 	internal static bool UpdateMauiRippleDrawableStroke(this AView platformView, IButtonStroke button)
 	{
@@ -49,10 +50,19 @@ static class MauiRippleDrawableExtensions
 		if (background is SolidPaint { Color: { } solidColor })
 		{
 			var (solidStrokeWidth, solidRadius) = stroke.GetStrokeMetrics(platformView, false);
-			if (PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, solidColor.ToPlatform().ToArgb(), solidRadius, solidStrokeWidth))
+			var argb = solidColor.ToPlatform().ToArgb();
+			if (PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, argb, solidRadius, solidStrokeWidth))
 			{
 				return;
 			}
+
+			// The view has no MAUI background yet (the same check as TryGetMauiBackground): build the whole
+			// ripple in one call instead of creating and configuring each drawable through JNI.
+			var rippleColor = getDefaultRippleColor?.Invoke(platformView);
+			beforeSet?.Invoke(platformView);
+			PlatformInterop.SetMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, argb, solidRadius, solidStrokeWidth,
+				(stroke.StrokeColor ?? Colors.Black).ToPlatform().ToArgb(), rippleColor, DefaultRippleColor.ToPlatform().ToArgb());
+			return;
 		}
 
 		// Pass two stops as primitives so recycling a button does not marshal arrays or drawable peers.
@@ -161,7 +171,7 @@ static class MauiRippleDrawableExtensions
 			strokeDrawable.SetStroke(width, strokeColorList);
 
 			// Create the entire drawable structure
-			var rippleColor = getDefaultRippleColor?.Invoke(platformView) ?? ColorStateList.ValueOf(Colors.White.WithAlpha(DefaultRippleAlpha).ToPlatform());
+			var rippleColor = getDefaultRippleColor?.Invoke(platformView) ?? ColorStateList.ValueOf(DefaultRippleColor.ToPlatform());
 			Drawable[] layers;
 			rippleDrawable =
 				new RippleDrawable(
