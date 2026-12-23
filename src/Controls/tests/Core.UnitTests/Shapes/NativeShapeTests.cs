@@ -27,6 +27,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 		}
 
 		[Fact]
+		public void ChangingGeometryUpdatesShapeOnHandlerWithoutControlsMapper()
+		{
+			var line = new Line();
+			var handler = new UpdateValueTrackingHandlerStub();
+			line.Handler = handler;
+			handler.UpdatedProperties.Clear();
+
+			line.X2 = 10;
+
+			Assert.Contains(nameof(IShapeView.Shape), handler.UpdatedProperties);
+		}
+
+		[Fact]
 		public void EllipseIsNative()
 		{
 			INativeShape shape = new Ellipse();

@@ -155,7 +155,7 @@ namespace Microsoft.Maui.Controls
 			return _platformConfigurationRegistry.Value.On<T>();
 		}
 
-		// TODO This should get moved to a remapped mapper
+		// Not a Controls mapper remap: custom ISwitch handlers only know the Core IsOn key, so update through it.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
