@@ -1,4 +1,8 @@
+using Android.Content;
+using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Diagnosers;
+using BenchmarkDotNet.Filters;
+using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Toolchains.InProcess.Emit;
 
 namespace Benchmarks.Droid;
@@ -11,6 +15,9 @@ public class MainInstrumentation : Instrumentation
 	public static MainInstrumentation? Instance { get; private set; }
 	public static string ExternalDataDirectory { get; private set; } = string.Empty;
 
+	string? _rebindRun;
+	string? _rebindFilter;
+
 	protected MainInstrumentation(IntPtr handle, JniHandleOwnership transfer)
 		: base(handle, transfer) { }
 
@@ -19,10 +26,13 @@ public class MainInstrumentation : Instrumentation
 		base.OnCreate(arguments);
 
 		Instance = this;
-		ExternalDataDirectory = Context?.GetExternalFilesDir(null)?.ToString() ?? string.Empty;
+		_rebindRun = arguments?.GetString("rebind-run");
+		_rebindFilter = arguments?.GetString("rebind-filter");
+		ExternalDataDirectory = TargetContext?.GetExternalFilesDir(null)?.ToString() ?? string.Empty;
 		if (string.IsNullOrEmpty(ExternalDataDirectory))
 		{
 			Log.Error(Tag, "ExternalDataDirectory is failed to be set");
+			Finish(Result.Canceled, new Bundle());
 			return;
 		}
 		Log.Debug(Tag, $"ExternalDataDirectory: {ExternalDataDirectory}");
@@ -53,14 +63,19 @@ public class MainInstrumentation : Instrumentation
 
 		var success = await Task.Factory.StartNew(Run);
 		Log.Debug(Tag, $"Benchmark complete, success: {success}");
-		Finish(success ? Result.Ok : Result.Canceled, new Bundle());
+		var result = new Bundle();
+		result.PutString("benchmark", success ? "passed" : "failed");
+		Finish(success ? Result.Ok : Result.Canceled, result);
 	}
 
-	static bool Run()
+	bool Run()
 	{
 		bool success = false;
 		try
 		{
+			if (_rebindRun is not null)
+				return RunRebind(_rebindRun);
+
 			var config = ManualConfig.CreateMinimumViable()
 				.AddJob(Job.Default.WithToolchain(new InProcessEmitToolchain(TimeSpan.FromMinutes(10), logOutput: true)))
 				.AddDiagnoser(MemoryDiagnoser.Default)
@@ -77,5 +92,40 @@ public class MainInstrumentation : Instrumentation
 			Log.Error(Tag, $"Error: {ex}");
 		}
 		return success;
+	}
+
+	bool RunRebind(string run)
+	{
+		if (!Guid.TryParseExact(run, "N", out _))
+			throw new ArgumentException("rebind-run must be a GUID in N format.", nameof(run));
+
+		using var intent = new Intent().SetClassName(TargetContext!.PackageName!, "com.microsoft.maui.RebindActivity")!;
+		intent.AddFlags(ActivityFlags.NewTask);
+		var activity = StartActivitySync(intent) as RebindActivity
+			?? throw new InvalidOperationException("The MAUI rebind activity did not start.");
+		try
+		{
+			WaitForIdleSync();
+			RunOnMainSync(activity.ReportFullyDrawn);
+
+			var config = ManualConfig.CreateMinimumViable()
+				.AddJob(Job.ShortRun.WithToolchain(new InProcessEmitToolchain(TimeSpan.FromMinutes(5), logOutput: true))
+					.WithUnrollFactor(1).WithInvocationCount(16).WithIterationCount(8).WithEvaluateOverhead(false))
+				.AddExporter(MarkdownExporter.GitHub, BenchmarkDotNet.Exporters.Csv.CsvExporter.Default)
+				.WithSummaryStyle(SummaryStyle.Default.WithSizeUnit(SizeUnit.B).WithMaxParameterColumnWidth(32))
+				.WithArtifactsPath(Path.Combine(ExternalDataDirectory, "rebind", run))
+				.WithOrderer(new DefaultOrderer(SummaryOrderPolicy.FastestToSlowest, MethodOrderPolicy.Alphabetical));
+			if (!string.IsNullOrEmpty(_rebindFilter))
+				config.AddFilter(new SimpleFilter(benchmark => benchmark.Parameters.Items.Any(parameter =>
+					parameter.Value is string scenario && scenario.Contains(_rebindFilter, StringComparison.OrdinalIgnoreCase))));
+
+			var summary = BenchmarkRunner.Run<RebindBenchmarks>(config);
+			return summary.Reports.Length > 0 && summary.Reports.All(report => report.Success && report.ResultStatistics is not null
+				&& report.GcStats.TotalOperations > 0);
+		}
+		finally
+		{
+			RunOnMainSync(activity.Finish);
+		}
 	}
 }

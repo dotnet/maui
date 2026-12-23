@@ -1,22 +1,52 @@
 # BenchmarkDotNet on Android
 
-This has a number of hacks to get BenchmarkDotNet running in a .NET 6
-Android application. Some of these we can contribute to
-BenchmarkDotNet for future releases.
+The benchmark app runs BenchmarkDotNet in-process using Android instrumentation.
+Launching the app normally does not start a benchmark.
 
-Note that you can't simply run the app to run the benchmarks, I've
-setup up an Android instrumentation class and custom MSBuild target:
+## Attached-control rebinds
 
-    ./bin/dotnet/dotnet build src/Core/tests/Benchmarks.Droid/Benchmarks.Droid.csproj -t:Benchmark -c Release
+After [provisioning the repo SDK and building BuildTasks](../../../../docs/testing/LocalBuildAndTest.md),
+boot an arm64 or x86_64 emulator or connect a physical device. From the repository root:
 
-Use `Release` builds when recording your final timing on a physical device.
+```bash
+./.dotnet/dotnet build src/Core/tests/Benchmarks.Droid/Benchmarks.Droid.csproj -t:RebindBenchmark -c Release -p:Device=emulator-5554
+```
 
-The project disables trimming and ReadyToRun compilation. To benchmark Mono instead
-of the default CoreCLR runtime on .NET 11, add `-p:UseMonoRuntime=true`. Mono AOT
-compilation remains disabled for those builds; the project does not set
-`RunAOTCompilation` for CoreCLR builds.
+Replace `emulator-5554` with the exact serial from `adb devices`. Optionally pass
+`-p:RebindFilter=<substring>` to run only matching scenarios (e.g. `Image` or `Mixed`),
+`-p:RebindOutput=<directory>` to change the output root (default `artifacts/rebind`), and
+`-p:RuntimeIdentifier=android-x64` for an x86_64 emulator. The target builds and installs
+the Release app, runs the suite on that device, and pulls the BDN GitHub Markdown, CSV,
+and logs into a new run directory under the output root.
 
-This will print output like:
+Each scenario keeps its native view attached to a MAUI activity and alternates
+between two prepared items via source-generated one-way bindings. `Bind` applies
+the new context and runs synchronous handler updates. `BindLayoutAndDraw` also
+measures and arranges through MAUI and draws the native root into a reusable software canvas.
+BenchmarkDotNet normalizes time and managed allocation to one rebind. It includes
+one main-thread dispatch and wait per 64 rebinds and counts process-wide managed
+allocations, not Java/native heap bytes. Setup, bitmap creation and item creation are
+outside the measured method.
+
+This is not a frame-time benchmark: it does not drive RecyclerView recycling,
+hardware rendering or one display frame per item. Image loading is initiated but
+not awaited per rebind, so the numbers do not represent decode or rendering
+completion, and work queued by controls can cross measurement windows. The
+`Mixed` scenario is a compact grid modeled on a heterogeneous recycled row.
+Use the emulator to exercise the suite and compare allocations; collect
+representative timings on an otherwise idle physical device. Keep runtime mode,
+device and scenario settings the same for comparisons. The app uses CoreCLR
+with ReadyToRun and trimming disabled. BDN 0.13.10 may label the runtime NativeAOT
+because Android loads core assemblies from the APK without a standalone assembly
+path. These measurements are not CI gates.
+
+## Legacy handler creation and image loading benchmarks
+
+```bash
+./.dotnet/dotnet build src/Core/tests/Benchmarks.Droid/Benchmarks.Droid.csproj -t:Benchmark -c Release
+```
+
+These print output like:
 
     I/DOTNET  : // * Summary *
     I/DOTNET  :

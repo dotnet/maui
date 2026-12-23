@@ -73,6 +73,15 @@ Record the experiment contract per
 [`copilot-instructions.md`](../../.github/copilot-instructions.md#performance-measurements).
 Build the baseline from the baseline commit, not with `git stash` (shared by all worktrees).
 
+## Android rebind microbenchmarks
+
+Use the [attached-control BenchmarkDotNet suite](../../src/Core/tests/Benchmarks.Droid/README.md#attached-control-rebinds)
+to compare managed bytes per rebind for individual controls and a mixed row.
+Compare `Bind` with `BindLayoutAndDraw` to see how much synchronous layout and
+software draw add. This does not measure a full CollectionView scroll: use a
+device trace for recycler callbacks, async image completion, hardware rendering
+or frame-level attribution. The suite is a measurement tool, not a regression gate.
+
 ## Regression guards: allocation-count unit tests
 
 After removing an allocation, add a test that fails if it returns:
