@@ -34,14 +34,14 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
-					if (oldvalue != null)
+					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
 					{
 						(bindable as BoxView)?.StopNotifyingFillChanges();
 					}
 				},
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
-					if (newvalue != null)
+					if (newvalue != null && !ReferenceEquals(oldvalue, newvalue))
 					{
 						(bindable as BoxView)?.NotifyFillChanges();
 					}
@@ -127,7 +127,7 @@ namespace Microsoft.Maui.Controls
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -142,10 +142,10 @@ namespace Microsoft.Maui.Controls
 
 			if (fill is not null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(fill.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
 				SetInheritedBindingContext(fill, null);
-				_fillProxy?.Unsubscribe();
+				_fillProxy?.Detach();
 			}
 		}
 
