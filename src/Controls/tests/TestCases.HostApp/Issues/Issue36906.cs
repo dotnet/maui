@@ -1,5 +1,8 @@
 ﻿#if ANDROID
+using System.Diagnostics;
 using Android.Graphics;
+using Android.Graphics.Drawables;
+using AndroidX.AppCompat.Graphics.Drawable;
 using Bumptech.Glide;
 using Google.Android.Material.Button;
 #endif
@@ -36,18 +39,27 @@ public class Issue36906 : TestContentPage
 	async void OnClearGlideClicked(object sender, EventArgs e)
 	{
 #if ANDROID
-		var platformButton = (MaterialButton)_glyphButton.Handler.PlatformView;
-		var context = platformButton.Context;
-
-		Glide.With(context).OnDestroy();
-		Glide.Get(context).ClearMemory();
-		Glide.Get(context).ClearMemory();
-
-		// Glide recycles the cleared bitmaps on a posted message.
-		await Task.Delay(1000);
-
 		try
 		{
+			MaterialButton platformButton = null;
+			Bitmap iconBitmap = null;
+			await WaitForConditionAsync(() =>
+			{
+				platformButton = _glyphButton.Handler?.PlatformView as MaterialButton;
+				iconBitmap = GetIconBitmap(platformButton?.Icon);
+				return iconBitmap is { IsRecycled: false };
+			}, "The native button icon did not load.");
+
+			var context = platformButton.Context;
+			Glide.With(context).OnDestroy();
+			var glide = Glide.Get(context);
+			await WaitForConditionAsync(() =>
+			{
+				// A posted Glide recycle can return the bitmap to the pool after the first clear.
+				glide.ClearMemory();
+				return iconBitmap.IsRecycled;
+			}, "Glide did not recycle the installed icon bitmap.");
+
 			using var bitmap = Bitmap.CreateBitmap(platformButton.Width, platformButton.Height, Bitmap.Config.Argb8888);
 			using var canvas = new Canvas(bitmap);
 			platformButton.Draw(canvas);
@@ -61,4 +73,38 @@ public class Issue36906 : TestContentPage
 		await Task.CompletedTask;
 #endif
 	}
+
+#if ANDROID
+	static Bitmap GetIconBitmap(Drawable drawable)
+	{
+		while (true)
+		{
+			switch (drawable)
+			{
+				case BitmapDrawable bitmapDrawable:
+					return bitmapDrawable.Bitmap;
+				case LayerDrawable { NumberOfLayers: 1 } layer:
+					drawable = layer.GetDrawable(0);
+					break;
+				case DrawableWrapperCompat wrapper:
+					drawable = wrapper.Drawable;
+					break;
+				default:
+					return null;
+			}
+		}
+	}
+
+	static async Task WaitForConditionAsync(Func<bool> condition, string timeoutMessage)
+	{
+		var timer = Stopwatch.StartNew();
+		while (!condition())
+		{
+			if (timer.Elapsed >= TimeSpan.FromSeconds(5))
+				throw new TimeoutException(timeoutMessage);
+
+			await Task.Delay(50);
+		}
+	}
+#endif
 }
