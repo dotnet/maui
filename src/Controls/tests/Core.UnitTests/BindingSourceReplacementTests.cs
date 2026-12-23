@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using Microsoft.Maui.Controls.Internals;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	public class BindingSourceReplacementTests : BaseTestFixture
+	{
+		[Theory]
+		[InlineData("Reflection", "Context")]
+		[InlineData("Typed", "Context")]
+		[InlineData("Lambda", "Context")]
+		[InlineData("Reflection", "Binding")]
+		[InlineData("Reflection", "Path")]
+		[InlineData("Typed", "Path")]
+		[InlineData("Lambda", "Path")]
+		public void Issue42275_SourceUpdateDoesNotWriteToReplacement(string bindingKind, string replacement)
+		{
+			var oldSource = new Source(new Item("initial"));
+			var newItem = new Item("new");
+			var newSource = new Source(newItem);
+			var entry = new Entry { BindingContext = oldSource };
+			entry.SetBinding(Entry.TextProperty, CreateBinding(bindingKind));
+
+			entry.PropertyChanging += ReplaceSource;
+			oldSource.Item.UpdateName("old");
+			AssertReplacementAndEdit(entry, newItem);
+
+			void ReplaceSource(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanging -= ReplaceSource;
+				switch (replacement)
+				{
+					case "Context":
+						entry.BindingContext = newSource;
+						break;
+					case "Binding":
+						entry.SetBinding(Entry.TextProperty, new Binding("Item.Name", BindingMode.TwoWay, source: newSource));
+						break;
+					case "Path":
+						oldSource.ReplaceItem(newItem);
+						break;
+					default:
+						throw new ArgumentOutOfRangeException(nameof(replacement));
+				}
+			}
+		}
+
+		[Fact]
+		public void Issue42275_QueuedSourceUpdateDoesNotWriteToReplacement()
+		{
+			var oldSource = new Source(new Item("initial"));
+			var newItem = new Item("new");
+			var entry = new Entry { BindingContext = oldSource };
+			entry.SetBinding(Entry.TextProperty, CreateBinding("Reflection"));
+
+			entry.PropertyChanged += QueueUpdates;
+			oldSource.Item.UpdateName("first update");
+			AssertReplacementAndEdit(entry, newItem);
+
+			void QueueUpdates(object sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanged -= QueueUpdates;
+				oldSource.Item.UpdateName("old");
+				entry.BindingContext = new Source(newItem);
+			}
+		}
+
+		[Theory]
+		[InlineData("Reflection", false)]
+		[InlineData("Typed", false)]
+		[InlineData("Lambda", false)]
+		[InlineData("Reflection", true)]
+		[InlineData("Typed", true)]
+		[InlineData("Lambda", true)]
+		public void Issue42275_SourceUpdateDoesNotWriteToUnnotifiedReplacement(string bindingKind, bool queueUpdate)
+		{
+			var oldItem = new Item("initial");
+			var newItem = new Item("new");
+			var source = new Source(oldItem);
+			var entry = new Entry { BindingContext = source };
+			entry.SetBinding(Entry.TextProperty, CreateBinding(bindingKind));
+
+			entry.PropertyChanging += ReplaceItem;
+			oldItem.UpdateName("old");
+
+			Assert.Empty(newItem.Writes);
+			Assert.Equal(queueUpdate ? "old-queued" : "old", entry.Text);
+			entry.Text = "edit";
+			Assert.Equal("edit", Assert.Single(newItem.Writes));
+
+			void ReplaceItem(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanging -= ReplaceItem;
+				if (queueUpdate)
+					oldItem.UpdateName("old-queued");
+				source.Item = newItem;
+			}
+		}
+
+		[Fact]
+		public void Issue42275_MultiBindingUpdateDoesNotWriteToReplacementBinding()
+		{
+			var oldItem = new Item("initial");
+			var newItem = new Item("new");
+			var entry = new Entry { BindingContext = new Source(oldItem) };
+			entry.SetBinding(Entry.TextProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings = [CreateBinding("Reflection")],
+				Converter = new SingleValueConverter()
+			});
+
+			entry.PropertyChanging += ReplaceBinding;
+			oldItem.UpdateName("old");
+
+			AssertReplacementAndEdit(entry, newItem);
+
+			void ReplaceBinding(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Entry.Text))
+					return;
+
+				entry.PropertyChanging -= ReplaceBinding;
+				entry.SetBinding(Entry.TextProperty, new Binding(nameof(Item.Name), BindingMode.TwoWay, source: newItem));
+			}
+		}
+
+		sealed class SingleValueConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => [value];
+		}
+
+		static BindingBase CreateBinding(string kind) => kind switch
+		{
+			"Reflection" => new Binding("Item.Name", BindingMode.TwoWay),
+			"Typed" => new TypedBinding<Source, string>(
+				source => (source.Item.Name, true),
+				(source, value) => source.Item.Name = value,
+				new Tuple<Func<Source, object>, string>[]
+				{
+					new(source => source, nameof(Source.Item)),
+					new(source => source.Item, nameof(Item.Name))
+				})
+				{ Mode = BindingMode.TwoWay },
+			"Lambda" => Binding.Create(static (Source source) => source.Item.Name, BindingMode.TwoWay),
+			_ => throw new ArgumentOutOfRangeException(nameof(kind))
+		};
+
+		static void AssertReplacementAndEdit(Entry entry, Item newItem)
+		{
+			Assert.DoesNotContain("old", newItem.Writes);
+			Assert.Equal("new", entry.Text);
+			Assert.Equal("new", newItem.Name);
+
+			newItem.Writes.Clear();
+			entry.Text = "edit on new source";
+			Assert.Equal("edit on new source", Assert.Single(newItem.Writes));
+		}
+
+		public sealed class Source(Item item) : INotifyPropertyChanged
+		{
+			public Item Item { get; set; } = item;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void ReplaceItem(Item value)
+			{
+				Item = value;
+				PropertyChanged?.Invoke(this, new(nameof(Item)));
+			}
+		}
+
+		public sealed class Item(string name) : INotifyPropertyChanged
+		{
+			string _name = name;
+
+			public List<string> Writes { get; } = new();
+
+			public string Name
+			{
+				get => _name;
+				set
+				{
+					Writes.Add(value);
+					if (value != _name)
+						UpdateName(value);
+				}
+			}
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void UpdateName(string value)
+			{
+				_name = value;
+				PropertyChanged?.Invoke(this, new(nameof(Name)));
+			}
+		}
+	}
+}

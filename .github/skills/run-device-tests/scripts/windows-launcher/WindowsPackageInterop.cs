@@ -36,13 +36,11 @@ namespace Microsoft.Maui.TestUtils.WindowsTesting
 			using (var process = Process.GetProcessById(processId))
 			{
 				uint length = 0;
-				// SAFETY: a null buffer only queries the required length; nothing is written.
-				var error = unsafe (GetPackageFullName(process.Handle, ref length, null));
+				var error = GetPackageFullName(process.Handle, ref length, null);
 				if (error != 122)
 					throw new System.ComponentModel.Win32Exception(error, "Could not read the activated process package identity.");
 				var name = new StringBuilder((int)length);
-				// SAFETY: the buffer capacity is the length the API just reported, so it writes at most that many characters.
-				error = unsafe (GetPackageFullName(process.Handle, ref length, name));
+				error = GetPackageFullName(process.Handle, ref length, name);
 				if (error != 0)
 					throw new System.ComponentModel.Win32Exception(error);
 				return name.ToString();
@@ -54,13 +52,11 @@ namespace Microsoft.Maui.TestUtils.WindowsTesting
 			if (!OperatingSystem.IsWindows())
 				throw new PlatformNotSupportedException("Installed package lookup requires Windows.");
 			uint length = 0;
-			// SAFETY: a null buffer only queries the required length; nothing is written.
-			var error = unsafe (GetPackagePathByFullName(packageFullName, ref length, null));
+			var error = GetPackagePathByFullName(packageFullName, ref length, null);
 			if (error != 122)
 				throw new System.ComponentModel.Win32Exception(error, "Could not locate the registered package.");
 			var path = new StringBuilder((int)length);
-			// SAFETY: the buffer capacity is the length the API just reported, so it writes at most that many characters.
-			error = unsafe (GetPackagePathByFullName(packageFullName, ref length, path));
+			error = GetPackagePathByFullName(packageFullName, ref length, path);
 			if (error != 0)
 				throw new System.ComponentModel.Win32Exception(error);
 			var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
@@ -72,10 +68,10 @@ namespace Microsoft.Maui.TestUtils.WindowsTesting
 		}
 
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-		static unsafe extern int GetPackagePathByFullName(string packageFullName, ref uint length, StringBuilder? path);
+		static extern int GetPackagePathByFullName(string packageFullName, ref uint length, StringBuilder? path);
 
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-		static unsafe extern int GetPackageFullName(IntPtr process, ref uint length, StringBuilder? name);
+		static extern int GetPackageFullName(IntPtr process, ref uint length, StringBuilder? name);
 
 		[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 		interface IApplicationActivationManager
