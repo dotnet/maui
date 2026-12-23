@@ -630,13 +630,37 @@ namespace Microsoft.Maui
 			}
 		}
 
+		int EstimateKeyCount()
+		{
+			// Siblings may share ancestors. Size for the longest chain rather than counting shared keys repeatedly.
+			int inheritedCount = 0;
+			if (Chained is { } chained)
+			{
+				foreach (var mapper in chained)
+				{
+					if (mapper is PropertyMapper propertyMapper)
+						inheritedCount = Math.Max(inheritedCount, propertyMapper.EstimateKeyCount());
+				}
+			}
+
+			return _mapper.Count + inheritedCount;
+		}
+
 		MergedMappers SnapshotMappers()
 		{
 			var version = ChainVersion;
-			var keys = GetKeys().Distinct().ToList();
-			var mappers = new List<Action<IElementHandler, IElement>>(keys.Count);
-			var cachedMappers = new Dictionary<string, Action<IElementHandler, IElement>?>(keys.Count);
+			var capacity = EstimateKeyCount();
+			var keys = new List<string>(capacity);
+			var cachedMappers = new Dictionary<string, Action<IElementHandler, IElement>?>(capacity);
 
+			// Keep the first occurrence of each key and finish enumerating before resolving any mappings.
+			foreach (var key in GetKeys())
+			{
+				if (cachedMappers.TryAdd(key, null))
+					keys.Add(key);
+			}
+
+			var mappers = new List<Action<IElementHandler, IElement>>(keys.Count);
 			foreach (var key in keys)
 			{
 				var mapper = GetPropertyDirect(key);
