@@ -278,8 +278,7 @@ namespace TestApp
 		Assert.DoesNotContain(GenericResolved, page, StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"DefinedByTheApp\"", page, StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"Headline\"", page, StringComparison.Ordinal);
-		var missing = Assert.Single(run.WithId("MAUIG2065"));
-		Assert.Contains("DefinedByTheApp", missing.GetMessage(), StringComparison.Ordinal);
+		Assert.Empty(run.WithId("MAUIG2065"));
 		Assert.Contains("isApplication: false", run.Registration, StringComparison.Ordinal);
 	}
 
