@@ -58,8 +58,7 @@ namespace Microsoft.Maui.ApplicationModel
 
 				// This always returns the non-overridden trais which allows restoring the
 				// application back to the system theme.
-				var screen = WindowStateManager.Default.GetCurrentUIWindow(false)?.WindowScene?.Screen ?? UIScreen.MainScreen;
-				var traits = screen.TraitCollection;
+				var traits = UIScreen.MainScreen.TraitCollection;
 
 				var uiStyle = traits.UserInterfaceStyle;
 
