@@ -33,11 +33,8 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateText(this EditText editText, IEditor editor)
 		{
 			// Setting the same text again would move the cursor to the end and drop the selection
-			if ((editText.Text ?? string.Empty) == (editor.Text ?? string.Empty))
-				return;
-
-			editText.Text = editor.Text;
-			editText.SetSelection(editText.Length());
+			if (PlatformInterop.SetTextIfChanged(editText, editor.Text))
+				editText.SetSelection(editText.Length());
 		}
 
 		public static void UpdateTextColor(this EditText editText, ITextStyle entry)

@@ -25,6 +25,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -740,6 +741,28 @@ public class PlatformInterop {
     public static Drawable getBottomCompoundDrawable(@NonNull TextView view) {
         // Keep the array on the Java side; callers only need the bottom slot.
         return view.getCompoundDrawablesRelative()[3];
+    }
+
+    public static boolean textMatches(@NonNull EditText editText, @Nullable String text) {
+        return textMatches(editText.getText(), text);
+    }
+
+    public static boolean setTextIfChanged(@NonNull EditText editText, @Nullable String text) {
+        if (textMatches(editText, text))
+            return false;
+
+        editText.setText(text);
+        return true;
+    }
+
+    public static void setQueryIfChanged(@NonNull SearchView searchView, @Nullable String query) {
+        if (!textMatches(searchView.getQuery(), query))
+            searchView.setQuery(query, false);
+    }
+
+    private static boolean textMatches(@Nullable CharSequence current, @Nullable String desired) {
+        // Compare characters rather than spans, without creating a String from the Editable.
+        return TextUtils.equals(current == null ? "" : current, desired == null ? "" : desired);
     }
 
     /**

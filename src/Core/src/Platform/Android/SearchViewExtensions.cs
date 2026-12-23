@@ -37,10 +37,7 @@ namespace Microsoft.Maui.Platform
 		internal static void UpdateQueryText(this SearchView searchView, string? query)
 		{
 			// Setting the same query again would move the cursor to the end and drop the selection
-			if ((searchView.Query ?? string.Empty) == (query ?? string.Empty))
-				return;
-
-			searchView.SetQuery(query, false);
+			PlatformInterop.SetQueryIfChanged(searchView, query);
 		}
 
 		public static void UpdatePlaceholder(this SearchView searchView, ISearchBar searchBar)
