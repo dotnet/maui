@@ -24,8 +24,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return new ObservableItemsSource(itemsSource as IEnumerable, collectionViewController);
 				case IList list:
 					return new ListSource(list);
-				case IEnumerable<object> generic:
-					return new ListSource(generic);
 			}
 
 			return new ListSource(itemsSource);

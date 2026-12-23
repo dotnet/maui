@@ -1,6 +1,5 @@
 #nullable disable
 using System.Collections;
-using System.Collections.Generic;
 using System.Collections.Specialized;
 using Microsoft.Maui.Controls.Handlers.Items;
 using UIKit;
@@ -21,7 +20,6 @@ internal static class ItemsSourceFactory2
 		{
 			IList _ when itemsSource is INotifyCollectionChanged => new LoopObservableItemsSource2(itemsSource as IList, collectionViewController, loop),
 			IEnumerable _ when itemsSource is INotifyCollectionChanged => new LoopObservableItemsSource2(itemsSource as IEnumerable, collectionViewController, loop),
-			IEnumerable<object> generic => new LoopListSource2(generic, loop),
 			_ => new LoopListSource2(itemsSource, loop),
 		};
 	}

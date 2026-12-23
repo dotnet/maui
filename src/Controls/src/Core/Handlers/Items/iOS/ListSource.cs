@@ -20,22 +20,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_itemsSource = list;
 		}
 
-		public ListSource(IEnumerable<object> enumerable)
-		{
-			_itemsSource = new List<object>(enumerable);
-		}
-
 		public ListSource(IEnumerable enumerable)
 		{
-			_itemsSource = new List<object>();
-
-			if (enumerable == null)
-				return;
-
-			foreach (object item in enumerable)
-			{
-				_itemsSource.Add(item);
-			}
+			_itemsSource = BindingBase.CopyItemsSource(enumerable);
 		}
 
 		public void Dispose()
