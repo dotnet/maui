@@ -397,7 +397,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				else
 				{
-					e.Handled = OnTouchEvent(e.Event);
+					bool handled = OnTouchEvent(e.Event);
+					e.Handled = Element is not (Entry or Editor) && handled;
 				}
 			}
 		}
