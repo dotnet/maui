@@ -268,7 +268,7 @@ public partial class TestPage
 
 """;
 
-		var (result, generated) = RunGenerator(xaml, code);
+		var (result, generated) = RunGenerator(xaml, code, slimBindings: false);
 		Assert.False(result.Diagnostics.Any());
 		CodeIsEqual(expected, generated ?? string.Empty);
 	}
@@ -854,7 +854,7 @@ public class Container
 }
 """;
 
-		var (result, generated) = RunGenerator(xaml, code);
+		var (result, generated) = RunGenerator(xaml, code, slimBindings: false);
 
 		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		Assert.NotNull(generated);
