@@ -75,13 +75,20 @@ static class MauiRippleDrawableExtensions
 			}
 		}
 
+		// An empty background leaves a native/default background alone; don't bring its drawables into .NET.
+		var isEmpty = background.IsNullOrEmpty();
+		if (isEmpty && !PlatformInterop.HasMauiRippleBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId))
+		{
+			return;
+		}
+
 		// Get the current background
 		var recreateRipple = false;
 		if (!platformView.TryGetMauiBackground(out var rippleDrawable, out var layerDrawable, out _, out var strokeDrawable, out _))
 		{
 			// The current background is the default one.
 
-			if (background.IsNullOrEmpty())
+			if (isEmpty)
 			{
 				// The new background is empty/default, so no need to do anything.
 				return;
