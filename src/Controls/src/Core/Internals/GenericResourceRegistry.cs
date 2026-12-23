@@ -47,12 +47,17 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		/// <summary>Gets the application's Generic.xaml resource dictionary.</summary>
-		/// <remarks>The source generator uses it for <c>{StaticResource}</c> references it resolves at build time.</remarks>
 		/// <exception cref="InvalidOperationException">No application Generic.xaml is registered.</exception>
 		public static ResourceDictionary ApplicationResources
 			=> s_application is { } entry && entry.TryGetResources(out var resources)
 				? resources
 				: throw new InvalidOperationException("The application's Generic.xaml resource dictionary is not available.");
+
+		internal static bool TryGetApplicationGenericResource(string key, out object? value)
+		{
+			value = null;
+			return s_application is { } application && application.TryGetValueAndSource(key, out value, out _);
+		}
 
 		internal static bool TryGetValue(string key, [NotNullWhen(true)] out object? value)
 			=> TryGetValueAndSource(key, out value, out _);

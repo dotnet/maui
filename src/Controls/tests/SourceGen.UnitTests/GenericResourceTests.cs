@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class GenericResourceTests : SourceGenTestsBase
 {
-	const string GenericResolved = "global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources[";
+	const string GenericResolved = "global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.TryResolveGeneric(";
 
 	const string GenericXaml =
 """
@@ -115,9 +115,8 @@ $"""
 		var run = Generate(AppCode, AppXaml());
 
 		var page = run.Source("MainPage.xaml");
-		Assert.Contains($"(global::Microsoft.Maui.Graphics.Color){GenericResolved}\"Primary\"]", page, StringComparison.Ordinal);
-		Assert.Contains($"(global::Microsoft.Maui.Controls.Style){GenericResolved}\"Headline\"]", page, StringComparison.Ordinal);
-		Assert.DoesNotContain("StaticResourceResolver", page, StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Primary\", typeof(global::Microsoft.Maui.Graphics.Color)", page, StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Headline\", typeof(global::Microsoft.Maui.Controls.Style)", page, StringComparison.Ordinal);
 		Assert.Empty(run.Diagnostics);
 
 		var registration = run.Registration;
@@ -133,13 +132,34 @@ $"""
 		var run = Generate(AppCode, AppXaml("""<Color x:Key="Primary">Red</Color>"""));
 
 		var page = run.Source("MainPage.xaml");
-		Assert.DoesNotContain($"{GenericResolved}\"Primary\"]", page, StringComparison.Ordinal);
+		Assert.DoesNotContain($"{GenericResolved}\"Primary\",", page, StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", page, StringComparison.Ordinal);
-		Assert.Contains($"{GenericResolved}\"Headline\"]", page, StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Headline\",", page, StringComparison.Ordinal);
 
 		var shadowed = Assert.Single(run.WithId("MAUIX2031"));
 		Assert.Contains("'Primary'", shadowed.GetMessage(), StringComparison.Ordinal);
 		Assert.EndsWith("App.xaml", shadowed.Location.GetLineSpan().Path, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PageWithMergedResourcesKeepsRuntimeLookup()
+	{
+		var page = MainPageXaml.Replace("<Label TextColor", """
+			<ContentPage.Resources>
+			    <ResourceDictionary>
+			        <ResourceDictionary.MergedDictionaries>
+			            <ResourceDictionary>
+			                <Color x:Key="Primary">Red</Color>
+			            </ResourceDictionary>
+			        </ResourceDictionary.MergedDictionaries>
+			    </ResourceDictionary>
+			</ContentPage.Resources>
+			<Label TextColor
+			""", StringComparison.Ordinal);
+		var run = Generate(AppCode, null, ("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+
+		Assert.DoesNotContain($"{GenericResolved}\"Primary\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -168,7 +188,7 @@ $"""
 
 		var page = run.Source("MainPage.xaml");
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", page, StringComparison.Ordinal);
-		Assert.Contains($"{GenericResolved}\"Headline\"]", page, StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Headline\",", page, StringComparison.Ordinal);
 		var shadowed = Assert.Single(run.WithId("MAUIX2031"));
 		Assert.EndsWith("Colors.xaml", shadowed.Location.GetLineSpan().Path, StringComparison.Ordinal);
 	}
@@ -464,7 +484,7 @@ namespace TestApp
 """, StringComparison.Ordinal);
 		var run = Generate(code, AppXaml());
 
-		Assert.Contains($"{GenericResolved}\"Primary\"]", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Primary\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -641,7 +661,7 @@ namespace TestApp
 			("App.xaml", AppXaml(), null),
 			("MainPage.xaml", MainPageXaml, null));
 
-		Assert.Contains($"{GenericResolved}\"Primary\"]", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Contains($"{GenericResolved}\"Primary\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 		Assert.NotNull(run.Registration);
 		Assert.Empty(run.WithId("MAUIG2065"));
 	}

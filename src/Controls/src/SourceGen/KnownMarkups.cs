@@ -1761,10 +1761,9 @@ internal class KnownMarkups
 
 	/// <summary>
 	/// Resolves a <c>{StaticResource}</c> to the application's Generic.xaml at build time. At runtime the lookup checks
-	/// the objects of this file, the dictionaries being merged and <c>Application.Resources</c> before Generic.xaml,
-	/// so this only applies when none of them can define the key: the key isn't in this file (checked by the caller)
-	/// or in the application resources, this file isn't a resource dictionary that can be merged, and the resource
-	/// owners in the parent chain can be analyzed and don't change their resources in code.
+	/// the objects of this file before Generic.xaml, so the shortcut only applies when the local owners can be
+	/// analyzed and don't change their resources in code. The runtime still checks merge targets and application
+	/// resources, which can be modified by code outside the types we analyze.
 	/// </summary>
 	static bool TryProvideGenericStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
 	{
@@ -1794,6 +1793,13 @@ internal class KnownMarkups
 		if (resourceDictionaryType is null || context.RootType.InheritsFrom(resourceDictionaryType, context))
 			return false;
 
+		for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent)
+		{
+			// A dictionary supplied by a local Resources property can contain keys not visible to the direct scan.
+			if (ancestor is ElementNode owner && owner.Properties.Keys.Any(static property => property.LocalName == "Resources"))
+				return false;
+		}
+
 		var cancellationToken = context.SourceProductionContext.CancellationToken;
 		if (generic.ModifiesResourcesInCode(context.RootType, context.Compilation, cancellationToken))
 			return false;
@@ -1815,14 +1821,19 @@ internal class KnownMarkups
 		// Only conversions the generated cast performs; anything else keeps the runtime conversion.
 		var (bpFieldSymbol, propertySymbol, _) = node.GetValueTargetMembers(context);
 		var targetType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? propertySymbol?.Type;
-		if (targetType is null)
+		if (targetType is null || targetType.TypeKind is TypeKind.Dynamic or TypeKind.TypeParameter)
 			return false;
 		var conversion = context.Compilation.ClassifyCommonConversion(resourceType, targetType);
-		if (!conversion.Exists || !conversion.IsImplicit || conversion.IsUserDefined)
+		if (!(conversion.IsIdentity || conversion is { IsReference: true, IsImplicit: true })
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver") is not { } resolver
+			|| resolver.GetMembers("TryResolveGeneric").IsEmpty
+			|| !TryProvideRuntimeStaticResource(node, key, context, out _, out var runtimeValue))
 			return false;
 
-		returnType = resourceType;
-		value = $"({resourceType.ToFQDisplayString()})global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources[{SymbolDisplay.FormatLiteral(key, true)}]";
+		var target = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		var resolved = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.ObjectType);
+		returnType = targetType;
+		value = $"({resolver.ToFQDisplayString()}.TryResolveGeneric({SymbolDisplay.FormatLiteral(key, true)}, typeof({target}), out var {resolved}) ? ({target}){resolved}! : ({target}){runtimeValue})";
 		return true;
 	}
 

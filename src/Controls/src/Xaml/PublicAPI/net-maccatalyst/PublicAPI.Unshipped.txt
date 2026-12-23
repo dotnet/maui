@@ -7,3 +7,4 @@ static Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateClassStyle(Mi
 static Microsoft.Maui.Controls.Xaml.XamlComponentRegistry.TryUpdateStyle(Microsoft.Maui.Controls.ResourceDictionary! dictionary, string! key, Microsoft.Maui.Controls.Style! replacement) -> bool
 ~Microsoft.Maui.Controls.Xaml.BindingExtension.BindBack.get -> string
 ~Microsoft.Maui.Controls.Xaml.BindingExtension.BindBack.set -> void
+static Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.TryResolveGeneric(string! key, System.Type! targetPropertyType, out object? value) -> bool

@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -49,15 +50,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ApplicationGenericIndexerFindsKeysMergedIntoASourcedDictionary()
+		public void GenericLookupIsRecursiveWithoutChangingIndexerPrecedence()
 		{
 			var wrapper = new ResourceDictionary();
 			wrapper.MergedDictionaries.Add(Dictionary("GenericRegistry.MergedColor", Colors.Red));
 			var generic = new ResourceDictionary();
 			generic.SetSource(new Uri("Wrapper.xaml", UriKind.Relative), wrapper);
+			generic.MergedDictionaries.Add(Dictionary("GenericRegistry.MergedColor", Colors.Blue));
 			GenericResourceRegistry.Register(() => generic, isApplication: true);
 
-			Assert.Equal(Colors.Red, GenericResourceRegistry.ApplicationResources["GenericRegistry.MergedColor"]);
+			Assert.Equal(Colors.Blue, generic["GenericRegistry.MergedColor"]);
+			Assert.True(StaticResourceResolver.TryResolveGeneric("GenericRegistry.MergedColor", typeof(Color), out var value));
+			Assert.Equal(Colors.Red, value);
+		}
+
+		[Fact]
+		public void GeneratedLookupObservesApplicationResourcesAddedByThemeService()
+		{
+			const string key = "GenericRegistry.ServiceColor";
+			var app = new MockApplication();
+			var created = false;
+			GenericResourceRegistry.Register(() =>
+			{
+				created = true;
+				return Dictionary(key, Colors.Red);
+			}, isApplication: true);
+
+			ApplyTheme();
+			Assert.True(StaticResourceResolver.TryResolveGeneric(key, typeof(Color), out var value));
+			Assert.Equal(Colors.Green, value);
+			Assert.False(created);
+
+			static void ApplyTheme() => Application.Current.Resources.MergedDictionaries.Add(Dictionary(key, Colors.Green));
 		}
 
 		[Fact]

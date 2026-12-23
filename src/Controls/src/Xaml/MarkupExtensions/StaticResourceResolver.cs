@@ -37,6 +37,26 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		public static object? Resolve(string key, ReadOnlySpan<object?> parentObjects, Type? targetPropertyType, Func<PropertyInfo?>? getTargetProperty, object rootObject, int lineNumber, int linePosition)
 			=> Resolve(key, parentObjects, null, targetPropertyType, getTargetProperty, rootObject, lineNumber, linePosition);
 
+		/// <summary>Tries to resolve a known Generic.xaml key when the generator can exclude local resources.</summary>
+		/// <remarks>Merge targets and application resources can still supply the key at runtime. Returns false when
+		/// the caller needs to perform the full lookup, including resource diagnostics or missing-key handling.</remarks>
+		public static bool TryResolveGeneric(string key, Type targetPropertyType, out object? value)
+		{
+			value = null;
+			if (VisualDiagnostics.IsEnabled)
+				return false;
+
+			if (ResourceDictionary.TryGetValueFromMergeTargets(key, out var resource, out _)
+				|| StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out _))
+			{
+				value = StaticResourceExtension.CastTo(resource, targetPropertyType);
+				return true;
+			}
+
+			return Controls.Internals.GenericResourceRegistry.TryGetApplicationGenericResource(key, out value)
+				&& targetPropertyType.IsInstanceOfType(value);
+		}
+
 		static object? Resolve(string key, ReadOnlySpan<object?> parentObjects, BindableProperty? bindableProperty, Type? targetPropertyType, Func<PropertyInfo?>? getTargetProperty, object rootObject, int lineNumber, int linePosition)
 		{
 			if (key is null)
