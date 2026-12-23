@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -43,9 +44,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GenericResourceRegistry.Register(() => { created++; return Dictionary("GenericRegistry.Lazy", 1); }, isApplication: true);
 			Assert.Equal(0, created);
 
-			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Lazy", out _));
-			Assert.Same(GenericResourceRegistry.ApplicationResources, GenericResourceRegistry.ApplicationResources);
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Lazy", out var first));
+			Assert.True(GenericResourceRegistry.TryGetValue("GenericRegistry.Lazy", out var second));
+			Assert.Same(first, second);
 			Assert.Equal(1, created);
+		}
+
+		[Fact]
+		public void GenericLookupIsRecursiveWithoutChangingIndexerPrecedence()
+		{
+			var wrapper = new ResourceDictionary();
+			wrapper.MergedDictionaries.Add(Dictionary("GenericRegistry.MergedColor", Colors.Red));
+			var generic = new ResourceDictionary();
+			generic.SetSource(new Uri("Wrapper.xaml", UriKind.Relative), wrapper);
+			generic.MergedDictionaries.Add(Dictionary("GenericRegistry.MergedColor", Colors.Blue));
+			GenericResourceRegistry.Register(() => generic, isApplication: true);
+
+			Assert.Equal(Colors.Blue, generic["GenericRegistry.MergedColor"]);
+			Assert.True(StaticResourceResolver.TryResolveGeneric("GenericRegistry.MergedColor", [], typeof(Color), out var value));
+			Assert.Equal(Colors.Red, value);
+		}
+
+		[Fact]
+		public void GeneratedLookupObservesApplicationResourcesAddedByThemeService()
+		{
+			const string key = "GenericRegistry.ServiceColor";
+			var app = new MockApplication();
+			var created = false;
+			GenericResourceRegistry.Register(() =>
+			{
+				created = true;
+				return Dictionary(key, Colors.Red);
+			}, isApplication: true);
+
+			ApplyTheme();
+			Assert.True(StaticResourceResolver.TryResolveGeneric(key, [], typeof(Color), out var value));
+			Assert.Equal(Colors.Green, value);
+			Assert.False(created);
+
+			static void ApplyTheme() => Application.Current.Resources.MergedDictionaries.Add(Dictionary(key, Colors.Green));
 		}
 
 		[Fact]
@@ -63,11 +100,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ApplicationResourcesThrowsWithoutApplicationGeneric()
+		public void GeneratedLookupDefersToAnExistingLocalDictionary()
 		{
-			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.LibraryOnly", 1), isApplication: false);
+			const string key = "GenericRegistry.Local";
+			GenericResourceRegistry.Register(() => Dictionary(key, Colors.Red), isApplication: true);
+			var page = new ContentPage { Resources = Dictionary(key, Colors.Green) };
+			var label = new Label();
 
-			Assert.Throws<InvalidOperationException>(() => GenericResourceRegistry.ApplicationResources);
+			Assert.False(StaticResourceResolver.TryResolveGeneric(key, [label, page], typeof(Color), out _));
+			Assert.Equal(Colors.Green, StaticResourceResolver.Resolve(key, [label, page], Label.TextColorProperty, page, 1, 1));
 		}
 
 		[Fact]

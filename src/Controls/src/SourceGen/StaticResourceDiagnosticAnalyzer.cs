@@ -31,7 +31,8 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	readonly Dictionary<INamedTypeSymbol, bool> _opaqueCode = new(SymbolEqualityComparer.Default);
 	Document? _app;
 	bool _appIsOpaque;
-	bool _hasReferencedGenericResources;
+	bool _hasUnknownReferencedGenericResources;
+	HashSet<string>? _referencedGenericKeys;
 
 	sealed record Document(ProjectItem Item, SourceText Text, SGRootNode Root, INamedTypeSymbol? Class);
 
@@ -52,9 +53,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	void Analyze(ImmutableArray<XamlProjectItemForIC?> items)
 	{
-		_hasReferencedGenericResources = compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is { } attribute &&
-			compilation.SourceModule.ReferencedAssemblySymbols.Any(assembly =>
-				assembly.GetAttributes().Any(a => Symbols.Equals(a.AttributeClass, attribute)));
+		CollectReferencedGenericKeys();
 
 		var consumers = new List<Document>();
 		foreach (var item in items)
@@ -207,7 +206,7 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			CodeCanSupplyResources(app) || !ResourcesExclude(app, app.Root, key, active))
 			return;
 
-		if (_hasReferencedGenericResources ||
+		if (_hasUnknownReferencedGenericResources || _referencedGenericKeys?.Contains(key) == true ||
 			genericPath is not null && (!_paths.TryGetValue(genericPath, out var generic) || generic is null ||
 				!DictionaryExcludes(generic, generic.Root, key, active)))
 			return;
@@ -221,6 +220,33 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 		var span = new TextSpan(line.Start + location.LinePosition - 1, 1);
 		var diagnosticLocation = Location.Create(document.Item.RelativePath!, span, lines.GetLinePositionSpan(span));
 		output.ReportDiagnostic(Diagnostic.Create(Descriptors.StaticResourceNotFound, diagnosticLocation, key));
+	}
+
+	void CollectReferencedGenericKeys()
+	{
+		if (compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is not { } genericAttribute ||
+			compilation.GetTypeByMetadataName("System.Reflection.AssemblyMetadataAttribute") is not { } metadataAttribute)
+			return;
+
+		foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+		{
+			output.CancellationToken.ThrowIfCancellationRequested();
+			var attributes = assembly.GetAttributes();
+			if (!attributes.Any(a => Symbols.Equals(a.AttributeClass, genericAttribute)))
+				continue;
+
+			var keyList = attributes.FirstOrDefault(a => Symbols.Equals(a.AttributeClass, metadataAttribute) &&
+				a.ConstructorArguments.Length == 2 && a.ConstructorArguments[0].Value is GenericResources.KeyListMetadataName);
+			if (keyList?.ConstructorArguments[1].Value is not string keys)
+			{
+				// Older generators and opaque dictionaries do not advertise a complete key list.
+				_hasUnknownReferencedGenericResources = true;
+				return;
+			}
+
+			if (keys.Length != 0)
+				(_referencedGenericKeys ??= new HashSet<string>(StringComparer.Ordinal)).UnionWith(keys.Split('\0').Skip(1));
+		}
 	}
 
 	bool ResourcesExclude(Document document, ElementNode owner, string key, HashSet<ElementNode> active)

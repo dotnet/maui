@@ -133,9 +133,15 @@ public class XamlGenerator : IIncrementalGenerator
 
 		// Each file's resources only depend on its XAML; the project-wide Generic.xaml analysis is equatable, so
 		// pages are regenerated only when what they can resolve at build time changes.
+		var hasGenericResourceProvider = xamlProjectItemProviderForIC
+			.Collect()
+			.Select(static (items, _) => items.Any(static item => item?.ProjectItem.IsGeneric == true));
+
 		var xamlResourceSummaryProvider = xamlProjectItemProviderForIC
-			.Combine(xmlnsDefinitionsProvider)
-			.Select(GenericResources.Summarize)
+			.Combine(xmlnsDefinitionsProvider, hasGenericResourceProvider)
+			.Select(static (input, cancellationToken) => input.Item3
+				? GenericResources.Summarize((input.Item1, input.Item2), cancellationToken)
+				: null)
 			.WithTrackingName(TrackingNames.XamlResourceSummaryProvider);
 
 		var genericResourceInfoProvider = xamlResourceSummaryProvider
@@ -151,7 +157,7 @@ public class XamlGenerator : IIncrementalGenerator
 		initContext.RegisterSourceOutput(xamlProjectItemProviderForIC.Collect()
 			.Combine(xmlnsDefinitionsProviderForIC)
 			.Combine(compilationWithCodeBehindProvider.Combine(initContext.CompilationProvider))
-			.Combine(genericResourceInfoProvider.Select(static (info, _) => info.GenericPath)),
+			.Combine(genericResourceInfoProvider.Select(static (info, _) => info.RegistrationType is not null ? info.GenericPath : null)),
 			static (context, input) =>
 			{
 				var (((items, xmlns), (compilation, inputCompilation)), genericPath) = input;
@@ -163,6 +169,12 @@ public class XamlGenerator : IIncrementalGenerator
 			GenericResources.ReportDiagnostics(sourceProductionContext, info);
 			if (info.HasGeneric && info.RegistrationType is not null)
 				sourceProductionContext.AddSource("GenericResources.xsg.cs", GenericResources.GenerateRegistration(info));
+		});
+
+		initContext.RegisterSourceOutput(initContext.CompilationProvider.Select(GenericResources.GetReferencedRegistrations), static (context, registrations) =>
+		{
+			if (registrations.Length != 0)
+				context.AddSource("ReferencedGenericResources.xsg.cs", GenericResources.GenerateReferencedRegistrations(registrations));
 		});
 
 		// Register the XAML pipeline for CodeBehind

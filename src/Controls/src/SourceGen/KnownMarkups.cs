@@ -1761,10 +1761,9 @@ internal class KnownMarkups
 
 	/// <summary>
 	/// Resolves a <c>{StaticResource}</c> to the application's Generic.xaml at build time. At runtime the lookup checks
-	/// the objects of this file, the dictionaries being merged and <c>Application.Resources</c> before Generic.xaml,
-	/// so this only applies when none of them can define the key: the key isn't in this file (checked by the caller)
-	/// or in the application resources, this file isn't a resource dictionary that can be merged, and no type of this
-	/// project in the parent chain changes its resources in code.
+	/// the objects of this file before Generic.xaml, so the shortcut only applies when the local owners can be
+	/// analyzed and don't declare the key. The resolver still guards against local dictionaries created at runtime
+	/// and checks merge targets and application resources before looking in Generic.xaml.
 	/// </summary>
 	static bool TryProvideGenericStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
 	{
@@ -1794,6 +1793,13 @@ internal class KnownMarkups
 		if (resourceDictionaryType is null || context.RootType.InheritsFrom(resourceDictionaryType, context))
 			return false;
 
+		for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent)
+		{
+			// A dictionary supplied by a local Resources property can contain keys not visible to the direct scan.
+			if (ancestor is ElementNode owner && owner.Properties.Keys.Any(static property => property.LocalName == "Resources"))
+				return false;
+		}
+
 		var cancellationToken = context.SourceProductionContext.CancellationToken;
 		if (generic.ModifiesResourcesInCode(context.RootType, context.Compilation, cancellationToken))
 			return false;
@@ -1815,14 +1821,28 @@ internal class KnownMarkups
 		// Only conversions the generated cast performs; anything else keeps the runtime conversion.
 		var (bpFieldSymbol, propertySymbol, _) = node.GetValueTargetMembers(context);
 		var targetType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? propertySymbol?.Type;
-		if (targetType is null)
+		if (targetType is null || targetType.TypeKind is TypeKind.Dynamic or TypeKind.TypeParameter)
 			return false;
 		var conversion = context.Compilation.ClassifyCommonConversion(resourceType, targetType);
-		if (!conversion.Exists || !conversion.IsImplicit || conversion.IsUserDefined)
+		if (!(conversion.IsIdentity || conversion is { IsReference: true, IsImplicit: true })
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver") is not { } resolver
+			|| resolver.GetMembers("TryResolveGeneric").IsEmpty
+			|| !TryProvideRuntimeStaticResource(node, key, context, out _, out var runtimeValue))
 			return false;
 
-		returnType = resourceType;
-		value = $"({resourceType.ToFQDisplayString()})global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources[{SymbolDisplay.FormatLiteral(key, true)}]";
+		var target = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
+		var resolved = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.ObjectType);
+		var parentsExpression = GetStaticResourceParentObjectsExpression(node, context);
+		var tryResolve = $"{resolver.ToFQDisplayString()}.TryResolveGeneric({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, typeof({target}), out var {resolved})";
+		if (bpFieldSymbol is not null)
+		{
+			// A runtime override need not have the same type as Generic.xaml. Let SetValue convert it.
+			value = $"({tryResolve} ? {resolved} : {runtimeValue})";
+			return true;
+		}
+
+		returnType = targetType;
+		value = $"({tryResolve} ? ({target}){resolved}! : ({target}){runtimeValue})";
 		return true;
 	}
 
@@ -1845,11 +1865,7 @@ internal class KnownMarkups
 		if (resolver is null)
 			return false;
 
-		var parents = node.ParentObjects(context).Select(v => v.ValueAccessor).ToList();
-		if (parents.Count == 0)
-			parents.Add("null");
-		// A collection expression lets the compiler pass the parents on the stack.
-		var parentsExpression = $"[{string.Join(", ", parents)}]";
+		var parentsExpression = GetStaticResourceParentObjectsExpression(node, context);
 
 		string targetArguments;
 		var (bpFieldSymbol, propertySymbol, extensionProperty) = node.GetValueTargetMembers(context);
@@ -1884,6 +1900,13 @@ internal class KnownMarkups
 				type = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
 			return $"typeof({type.ToFQDisplayString()})";
 		}
+	}
+
+	static string GetStaticResourceParentObjectsExpression(ElementNode node, SourceGenContext context)
+	{
+		var parents = string.Join(", ", node.ParentObjects(context).Select(v => v.ValueAccessor));
+		// A collection expression lets the compiler pass the parents on the stack.
+		return parents.Length == 0 ? "[null]" : $"[{parents}]";
 	}
 
 	/// <summary>

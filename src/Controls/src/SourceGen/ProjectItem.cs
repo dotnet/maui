@@ -164,7 +164,7 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	{
 		get
 		{
-			if (Options.IsTrue("build_metadata.additionalfiles.Generic"))
+			if (IsExplicitGeneric)
 				return true;
 			if (Options.IsFalse("build_metadata.additionalfiles.Generic"))
 				return false;
@@ -172,6 +172,8 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 				&& string.Equals(GenericResources.Normalize(path), GenericResources.DefaultPath, StringComparison.OrdinalIgnoreCase);
 		}
 	}
+
+	public bool IsExplicitGeneric => Options.IsTrue("build_metadata.additionalfiles.Generic");
 
 	/// <summary>
 	/// Whether <c>{StaticResource}</c> references to Generic.xaml resources are resolved at build time when that's

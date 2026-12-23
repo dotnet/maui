@@ -6,8 +6,8 @@
 	<ContentPage.Resources>
 		<ResourceDictionary>
 			<ResourceDictionary.MergedDictionaries>
-				<ResourceDictionary Source="Maui24667Rd1.rt.xaml" />
 				<ResourceDictionary Source="Maui24667Rd2.rt.xaml" />
+				<ResourceDictionary Source="Maui24667Rd1.rt.xaml" />
 			</ResourceDictionary.MergedDictionaries>
 
 			<Style x:Key="LabelBaseStyle" TargetType="Label">

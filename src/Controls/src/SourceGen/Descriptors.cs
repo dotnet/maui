@@ -474,8 +474,8 @@ namespace Microsoft.Maui.Controls.SourceGen
 
 		public static DiagnosticDescriptor GenericResourceResolutionDisabled = new DiagnosticDescriptor(
 			id: "MAUIX2033",
-			title: "Generic.xaml resources are resolved at runtime",
-			messageFormat: "References to Generic.xaml resources are resolved at runtime because {0}",
+			title: "Generic.xaml registration or build-time resolution is unavailable",
+			messageFormat: "{0} because {1}.",
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);

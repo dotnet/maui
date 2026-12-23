@@ -37,6 +37,38 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 		public static object? Resolve(string key, ReadOnlySpan<object?> parentObjects, Type? targetPropertyType, Func<PropertyInfo?>? getTargetProperty, object rootObject, int lineNumber, int linePosition)
 			=> Resolve(key, parentObjects, null, targetPropertyType, getTargetProperty, rootObject, lineNumber, linePosition);
 
+		/// <summary>Tries the shortcut for a key known to be in the application's Generic.xaml dictionary.</summary>
+		/// <param name="key">The resource key.</param>
+		/// <param name="parentObjects">The target object followed by its parents, innermost first.</param>
+		/// <param name="targetPropertyType">The type of the target property.</param>
+		/// <param name="value">The resolved value when the shortcut succeeds.</param>
+		/// <returns><see langword="false"/> when the caller must perform the full lookup.</returns>
+		/// <remarks>Resources supplied by code or another XAML file may not be visible to the generator.
+		/// The shortcut preserves the full lookup when any local dictionary exists, or when diagnostics are enabled.
+		/// Merge targets and application resources are checked before Generic.xaml.</remarks>
+		public static bool TryResolveGeneric(string key, ReadOnlySpan<object?> parentObjects, Type targetPropertyType, out object? value)
+		{
+			value = null;
+			if (VisualDiagnostics.IsEnabled)
+				return false;
+
+			foreach (var parent in parentObjects)
+			{
+				if (parent is ResourceDictionary or IResourcesProvider { IsResourcesCreated: true })
+					return false;
+			}
+
+			if (ResourceDictionary.TryGetValueFromMergeTargets(key, out var resource, out _)
+				|| StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out _))
+			{
+				value = StaticResourceExtension.CastTo(resource, targetPropertyType);
+				return true;
+			}
+
+			return Controls.Internals.GenericResourceRegistry.TryGetApplicationGenericResource(key, out value)
+				&& targetPropertyType.IsInstanceOfType(value);
+		}
+
 		static object? Resolve(string key, ReadOnlySpan<object?> parentObjects, BindableProperty? bindableProperty, Type? targetPropertyType, Func<PropertyInfo?>? getTargetProperty, object rootObject, int lineNumber, int linePosition)
 		{
 			if (key is null)
@@ -45,12 +77,14 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			var targetObject = parentObjects.Length > 0 ? parentObjects[0] : null;
 			if (!TryGetResource(key, parentObjects, out var resource, out var resourceDictionary)
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(key, out resource, out resourceDictionary)
-				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary)
-				&& !Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(key, out resource, out resourceDictionary))
+				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary))
 			{
 				// Only a CLR property can be Style.BasedOn, and only when the root is a ResourceDictionary.
 				var targetProperty = targetObject is Style && rootObject is ResourceDictionary ? getTargetProperty?.Invoke() : null;
-				return StaticResourceExtension.OnResourceNotFound(key, targetObject!, targetProperty!, rootObject, new XamlLineInfo(lineNumber, linePosition));
+				if (StaticResourceExtension.TryDeferBaseStyle(key, targetObject!, targetProperty!, rootObject))
+					return null;
+				if (!Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(key, out resource, out resourceDictionary))
+					return StaticResourceExtension.OnResourceNotFound(key, rootObject, new XamlLineInfo(lineNumber, linePosition));
 			}
 
 			if (VisualDiagnostics.IsEnabled)
