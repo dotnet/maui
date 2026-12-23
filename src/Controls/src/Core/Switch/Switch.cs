@@ -155,7 +155,7 @@ namespace Microsoft.Maui.Controls
 			return _platformConfigurationRegistry.Value.On<T>();
 		}
 
-		// TODO This should get moved to a remapped mapper
+		// Not in the mapper: custom handlers that don't use SwitchHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

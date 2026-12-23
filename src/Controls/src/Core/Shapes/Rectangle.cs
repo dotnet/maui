@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			get { return GetValue((BindableProperty<double>)RadiusYProperty); }
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
