@@ -37,6 +37,9 @@ namespace Microsoft.Maui.Platform
 
 			CompoundButtonCompat.SetButtonTintList(platformCheckBox, platformCheckBox.GetColorStateList(check));
 			CompoundButtonCompat.SetButtonTintMode(platformCheckBox, mode);
+
+			if (platformCheckBox is MauiMaterialCheckBox materialCheckBox)
+				materialCheckBox.UsesThemeButtonTint = check.Foreground is not SolidPaint;
 		}
 
 		internal static ColorStateList GetColorStateList(this AppCompatCheckBox platformCheckBox, ICheckBox check)
@@ -63,10 +66,10 @@ namespace Microsoft.Maui.Platform
 
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
-				// Material 3: Use the original theme's buttonTint
-				if (defaultButtonTintList is not null)
+				var themeButtonTintList = (platformCheckBox as MauiMaterialCheckBox)?.ThemeButtonTint ?? defaultButtonTintList;
+				if (themeButtonTintList is not null)
 				{
-					return defaultButtonTintList;
+					return themeButtonTintList;
 				}
 			}
 

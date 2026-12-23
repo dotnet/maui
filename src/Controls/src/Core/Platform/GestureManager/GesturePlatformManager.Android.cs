@@ -156,7 +156,8 @@ namespace Microsoft.Maui.Controls.Platform
 				new SwipeGestureHandler(() => View),
 				InitializeDragAndDropHandler(),
 				pointerHandler,
-				_longPressGestureHandler
+				_longPressGestureHandler,
+				ViewConfiguration.Get(context)!.ScaledTouchSlop
 			);
 
 			var detector = new TapAndPanGestureDetector(context, listener);
@@ -408,7 +409,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				else
 				{
-					e.Handled = OnTouchEvent(e.Event);
+					bool handled = OnTouchEvent(e.Event);
+					e.Handled = Element is not (Entry or Editor) && handled;
 				}
 			}
 

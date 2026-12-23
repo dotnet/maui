@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Android.Content;
+using Android.Views;
 using Google.Android.Material.AppBar;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -175,6 +176,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task MenuItemDisplaysFontIconWithoutCloneableDrawableState()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var page = new ContentPage();
+			var shell = await InvokeOnMainThreadAsync(() => new Shell { Items = { page } });
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(page);
+				var shellContext = Assert.IsAssignableFrom<IShellContext>(shell.Handler);
+				using var appBar = new AppBarLayout(shellContext.AndroidContext);
+				using var toolbar = new AToolbar(shellContext.AndroidContext);
+				appBar.AddView(toolbar);
+				using var tracker = new MenuIconTracker(shellContext, toolbar);
+				var item = toolbar.Menu.Add("Action");
+
+				tracker.LoadMenuIcon(item, new ToolbarItem
+				{
+					IconImageSource = new FontImageSource { Glyph = "M", Size = 24 }
+				});
+
+				await AssertionExtensions.AssertEventually(() => item.Icon is { IntrinsicWidth: > 0 });
+			});
+		}
+
+		[Fact]
 		public async Task MissingTitleViewOnlyRemapsWhenToolbarHasTitleView()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -237,6 +268,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(initialMappings + 1, mappings);
 				Assert.Same(titleView, mappedTitleView);
 			});
+		}
+
+		sealed class MenuIconTracker(IShellContext shellContext, AToolbar toolbar)
+			: ShellToolbarTracker(shellContext, toolbar, shellContext.CurrentDrawerLayout)
+		{
+			public void LoadMenuIcon(IMenuItem item, ToolbarItem toolbarItem) =>
+				UpdateMenuItemIcon(ShellContext.AndroidContext, item, toolbarItem);
 		}
 
 		sealed class TitleViewTracker : ShellToolbarTracker

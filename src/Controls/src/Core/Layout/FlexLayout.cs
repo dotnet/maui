@@ -818,6 +818,7 @@ namespace Microsoft.Maui.Controls
 			item.AlignItems = (Flex.AlignItems)(FlexAlignItems)GetValue(AlignItemsProperty);
 			item.Direction = (Flex.Direction)(FlexDirection)GetValue(DirectionProperty);
 			item.JustifyContent = (Flex.Justify)(FlexJustify)GetValue(JustifyContentProperty);
+			item.Position = (Flex.Position)(FlexPosition)GetValue(PositionProperty);
 			item.Wrap = (Flex.Wrap)(FlexWrap)GetValue(WrapProperty);
 		}
 

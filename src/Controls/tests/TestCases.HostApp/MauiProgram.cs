@@ -88,6 +88,7 @@ namespace Maui.Controls.Sample
 				handlers.AddHandler(typeof(Issue33037CustomList), typeof(Issue33037CustomListHandler));
 				handlers.AddHandler(typeof(Issue33037InsetProbeTable), typeof(Issue33037InsetProbeTableHandler));
 				handlers.AddHandler(typeof(Issue33037ControllerTable), typeof(Issue33037ControllerTableRenderer));
+				handlers.AddHandler(typeof(Issue20473Sheet), typeof(Issue20473NavigationRenderer));
 #endif
 #if IOS || MACCATALYST || ANDROID || WINDOWS
 				handlers.AddHandler(typeof(Issue34310NativeHostView), typeof(Issue34310NativeHostViewHandler));

@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static class LabelExtensions
 	{
+		static readonly NSString LineHeightOriginalBaselineOffsetKey = new("Microsoft.Maui.LineHeightOriginalBaselineOffset");
+
 		public static void UpdateTextColor(this UILabel platformLabel, ITextStyle textStyle, UIColor? defaultColor = null)
 		{
 			// Default value of color documented to be black in iOS docs
@@ -69,8 +71,43 @@ namespace Microsoft.Maui.Platform
 		{
 			var modAttrText = platformLabel.AttributedText?.WithLineHeight(label.LineHeight);
 
-			if (modAttrText != null)
+			if (modAttrText is not null)
+			{
+				if (platformLabel is MauiLabel)
+				{
+					var range = new NSRange(0, modAttrText.Length);
+					for (int index = 0; index < modAttrText.Length;)
+					{
+						var original = modAttrText.GetAttribute(LineHeightOriginalBaselineOffsetKey, index, out var originalRange);
+						if (original is not null)
+						{
+							if (original is NSNull)
+								modAttrText.RemoveAttribute(UIStringAttributeKey.BaselineOffset, originalRange);
+							else
+								modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, original, originalRange);
+						}
+
+						index = (int)(originalRange.Location + originalRange.Length);
+					}
+
+					modAttrText.RemoveAttribute(LineHeightOriginalBaselineOffsetKey, range);
+					if (label.LineHeight > 1)
+					{
+						// UIKit places glyphs at the bottom of the enlarged line box.
+						var offset = (double)platformLabel.Font.LineHeight * (label.LineHeight - 1) / 2;
+						for (int index = 0; index < modAttrText.Length;)
+						{
+							var original = modAttrText.GetAttribute(UIStringAttributeKey.BaselineOffset, index, out var originalRange);
+							modAttrText.AddAttribute(LineHeightOriginalBaselineOffsetKey, original ?? NSNull.Null, originalRange);
+							var baseline = (original as NSNumber)?.DoubleValue ?? 0;
+							modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, NSNumber.FromDouble(baseline + offset), originalRange);
+							index = (int)(originalRange.Location + originalRange.Length);
+						}
+					}
+				}
+
 				platformLabel.AttributedText = modAttrText;
+			}
 		}
 
 		internal static void UpdateTextHtml(this UILabel platformLabel, string text)

@@ -841,6 +841,18 @@ namespace Microsoft.Maui.Controls.Platform
 			SyncModalStackWhenPlatformIsReadyAsync().FireAndForget(logger, callerName);
 		}
 
+		partial void CheckPendingPlatformDismissalReady(ref bool ready);
+		partial void CompletePendingModalDismissal(Page page, Exception? error);
+
+		bool IsPendingPlatformDismissalReady
+		{
+			get
+			{
+				bool ready = false;
+				CheckPendingPlatformDismissalReady(ref ready);
+				return ready;
+			}
+		}
 
 		// This code only processes a single sync action per call.
 		// It recursively calls itself until no more sync actions are left to perform.
@@ -853,7 +865,7 @@ namespace Microsoft.Maui.Controls.Platform
 		// Typically it's always a good idea to re-evaluate after any async operation has completed
 		async Task SyncPlatformModalStackAsync()
 		{
-			if (!IsModalReady)
+			if (!IsModalReady && !IsPendingPlatformDismissalReady)
 				return;
 
 			if (syncing)
@@ -896,7 +908,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				// Pop platform modal pages until we get to the point where the xplat expectation
 				// matches the platform modals
-				if (_platformModalPages.Count > popTo && IsModalReady)
+				if (_platformModalPages.Count > popTo && (IsModalReady || IsPendingPlatformDismissalReady))
 				{
 					foreach (var attempt in _activePushAttempts)
 					{
@@ -928,11 +940,26 @@ namespace Microsoft.Maui.Controls.Platform
 					_pendingPopAnimations[platformModal] = animated;
 
 					var operationVersion = GetModalOperationVersion();
-					var page = await PopModalPlatformAsync(animated);
-					if (!IsModalOperationInvalidated(operationVersion))
+					try
 					{
-						_pendingPopAnimations.Remove(page);
-						page.Parent?.RemoveLogicalChild(page);
+						var page = await PopModalPlatformAsync(animated);
+						if (generation == ScopeGeneration && !IsModalOperationInvalidated(operationVersion))
+						{
+							// A waiting re-push must not reparent the page before this cleanup.
+							page.Parent?.RemoveLogicalChild(page);
+							_pendingPopAnimations.Remove(page);
+							CompletePendingModalDismissal(page, null);
+						}
+					}
+					catch (Exception error)
+					{
+						if (generation == ScopeGeneration)
+						{
+							if (!_platformModalPages.Contains(platformModal))
+								_pendingPopAnimations.Remove(platformModal);
+							CompletePendingModalDismissal(platformModal, error);
+						}
+						throw;
 					}
 					syncAgain = true;
 				}
@@ -1330,14 +1357,34 @@ namespace Microsoft.Maui.Controls.Platform
 			return PushModalNowAsync(modal, animated);
 		}
 
+		partial void ValidateModalPush(Page modal);
+		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal);
+
+		// A deferred pop leaves the page off the logical stack before its native presentation is removed.
+		async Task<bool> WaitForPendingModalDismissalAsync(Page modal)
+		{
+			Task? dismissal = null;
+			GetPendingModalDismissal(modal, ref dismissal);
+			if (dismissal is null)
+				return false;
+
+			await dismissal;
+			await WaitForModalTransitionsAsync();
+			return true;
+		}
+
 		async Task PushModalNowAsync(Page modal, bool animated, Action? releaseSuccessor = null, QueueExecution? owner = null)
 		{
 			var operationVersion = GetModalOperationVersion();
+			var generation = ScopeGeneration;
 			await WaitForModalTransitionsAsync();
+			if (await WaitForPendingModalDismissalAsync(modal) && generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
 
 			if (IsModalOperationInvalidated(operationVersion))
 				return;
 
+			ValidateModalPush(modal);
 			TrackStartingModalPush(modal);
 			try
 			{
@@ -1351,6 +1398,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (IsModalOperationInvalidated(operationVersion))
 				return;
 
+			// ModalPushing can run navigation inline, so recheck before committing the request.
+			if (await WaitForPendingModalDismissalAsync(modal) && generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			if (IsModalOperationInvalidated(operationVersion))
+				return;
+
+			ValidateModalPush(modal);
 			var previousPage = CurrentPage;
 			var request = new NavigationStepRequest(modal, true, animated);
 			_modalPages.Add(request);
@@ -1555,7 +1609,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			DisconnectPlatformPageWatchingForLoaded();
 
-			if (IsModalPlatformReadyCore)
+			if (IsModalPlatformReadyCore || IsPendingPlatformDismissalReady)
 			{
 				await SyncPlatformModalStackAsync().ConfigureAwait(false);
 			}

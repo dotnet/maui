@@ -1446,5 +1446,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(80, handlerMeasuredWidth);
 			Assert.Equal(80, nested.GetFlexFrame(view).Width);
 		}
+
+		static IFlexLayout SetUpNestedPositionTest(out FixedSizeLabel last)
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			root.Add(outer);
+
+			last = new FixedSizeLabel(50, 40);
+			outer.Add(new FixedSizeLabel(50, 40));
+			outer.Add(last);
+
+			return outer;
+		}
+
+		[Fact]
+		public void NestedPositionSetBeforeParentIsApplied()
+		{
+			var outer = SetUpNestedPositionTest(out var last);
+			var nested = new FlexLayout { Position = FlexPosition.Absolute, WidthRequest = 100, HeightRequest = 60 };
+
+			outer.Insert(1, nested);
+			_ = outer.CrossPlatformMeasure(300, 200);
+			outer.CrossPlatformArrange(new Rect(0, 0, 300, 200));
+
+			Assert.Equal(new Rect(0, 0, 100, 60), outer.GetFlexFrame(nested));
+			Assert.Equal(50, outer.GetFlexFrame(last).X);
+			Assert.Equal(50, last.Frame.X);
+		}
+
+		[Fact]
+		public void NestedPositionIsKeptWhenLayoutIsRemovedAndAddedAgain()
+		{
+			var outer = SetUpNestedPositionTest(out _);
+			var nested = new FlexLayout { WidthRequest = 100, HeightRequest = 60 };
+			outer.Insert(1, nested);
+			nested.Position = FlexPosition.Absolute;
+			_ = outer.CrossPlatformMeasure(300, 200);
+			var frameWhenSetAfterParent = outer.GetFlexFrame(nested);
+
+			outer.Remove(nested);
+			outer.Insert(1, nested);
+			_ = outer.CrossPlatformMeasure(300, 200);
+
+			Assert.Equal(new Rect(0, 0, 100, 60), frameWhenSetAfterParent);
+			Assert.Equal(frameWhenSetAfterParent, outer.GetFlexFrame(nested));
+		}
+
+		[Fact]
+		public void NestedPositionIsRelativeByDefault()
+		{
+			var outer = SetUpNestedPositionTest(out var last);
+			var nested = new FlexLayout { WidthRequest = 100, HeightRequest = 60 };
+
+			outer.Insert(1, nested);
+			_ = outer.CrossPlatformMeasure(300, 200);
+
+			Assert.Equal(new Rect(50, 0, 100, 60), outer.GetFlexFrame(nested));
+			Assert.Equal(150, outer.GetFlexFrame(last).X);
+		}
+
+		[Theory]
+		[InlineData(FlexPosition.Relative)]
+		[InlineData(FlexPosition.Absolute)]
+		public void PositionHasNoEffectOutsideAFlexLayout(FlexPosition position)
+		{
+			var root = new Grid();
+			var flexLayout = new FlexLayout { Position = position, AlignItems = FlexAlignItems.Start };
+			root.Add(flexLayout);
+			var first = new FixedSizeLabel(50, 40);
+			var last = new FixedSizeLabel(50, 40);
+			flexLayout.Add(first);
+			flexLayout.Add(last);
+
+			_ = (flexLayout as IFlexLayout).CrossPlatformMeasure(300, 200);
+
+			Assert.Equal(new Rect(0, 0, 50, 40), flexLayout.GetFlexFrame(first));
+			Assert.Equal(new Rect(50, 0, 50, 40), flexLayout.GetFlexFrame(last));
+		}
 	}
 }

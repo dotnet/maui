@@ -28,7 +28,8 @@ namespace Microsoft.Maui.DeviceTests
 				new SwipeGestureHandler(() => view),
 				new DragAndDropGestureHandler(() => view, () => null),
 				new PointerGestureHandler(() => view, () => null),
-				new LongPressGestureHandler(() => null, () => view));
+				new LongPressGestureHandler(() => null, () => view),
+				touchSlop: 8);
 
 			if (dispose)
 				listener.Dispose();

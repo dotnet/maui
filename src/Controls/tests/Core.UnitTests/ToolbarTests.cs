@@ -1,4 +1,6 @@
 ﻿using System;
+using System.ComponentModel;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -77,6 +79,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(await reference.WaitForCollect());
 			brush.Color = Colors.Blue;
 			GC.KeepAlive(brush);
+		}
+
+		[Fact]
+		public async Task SharedSolidBrushDropsCollectedToolbarSubscriptionWithoutBrushChanges()
+		{
+			var brush = new SolidColorBrush(Colors.Red);
+			var liveToolbar = new Toolbar(new ContentPage()) { BarBackground = brush };
+			var eventField = typeof(BindableObject).GetField(nameof(BindableObject.PropertyChanged), BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(eventField);
+			var liveSubscription = Assert.IsType<PropertyChangedEventHandler>(eventField.GetValue(brush));
+			var discardedToolbar = CreateToolbarReference(brush);
+
+			await TestHelpers.Collect();
+
+			Assert.False(discardedToolbar.IsAlive);
+			Assert.Equal(liveSubscription, Assert.IsType<PropertyChangedEventHandler>(eventField.GetValue(brush)));
+			GC.KeepAlive(liveToolbar);
 		}
 
 		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

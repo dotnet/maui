@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -8,8 +9,21 @@ using Microsoft.Maui.LifecycleEvents;
 
 namespace Microsoft.Maui
 {
+	internal interface IMaterialCompoundButton
+	{
+		void UpdateThemeTints(Configuration configuration);
+	}
+
 	public partial class MauiAppCompatActivity
 	{
+		HashSet<IMaterialCompoundButton>? _materialCompoundButtons;
+
+		internal void AddMaterialCompoundButton(IMaterialCompoundButton button) =>
+			(_materialCompoundButtons ??= []).Add(button);
+
+		internal void RemoveMaterialCompoundButton(IMaterialCompoundButton button) =>
+			_materialCompoundButtons?.Remove(button);
+
 		protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
 		{
 			base.OnActivityResult(requestCode, resultCode, data);
@@ -21,6 +35,13 @@ namespace Microsoft.Maui
 		public override void OnConfigurationChanged(Configuration newConfig)
 		{
 			base.OnConfigurationChanged(newConfig);
+
+			// AppCompat can report an app theme change here without dispatching it to the view tree.
+			if (_materialCompoundButtons is not null)
+			{
+				foreach (var button in _materialCompoundButtons)
+					button.UpdateThemeTints(newConfig);
+			}
 
 			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnConfigurationChanged>(del => del(this, newConfig));
 		}
