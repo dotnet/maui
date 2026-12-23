@@ -815,8 +815,12 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			CurrentState.SetScale(Math.Abs(xFactor), Math.Abs(yFactor));
 			if (xFactor < 0 || yFactor < 0)
-				ChangeCanvasState(canvas => canvas.Scale(xFactor < 0 ? -1 : 1, yFactor < 0 ? -1 : 1));
+				Mirror(xFactor < 0 ? -1 : 1, yFactor < 0 ? -1 : 1);
 		}
+
+		// Kept separate so the closure is only allocated for a mirroring scale, not on every draw.
+		void Mirror(float x, float y) =>
+			ChangeCanvasState(canvas => canvas.Scale(x, y));
 
 		protected override void PlatformTranslate(float tx, float ty)
 		{
