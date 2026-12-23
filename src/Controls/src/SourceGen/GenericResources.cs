@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
+using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
@@ -530,36 +531,15 @@ static class GenericResources
 			source = source.Substring(0, assemblyIndex);
 		}
 
-		var queryIndex = source.IndexOf('?');
-		if (queryIndex >= 0)
-			source = source.Substring(0, queryIndex);
-		source = Normalize(source);
-
-		string combined;
-		if (source.StartsWith("/", StringComparison.Ordinal))
-			combined = source.TrimStart('/');
-		else
+		try
 		{
-			var directoryEnd = declaringPath.LastIndexOf('/');
-			combined = directoryEnd < 0 ? source : declaringPath.Substring(0, directoryEnd + 1) + source;
+			var resourcePath = RDSourceConverter.GetResourcePath(source, declaringPath);
+			return byPath.TryGetValue(resourcePath, out var summary) ? summary : null;
 		}
-
-		var segments = new List<string>();
-		foreach (var segment in combined.Split('/'))
+		catch (UriFormatException)
 		{
-			if (segment.Length == 0 || segment == ".")
-				continue;
-			if (segment == "..")
-			{
-				if (segments.Count == 0)
-					return null;
-				segments.RemoveAt(segments.Count - 1);
-			}
-			else
-				segments.Add(segment);
+			return null; // CollectClosure reports the unresolved dictionary.
 		}
-
-		return byPath.TryGetValue(string.Join("/", segments), out var summary) ? summary : null;
 	}
 
 	static XamlResourceSummary? ResolveType(string namespaceUri, string typeName, Dictionary<string, XamlResourceSummary> byClass, AssemblyAttributes xmlnsCache, Compilation compilation)

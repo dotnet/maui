@@ -168,6 +168,7 @@ $"""
 
 	[Theory]
 	[InlineData("Resources/Styles/Colors.xaml")]
+	[InlineData("Resources/Styles/Colors.xaml#Colors")]
 	[InlineData("/Resources/Styles/Colors.xaml;assembly=SourceGeneratorDriver.Generated")]
 	public void ResourcesOfMergedApplicationDictionariesTakePrecedence(string source)
 	{
@@ -193,6 +194,7 @@ $"""
 		var page = run.Source("MainPage.xaml");
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", page, StringComparison.Ordinal);
 		Assert.Contains($"{GenericResolved}\"Headline\",", page, StringComparison.Ordinal);
+		Assert.Empty(run.WithId("MAUIX2033"));
 		var shadowed = Assert.Single(run.WithId("MAUIX2031"));
 		Assert.EndsWith("Colors.xaml", shadowed.Location.GetLineSpan().Path, StringComparison.Ordinal);
 	}
