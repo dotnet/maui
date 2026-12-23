@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 
-namespace Microsoft.Maui.Controls.Internals
+namespace Microsoft.Maui
 {
 	/// <summary>
 	/// Backing store for an event that can collect many handlers: for example, the ancestry and source
@@ -206,6 +206,28 @@ namespace Microsoft.Maui.Controls.Internals
 					handler(sender, e);
 					break;
 				case List<PropertyChangedEventHandler> list:
+					var snapshot = RentSnapshot(list, out var count);
+					try
+					{
+						for (var i = 0; i < count; i++)
+							snapshot[i](sender, e);
+					}
+					finally
+					{
+						ReturnSnapshot(snapshot, count);
+					}
+					break;
+			}
+		}
+
+		public static void Invoke<TEventArgs>(this ref ScalableEventHandler<EventHandler<TEventArgs>> handlers, object? sender, TEventArgs e)
+		{
+			switch (handlers.Handlers)
+			{
+				case EventHandler<TEventArgs> handler:
+					handler(sender, e);
+					break;
+				case List<EventHandler<TEventArgs>> list:
 					var snapshot = RentSnapshot(list, out var count);
 					try
 					{
