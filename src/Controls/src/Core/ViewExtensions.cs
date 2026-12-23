@@ -562,9 +562,12 @@ namespace Microsoft.Maui.Controls
 			if (includeThis && element is T view)
 				return view;
 
-			foreach (var parent in element.GetParentsPath())
+			// Same walk as GetParentsPath, without allocating an iterator.
+			Element current = element;
+			while (!Application.IsApplicationOrNull(current.RealParent))
 			{
-				if (parent is T parentView)
+				current = current.RealParent;
+				if (current is T parentView)
 					return parentView;
 			}
 
