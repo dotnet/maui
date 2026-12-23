@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls.Platform
 				new SwipeGestureHandler(() => View),
 				InitializeDragAndDropHandler(),
 				pointerHandler,
-				new LongPressGestureHandler(() => _handler, () => View)
+				new LongPressGestureHandler(() => _handler, () => View),
+				ViewConfiguration.Get(context)!.ScaledTouchSlop
 			);
 
 			var detector = new TapAndPanGestureDetector(context, listener);

@@ -13,6 +13,7 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform.iOS;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using PlatformView = UIKit.UIView;
@@ -27,6 +28,7 @@ namespace Microsoft.Maui.Controls.Platform
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 
 		readonly Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>> _gestureRecognizers = new Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>>();
+		Dictionary<UIGestureRecognizer, (bool CancelsTouches, bool DelaysTouchesEnded)>? _itemTapTouchDefaults;
 		readonly List<INativeObject> _interactions = new List<INativeObject>();
 		readonly IPlatformViewHandler _handler;
 		readonly View _view;
@@ -136,6 +138,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
+			_itemTapTouchDefaults?.Clear();
 
 			if (_view is IEntry entry &&
 				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField &&
@@ -1018,6 +1021,7 @@ namespace Microsoft.Maui.Controls.Platform
 						continue;
 
 					PlatformView?.RemoveGestureRecognizer(uiRecognizer);
+					_itemTapTouchDefaults?.Remove(uiRecognizer);
 
 					if (TryGetSwipeGestureRecognizer(gestureRecognizer, out SwipeGestureRecognizer? swipeGestureRecognizer) &&
 						swipeGestureRecognizer != null)
@@ -1151,6 +1155,26 @@ namespace Microsoft.Maui.Controls.Platform
 				if (!virtualView.IsEnabled)
 				{
 					return false;
+				}
+
+				if (recognizer is UITapGestureRecognizer)
+				{
+					// Keep native item selection alive when the template root also recognizes taps.
+					if (virtualView is View { Parent: SelectableItemsView { SelectionMode: not SelectionMode.None } } &&
+						platformView.GetParentOfType<UICollectionViewCell>() is { } cell &&
+						cell.GetParentOfType<UICollectionView>()?.IndexPathForCell(cell) is not null)
+					{
+						manager._itemTapTouchDefaults ??= new();
+						manager._itemTapTouchDefaults.TryAdd(recognizer, (recognizer.CancelsTouchesInView, recognizer.DelaysTouchesEnded));
+						recognizer.CancelsTouchesInView = false;
+						// Deliver the first release while a double-tap recognizer is still waiting.
+						recognizer.DelaysTouchesEnded = false;
+					}
+					else if (manager._itemTapTouchDefaults?.Remove(recognizer, out var defaults) == true)
+					{
+						recognizer.CancelsTouchesInView = defaults.CancelsTouches;
+						recognizer.DelaysTouchesEnded = defaults.DelaysTouchesEnded;
+					}
 				}
 
 				if (recognizer is UITapGestureRecognizer &&
