@@ -31,16 +31,19 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateForeground(this AppCompatCheckBox platformCheckBox, ICheckBox check) =>
 			platformCheckBox.UpdateCheckBoxForeground(check.Foreground);
 
-		internal static void UpdateCheckBoxForeground(this AppCompatCheckBox platformCheckBox, Graphics.Paint? foreground)
+		// For the moment, we're only supporting solid color Paint for the Android Checkbox
+		internal static void UpdateCheckBoxForeground(this AppCompatCheckBox platformCheckBox, Graphics.Paint? foreground) =>
+			platformCheckBox.UpdateCheckBoxColor((foreground as SolidPaint)?.Color);
+
+		internal static void UpdateCheckBoxColor(this AppCompatCheckBox platformCheckBox, Graphics.Color? color)
 		{
 			var defaultTint = RuntimeFeature.IsMaterial3Enabled
 				? _defaultButtonTints.GetValue(platformCheckBox, static view => new DefaultButtonTint(view.ButtonTintList)).Tint
 				: null;
 
-			// For the moment, we're only supporting solid color Paint for the Android Checkbox
-			if (foreground is SolidPaint solid)
+			if (color is not null)
 			{
-				PlatformInterop.SetCheckBoxColor(platformCheckBox, solid.Color.ToPlatform());
+				PlatformInterop.SetCheckBoxColor(platformCheckBox, color.ToPlatform());
 			}
 			else if (defaultTint is not null)
 			{
