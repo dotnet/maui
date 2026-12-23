@@ -58,10 +58,13 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button)
+		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button) =>
+			platformView.UpdateButtonBackground(button, button.Background);
+
+		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button, Paint? background)
 		{
 			platformView.UpdateMauiRippleDrawableBackground(
-				button.Background,
+				background,
 				button,
 				static view =>
 				{
