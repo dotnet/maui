@@ -117,22 +117,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!ObserveChanges)
 			{
+				// Grouped drag/drop already moved the native rows. Keep its cached model count in sync.
+				if (_grouped && IsSynchronized && ApplicationModel.MainThread.IsMainThread)
+					Count = CountItems();
 				return;
 			}
 
+			// A synchronized writer raises Reset while it still owns the collection.
+			// Reading later can include changes whose notifications have not been processed.
+			int? resetCount = args.Action == NotifyCollectionChangedAction.Reset && IsSynchronized ? CountItems() : null;
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args));
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args, resetCount));
 			}
 			else
 			{
-				CollectionChanged(args);
+				CollectionChanged(args, resetCount);
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, int? resetCount)
 		{
-			if (!_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
@@ -155,21 +161,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload();
+					Reload(resetCount);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
 		}
 
-		void Reload()
+		void Reload(int? itemCount)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			var args = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
 
-			Count = ItemsCount();
+			Count = itemCount ?? CountItems();
 
 			OnCollectionViewUpdating(args);
 
@@ -204,7 +210,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ShouldReload(args))
 			{
-				Reload();
+				Reload(IsSynchronized ? Count + args.NewItems.Count : null);
 				return;
 			}
 
@@ -222,7 +228,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ShouldReload(args))
 			{
-				Reload();
+				Reload(IsSynchronized ? Count - args.OldItems.Count : null);
 				return;
 			}
 
@@ -249,7 +255,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The original and replacement sets are of unequal size; this means that everything currently in view will 
 			// have to be updated. So we just have to use ReloadData and let the UICollectionView update everything
-			Reload();
+			Reload(IsSynchronized ? Count + newCount - args.OldItems.Count : null);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
@@ -272,9 +278,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Update(c => c.ReloadItems(CreateIndexesFrom(start, end)), args);
 		}
 
-		internal int ItemsCount() =>
-			IsSynchronized ? SynchronizedItemsCount() : CountItems();
-
 		internal object ElementAt(int index) =>
 			IsSynchronized ? SynchronizedElementAt(index) : GetElementAt(index);
 
@@ -282,13 +285,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsSynchronized ? SynchronizedIndexOf(item) : GetIndexOf(item);
 
 		bool IsSynchronized => BindingBase.TryGetSynchronizedCollection(_itemsSource, out _);
-
-		int SynchronizedItemsCount()
-		{
-			int count = 0;
-			BindingBase.RunSynchronized(_itemsSource, () => count = CountItems());
-			return count;
-		}
 
 		object SynchronizedElementAt(int index)
 		{
