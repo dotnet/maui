@@ -12,12 +12,12 @@ public class Issue8526 : _IssuesUITest
 
 	public override string Issue => "[Bug] DisplayPromptAsync hangs app, doesn't display when called in page load";
 
-	//[Test]
-	//[Category(UITestCategories.DisplayPrompt)]
-	//[FailsOnIOS]
-	//public void DisplayPromptShouldWorkInPageLoad()
-	//{
-	//	App.WaitForElement(Success);
-	//	App.Tap("Cancel");
-	//}
+	[Test]
+	[Category(UITestCategories.DisplayPrompt)]
+	public void StartupPromptReturnsSubmittedValue()
+	{
+		App.WaitForElement("Submit startup prompt").Click();
+
+		Assert.That(App.WaitForTextEqualToElement("PromptResult", "Startup value"), Is.True);
+	}
 }
