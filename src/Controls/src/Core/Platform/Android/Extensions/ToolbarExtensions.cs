@@ -894,15 +894,17 @@ namespace Microsoft.Maui.Controls.Platform
 				if (baseDrawable != null)
 				{
 					using (var constant = baseDrawable.GetConstantState())
-					using (var newDrawable = constant!.NewDrawable())
-					using (var iconDrawable = newDrawable.Mutate())
+					using (var newDrawable = constant?.NewDrawable())
+					using (var mutatedDrawable = newDrawable?.Mutate())
 					{
+						// Glide's clearable drawable must stay wrapped so it stops drawing when released.
+						var iconDrawable = mutatedDrawable ?? baseDrawable;
 						if (tintColor != null)
 							iconDrawable.SetColorFilter(tintColor.ToPlatform(Colors.White), FilterMode.SrcAtop);
 
 						if (!menuItem.IsEnabled)
 						{
-							iconDrawable.Mutate().SetAlpha(DefaultDisabledToolbarAlpha);
+							iconDrawable.SetAlpha(DefaultDisabledToolbarAlpha);
 						}
 
 						menuItem.SetIcon(iconDrawable);

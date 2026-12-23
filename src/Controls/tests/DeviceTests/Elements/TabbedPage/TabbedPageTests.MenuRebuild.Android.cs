@@ -109,11 +109,11 @@ namespace Microsoft.Maui.DeviceTests
 				var items = new List<(string title, ImageSource icon, bool tabEnabled)> { ("First", source, true) };
 
 				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, new MauiContext(mauiContext.Services, originalContext));
-				var originalWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon).Bitmap.Width;
+				var originalWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon.UnwrapDrawable()).Bitmap.Width;
 
 				items.Add(("Second", null, true));
 				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, new MauiContext(mauiContext.Services, updatedContext));
-				var updatedWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon).Bitmap.Width;
+				var updatedWidth = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon.UnwrapDrawable()).Bitmap.Width;
 
 				Assert.True(updatedWidth > originalWidth, $"Expected a wider bitmap, got {originalWidth} -> {updatedWidth}.");
 			});
@@ -170,7 +170,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(fontManager, service.FontManager);
 
 				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
-				var originalIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon);
+				var originalIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon.UnwrapDrawable());
 				var originalTypefaceRequests = fontManager.TypefaceRequests;
 
 				fontManager.Typeface = ATypeface.Serif;
@@ -178,7 +178,7 @@ namespace Microsoft.Maui.DeviceTests
 				await BottomNavigationViewUtils.SetupMenuAsync(bottomView.Menu, bottomView.MaxItemCount, items, 0, bottomView, mauiContext);
 
 				Assert.True(fontManager.TypefaceRequests > originalTypefaceRequests);
-				var updatedIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon);
+				var updatedIcon = Assert.IsAssignableFrom<BitmapDrawable>(bottomView.Menu.GetItem(0).Icon.UnwrapDrawable());
 				Assert.NotSame(originalIcon, updatedIcon);
 			});
 		}
@@ -239,7 +239,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => HasPixelColor(AColor.Blue));
 
 				bool HasPixelColor(AColor expected) =>
-					bottomView.Menu.GetItem(0).Icon is BitmapDrawable drawable &&
+					bottomView.Menu.GetItem(0).Icon.UnwrapDrawable() is BitmapDrawable drawable &&
 					drawable.Bitmap.GetPixel(0, 0) == expected.ToArgb();
 			});
 

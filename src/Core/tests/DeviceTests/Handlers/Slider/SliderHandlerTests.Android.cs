@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -36,6 +37,33 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<SliderHandler>(slider);
 				await Task.Delay(1000);
 				await handler.PlatformView.AssertContainsColor(Colors.Red, MauiContext);
+			});
+		}
+
+		[Fact]
+		public Task MaterialSliderDisplaysFontImageThumb()
+		{
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var slider = new SliderStub
+				{
+					Maximum = 1,
+					Value = 0.5,
+					ThumbImageSource = new FontImageSourceStub
+					{
+						Glyph = "M",
+						Font = Font.OfSize(null, 24),
+						Color = Colors.Lime,
+					},
+				};
+				using var platformSlider = new Google.Android.Material.Slider.Slider(
+					MauiMaterialContextThemeWrapper.Create(MauiContext.Context, true)) { Value = 0.5f };
+				var provider = MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
+
+				await platformSlider.UpdateThumbImageSourceAsync(slider, provider);
+
+				using var bitmap = await platformSlider.ToBitmap(MauiContext);
+				await bitmap.AssertContainsColor(Colors.Lime);
 			});
 		}
 
