@@ -20,9 +20,7 @@ namespace Microsoft.Maui.Controls
 		typeof(VisualElement), typeof(NavigableElement), typeof(Element) };
 
 		// The implicit style properties only depend on the target type, so every instance of a type shares them.
-		static readonly ConditionalWeakTable<Type, ImplicitStyleLevel[]> s_implicitStyleLevels = new();
-
-		readonly record struct ImplicitStyleLevel(BindableProperty Property, string Key);
+		static readonly ConditionalWeakTable<Type, DynamicResourceRegistrations.Registration[]> s_implicitStyleLevels = new();
 
 		IList<BindableProperty> _classStyleProperties;
 
@@ -51,14 +49,8 @@ namespace Microsoft.Maui.Controls
 		/// after registering would double-attach event handlers when Application.Current.Resources already contains the
 		/// implicit style (#24152).
 		/// </remarks>
-		internal static void RegisterImplicitStyles(BindableObject target)
-		{
-			var levels = GetImplicitStyleLevels(target.GetType());
-			if (target is Element element)
-				element.EnsureDynamicResourceCapacity(levels.Length);
-			foreach (var level in levels)
-				target.SetDynamicResource(level.Property, level.Key);
-		}
+		internal static void RegisterImplicitStyles(Element target)
+			=> target.RegisterImplicitStyleResources(GetImplicitStyleLevels(target.GetType()));
 
 		/// <summary>Gets the merged style of <paramref name="target"/> if one was created.</summary>
 		internal static MergedStyle Get(BindableObject target) => target switch
@@ -315,19 +307,19 @@ namespace Microsoft.Maui.Controls
 			return null;
 		}
 
-		static ImplicitStyleLevel[] GetImplicitStyleLevels(Type targetType)
+		static DynamicResourceRegistrations.Registration[] GetImplicitStyleLevels(Type targetType)
 			=> s_implicitStyleLevels.GetValue(targetType, static type => CreateImplicitStyleLevels(type));
 
-		static ImplicitStyleLevel[] CreateImplicitStyleLevels(Type targetType)
+		static DynamicResourceRegistrations.Registration[] CreateImplicitStyleLevels(Type targetType)
 		{
-			var levels = new List<ImplicitStyleLevel>();
+			var levels = new List<DynamicResourceRegistrations.Registration>();
 			Type type = targetType;
 			while (true)
 			{
 				var property = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
 					propertyChanged: OnImplicitStylePropertyChanged);
 				property.ImplicitStyleRemovalOrder = levels.Count + 1;
-				levels.Add(new ImplicitStyleLevel(property, type.FullName));
+				levels.Add(new DynamicResourceRegistrations.Registration(property, SetterSpecificity.DynamicResourceSetter, type.FullName));
 				type = type.BaseType;
 				if (s_stopAtTypes.Contains(type))
 					return levels.ToArray();

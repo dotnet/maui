@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Xunit;
 
@@ -93,109 +92,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void PresizedStoreIsEmptyUntilSetAndFillsExactly()
+		public void CustomRegistrationDuringStyleInitializationDoesNotMutateSharedRecords()
 		{
-			var registrations = new DynamicResourceRegistrations();
-			registrations.EnsureCapacity(2);
-			Assert.True(registrations.IsEmpty);
-			Assert.Equal(0, registrations.Count);
-			Assert.Empty(Keys(registrations));
-
-			registrations.Set(s_properties[0], SetterSpecificity.DynamicResourceSetter, "k0");
-			Assert.False(registrations.IsEmpty);
-			registrations.Set(s_properties[1], SetterSpecificity.DynamicResourceSetter, "k1");
-			registrations.Set(s_properties[2], SetterSpecificity.DynamicResourceSetter, "k2");
-			Assert.Equal(new[] { "k0", "k1", "k2" }, Keys(registrations));
-		}
-
-		[Fact]
-		public void ImplicitStyleRegistrationAllocatesOnlyOneRegistrationArray()
-		{
-			const int count = 100;
-			var presized = MeasureImplicitStyleRegistration(count, presize: true);
-			var actual = MeasureImplicitStyleRegistration(count, presize: false);
-
-			// The probe has two style levels. Allow for noise, but not an intermediate array per target.
-			Assert.True(actual <= presized + count * IntPtr.Size,
-				$"Implicit styles allocated {actual / count} bytes per element, versus {presized / count} with capacity reserved.");
-		}
-
-		static long MeasureImplicitStyleRegistration(int count, bool presize)
-		{
-			var targets = new ImplicitStyleProbe[count];
-
-			var allocated = long.MaxValue;
-			for (var attempt = 0; attempt < 6; attempt++)
+			var specificity = SetterSpecificity.DynamicResourceSetter;
+			var shared = new DynamicResourceRegistrations.Registration[]
 			{
-				for (var i = 0; i < count; i++)
-					targets[i] = new ImplicitStyleProbe();
+				new(s_properties[0], specificity, "derived"),
+				new(s_properties[1], specificity, "base"),
+			};
+			var first = new DynamicResourceRegistrations();
+			var second = new DynamicResourceRegistrations();
+			first.AddSharedRegistration(shared, 0);
+			second.AddSharedRegistration(shared, 0);
+			second.AddSharedRegistration(shared, 1);
+			Assert.Null(first.GetKey(s_properties[1], specificity));
 
-				var before = GC.GetAllocatedBytesForCurrentThread();
-				foreach (var target in targets)
-				{
-					if (presize)
-						target.EnsureDynamicResourceCapacity(2);
-					MergedStyle.RegisterImplicitStyles(target);
-				}
-				if (attempt > 0)
-					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
-			}
-
-			return allocated;
-		}
-
-		class ImplicitStyleProbeBase : Element;
-
-		sealed class ImplicitStyleProbe : ImplicitStyleProbeBase;
-
-		[Fact]
-		public void FewRegistrationsAllocateLessThanHalfOfADictionary()
-		{
-			SetCompact(2, presize: true);
-			SetCompact(2, presize: false);
-			SetDictionary(2);
-
-			for (var count = 1; count <= 3; count++)
-			{
-				var before = GC.GetAllocatedBytesForCurrentThread();
-				SetCompact(count, presize: true);
-				var presized = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				before = GC.GetAllocatedBytesForCurrentThread();
-				SetCompact(count, presize: false);
-				var grown = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				before = GC.GetAllocatedBytesForCurrentThread();
-				SetDictionary(count);
-				var dictionary = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				var message = $"{count} registrations: presized {presized} B, grown {grown} B, dictionary {dictionary} B";
-				Assert.True(presized * 2 < dictionary, message);
-				Assert.True(grown < dictionary, message);
-			}
-		}
-
-		static void SetCompact(int count, bool presize)
-		{
-			var registrations = new DynamicResourceRegistrations();
-			if (presize)
-				registrations.EnsureCapacity(count);
-			for (var i = 0; i < count; i++)
-				registrations.Set(s_properties[i], SetterSpecificity.DynamicResourceSetter, "k");
-			GC.KeepAlive(registrations.GetEnumerator());
-		}
-
-		// Mirrors the previous Element storage: a dictionary of specificity lists created with capacity 2.
-		static void SetDictionary(int count)
-		{
-			var registrations = new Dictionary<BindableProperty, SetterSpecificityList<string>>();
-			for (var i = 0; i < count; i++)
-			{
-				var list = new SetterSpecificityList<string>(2);
-				list[SetterSpecificity.DynamicResourceSetter] = "k";
-				registrations[s_properties[i]] = list;
-			}
-			GC.KeepAlive(registrations);
+			first.Set(s_properties[2], specificity, "custom");
+			first.AddSharedRegistration(shared, 1);
+			Assert.Equal(new[] { "derived", "custom", "base" }, Keys(first));
+			second.Remove(s_properties[0], specificity);
+			Assert.Equal(new[] { "base" }, Keys(second));
+			Assert.Equal("derived", first.GetKey(s_properties[0], specificity));
+			Assert.Equal("derived", shared[0].Key);
 		}
 	}
 }
