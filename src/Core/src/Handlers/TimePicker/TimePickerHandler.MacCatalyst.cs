@@ -137,6 +137,12 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			// A custom IInputBorder draws the background itself, clipped to the border.
+			if (platformView.UpdateInputBorder(timePicker))
+			{
+				return;
+			}
+
 			if (timePicker.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
