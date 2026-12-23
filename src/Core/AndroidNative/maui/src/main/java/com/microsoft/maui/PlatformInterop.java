@@ -36,6 +36,7 @@ import android.util.DisplayMetrics;
 import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -53,6 +54,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.annotation.StringRes;
+import androidx.appcompat.view.menu.MenuItemImpl;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.TintTypedArray;
@@ -331,6 +333,24 @@ public class PlatformInterop {
         boolean matches(int color, int cornerRadius, int strokeWidth) {
             return this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
         }
+    }
+
+    /**
+     * Sets the action flags of a toolbar menu item unless it already has them: setting them always rebuilds
+     * the toolbar's action views, even when the value is unchanged.
+     */
+    public static void setShowAsActionIfChanged(@NonNull MenuItem item, int actionEnum) {
+        if (item instanceof MenuItemImpl) {
+            MenuItemImpl impl = (MenuItemImpl) item;
+            int current = (impl.requiresActionButton() ? MenuItem.SHOW_AS_ACTION_ALWAYS : 0)
+                | (impl.requestsActionButton() ? MenuItem.SHOW_AS_ACTION_IF_ROOM : 0)
+                | (impl.showsTextAsAction() ? MenuItem.SHOW_AS_ACTION_WITH_TEXT : 0);
+            // The collapse flag can't be read back, so only skip the update when it can't be involved.
+            if (current == actionEnum && !impl.hasCollapsibleActionView()) {
+                return;
+            }
+        }
+        item.setShowAsAction(actionEnum);
     }
 
     public static void removeFromParent(View view) {

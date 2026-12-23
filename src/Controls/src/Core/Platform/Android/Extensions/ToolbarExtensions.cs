@@ -706,10 +706,8 @@ namespace Microsoft.Maui.Controls.Platform
 			else
 				UpdateMenuItemIcon(mauiContext, menuitem, item, tintColor);
 
-			if (item.Order != ToolbarItemOrder.Secondary)
-				menuitem.SetShowAsAction(ShowAsAction.Always);
-			else
-				menuitem.SetShowAsAction(ShowAsAction.Never);
+			// The toolbar menu is updated several times per navigation: only rebuild its action views when the placement changes.
+			PlatformInterop.SetShowAsActionIfChanged(menuitem, (int)(item.Order != ToolbarItemOrder.Secondary ? ShowAsAction.Always : ShowAsAction.Never));
 
 			menuitem.SetOnMenuItemClickListener(new GenericMenuClickListener(((IMenuItemController)item).Activate));
 			var role = item.Order == ToolbarItemOrder.Secondary
