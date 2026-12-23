@@ -23,6 +23,29 @@ public class AttributedParagraphOffsetTests
 	}
 
 	[Fact]
+	public void StyleSpanningCrLfCreatesBlocksInBothParagraphs()
+	{
+		const string text = "One\r\nTwo";
+		var attributes = new TextAttributes { [TextAttribute.Bold] = "True" };
+		var run = new AttributedTextRun(0, text.Length, attributes);
+		var paragraphs = new AttributedText(text, new[] { run }).CreateParagraphs();
+
+		Assert.Collection(paragraphs,
+			first =>
+			{
+				var block = Assert.Single(first.CreateBlocks());
+				Assert.Equal("One", block.Text);
+				Assert.Same(attributes, block.Attributes);
+			},
+			second =>
+			{
+				var block = Assert.Single(second.CreateBlocks());
+				Assert.Equal("Two", block.Text);
+				Assert.Same(attributes, block.Attributes);
+			});
+	}
+
+	[Fact]
 	public void MixedNewlinesAndEmptyParagraphsKeepOffsets()
 	{
 		const string text = "One\r\n\rTwo\nThree";

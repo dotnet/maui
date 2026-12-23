@@ -134,7 +134,7 @@ namespace Microsoft.Maui.Graphics.Text
 					else if (end == run.GetEnd())
 					{
 						var paragraphStart = Math.Max(run.Start - start, 0);
-						var paragraphLength = Math.Min(run.Length, end - paragraphStart);
+						var paragraphLength = Math.Min(run.Length, length - paragraphStart);
 						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
 
 						// Since the run and the line have the same end, we know that the next run (if any) will
