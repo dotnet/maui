@@ -58,4 +58,30 @@
         WorkingDirectory="$(AndroidSdkDirectory)/platform-tools"
     />
   </Target>
+  <!--
+    Runs the attached-control rebind suite on the device selected with -p:Device=<serial>
+    and copies the BenchmarkDotNet Markdown, CSV and log to $(RebindOutput)/<run>.
+    Optional: -p:RebindFilter=<scenario substring>, -p:RebindOutput=<directory>.
+  -->
+  <Target Name="RebindBenchmark" DependsOnTargets="Install">
+    <Error Condition=" '$(Device)' == '' " Text="Pass the adb serial of the device to use, for example -p:Device=emulator-5554." />
+    <Error Condition=" '$(RebindFilter)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(RebindFilter)', '^[A-Za-z0-9]+$')) " Text="RebindFilter must contain only letters or digits." />
+    <PropertyGroup>
+      <_RebindRun>$([System.Guid]::NewGuid().ToString('N'))</_RebindRun>
+      <RebindOutput Condition=" '$(RebindOutput)' == '' ">$(MSBuildThisFileDirectory)../../../../artifacts/rebind</RebindOutput>
+      <_RebindOutputDir>$([System.IO.Path]::GetFullPath('$(RebindOutput)/$(_RebindRun)'))</_RebindOutputDir>
+      <_RebindArgs>-e rebind-run $(_RebindRun)</_RebindArgs>
+      <_RebindArgs Condition=" '$(RebindFilter)' != '' ">$(_RebindArgs) -e rebind-filter $(RebindFilter)</_RebindArgs>
+      <_RebindAdb>&quot;$([System.IO.Path]::Combine('$(AdbToolPath)', '$(AdbToolExe)'))&quot; $(AdbTarget)</_RebindAdb>
+    </PropertyGroup>
+    <MakeDir Directories="$(_RebindOutputDir)" />
+    <Message Text="Running rebind benchmarks on $(Device). This might take a while... See 'adb logcat -s DOTNET' for realtime progress." Importance="High" />
+    <Exec Command="$(_RebindAdb) shell am instrument -w $(_RebindArgs) $(ApplicationId)/com.microsoft.maui.MainInstrumentation" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_RebindInstrumentation" />
+    </Exec>
+    <WriteLinesToFile File="$(_RebindOutputDir)/instrumentation.log" Lines="$(_RebindInstrumentation)" Overwrite="true" />
+    <Exec Command="$(_RebindAdb) pull /sdcard/Android/data/$(ApplicationId)/files/rebind/$(_RebindRun)/. &quot;$(_RebindOutputDir)&quot;" />
+    <Error Condition=" !$(_RebindInstrumentation.Contains('INSTRUMENTATION_RESULT: benchmark=passed')) " Text="Rebind benchmark failed. Check $(_RebindOutputDir) and run: adb -s $(Device) logcat -d -s MAUI AndroidRuntime" />
+    <Message Text="BenchmarkDotNet Markdown and CSV: $(_RebindOutputDir)/results" Importance="High" />
+  </Target>
 </Project>

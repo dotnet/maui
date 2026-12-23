@@ -9,13 +9,15 @@ After [provisioning the repo SDK and building BuildTasks](../../../../docs/testi
 boot an arm64 or x86_64 emulator or connect a physical device. From the repository root:
 
 ```bash
-bash src/Core/tests/Benchmarks.Droid/run-rebind.sh emulator-5554 artifacts/rebind
+./.dotnet/dotnet build src/Core/tests/Benchmarks.Droid/Benchmarks.Droid.csproj -t:RebindBenchmark -c Release -p:Device=emulator-5554
 ```
 
-Replace `emulator-5554` with the exact serial from `adb devices`. An optional third
-argument filters scenario names by substring (e.g. `Image` or `Mixed`). The script
-builds and installs the Release app, runs the suite on that serial, and pulls the
-BDN GitHub Markdown, CSV, and logs into a new run directory under the output path.
+Replace `emulator-5554` with the exact serial from `adb devices`. Optionally pass
+`-p:RebindFilter=<substring>` to run only matching scenarios (e.g. `Image` or `Mixed`),
+`-p:RebindOutput=<directory>` to change the output root (default `artifacts/rebind`), and
+`-p:RuntimeIdentifier=android-x64` for an x86_64 emulator. The target builds and installs
+the Release app, runs the suite on that device, and pulls the BDN GitHub Markdown, CSV,
+and logs into a new run directory under the output root.
 
 Each scenario keeps its native view attached to a MAUI activity and alternates
 between two prepared items via source-generated one-way bindings. `Bind` applies
