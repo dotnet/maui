@@ -44,6 +44,20 @@ namespace Microsoft.Maui.Controls
 					UpdatePlatformWidthFixed();
 					break;
 			}
+
+			UpdateLayoutChangedEnabled();
+		}
+
+		/// <summary>
+		/// The span regions calculated on layout are only used to hit test span gesture recognizers,
+		/// so the platform view only reports layouts of formatted text while a span has one.
+		/// </summary>
+		void UpdateLayoutChangedEnabled()
+		{
+			var enabled = HasSpanGestureRecognizers();
+			_mauiTextView?.SetLayoutChangedEnabled(enabled);
+			_mauiMaterialTextView?.SetLayoutChangedEnabled(enabled);
+			_mauiFrameworkTextView?.SetLayoutChangedEnabled(enabled);
 		}
 
 		/// <summary>
@@ -95,6 +109,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_mauiTextView is not null)
 			{
+				_mauiTextView.SetLayoutChangedEnabled(false);
 				_mauiTextView.SetWidthFixedByParent(false);
 				_mauiTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiTextView = null;
@@ -102,12 +117,14 @@ namespace Microsoft.Maui.Controls
 
 			if (_mauiMaterialTextView is not null)
 			{
+				_mauiMaterialTextView.SetLayoutChangedEnabled(false);
 				_mauiMaterialTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiMaterialTextView = null;
 			}
 
 			if (_mauiFrameworkTextView is not null)
 			{
+				_mauiFrameworkTextView.SetLayoutChangedEnabled(false);
 				_mauiFrameworkTextView.SetWidthFixedByParent(false);
 				_mauiFrameworkTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiFrameworkTextView = null;
@@ -116,6 +133,8 @@ namespace Microsoft.Maui.Controls
 
 		partial void OnSpanGestureRecognizersChanged()
 		{
+			UpdateLayoutChangedEnabled();
+
 			// Span regions are skipped while no span has gesture recognizers, so calculate them now
 			if (Handler is ILabelHandler { PlatformView: { } platformView } && HasFormattedTextSpans)
 			{
@@ -128,6 +147,8 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ILabelHandler handler, Label label)
 		{
+			// Spans with gesture recognizers may have been added or removed with the text
+			label.UpdateLayoutChangedEnabled();
 			Platform.TextViewExtensions.UpdateText(handler.PlatformView, label);
 		}
 
