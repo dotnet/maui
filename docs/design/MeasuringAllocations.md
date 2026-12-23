@@ -30,7 +30,9 @@ For Android scrolling, measure BoxView draw allocations around the native view's
 using `GC.GetAllocatedBytesForCurrentThread()`, and measure total process allocation
 separately across the same window. Custom `GraphicsView` drawables retain recording:
 a late blend mode can depend on earlier normal draws. The built-in shape drawable
-can bypass recording because it never sets a blend mode.
+can bypass recording because it never sets a blend mode. Android reuses the recorder's
+managed bookkeeping and matrix across draws, but starts a fresh `Picture` recording
+so it doesn't retain the previous drawable's draw commands or resources.
 
 ## Pitfalls that produced wrong conclusions
 

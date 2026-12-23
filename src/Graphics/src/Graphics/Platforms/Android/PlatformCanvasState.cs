@@ -607,7 +607,10 @@ namespace Microsoft.Maui.Graphics.Platform
 				_stops = new float[stops.Length];
 				for (int i = 0; i < stops.Length; i++)
 				{
-					_colors[i] = stops[i].Color.MultiplyAlpha(alpha).ToInt();
+					var color = stops[i].Color;
+					color.ToRgb(out var r, out var g, out var b);
+					var a = (byte)((color.Alpha * alpha).Clamp(0, 1) * 255f);
+					_colors[i] = a << 24 | r << 16 | g << 8 | b;
 					_stops[i] = stops[i].Offset;
 				}
 			}

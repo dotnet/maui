@@ -42,6 +42,15 @@ public class BlendModeTests
 		var expected = OperatingSystem.IsAndroidVersionAtLeast(29) ? AColor.Black : AColor.Blue;
 		Assert.Equal(expected, new AColor(bitmap.GetPixel(9, 2)));
 		Assert.Equal(AColor.Red, new AColor(bitmap.GetPixel(2, 2)));
+
+		using var resizedBitmap = Bitmap.CreateBitmap(24, 12, Bitmap.Config.Argb8888);
+		using var resizedCanvas = new Canvas(resizedBitmap);
+		view.Layout(0, 0, 24, 12);
+		view.Draw(resizedCanvas);
+
+		Assert.Equal(AColor.Red, new AColor(resizedBitmap.GetPixel(9, 2)));
+		Assert.Equal(expected, new AColor(resizedBitmap.GetPixel(21, 2)));
+		Assert.Equal(expected, new AColor(bitmap.GetPixel(9, 2)));
 	});
 
 	[Theory]

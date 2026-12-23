@@ -7,11 +7,13 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	internal sealed class PlatformBlendRenderer : IDisposable
 	{
-		readonly Canvas _target;
-		readonly Matrix _initialMatrix;
+		const int MaxRetainedCommands = 64;
+
+		Canvas _target;
+		readonly Matrix _initialMatrix = new();
 		bool _deferred;
-		readonly int _width;
-		readonly int _height;
+		int _width;
+		int _height;
 		readonly List<(Action<Canvas> Apply, Path Clip)> _stateChanges = new();
 		readonly Stack<int> _savedStateChangeCounts = new();
 		readonly List<IDisposable> _resources = new List<IDisposable>();
@@ -30,14 +32,14 @@ namespace Microsoft.Maui.Graphics.Platform
 		bool _needsIsolation;
 		bool _hasStateChanges;
 
-		internal PlatformBlendRenderer(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
+		internal void Begin(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
 		{
 			_target = target;
 			_deferred = deferred;
 			_width = width > 0 ? width : target.Width;
 			_height = height > 0 ? height : target.Height;
 #pragma warning disable CS0618 // The initial matrix is needed to present the local backing surface.
-			_initialMatrix = new Matrix(target.Matrix);
+			target.GetMatrix(_initialMatrix);
 #pragma warning restore CS0618
 			if (bitmap is not null)
 			{
@@ -364,40 +366,84 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		public void Dispose()
+		internal void End()
 		{
-			if (_recording != null)
-			{
-				_picture.EndRecording();
-			}
+			if (_target is null)
+				return;
 
-			if (_deferred)
+			try
 			{
-				if (_ownsDestination)
+				if (_recording is not null)
+					_picture.EndRecording();
+
+				if (_deferred)
 				{
-					Present();
-				}
-				else
-				{
-					DrawRecording();
+					if (_ownsDestination)
+						Present();
+					else if (_recording is not null)
+						DrawRecording();
 				}
 			}
+			finally
+			{
+				ReleaseDrawResources();
+			}
+		}
+
+		void ReleaseDrawResources()
+		{
+			// Keep the recorder and its scratch matrix, not the previous draw's content or target.
 			_recording?.Dispose();
+			_recording = null;
 			_picture?.Dispose();
+			_picture = null;
 			_sourceCanvas?.Dispose();
+			_sourceCanvas = null;
 			_source?.Dispose();
+			_source = null;
 			_coverageCanvas?.Dispose();
+			_coverageCanvas = null;
 			_coverage?.Dispose();
+			_coverage = null;
 			if (_ownsDestination)
 			{
 				_destinationCanvas.Dispose();
 				_destination.Dispose();
 			}
-			_initialMatrix.Dispose();
+			_destinationCanvas = null;
+			_destination = null;
+			_sourcePixels = null;
+			_coveragePixels = null;
+			_destinationPixels = null;
+			_target = null;
+			_ownsDestination = false;
+			_needsIsolation = false;
+			_hasStateChanges = false;
 			ClearStateChanges();
 			foreach (var resource in _resources)
 			{
 				resource.Dispose();
+			}
+			_resources.Clear();
+
+			// A single complex drawing should not permanently grow the recorder's scratch storage.
+			if (_stateChanges.Capacity > MaxRetainedCommands)
+				_stateChanges.Capacity = 0;
+			if (_savedStateChangeCounts.Capacity > MaxRetainedCommands)
+				_savedStateChangeCounts.TrimExcess();
+			if (_resources.Capacity > MaxRetainedCommands)
+				_resources.Capacity = 0;
+		}
+
+		public void Dispose()
+		{
+			try
+			{
+				End();
+			}
+			finally
+			{
+				_initialMatrix.Dispose();
 			}
 		}
 	}
