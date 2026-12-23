@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
@@ -20,6 +21,7 @@ namespace Microsoft.Maui.Controls
 		PropertyChangedEventHandler _stopChangedHandler;
 
 		readonly WeakNotifyCollectionChangedProxy _collectionProxy = new();
+		ScalableEventHandler<EventHandler> _invalidateGradientBrushRequested;
 
 		/// <summary>Initializes a new instance of the <see cref="GradientBrush"/> class.</summary>
 		public GradientBrush()
@@ -28,7 +30,12 @@ namespace Microsoft.Maui.Controls
 			GradientStops = new GradientStopCollection();
 		}
 
-		public event EventHandler InvalidateGradientBrushRequested;
+		/// <summary>Occurs when a change to the gradient requires the brush to be redrawn.</summary>
+		public event EventHandler InvalidateGradientBrushRequested
+		{
+			add => _invalidateGradientBrushRequested.Add(value);
+			remove => _invalidateGradientBrushRequested.Remove(value);
+		}
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
 		[BindableProperty<GradientStopCollection>]
@@ -238,7 +245,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Gradient stop changes are not visible to IsCachedPaintValid, so drop the cached Paint.
 			_cachedPaint = null;
-			InvalidateGradientBrushRequested?.Invoke(this, EventArgs.Empty);
+			_invalidateGradientBrushRequested.Invoke(this, EventArgs.Empty);
 		}
 	}
 }
