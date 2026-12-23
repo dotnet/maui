@@ -50,7 +50,7 @@ public partial class Maui20616
 			if (inflator == XamlInflator.SourceGen)
 			{
 				var binding = page.LabelB.GetContext(Label.TextProperty).Bindings.GetValue();
-				Assert.IsType<TypedBinding<ViewModel20616<ViewModel20616<bool>>, bool>>(binding);
+				Assert.IsType<OneWayBindingSlim<ViewModel20616<ViewModel20616<bool>>, string>>(binding);
 			}
 
 			Assert.Equal(typeof(ViewModel20616<bool>), page.Resources["ViewModelBool"]);
