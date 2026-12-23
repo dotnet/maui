@@ -46,6 +46,12 @@ namespace Microsoft.Maui.Platform
 			{
 				current = new MauiInputBorderDrawable(context);
 
+				// The native drawable leaves these unset (a null join crashes Paint.setStrokeJoin when drawing),
+				// so give the border the same solid-line defaults Border uses.
+				current.SetBorderLineJoin(LineJoin.Round);
+				current.SetBorderLineCap(LineCap.Butt);
+				current.SetBorderMiterLimit(10);
+
 				var previous = platformView.Background;
 
 				platformView.SetBackgroundKeepingPadding(current);
