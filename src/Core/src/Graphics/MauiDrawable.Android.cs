@@ -34,6 +34,8 @@ namespace Microsoft.Maui.Graphics
 		float _strokeThickness;
 		double _strokeDashOffset;
 
+		internal bool IsViewGradientBackground { get; set; }
+
 		public MauiDrawable(AContext? context) : base(context)
 		{
 			_context = context;
@@ -105,12 +107,26 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetBackground(LinearGradientPaint linearGradientPaint)
 		{
-			if (_background == linearGradientPaint)
+			if (_background != linearGradientPaint)
+				SetGradientBackground(linearGradientPaint);
+		}
+
+		void SetGradientBackground(LinearGradientPaint linearGradientPaint)
+		{
+			_background = linearGradientPaint;
+
+			if (linearGradientPaint.GradientStops is [{ } first, { } second])
 			{
+				if (first.Offset > second.Offset)
+					(first, second) = (second, first);
+
+				var start = linearGradientPaint.StartPoint;
+				var end = linearGradientPaint.EndPoint;
+				SetLinearGradientBackground((float)start.X, (float)start.Y, (float)end.X, (float)end.Y,
+					(first.Color ?? Colors.Transparent).ToPlatform().ToArgb(), first.Offset,
+					(second.Color ?? Colors.Transparent).ToPlatform().ToArgb(), second.Offset);
 				return;
 			}
-
-			_background = linearGradientPaint;
 
 			var gradientData = linearGradientPaint.GetGradientData(null);
 
@@ -119,16 +135,36 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetBackground(RadialGradientPaint radialGradientPaint)
 		{
-			if (_background == radialGradientPaint)
-			{
-				return;
-			}
+			if (_background != radialGradientPaint)
+				SetGradientBackground(radialGradientPaint);
+		}
 
+		void SetGradientBackground(RadialGradientPaint radialGradientPaint)
+		{
 			_background = radialGradientPaint;
 
 			var gradientData = radialGradientPaint.GetGradientData(null);
 
 			SetRadialGradientBackground(gradientData.CenterX, gradientData.CenterY, gradientData.Radius, gradientData.Colors, gradientData.Offsets);
+		}
+
+		internal bool TryUpdateViewGradientBackground(GPaint? paint)
+		{
+			if (!IsViewGradientBackground)
+				return false;
+
+			// A mapped paint can be mutated in place. Refresh it even if its identity is unchanged.
+			switch (paint)
+			{
+				case LinearGradientPaint linear:
+					SetGradientBackground(linear);
+					return true;
+				case RadialGradientPaint radial:
+					SetGradientBackground(radial);
+					return true;
+				default:
+					return false;
+			}
 		}
 
 		public void SetBackground(ImagePaint imagePaint)
