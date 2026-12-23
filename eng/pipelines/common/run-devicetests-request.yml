@@ -7,25 +7,26 @@
 variables:
   # 'selected' runs the listed projects and categories on RunDeviceTestsPlatforms, 'full' everything.
   - name: RunTestsMode
-    value: 'none'
+    value: 'selected'
   - name: RunTestsPullRequest
     value: ''
   - name: RunTestsHeadSha
     value: ''
   # Pipeline platform ids, comma-separated: android, ios, catalyst, windows.
   - name: RunDeviceTestsPlatforms
-    value: ''
+    value: 'catalyst'
   # Device test scenarios (eng/pipelines/arcade/stage-device-tests.yml project scenario), '+'-separated.
   - name: RunDeviceTestsProjects
-    value: ''
+    value: 'Controls'
   # Controls.DeviceTests / Core.DeviceTests categories to skip, '+'-separated; empty runs all of them.
   - name: RunDeviceTestsControlsSkip
-    value: ''
+    value: 'Accessibility+Animations+Application+Behavior+Border+BoxView+Button+CarouselView+CheckBox+Compatibility+ContentView+DatePicker+Dispatcher+Editor+Element+Entry+FlexLayout+FlyoutPage+Frame+Gesture+HybridWebView+Image+Label+Layout+Lifecycle+MenuFlyout+Map+Mapper+Memory+Modal+NavigationPage+PageTransitions+Page+Path+Picker+RadioButton+RefreshView+ScrollView+SearchBar+Shape+Shell+Slider+StyleSheet+SwipeView+Switch+TabbedPage+TextInput+Toolbar+TemplatedView+View+VisualElement+VisualElementTree+WebView+Window+WindowOverlay+Xaml'
   - name: RunDeviceTestsCoreSkip
     value: ''
   # Controls.DeviceTests / Core.DeviceTests categories to run, '+'-separated; informational only, since the
   # direct runners apply the equivalent skip lists on every platform.
   - name: RunDeviceTestsControlsRun
-    value: ''
+    value: 'CollectionView'
   - name: RunDeviceTestsCoreRun
     value: ''
+# probe ws 1798065207
