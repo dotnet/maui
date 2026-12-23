@@ -62,6 +62,40 @@ public class AttributedParagraphOffsetTests
 	}
 
 	[Fact]
+	public void StyleStartingInsideParagraphCarriesAcrossEmptyParagraph()
+	{
+		const string text = "A\r\nB\r\nCD\n\nEF";
+		var attributes = new TextAttributes { [TextAttribute.Bold] = "True" };
+		var run = new AttributedTextRun(7, 4, attributes);
+		var paragraphs = new AttributedText(text, new[] { run }).CreateParagraphs();
+
+		Assert.Equal(5, paragraphs.Count);
+		Assert.Collection(paragraphs[2].CreateBlocks(),
+			block =>
+			{
+				Assert.Equal("C", block.Text);
+				Assert.Null(block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("D", block.Text);
+				Assert.Same(attributes, block.Attributes);
+			});
+		Assert.Empty(paragraphs[3].Runs);
+		Assert.Collection(paragraphs[4].CreateBlocks(),
+			block =>
+			{
+				Assert.Equal("E", block.Text);
+				Assert.Same(attributes, block.Attributes);
+			},
+			block =>
+			{
+				Assert.Equal("F", block.Text);
+				Assert.Null(block.Attributes);
+			});
+	}
+
+	[Fact]
 	public void MixedNewlinesAndEmptyParagraphsKeepOffsets()
 	{
 		const string text = "One\r\n\rTwo\nThree";

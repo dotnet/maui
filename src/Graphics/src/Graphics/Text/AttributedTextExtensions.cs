@@ -112,41 +112,17 @@ namespace Microsoft.Maui.Graphics.Text
 
 				if (run.Intersects(start, length))
 				{
-					if (start == run.Start)
-					{
-						var paragraphStart = run.Start - start;
-						var paragraphLength = Math.Min(run.Length, length);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
+					var runEnd = run.GetEnd();
+					var overlapStart = Math.Max(run.Start, start);
+					var overlapLength = Math.Min(runEnd, end) - overlapStart;
+					if (overlapLength > 0)
+						runs.Add(new AttributedTextRun(overlapStart - start, overlapLength, run.Attributes));
 
-						// If the length of the run is the same as the paragraph, then we know
-						// that the next run (if any) will apply to to the next paragraph.
-						if (run.Length == length)
-							return index + 1;
-
-						// If the run is longer than the line, then we know that the attributes from this run
-						// will also apply to the next paragraph.
-						if (run.Length > length)
-							return index;
-
-						// If the run length is less than the length of the line, then the next run may apply
-						// to this line, so continue
-					}
-					else if (end == run.GetEnd())
-					{
-						var paragraphStart = Math.Max(run.Start - start, 0);
-						var paragraphLength = Math.Min(run.Length, length - paragraphStart);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
-
-						// Since the run and the line have the same end, we know that the next run (if any) will
-						// apply to to the next paragraph.
+					// Keep the run pending if it extends past this paragraph.
+					if (runEnd > end)
+						return index;
+					if (runEnd == end)
 						return index + 1;
-					}
-					else
-					{
-						var paragraphStart = Math.Max(run.Start - start, 0);
-						var paragraphLength = Math.Min(run.Length, length - paragraphStart);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
-					}
 				}
 
 				index++;
