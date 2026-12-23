@@ -1,0 +1,51 @@
+using System.Collections.Generic;
+using Microsoft.Maui.Graphics.Text;
+using Xunit;
+
+namespace Microsoft.Maui.Graphics.Tests;
+
+public class AttributedRunClippingTests
+{
+	[Theory]
+	[InlineData(5, 10, 10, 5, 0, 5)]
+	[InlineData(5, 5, 7, 5, 0, 3)]
+	[InlineData(5, 10, 7, 3, 0, 3)]
+	[InlineData(7, 3, 5, 10, 2, 3)]
+	[InlineData(5, 5, 5, 5, 0, 5)]
+	public void ParagraphRunIsClippedToBothSourceAndParagraph(int runStart, int runLength, int paragraphStart, int paragraphLength, int expectedStart, int expectedLength)
+	{
+		var source = new AttributedText("abcdefghijklmnopqrst", new[] { new AttributedTextRun(runStart, runLength, new TextAttributes { [TextAttribute.Bold] = "True" }) });
+		var runs = new List<IAttributedTextRun>();
+		source.CreateParagraphRun(paragraphStart, paragraphLength, runs);
+		var run = Assert.Single(runs);
+		Assert.Equal(expectedStart, run.Start);
+		Assert.Equal(expectedLength, run.Length);
+		Assert.True(run.GetEnd() <= paragraphLength);
+	}
+
+	[Fact]
+	public void ASpanningRunRemainsAvailableForFollowingParagraphs()
+	{
+		var source = new AttributedText("abcdefghijklmnopqrst", new[] { new AttributedTextRun(2, 16, new TextAttributes { [TextAttribute.Bold] = "True" }) });
+		var first = new List<IAttributedTextRun>();
+		var next = source.CreateParagraphRun(5, 5, first);
+		Assert.Equal(0, next);
+		Assert.Equal(5, Assert.Single(first).Length);
+		var second = new List<IAttributedTextRun>();
+		source.CreateParagraphRun(10, 5, second, next);
+		Assert.Equal(5, Assert.Single(second).Length);
+	}
+
+	[Fact]
+	public void RunStartingAtTheBoundaryBelongsToTheFollowingParagraph()
+	{
+		var source = new AttributedText("abcdefghij", new[] { new AttributedTextRun(5, 5, new TextAttributes { [TextAttribute.Bold] = "True" }) });
+		var first = new List<IAttributedTextRun>();
+		var next = source.CreateParagraphRun(0, 5, first);
+		Assert.Empty(first);
+		Assert.Equal(0, next);
+		var second = new List<IAttributedTextRun>();
+		source.CreateParagraphRun(5, 5, second, next);
+		Assert.Equal(5, Assert.Single(second).Length);
+	}
+}
