@@ -199,11 +199,47 @@ namespace Microsoft.Maui.Controls
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Label>>(() => new PlatformConfigurationRegistry<Label>(this));
 		}
 
+		[Flags]
+		enum FormattedTextBatchState : byte
+		{
+			None = 0,
+			Batching = 1,
+			Changing = 2,
+			Changed = 4,
+		}
+
+		FormattedTextBatchState _formattedTextBatchState;
+
 		protected override void OnBindingContextChanged()
 		{
 			base.OnBindingContextChanged();
-			if (FormattedText != null)
-				SetInheritedBindingContext(FormattedText, this.BindingContext);
+			var formattedText = FormattedText;
+			if (formattedText is null)
+				return;
+
+			// Every span binding that changes would rebuild the platform text. Report the spans
+			// changed by the new binding context as one FormattedText change instead.
+			if ((_formattedTextBatchState & FormattedTextBatchState.Batching) != 0)
+			{
+				SetInheritedBindingContext(formattedText, BindingContext);
+				return;
+			}
+
+			_formattedTextBatchState = FormattedTextBatchState.Batching;
+			try
+			{
+				SetInheritedBindingContext(formattedText, BindingContext);
+			}
+			catch
+			{
+				_formattedTextBatchState = FormattedTextBatchState.None;
+				throw;
+			}
+
+			var changed = (_formattedTextBatchState & FormattedTextBatchState.Changed) != 0;
+			_formattedTextBatchState = FormattedTextBatchState.None;
+			if (changed)
+				OnFormattedTextChanged(formattedText, null);
 		}
 
 		/// <summary>Gets or sets the formatted text for the Label. This is a bindable property.</summary>
@@ -367,11 +403,27 @@ namespace Microsoft.Maui.Controls
 		void ITextElement.OnTextTransformChanged(TextTransform oldValue, TextTransform newValue) =>
 			InvalidateMeasureIfLabelSizeable();
 
-		void OnFormattedTextChanging(object sender, PropertyChangingEventArgs e) =>
+		void OnFormattedTextChanging(object sender, PropertyChangingEventArgs e)
+		{
+			if ((_formattedTextBatchState & FormattedTextBatchState.Batching) != 0)
+			{
+				if ((_formattedTextBatchState & FormattedTextBatchState.Changing) != 0)
+					return;
+
+				_formattedTextBatchState |= FormattedTextBatchState.Changing;
+			}
+
 			OnPropertyChanging(nameof(FormattedText));
+		}
 
 		void OnFormattedTextChanged(object sender, PropertyChangedEventArgs e)
 		{
+			if ((_formattedTextBatchState & FormattedTextBatchState.Batching) != 0)
+			{
+				_formattedTextBatchState |= FormattedTextBatchState.Changed;
+				return;
+			}
+
 			OnPropertyChanged(nameof(FormattedText));
 
 			if (!PlatformViewGuardsTextSize)
