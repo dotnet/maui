@@ -509,9 +509,7 @@ static class GenericResources
 	};
 
 	/// <summary>
-	/// Whether the code of a type declared in this project (or of its base types declared in this project) can
-	/// change its resources: an assignment to <c>Resources</c> or to one of its entries, or a call that isn't
-	/// read-only on <c>Resources</c> or <c>MergedDictionaries</c>.
+	/// Whether a type can change its resources or inherits from a resource owner we can't analyze.
 	/// </summary>
 	internal static bool ModifiesResourcesInCode(ITypeSymbol type, Compilation compilation, Dictionary<ITypeSymbol, bool> cache, CancellationToken cancellationToken)
 	{
@@ -519,10 +517,16 @@ static class GenericResources
 			return cached;
 
 		var result = false;
+		var resourcesProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IResourcesProvider");
 		for (var current = type as INamedTypeSymbol; current is not null && !result; current = current.BaseType)
 		{
 			if (!SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, compilation.Assembly))
+			{
+				result = resourcesProvider is not null
+					&& !SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, resourcesProvider.ContainingAssembly)
+					&& current.AllInterfaces.Contains(resourcesProvider, SymbolEqualityComparer.Default);
 				break;
+			}
 			foreach (var reference in current.DeclaringSyntaxReferences)
 			{
 				if (reference.GetSyntax(cancellationToken) is SyntaxNode declaration && ModifiesResources(declaration))

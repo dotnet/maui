@@ -1763,8 +1763,8 @@ internal class KnownMarkups
 	/// Resolves a <c>{StaticResource}</c> to the application's Generic.xaml at build time. At runtime the lookup checks
 	/// the objects of this file, the dictionaries being merged and <c>Application.Resources</c> before Generic.xaml,
 	/// so this only applies when none of them can define the key: the key isn't in this file (checked by the caller)
-	/// or in the application resources, this file isn't a resource dictionary that can be merged, and no type of this
-	/// project in the parent chain changes its resources in code.
+	/// or in the application resources, this file isn't a resource dictionary that can be merged, and the resource
+	/// owners in the parent chain can be analyzed and don't change their resources in code.
 	/// </summary>
 	static bool TryProvideGenericStaticResource(ElementNode node, string key, SourceGenContext context, out ITypeSymbol returnType, out string value)
 	{

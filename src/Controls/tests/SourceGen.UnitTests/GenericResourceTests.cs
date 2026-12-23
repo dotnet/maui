@@ -80,8 +80,10 @@ $"""
 	}
 
 	static Run Generate(string code, bool? genericResourceResolution = null, params (string RelativePath, string Xaml, bool? Generic)[] files)
+		=> Generate(CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code)), genericResourceResolution, files);
+
+	static Run Generate(Compilation compilation, bool? genericResourceResolution, params (string RelativePath, string Xaml, bool? Generic)[] files)
 	{
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code));
 		var additionalFiles = files.Select(f => new AdditionalFile(
 			Text: ToAdditionalText(Path.Combine(Environment.CurrentDirectory, f.RelativePath), f.Xaml),
 			Kind: "Xaml",
@@ -471,6 +473,33 @@ namespace TestApp
 		var missing = Assert.Single(run.WithId("MAUIG2065"));
 		Assert.Contains("Missing", missing.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"Missing\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ReferencedResourceOwnerKeepsLookupAtRuntime()
+	{
+		var library = CreateMauiCompilation("PaletteLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+			namespace PaletteLibrary;
+			public class PaletteView : Microsoft.Maui.Controls.ContentView
+			{
+				public PaletteView() => Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+			}
+			""", cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:palette="clr-namespace:PaletteLibrary;assembly=PaletteLibrary"
+			             x:Class="TestApp.MainPage">
+				<palette:PaletteView>
+					<Label TextColor="{StaticResource Primary}" />
+				</palette:PaletteView>
+			</ContentPage>
+			""";
+		var run = Generate(app, null, ("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
 	}
 
 	[Fact]
