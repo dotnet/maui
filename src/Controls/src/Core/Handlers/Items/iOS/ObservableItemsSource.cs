@@ -265,7 +265,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Update(c => c.ReloadItems(CreateIndexesFrom(start, end)), args);
 		}
 
-		internal int ItemsCount()
+		internal int ItemsCount() =>
+			IsSynchronized ? SynchronizedItemsCount() : CountItems();
+
+		internal object ElementAt(int index) =>
+			IsSynchronized ? SynchronizedElementAt(index) : GetElementAt(index);
+
+		internal int IndexOf(object item) =>
+			IsSynchronized ? SynchronizedIndexOf(item) : GetIndexOf(item);
+
+		bool IsSynchronized => BindingBase.TryGetSynchronizedCollection(_itemsSource, out _);
+
+		int SynchronizedItemsCount()
+		{
+			int count = 0;
+			BindingBase.RunSynchronized(_itemsSource, () => count = CountItems());
+			return count;
+		}
+
+		object SynchronizedElementAt(int index)
+		{
+			object element = null;
+			BindingBase.RunSynchronized(_itemsSource, () => element = GetElementAt(index));
+			return element;
+		}
+
+		int SynchronizedIndexOf(object item)
+		{
+			int index = -1;
+			BindingBase.RunSynchronized(_itemsSource, () => index = GetIndexOf(item));
+			return index;
+		}
+
+		int CountItems()
 		{
 			if (_itemsSource is IList list)
 				return list.Count;
@@ -276,7 +308,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return count;
 		}
 
-		internal object ElementAt(int index)
+		object GetElementAt(int index)
 		{
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
@@ -292,7 +324,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return null;
 		}
 
-		internal int IndexOf(object item)
+		int GetIndexOf(object item)
 		{
 			if (_itemsSource is IList list)
 				return list.IndexOf(item);

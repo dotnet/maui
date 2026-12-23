@@ -284,6 +284,14 @@ namespace Microsoft.Maui.Controls
 			return SynchronizedCollections.TryGetValue(collection, out synchronizationContext);
 		}
 
+		internal static void RunSynchronized(IEnumerable collection, Action action, bool writeAccess = false)
+		{
+			if (TryGetSynchronizedCollection(collection, out var synchronizationContext))
+				synchronizationContext.Callback(collection, synchronizationContext.Context, action, writeAccess);
+			else
+				action();
+		}
+
 		internal virtual void Unapply(bool fromBindingContextChanged = false) => IsApplied = false;
 	}
 }

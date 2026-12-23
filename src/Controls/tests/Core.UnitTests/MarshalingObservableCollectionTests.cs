@@ -28,6 +28,87 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_dispatcherProvider = null;
 		}
 
+		[Fact]
+		public Task InitialCopyUsesCollectionSynchronization() => DispatcherTest.Run(() =>
+		{
+			var source = new ObservableCollection<object> { "First", "Second" };
+			var syncRoot = new object();
+			var callbackCount = 0;
+			BindingBase.EnableCollectionSynchronization(source, syncRoot, (collection, context, access, writeAccess) =>
+			{
+				callbackCount++;
+				Assert.Same(source, collection);
+				Assert.Same(syncRoot, context);
+				lock (syncRoot)
+					access();
+			});
+
+			try
+			{
+				var snapshot = new MarshalingObservableCollection(source);
+
+				Assert.True(callbackCount > 0);
+				Assert.Equal(new object[] { "First", "Second" }, snapshot);
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(source);
+			}
+		});
+
+		[Fact]
+		public void InitialCopyDoesNotFailWhileCollectionChangesOnAnotherThread()
+		{
+			var source = new SilentObservableList();
+			for (var i = 0; i < 2000; i++)
+				source.Add(i);
+
+			var syncRoot = new object();
+			BindingBase.EnableCollectionSynchronization(source, syncRoot, (collection, context, access, writeAccess) =>
+			{
+				lock (syncRoot)
+					access();
+			});
+
+			using var stop = new CancellationTokenSource();
+			var writer = Task.Run(() =>
+			{
+				var next = 0;
+				while (!stop.IsCancellationRequested)
+				{
+					lock (syncRoot)
+					{
+						source.Add(next++);
+						source.RemoveAt(0);
+					}
+				}
+			});
+
+			try
+			{
+				for (var i = 0; i < 200; i++)
+				{
+					var snapshot = new MarshalingObservableCollection(source);
+					Assert.Equal(2000, snapshot.Count);
+				}
+			}
+			finally
+			{
+				stop.Cancel();
+				writer.Wait();
+				BindingBase.DisableCollectionSynchronization(source);
+			}
+		}
+
+		class SilentObservableList : List<object>, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add { }
+				remove { }
+			}
+		}
+
 		[Theory]
 		[InlineData(0, "Nested", false)]
 		[InlineData(0, "First", false)]
