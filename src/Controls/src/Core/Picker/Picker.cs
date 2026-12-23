@@ -745,7 +745,7 @@ namespace Microsoft.Maui.Controls
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValue(SelectedIndexProperty, Int32Boxes.Box(selectedIndex), SetterSpecificity.FromHandler);
 			}
 			finally
 			{
