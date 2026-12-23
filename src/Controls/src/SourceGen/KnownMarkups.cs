@@ -1832,8 +1832,16 @@ internal class KnownMarkups
 
 		var target = targetType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToFQDisplayString();
 		var resolved = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.ObjectType);
+		var tryResolve = $"{resolver.ToFQDisplayString()}.TryResolveGeneric({SymbolDisplay.FormatLiteral(key, true)}, typeof({target}), out var {resolved})";
+		if (bpFieldSymbol is not null)
+		{
+			// A runtime override need not have the same type as Generic.xaml. Let SetValue convert it.
+			value = $"({tryResolve} ? {resolved} : {runtimeValue})";
+			return true;
+		}
+
 		returnType = targetType;
-		value = $"({resolver.ToFQDisplayString()}.TryResolveGeneric({SymbolDisplay.FormatLiteral(key, true)}, typeof({target}), out var {resolved}) ? ({target}){resolved}! : ({target}){runtimeValue})";
+		value = $"({tryResolve} ? ({target}){resolved}! : ({target}){runtimeValue})";
 		return true;
 	}
 

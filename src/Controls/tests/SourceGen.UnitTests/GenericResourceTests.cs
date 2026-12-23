@@ -12,6 +12,10 @@ using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDri
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
+[CollectionDefinition(nameof(GenericResourceTests), DisableParallelization = true)]
+public class GenericResourceTestsCollection;
+
+[Collection(nameof(GenericResourceTests))]
 public class GenericResourceTests : SourceGenTestsBase
 {
 	const string GenericResolved = "global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.TryResolveGeneric(";
@@ -472,6 +476,41 @@ namespace TestApp
 
 		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
 		Assert.Empty(run.WithId("MAUIX2033"));
+	}
+
+	[Fact]
+	public void BindablePropertyConvertsNumericRuntimeOverrideOfGenericResource()
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var page = MainPageXaml.Replace("TextColor=\"{StaticResource Primary}\" Style=\"{StaticResource Headline}\"",
+			"FontSize=\"{StaticResource HeadlineSize}\"", StringComparison.Ordinal);
+		var run = Generate(compilation, null,
+			("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+		Assert.Contains($"{GenericResolved}\"HeadlineSize\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+
+		using var image = new MemoryStream();
+		// The override doesn't need the registration; omit it so the process-wide registry doesn't retain this test assembly.
+		var emitted = compilation.AddSyntaxTrees(run.Sources.Where(static source => source.Key != "GenericResources.xsg.cs")
+			.Select(static source => CSharpSyntaxTree.ParseText(source.Value, cancellationToken: TestContext.Current.CancellationToken)))
+			.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		image.Position = 0;
+
+		var previousApplication = Application.Current;
+		var loadContext = new AssemblyLoadContext(compilation.AssemblyName, isCollectible: true);
+		try
+		{
+			var assembly = loadContext.LoadFromStream(image);
+			var application = Assert.IsAssignableFrom<Application>(Activator.CreateInstance(assembly.GetType("TestApp.App", throwOnError: true)!));
+			application.Resources["HeadlineSize"] = 24;
+			var contentPage = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("TestApp.MainPage", throwOnError: true)!));
+			Assert.Equal(24d, Assert.IsType<Label>(contentPage.Content).FontSize);
+		}
+		finally
+		{
+			Application.Current = previousApplication;
+			loadContext.Unload();
+		}
 	}
 
 	[Fact]
