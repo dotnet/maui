@@ -26,6 +26,9 @@ namespace Microsoft.Maui.Platform
 		// BorderStyle.None the text touches the edges, so the custom border keeps that inset.
 		const double RoundedRectHorizontalTextInset = 7d;
 
+		// The least space between a stroke and the text above or below it.
+		const double MinimumVerticalTextSpacing = 2d;
+
 		static readonly ConditionalWeakTable<UIView, InputBorderState> States = new();
 
 		/// <summary>
@@ -49,7 +52,10 @@ namespace Microsoft.Maui.Platform
 			if (view is not IInputBorder border || !border.HasCustomBorder())
 			{
 				if (state is not null)
+				{
 					platformView.RemoveInputBorder(state);
+					view.InvalidateMeasure();
+				}
 
 				return false;
 			}
@@ -61,7 +67,15 @@ namespace Microsoft.Maui.Platform
 				if (platformView is UITextField textField)
 				{
 					state.OriginalBorderStyle = textField.BorderStyle;
+
+					// The native border styles pad the field's height, which BorderStyle.None drops; keep that
+					// padding so the field doesn't shrink (and clip its text) when the border is replaced.
+					var unbounded = new CGSize(nfloat.MaxValue, nfloat.MaxValue);
+					var nativeHeight = textField.SizeThatFits(unbounded).Height;
 					textField.BorderStyle = UITextBorderStyle.None;
+					var plainHeight = textField.SizeThatFits(unbounded).Height;
+
+					state.NativeVerticalPadding = Math.Max(0d, (double)(nativeHeight - plainHeight) / 2d);
 				}
 
 				States.AddOrUpdate(platformView, state);
@@ -101,7 +115,24 @@ namespace Microsoft.Maui.Platform
 				// Keep the text where the rounded-rect style had it, and clear of the stroke.
 				var nativeInset = state.OriginalBorderStyle == UITextBorderStyle.RoundedRect ? RoundedRectHorizontalTextInset : 0d;
 				var horizontal = (nfloat)(nativeInset + thickness);
-				borderTextField.UpdateInputBorder(state.Shape, new UIEdgeInsets(0, horizontal, 0, horizontal));
+
+				// Keep the native height, and leave room above and below the text for a thicker stroke.
+				var vertical = (nfloat)(thickness > 0
+					? Math.Max(state.NativeVerticalPadding, thickness + MinimumVerticalTextSpacing)
+					: state.NativeVerticalPadding);
+
+				var insets = new UIEdgeInsets(vertical, horizontal, vertical, horizontal);
+
+				if (!insets.Equals(state.TextInsets))
+				{
+					state.TextInsets = insets;
+					borderTextField.UpdateInputBorder(state.Shape, insets);
+					view.InvalidateMeasure();
+				}
+				else
+				{
+					borderTextField.UpdateInputBorder(state.Shape, insets);
+				}
 			}
 
 			return true;
@@ -148,6 +179,11 @@ namespace Microsoft.Maui.Platform
 			public InputBorderShape? Shape { get; set; }
 
 			public UITextBorderStyle? OriginalBorderStyle { get; set; }
+
+			// Half the height the native border style added to the field.
+			public double NativeVerticalPadding { get; set; }
+
+			public UIEdgeInsets TextInsets { get; set; }
 		}
 	}
 

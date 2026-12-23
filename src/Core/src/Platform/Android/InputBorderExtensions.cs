@@ -11,6 +11,10 @@ namespace Microsoft.Maui.Platform
 	/// </summary>
 	internal static class InputBorderExtensions
 	{
+		// The underline background only insets the text by a few dp, which puts it against the side of a
+		// drawn box, so a custom border adds this much space (plus the stroke) on the left and right.
+		const double HorizontalTextSpacing = 8d;
+
 		/// <summary>
 		/// Returns <see langword="true"/> when the view currently shows a MAUI drawn input border.
 		/// </summary>
@@ -37,7 +41,10 @@ namespace Microsoft.Maui.Platform
 			if (view is not IInputBorder border || !border.HasCustomBorder())
 			{
 				if (current is not null)
+				{
 					platformView.RemoveInputBorder(current);
+					view.InvalidateMeasure();
+				}
 
 				return false;
 			}
@@ -54,6 +61,8 @@ namespace Microsoft.Maui.Platform
 
 				var previous = platformView.Background;
 
+				current.OriginalPadding = (platformView.PaddingLeft, platformView.PaddingTop, platformView.PaddingRight, platformView.PaddingBottom);
+
 				platformView.SetBackgroundKeepingPadding(current);
 
 				if (previous is MauiDrawable or MauiLayerDrawable)
@@ -65,17 +74,40 @@ namespace Microsoft.Maui.Platform
 			current.SetBackground(view.Background.IsNullOrEmpty() ? new SolidPaint(Colors.Transparent) : view.Background);
 			current.SetBorderShape(new InputBorderShape(border.GetEffectiveCornerRadius(0)));
 			current.SetBorderBrush(stroke);
-			current.SetBorderWidth(border.GetEffectiveStrokeThickness());
+			var thickness = border.GetEffectiveStrokeThickness();
+			current.SetBorderWidth(thickness);
+
+			if (platformView.UpdateInputBorderPadding(current, thickness))
+				view.InvalidateMeasure();
 
 			return true;
 		}
 
+		// Keeps the text clear of the stroke, measured from the padding the view had before the border.
+		// Returns true when the padding changed, so the view needs measuring again.
+		static bool UpdateInputBorderPadding(this EditText platformView, MauiInputBorderDrawable drawable, double thickness)
+		{
+			var (left, top, right, bottom) = drawable.OriginalPadding;
+			var horizontal = (int)platformView.ToPixels(thickness + HorizontalTextSpacing);
+			var vertical = (int)platformView.ToPixels(thickness);
+
+			left += horizontal;
+			top += vertical;
+			right += horizontal;
+			bottom += vertical;
+
+			var changed = platformView.PaddingLeft != left || platformView.PaddingTop != top
+				|| platformView.PaddingRight != right || platformView.PaddingBottom != bottom;
+
+			if (changed)
+				platformView.SetPadding(left, top, right, bottom);
+
+			return changed;
+		}
+
 		static void RemoveInputBorder(this EditText platformView, MauiInputBorderDrawable drawable)
 		{
-			var padLeft = platformView.PaddingLeft;
-			var padTop = platformView.PaddingTop;
-			var padRight = platformView.PaddingRight;
-			var padBottom = platformView.PaddingBottom;
+			var (padLeft, padTop, padRight, padBottom) = drawable.OriginalPadding;
 
 			// Going through the resource id (rather than a Drawable) lets AppCompat re-apply its
 			// internal colorControlNormal/colorControlActivated tint to the restored underline.
@@ -123,6 +155,9 @@ namespace Microsoft.Maui.Platform
 			public MauiInputBorderDrawable(global::Android.Content.Context context) : base(context)
 			{
 			}
+
+			/// <summary>The view's padding before the border was applied, restored when it is removed.</summary>
+			public (int Left, int Top, int Right, int Bottom) OriginalPadding { get; set; }
 
 			public override void SetTintList(ColorStateList? tint)
 			{
