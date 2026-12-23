@@ -21,6 +21,9 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.PaintDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
+import android.graphics.drawable.shapes.RectShape;
 import android.net.Uri;
 import android.os.Build;
 import android.text.Editable;
@@ -31,6 +34,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.accessibility.AccessibilityEvent;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -41,6 +45,7 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.annotation.StringRes;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
@@ -237,6 +242,24 @@ public class PlatformInterop {
         if (importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_AUTO) {
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         }
+    }
+
+    public static void updateIndicatorAccessibility(@NonNull View view, @NonNull Context context, @StringRes int descriptionId, int itemNumber, int itemCount, boolean selected) {
+        // Keep the format arguments and result in Java rather than marshalling them through JNI.
+        view.setContentDescription(context.getString(descriptionId, itemNumber, itemCount));
+        // Keep TalkBack from offering activation for the already-selected dot.
+        view.setClickable(!selected);
+        if (selected && view.isAccessibilityFocused())
+            view.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
+    }
+
+    @NonNull
+    public static ShapeDrawable createIndicatorDrawable(boolean isCircle, int size, @ColorInt int color) {
+        ShapeDrawable drawable = new ShapeDrawable(isCircle ? new OvalShape() : new RectShape());
+        drawable.setIntrinsicHeight(size);
+        drawable.setIntrinsicWidth(size);
+        drawable.getPaint().setColor(color);
+        return drawable;
     }
 
     public static View getSemanticPlatformElement(View view) {
