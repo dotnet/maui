@@ -801,8 +801,8 @@ public class PlatformInterop {
         view.setTrackTintList(ColorStateList.valueOf(color));
     }
 
-    public static void setSwitchThumbTint(@NonNull SwitchCompat view, @ColorInt int color) {
-        view.setThumbTintList(ColorStateList.valueOf(color));
+    public static void setSwitchThumbTint(@NonNull SwitchCompat view, @ColorInt int color, boolean material3) {
+        view.setThumbTintList(material3 ? ColorStateList.valueOf(color) : getDefaultColorStateList(color));
     }
 
     public static void setSwitchTrackColorFilter(@NonNull SwitchCompat view, @ColorInt int color, int mode) {

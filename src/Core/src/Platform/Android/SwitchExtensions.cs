@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Platform
 			var thumbColor = view.ThumbColor;
 			if (thumbColor is not null)
 			{
-				PlatformInterop.SetSwitchThumbTint(materialSwitch, thumbColor.ToPlatform());
+				PlatformInterop.SetSwitchThumbTint(materialSwitch, thumbColor.ToPlatform(), material3: true);
 			}
 			else
 			{
@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Platform
 			{
 				// Use ThumbTintList instead of SetColorFilter to preserve the thumb shadow
 				// SetColorFilter flattens the drawable and removes the shadow effect
-				PlatformInterop.SetSwitchThumbTint(aSwitch, thumbColor.ToPlatform());
+				PlatformInterop.SetSwitchThumbTint(aSwitch, thumbColor.ToPlatform(), material3: false);
 
 				// Remember that a custom tint was applied so the platform default can be
 				// restored if ThumbColor is later cleared to null.
