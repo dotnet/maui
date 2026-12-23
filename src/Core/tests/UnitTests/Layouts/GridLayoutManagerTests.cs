@@ -1246,28 +1246,30 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			AssertArranged(view, 0, 0, 60, 40);
 		}
 
-		[Fact]
-		public void RemeasuresWhenVisibilityChangesAfterBothStructuresAreUsed()
+		[Theory]
+		[InlineData("Auto", 100.0)]
+		[InlineData("*", double.PositiveInfinity)]
+		public void RemeasuresWhenVisibilityChangesAfterBothStructuresAreUsed(string gridLength, double constraint)
 		{
-			var grid = CreateGridLayout(rows: "Auto", columns: "Auto");
+			var grid = CreateGridLayout(rows: gridLength, columns: gridLength);
 			var first = CreateTestView(new Size(60, 40));
 			var second = CreateTestView(new Size(20, 10));
 			SubstituteChildren(grid, first, second);
 
 			var manager = new GridLayoutManager(grid);
-			Assert.Equal(new Size(60, 40), manager.Measure(100, 100));
-			Assert.Equal(new Size(60, 40), manager.Measure(100, 100));
+			Assert.Equal(new Size(60, 40), manager.Measure(constraint, constraint));
+			Assert.Equal(new Size(60, 40), manager.Measure(constraint, constraint));
 
 			first.Visibility.Returns(Visibility.Collapsed);
 			second.Visibility.Returns(Visibility.Collapsed);
 			first.ClearReceivedCalls();
 			second.ClearReceivedCalls();
-			Assert.Equal(Size.Zero, manager.Measure(100, 100));
+			Assert.Equal(Size.Zero, manager.Measure(constraint, constraint));
 			first.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
 			second.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
 
 			second.Visibility.Returns(Visibility.Visible);
-			var measuredSize = manager.Measure(100, 100);
+			var measuredSize = manager.Measure(constraint, constraint);
 			Assert.Equal(new Size(20, 10), measuredSize);
 			manager.ArrangeChildren(new Rect(Point.Zero, measuredSize));
 			AssertArranged(second, 0, 0, 20, 10);
