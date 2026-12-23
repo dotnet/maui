@@ -25,9 +25,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_itemsSource = itemSource;
 
-			Count = ItemsCount();
+			if (BindingBase.TryGetSynchronizedCollection(itemSource, out var context))
+				context.Callback(itemSource, context.Context, Initialize, false);
+			else
+				Initialize();
+		}
 
-			((INotifyCollectionChanged)itemSource).CollectionChanged += CollectionChanged;
+		void Initialize()
+		{
+			Count = CountItems();
+			((INotifyCollectionChanged)_itemsSource).CollectionChanged += CollectionChanged;
 		}
 
 		internal event NotifyCollectionChangedEventHandler CollectionViewUpdating;
