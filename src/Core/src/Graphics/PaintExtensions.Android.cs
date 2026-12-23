@@ -109,10 +109,7 @@ namespace Microsoft.Maui.Graphics
 			foreach (var orderStop in SortByOffset(orderStops))
 			{
 				var color = orderStop.Color ?? Colors.Transparent;
-				if (alphaOverride.HasValue)
-					color = color.WithAlpha(alphaOverride.Value);
-
-				data.Colors[count] = color.ToPlatform().ToArgb();
+				data.Colors[count] = (alphaOverride is float alpha ? color.ToPlatformWithAlpha(alpha) : color.ToPlatform()).ToArgb();
 				data.Offsets[count] = orderStop.Offset;
 				count++;
 			}

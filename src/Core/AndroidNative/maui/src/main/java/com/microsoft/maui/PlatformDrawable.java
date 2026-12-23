@@ -141,6 +141,10 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
         this.backgroundStyle.setStyle(PlatformPaintType.LINEAR, 0, colors, positions, bounds);
         invalidateSelf();
     }
+
+    public void setLinearGradientBackground(float x1, float y1, float x2, float y2, int color1, float position1, int color2, float position2) {
+        setLinearGradientBackground(x1, y1, x2, y2, new int[] { color1, color2 }, new float[] { position1, position2 });
+    }
     
     public void setRadialGradientBackground(float x, float y, float radius, int[] colors, float[] positions) {
         float[] bounds = { x, y, radius };

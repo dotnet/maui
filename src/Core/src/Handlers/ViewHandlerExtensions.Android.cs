@@ -18,7 +18,7 @@ namespace Microsoft.Maui
 		internal static Size LayoutVirtualView(
 			this IPlatformViewHandler viewHandler,
 			int l, int t, int r, int b,
-			Func<Rect, Size>? arrangeFunc = null)
+			ICrossPlatformLayout? layout = null)
 		{
 			var context = viewHandler.MauiContext?.Context;
 			var virtualView = viewHandler.VirtualView;
@@ -30,7 +30,7 @@ namespace Microsoft.Maui
 			}
 
 			var destination = context.ToCrossPlatformRectInReferenceFrame(l, t, r, b);
-			return arrangeFunc is null ? virtualView.Arrange(destination) : arrangeFunc(destination);
+			return layout is null ? virtualView.Arrange(destination) : layout.CrossPlatformArrange(destination);
 		}
 
 		// TODO: Possibly reconcile this code with LayoutViewGroup.OnMeasure
@@ -40,7 +40,7 @@ namespace Microsoft.Maui
 			this IPlatformViewHandler viewHandler,
 			int widthMeasureSpec,
 			int heightMeasureSpec,
-			Func<double, double, Size>? measureFunc = null)
+			ICrossPlatformLayout? layout = null)
 		{
 			var context = viewHandler.MauiContext?.Context;
 			var virtualView = viewHandler.VirtualView;
@@ -57,8 +57,9 @@ namespace Microsoft.Maui
 			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
 			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
 
-			measureFunc ??= virtualView.Measure;
-			var measure = measureFunc(deviceIndependentWidth, deviceIndependentHeight);
+			var measure = layout is null
+				? virtualView.Measure(deviceIndependentWidth, deviceIndependentHeight)
+				: layout.CrossPlatformMeasure(deviceIndependentWidth, deviceIndependentHeight);
 
 			// If the measure spec was exact, we should return the explicit size value, even if the content
 			// measure came out to a different size
@@ -98,7 +99,7 @@ namespace Microsoft.Maui
 			return context.FromPixels(measuredWidth, measuredHeight);
 		}
 
-		internal static void PlatformArrangeHandler(this IViewHandler viewHandler, Rect frame)
+		internal static void PlatformArrangeHandler(this IViewHandler viewHandler, Rect frame, CommandMapper? commandMapper = null)
 		{
 			var platformView = viewHandler.ToPlatform();
 
@@ -122,7 +123,10 @@ namespace Microsoft.Maui
 			// doesn't shift the child (dotnet/maui#36543). Done in Java to avoid a peer lookup of the parent.
 			PlatformInterop.LayoutView(platformView, left, top, right, bottom);
 
-			Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
+			if (commandMapper is null)
+				Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
+			else if (viewHandler.VirtualView is IElement element)
+				commandMapper.InvokeBoxingArgsIfRead(viewHandler, element, nameof(IView.Frame), frame, Handlers.ViewHandler.BuiltInFrameCommand);
 		}
 
 		/// <summary>

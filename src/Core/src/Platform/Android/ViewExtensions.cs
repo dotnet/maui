@@ -325,9 +325,11 @@ namespace Microsoft.Maui.Platform
 
 			if (!paint.IsNullOrEmpty())
 			{
-				// Remove previous background gradient if any
 				if (platformView.Background is MauiDrawable mauiDrawable)
 				{
+					if (mauiDrawable.TryUpdateViewGradientBackground(paint))
+						return;
+
 					platformView.Background = null;
 					mauiDrawable.Dispose();
 				}
@@ -347,7 +349,12 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					if (paint!.ToDrawable(platformView.Context) is Drawable drawable)
+					{
+						if (drawable is MauiDrawable gradientDrawable && paint is LinearGradientPaint or RadialGradientPaint)
+							gradientDrawable.IsViewGradientBackground = true;
+
 						platformView.Background = drawable;
+					}
 				}
 			}
 			else if (platformView is LayoutViewGroup or ContentViewGroup)
