@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static void UpdateText(this EditText editText, InputView inputView)
 		{
 			var newText = GetTransformedText(editText, inputView.Text, inputView);
-			if (PlatformInterop.SetTextIfChanged(editText, newText))
+			if (editText.SetTextIfChanged(newText))
 				MoveSelectionToEnd(editText, newText);
 		}
 
