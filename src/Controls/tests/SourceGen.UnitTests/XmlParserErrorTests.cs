@@ -19,13 +19,15 @@ public class XmlParserErrorTests : SourceGenTestsBase
 		"MAUIG1001", "StyleSheet cannot specify both Source and inline content")]
 	[InlineData("""<ContentPage.Resources><ResourceDictionary Source="Theme.xaml;assembly=MissingAssembly" /></ContentPage.Resources>""",
 		"MAUIG1001", "assembly 'MissingAssembly' was not found")]
+	[InlineData("<ContentPage.Resources><ResourceDictionary\nSource=\"Theme.xaml;assembly=\" /></ContentPage.Resources>",
+		"MAUIG1001", "requires an assembly name after ';assembly='.", 4)]
 	[InlineData("""<Label x:FactoryMethod="{x:Null}" />""",
 		"MAUIG1001", "x:FactoryMethod must be a literal method name")]
 	[InlineData("""<Label Text="{x:Reference Missing}" />""",
 		"MAUIG1001", "Name 'Missing' not found")]
 	[InlineData("""<Label local:MissingOwner.Row="1" />""",
 		"MAUIX2000", "MissingOwner")]
-	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message)
+	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message, int line = 3)
 	{
 		const string pageCode = """
 			namespace Test;
@@ -45,7 +47,7 @@ public class XmlParserErrorTests : SourceGenTestsBase
 		Assert.Contains(result.Diagnostics, d => d.Id == id && d.Severity == DiagnosticSeverity.Error
 			&& d.GetMessage().Contains(message, StringComparison.Ordinal)
 			&& d.Location.GetLineSpan().Path == path
-			&& d.Location.GetLineSpan().StartLinePosition.Line == 3);
+			&& d.Location.GetLineSpan().StartLinePosition.Line == line);
 	}
 
 	[Fact]
