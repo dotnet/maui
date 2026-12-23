@@ -1,5 +1,4 @@
 #nullable disable
-using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
 using Rect = Microsoft.Maui.Graphics.Rect;
 
@@ -15,7 +14,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public RoundRectangleGeometry()
 		{
-
 		}
 
 		/// <summary>
@@ -75,48 +73,54 @@ namespace Microsoft.Maui.Controls.Shapes
 		void UpdateGeometry()
 		{
 			FillRule = FillRule.Nonzero;
-
 			Children.Clear();
-
-			Children.Add(GetRoundRectangleGeometry());
+			Children.Add(new LegacyGeometryGroup(CornerRadius, Rect) { FillRule = FillRule.Nonzero });
 		}
 
-		Geometry GetRoundRectangleGeometry()
+		// Legacy geometry consumers traverse Children rather than calling AppendPath.
+		sealed class LegacyGeometryGroup(CornerRadius cornerRadius, Rect rect) : GeometryGroup(createChildren: false)
 		{
-			GeometryGroup roundedRectGeometry = new GeometryGroup
+			private protected override GeometryCollection CreateDefaultChildren()
 			{
-				FillRule = FillRule.Nonzero
-			};
+				var children = GetRoundRectangleChildren(cornerRadius, rect);
+				UpdateChildren(null, children);
+				return children;
+			}
+		}
 
-			if (CornerRadius.TopLeft > 0)
-				roundedRectGeometry.Children.Add(
-					new EllipseGeometry(new Point(Rect.Location.X + CornerRadius.TopLeft, Rect.Location.Y + CornerRadius.TopLeft), CornerRadius.TopLeft, CornerRadius.TopLeft));
+		static GeometryCollection GetRoundRectangleChildren(CornerRadius cornerRadius, Rect rect)
+		{
+			var children = new GeometryCollection();
 
-			if (CornerRadius.TopRight > 0)
-				roundedRectGeometry.Children.Add(
-					new EllipseGeometry(new Point(Rect.Location.X + Rect.Width - CornerRadius.TopRight, Rect.Location.Y + CornerRadius.TopRight), CornerRadius.TopRight, CornerRadius.TopRight));
+			if (cornerRadius.TopLeft > 0)
+				children.Add(
+					new EllipseGeometry(new Point(rect.X + cornerRadius.TopLeft, rect.Y + cornerRadius.TopLeft), cornerRadius.TopLeft, cornerRadius.TopLeft));
 
-			if (CornerRadius.BottomRight > 0)
-				roundedRectGeometry.Children.Add(
-					new EllipseGeometry(new Point(Rect.Location.X + Rect.Width - CornerRadius.BottomRight, Rect.Location.Y + Rect.Height - CornerRadius.BottomRight), CornerRadius.BottomRight, CornerRadius.BottomRight));
+			if (cornerRadius.TopRight > 0)
+				children.Add(
+					new EllipseGeometry(new Point(rect.X + rect.Width - cornerRadius.TopRight, rect.Y + cornerRadius.TopRight), cornerRadius.TopRight, cornerRadius.TopRight));
 
-			if (CornerRadius.BottomLeft > 0)
-				roundedRectGeometry.Children.Add(
-					new EllipseGeometry(new Point(Rect.Location.X + CornerRadius.BottomLeft, Rect.Location.Y + Rect.Height - CornerRadius.BottomLeft), CornerRadius.BottomLeft, CornerRadius.BottomLeft));
+			if (cornerRadius.BottomRight > 0)
+				children.Add(
+					new EllipseGeometry(new Point(rect.X + rect.Width - cornerRadius.BottomRight, rect.Y + rect.Height - cornerRadius.BottomRight), cornerRadius.BottomRight, cornerRadius.BottomRight));
+
+			if (cornerRadius.BottomLeft > 0)
+				children.Add(
+					new EllipseGeometry(new Point(rect.X + cornerRadius.BottomLeft, rect.Y + rect.Height - cornerRadius.BottomLeft), cornerRadius.BottomLeft, cornerRadius.BottomLeft));
 
 			PathFigure pathFigure = new PathFigure
 			{
 				IsClosed = true,
-				StartPoint = new Point(Rect.Location.X + CornerRadius.TopLeft, Rect.Location.Y),
+				StartPoint = new Point(rect.X + cornerRadius.TopLeft, rect.Y),
 				Segments = new PathSegmentCollection
 				{
-					new LineSegment { Point = new Point(Rect.Location.X + Rect.Width - CornerRadius.TopRight, Rect.Location.Y) },
-					new LineSegment { Point = new Point(Rect.Location.X + Rect.Width, Rect.Location.Y + CornerRadius.TopRight) },
-					new LineSegment { Point = new Point(Rect.Location.X + Rect.Width, Rect.Location.Y + Rect.Height - CornerRadius.BottomRight) },
-					new LineSegment { Point = new Point(Rect.Location.X + Rect.Width - CornerRadius.BottomRight, Rect.Location.Y + Rect.Height) },
-					new LineSegment { Point = new Point(Rect.Location.X + CornerRadius.BottomLeft, Rect.Location.Y + Rect.Height) },
-					new LineSegment { Point = new Point(Rect.Location.X, Rect.Location.Y + Rect.Height - CornerRadius.BottomLeft) },
-					new LineSegment { Point = new Point(Rect.Location.X, Rect.Location.Y + CornerRadius.TopLeft) }
+					new LineSegment { Point = new Point(rect.X + rect.Width - cornerRadius.TopRight, rect.Y) },
+					new LineSegment { Point = new Point(rect.X + rect.Width, rect.Y + cornerRadius.TopRight) },
+					new LineSegment { Point = new Point(rect.X + rect.Width, rect.Y + rect.Height - cornerRadius.BottomRight) },
+					new LineSegment { Point = new Point(rect.X + rect.Width - cornerRadius.BottomRight, rect.Y + rect.Height) },
+					new LineSegment { Point = new Point(rect.X + cornerRadius.BottomLeft, rect.Y + rect.Height) },
+					new LineSegment { Point = new Point(rect.X, rect.Y + rect.Height - cornerRadius.BottomLeft) },
+					new LineSegment { Point = new Point(rect.X, rect.Y + cornerRadius.TopLeft) }
 				}
 			};
 
@@ -125,9 +129,9 @@ namespace Microsoft.Maui.Controls.Shapes
 				pathFigure
 			};
 
-			roundedRectGeometry.Children.Add(new PathGeometry(pathFigureCollection, FillRule.Nonzero));
+			children.Add(new PathGeometry(pathFigureCollection, FillRule.Nonzero));
 
-			return roundedRectGeometry;
+			return children;
 		}
 
 		public override void AppendPath(Graphics.PathF path)
