@@ -210,7 +210,8 @@ namespace Microsoft.Maui.Graphics
 
 				if (currentOffset < offset)
 				{
-					if (currentOffset > before)
+					// The last stop at a shared offset is on the right side of the transition.
+					if (currentOffset > before || (currentOffset == before && beforeIndex != -1))
 					{
 						before = currentOffset;
 						beforeIndex = i;

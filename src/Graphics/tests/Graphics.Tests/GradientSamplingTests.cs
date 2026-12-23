@@ -38,4 +38,22 @@ public class GradientSamplingTests
 		Assert.Equal(Colors.Red, gradient.GetColorAt(-0.1f));
 		Assert.Equal(Colors.White, gradient.GetColorAt(1.1f));
 	}
+
+	[Theory]
+	[InlineData(0.25f, 0.5f, 0f, 0f)]
+	[InlineData(0.75f, 0.5f, 0.5f, 1f)]
+	public void AddOffsetPreservesHardTransition(float offset, float red, float green, float blue)
+	{
+		var gradient = new LinearGradientPaint(new[]
+		{
+			new PaintGradientStop(0, Colors.Red),
+			new PaintGradientStop(0.5f, Colors.Black),
+			new PaintGradientStop(0.5f, Colors.White),
+			new PaintGradientStop(1, Colors.Blue)
+		});
+
+		gradient.AddOffset(offset);
+
+		Assert.Equal(new Color(red, green, blue), gradient.GradientStops[^1].Color);
+	}
 }
