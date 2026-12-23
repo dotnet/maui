@@ -39,7 +39,10 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IEntry.Text)] = MapText,
 			[nameof(IEntry.TextColor)] = MapTextColor,
 			[nameof(IEntry.CursorPosition)] = MapCursorPosition,
-			[nameof(IEntry.SelectionLength)] = MapSelectionLength
+			[nameof(IEntry.SelectionLength)] = MapSelectionLength,
+			[nameof(IInputBorder.Stroke)] = MapStroke,
+			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
+			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
 		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new CommandMapper<IEntry, IEntryHandler>(ViewCommandMapper)
@@ -66,5 +69,29 @@ namespace Microsoft.Maui.Handlers
 		IEntry IEntryHandler.VirtualView => VirtualView;
 
 		PlatformView IEntryHandler.PlatformView => PlatformView;
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
+		public static void MapStroke(IEntryHandler handler, IEntry entry) =>
+			InputBorderMapping.MapStroke(handler, entry);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
+		public static void MapStrokeThickness(IEntryHandler handler, IEntry entry) =>
+			InputBorderMapping.MapStrokeThickness(handler, entry);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
+		public static void MapCornerRadius(IEntryHandler handler, IEntry entry) =>
+			InputBorderMapping.MapCornerRadius(handler, entry);
 	}
 }
