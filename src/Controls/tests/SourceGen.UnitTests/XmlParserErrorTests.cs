@@ -1,5 +1,8 @@
+using System;
+using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
 using Xunit;
 
@@ -11,6 +14,46 @@ public class XmlParserErrorTests : SourceGenTestsBase
 {
 	private record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null, string? NoWarn = null)
 		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName, TargetFramework: TargetFramework, NoWarn: NoWarn);
+
+	[Theory]
+	[InlineData("""<ContentPage.Resources><StyleSheet Source="theme.css">label { color: red; }</StyleSheet></ContentPage.Resources>""",
+		"MAUIG1001", "StyleSheet cannot specify both Source and inline content")]
+	[InlineData("""<ContentPage.Resources><ResourceDictionary Source="Theme.xaml;assembly=MissingAssembly" /></ContentPage.Resources>""",
+		"MAUIG1001", "assembly 'MissingAssembly' was not found")]
+	[InlineData("<ContentPage.Resources><ResourceDictionary\nSource=\"Theme.xaml;assembly=\" /></ContentPage.Resources>",
+		"MAUIG1001", "requires an assembly name after ';assembly='.", 4)]
+	[InlineData("""<Label x:FactoryMethod="{x:Null}" />""",
+		"MAUIG1001", "x:FactoryMethod must be a literal method name")]
+	[InlineData("""<Label Text="{x:Reference Missing}" />""",
+		"MAUIG1001", "Name 'Missing' not found")]
+	[InlineData("<Label><Label.BindingContext><x:Reference\nName=\"Missing\" /></Label.BindingContext></Label>",
+		"MAUIG1001", "Name 'Missing' not found", 4, true)]
+	[InlineData("<Label\nlocal:MissingOwner.Row=\"1\" />",
+		"MAUIX2000", "MissingOwner", 4, true)]
+	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message, int line = 3, bool linked = false)
+	{
+		const string pageCode = """
+			namespace Test;
+			public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
+			""";
+		const string logicalPath = "Test.xaml";
+		var path = linked ? Path.Combine(Environment.CurrentDirectory, "Source", logicalPath) : logicalPath;
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+				xmlns:local="using:Test" x:Class="Test.TestPage">
+				{{content}}
+			</ContentPage>
+			""";
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(pageCode, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation,
+			new AdditionalXamlFile(path, xaml, RelativePath: logicalPath, TargetPath: logicalPath), assertNoCompilationErrors: false);
+
+		Assert.Contains(result.Diagnostics, d => d.Id == id && d.Severity == DiagnosticSeverity.Error
+			&& d.GetMessage().Contains(message, StringComparison.Ordinal)
+			&& d.Location.GetLineSpan().Path == path
+			&& d.Location.GetLineSpan().StartLinePosition.Line == line);
+	}
 
 	[Fact]
 	public void UnclosedTagReportsErrorWithCorrectLocationAndMessage()
