@@ -55,7 +55,7 @@ class RDSourceConverter : ISGTypeConverter
 			value = parts[0];
 			var asmName = parts[1];
 			asm = context.Compilation.GetAssembly(asmName)
-				?? throw new XamlParseException($"ResourceDictionary Source '{value}' references assembly '{asmName}', which was not found.", node);
+				?? throw new XamlParseException($"ResourceDictionary Source assembly '{asmName}' was not found.", node);
 		}
 		else
 			asm = context.RootType.ContainingAssembly;

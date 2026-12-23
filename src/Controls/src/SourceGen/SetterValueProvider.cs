@@ -100,6 +100,7 @@ internal class SetterValueProvider : IKnownMarkupValueProvider
 		}
 
 		value = string.Empty;
+		//FIXME context.ReportDiagnostic
 		return false;
 	}
 

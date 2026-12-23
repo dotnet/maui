@@ -885,6 +885,7 @@ static class NodeSGExtensions
 		//or a x:Type that we parsed earlier
 		if (ttnode != null && context.Types.TryGetValue(ttnode, out var typeSymbol))
 			return typeSymbol;
+		//FIXME: report diagnostic on missing TargetType
 		return null;
 	}
 

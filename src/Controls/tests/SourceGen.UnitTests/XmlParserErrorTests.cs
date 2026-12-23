@@ -18,9 +18,11 @@ public class XmlParserErrorTests : SourceGenTestsBase
 	[InlineData("""<ContentPage.Resources><StyleSheet Source="theme.css">label { color: red; }</StyleSheet></ContentPage.Resources>""",
 		"MAUIG1001", "StyleSheet cannot specify both Source and inline content")]
 	[InlineData("""<ContentPage.Resources><ResourceDictionary Source="Theme.xaml;assembly=MissingAssembly" /></ContentPage.Resources>""",
-		"MAUIG1001", "references assembly 'MissingAssembly', which was not found")]
+		"MAUIG1001", "assembly 'MissingAssembly' was not found")]
 	[InlineData("""<Label x:FactoryMethod="{x:Null}" />""",
 		"MAUIG1001", "x:FactoryMethod must be a literal method name")]
+	[InlineData("""<Label Text="{x:Reference Missing}" />""",
+		"MAUIG1001", "Name 'Missing' not found")]
 	[InlineData("""<Label local:MissingOwner.Row="1" />""",
 		"MAUIX2000", "MissingOwner")]
 	public void InvalidXamlReportsLocatedDiagnostic(string content, string id, string message)
