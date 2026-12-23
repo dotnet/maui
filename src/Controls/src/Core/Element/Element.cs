@@ -227,6 +227,9 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		IReadOnlyList<Element> IElementController.LogicalChildren => LiveLogicalChildrenInternal;
 
+		internal List<Element> GetLogicalChildrenList(IReadOnlyList<Element> children)
+			=> ReferenceEquals(children, _logicalChildrenReadonly) ? LogicalChildrenInternalBackingStore as List<Element> : null;
+
 		/// <summary>
 		/// Inserts an <see cref="Element"/> to the logical children at the specified index.
 		/// </summary>
