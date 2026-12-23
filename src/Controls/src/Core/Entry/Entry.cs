@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[EntryHandler]
 #else
-	[ElementHandler(typeof(EntryHandler))]
+	[ElementHandler<EntryHandler>]
 #endif
 	public partial class Entry : InputView, ITextAlignmentElement, IEntryController, IElementConfiguration<Entry>, IEntry
 	{

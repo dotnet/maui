@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[SwitchHandler]
 #else
-	[ElementHandler(typeof(SwitchHandler))]
+	[ElementHandler<SwitchHandler>]
 #endif
 	public partial class Switch : View, IElementConfiguration<Switch>, ISwitch
 	{

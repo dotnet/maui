@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 	[ShellHandler]
 #elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellHandler))]
+	[ElementHandler<Handlers.ShellHandler>]
 #endif
 	public partial class Shell : Page, IShellController, IPropertyPropagationController, IPageContainer<Page>, IFlyoutView
 	{

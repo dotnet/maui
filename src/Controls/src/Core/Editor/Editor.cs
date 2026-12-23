@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[EditorHandler]
 #else
-	[ElementHandler(typeof(EditorHandler))]
+	[ElementHandler<EditorHandler>]
 #endif
 	public partial class Editor : InputView, IEditorController, ITextAlignmentElement, IElementConfiguration<Editor>, IEditor
 	{

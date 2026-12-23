@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[PickerHandler]
 #else
-	[ElementHandler(typeof(PickerHandler))]
+	[ElementHandler<PickerHandler>]
 #endif
 	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{

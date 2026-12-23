@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[ProgressBarHandler]
 #else
-	[ElementHandler(typeof(ProgressBarHandler))]
+	[ElementHandler<ProgressBarHandler>]
 #endif
 	public partial class ProgressBar : View, IElementConfiguration<ProgressBar>, IProgress
 	{

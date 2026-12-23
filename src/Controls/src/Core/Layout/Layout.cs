@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Children))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(LayoutHandler))]
+	[ElementHandler<LayoutHandler>]
 	public abstract partial class Layout : View, Maui.ILayout, IZIndexTrackingLayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
 	{
 		protected ILayoutManager _layoutManager;

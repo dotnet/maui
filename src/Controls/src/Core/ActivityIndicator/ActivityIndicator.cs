@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[ActivityIndicatorHandler]
 #else
-	[ElementHandler(typeof(ActivityIndicatorHandler))]
+	[ElementHandler<ActivityIndicatorHandler>]
 #endif
 	public partial class ActivityIndicator : View, IColorElement, IElementConfiguration<ActivityIndicator>, IActivityIndicator
 	{

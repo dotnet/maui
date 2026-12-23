@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[RadioButtonHandler]
 #else
-	[ElementHandler(typeof(RadioButtonHandler))]
+	[ElementHandler<RadioButtonHandler>]
 #endif
 	public partial class RadioButton : TemplatedView, IElementConfiguration<RadioButton>, ITextElement, IFontElement, IBorderElement, IRadioButton
 	{

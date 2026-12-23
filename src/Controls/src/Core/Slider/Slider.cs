@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[SliderHandler]
 #else
-	[ElementHandler(typeof(SliderHandler))]
+	[ElementHandler<SliderHandler>]
 #endif
 	public partial class Slider : View, ISliderController, IElementConfiguration<Slider>, ISlider, ISteppedSlider
 	{

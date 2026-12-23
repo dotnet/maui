@@ -30,4 +30,16 @@ internal class ElementHandlerAttribute : Attribute
 	[UnconditionalSuppressMessage("Trimming", "IL2078:DynamicallyAccessedMembers", Justification = "_handlerType is only assigned from the constructor parameter annotated with PublicConstructors.")]
 	public virtual Type? GetHandlerType()
 		=> _handlerType ?? throw new InvalidOperationException($"{GetType().FullName} must provide a handler type or override {nameof(GetHandlerType)}.");
+
+	internal virtual IElementHandler? CreateHandler() => null;
+}
+
+internal sealed class ElementHandlerAttribute<
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler> : ElementHandlerAttribute
+	where THandler : IElementHandler, new()
+{
+	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+	public override Type GetHandlerType() => typeof(THandler);
+
+	internal override IElementHandler CreateHandler() => new THandler();
 }

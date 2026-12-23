@@ -1592,7 +1592,7 @@ namespace Microsoft.Maui.UnitTests.Hosting
 			Assert.Equal(new[] { "base" }, RemappableViewStub.RemapOrder);
 		}
 
-		[ElementHandler(typeof(AttributedViewHandlerStub))]
+		[ElementHandler<AttributedViewHandlerStub>]
 		class AttributedViewStub : ViewStub { }
 		class DerivedAttributedViewStub : AttributedViewStub { }
 		class FurtherDerivedAttributedViewStub : DerivedAttributedViewStub { }

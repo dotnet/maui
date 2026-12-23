@@ -69,7 +69,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 	[ShellItemHandler]
 #elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellItemHandler))]
+	[ElementHandler<Handlers.ShellItemHandler>]
 #endif
 	public class ShellItem : ShellGroupItem, IShellItemController, IElementConfiguration<ShellItem>, IPropertyPropagationController, IVisualTreeElement
 	{

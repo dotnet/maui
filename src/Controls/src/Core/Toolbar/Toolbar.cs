@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 	}
 
 #if WINDOWS || ANDROID || TIZEN
-	[ElementHandler(typeof(ToolbarHandler))]
+	[ElementHandler<ToolbarHandler>]
 #endif
 	public partial class Toolbar : Maui.IToolbar, Maui.IToolbarDrawerToggleVisible, INotifyPropertyChanged
 	{
