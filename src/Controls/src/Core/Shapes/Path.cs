@@ -142,5 +142,31 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			return path;
 		}
+
+		internal bool CanCacheGeometry()
+		{
+			var data = Data;
+			if (data is PathGeometry geometry)
+			{
+				// PathGeometry reports changes to figures and segments, but not edits to
+				// the contents of poly segments' point collections.
+				var figures = geometry.Figures;
+				for (int i = 0; i < figures.Count; i++)
+				{
+					var segments = figures[i].Segments;
+					for (int j = 0; j < segments.Count; j++)
+					{
+						if (segments[j] is PolyLineSegment or PolyBezierSegment or PolyQuadraticBezierSegment)
+							return false;
+					}
+				}
+
+				return true;
+			}
+
+			// A group may include custom geometries or nested changes it doesn't report.
+			var type = data?.GetType();
+			return type is null || type == typeof(LineGeometry) || type == typeof(RectangleGeometry) || type == typeof(EllipseGeometry);
+		}
 	}
 }

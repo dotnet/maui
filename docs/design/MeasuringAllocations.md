@@ -32,6 +32,10 @@ separately across the same window. Custom `GraphicsView` drawables retain record
 a late blend mode can depend on earlier normal draws. The built-in shape drawable
 can bypass recording because it never sets a blend mode.
 
+For built-in Controls shapes, measure repeated draws at the same bounds separately from draws
+that change the geometry or size. The internal drawing path can reuse the measured geometry,
+while public path getters still return mutable paths owned by their callers.
+
 ## Pitfalls that produced wrong conclusions
 
 - **`EnableDiagnostics=true` also enables MAUI XAML diagnostics.** `EnableMauiDiagnostics`
