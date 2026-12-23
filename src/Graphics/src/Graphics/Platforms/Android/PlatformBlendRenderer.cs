@@ -39,10 +39,20 @@ namespace Microsoft.Maui.Graphics.Platform
 		internal bool UsedBlendModes => _needsIsolation;
 
 		/// <summary>
-		/// Draws straight to <paramref name="target"/> without recording earlier draws. Blend modes then
-		/// composite against the target's existing content and the software modes fall back to normal blending.
+		/// Draws straight to <paramref name="target"/> without recording earlier draws. Non-normal blend modes
+		/// are drawn with normal blending, so content behind the view is never cleared or replaced.
 		/// </summary>
 		internal void BeginUnrecorded(Canvas target) => Begin(target, unrecorded: true);
+
+		/// <summary>
+		/// Gets whether this draw goes straight to the target without recording earlier draws.
+		/// </summary>
+		internal bool IsUnrecorded => _unrecorded;
+
+		/// <summary>
+		/// Notes that the drawable asked for a non-normal blend mode that this draw renders as normal blending.
+		/// </summary>
+		internal void MarkBlendModeUsed() => _needsIsolation = true;
 
 		internal void Begin(Canvas target, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool unrecorded = false)
 		{

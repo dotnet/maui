@@ -215,6 +215,13 @@ namespace Microsoft.Maui.Graphics.Platform
 					throw new ArgumentOutOfRangeException(nameof(value));
 				if (_blendRenderer is null && _canvas is not null && value != BlendMode.Normal)
 					throw new InvalidOperationException("The drawable opted out of blend-mode recording.");
+				if (value != BlendMode.Normal && _blendRenderer is { IsUnrecorded: true } renderer)
+				{
+					// Without the drawable's earlier draws, modes such as Clear or Copy would act on whatever is
+					// behind the view. Draw this frame normally; the view records the next one and blends correctly.
+					renderer.MarkBlendModeUsed();
+					value = BlendMode.Normal;
+				}
 				CurrentState.BlendOverride = value;
 			}
 		}

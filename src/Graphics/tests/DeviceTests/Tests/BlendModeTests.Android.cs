@@ -237,10 +237,10 @@ public class BlendModeTests
 		Assert.Equal(AColor.Green, new AColor(recorded[6 * 12 + 9]));
 
 		// An unrecorded draw can't isolate a late blend mode from the content behind the view,
-		// so blue multiplies onto the green background once, and the view records from then on.
+		// so it draws blue with normal blending once, and the view records from then on.
 		drawable.Multiply = true;
 		var unrecorded = Render(view);
-		Assert.NotEqual(AColor.Blue, new AColor(unrecorded[6 * 12 + 9]));
+		Assert.Equal(AColor.Blue, new AColor(unrecorded[6 * 12 + 9]));
 
 		using var fresh = new PlatformGraphicsView(context, drawable);
 		fresh.Layout(0, 0, 12, 12);
@@ -252,6 +252,15 @@ public class BlendModeTests
 		Render(view);
 		drawable.Multiply = true;
 		Assert.Equal(expected, Render(view));
+
+		// A destructive mode in an unrecorded draw must not clear the content behind the view.
+		drawable.Multiply = false;
+		using var clearing = new PlatformGraphicsView(context, drawable);
+		clearing.Layout(0, 0, 12, 12);
+		Render(clearing);
+		drawable.Mode = BlendMode.Clear;
+		drawable.Multiply = true;
+		Assert.Equal(AColor.Blue, new AColor(Render(clearing)[6 * 12 + 9]));
 
 		static int[] Render(PlatformGraphicsView view)
 		{
@@ -289,6 +298,8 @@ public class BlendModeTests
 	{
 		public bool Multiply { get; set; }
 
+		public BlendMode Mode { get; set; } = BlendMode.Multiply;
+
 		public void Draw(ICanvas canvas, RectF bounds)
 		{
 			canvas.FillColor = Colors.Red;
@@ -297,7 +308,7 @@ public class BlendModeTests
 				return;
 
 			// Within the view's own content, multiplying onto transparent pixels keeps the source color.
-			canvas.BlendMode = BlendMode.Multiply;
+			canvas.BlendMode = Mode;
 			canvas.FillColor = Colors.Blue;
 			canvas.FillRectangle(bounds.Width / 2, 0, bounds.Width / 2, bounds.Height);
 		}

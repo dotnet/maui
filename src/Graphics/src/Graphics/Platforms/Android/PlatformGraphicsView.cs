@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		// Recording lets a late blend mode composite only with the drawable's earlier draws, but costs a new
 		// Android Picture and its recording canvas on every draw. Once a recorded draw of a drawable type used
 		// no blend mode, later draws of that type go straight to the Android canvas. If such a draw does use a
-		// blend mode, that frame blends with the content behind the view, and the view records from then on.
+		// blend mode, that frame draws it as normal blending, and the view records and redraws from then on.
 		Type _unblendedDrawableType;
 		bool _alwaysRecord;
 

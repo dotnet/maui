@@ -594,12 +594,13 @@ namespace Microsoft.Maui.Graphics.Platform
 			readonly int[] _colors;
 			readonly float[] _stops;
 
-			// The shader is shared by every paint and state that uses this gradient, possibly on other threads,
-			// so it's never disposed explicitly; the GC releases it with the last reference. It's published
-			// together with its scale so a concurrent reader never pairs a shader with another scale.
+			// The shader is shared by every paint and state that uses this gradient on the thread that created it,
+			// so it's never disposed explicitly; the GC releases it with the last reference. Android creates a
+			// shader's native object lazily without synchronization, so other threads get their own shader.
+			// It's published together with its scale and thread so a reader never pairs it with another scale.
 			ScaledShader _shader;
 
-			sealed record ScaledShader(Shader Shader, float ScaleX, float ScaleY);
+			sealed record ScaledShader(Shader Shader, float ScaleX, float ScaleY, int ThreadId);
 
 			internal static FillGradient Get(GradientPaint paint, RectF bounds, float alpha, (float X, float Y) boundsScale)
 			{
@@ -682,13 +683,14 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			internal Shader GetShader(float sx, float sy)
 			{
+				int threadId = Environment.CurrentManagedThreadId;
 				var cached = _shader;
-				if (cached is not null && cached.ScaleX == sx && cached.ScaleY == sy)
+				if (cached is not null && cached.ThreadId == threadId && cached.ScaleX == sx && cached.ScaleY == sy)
 					return cached.Shader;
 
 				var shader = CreateShader(sx, sy);
-				if (shader is not null)
-					_shader = new ScaledShader(shader, sx, sy);
+				if (shader is not null && (cached is null || cached.ThreadId == threadId))
+					_shader = new ScaledShader(shader, sx, sy, threadId);
 
 				return shader;
 			}
