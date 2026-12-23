@@ -1,3 +1,4 @@
+using System;
 using Android.Content;
 using Android.Content.Res;
 using Android.Views;
@@ -18,6 +19,7 @@ namespace Microsoft.Maui.Handlers
 
 		MauiSearchView? _platformSearchView;
 		bool _updatingQuery;
+		Action? _updateQueryEditorSelection;
 
 		public EditText? QueryEditor => _platformSearchView?._queryEditor;
 
@@ -335,26 +337,28 @@ namespace Microsoft.Maui.Handlers
 				((IViewHandler)this).PlatformView is not SearchView)
 				return;
 
-			QueryEditor?.Post(() =>
+			QueryEditor?.Post(_updateQueryEditorSelection ??= UpdateQueryEditorSelection);
+		}
+
+		void UpdateQueryEditorSelection()
+		{
+			if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
+				((IViewHandler)this).PlatformView is SearchView &&
+				QueryEditor is EditText queryEditor)
 			{
-				if (((IViewHandler)this).VirtualView is ISearchBar searchBar &&
-					((IViewHandler)this).PlatformView is SearchView &&
-					QueryEditor is EditText queryEditor)
+				var cursorPosition = queryEditor.GetCursorPosition();
+				var selectedTextLength = queryEditor.GetSelectedTextLength();
+
+				if (searchBar.CursorPosition != cursorPosition)
 				{
-					var cursorPosition = queryEditor.GetCursorPosition();
-					var selectedTextLength = queryEditor.GetSelectedTextLength();
-
-					if (searchBar.CursorPosition != cursorPosition)
-					{
-						searchBar.CursorPosition = cursorPosition;
-					}
-
-					if (searchBar.SelectionLength != selectedTextLength)
-					{
-						searchBar.SelectionLength = selectedTextLength;
-					}
+					searchBar.CursorPosition = cursorPosition;
 				}
-			});
+
+				if (searchBar.SelectionLength != selectedTextLength)
+				{
+					searchBar.SelectionLength = selectedTextLength;
+				}
+			}
 		}
 
 		class QueryEditorTouchListener : Java.Lang.Object, AView.IOnTouchListener
