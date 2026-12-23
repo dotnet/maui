@@ -43,6 +43,13 @@ namespace Microsoft.Maui.Layouts
 				}
 
 				var cell = _gridStructure.GetCellBoundsFor(view, bounds.Left, bounds.Top);
+
+				if (!_gridStructure.WasMeasured(view))
+				{
+					// The view became visible after the measure pass and has no desired size yet
+					view.Measure(cell.Width, cell.Height);
+				}
+
 				view.Arrange(cell);
 			}
 
@@ -213,6 +220,7 @@ namespace Microsoft.Maui.Layouts
 					for (int columnIndex = column; columnIndex < column + columnSpan; columnIndex++)
 					{
 						columnGridLengthType |= ToGridLengthType(_columns[columnIndex].GridLength.GridUnitType);
+						_columns[columnIndex].HasContent = true;
 					}
 
 					var row = _grid.GetRow(view).Clamp(0, _rows.Length - 1);
@@ -223,6 +231,7 @@ namespace Microsoft.Maui.Layouts
 					for (int rowIndex = row; rowIndex < row + rowSpan; rowIndex++)
 					{
 						rowGridLengthType |= ToGridLengthType(_rows[rowIndex].GridLength.GridUnitType);
+						_rows[rowIndex].HasContent = true;
 					}
 
 					var cell = new Cell(n, row, column, rowSpan, columnSpan, columnGridLengthType, rowGridLengthType);
@@ -245,6 +254,16 @@ namespace Microsoft.Maui.Layouts
 					// We have enough information to go ahead and work out the sizes of the * rows
 					ResolveStarRows(_gridHeightConstraint);
 				}
+			}
+
+			public bool WasMeasured(IView view)
+			{
+				if (_childrenToLayOut.Length == _grid.Count)
+				{
+					return true;
+				}
+
+				return Array.IndexOf(_childrenToLayOut, view) >= 0;
 			}
 
 			public Rect GetCellBoundsFor(IView view, double xOffset, double yOffset)
@@ -760,6 +779,102 @@ namespace Microsoft.Maui.Layouts
 			{
 				MinimizeStarRows();
 				MinimizeStarColumns();
+
+				if (_rowStarCount > 0 && !double.IsInfinity(_gridHeightConstraint)
+					&& (Dimension.IsExplicitSet(_explicitGridHeight) || _grid.VerticalLayoutAlignment == LayoutAlignment.Fill)
+					&& HasEmptyStarAndOccupiedStar(_rows))
+				{
+					NormalizeStarMinimums(_rows, isColumn: false);
+				}
+
+				if (_columnStarCount > 0 && !double.IsInfinity(_gridWidthConstraint)
+					&& (Dimension.IsExplicitSet(_explicitGridWidth) || _grid.HorizontalLayoutAlignment == LayoutAlignment.Fill)
+					&& HasEmptyStarAndOccupiedStar(_columns))
+				{
+					NormalizeStarMinimums(_columns, isColumn: true);
+				}
+			}
+
+			static bool HasEmptyStarAndOccupiedStar(Definition[] definitions)
+			{
+				bool hasEmptyStar = false;
+				bool hasOccupiedStar = false;
+
+				for (int definitionIndex = 0; definitionIndex < definitions.Length; definitionIndex++)
+				{
+					if (!definitions[definitionIndex].IsStar || definitions[definitionIndex].GridLength.Value == 0)
+					{
+						continue;
+					}
+
+					hasOccupiedStar |= definitions[definitionIndex].HasContent;
+					hasEmptyStar |= !definitions[definitionIndex].HasContent;
+
+					if (hasEmptyStar && hasOccupiedStar)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			void NormalizeStarMinimums(Definition[] definitions, bool isColumn)
+			{
+				double minimumStarSize = 0;
+				double spacing = isColumn ? _columnSpacing : _rowSpacing;
+				double constraint = isColumn ? _gridWidthConstraint : _gridHeightConstraint;
+				double padding = isColumn ? _padding.HorizontalThickness : _padding.VerticalThickness;
+				double starCount = isColumn ? _columnStarCount : _rowStarCount;
+				// Auto spans can grow after star sizes were initially resolved.
+				double maximumStarSize = Math.Max(0, ComputeStarSizeForTarget(constraint - padding, definitions, spacing, starCount));
+
+				for (int n = 0; n < _cells.Length; n++)
+				{
+					var cell = _cells[n];
+					if (isColumn ? !cell.IsColumnSpanStar : !cell.IsRowSpanStar)
+					{
+						continue;
+					}
+
+					int start = isColumn ? cell.Column : cell.Row;
+					int span = isColumn ? cell.ColumnSpan : cell.RowSpan;
+					var desiredSize = _childrenToLayOut[cell.ViewIndex].DesiredSize;
+					double required = Math.Min(constraint, isColumn ? desiredSize.Width : desiredSize.Height) - spacing * (span - 1);
+					double starWeight = 0;
+
+					for (int index = start; index < start + span; index++)
+					{
+						var definition = definitions[index];
+						if (definition.IsStar)
+						{
+							starWeight += definition.GridLength.Value;
+						}
+						else
+						{
+							required -= definition.Size;
+						}
+					}
+
+					if (starWeight > 0)
+					{
+						// A spanning child's requirement is shared by the combined star weight.
+						minimumStarSize = Math.Max(minimumStarSize, required / starWeight);
+					}
+				}
+
+				minimumStarSize = Math.Min(minimumStarSize, maximumStarSize);
+
+				// Include empty stars in the measured minimum so arranging at that size
+				// can preserve the star ratios without shrinking occupied cells.
+				for (int n = 0; n < definitions.Length; n++)
+				{
+					var definition = definitions[n];
+					if (definition.IsStar)
+					{
+						definition.MinimumSize = minimumStarSize * definition.GridLength.Value;
+					}
+				}
 			}
 
 			void MinimizeStarRows()
@@ -909,6 +1024,7 @@ namespace Microsoft.Maui.Layouts
 					// each star row/column do not exceed the value for starSize at the arranged size 
 					// (which may be smaller than the measured size)
 					EnsureSizeLimit(definitions, starSize);
+					currentSize = SumDefinitions(definitions, spacing, minimize: true);
 				}
 
 				// Inflate the stars so that we fill up the space at this size
@@ -1255,6 +1371,8 @@ namespace Microsoft.Maui.Layouts
 		{
 			readonly GridLength _gridLength;
 			private double _size;
+
+			public bool HasContent { get; set; }
 
 			/// <summary>
 			/// The current size of this definition

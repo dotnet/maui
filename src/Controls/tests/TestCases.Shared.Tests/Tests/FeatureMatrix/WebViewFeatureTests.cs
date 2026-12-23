@@ -576,7 +576,7 @@ public class WebViewFeatureTests : _GalleryUITest
 	void FollowExampleLink() =>
 		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
 
-#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/29812	
+#if TEST_FAILS_ON_WINDOWS // No Windows screenshot baseline; the Windows device test covers adding Shadow after navigation.
 	[Test, Order(23)]
 	public void VerifyWebViewWithShadow()
 	{

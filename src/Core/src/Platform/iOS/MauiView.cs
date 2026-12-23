@@ -262,6 +262,13 @@ namespace Microsoft.Maui.Platform
 				return 0;
 			}
 
+			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
+			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
+				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
+			{
+				return 0;
+			}
+
 			// Handle SoftInput specifically - only apply padding when keyboard is actually showing
 			if (edge == 3 && SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{

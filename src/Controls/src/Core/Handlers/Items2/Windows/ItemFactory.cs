@@ -14,14 +14,14 @@ using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
 /// Element factory that creates, recycles, and manages <see cref="ItemContainer"/> elements
-/// for the WinUI ItemsView/ItemsRepeater, using a template-keyed recycle pool.
+/// for the WinUI ItemsView/ItemsRepeater, using a recycle pool keyed by template and role.
 /// </summary>
 internal partial class ItemFactory(ItemsView view) : IElementFactory
 {
 	// WinUI retains this factory through COM; it must not own the MAUI view.
 	readonly WeakReference<ItemsView> _view = new(view);
 	// Keep recycled views alive only while their owner is alive, not while WinUI retains the factory.
-	readonly ConditionalWeakTable<ItemsView, Dictionary<DataTemplate, List<ItemContainer>>> _recyclePools = new();
+	readonly ConditionalWeakTable<ItemsView, Dictionary<(DataTemplate Template, bool IsHeaderOrFooter), List<ItemContainer>>> _recyclePools = new();
 
 	/// <summary>
 	/// A minimal ControlTemplate for ItemContainer that contains no selection visuals
@@ -32,11 +32,6 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	static Microsoft.UI.Xaml.Controls.ControlTemplate NonSelectableItemContainerTemplate =>
 		(Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Application.Current.Resources["NonSelectableItemContainerTemplate"];
 
-	/// <summary>
-	/// Caches the default ItemContainer template so it can be restored
-	/// when a header/footer container is recycled for a regular item.
-	/// </summary>
-	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
 	internal static readonly BindableProperty OriginTemplateProperty =
 		BindableProperty.CreateAttached(
 			"OriginTemplate", typeof(DataTemplate), typeof(ItemFactory), null);
@@ -69,8 +64,9 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 			ItemContainer? container = null;
 			ElementWrapper? wrapper = null;
+			bool isHeaderOrFooter = templateContext.IsHeader || templateContext.IsFooter;
 
-			if (recyclePool.TryGetValue(template, out var itemContainers))
+			if (recyclePool.TryGetValue((template, isHeaderOrFooter), out var itemContainers))
 			{
 				if (itemContainers.Count > 0)
 				{
@@ -89,7 +85,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				var viewContent = template.CreateContent() as View;
 				if (itemsView.Handler?.MauiContext is not null && viewContent is not null)
 				{
-					wrapper = new ElementWrapper(itemsView.Handler.MauiContext);
+					wrapper = new ElementWrapper(itemsView.Handler.MauiContext) { IsHeaderOrFooter = isHeaderOrFooter };
 					wrapper.HorizontalAlignment = viewContent.HorizontalOptions.Alignment switch
 					{
 						LayoutAlignment.Start => HorizontalAlignment.Left,
@@ -122,7 +118,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				// For regular data items a null entry must stay null so the cell renders
 				// blank — matching CV1 behaviour and avoiding the parent viewmodel leaking
 				// into the cell when the source contains null elements.
-				view.BindingContext = (templateContext.IsHeader || templateContext.IsFooter)
+				view.BindingContext = isHeaderOrFooter
 					? (templateContext.Item ?? itemsView.BindingContext)
 					: templateContext.Item;
 				wrapper.UpdateAccessibilityView();
@@ -170,10 +166,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			// the ItemContainer's ControlTemplate to one that has no checkbox
 			// or selection visuals. This is stable across all selection modes
 			// and visual state transitions.
-			// Must be set every time to handle recycled containers correctly.
 			if (wrapper is not null)
 			{
-				var isHeaderOrFooter = templateContext.IsHeader || templateContext.IsFooter;
 				container.IsTabStop = true;
 
 				if (wrapper.VirtualView is View semanticView)
@@ -201,26 +195,12 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 					}
 				}
 
-				// Refresh the flag from the current context for both new and recycled wrappers.
-				// The pool is keyed by DataTemplate, so a recycled container can be reused for
-				// different purposes (header vs. item) if they share the same template. Without
-				// refreshing, the wrapper keeps its original role, causing incorrect template or
-				// selectability behavior.
-				wrapper.IsHeaderOrFooter = isHeaderOrFooter;
 				if (isHeaderOrFooter)
 				{
-					// Cache the default template once for later restoration
-					_defaultItemContainerTemplate ??= container.Template;
 					container.Template = NonSelectableItemContainerTemplate;
 				}
 				else
 				{
-					// Restore the default template for regular items (recycled from header/footer)
-					if (_defaultItemContainerTemplate is not null && container.Template == NonSelectableItemContainerTemplate)
-					{
-						container.Template = _defaultItemContainerTemplate;
-					}
-
 					// When in multi-select mode, push content right so it doesn't
 					// overlap the WinUI ItemContainer checkbox.
 					bool isMultiSelect = itemsView.Handler?.PlatformView is WItemsView platformView
@@ -243,7 +223,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	}
 
 	/// <summary>
-	/// Returns an element to the recycle pool, keyed by its original <see cref="DataTemplate"/>.
+	/// Returns an element to the recycle pool under its original template and role.
 	/// </summary>
 	public void RecycleElement(ElementFactoryRecycleArgs args)
 	{
@@ -282,15 +262,16 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 		}
 
 		var recyclePool = _recyclePools.GetOrCreateValue(itemsView);
-		if (template != null && item is not null)
+		if (template != null && item is not null && wrapper is not null)
 		{
-			if (recyclePool.TryGetValue(template, out var itemContainers))
+			var key = (template, wrapper.IsHeaderOrFooter);
+			if (recyclePool.TryGetValue(key, out var itemContainers))
 			{
 				itemContainers.Add(item);
 			}
 			else
 			{
-				recyclePool[template] = new List<ItemContainer> { item };
+				recyclePool[key] = new List<ItemContainer> { item };
 			}
 		}
 
@@ -501,14 +482,17 @@ internal partial class ElementWrapper : ContentControl
 
 			var platformView = VirtualView.ToPlatform(_context);
 			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
-			Content = CreateViewHost(VirtualView, platformView);
+			Content = CreateViewHost(VirtualView, platformView, isSupplementary: IsHeaderOrFooter);
 			UpdateAccessibilityView();
 		}
 	}
 
 	internal static FrameworkElement CreateViewHost(IView view, FrameworkElement platformView, bool isSupplementary = false, FrameworkElement? previousHost = null)
 	{
-		if (view is ICrossPlatformLayout ||
+		// Item templates need MAUI Arrange to populate a root ContentView's Frame before gesture callbacks read it.
+		// Supplementary views already receive their MAUI margin through the native host.
+		bool arrangeContentView = !isSupplementary && view is ContentView;
+		if ((!arrangeContentView && view is ICrossPlatformLayout) ||
 			view.Handler is not IViewHandler handler ||
 			!ReferenceEquals(handler.ContainerView ?? handler.PlatformView, platformView))
 		{
@@ -526,10 +510,10 @@ internal partial class ElementWrapper : ContentControl
 			return existingHost;
 		}
 
-		var host = new ItemContentPanel(platformView);
-		if (isSupplementary && handler.PlatformView is FrameworkElement nativeView)
+		var host = new ItemContentPanel(platformView, arrangeContentView ? view : null);
+		if ((isSupplementary || arrangeContentView) && handler.PlatformView is FrameworkElement nativeView)
 		{
-			// A collapsed supplementary view must not leave the host's margin behind.
+			// Collapse the host as well so neither native nor MAUI layout adds a margin.
 			host.SetBinding(VisibilityProperty, new WBinding
 			{
 				Source = nativeView,
@@ -575,13 +559,35 @@ internal partial class ElementWrapper : ContentControl
 	sealed partial class ItemContentPanel : WGrid
 	{
 		readonly UIElementCollection _children;
+		readonly IView? _arrangedView;
 
-		internal ItemContentPanel(FrameworkElement platformView)
+		internal ItemContentPanel(FrameworkElement platformView, IView? arrangedView = null)
 		{
+			_arrangedView = arrangedView;
 #pragma warning disable RS0030 // Cache the Children collection for this WinUI Grid.
 			_children = Children;
 #pragma warning restore RS0030 // Do not use banned APIs
 			_children.Add(platformView);
+		}
+
+		protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Measure(availableSize.Width, availableSize.Height).ToPlatform();
+			}
+
+			return base.MeasureOverride(availableSize);
+		}
+
+		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, finalSize.Width, finalSize.Height)).ToPlatform();
+			}
+
+			return base.ArrangeOverride(finalSize);
 		}
 
 		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;

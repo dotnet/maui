@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(!indicator.IsAnimating || indicator.Hidden))
 				{
 					handler.UpdateValue(nameof(IActivityIndicator.IsRunning));
+					// Reapply app visibility mappings after IsRunning resets native Hidden.
+					handler.UpdateValue(nameof(IActivityIndicator.Visibility));
 				}
 
 				return;
@@ -36,7 +38,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var children = element.GetVisualChildren();
+#pragma warning disable CS0618 // Compatibility layouts return a snapshot from GetVisualChildren.
+			var children = element is Microsoft.Maui.Controls.Compatibility.Layout layout
+				? layout.VisualChildrenForTraversal
+				: element.GetVisualChildren();
+#pragma warning restore CS0618
 			for (var i = 0; i < children.Count; i++)
 				ResumeActivityIndicators(children[i]);
 		}

@@ -1,10 +1,12 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Threading.Tasks;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Widget;
+using AndroidX.AppCompat.Graphics.Drawable;
 using Google.Android.Material.Slider;
 
 namespace Microsoft.Maui.Platform
@@ -193,15 +195,32 @@ namespace Microsoft.Maui.Platform
 
 				if (mSlider.IsAlive() && thumbDrawable is not null)
 				{
-					if (slider.ThumbColor is not null)
+					if (thumbDrawable is DrawableWrapperCompat { Drawable: BitmapDrawable { Bitmap: { } sourceBitmap } })
 					{
-						// Mutate the drawable to avoid affecting other instances
-						thumbDrawable = thumbDrawable.Mutate();
-						thumbDrawable.SetColorFilter(slider.ThumbColor.ToPlatform(), FilterMode.SrcIn);
+						// Material clones the drawable via constant state. Give it pixels that outlive Glide's request.
+						using var sourceResult = result;
+						using var bitmap = sourceBitmap.Copy(Bitmap.Config.Argb8888!, false)
+							?? throw new InvalidOperationException("Unable to copy the slider thumb bitmap.");
+						using var ownedDrawable = new BitmapDrawable(context.Resources, bitmap);
+						SetCustomThumbDrawable(mSlider, slider, ownedDrawable);
 					}
-					mSlider.SetCustomThumbDrawable(thumbDrawable);
+					else
+					{
+						SetCustomThumbDrawable(mSlider, slider, thumbDrawable);
+					}
 				}
 			}
+		}
+
+		static void SetCustomThumbDrawable(Slider platformSlider, ISlider slider, Drawable drawable)
+		{
+			if (slider.ThumbColor is not null)
+			{
+				drawable = drawable.Mutate();
+				drawable.SetColorFilter(slider.ThumbColor.ToPlatform(), FilterMode.SrcIn);
+			}
+
+			platformSlider.SetCustomThumbDrawable(drawable);
 		}
 	}
 }

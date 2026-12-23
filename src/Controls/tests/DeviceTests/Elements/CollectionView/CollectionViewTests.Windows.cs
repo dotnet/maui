@@ -174,6 +174,173 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView ContentView has valid dimensions during tap gesture (issue #32587)")]
+		public async Task ContentViewInCollectionViewTemplateHasSizeDuringTapGesture()
+		{
+			SetupBuilder();
+
+			var tapSize = new Size(double.NaN, double.NaN);
+			var tap = new TapGestureRecognizer();
+			var contentView = new ContentView
+			{
+				WidthRequest = 120,
+				HeightRequest = 80,
+				Content = new Label { Text = "Tap target" },
+				GestureRecognizers = { tap }
+			};
+			tap.Tapped += (_, _) => tapSize = new Size(contentView.Width, contentView.Height);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => contentView)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+			{
+				await AssertEventually(() =>
+					contentView.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+
+				// Dispatch through the gesture recognizer after the template root is arranged, then
+				// capture the MAUI bounds from inside Tapped rather than inspecting them afterward.
+				tap.SendTapped(contentView);
+
+				Assert.True(tapSize.Width > 0, $"Expected ContentView.Width to be positive during Tapped; got {tapSize.Width}.");
+				Assert.True(tapSize.Height > 0, $"Expected ContentView.Height to be positive during Tapped; got {tapSize.Height}.");
+			});
+		}
+
+		[Fact(DisplayName = "CollectionView2 ContentView has valid dimensions during tap gesture (issue #32587)")]
+		public async Task ContentViewInCollectionView2TemplateHasSizeDuringTapGesture()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var tapSize = new Size(double.NaN, double.NaN);
+			var tap = new TapGestureRecognizer();
+			var contentView = new ContentView
+			{
+				WidthRequest = 120,
+				HeightRequest = 80,
+				Content = new Label { Text = "Tap target" },
+				GestureRecognizers = { tap }
+			};
+			tap.Tapped += (_, _) => tapSize = new Size(contentView.Width, contentView.Height);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => contentView)
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async _ =>
+			{
+				await AssertEventually(() =>
+					contentView.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 });
+
+				tap.SendTapped(contentView);
+
+				Assert.True(tapSize.Width > 0, $"Expected ContentView.Width to be positive during Tapped; got {tapSize.Width}.");
+				Assert.True(tapSize.Height > 0, $"Expected ContentView.Height to be positive during Tapped; got {tapSize.Height}.");
+			});
+		}
+
+		[Fact(DisplayName = "CollectionView2 applies header ContentView margin once")]
+		public async Task CollectionView2AppliesHeaderContentViewMarginOnce()
+		{
+			SetupBuilderCollectionView2();
+
+			var header = new ContentView
+			{
+				HeightRequest = 40,
+				Margin = new Thickness(0, 12, 0, 12),
+				Content = new Label { Text = "Header" }
+			};
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				Header = header,
+				ItemsSource = new[] { "item" },
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var scrollViewer = Assert.IsType<UI.Xaml.Controls.ScrollViewer>(
+					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>());
+				UI.Xaml.Controls.ItemContainer firstItem = null;
+
+				await AssertEventually(() =>
+				{
+					firstItem = handler.PlatformView.GetChildren<UI.Xaml.Controls.ItemContainer>()
+						.FirstOrDefault(item => item.IsLoaded && item.ActualHeight > 0);
+					return firstItem is not null;
+				});
+
+				var realizedFirstItem = Assert.IsType<UI.Xaml.Controls.ItemContainer>(firstItem);
+				var firstItemTop = realizedFirstItem.TransformToVisual(scrollViewer).TransformPoint(default).Y;
+				var expectedTop = header.HeightRequest + header.Margin.VerticalThickness;
+				Assert.Equal(expectedTop, firstItemTop, 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollapsedContentViewItemDoesNotMeasureItsMargin(bool useCollectionView2)
+		{
+			if (useCollectionView2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			var row = new ContentView
+			{
+				HeightRequest = 40,
+				Margin = new Thickness(0, 8),
+				Content = new Label { Text = "Item" },
+			};
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				ItemsSource = new[] { "item" },
+				ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems,
+				ItemTemplate = new Controls.DataTemplate(() => row),
+			};
+
+			async Task VerifyLayout()
+			{
+				await AssertEventually(() => row.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualHeight: > 0 });
+				var native = Assert.IsAssignableFrom<FrameworkElement>(row.Handler.PlatformView);
+				var host = Assert.IsAssignableFrom<FrameworkElement>(UI.Xaml.Media.VisualTreeHelper.GetParent(native));
+				var constraint = new global::Windows.Foundation.Size(300, double.PositiveInfinity);
+				host.Measure(constraint);
+				var visibleHeight = host.DesiredSize.Height;
+				Assert.True(visibleHeight > 0);
+
+				row.IsVisible = false;
+				host.Measure(constraint);
+				Assert.Equal(0d, host.DesiredSize.Height);
+
+				row.IsVisible = true;
+				host.Measure(constraint);
+				Assert.Equal(visibleHeight, host.DesiredSize.Height);
+			}
+
+			if (useCollectionView2)
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ => VerifyLayout());
+			else
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, _ => VerifyLayout());
+		}
+
 		[Theory]
 		[InlineData("Empty", false, false)]
 		[InlineData("Empty", false, true)]
@@ -993,6 +1160,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CollectionView2RecyclesSharedContentViewTemplateOnlyWithinItsRole(bool footerFirst)
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var template = new Controls.DataTemplate(() => new ContentView());
+				var collectionView = new CollectionView { IsGrouped = true, ItemTemplate = template, GroupFooterTemplate = template };
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				try
+				{
+					var first = RecycleForRole(footerFirst);
+					var second = RecycleForRole(!footerFirst);
+
+					Assert.NotSame(first, second);
+					Assert.Same(first, RecycleForRole(footerFirst));
+					Assert.Same(second, RecycleForRole(!footerFirst));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				UIElement RecycleForRole(bool isFooter)
+				{
+					var element = factory.GetElement(new ElementFactoryGetArgs
+					{
+						Data = new ItemTemplateContext2(template, new object(), collectionView, isFooter: isFooter),
+					});
+					Assert.IsType<UI.Xaml.Controls.ItemContainer>(element);
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = element });
+					return element;
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(null, "Normal")]
 		[InlineData("CommonStates", "Disabled")]
 		[InlineData("AvailabilityStates", "Normal")]
@@ -1178,6 +1384,46 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(secondContainer, secondView.Parent);
 					Assert.Same(secondMauiContext, secondView.Handler.MauiContext);
 					Assert.Null(firstView.Parent);
+				}
+				finally
+				{
+					listView.Header = null;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task LegacyCollectionViewReparentsSharedContentViewTemplateBetweenRowAndFooter()
+		{
+			SetupBuilder();
+			var template = new Controls.DataTemplate(() => new ContentView { HeightRequest = 40, Content = new Label { Text = "Item" } });
+			var collectionView = new CollectionView { IsGrouped = true, ItemTemplate = template, GroupFooterTemplate = template };
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = Assert.IsType<FormsListView>(handler.PlatformView);
+				var footerItem = new object();
+				var nativeRow = new ItemContentControl
+				{
+					DataContext = new ItemTemplateContext(template, new object(), collectionView, mauiContext: handler.MauiContext),
+				};
+				listView.Header = nativeRow;
+				try
+				{
+					var row = Assert.IsType<ContentView>(nativeRow.GetVisualElement());
+					var native = Assert.IsAssignableFrom<FrameworkElement>(row.Handler.PlatformView);
+					var rowHost = Assert.IsAssignableFrom<FrameworkElement>(nativeRow.Content);
+					await AssertEventually(() => native.IsLoaded && ReferenceEquals(UI.Xaml.Media.VisualTreeHelper.GetParent(native), rowHost));
+
+					nativeRow.DataContext = new GroupFooterItemTemplateContext(template, footerItem, collectionView, mauiContext: handler.MauiContext);
+					Assert.Same(row, nativeRow.GetVisualElement());
+					Assert.Same(native, nativeRow.Content);
+					await AssertEventually(() => native.IsLoaded && native.GetParentOfType<ItemContentControl>() == nativeRow);
+
+					nativeRow.DataContext = new ItemTemplateContext(template, footerItem, collectionView, mauiContext: handler.MauiContext);
+					var reboundHost = Assert.IsAssignableFrom<FrameworkElement>(nativeRow.Content);
+					Assert.NotSame(native, reboundHost);
+					Assert.Same(row, nativeRow.GetVisualElement());
+					await AssertEventually(() => native.IsLoaded && ReferenceEquals(UI.Xaml.Media.VisualTreeHelper.GetParent(native), reboundHost));
 				}
 				finally
 				{
@@ -3422,6 +3668,72 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(context, footer.BindingContext);
 				Assert.Equal(0, lostContext);
 				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		public async Task CollectionViewEmptyViewIsArrangedBetweenHeaderAndFooter(bool grid, bool horizontal, bool templates)
+		{
+			SetupBuilder();
+
+			var header = new Label { Text = "Header", HeightRequest = 50, WidthRequest = 50 };
+			var footer = new Label { Text = "Footer", HeightRequest = 50, WidthRequest = 50 };
+			var emptyView = new Label { Text = "Empty" };
+			var orientation = horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical;
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				Header = header,
+				Footer = footer,
+				EmptyView = emptyView,
+				ItemsSource = null,
+				ItemsLayout = grid ? new GridItemsLayout(2, orientation) : new LinearItemsLayout(orientation),
+			};
+
+			if (templates)
+			{
+				collectionView.Header = new object();
+				collectionView.HeaderTemplate = new Controls.DataTemplate(() =>
+					header = new Label { Text = "Header", HeightRequest = 50, WidthRequest = 50 });
+				collectionView.Footer = new object();
+				collectionView.FooterTemplate = new Controls.DataTemplate(() =>
+					footer = new Label { Text = "Footer", HeightRequest = 50, WidthRequest = 50 });
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var listView = handler.PlatformView;
+				await AssertEventually(() => listView.IsLoaded && emptyView.Handler?.PlatformView is FrameworkElement { ActualHeight: > 0 });
+
+				Rect Bounds(View view)
+				{
+					var element = (FrameworkElement)view.Handler.PlatformView;
+					var bounds = element.TransformToVisual(listView).TransformBounds(
+						new global::Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+					return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+				}
+
+				void AssertEmptyViewBounds()
+				{
+					listView.UpdateLayout();
+					var headerBounds = Bounds(header);
+					var emptyBounds = Bounds(emptyView);
+					var footerBounds = Bounds(footer);
+
+					Assert.True(emptyBounds.Width > 0 && emptyBounds.Height > 0, $"EmptyView is not visible: {emptyBounds}");
+					Assert.True(horizontal ? emptyBounds.Left >= headerBounds.Right - 1 : emptyBounds.Top >= headerBounds.Bottom - 1,
+						$"EmptyView {emptyBounds} overlaps header {headerBounds}");
+					Assert.True(horizontal ? emptyBounds.Right <= footerBounds.Left + 1 : emptyBounds.Bottom <= footerBounds.Top + 1,
+						$"EmptyView {emptyBounds} overlaps footer {footerBounds}");
+				}
+
+				AssertEmptyViewBounds();
 			});
 		}
 

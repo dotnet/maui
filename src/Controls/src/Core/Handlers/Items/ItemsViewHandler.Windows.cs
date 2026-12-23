@@ -412,6 +412,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
+				if (_formsEmptyView is not null)
+				{
+					RemoveEmptyView();
+					_formsEmptyView.Handler?.DisconnectHandler();
+					_formsEmptyView = null;
+				}
+
 				_emptyView = new TextBlock
 				{
 					HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
