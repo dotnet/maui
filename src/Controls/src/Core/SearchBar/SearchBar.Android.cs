@@ -1,6 +1,4 @@
 ﻿#nullable disable
-using System;
-using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 
 namespace Microsoft.Maui.Controls
@@ -12,40 +10,18 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapText(ISearchBarHandler handler, SearchBar searchBar)
 		{
-			var query = TextTransformUtilities.GetTransformedText(searchBar.Text, searchBar.TextTransform);
-			SearchBarHandler.UpdateTextAndClearButtonVisibility(handler, searchBar, query);
+			Platform.SearchViewExtensions.UpdateText(handler.PlatformView, searchBar);
 		}
 
 		// Material3 specific overload for SearchBarHandler2
 		public static void MapText(SearchBarHandler2 handler, SearchBar searchBar)
 		{
-			IElementHandler elementHandler = handler;
-			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
-				elementHandler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
-				platformView.EditText is not { } editor)
+			if (handler.PlatformView?.EditText is null)
 			{
 				return;
 			}
 
-			var attachmentVersion = handler.AttachmentVersion;
-			var textVersion = handler.TextChangeVersion;
-			var (oldText, newText) = Platform.EditTextExtensions.GetTexts(editor, searchBar.Text, searchBar);
-			if (oldText != newText)
-			{
-				handler.SetQueryText(editor, newText);
-
-				// Native text callbacks can replace the attachment or edit before selection is updated.
-				if (!IsCurrentAttachment() || unchecked(handler.TextChangeVersion - textVersion) > 1)
-					return;
-
-				editor.SetSelection(Math.Min(newText.Length, editor.Length()));
-			}
-
-			if (IsCurrentAttachment())
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-
-			bool IsCurrentAttachment() => handler.AttachmentVersion == attachmentVersion &&
-				ReferenceEquals(platformView.EditText, editor);
+			Platform.EditTextExtensions.UpdateText(handler.PlatformView.EditText, searchBar);
 		}
 	}
 }
