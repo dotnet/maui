@@ -86,6 +86,24 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			}
 		});
 
+		// The default WindowStateManager uses the first application scene. Its window may
+		// belong to a background scene, or be missing when that scene is windowless.
+		[Theory]
+		[InlineData(UISceneActivationState.Background, true)]
+		[InlineData(UISceneActivationState.ForegroundActive, false)]
+		public Task App_Theme_Prefers_Foreground_Scene_With_Window(UISceneActivationState firstState, bool firstHasWindow) => Utils.OnMainThread(() =>
+		{
+			var mainStyle = UIScreen.MainScreen.TraitCollection.UserInterfaceStyle;
+			var foregroundStyle = mainStyle == UIUserInterfaceStyle.Dark ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Dark;
+			var first = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(mainStyle)), firstState, firstHasWindow);
+			var foreground = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(foregroundStyle)), UISceneActivationState.ForegroundActive, hasWindow: true);
+			var current = firstHasWindow ? first : null;
+
+			var screen = AppInfoImplementation.GetThemeScreen(current, new[] { first, foreground });
+
+			Assert.Equal(foregroundStyle, screen.TraitCollection.UserInterfaceStyle);
+		});
+
 		sealed class TestWindowStateManager : IWindowStateManager
 		{
 			readonly UIWindow window;
@@ -119,6 +137,14 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 			public TestWindowScene(UIScreen screen) : base(NSObjectFlag.Empty) => this.screen = screen;
 
+			public TestWindowScene(UIScreen screen, UISceneActivationState state, bool hasWindow) : this(screen)
+			{
+				ActivationState = state;
+				Windows = hasWindow ? new UIWindow[] { new TestWindow(this) } : Array.Empty<UIWindow>();
+			}
+
+			public override UISceneActivationState ActivationState { get; }
+			public override UIWindow[] Windows { get; } = Array.Empty<UIWindow>();
 			public override UIScreen Screen => screen;
 		}
 

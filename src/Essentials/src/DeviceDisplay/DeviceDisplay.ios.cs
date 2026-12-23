@@ -385,6 +385,7 @@ namespace Microsoft.Maui.Devices
 				selected.EffectiveGeometry.InterfaceOrientation == UIInterfaceOrientation.Unknown
 				? null : selected;
 		}
+#endif
 
 		internal static T? SelectScene<T>(T? current, IEnumerable<T> candidates, Func<T, UISceneActivationState> getState) where T : class
 		{
@@ -425,7 +426,6 @@ namespace Microsoft.Maui.Devices
 				return current;
 			return null;
 		}
-#endif
 
 		void OnMainDisplayInfoChanged(NSNotification obj) =>
 			OnMainDisplayInfoChanged();

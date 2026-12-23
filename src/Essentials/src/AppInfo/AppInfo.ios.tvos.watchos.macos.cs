@@ -58,8 +58,7 @@ namespace Microsoft.Maui.ApplicationModel
 
 				// This always returns the non-overridden trais which allows restoring the
 				// application back to the system theme.
-				var screen = WindowStateManager.Default.GetCurrentUIWindow(false)?.WindowScene?.Screen ?? UIScreen.MainScreen;
-				var traits = screen.TraitCollection;
+				var traits = GetThemeScreen().TraitCollection;
 
 				var uiStyle = traits.UserInterfaceStyle;
 
@@ -70,6 +69,34 @@ namespace Microsoft.Maui.ApplicationModel
 					_ => AppTheme.Unspecified
 				};
 			}
+		}
+
+		static UIScreen GetThemeScreen()
+		{
+			var manager = WindowStateManager.Default;
+			var scene = manager.GetCurrentUIWindow(false)?.WindowScene;
+
+			// The default manager uses the first application scene, which may be
+			// backgrounded or windowless; custom managers remain authoritative.
+			if (manager is not WindowStateManagerImplementation || scene?.ActivationState == UISceneActivationState.ForegroundActive)
+				return scene?.Screen ?? UIScreen.MainScreen;
+
+			using var scenes = UIApplication.SharedApplication.ConnectedScenes;
+			if (scenes.Count == 0)
+				return scene?.Screen ?? UIScreen.MainScreen;
+
+			var applicationScenes = scenes.ToArray().OfType<UIWindowScene>()
+				.Where(candidate => candidate.Session.Role == UIWindowSceneSessionRole.Application);
+			return GetThemeScreen(scene, applicationScenes);
+		}
+
+		internal static UIScreen GetThemeScreen(UIWindowScene current, IEnumerable<UIWindowScene> applicationScenes)
+		{
+			var scene = Devices.DeviceDisplayImplementation.SelectScene(
+				current,
+				applicationScenes.Where(candidate => candidate.Windows.Length > 0),
+				static candidate => candidate.ActivationState) ?? current;
+			return scene?.Screen ?? UIScreen.MainScreen;
 		}
 #elif __MACOS__
 		public AppTheme RequestedTheme
