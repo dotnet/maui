@@ -1,8 +1,10 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
@@ -189,20 +191,32 @@ namespace Microsoft.Maui.Controls
 			=> ApplyValue(target, _targetProperty, specificity);
 
 		/// <summary>Sets the value for the target's current theme on <paramref name="property"/> at <paramref name="specificity"/>.</summary>
-		internal void ApplyValue(BindableObject target, BindableProperty property, SetterSpecificity specificity)
+		internal void ApplyValue(BindableObject target, BindableProperty property, SetterSpecificity specificity, bool fromDynamicResource = false)
 		{
 			var value = GetValue(target);
 			if (value is DynamicResource dynamicResource)
 				target.SetDynamicResource(property, dynamicResource.Key, specificity);
 			else
 			{
+				// Keyed bindings keep XAML strings, as their target type is only known when applied.
+				if (fromDynamicResource && value is string text && property.ReturnType != typeof(string))
+				{
+					var converted = text.ConvertTo(property.ReturnType, (Func<MemberInfo>)null, null, out var exception);
+					if (exception is null)
+						value = converted;
+				}
+
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
 					if (RuntimeFeature.EnableMauiDiagnostics)
 						BindingDiagnostics.SendBindingFailure(this, null, target, property, "AppThemeBinding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
-				target.SetValueCore(property, value, Internals.SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				// A value that comes from a dynamic resource must keep that resource registered, like any other resource value.
+				var flags = fromDynamicResource
+					? Internals.SetValueFlags.ClearOneWayBindings | Internals.SetValueFlags.ClearTwoWayBindings
+					: Internals.SetValueFlags.ClearDynamicResource;
+				target.SetValueCore(property, value, flags, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 			}
 		}
 
