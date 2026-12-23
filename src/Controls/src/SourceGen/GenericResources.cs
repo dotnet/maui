@@ -159,7 +159,12 @@ static class GenericResources
 		if (resourcesNode is ElementNode element && IsResourceDictionary(element))
 			AddDictionary(element, resources, merged);
 		else if (resourcesNode is ElementNode single)
-			AddResource(single, resources);
+		{
+			if (single.Properties.ContainsKey(XmlName.xKey) || (IsMauiNamespace(single.XmlType.NamespaceUri) && single.XmlType.Name == "Style"))
+				AddResource(single, resources);
+			else
+				merged.Add(new XamlMergedDictionary(null, single.XmlType.NamespaceUri, single.XmlType.Name));
+		}
 		else if (resourcesNode is ListNode list)
 		{
 			foreach (var child in list.CollectionItems)
@@ -251,7 +256,12 @@ static class GenericResources
 
 		// Generic.xaml resources. A key defined more than once could resolve to any of its definitions, so it isn't typed.
 		var genericEntries = new List<(XamlResourceEntry Entry, string Path)>();
-		CollectClosure(generic, byPath, byClass, xmlnsCache, compilation, genericEntries, out _);
+		var genericClosureKnown = CollectClosure(generic, byPath, byClass, xmlnsCache, compilation, genericEntries, out var unresolvedGeneric);
+		if (!genericClosureKnown && enabled)
+		{
+			enabled = false;
+			disabledReason ??= $"Generic.xaml uses a resource dictionary that can't be analyzed at build time ('{unresolvedGeneric}')";
+		}
 		var genericKeys = genericEntries
 			.GroupBy(static e => e.Entry.Key, StringComparer.Ordinal)
 			.Select(static g =>
@@ -410,6 +420,7 @@ static class GenericResources
 		out string? unresolved)
 	{
 		unresolved = null;
+		var dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
 		var visited = new HashSet<XamlResourceSummary>();
 		var pending = new Stack<XamlResourceSummary>();
 		pending.Push(root);
@@ -419,6 +430,15 @@ static class GenericResources
 			var summary = pending.Pop();
 			if (!visited.Add(summary))
 				continue;
+
+			// A dictionary's constructor can populate or replace entries not declared in XAML.
+			if (dictionaryType is not null && summary.XClass is not null
+				&& compilation.GetTypeByMetadataName(summary.XClass) is { } classType
+				&& classType.InheritsFrom(dictionaryType, null))
+			{
+				known = false;
+				unresolved ??= summary.XClass;
+			}
 
 			foreach (var entry in summary.Resources)
 				entries.Add((entry, summary.RelativePath));
@@ -482,7 +502,8 @@ static class GenericResources
 	{
 		if (!new XmlType(namespaceUri, typeName, null).TryResolveTypeSymbol(null, compilation, xmlnsCache, new Dictionary<XmlType, INamedTypeSymbol>(), out var type) || type is null)
 			return null;
-		return byClass.TryGetValue(type.GetMetadataFullName(), out var summary) ? summary : null;
+		return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly)
+			&& byClass.TryGetValue(type.GetMetadataFullName(), out var summary) ? summary : null;
 	}
 
 	static List<INamedTypeSymbol> FindApplicationTypes(Compilation compilation, CancellationToken cancellationToken)
