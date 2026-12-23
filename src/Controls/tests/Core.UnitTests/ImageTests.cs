@@ -232,6 +232,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedSourceNotifiesInSubscriptionOrderAndDetachesOnReplacement()
+		{
+			var source = new FileImageSource { File = "first.png" };
+			var notifications = new List<string>();
+			EventHandler directHandler = (_, _) => notifications.Add("source");
+			source.SourceChanged += directHandler;
+			var first = new Image { Source = source };
+			var second = new Image { Source = source };
+			first.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Image.Source))
+					notifications.Add("first");
+			};
+			second.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Image.Source))
+					notifications.Add("second");
+			};
+
+			source.File = "second.png";
+			Assert.Equal(new[] { "source", "first", "second" }, notifications);
+
+			first.Source = new FileImageSource { File = "replacement.png" };
+			notifications.Clear();
+			source.File = "third.png";
+			Assert.Equal(new[] { "source", "second" }, notifications);
+			GC.KeepAlive(directHandler);
+			GC.KeepAlive(first);
+			GC.KeepAlive(second);
+		}
+
+		[Fact]
 		public void TestFileImageSourcePropertiesChangedTriggerResize()
 		{
 			var source = new FileImageSource();

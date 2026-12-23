@@ -13,13 +13,9 @@ namespace Microsoft.Maui.Platform
 			this IImageSourcePart image,
 			View destinationContext,
 			IImageSourceServiceProvider services,
-			Action<Drawable?> setImage,
-			CancellationToken cancellationToken = default,
-			Action<Exception>? onFailed = null,
-			Action<IImageSourceServiceResult>? onKeptImageReplaced = null,
-			Action<IImageSourceServiceResult>? onImageShown = null,
-			Action? onCancelled = null)
+			ImageSourcePartLoader.ImageLoad load)
 		{
+			var cancellationToken = load.Token;
 			image.UpdateIsLoading(false);
 
 			var context = destinationContext.Context;
@@ -27,9 +23,6 @@ namespace Microsoft.Maui.Platform
 				return null;
 
 			var destinationImageView = destinationContext as ImageView;
-
-			if (destinationImageView is null && setImage is null)
-				return null;
 
 			// Updating IsLoading runs app code, which may have changed the source; that started its own load.
 			if (cancellationToken.IsCancellationRequested)
@@ -60,7 +53,7 @@ namespace Microsoft.Maui.Platform
 				if (applied)
 				{
 					// Keeping the image that is shown while the new one loads.
-					if (destinationImageView is not null && onKeptImageReplaced is not null && setImage is not null)
+					if (destinationImageView is not null && load.KeepPrevious)
 					{
 						// Loading into the view would clear the image that is shown right away, so load the new image
 						// for the view's size without touching the view, then replace the image in one step.
@@ -73,9 +66,9 @@ namespace Microsoft.Maui.Platform
 						{
 							// Stop the view's own load (if any), so that it cannot replace this image later.
 							PlatformInterop.ClearImageView(destinationImageView);
-							setImage.Invoke(drawableResult.Value);
+							load.SetImage(drawableResult.Value);
 							destinationImageView.UpdateIsAnimationPlaying(image);
-							onKeptImageReplaced(drawableResult);
+							load.OnKeptImageReplaced(drawableResult);
 						}
 					}
 					else if (destinationImageView is not null)
@@ -89,8 +82,8 @@ namespace Microsoft.Maui.Platform
 
 						// Only set the image if we are still on the same one.
 						applied = !cancellationToken.IsCancellationRequested && imageSource == image.Source;
-						if (applied && setImage is not null && result is IImageSourceServiceResult<Drawable> drawableResult)
-							setImage.Invoke(drawableResult.Value);
+						if (applied && result is IImageSourceServiceResult<Drawable> drawableResult)
+							load.SetImage(drawableResult.Value);
 					}
 
 					if (result is null)
@@ -99,7 +92,7 @@ namespace Microsoft.Maui.Platform
 
 				// The image is shown before that is reported (which may start another load).
 				if (applied && result is not null)
-					onImageShown?.Invoke(result);
+					load.OnImageShown(result);
 
 				events?.LoadingCompleted(applied);
 
@@ -117,7 +110,7 @@ namespace Microsoft.Maui.Platform
 				// Cancelled by the image source itself (for example UriImageSource.Cancel()), not replaced by a newer load.
 				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
 				{
-					onCancelled?.Invoke();
+					load.OnCancelled();
 
 					// Removing the image runs mappers, which may have started a newer load.
 					if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
@@ -135,10 +128,7 @@ namespace Microsoft.Maui.Platform
 			}
 			catch (Exception ex)
 			{
-				if (onFailed is not null)
-					onFailed(ex);
-				else
-					setImage?.Invoke(null);
+				load.OnFailed();
 
 				// Showing the error image (or removing the image) runs mappers, which may have started a newer load;
 				// that load reports its own state.

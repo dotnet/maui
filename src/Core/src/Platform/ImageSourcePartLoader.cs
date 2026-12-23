@@ -126,7 +126,6 @@ namespace Microsoft.Maui.Platform
 			CancelFallbacks();
 			if (SourceManager.Token != token)
 				return;
-			var fallbackToken = (_fallbackCancellation = new CancellationTokenSource()).Token;
 
 			if (imageSource?.Source is { IsEmpty: false })
 			{
@@ -153,72 +152,29 @@ namespace Microsoft.Maui.Platform
 
 				if (SourceManager.Token != token)
 					return;
-
-				// A kept image's replacement is set on the view by the loader itself, so the loader owns it from then on.
-				// It takes it over before the image is reported as loaded, which may start another load.
-				var adopted = false;
-				Action<IImageSourceServiceResult>? onKeptImageReplaced = !keepPrevious
-					? null
-					: replacement =>
-					{
-						adopted = true;
-						_isLoadedImageShown = true;
-						OwnShownResult(replacement, platformView);
-					};
 #endif
-				// The image is registered as shown before it is reported as loaded, which may start another load
-				// (that keeps it, or releases it).
-				var registered = false;
-				Action<IImageSourceServiceResult> onImageShown = shownResult =>
-				{
-#if ANDROID
-					if (adopted)
-						return;
-#endif
-					registered = SourceManager.TrySetResult(shownResult, token);
-					if (registered)
-						_isLoadedImageShown = true;
-				};
-				Action<Exception> onFailed = errorSource is null
-					? _ => ShowNothing(fallbackGeneration)
-					: _ => ShowFallbackAsync(errorSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => true, fallbackToken).FireAndForget();
-				var cancelledBySource = false;
-				Action onCancelled = () =>
-				{
-					// The image source cancelled the load (for example UriImageSource.Cancel()). A kept image stays shown;
-					// otherwise nothing is shown, like after a failure without an error image (not the placeholder).
-					// Done before that is reported, which may start another load.
-					cancelledBySource = true;
-					_isLoadedImageShown = keepPrevious;
-					if (!keepPrevious)
-					{
-#if ANDROID
-						RemoveOwnedImageFromView();
-#endif
-						ReleaseOwnedResult();
-						Setter.SetImageSource(null);
-					}
-				};
+				var load = new ImageLoad(this, platformView, fallbackGeneration, keepPrevious, token, errorSource);
 
 #if IOS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
 				_decodedFor = null;
 				var decodeOptions = GetDecodeOptions(platformView, scale, handler);
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, decodeOptions, onImageShown, onCancelled);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, load, scale, decodeOptions);
 #elif WINDOWS
 				var scale = handler.MauiContext?.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? 1.0f;
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, scale, token, onFailed, onImageShown, onCancelled);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, load, scale);
 #elif ANDROID
-				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, Setter.SetImageSource, token, onFailed, onKeptImageReplaced, onImageShown, onCancelled);
+				var loadTask = imageSource.UpdateSourceAsync(platformView, _imageSourceServiceProvider, load);
 #endif
 
 				// Only show the placeholder when the image is not available right away (for example from a memory cache),
 				// and the current image is not kept while the new one loads.
 				CancellationTokenSource? placeholderCancellation = null;
-				if (!loadTask.IsCompleted && !keepPrevious && fallbacks?.PlaceholderSource is { } placeholderSource)
+				if (!loadTask.IsCompleted && !keepPrevious && fallbacks?.PlaceholderSource is { } placeholderSource &&
+					fallbackGeneration == _fallbackGeneration)
 				{
-					placeholderCancellation = CancellationTokenSource.CreateLinkedTokenSource(fallbackToken);
-					ShowFallbackAsync(placeholderSource, _imageSourceServiceProvider, platformView, fallbackGeneration, () => !loadTask.IsCompleted && !cancelledBySource, placeholderCancellation.Token)
+					placeholderCancellation = CancellationTokenSource.CreateLinkedTokenSource(GetFallbackToken());
+					ShowFallbackAsync(placeholderSource, platformView, fallbackGeneration, placeholderCancellation.Token, load, loadTask)
 						.FireAndForget();
 				}
 
@@ -232,15 +188,15 @@ namespace Microsoft.Maui.Platform
 				{
 					// The newer load released (or kept) the image if it was shown; otherwise it was never shown.
 #if ANDROID
-					if (!adopted && !registered)
+					if (!load.Adopted && !load.Registered)
 #else
-					if (!registered)
+					if (!load.Registered)
 #endif
 						result?.Dispose();
 					return;
 				}
 
-				if (cancelledBySource)
+				if (load.CancelledBySource)
 				{
 					// The image was already removed (see onCancelled).
 					SourceManager.CompleteLoad(null, token);
@@ -253,7 +209,7 @@ namespace Microsoft.Maui.Platform
 #endif
 
 #if ANDROID
-				if (adopted)
+				if (load.Adopted)
 				{
 					// The loader owns this image already (see above).
 					SourceManager.CompleteLoad(null, token);
@@ -261,7 +217,7 @@ namespace Microsoft.Maui.Platform
 				else
 #endif
 				{
-					SourceManager.CompleteLoad(registered ? null : result, token);
+					SourceManager.CompleteLoad(load.Registered ? null : result, token);
 
 					// Release the placeholder (or kept image) once the image replaced it. After a failure the
 					// placeholder stays until the error image (if any) replaces it.
@@ -299,6 +255,66 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		internal sealed class ImageLoad(ImageSourcePartLoader loader, PlatformView platformView, int generation, bool keepPrevious, CancellationToken token, IImageSource? errorSource)
+		{
+			internal CancellationToken Token => token;
+			internal bool Registered { get; private set; }
+			internal bool CancelledBySource { get; private set; }
+
+			internal void SetImage(PlatformImage? image) => loader.Setter.SetImageSource(image);
+
+#if ANDROID
+			internal bool KeepPrevious => keepPrevious;
+			internal bool Adopted { get; private set; }
+
+			// A kept image's replacement belongs to the loader before app code is notified.
+			internal void OnKeptImageReplaced(IImageSourceServiceResult replacement)
+			{
+				Adopted = true;
+				loader._isLoadedImageShown = true;
+				loader.OwnShownResult(replacement, platformView);
+			}
+#endif
+
+			// Register the result before notifying app code, which may start another load.
+			internal void OnImageShown(IImageSourceServiceResult result)
+			{
+#if ANDROID
+				if (Adopted)
+					return;
+#endif
+				Registered = loader.SourceManager.TrySetResult(result, token);
+				if (Registered)
+					loader._isLoadedImageShown = true;
+			}
+
+			internal void OnFailed()
+			{
+				if (generation != loader._fallbackGeneration)
+					return;
+
+				if (errorSource is null)
+					loader.ShowNothing(generation);
+				else
+					loader.ShowFallbackAsync(errorSource, platformView, generation, loader.GetFallbackToken()).FireAndForget();
+			}
+
+			// Source cancellation keeps the previous image if requested, but never a placeholder.
+			internal void OnCancelled()
+			{
+				CancelledBySource = true;
+				loader._isLoadedImageShown = keepPrevious;
+				if (!keepPrevious)
+				{
+#if ANDROID
+					loader.RemoveOwnedImageFromView();
+#endif
+					loader.ReleaseOwnedResult();
+					SetImage(null);
+				}
+			}
+		}
+
 		// The result of the image that the loader set on the view itself (a placeholder, an error image, or on Android
 		// a kept image's replacement); released once another image replaces it.
 		IDisposable? _ownedResult;
@@ -314,17 +330,18 @@ namespace Microsoft.Maui.Platform
 		/// <summary>
 		/// Shows a placeholder or error image without changing the loading state.
 		/// </summary>
-		async Task ShowFallbackAsync(IImageSource source, IImageSourceServiceProvider provider, PlatformView platformView, int generation, Func<bool> isStillNeeded, CancellationToken token)
+		async Task ShowFallbackAsync(IImageSource source, PlatformView platformView, int generation, CancellationToken token, ImageLoad? load = null, Task? loadTask = null)
 		{
 			// The token is cancelled when a newer load starts; results that are no longer needed are also discarded below.
-			bool IsCurrent() => generation == _fallbackGeneration && isStillNeeded();
+			bool IsCurrent() => generation == _fallbackGeneration &&
+				(loadTask is null || (!loadTask.IsCompleted && load is { CancelledBySource: false }));
 
 			IDisposable? result = null;
 			PlatformImage? image = null;
 
 			try
 			{
-				var service = provider.GetRequiredImageSourceService(source);
+				var service = _imageSourceServiceProvider!.GetRequiredImageSourceService(source);
 #if IOS
 				var handler = Setter.Handler;
 				// Also before the view is in a window (for example when the image starts loading right away).
@@ -436,6 +453,8 @@ namespace Microsoft.Maui.Platform
 			if (generation == _fallbackGeneration)
 				ReleaseOwnedResult();
 		}
+
+		CancellationToken GetFallbackToken() => (_fallbackCancellation ??= new()).Token;
 
 		void CancelFallbacks()
 		{

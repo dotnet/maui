@@ -104,7 +104,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		readonly WeakEventManager _weakEventManager = new WeakEventManager();
+		WeakEventManager _weakEventManager;
+
+		static readonly Action<object, object, object> s_onImageElementSourceChanged =
+			static (target, sender, args) => ((IImageElement)target).OnImageSourceSourceChanged(sender, (EventArgs)args);
+
+		internal void AddImageElementSourceChanged(IImageElement subscriber) =>
+			(_weakEventManager ??= new()).AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+
+		internal void RemoveImageElementSourceChanged(IImageElement subscriber) =>
+			_weakEventManager?.RemoveWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
 
 		// Created on first use: most image sources never get an implicit style.
 		internal MergedStyle _mergedStyle;
@@ -267,7 +276,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+			_weakEventManager?.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
 		}
 
 		int _sourceChangeDeferrals;
@@ -297,8 +306,12 @@ namespace Microsoft.Maui.Controls
 
 		internal event EventHandler SourceChanged
 		{
-			add { _weakEventManager.AddEventHandler(value); }
-			remove { _weakEventManager.RemoveEventHandler(value); }
+			add { (_weakEventManager ??= new()).AddEventHandler(value); }
+			remove
+			{
+				ArgumentNullException.ThrowIfNull(value, "handler");
+				_weakEventManager?.RemoveEventHandler(value);
+			}
 		}
 	}
 }

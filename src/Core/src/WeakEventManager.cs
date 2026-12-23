@@ -122,7 +122,7 @@ namespace Microsoft.Maui
 
 			// Snapshot the live handlers before invoking any of them, so that handlers
 			// added or removed while the event is being raised don't affect this raise.
-			var toRaise = ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Rent(count);
+			var toRaise = ArrayPool<(object? Subscriber, object Handler)>.Shared.Rent(count);
 			int raiseCount = 0;
 
 			try
@@ -158,20 +158,36 @@ namespace Microsoft.Maui
 					target.SubscriptionsRemoved();
 				}
 
-				var parameters = new object?[2];
+				object?[]? parameters = null;
 				for (int i = 0; i < raiseCount; i++)
 				{
 					(var subscriber, var handler) = toRaise[i];
-					parameters[0] = sender;
-					parameters[1] = args;
-					handler.Invoke(subscriber, parameters);
+					if (handler is Action<object, object?, object?> invoke)
+					{
+						try
+						{
+							invoke(subscriber!, sender, args);
+						}
+						catch (Exception ex)
+						{
+							// Match the exception observed by callers of the reflective path.
+							throw new TargetInvocationException(ex);
+						}
+					}
+					else
+					{
+						parameters ??= new object?[2];
+						parameters[0] = sender;
+						parameters[1] = args;
+						((MethodInfo)handler).Invoke(subscriber, parameters);
+					}
 				}
 			}
 			finally
 			{
 				// Clear the snapshot so the pool doesn't keep the subscribers alive
 				toRaise.AsSpan(0, raiseCount).Clear();
-				ArrayPool<(object? Subscriber, MethodInfo Handler)>.Shared.Return(toRaise);
+				ArrayPool<(object? Subscriber, object Handler)>.Shared.Return(toRaise);
 			}
 		}
 
@@ -240,7 +256,14 @@ namespace Microsoft.Maui
 				throw new ArgumentNullException(nameof(handler));
 		}
 
-		void AddEventHandler(string eventName, object? handlerTarget, MethodInfo methodInfo)
+		// The callback must not capture the subscriber; it receives the weak target when raised.
+		internal void AddWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
+			=> AddEventHandler(eventName, subscriber, callback);
+
+		internal void RemoveWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
+			=> RemoveEventHandler(eventName, subscriber, callback);
+
+		void AddEventHandler(string eventName, object? handlerTarget, object handler)
 		{
 			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? targets))
 			{
@@ -251,14 +274,14 @@ namespace Microsoft.Maui
 			if (handlerTarget == null)
 			{
 				// This event handler is a static method
-				targets.AddSubscription(new Subscription(null, methodInfo));
+				targets.AddSubscription(new Subscription(null, handler));
 				return;
 			}
 
-			targets.AddSubscription(new Subscription(new WeakReference(handlerTarget), methodInfo));
+			targets.AddSubscription(new Subscription(new WeakReference(handlerTarget), handler));
 		}
 
-		void RemoveEventHandler(string eventName, object? handlerTarget, MemberInfo methodInfo)
+		void RemoveEventHandler(string eventName, object? handlerTarget, object handler)
 		{
 			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
 				return;
@@ -274,7 +297,9 @@ namespace Microsoft.Maui
 					continue;
 				}
 
-				if (current.Subscriber?.Target == handlerTarget && current.Handler.Name == methodInfo.Name)
+				if (current.Subscriber?.Target == handlerTarget &&
+					(ReferenceEquals(current.Handler, handler) ||
+						(current.Handler is MethodInfo currentMethod && handler is MethodInfo method && currentMethod.Name == method.Name)))
 				{
 					// Found the match, we can break
 					subscriptions.RemoveAt(n);
@@ -291,15 +316,15 @@ namespace Microsoft.Maui
 			/// Initializes a new <see cref="Subscription"/> with a weak reference to the subscriber and the handler method.
 			/// </summary>
 			/// <param name="subscriber">A weak reference to the subscriber object.</param>
-			/// <param name="handler">The method info of the handler to invoke.</param>
-			public Subscription(WeakReference? subscriber, MethodInfo handler)
+			/// <param name="handler">The open callback or method info of the handler to invoke.</param>
+			public Subscription(WeakReference? subscriber, object handler)
 			{
 				Subscriber = subscriber;
 				Handler = handler ?? throw new ArgumentNullException(nameof(handler));
 			}
 
 			public readonly WeakReference? Subscriber;
-			public readonly MethodInfo Handler;
+			public readonly object Handler;
 
 			public bool Equals(Subscription other) => Subscriber == other.Subscriber && Handler == other.Handler;
 
