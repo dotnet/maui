@@ -5,127 +5,48 @@ using Android.Graphics;
 using Android.Text;
 using Microsoft.Maui.Graphics.Platform.Text;
 using Microsoft.Maui.Graphics.Text;
-using APaint = Android.Graphics.Paint;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
-	public class PlatformCanvas : AbstractCanvas<PlatformCanvasState>, IBlurrableCanvas, IScaledPathCanvas
+	public class PlatformCanvas : AbstractCanvas<PlatformCanvasState>, IBlurrableCanvas
 	{
 		private Canvas _canvas;
-		private PlatformBlendRenderer _blendRenderer;
-		private Matrix _shaderMatrix;
-		private Matrix _baseMatrix;
-		private float _baseScaleX = 1;
-		private float _baseScaleY = 1;
-		private bool _baseUsesDefaultTextSize = true;
-		private (float X, float Y) _baseGradientBoundsScale = (1, 1);
-		private (Paint Paint, RectF Scaled, RectF Logical, (float X, float Y) Scale)? _pendingGradientBounds;
+		private Shader _shader;
+		private bool _strokeWithFillShader;
 
-		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
-		private global::Android.Graphics.RectF _scratchDestRect;
-		private global::Android.Graphics.Rect _scratchSourceRect;
-		private Path _scratchPath;
-		private global::Android.Graphics.Paint _imagePaint;
+		private readonly Matrix _scratchMatrix = new Matrix();
+		private Matrix _transformMatrix;
+		private float[] _transformValues;
 		private readonly PlatformCanvasStateService _stateService;
-
-		// Subclasses can override how paths are drawn, and can reach the states and their Java paints through
-		// CurrentState, so only PlatformCanvas itself reuses states and lets ScalingCanvas pass it unscaled paths.
-		private readonly bool _isSubclass;
-
-		// The Android path that every drawn, filled or clipped path is converted to. It's converted again
-		// only when a different path, a changed path or a different scale is used.
-		private Path _platformPath;
-		private bool _platformPathIsValid;
-		private WeakReference<PathF> _platformPathSource;
-		private int _platformPathSourceVersion;
-		private float _platformPathScaleX;
-		private float _platformPathScaleY;
-		private bool _platformPathIsEvenOdd;
 
 		public PlatformCanvas(Context context = null)
 			: base(CreateStateService(out var stateService), new PlatformStringSizeService())
 		{
 			_stateService = stateService;
-			_isSubclass = GetType() != typeof(PlatformCanvas);
 			DisplayScale = (context ?? global::Android.App.Application.Context)?.Resources?.DisplayMetrics?.Density ?? 1;
 		}
 
 		static PlatformCanvasStateService CreateStateService(out PlatformCanvasStateService stateService) =>
 			stateService = new PlatformCanvasStateService();
 
+		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
+
 		public override void Dispose()
 		{
-			_blendRenderer?.Dispose();
-			_blendRenderer = null;
-			_baseMatrix?.Dispose();
-			_baseMatrix = null;
-			_platformPathIsValid = false;
-			_platformPath?.Dispose();
-			_platformPath = null;
-			_shaderMatrix?.Dispose();
-			_shaderMatrix = null;
-			_scratchDestRect?.Dispose();
-			_scratchDestRect = null;
-			_scratchSourceRect?.Dispose();
-			_scratchSourceRect = null;
-			_scratchPath?.Dispose();
-			_scratchPath = null;
-			_imagePaint?.Dispose();
-			_imagePaint = null;
+			_transformMatrix?.Dispose();
+			_scratchMatrix.Dispose();
 			_stateService.Dispose();
 			base.Dispose();
 		}
 
-		private protected override void ReleaseState(PlatformCanvasState state)
-		{
-			if (state is not null && !_isSubclass)
-				_stateService.ReleaseState(state);
-			else
-				base.ReleaseState(state);
-		}
-
-		Path GetScratchPath()
-		{
-			var path = _scratchPath ??= new Path();
-			path.Rewind();
-			return path;
-		}
-
 		public Canvas Canvas
 		{
-			get
+			get => _canvas;
+			set
 			{
-				_blendRenderer?.UseNativeCanvas();
-				return _canvas;
-			}
-			set => AttachCanvas(value);
-		}
-
-		internal void SetBitmap(Canvas canvas, Bitmap bitmap) =>
-			AttachCanvas(canvas, PlatformBlendModes.IsEnabled ? bitmap : null);
-
-		internal void BeginDraw(Canvas canvas, int width, int height) =>
-			AttachCanvas(canvas, deferred: true, width: width, height: height);
-
-		internal void BeginDirectDraw(Canvas canvas) =>
-			AttachCanvas(canvas, direct: true);
-
-		void AttachCanvas(Canvas canvas, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0, bool direct = false)
-		{
-			_blendRenderer?.Dispose();
-			_blendRenderer = null;
-			_canvas = null;
-			ResetState();
-			_canvas = canvas;
-			if (canvas is not null)
-			{
-				if (!direct)
-				{
-					_blendRenderer = deferred && PlatformBlendModes.IsEnabled
-						? new PlatformBlendRenderer(canvas, deferred: true, width: width, height: height)
-						: new PlatformBlendRenderer(canvas, bitmap);
-				}
-				CaptureBaseTransform();
+				_canvas = null;
+				ResetState();
+				_canvas = value;
 			}
 		}
 
@@ -188,137 +109,106 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			set
 			{
-				if (!PlatformBlendModes.IsEnabled)
-					return;
+				/* todo: implement this
+				CGBlendMode vBlendMode = CGBlendMode.Normal;
 
-				if ((uint)value > (uint)BlendMode.PlusLighter)
-					throw new ArgumentOutOfRangeException(nameof(value));
-				if (_blendRenderer is null && _canvas is not null && value != BlendMode.Normal)
-					throw new InvalidOperationException("The drawable opted out of blend-mode recording.");
-				CurrentState.BlendOverride = value;
-			}
-		}
-
-		void DrawLayout(StaticLayout layout)
-		{
-			if (_blendRenderer is null)
-			{
-				layout.Draw(_canvas);
-				return;
-			}
-
-			_blendRenderer.Draw(layout, static (canvas, layout) => layout.Draw(canvas), CurrentState.BlendMode, static (canvas, layout) =>
-			{
-				var paint = layout.Paint;
-				using var originalPaint = new APaint(paint);
-				using var coverage = new ColorMatrixColorFilter(new float[]
+				switch (value)
 				{
-					0, 0, 0, 0, 255,
-					0, 0, 0, 0, 255,
-					0, 0, 0, 0, 255,
-					0, 0, 0, 0, 255
-				});
-				try
-				{
-					paint.SetColorFilter(coverage);
-					MakeShadowOpaque(paint);
-					layout.Draw(canvas);
+					case BlendMode.Clear:
+						vBlendMode = CGBlendMode.Clear;
+						break;
+					case BlendMode.Color:
+						vBlendMode = CGBlendMode.Color;
+						break;
+					case BlendMode.ColorBurn:
+						vBlendMode = CGBlendMode.ColorBurn;
+						break;
+					case BlendMode.ColorDodge:
+						vBlendMode = CGBlendMode.ColorDodge;
+						break;
+					case BlendMode.Copy:
+						vBlendMode = CGBlendMode.Copy;
+						break;
+					case BlendMode.Darken:
+						vBlendMode = CGBlendMode.Darken;
+						break;
+					case BlendMode.DestinationAtop:
+						vBlendMode = CGBlendMode.DestinationAtop;
+						break;
+					case BlendMode.DestinationIn:
+						vBlendMode = CGBlendMode.DestinationIn;
+						break;
+					case BlendMode.DestinationOut:
+						vBlendMode = CGBlendMode.DestinationOut;
+						break;
+					case BlendMode.DestinationOver:
+						vBlendMode = CGBlendMode.DestinationOver;
+						break;
+					case BlendMode.Difference:
+						vBlendMode = CGBlendMode.Difference;
+						break;
+					case BlendMode.Exclusion:
+						vBlendMode = CGBlendMode.Exclusion;
+						break;
+					case BlendMode.HardLight:
+						vBlendMode = CGBlendMode.HardLight;
+						break;
+					case BlendMode.Hue:
+						vBlendMode = CGBlendMode.Hue;
+						break;
+					case BlendMode.Lighten:
+						vBlendMode = CGBlendMode.Lighten;
+						break;
+					case BlendMode.Luminosity:
+						vBlendMode = CGBlendMode.Luminosity;
+						break;
+					case BlendMode.Multiply:
+						vBlendMode = CGBlendMode.Multiply;
+						break;
+					case BlendMode.Normal:
+						vBlendMode = CGBlendMode.Normal;
+						break;
+					case BlendMode.Overlay:
+						vBlendMode = CGBlendMode.Overlay;
+						break;
+					case BlendMode.PlusDarker:
+						vBlendMode = CGBlendMode.PlusDarker;
+						break;
+					case BlendMode.PlusLighter:
+						vBlendMode = CGBlendMode.PlusLighter;
+						break;
+					case BlendMode.Saturation:
+						vBlendMode = CGBlendMode.Saturation;
+						break;
+					case BlendMode.Screen:
+						vBlendMode = CGBlendMode.Screen;
+						break;
+					case BlendMode.SoftLight:
+						vBlendMode = CGBlendMode.SoftLight;
+						break;
+					case BlendMode.SourceAtop:
+						vBlendMode = CGBlendMode.SourceAtop;
+						break;
+					case BlendMode.SourceIn:
+						vBlendMode = CGBlendMode.SourceIn;
+						break;
+					case BlendMode.SourceOut:
+						vBlendMode = CGBlendMode.SourceOut;
+						break;
+					case BlendMode.XOR:
+						vBlendMode = CGBlendMode.XOR;
+						break;
 				}
-				finally
-				{
-					paint.Set(originalPaint);
-				}
-			});
-		}
 
-		void Draw(Action<Canvas, APaint> draw, APaint paint, Action<Canvas, APaint> drawCoverage = null) =>
-			Draw((draw, drawCoverage), static (canvas, paint, args) => args.draw(canvas, paint), paint,
-				drawCoverage is null ? null : static (canvas, paint, args) => args.drawCoverage(canvas, paint));
+				canvas.SetBlendMode(vBlendMode);*/
 
-		void Draw<T>(T args, Action<Canvas, APaint, T> draw, APaint paint, Action<Canvas, APaint, T> drawCoverage = null)
-		{
-			if (_blendRenderer is null)
-			{
-				draw(_canvas, paint, args);
-				return;
-			}
-
-			_blendRenderer.Draw((args, draw, paint, drawCoverage), static (canvas, state) => state.draw(canvas, state.paint, state.args),
-				CurrentState.BlendMode, static (canvas, state) =>
-			{
-				using var coveragePaint = new APaint(state.paint);
-				coveragePaint.Color = global::Android.Graphics.Color.White;
-				coveragePaint.SetShader(null);
-				coveragePaint.SetColorFilter(null);
-				PlatformBlendModes.Apply(coveragePaint, BlendMode.Normal);
-				MakeShadowOpaque(coveragePaint);
-				(state.drawCoverage ?? state.draw)(canvas, coveragePaint, state.args);
-			});
-		}
-
-		static void MakeShadowOpaque(APaint paint)
-		{
-			if (OperatingSystem.IsAndroidVersionAtLeast(29) && paint.ShadowLayerRadius > 0)
-			{
-				// Android uses the paint alpha when the shadow color is opaque.
-				paint.Alpha = 255;
-				paint.SetShadowLayer(paint.ShadowLayerRadius, paint.ShadowLayerDx, paint.ShadowLayerDy, global::Android.Graphics.Color.White);
+				//CurrentState.FillPaint.SetXfermode(new
 			}
 		}
-
-		void ChangeCanvasState(Action<Canvas> change)
-		{
-			if (_blendRenderer is { } renderer)
-				renderer.ChangeState(change);
-			else
-				change(_canvas);
-		}
-
-		void SaveCanvasState()
-		{
-			if (_blendRenderer is { } renderer)
-				renderer.Save();
-			else
-				_canvas.Save();
-		}
-
-		void RestoreCanvasState()
-		{
-			if (_blendRenderer is { } renderer)
-				renderer.Restore();
-			else
-				_canvas?.Restore();
-		}
-
-		void ClipPlatformPath(Path path)
-		{
-			if (_blendRenderer is { } renderer)
-				renderer.ClipPath(path);
-			else
-				_canvas.ClipPath(path);
-		}
-
-		void DrawNativePath(Path path, APaint paint) =>
-			Draw(path, static (canvas, paint, path) => canvas.DrawPath(path, paint), paint);
 
 		protected override void PlatformSetStrokeDashPattern(float[] strokePattern, float strokeDashOffset, float strokeSize)
 		{
 			CurrentState.SetStrokeDashPattern(strokePattern, strokeDashOffset, strokeSize);
-		}
-
-		internal void SetFillPaintWithLogicalBounds(Paint paint, RectF scaledBounds, RectF logicalBounds, (float X, float Y) scale)
-		{
-			// Keep virtual dispatch for PlatformCanvas subclasses while preserving collapsed logical bounds.
-			var previousBounds = _pendingGradientBounds;
-			_pendingGradientBounds = (paint, scaledBounds, logicalBounds, scale);
-			try
-			{
-				SetFillPaint(paint, scaledBounds);
-			}
-			finally
-			{
-				_pendingGradientBounds = previousBounds;
-			}
 		}
 
 		public override void SetFillPaint(Paint paint, RectF rectangle)
@@ -326,38 +216,79 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (paint == null)
 				paint = Colors.White.AsPaint();
 
-			CurrentState.ClearFillPaintShader();
+			if (_shader != null)
+			{
+				CurrentState.SetFillPaintShader(null);
+				_shader.Dispose();
+				_shader = null;
+			}
 
 			if (paint is SolidPaint solidPaint)
 			{
 				FillColor = solidPaint.Color;
 			}
-			else if (paint is GradientPaint gradientPaint && paint is (LinearGradientPaint or RadialGradientPaint))
+			else if (paint is LinearGradientPaint linearGradientPaint)
 			{
-				var currentScale = CurrentState.GradientBoundsScale;
-				var bounds = rectangle;
-				var referenceScale = currentScale;
-				var shaderScale = currentScale;
-				if (_pendingGradientBounds is { } pending && ReferenceEquals(paint, pending.Paint) && rectangle.Equals(pending.Scaled))
+				var colors = new int[linearGradientPaint.GradientStops.Length];
+				var stops = new float[colors.Length];
+
+				PaintGradientStop[] vStops = linearGradientPaint.GetSortedStops();
+
+				for (int i = 0; i < vStops.Length; i++)
 				{
-					bounds = pending.Logical;
-					referenceScale = (1, 1);
-					shaderScale = pending.Scale;
+					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
+					stops[i] = vStops[i].Offset;
 				}
-				var gradient = new PlatformCanvasState.FillGradient(gradientPaint, bounds, CurrentState.Alpha, referenceScale);
+
 				try
 				{
 					CurrentState.FillColor = Colors.White;
-					if (!CurrentState.SetFillGradient(gradient, shaderScale))
-					{
-						FillColor = gradientPaint.BlendStartAndEndColors();
-						CurrentState.MarkFillColorAsGradientFallback();
-					}
+
+					float x1 = (float)(linearGradientPaint.StartPoint.X * rectangle.Width) + rectangle.X;
+					float y1 = (float)(linearGradientPaint.StartPoint.Y * rectangle.Height) + rectangle.Y;
+
+					float x2 = (float)(linearGradientPaint.EndPoint.X * rectangle.Width) + rectangle.X;
+					float y2 = (float)(linearGradientPaint.EndPoint.Y * rectangle.Height) + rectangle.Y;
+
+					_shader = new LinearGradient(x1, y1, x2, y2, colors, stops, Shader.TileMode.Clamp);
+					CurrentState.SetFillPaintShader(_shader);
 				}
-				catch (Java.Lang.IllegalArgumentException exc)
+				catch (Exception exc)
 				{
 					System.Diagnostics.Debug.WriteLine(exc);
-					FillColor = gradientPaint.BlendStartAndEndColors();
+					FillColor = linearGradientPaint.BlendStartAndEndColors();
+				}
+			}
+			else if (paint is RadialGradientPaint radialGradientPaint)
+			{
+				var colors = new int[radialGradientPaint.GradientStops.Length];
+				var stops = new float[colors.Length];
+
+				PaintGradientStop[] vStops = radialGradientPaint.GetSortedStops();
+
+				for (int i = 0; i < vStops.Length; i++)
+				{
+					colors[i] = vStops[i].Color.MultiplyAlpha(CurrentState.Alpha).ToInt();
+					stops[i] = vStops[i].Offset;
+				}
+
+				float centerX = (float)(radialGradientPaint.Center.X * rectangle.Width) + rectangle.X;
+				float centerY = (float)(radialGradientPaint.Center.Y * rectangle.Height) + rectangle.Y;
+				float radius = (float)radialGradientPaint.Radius * Math.Max(rectangle.Height, rectangle.Width);
+
+				if (radius == 0)
+					radius = GeometryUtil.GetDistance(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
+
+				try
+				{
+					CurrentState.FillColor = Colors.White;
+					_shader = new RadialGradient(centerX, centerY, radius, colors, stops, Shader.TileMode.Clamp);
+					CurrentState.SetFillPaintShader(_shader);
+				}
+				catch (Exception exc)
+				{
+					System.Diagnostics.Debug.WriteLine(exc);
+					FillColor = radialGradientPaint.BlendStartAndEndColors();
 				}
 			}
 			else if (paint is PatternPaint patternPaint)
@@ -371,7 +302,12 @@ namespace Microsoft.Maui.Graphics.Platform
 						CurrentState.FillColor = Colors.White;
 						CurrentState.SetFillPaintFilterBitmap(true);
 
-						CurrentState.SetFillBitmap(bitmap, _shaderMatrix ??= new Matrix());
+						_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
+						_scratchMatrix.Reset();
+						_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+						_shader.SetLocalMatrix(_scratchMatrix);
+
+						CurrentState.SetFillPaintShader(_shader);
 					}
 					catch (Exception exc)
 					{
@@ -397,8 +333,12 @@ namespace Microsoft.Maui.Graphics.Platform
 							CurrentState.FillColor = Colors.White;
 							CurrentState.SetFillPaintFilterBitmap(true);
 
-							using var software = CopyHardwareBitmap(bitmap);
-							CurrentState.SetFillBitmap(software ?? bitmap, _shaderMatrix ??= new Matrix());
+							_shader = new BitmapShader(bitmap, Shader.TileMode.Repeat, Shader.TileMode.Repeat);
+							_scratchMatrix.Reset();
+							_scratchMatrix.PreScale(CurrentState.ScaleX, CurrentState.ScaleY);
+							_shader.SetLocalMatrix(_scratchMatrix);
+
+							CurrentState.SetFillPaintShader(_shader);
 						}
 						catch (Exception exc)
 						{
@@ -418,16 +358,19 @@ namespace Microsoft.Maui.Graphics.Platform
 				FillColor = paint.BackgroundColor;
 
 			//System.Diagnostics.Debug.WriteLine("Gradient Set To: "+aPaint.PaintType);
+			// Allow one path stroke with the shader until a fill is drawn.
+			_strokeWithFillShader = _shader != null;
 		}
 
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
 		{
 			//canvas.DrawLine (x1, y1, x2, y2, CurrentState.StrokePaintWithAlpha);
 
-			var platformPath = GetScratchPath();
+			var platformPath = new Path();
 			platformPath.MoveTo(x1, y1);
 			platformPath.LineTo(x2, y2);
-			DrawNativePath(platformPath, CurrentState.StrokePaintWithAlpha);
+			_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
+			platformPath.Dispose();
 		}
 
 		protected override void PlatformDrawArc(
@@ -457,6 +400,8 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			float sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
 
+			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+
 			startAngle *= -1;
 			if (!clockwise)
 			{
@@ -465,15 +410,18 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			if (closed)
 			{
-				var platformPath = GetScratchPath();
-				platformPath.AddArc(rectX, rectY, rectX + rectWidth, rectY + rectHeight, startAngle, sweep);
+				var platformPath = new Path();
+				platformPath.AddArc(rect, startAngle, sweep);
 				platformPath.Close();
-				DrawNativePath(platformPath, CurrentState.StrokePaintWithAlpha);
+				_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
+				platformPath.Dispose();
 			}
 			else
 			{
-				Draw((canvas, paint) => canvas.DrawArc(rectX, rectY, rectX + rectWidth, rectY + rectHeight, startAngle, sweep, false, paint), CurrentState.StrokePaintWithAlpha);
+				_canvas.DrawArc(rect, startAngle, sweep, false, CurrentState.StrokePaintWithAlpha);
 			}
+
+			rect.Dispose();
 		}
 
 		public override void FillArc(
@@ -485,6 +433,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			float endAngle,
 			bool clockwise)
 		{
+			_strokeWithFillShader = false;
 			while (startAngle < 0)
 			{
 				startAngle += 360;
@@ -496,13 +445,16 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
+			var rect = new global::Android.Graphics.RectF(x, y, x + width, y + height);
+
 			startAngle *= -1;
 			if (!clockwise)
 			{
 				sweep *= -1;
 			}
 
-			Draw((canvas, paint) => canvas.DrawArc(x, y, x + width, y + height, startAngle, sweep, false, paint), CurrentState.FillPaintWithAlpha);
+			_canvas.DrawArc(rect, startAngle, sweep, false, CurrentState.FillPaintWithAlpha);
+			rect.Dispose();
 		}
 
 		protected override void PlatformDrawRectangle(float x, float y, float width, float height)
@@ -518,17 +470,18 @@ namespace Microsoft.Maui.Graphics.Platform
 			rectWidth = width;
 			rectHeight = height;
 
-			Draw((canvas, paint) => canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, paint), CurrentState.StrokePaintWithAlpha);
+			_canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, CurrentState.StrokePaintWithAlpha);
 		}
 
 		public override void FillRectangle(float x, float y, float width, float height)
 		{
+			_strokeWithFillShader = false;
 			var rectX = x;
 			var rectY = y;
 			var rectWidth = width;
 			var rectHeight = height;
 
-			Draw((canvas, paint) => canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, paint), CurrentState.FillPaintWithAlpha);
+			_canvas.DrawRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, CurrentState.FillPaintWithAlpha);
 		}
 
 		protected override void PlatformDrawRoundedRectangle(
@@ -547,18 +500,23 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectHeight = height;
 			var radius = aCornerRadius;
 
-			Draw((canvas, paint) => canvas.DrawRoundRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, radius, radius, paint), CurrentState.StrokePaintWithAlpha);
+			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			_canvas.DrawRoundRect(rect, radius, radius, CurrentState.StrokePaintWithAlpha);
+			rect.Dispose();
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float aCornerRadius)
 		{
+			_strokeWithFillShader = false;
 			var rectX = x;
 			var rectY = y;
 			var rectWidth = width;
 			var rectHeight = height;
 			var radius = aCornerRadius;
 
-			Draw((canvas, paint) => canvas.DrawRoundRect(rectX, rectY, rectX + rectWidth, rectY + rectHeight, radius, radius, paint), CurrentState.FillPaintWithAlpha);
+			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			_canvas.DrawRoundRect(rect, radius, radius, CurrentState.FillPaintWithAlpha);
+			rect.Dispose();
 		}
 
 		protected override void PlatformDrawEllipse(float x, float y, float width, float height)
@@ -571,11 +529,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectWidth = width;
 			var rectHeight = height;
 
-			Draw((canvas, paint) => canvas.DrawOval(rectX, rectY, rectX + rectWidth, rectY + rectHeight, paint), CurrentState.StrokePaintWithAlpha);
+			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			_canvas.DrawOval(rect, CurrentState.StrokePaintWithAlpha);
+			rect.Dispose();
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
 		{
+			_strokeWithFillShader = false;
 			/* todo: support gradients here */
 
 			// These values work for a stroke location of center.
@@ -584,112 +545,56 @@ namespace Microsoft.Maui.Graphics.Platform
 			var rectWidth = width;
 			var rectHeight = height;
 
-			Draw((canvas, paint) => canvas.DrawOval(rectX, rectY, rectX + rectWidth, rectY + rectHeight, paint), CurrentState.FillPaintWithAlpha);
+			var rect = new global::Android.Graphics.RectF(rectX, rectY, rectX + rectWidth, rectY + rectHeight);
+			_canvas.DrawOval(rect, CurrentState.FillPaintWithAlpha);
+			rect.Dispose();
 		}
 
 		public override void SubtractFromClip(float x, float y, float width, float height)
 		{
 #pragma warning disable CS0618, CA1416, CA1422 // clipRect(Region.Op) method deprecated in API 26 https://developer.android.com/reference/android/graphics/Canvas#clipRect(float,%20float,%20float,%20float,%20android.graphics.Region.Op)
-			ChangeCanvasState(canvas => canvas.ClipRect(x, y, x + width, y + height, Region.Op.Difference));
+			_canvas.ClipRect(x, y, x + width, y + height, Region.Op.Difference);
 #pragma warning restore CS0618, CA1416, CA1422 // clipRect(Region.Op) method deprecated
 		}
 
 		protected override void PlatformDrawPath(PathF aPath)
 		{
-			DrawPlatformPath(GetPlatformPath(aPath, WindingMode.NonZero, 1, 1));
-		}
+			using var platformPath = aPath.AsAndroidPath();
 
-		void DrawPlatformPath(Path platformPath)
-		{
-			if (CurrentState.HasFillPaintShader)
+			if (_shader != null && _strokeWithFillShader)
 			{
 				// Mirror iOS ReplacePathWithStrokedPath: convert stroke geometry into a fill path
-				var strokedOutline = GetScratchPath();
+				using var strokedOutline = new Path();
 				CurrentState.StrokePaintWithAlpha.GetFillPath(platformPath, strokedOutline);
-				DrawNativePath(strokedOutline, CurrentState.FillPaintWithAlpha);
+				// FillPaintWithAlpha already has the gradient shader from SetFillPaint
+				_canvas.DrawPath(strokedOutline, CurrentState.FillPaintWithAlpha);
+				_strokeWithFillShader = false;
 			}
 			else
 			{
-				DrawNativePath(platformPath, CurrentState.StrokePaintWithAlpha);
+				_canvas.DrawPath(platformPath, CurrentState.StrokePaintWithAlpha);
 			}
-
 		}
 
 		public override void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
-			ClipPlatformPath(GetPlatformPath(path, windingMode, 1, 1));
+			using var platformPath = path.AsAndroidPath();
+			platformPath.SetFillType(windingMode == WindingMode.NonZero ? Path.FillType.Winding : Path.FillType.EvenOdd);
+			_canvas.ClipPath(platformPath);
 		}
 
 		public override void ClipRectangle(float x, float y, float width, float height)
 		{
-			ChangeCanvasState(canvas => canvas.ClipRect(x, y, x + width, y + height));
+			_canvas.ClipRect(x, y, x + width, y + height);
 		}
 
 		public override void FillPath(PathF path, WindingMode windingMode)
 		{
-			var platformPath = GetPlatformPath(path, windingMode, 1, 1);
-			DrawNativePath(platformPath, CurrentState.FillPaintWithAlpha);
+			_strokeWithFillShader = false;
+			using var platformPath = path.AsAndroidPath();
+			platformPath.SetFillType(windingMode == WindingMode.NonZero ? Path.FillType.Winding : Path.FillType.EvenOdd);
+			_canvas.DrawPath(platformPath, CurrentState.FillPaintWithAlpha);
 		}
-
-		bool IScaledPathCanvas.CanScalePaths => !_isSubclass;
-
-		void IScaledPathCanvas.DrawPath(PathF path, float scaleX, float scaleY)
-		{
-			EnsureStrokePatternSet();
-			DrawPlatformPath(GetPlatformPath(path, WindingMode.NonZero, scaleX, scaleY));
-		}
-
-		void IScaledPathCanvas.FillPath(PathF path, WindingMode windingMode, float scaleX, float scaleY)
-		{
-			var platformPath = GetPlatformPath(path, windingMode, scaleX, scaleY);
-			DrawNativePath(platformPath, CurrentState.FillPaintWithAlpha);
-		}
-
-		void IScaledPathCanvas.ClipPath(PathF path, WindingMode windingMode, float scaleX, float scaleY)
-		{
-			ClipPlatformPath(GetPlatformPath(path, windingMode, scaleX, scaleY));
-		}
-
-		// The Android canvas copies the path it draws or clips to, so the same Android path can be changed and used again.
-		Path GetPlatformPath(PathF path, WindingMode windingMode, float scaleX, float scaleY)
-		{
-			var platformPath = _platformPath ??= new Path();
-
-			if (!IsPlatformPathFor(path, scaleX, scaleY))
-			{
-				_platformPathIsValid = false;
-				platformPath.Reset();
-				path.AppendToAndroidPath(platformPath, 0, 0, scaleX, scaleY);
-
-				if (_platformPathSource is null)
-					_platformPathSource = new WeakReference<PathF>(path);
-				else
-					_platformPathSource.SetTarget(path);
-
-				_platformPathSourceVersion = path.Version;
-				_platformPathScaleX = scaleX;
-				_platformPathScaleY = scaleY;
-				_platformPathIsValid = true;
-			}
-
-			// Path.Reset keeps the fill type, so it's set only when it changes.
-			var isEvenOdd = windingMode != WindingMode.NonZero;
-			if (isEvenOdd != _platformPathIsEvenOdd)
-			{
-				platformPath.SetFillType(isEvenOdd ? Path.FillType.EvenOdd : Path.FillType.Winding);
-				_platformPathIsEvenOdd = isEvenOdd;
-			}
-
-			return platformPath;
-		}
-
-		bool IsPlatformPathFor(PathF path, float scaleX, float scaleY) =>
-			_platformPathIsValid &&
-			_platformPathSource.TryGetTarget(out var source) &&
-			ReferenceEquals(source, path) &&
-			_platformPathSourceVersion == path.Version &&
-			_platformPathScaleX == scaleX &&
-			_platformPathScaleY == scaleY;
 
 		public override void DrawString(string value, float x, float y, HorizontalAlignment horizAlignment)
 		{
@@ -720,12 +625,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (value == null)
 				return;
 
-			SaveCanvasState();
-			float top = y - CurrentState.ScaledFontSize;
-			ChangeCanvasState(canvas => canvas.Translate(x, top));
-			using var layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, 512, Layout.Alignment.AlignNormal);
-			DrawLayout(layout);
-			RestoreCanvasState();
+			_canvas.Save();
+			_canvas.Translate(x, y - CurrentState.ScaledFontSize);
+			using StaticLayout layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, 512, Layout.Alignment.AlignNormal);
+			layout.Draw(_canvas);
+			_canvas.Restore();
 		}
 
 		public override void DrawString(
@@ -742,7 +646,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (value == null || value.Length == 0 || width == 0 || height == 0)
 				return;
 
-			SaveCanvasState();
+			_canvas.Save();
 
 			var alignment = Layout.Alignment.AlignNormal;
 			if (horizAlignment == HorizontalAlignment.Center)
@@ -756,32 +660,48 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			using var layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, (int)width, alignment);
 			var offset = layout.GetOffsetsToDrawText(x, y, width, height, horizAlignment, vertAlignment);
-			ChangeCanvasState(canvas => canvas.Translate(offset.Width, offset.Height));
-			DrawLayout(layout);
-			RestoreCanvasState();
+			_canvas.Translate(offset.Width, offset.Height);
+			layout.Draw(_canvas);
+			_canvas.Restore();
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
 		{
-			SaveCanvasState();
+			_canvas.Save();
 			var span = value.AsSpannableString();
 			var layout = TextLayoutUtils.CreateLayoutForSpannedString(span, CurrentState.FontPaint, (int)width, Layout.Alignment.AlignNormal);
 			var offset = layout.GetOffsetsToDrawText(x, y, width, height, HorizontalAlignment.Left, VerticalAlignment.Top);
-			ChangeCanvasState(canvas => canvas.Translate(offset.Width, offset.Height));
-			DrawLayout(layout);
+			_canvas.Translate(offset.Width, offset.Height);
+			layout.Draw(_canvas);
 			layout.Dispose();
 			span.Dispose();
-			RestoreCanvasState();
+			_canvas.Restore();
+		}
+
+		public override void ResetState()
+		{
+			base.ResetState();
+
+			_shader?.Dispose();
+			_shader = null;
+			_strokeWithFillShader = false;
+
+			_stateService.Reset(CurrentState);
+		}
+
+		public override bool RestoreState()
+		{
+			_shader?.Dispose();
+			_shader = null;
+			_strokeWithFillShader = false;
+
+			return base.RestoreState();
 		}
 
 		protected override void StateRestored(PlatformCanvasState state)
 		{
-			RestoreCanvasState();
+			_canvas?.Restore();
 		}
-
-		public override void ResetState() => base.ResetState();
-
-		public override bool RestoreState() => base.RestoreState();
 
 		public override void SetShadow(SizeF offset, float blur, Color color)
 		{
@@ -803,77 +723,43 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformRotate(float degrees, float radians, float x, float y)
 		{
-			ChangeCanvasState(canvas => canvas.Rotate(degrees, x, y));
+			_canvas.Rotate(degrees, x, y);
 		}
 
 		protected override void PlatformRotate(float degrees, float radians)
 		{
-			ChangeCanvasState(canvas => canvas.Rotate(degrees));
+			_canvas.Rotate(degrees);
 		}
 
 		protected override void PlatformScale(float xFactor, float yFactor)
 		{
 			CurrentState.SetScale(Math.Abs(xFactor), Math.Abs(yFactor));
 			if (xFactor < 0 || yFactor < 0)
-				ChangeCanvasState(canvas => canvas.Scale(xFactor < 0 ? -1 : 1, yFactor < 0 ? -1 : 1));
+				_canvas.Scale(xFactor < 0 ? -1 : 1, yFactor < 0 ? -1 : 1);
 		}
 
 		protected override void PlatformTranslate(float tx, float ty)
 		{
-			float x = tx * CurrentState.ScaleX;
-			float y = ty * CurrentState.ScaleY;
-			ChangeCanvasState(canvas => canvas.Translate(x, y));
+			_canvas.Translate(tx * CurrentState.ScaleX, ty * CurrentState.ScaleY);
 		}
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			ChangeCanvasState(canvas =>
-			{
-#pragma warning disable CS0618 // getMatrix() method deprecated in API 16 https://developer.android.com/reference/android/graphics/Canvas#getMatrix()
-				using var matrix = new Matrix(canvas.Matrix);
+			// Post-concatenated offsets are in output coordinates, so drawable zoom does not apply.
+			transform.M31 *= DisplayTransformScale.X;
+			transform.M32 *= DisplayTransformScale.Y;
+			_transformMatrix ??= new Matrix();
+			_transformMatrix.SetFromMatrix3x2(transform, _transformValues ??= new float[9]);
+#pragma warning disable CS0618 // Canvas.GetMatrix is deprecated but needed for legacy post-concatenation.
+			_canvas.GetMatrix(_scratchMatrix);
 #pragma warning restore CS0618
-				using var addition = transform.AsMatrix();
-				matrix.PostConcat(addition);
-				canvas.Matrix = matrix;
-			});
-		}
-
-		internal void ScaleGradientBounds(float sx, float sy) => CurrentState.ScaleGradientBounds(sx, sy);
-
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			var renderer = _blendRenderer ?? throw new InvalidOperationException("No Android canvas is attached.");
-			var matrix = transform.AsMatrix();
-			if (_baseMatrix is not null)
-			{
-				matrix.PostConcat(_baseMatrix);
-			}
-
-			// The renderer applies the matrix relative to each surface's starting matrix and owns it from here.
-			renderer.SetMatrix(matrix);
-
-			// The native matrix applies the new scale; paint sizes should only keep the base scale.
-			CurrentState.SetGradientBoundsScale(_baseGradientBoundsScale);
-			CurrentState.SetFillBitmapScale(_baseScaleX, _baseScaleY, _shaderMatrix);
-			CurrentState.SetAbsoluteScale(_baseScaleX, _baseScaleY, _baseUsesDefaultTextSize);
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			if (_blendRenderer is not null)
-			{
-				_blendRenderer.GetMatrix(_baseMatrix ??= new Matrix());
-			}
-
-			_baseScaleX = CurrentState.ScaleX;
-			_baseScaleY = CurrentState.ScaleY;
-			_baseUsesDefaultTextSize = CurrentState.UsesDefaultTextSize;
-			_baseGradientBoundsScale = CurrentState.GradientBoundsScale;
+			_scratchMatrix.PostConcat(_transformMatrix);
+			_canvas.Matrix = _scratchMatrix;
 		}
 
 		public override void SaveState()
 		{
-			SaveCanvasState();
+			_canvas.Save();
 			base.SaveState();
 		}
 
@@ -894,10 +780,9 @@ namespace Microsoft.Maui.Graphics.Platform
 					var scaleX = CurrentState.ScaleX < 0 ? -1 : 1;
 					var scaleY = CurrentState.ScaleY < 0 ? -1 : 1;
 
-					SaveCanvasState();
+					_canvas.Save();
 					//canvas.Scale (scaleX, scaleY);
-					var srcRect = _scratchSourceRect ??= new global::Android.Graphics.Rect();
-					srcRect.Set(0, 0, bitmap.Width, bitmap.Height);
+					var srcRect = new global::Android.Graphics.Rect(0, 0, bitmap.Width, bitmap.Height);
 
 					x *= scaleX;
 					y *= scaleY;
@@ -909,29 +794,13 @@ namespace Microsoft.Maui.Graphics.Platform
 					var rx2 = Math.Max(x, x + width);
 					var ry2 = Math.Max(y, y + height);
 
-					var destRect = _scratchDestRect ??= new global::Android.Graphics.RectF();
-					destRect.Set(rx1, ry1, rx2, ry2);
-					var paint = CurrentState.ConfigureImagePaint(ref _imagePaint) ? _imagePaint : null;
-					Draw((canvas, imagePaint) => DrawBitmap(canvas, bitmap, srcRect, destRect, imagePaint), paint,
-						(canvas, coveragePaint) => canvas.DrawRect(destRect, coveragePaint));
-					RestoreCanvasState();
+					var destRect = new global::Android.Graphics.RectF(rx1, ry1, rx2, ry2);
+					var paint = CurrentState.GetImagePaint(1, 1);
+					_canvas.DrawBitmap(bitmap, srcRect, destRect, paint);
+					paint?.Dispose();
+					_canvas.Restore();
 				}
 			}
-		}
-
-		static void DrawBitmap(Canvas canvas, Bitmap bitmap, global::Android.Graphics.Rect source, global::Android.Graphics.RectF destination, APaint paint)
-		{
-			using var software = canvas.IsHardwareAccelerated ? null : CopyHardwareBitmap(bitmap);
-			canvas.DrawBitmap(software ?? bitmap, source, destination, paint);
-		}
-
-		static Bitmap CopyHardwareBitmap(Bitmap bitmap)
-		{
-			if (!PlatformBlendModes.IsEnabled || !OperatingSystem.IsAndroidVersionAtLeast(26) || !Bitmap.Config.Hardware.Equals(bitmap.GetConfig()))
-				return null;
-
-			return bitmap.Copy(Bitmap.Config.Argb8888, false)
-				?? throw new InvalidOperationException("The hardware bitmap could not be copied for software drawing.");
 		}
 	}
 }
