@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			get { return GetValue((BindableProperty<double>)RadiusYProperty); }
 		}
 
-		// Not a Controls mapper remap: custom IShapeView handlers only know the Core Shape key, so redraw through it.
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

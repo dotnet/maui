@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 		}
 
 		[Fact]
-		public void ChangingGeometryUpdatesShapeOnHandlerWithoutControlsMapper()
+		public void ChangingLineGeometryUpdatesShape()
 		{
 			var line = new Line();
 			var handler = new UpdateValueTrackingHandlerStub();

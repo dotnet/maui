@@ -118,7 +118,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ChangingIsToggledUpdatesIsOnOnHandlerWithoutControlsMapper()
+		public void ChangingIsToggledUpdatesIsOn()
 		{
 			var sw = new Switch();
 			var handler = new UpdateValueTrackingHandlerStub();
