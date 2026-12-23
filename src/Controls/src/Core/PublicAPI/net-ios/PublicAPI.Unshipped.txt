@@ -704,3 +704,48 @@ Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> Microsoft.Maui.CornerRad
 *REMOVED*Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> int
 Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> Microsoft.Maui.CornerRadius
 *REMOVED*Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> int
+Microsoft.Maui.Controls.DatePicker.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.DatePicker.CornerRadius.set -> void
+Microsoft.Maui.Controls.DatePicker.Stroke.get -> Microsoft.Maui.Controls.Brush?
+Microsoft.Maui.Controls.DatePicker.Stroke.set -> void
+Microsoft.Maui.Controls.DatePicker.StrokeThickness.get -> double
+Microsoft.Maui.Controls.DatePicker.StrokeThickness.set -> void
+Microsoft.Maui.Controls.Editor.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.Editor.CornerRadius.set -> void
+Microsoft.Maui.Controls.Editor.Stroke.get -> Microsoft.Maui.Controls.Brush?
+Microsoft.Maui.Controls.Editor.Stroke.set -> void
+Microsoft.Maui.Controls.Editor.StrokeThickness.get -> double
+Microsoft.Maui.Controls.Editor.StrokeThickness.set -> void
+Microsoft.Maui.Controls.Entry.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.Entry.CornerRadius.set -> void
+Microsoft.Maui.Controls.Entry.Stroke.get -> Microsoft.Maui.Controls.Brush?
+Microsoft.Maui.Controls.Entry.Stroke.set -> void
+Microsoft.Maui.Controls.Entry.StrokeThickness.get -> double
+Microsoft.Maui.Controls.Entry.StrokeThickness.set -> void
+Microsoft.Maui.Controls.Picker.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.Picker.CornerRadius.set -> void
+Microsoft.Maui.Controls.Picker.Stroke.get -> Microsoft.Maui.Controls.Brush?
+Microsoft.Maui.Controls.Picker.Stroke.set -> void
+Microsoft.Maui.Controls.Picker.StrokeThickness.get -> double
+Microsoft.Maui.Controls.Picker.StrokeThickness.set -> void
+Microsoft.Maui.Controls.TimePicker.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.TimePicker.CornerRadius.set -> void
+Microsoft.Maui.Controls.TimePicker.Stroke.get -> Microsoft.Maui.Controls.Brush?
+Microsoft.Maui.Controls.TimePicker.Stroke.set -> void
+Microsoft.Maui.Controls.TimePicker.StrokeThickness.get -> double
+Microsoft.Maui.Controls.TimePicker.StrokeThickness.set -> void
+static readonly Microsoft.Maui.Controls.DatePicker.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.DatePicker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.DatePicker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Editor.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Editor.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Editor.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Entry.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Entry.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Entry.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Picker.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Picker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.Picker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TimePicker.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TimePicker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
+static readonly Microsoft.Maui.Controls.TimePicker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
