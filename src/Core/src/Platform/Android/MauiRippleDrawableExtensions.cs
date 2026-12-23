@@ -91,18 +91,20 @@ static class MauiRippleDrawableExtensions
 		}
 
 		// Pass two stops as primitives so recycling a button does not marshal arrays or drawable peers.
-		if (background is LinearGradientPaint { GradientStops: { Length: 2 } stops } gradient)
+		// A stop without a color makes the paint empty, which the general path below handles.
+		if (background is LinearGradientPaint { GradientStops: [{ Color: { } firstColor } first, { Color: { } secondColor } second] } gradient)
 		{
 			var (strokeWidth, cornerRadius) = stroke.GetStrokeMetrics(platformView, false);
-			var first = stops[0];
-			var second = stops[1];
 			if (first.Offset > second.Offset)
+			{
 				(first, second) = (second, first);
+				(firstColor, secondColor) = (secondColor, firstColor);
+			}
 
 			var angle = gradient.GetNearestOrientationAngle();
 			if (PlatformInterop.UpdateMauiRippleLinearBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId,
-				(first.Color ?? Colors.Transparent).ToPlatform().ToArgb(), first.Offset,
-				(second.Color ?? Colors.Transparent).ToPlatform().ToArgb(), second.Offset, angle, cornerRadius, strokeWidth))
+				firstColor.ToPlatform().ToArgb(), first.Offset,
+				secondColor.ToPlatform().ToArgb(), second.Offset, angle, cornerRadius, strokeWidth))
 			{
 				return;
 			}
