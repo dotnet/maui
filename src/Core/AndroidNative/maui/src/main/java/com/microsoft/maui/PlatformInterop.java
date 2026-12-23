@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
@@ -598,8 +599,18 @@ public class PlatformInterop {
         Bitmap bitmap = getFontImage(color, glyph, typeface, textSize);
         // Like starting a load into the view, so that an earlier load cannot replace the glyph later.
         clearImageView(imageView);
-        imageView.setImageDrawable(new BitmapDrawable(imageView.getResources(), bitmap));
+        imageView.setImageDrawable(new FontImageDrawable(imageView.getResources(), bitmap));
         return true;
+    }
+
+    /**
+     * A glyph that {@link #setImageFromFont} showed without Glide, so that the next load into the view can remove it
+     * the way Glide removes an image it loaded itself.
+     */
+    private static final class FontImageDrawable extends BitmapDrawable {
+        FontImageDrawable(Resources resources, Bitmap bitmap) {
+            super(resources, bitmap);
+        }
     }
 
     /**
@@ -679,6 +690,18 @@ public class PlatformInterop {
      */
     public static void stopUnfinishedImageViewLoad(ImageView imageView) {
         MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+    }
+
+    /**
+     * Prepares the view for a load that does not keep the image it shows: stops an unfinished load into it like
+     * {@link #stopUnfinishedImageViewLoad}, and removes a glyph that {@link #setImageFromFont} showed. Glide removes the
+     * images it loaded itself when the new load starts, but it does not know about the glyph.
+     */
+    public static void prepareImageViewForLoad(ImageView imageView) {
+        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+        if (imageView.getDrawable() instanceof FontImageDrawable) {
+            imageView.setImageDrawable(null);
+        }
     }
 
     public static void clearImageView(ImageView imageView) {

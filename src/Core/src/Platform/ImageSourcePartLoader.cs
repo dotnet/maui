@@ -141,10 +141,11 @@ namespace Microsoft.Maui.Platform
 				// stream) before they start their own load into the view, which would stop it. (Kept images are not loaded
 				// into the view.)
 				if (!keepPrevious && platformView is global::Android.Widget.ImageView unfinishedLoadView)
-					PlatformInterop.StopUnfinishedImageViewLoad(unfinishedLoadView);
+					PlatformInterop.PrepareImageViewForLoad(unfinishedLoadView);
 
 				// Otherwise Android clears the image as soon as the new one starts loading. Glide only does that for images
 				// it set itself, not for an image that the loader set (a kept image, or a placeholder or error image).
+				// A font glyph shown without Glide is removed above.
 				if (!keepPrevious)
 				{
 					RemoveOwnedImageFromView();

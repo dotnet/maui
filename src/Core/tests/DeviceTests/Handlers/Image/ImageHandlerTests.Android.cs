@@ -307,6 +307,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FontGlyphIsNotShownWhileTheNextImageLoads()
+		{
+			var glyph = new FontImageSourceStub { Glyph = "\u2588", Color = Colors.Red, Font = Font.OfSize(null, 100) };
+			var blueStream = new TaskCompletionSource<System.IO.Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var blue = new StreamImageSourceStub(_ => blueStream.Task);
+
+			var image = new TStub();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<TImageHandler>(image);
+
+				await handler.PlatformView.AttachAndRun(async () =>
+				{
+					try
+					{
+						image.Source = glyph;
+						handler.UpdateValue(nameof(IImage.Source));
+						await image.WaitUntilLoaded(5_000);
+						await handler.PlatformView.AssertContainsColor(Colors.Red, MauiContext);
+
+						// Like an image that Glide loaded, the glyph is removed as soon as the next image starts loading.
+						image.Source = blue;
+						handler.UpdateValue(nameof(IImage.Source));
+						await Task.Delay(100);
+						await handler.PlatformView.AssertDoesNotContainColor(Colors.Red, MauiContext);
+
+						blueStream.SetResult(BaseImageSourceServiceTests.CreateBitmapStream(100, 100, Colors.Blue));
+						await image.WaitUntilLoaded(5_000);
+						await handler.PlatformView.AssertContainsColor(Colors.Blue, MauiContext);
+					}
+					finally
+					{
+						blueStream.TrySetCanceled();
+					}
+				});
+			});
+		}
+
+		[Fact]
 		public async Task StoppedUnfinishedLoadIsReportedAsCancelled()
 		{
 			var service = new FileImageSourceService();
