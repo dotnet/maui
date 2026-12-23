@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
+import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
 import android.graphics.Canvas;
@@ -15,6 +17,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Animatable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -30,6 +33,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -68,6 +72,8 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 import com.google.android.material.textfield.TextInputEditText;
@@ -77,6 +83,7 @@ import com.microsoft.maui.glide.MauiCustomTarget;
 import com.microsoft.maui.glide.MauiCustomViewTarget;
 import com.microsoft.maui.glide.MauiTarget;
 import com.microsoft.maui.glide.font.FontModel;
+import com.microsoft.maui.glide.font.FontModelResourceDecoder;
 
 import java.io.File;
 import java.io.IOException;
@@ -214,6 +221,51 @@ public class PlatformInterop {
         return true;
     }
 
+    /**
+     * Updates the stroke of a MAUI ripple background, and the corners of its background and mask, without exposing
+     * any drawables to .NET. The corners of a ShapeableImageView are rounded to match.
+     * @return false if the view background is not a MAUI ripple background
+     */
+    public static boolean updateMauiRippleStroke(@NonNull View view, int backgroundLayerId, int strokeLayerId, int strokeWidth, @ColorInt int strokeColor, int cornerRadius) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
+            return false;
+        }
+
+        GradientDrawable stroke = (GradientDrawable) layers.findDrawableByLayerId(strokeLayerId);
+        stroke.setStroke(strokeWidth, getButtonColorStateList(strokeColor, strokeColor, strokeColor, strokeColor));
+        stroke.setCornerRadius(cornerRadius);
+
+        // The background is inset by half the stroke width like the stroke.
+        GradientDrawable background = (GradientDrawable) layers.findDrawableByLayerId(backgroundLayerId);
+        if (background instanceof SolidBackgroundDrawable) {
+            ((SolidBackgroundDrawable) background).setGeometry(cornerRadius, strokeWidth);
+        } else {
+            background.setStroke(strokeWidth, Color.TRANSPARENT);
+            background.setCornerRadius(cornerRadius);
+        }
+        ((GradientDrawable) ripple.getDrawable(1)).setCornerRadius(cornerRadius);
+
+        if (view instanceof ShapeableImageView) {
+            // The image is clipped to the same corners, but at most half its size so that it does not disappear.
+            ShapeableImageView imageView = (ShapeableImageView) view;
+            int maxRadius = Math.min(view.getWidth(), view.getHeight()) / 2;
+            float shapeRadius = maxRadius > 0 ? Math.min(cornerRadius, maxRadius) : cornerRadius;
+            imageView.setShapeAppearanceModel(imageView.getShapeAppearanceModel()
+                .toBuilder()
+                .setAllCorners(CornerFamily.ROUNDED, shapeRadius)
+                .build());
+        }
+
+        return true;
+    }
+
     private static GradientDrawable.Orientation getGradientOrientation(int angle) {
         switch (angle) {
             case 45: return GradientDrawable.Orientation.TL_BR;
@@ -251,8 +303,8 @@ public class PlatformInterop {
 
     private static final class SolidBackgroundDrawable extends GradientDrawable {
         private final int color;
-        private final int cornerRadius;
-        private final int strokeWidth;
+        private int cornerRadius;
+        private int strokeWidth;
 
         SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
             this.color = color;
@@ -261,6 +313,13 @@ public class PlatformInterop {
             setCornerRadius(cornerRadius);
             setStroke(strokeWidth, Color.TRANSPARENT);
             setColor(color);
+        }
+
+        void setGeometry(int cornerRadius, int strokeWidth) {
+            this.cornerRadius = cornerRadius;
+            this.strokeWidth = strokeWidth;
+            setCornerRadius(cornerRadius);
+            setStroke(strokeWidth, Color.TRANSPARENT);
         }
 
         boolean matches(int color, int cornerRadius, int strokeWidth) {
@@ -508,6 +567,64 @@ public class PlatformInterop {
         target.load(builder);
     }
 
+    // Glyph images are small and cheap to draw, so they are drawn right away instead of through Glide.
+    // Views that show the same glyph share its bitmap, which is never recycled while it is cached.
+    private static final LruCache<FontModel, Bitmap> fontImageCache =
+        new LruCache<FontModel, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 64, Integer.MAX_VALUE)) {
+            @Override
+            protected int sizeOf(@NonNull FontModel key, @NonNull Bitmap value) {
+                return value.getAllocationByteCount();
+            }
+        };
+
+    @NonNull
+    private static Bitmap getFontImage(@ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        FontModel fontModel = new FontModel(color, glyph, textSize, typeface);
+        Bitmap bitmap = fontImageCache.get(fontModel);
+        if (bitmap == null) {
+            bitmap = FontModelResourceDecoder.drawGlyph(fontModel);
+            fontImageCache.put(fontModel, bitmap);
+        }
+        return bitmap;
+    }
+
+    /**
+     * Shows the glyph in the view right away, replacing the view's image (and stopping a load into it).
+     * @return false if the view's activity was destroyed, so that nothing was shown
+     */
+    public static boolean setImageFromFont(@NonNull ImageView imageView, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(imageView.getContext())) {
+            return false;
+        }
+        Bitmap bitmap = getFontImage(color, glyph, typeface, textSize);
+        // Like starting a load into the view, so that an earlier load cannot replace the glyph later.
+        clearImageView(imageView);
+        imageView.setImageDrawable(new FontImageDrawable(imageView.getResources(), bitmap));
+        return true;
+    }
+
+    /**
+     * A glyph that {@link #setImageFromFont} showed without Glide, so that the next load into the view can remove it
+     * the way Glide removes an image it loaded itself.
+     */
+    private static final class FontImageDrawable extends BitmapDrawable {
+        FontImageDrawable(Resources resources, Bitmap bitmap) {
+            super(resources, bitmap);
+        }
+    }
+
+    /**
+     * Gets a new drawable that shows the glyph.
+     * @return null if the context's activity was destroyed
+     */
+    @Nullable
+    public static Drawable getImageFromFont(@NonNull Context context, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(context)) {
+            return null;
+        }
+        return new BitmapDrawable(context.getResources(), getFontImage(color, glyph, typeface, textSize));
+    }
+
     public static String getGlyphHex(String glyph) {
         return FontModel.getGlyphHex(glyph);
     }
@@ -573,6 +690,18 @@ public class PlatformInterop {
      */
     public static void stopUnfinishedImageViewLoad(ImageView imageView) {
         MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+    }
+
+    /**
+     * Prepares the view for a load that does not keep the image it shows: stops an unfinished load into it like
+     * {@link #stopUnfinishedImageViewLoad}, and removes a glyph that {@link #setImageFromFont} showed. Glide removes the
+     * images it loaded itself when the new load starts, but it does not know about the glyph.
+     */
+    public static void prepareImageViewForLoad(ImageView imageView) {
+        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+        if (imageView.getDrawable() instanceof FontImageDrawable) {
+            imageView.setImageDrawable(null);
+        }
     }
 
     public static void clearImageView(ImageView imageView) {
@@ -1069,6 +1198,24 @@ public class PlatformInterop {
             return (Animatable) drawable;
         }
         return null;
+    }
+
+    /**
+     * Starts or stops an animated drawable of the image view without creating a .NET peer for the drawable.
+     */
+    public static void updateImageViewAnimation(@NonNull ImageView imageView, boolean isAnimationPlaying) {
+        Drawable drawable = imageView.getDrawable();
+        if (!(drawable instanceof Animatable)) {
+            return;
+        }
+        Animatable animatable = (Animatable) drawable;
+        if (isAnimationPlaying) {
+            if (!animatable.isRunning()) {
+                animatable.start();
+            }
+        } else if (animatable.isRunning()) {
+            animatable.stop();
+        }
     }
 
     /**
