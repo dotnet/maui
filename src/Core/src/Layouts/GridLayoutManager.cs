@@ -98,6 +98,7 @@ namespace Microsoft.Maui.Layouts
 
 			IView[] _childrenToLayOut = Array.Empty<IView>();
 			Cell[] _cells = Array.Empty<Cell>();
+			int _childCount;
 
 			Thickness _padding;
 			double _rowSpacing;
@@ -110,8 +111,12 @@ namespace Microsoft.Maui.Layouts
 				_grid = grid;
 			}
 
-			// Drops view references held by a structure that is no longer current; Initialize overwrites every element.
-			public void ReleaseChildren() => Array.Clear(_childrenToLayOut, 0, _childrenToLayOut.Length);
+			// The spare structure keeps its capacity, but must not keep views alive.
+			public void ReleaseChildren()
+			{
+				Array.Clear(_childrenToLayOut, 0, _childCount);
+				_childCount = 0;
+			}
 
 			public void Initialize(double widthConstraint, double heightConstraint)
 			{
@@ -154,36 +159,22 @@ namespace Microsoft.Maui.Layouts
 					throw new OverflowException("The grid child count cannot be negative.");
 				}
 
-				int visibleChildCount = 0;
 				for (int n = 0; n < gridChildCount; n++)
 				{
-					if (!_grid[n].IsCollapsedForMeasure())
-					{
-						visibleChildCount += 1;
-					}
-				}
-
-				// Reuse the previous exact-size buffers; every element is overwritten below.
-				if (_childrenToLayOut.Length != visibleChildCount)
-				{
-					_childrenToLayOut = visibleChildCount == 0 ? Array.Empty<IView>() : new IView[visibleChildCount];
-				}
-
-				int currentChild = 0;
-				for (int n = 0; n < gridChildCount && currentChild < visibleChildCount; n++)
-				{
 					var child = _grid[n];
-					if (!child.IsCollapsedForMeasure())
+					if (child.IsCollapsedForMeasure())
 					{
-						_childrenToLayOut[currentChild] = child;
-						currentChild += 1;
+						continue;
 					}
-				}
 
-				// We'll ignore any collapsed child views during layout
-				if (_cells.Length != visibleChildCount)
-				{
-					_cells = visibleChildCount == 0 ? Array.Empty<Cell>() : new Cell[visibleChildCount];
+					// Size both buffers for all children so visibility changes only affect the active range.
+					if (_childCount == 0 && _childrenToLayOut.Length < gridChildCount)
+					{
+						_childrenToLayOut = new IView[gridChildCount];
+						_cells = new Cell[gridChildCount];
+					}
+
+					_childrenToLayOut[_childCount++] = child;
 				}
 
 				InitializeCells();
@@ -244,12 +235,14 @@ namespace Microsoft.Maui.Layouts
 
 			void InitializeCells()
 			{
-				for (int n = 0; n < _childrenToLayOut.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					var view = _childrenToLayOut[n];
+					ref var cell = ref _cells[n];
 
 					if (view.IsCollapsedForMeasure())
 					{
+						cell = default;
 						continue;
 					}
 
@@ -273,7 +266,6 @@ namespace Microsoft.Maui.Layouts
 						rowGridLengthType |= ToGridLengthType(_rows[rowIndex].GridLength.GridUnitType);
 					}
 
-					ref var cell = ref _cells[n];
 					cell = new Cell(n, row, column, rowSpan, columnSpan, columnGridLengthType, rowGridLengthType);
 
 					// We may have enough info at this point to determine some of the measurement constraints for cells
@@ -456,7 +448,7 @@ namespace Microsoft.Maui.Layouts
 
 			void FirstMeasurePass()
 			{
-				for (int n = 0; n < _cells.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					ref var cell = ref _cells[n];
 
@@ -503,8 +495,9 @@ namespace Microsoft.Maui.Layouts
 
 			bool AnyCellNeedsStarColumnsToSizeAutoRows()
 			{
-				foreach (var cell in _cells)
+				for (int n = 0; n < _childCount; n++)
 				{
+					ref var cell = ref _cells[n];
 					if (cell.NeedsSecondPass && double.IsNaN(cell.MeasureWidth) && TreatCellHeightAsAuto(cell))
 					{
 						return true;
@@ -516,8 +509,9 @@ namespace Microsoft.Maui.Layouts
 
 			bool AnyCellNeedsStarRowsToSizeAutoColumns()
 			{
-				foreach (var cell in _cells)
+				for (int n = 0; n < _childCount; n++)
 				{
+					ref var cell = ref _cells[n];
 					if (cell.NeedsSecondPass && double.IsNaN(cell.MeasureHeight) && TreatCellWidthAsAuto(cell))
 					{
 						return true;
@@ -529,7 +523,7 @@ namespace Microsoft.Maui.Layouts
 
 			void SecondMeasurePass(bool onlyCellsWithKnownConstraints = false)
 			{
-				for (int i = 0; i < _cells.Length; i++)
+				for (int i = 0; i < _childCount; i++)
 				{
 					ref var cell = ref _cells[i];
 
@@ -750,8 +744,9 @@ namespace Microsoft.Maui.Layouts
 					// (each one would be infinite). So instead we'll use the size of the actual view in the star row/column.
 					// This means that an empty star row/column goes to zero if the available space is infinite. 
 
-					foreach (var cell in _cells)
+					for (int n = 0; n < _childCount; n++)
 					{
+						ref var cell = ref _cells[n];
 						if (cellCheck(cell)) // Check whether this cell should count toward the type of star value we're measuring
 						{
 							// Update the star size if the view in this cell is bigger
@@ -790,7 +785,7 @@ namespace Microsoft.Maui.Layouts
 
 				ResolveStars(_columns, availableSpace, cellCheck, getDimension, _columnStarCount);
 
-				for (int n = 0; n < _cells.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					ref var cell = ref _cells[n];
 
@@ -814,7 +809,7 @@ namespace Microsoft.Maui.Layouts
 
 				ResolveStars(_rows, availableSpace, cellCheck, getDimension, _rowStarCount);
 
-				for (int n = 0; n < _cells.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					ref var cell = ref _cells[n];
 
@@ -836,7 +831,7 @@ namespace Microsoft.Maui.Layouts
 				// Iterate over the cells; determine if they span any star rows
 				// and find the mininum sizes for those star rows to contain the cell contents
 
-				for (int n = 0; n < _cells.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					ref var cell = ref _cells[n];
 
@@ -860,7 +855,7 @@ namespace Microsoft.Maui.Layouts
 				// Iterate over the cells; determine if they span any star columns
 				// and find the mininum sizes for those star columns to contain the cell contents
 
-				for (int n = 0; n < _cells.Length; n++)
+				for (int n = 0; n < _childCount; n++)
 				{
 					ref var cell = ref _cells[n];
 

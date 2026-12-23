@@ -1247,6 +1247,35 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void RemeasuresWhenVisibilityChangesAfterBothStructuresAreUsed()
+		{
+			var grid = CreateGridLayout(rows: "Auto", columns: "Auto");
+			var first = CreateTestView(new Size(60, 40));
+			var second = CreateTestView(new Size(20, 10));
+			SubstituteChildren(grid, first, second);
+
+			var manager = new GridLayoutManager(grid);
+			Assert.Equal(new Size(60, 40), manager.Measure(100, 100));
+			Assert.Equal(new Size(60, 40), manager.Measure(100, 100));
+
+			first.Visibility.Returns(Visibility.Collapsed);
+			second.Visibility.Returns(Visibility.Collapsed);
+			first.ClearReceivedCalls();
+			second.ClearReceivedCalls();
+			Assert.Equal(Size.Zero, manager.Measure(100, 100));
+			first.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+			second.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+
+			second.Visibility.Returns(Visibility.Visible);
+			var measuredSize = manager.Measure(100, 100);
+			Assert.Equal(new Size(20, 10), measuredSize);
+			manager.ArrangeChildren(new Rect(Point.Zero, measuredSize));
+			AssertArranged(second, 0, 0, 20, 10);
+			first.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
+			first.DidNotReceive().Arrange(Arg.Any<Rect>());
+		}
+
+		[Fact]
 		public void RejectsNegativeChildCount()
 		{
 			var grid = CreateGridLayout();
