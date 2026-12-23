@@ -16,6 +16,14 @@ public class MauiMaterialTextView : MaterialTextView
 
 	internal event EventHandler<LayoutChangedEventArgs>? LayoutChanged;
 
+	bool _layoutChangedEnabled;
+
+	/// <summary>
+	/// Sets whether <see cref="LayoutChanged"/> is raised for formatted text. It is off by default,
+	/// as only span gesture recognizers need the span positions.
+	/// </summary>
+	internal void SetLayoutChangedEnabled(bool enabled) => _layoutChangedEnabled = enabled;
+
 	public override void SetText(ICharSequence? text, BufferType? type)
 	{
 		// FormattedText uses SpannableString, plain text uses string-based types
@@ -29,7 +37,7 @@ public class MauiMaterialTextView : MaterialTextView
 		base.OnLayout(changed, left, top, right, bottom);
 
 		// Only notify for FormattedText - spans need position updates when layout changes
-		if (_isFormatted)
+		if (_isFormatted && _layoutChangedEnabled)
 		{
 			LayoutChanged?.Invoke(this, new LayoutChangedEventArgs(left, top, right, bottom));
 		}

@@ -75,6 +75,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SpanRegionIsCalculatedWhenGestureIsAddedAfterLayout()
+		{
+			SetupBuilder();
+
+			var tapped = new Span { Text = "Tap here" };
+			var label = new Label
+			{
+				WidthRequest = 200,
+				FormattedText = new FormattedString { Spans = { new Span { Text = "Text " }, tapped } },
+			};
+			var layout = new VerticalStackLayout { label };
+
+			await AttachAndRun(layout, async (handler) =>
+			{
+				await AssertHelpers.AssertEventually(() => label.Width > 0);
+				Assert.Equal(default, ((ISpatialElement)tapped).Region);
+
+				tapped.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)tapped).Region.Equals(default(Region)));
+
+				// A new span with a gesture recognizer is laid out with the new text
+				var added = new Span { Text = " more", GestureRecognizers = { new TapGestureRecognizer() } };
+				tapped.GestureRecognizers.Clear();
+				label.FormattedText.Spans.Add(added);
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)added).Region.Equals(default(Region)));
+			});
+		}
+
+		[Fact]
 		public async Task NativeLayoutTextGuardPreservesExternalMeasureSubscribers()
 		{
 			await InvokeOnMainThreadAsync(() =>

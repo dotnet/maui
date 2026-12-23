@@ -18,6 +18,7 @@ public class PlatformTextView extends TextView {
     }
 
     private boolean isFormatted;
+    private boolean layoutFormattedEnabled;
     private boolean widthFixedByParent;
     private int sizeGuardDepth;
     private boolean sizeGuardLayoutRequested;
@@ -33,6 +34,15 @@ public class PlatformTextView extends TextView {
      */
     public void setWidthFixedByParent(boolean value) {
         widthFixedByParent = value;
+    }
+
+    /**
+     * Sets whether {@link #onLayoutFormatted} is called. .NET only needs it to calculate the regions of
+     * spans with gesture recognizers, so it is off by default to avoid a call into .NET on each layout.
+     * @param value
+     */
+    public void setLayoutFormattedEnabled(boolean value) {
+        layoutFormattedEnabled = value;
     }
 
     /**
@@ -156,7 +166,7 @@ public class PlatformTextView extends TextView {
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
 
-        if (isFormatted) {
+        if (isFormatted && layoutFormattedEnabled) {
             onLayoutFormatted(changed, left, top, right, bottom);
         }
     }

@@ -452,6 +452,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void BindingContextChangeReportsSpanChangesAsOneFormattedTextChange()
+		{
+			var first = new Span();
+			first.SetBinding(Span.TextProperty, "First");
+			var second = new Span();
+			second.SetBinding(Span.TextProperty, "Second");
+			var label = new Label { FormattedText = new FormattedString { Spans = { first, second } } };
+			label.BindingContext = new { First = "a", Second = "b" };
+
+			int changing = 0, changed = 0;
+			string textWhenChanged = null;
+			label.PropertyChanging += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.FormattedText))
+					changing++;
+			};
+			label.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Label.FormattedText))
+				{
+					changed++;
+					textWhenChanged = first.Text + second.Text;
+				}
+			};
+
+			label.BindingContext = new { First = "c", Second = "d" };
+
+			Assert.Equal(1, changing);
+			Assert.Equal(1, changed);
+			Assert.Equal("cd", textWhenChanged);
+
+			label.BindingContext = new { First = "c", Second = "d" };
+
+			Assert.Equal(1, changed);
+
+			second.Text = "e";
+
+			Assert.Equal(2, changing);
+			Assert.Equal(2, changed);
+		}
+
+		[Fact]
 		public void CanClearFirstFormattedTextDuringPropertyChanged()
 		{
 			var label = new Label();
