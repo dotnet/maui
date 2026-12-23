@@ -1,6 +1,5 @@
 ﻿#nullable disable
 using System.Collections;
-using System.Collections.Generic;
 using System.Collections.Specialized;
 using AndroidX.RecyclerView.Widget;
 
@@ -23,8 +22,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return new ObservableItemsSource(itemsSource, container, notifier);
 				case IList list:
 					return new ListSource(list);
-				case IEnumerable<object> generic:
-					return new ListSource(generic);
 			}
 
 			return new ListSource(itemsSource);

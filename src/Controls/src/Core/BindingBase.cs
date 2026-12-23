@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
@@ -290,6 +291,30 @@ namespace Microsoft.Maui.Controls
 				synchronizationContext.Callback(collection, synchronizationContext.Context, action, writeAccess);
 			else
 				action();
+		}
+
+		internal static List<object> CopyItemsSource(IEnumerable collection)
+		{
+			if (collection == null)
+				return new();
+
+			if (!TryGetSynchronizedCollection(collection, out var context))
+				return CopyItems(collection);
+
+			List<object> items = null;
+			context.Callback(collection, context.Context, () => items = CopyItems(collection), false);
+			return items;
+		}
+
+		static List<object> CopyItems(IEnumerable collection)
+		{
+			if (collection is IEnumerable<object> generic)
+				return new(generic);
+
+			var items = new List<object>();
+			foreach (var item in collection)
+				items.Add(item);
+			return items;
 		}
 
 		internal virtual void Unapply(bool fromBindingContextChanged = false) => IsApplied = false;

@@ -1,7 +1,6 @@
 ﻿#nullable disable
 using System;
 using System.Collections;
-using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -18,24 +17,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_itemsSource = list;
 		}
 
-		public ListSource(IEnumerable<object> enumerable)
-		{
-			var items = new List<object>();
-			BindingBase.RunSynchronized(enumerable, () => items.AddRange(enumerable));
-			_itemsSource = items;
-		}
-
 		public ListSource(IEnumerable enumerable)
 		{
-			_itemsSource = new List<object>();
-
-			if (enumerable == null)
-				return;
-
-			foreach (object item in enumerable)
-			{
-				_itemsSource.Add(item);
-			}
+			_itemsSource = BindingBase.CopyItemsSource(enumerable);
 		}
 
 		public int Count => _itemsSource.Count + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);

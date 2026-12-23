@@ -31,6 +31,31 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public void NonGenericItemsSourceCopyUsesCollectionSynchronization()
+		{
+			var source = new HashSet<int> { 42 };
+			bool copied = false;
+			BindingBase.EnableCollectionSynchronization(source, new object(), (collection, _, access, writeAccess) =>
+			{
+				Assert.Same(source, collection);
+				Assert.False(writeAccess);
+				access();
+				copied = true;
+			});
+
+			try
+			{
+				using var items = ItemsSourceFactory.Create(source, new CollectionView(), new MockCollectionChangedNotifier());
+				Assert.True(copied);
+				Assert.Equal(42, items.GetItem(0));
+			}
+			finally
+			{
+				BindingBase.DisableCollectionSynchronization(source);
+			}
+		}
+
+		[Fact]
 		public async Task ItemsSourceCopyUsesCollectionSynchronization()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
