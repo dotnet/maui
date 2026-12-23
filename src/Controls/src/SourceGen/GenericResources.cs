@@ -44,14 +44,15 @@ sealed record GenericResourceInfo(
 	bool HasGeneric,
 	string? GenericPath,
 	string? RegistrationType,
-	bool IsApplicationProject,
+	string? LibraryRegistrationType,
+	EquatableArray<string> ReferencedRegistrations,
 	bool Enabled,
 	string? DisabledReason,
 	EquatableArray<GenericResourceKey> GenericKeys,
 	EquatableArray<string> ApplicationKeys,
 	EquatableArray<ShadowedGenericResource> ShadowedResources)
 {
-	public static GenericResourceInfo None { get; } = new(false, null, null, false, false, null, default, default, default);
+	public static GenericResourceInfo None { get; } = new(false, null, null, null, default, false, null, default, default, default);
 }
 
 /// <summary>Lookups built from <see cref="GenericResourceInfo"/> for the generation of one XAML file.</summary>
@@ -85,6 +86,8 @@ static class GenericResources
 	internal const string DefaultPath = "Themes/Generic.xaml";
 	const string RegistryTypeName = "Microsoft.Maui.Controls.Internals.GenericResourceRegistry";
 	internal const string AttributeTypeName = "Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute";
+	const string GeneratedNamespace = "__XamlGeneratedCode__";
+	const string ModuleInitializerTypeName = "System.Runtime.CompilerServices.ModuleInitializerAttribute";
 
 	internal static string Normalize(string path) => path.Replace('\\', '/');
 
@@ -213,8 +216,19 @@ static class GenericResources
 		var (summaryArray, xmlnsCache, compilation) = input;
 		var summaries = summaryArray.Where(static s => s is not null).Select(static s => s!).OrderBy(static s => s.RelativePath, StringComparer.Ordinal).ToList();
 		var generic = summaries.FirstOrDefault(static s => s.IsGeneric);
-		if (generic is null || compilation.GetTypeByMetadataName(RegistryTypeName) is null)
+		if (compilation.GetTypeByMetadataName(RegistryTypeName) is null)
 			return GenericResourceInfo.None;
+
+		var referencedRegistrations = FindReferencedRegistrations(compilation);
+		if (generic is null && referencedRegistrations.Length == 0)
+			return GenericResourceInfo.None;
+
+		var applications = FindApplicationTypes(compilation, cancellationToken);
+		var isApplicationProject = applications.Count > 0;
+		if (!isApplicationProject)
+			referencedRegistrations = [];
+		if (generic is null)
+			return GenericResourceInfo.None with { ReferencedRegistrations = new EquatableArray<string>(referencedRegistrations) };
 
 		var byPath = new Dictionary<string, XamlResourceSummary>(StringComparer.OrdinalIgnoreCase);
 		var byClass = new Dictionary<string, XamlResourceSummary>(StringComparer.Ordinal);
@@ -224,9 +238,6 @@ static class GenericResources
 			if (summary.XClass is not null)
 				byClass[summary.XClass] = summary;
 		}
-
-		var applications = FindApplicationTypes(compilation, cancellationToken);
-		var isApplicationProject = applications.Count > 0;
 
 		string? disabledReason = null;
 		var enabled = generic.GenericResolutionEnabled && isApplicationProject && !generic.ParseFailed;
@@ -300,7 +311,8 @@ static class GenericResources
 			true,
 			generic.RelativePath,
 			registrationType,
-			isApplicationProject,
+			registrationType is not null && !isApplicationProject ? GetLibraryRegistrationName(compilation.Assembly.Name) : null,
+			new EquatableArray<string>(referencedRegistrations),
 			enabled,
 			disabledReason,
 			new EquatableArray<GenericResourceKey>(genericKeys),
@@ -308,10 +320,37 @@ static class GenericResources
 			new EquatableArray<ShadowedGenericResource>(shadowed.ToArray()));
 	}
 
+	static string GetLibraryRegistrationName(string assemblyName)
+		=> "__GenericResources_" + BitConverter.ToString(Encoding.UTF8.GetBytes(assemblyName)).Replace("-", "");
+
+	static string[] FindReferencedRegistrations(Compilation compilation)
+	{
+		if (compilation.GetTypeByMetadataName(ModuleInitializerTypeName) is null
+			|| compilation.GetTypeByMetadataName(AttributeTypeName) is not { } marker)
+			return [];
+
+		var names = new SortedSet<string>(StringComparer.Ordinal);
+		foreach (var reference in compilation.References)
+		{
+			if (!reference.Properties.Aliases.IsDefaultOrEmpty && !reference.Properties.Aliases.Contains("global"))
+				continue;
+			if (compilation.GetAssemblyOrModuleSymbol(reference) is not IAssemblySymbol assembly
+				|| !assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, marker)))
+				continue;
+
+			var name = $"{GeneratedNamespace}.{GetLibraryRegistrationName(assembly.Name)}";
+			if (assembly.GetTypeByMetadataName(name) is { DeclaredAccessibility: Accessibility.Public } registration
+				&& registration.GetMembers("EnsureRegistered").Any(static member => member is IMethodSymbol
+					{ IsStatic: true, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 }))
+				names.Add(registration.ToFQDisplayString());
+		}
+		return names.ToArray();
+	}
+
 	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, out string? error)
 	{
 		error = null;
-		if (compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute") is null)
+		if (compilation.GetTypeByMetadataName(ModuleInitializerTypeName) is null)
 		{
 			error = "the target framework doesn't support module initializers";
 			return null;
@@ -334,10 +373,24 @@ static class GenericResources
 			return null;
 		}
 
-		if (rootType.IsAbstract || !rootType.InstanceConstructors.Any(static c => c.Parameters.Length == 0 && c.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal))
+		var constructor = rootType.InstanceConstructors.FirstOrDefault(static c => c.Parameters.Length == 0 && c.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal);
+		if (rootType.IsAbstract || constructor is null)
 		{
 			error = $"'{rootType.GetMetadataFullName()}' has no accessible parameterless constructor";
 			return null;
+		}
+
+		if (!constructor.GetAttributes().Any(static attribute =>
+			attribute.AttributeClass?.GetMetadataFullName() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"))
+		{
+			for (var type = rootType; type is not null; type = type.BaseType)
+			{
+				if (type.GetMembers().Any(static member => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }))
+				{
+					error = $"'{rootType.GetMetadataFullName()}' has required members not set by its parameterless constructor";
+					return null;
+				}
+			}
 		}
 
 		return rootType.ToFQDisplayString();
@@ -533,18 +586,39 @@ static class GenericResources
 		sb.AppendLine(GeneratorHelpers.AutoGeneratedHeaderText);
 		sb.AppendLine("#nullable enable");
 		sb.AppendLine();
-		sb.AppendLine($"[assembly: global::{AttributeTypeName}(typeof({info.RegistrationType}))]");
-		sb.AppendLine();
-		sb.AppendLine("namespace __XamlGeneratedCode__");
+		if (info.RegistrationType is not null)
+		{
+			sb.AppendLine($"[assembly: global::{AttributeTypeName}(typeof({info.RegistrationType}))]");
+			sb.AppendLine();
+		}
+		sb.AppendLine($"namespace {GeneratedNamespace}");
 		sb.AppendLine("{");
 		sb.AppendLine("\t[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 		sb.AppendLine("\tinternal static class __GenericResourcesRegistration");
 		sb.AppendLine("\t{");
 		sb.AppendLine("#pragma warning disable CA2255 // The ModuleInitializer attribute should not be used in libraries");
 		sb.AppendLine("\t\t[global::System.Runtime.CompilerServices.ModuleInitializer]");
-		sb.AppendLine($"\t\tinternal static void Register() => global::{RegistryTypeName}.Register(static () => new {info.RegistrationType}(), isApplication: {(info.IsApplicationProject ? "true" : "false")});");
+		sb.AppendLine("\t\tinternal static void Register()");
+		sb.AppendLine("\t\t{");
+		if (info.LibraryRegistrationType is not null)
+			sb.AppendLine($"\t\t\t{info.LibraryRegistrationType}.EnsureRegistered();");
+		else if (info.RegistrationType is not null)
+			sb.AppendLine($"\t\t\tglobal::{RegistryTypeName}.Register(static () => new {info.RegistrationType}(), isApplication: true);");
+		foreach (var reference in info.ReferencedRegistrations)
+			sb.AppendLine($"\t\t\t{reference}.EnsureRegistered();");
+		sb.AppendLine("\t\t}");
 		sb.AppendLine("#pragma warning restore CA2255");
 		sb.AppendLine("\t}");
+		if (info.LibraryRegistrationType is { } libraryRegistration)
+		{
+			sb.AppendLine();
+			sb.AppendLine("\t[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+			sb.AppendLine($"\tpublic static class {libraryRegistration}");
+			sb.AppendLine("\t{");
+			sb.AppendLine($"\t\tstatic {libraryRegistration}() => global::{RegistryTypeName}.Register(static () => new {info.RegistrationType}(), isApplication: false);");
+			sb.AppendLine("\t\tpublic static void EnsureRegistered() { }");
+			sb.AppendLine("\t}");
+		}
 		sb.AppendLine("}");
 		return sb.ToString();
 	}

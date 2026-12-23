@@ -161,7 +161,7 @@ public class XamlGenerator : IIncrementalGenerator
 		initContext.RegisterSourceOutput(genericResourceInfoProvider, static (sourceProductionContext, info) =>
 		{
 			GenericResources.ReportDiagnostics(sourceProductionContext, info);
-			if (info.HasGeneric && info.RegistrationType is not null)
+			if (info.RegistrationType is not null || info.ReferencedRegistrations.Length != 0)
 				sourceProductionContext.AddSource("GenericResources.xsg.cs", GenericResources.GenerateRegistration(info));
 		});
 

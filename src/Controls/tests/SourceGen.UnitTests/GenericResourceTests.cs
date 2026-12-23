@@ -80,8 +80,10 @@ $"""
 	}
 
 	static Run Generate(string code, bool? genericResourceResolution = null, params (string RelativePath, string Xaml, bool? Generic)[] files)
+		=> Generate(CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code)), genericResourceResolution, files);
+
+	static Run Generate(Compilation compilation, bool? genericResourceResolution, params (string RelativePath, string Xaml, bool? Generic)[] files)
 	{
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code));
 		var additionalFiles = files.Select(f => new AdditionalFile(
 			Text: ToAdditionalText(Path.Combine(Environment.CurrentDirectory, f.RelativePath), f.Xaml),
 			Kind: "Xaml",
@@ -280,6 +282,58 @@ namespace TestApp
 		Assert.Contains("StaticResourceResolver.Resolve(\"Headline\"", page, StringComparison.Ordinal);
 		Assert.Empty(run.WithId("MAUIG2065"));
 		Assert.Contains("isApplication: false", run.Registration, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ApplicationWithoutGenericRegistersAReferencedThemeUsedOnlyByKey()
+	{
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var library = CreateMauiCompilation("ThemeLibrary");
+		var theme = Generate(library, null, ("Themes/Generic.xaml", GenericXaml.Replace("Primary", "LibraryAccent", StringComparison.Ordinal), null));
+		using var image = new MemoryStream();
+		var emit = library.AddSyntaxTrees(theme.Sources.Select(source => CSharpSyntaxTree.ParseText(source.Value,
+			path: source.Key, cancellationToken: cancellationToken))).Emit(image, cancellationToken: cancellationToken);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+		var app = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: cancellationToken))
+			.AddReferences(MetadataReference.CreateFromImage(image.ToArray()));
+		var run = Generate(app, null, ("App.xaml", AppXaml(), null),
+			("MainPage.xaml", MainPageXaml.Replace("Primary", "LibraryAccent", StringComparison.Ordinal), null));
+
+		Assert.Contains("StaticResourceResolver.Resolve(\"LibraryAccent\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Contains("global::__XamlGeneratedCode__.__GenericResources_5468656D654C696272617279.EnsureRegistered();", run.Registration, StringComparison.Ordinal);
+		Assert.Empty(run.WithId("MAUIG2065"));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void GenericFactoryRequiresAConstructorThatSetsRequiredMembers(bool setsRequiredMembers)
+	{
+		var generic = GenericXaml.Replace("xmlns:x=\"http://schemas.microsoft.com/winfx/2009/xaml\">",
+			"xmlns:x=\"http://schemas.microsoft.com/winfx/2009/xaml\" x:Class=\"TestApp.Theme\">", StringComparison.Ordinal);
+		var attribute = setsRequiredMembers ? "[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]" : "";
+		var code = $$"""
+namespace TestApp
+{
+	public partial class Theme : Microsoft.Maui.Controls.ResourceDictionary
+	{
+		public required string Name { get; init; }
+
+		{{attribute}}
+		public Theme()
+		{
+			Name = "Theme";
+			InitializeComponent();
+		}
+	}
+}
+""";
+		var run = Generate(code, null, ("Themes/Generic.xaml", generic, null));
+
+		Assert.Equal(setsRequiredMembers, run.Registration is not null);
+		if (!setsRequiredMembers)
+			Assert.Contains("required members", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]
