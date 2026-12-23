@@ -21,7 +21,7 @@ using SDebug = System.Diagnostics.Debug;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiSwipeView : ContentViewGroup, IMauiSwipeView
+	public class MauiSwipeView : ContentViewGroup
 	{
 		const float OpenSwipeThresholdPercentage = 0.6f; // 60%
 		const long SwipeAnimationDuration = 200;
@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Platform
 		readonly Context _context;
 		SwipeViewPager? _viewPagerParent;
 		AView? _contentView;
+		bool _ownsContentView;
 		LinearLayoutCompat? _actionView;
 		SwipeTransitionMode _swipeTransitionMode;
 		float _density;
@@ -277,17 +278,18 @@ namespace Microsoft.Maui.Platform
 			{
 				if (!_contentView.IsDisposed())
 				{
+					// When cleanup is enabled, the child handler still needs its native view after detach.
+					bool disposeContent = _ownsContentView || !RuntimeFeature.DisconnectRemovedViewsEnabled;
 					_contentView.RemoveFromParent();
-					_contentView.Dispose();
+					if (disposeContent)
+						_contentView.Dispose();
 				}
 				_contentView = null;
 			}
 
-
-			if (Element?.PresentedContent is IView view)
-				_contentView = view.ToPlatformForHandler(MauiContext);
-			else
-				_contentView = CreateEmptyContent();
+			var content = Element?.PresentedContent;
+			_contentView = content is not null ? content.ToPlatform(MauiContext) : CreateEmptyContent();
+			_ownsContentView = content is null;
 
 			_contentView.RemoveFromParent();
 			AddView(_contentView);
@@ -589,12 +591,12 @@ namespace Microsoft.Maui.Platform
 
 			foreach (var item in items)
 			{
-				AView? swipeItem = item?.ToPlatformForHandler(MauiContext);
+				AView? swipeItem = item?.ToPlatform(MauiContext);
 				// Disconnect a shared SwipeItem's handler when its Android view is already parented, so ToPlatform() creates a fresh view for the new one.
 				if (swipeItem?.Parent != null && item is IElement element)
 				{
 					element.Handler?.DisconnectHandler();
-					swipeItem = item?.ToPlatformForHandler(MauiContext);
+					swipeItem = item?.ToPlatform(MauiContext);
 				}
 
 				if (swipeItem is not null)
@@ -704,8 +706,6 @@ namespace Microsoft.Maui.Platform
 				i++;
 			}
 		}
-
-		void IMauiSwipeView.UpdateIsVisibleSwipeItem(ISwipeItem item) => UpdateIsVisibleSwipeItem(item);
 
 		internal void UpdateIsVisibleSwipeItem(ISwipeItem item)
 		{

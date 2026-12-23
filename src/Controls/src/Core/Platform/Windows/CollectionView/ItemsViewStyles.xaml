@@ -42,20 +42,17 @@
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}">
                 </local:ItemContentControl>
         </DataTemplate>
 
         <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:GroupTemplateContext">
-                <!-- DataContext is rebound to the group's header ItemTemplateContext, which the remaining bindings use. -->
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
-                        x:DataType="local:ItemTemplateContext"
                         DataContext="{Binding HeaderItemTemplateContext}"
+                        x:DataType="local:ItemTemplateContext"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}">
                 </local:ItemContentControl>
         </DataTemplate>
@@ -65,7 +62,6 @@
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}"
                         ItemHeight="{Binding ItemHeight}"
                         ItemWidth="{Binding ItemWidth}"
