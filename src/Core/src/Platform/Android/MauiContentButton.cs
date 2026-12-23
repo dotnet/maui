@@ -204,12 +204,12 @@ namespace Microsoft.Maui.Platform
 			this.UpdateMauiRippleDrawableBackground(
 				button.Background,
 				button,
-				getDefaultRippleColor: () => RippleColor ?? ResolveRippleColor(),
-				beforeSet: () =>
+				getDefaultRippleColor: static view => view.RippleColor ?? view.ResolveRippleColor(),
+				beforeSet: static view =>
 				{
-					BackgroundTintList = null;
-					StrokeWidth = 0;
-					SetMappedStrokeColor(TransparentStrokeColor);
+					view.BackgroundTintList = null;
+					view.StrokeWidth = 0;
+					view.SetMappedStrokeColor(view.TransparentStrokeColor);
 				});
 
 			// The background refresh keeps the existing stroke layer, or recreates it from

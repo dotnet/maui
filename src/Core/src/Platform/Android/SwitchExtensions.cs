@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Platform
 
 			if (trackColor is not null)
 			{
-				aSwitch.TrackDrawable?.SetColorFilter(trackColor, FilterMode.SrcAtop);
+				PlatformInterop.SetSwitchTrackColorFilter(aSwitch, trackColor.ToPlatform(), (int)FilterMode.SrcAtop);
 			}
 			else
 			{
@@ -60,7 +60,7 @@ namespace Microsoft.Maui.Platform
 
 			if (trackColor is not null)
 			{
-				materialSwitch.TrackTintList = ColorStateList.ValueOf(trackColor.ToPlatform());
+				PlatformInterop.SetSwitchTrackTint(materialSwitch, trackColor.ToPlatform());
 			}
 			else
 			{
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Platform
 			var thumbColor = view.ThumbColor;
 			if (thumbColor is not null)
 			{
-				materialSwitch.ThumbTintList = ColorStateList.ValueOf(thumbColor.ToPlatform());
+				PlatformInterop.SetSwitchThumbTint(materialSwitch, thumbColor.ToPlatform());
 			}
 			else
 			{
@@ -101,12 +101,11 @@ namespace Microsoft.Maui.Platform
 			{
 				// Use ThumbTintList instead of SetColorFilter to preserve the thumb shadow
 				// SetColorFilter flattens the drawable and removes the shadow effect
-				aSwitch.ThumbTintList = ColorStateListExtensions.CreateDefault(thumbColor.ToPlatform());
+				PlatformInterop.SetSwitchThumbTint(aSwitch, thumbColor.ToPlatform());
 
 				// Remember that a custom tint was applied so the platform default can be
 				// restored if ThumbColor is later cleared to null.
-				_customThumbTintApplied.Remove(aSwitch);
-				_customThumbTintApplied.Add(aSwitch, s_customThumbTintMarker);
+				_customThumbTintApplied.GetValue(aSwitch, static _ => s_customThumbTintMarker);
 			}
 			else if (_customThumbTintApplied.TryGetValue(aSwitch, out _))
 			{
