@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml;
 using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -16,21 +17,6 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		Dictionary<KeyValuePair<string, string>, object> convertedValues = new Dictionary<KeyValuePair<string, string>, object>();
-
-		// Compiled counterpart of Parse: the source generator read these declarations with Parse's grammar.
-		public static Style FromDeclarations(KeyValuePair<string, string>[] declarations)
-		{
-			if (!RuntimeFeature.IsCssEnabled)
-				throw new NotSupportedException(
-					"CSS stylesheets are disabled because no MauiCss items were found in the project. " +
-					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
-					"or add CSS files as MauiCss build items.");
-
-			var style = new Style();
-			foreach (var declaration in declarations)
-				style.Declarations.Add(declaration.Key, declaration.Value);
-			return style;
-		}
 
 		public static Style Parse(CssReader reader, char stopChar = '\0')
 		{
@@ -119,8 +105,22 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal static object Convert(object target, object value, BindableProperty property)
+		static object Convert(object target, string value, BindableProperty property)
 		{
+			// Functional CSS colors used to ignore the priority marker. Preserve that
+			// behavior here without changing cascade precedence or standalone color parsing.
+			if (property.ReturnType == typeof(Color) || property.ReturnType == typeof(Brush))
+			{
+				var declaration = value.AsSpan();
+				int marker = declaration.LastIndexOf('!');
+				if (marker >= 0 && declaration.Slice(marker + 1).Trim().Equals("important".AsSpan(), StringComparison.OrdinalIgnoreCase))
+				{
+					var function = declaration.Slice(0, marker).TrimEnd();
+					if (function.EndsWith(")".AsSpan()) && function.IndexOf('(') >= 0)
+						value = function.ToString();
+				}
+			}
+
 			var serviceProvider = new StyleSheetServiceProvider(target, property);
 			Func<MemberInfo> minforetriever =
 				() =>

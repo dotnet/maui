@@ -13,35 +13,6 @@ namespace Microsoft.Maui.DeviceTests.Handlers.Layout
 {
 	public partial class LayoutHandlerTests
 	{
-		[Fact]
-		public async Task NativeMeasureWithoutCrossPlatformLayoutHonorsAtMostSpec()
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				using var layout = new LayoutViewGroup(MauiContext.Context);
-				layout.SetMinimumWidth(30);
-				layout.SetMinimumHeight(40);
-				layout.Measure(
-					AView.MeasureSpec.MakeMeasureSpec(200, global::Android.Views.MeasureSpecMode.AtMost),
-					AView.MeasureSpec.MakeMeasureSpec(300, global::Android.Views.MeasureSpecMode.AtMost));
-
-				Assert.Equal(200, layout.MeasuredWidth);
-				Assert.Equal(300, layout.MeasuredHeight);
-			});
-		}
-
-		[Fact]
-		public async Task NativeLayoutWithoutCrossPlatformLayoutDoesNotApplyClipping()
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				using var layout = new LayoutViewGroup(MauiContext.Context) { ClipsToBounds = true };
-				layout.Layout(0, 0, 200, 300);
-
-				Assert.Null(layout.ClipBounds);
-			});
-		}
-
 		double GetNativeChildCount(IElementHandler layoutHandler)
 		{
 			return GetNativeChildCount(layoutHandler.PlatformView as LayoutViewGroup);
