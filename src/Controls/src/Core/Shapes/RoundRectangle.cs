@@ -6,7 +6,7 @@ using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
-	[ElementHandler(typeof(RoundRectangleHandler))]
+	[ElementHandler<RoundRectangleHandler>]
 	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle, INativeShape
 	{
 		public RoundRectangle() : base()

@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 	/// set the <c>Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering</c>
 	/// AppContext switch to <see langword="true"/> before creating your views.
 	/// </remarks>
-	[ElementHandler(typeof(BoxViewHandler))]
+	[ElementHandler<BoxViewHandler>]
 	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath, IShapeViewWithSolidFill
 	{
 		WeakBrushChangedProxy _fillProxy = null;

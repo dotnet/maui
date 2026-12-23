@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 	[ShellSectionHandler]
 #elif ANDROID || WINDOWS || TIZEN
-	[ElementHandler(typeof(Handlers.ShellSectionHandler))]
+	[ElementHandler<Handlers.ShellSectionHandler>]
 #endif
 	public partial class ShellSection : ShellGroupItem, IShellSectionController, IPropertyPropagationController, IVisualTreeElement, IStackNavigation
 	{

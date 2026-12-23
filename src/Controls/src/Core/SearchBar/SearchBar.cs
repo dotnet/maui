@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[SearchBarHandler]
 #else
-	[ElementHandler(typeof(SearchBarHandler))]
+	[ElementHandler<SearchBarHandler>]
 #endif
 	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar, ISearchBarClearButtonVisibility
 	{

@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[TimePickerHandler]
 #else
-	[ElementHandler(typeof(TimePickerHandler))]
+	[ElementHandler<TimePickerHandler>]
 #endif
 	public partial class TimePicker : View, IFontElement, ITextElement, IElementConfiguration<TimePicker>, ITimePicker
 	{

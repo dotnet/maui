@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[DatePickerHandler]
 #else
-	[ElementHandler(typeof(DatePickerHandler))]
+	[ElementHandler<DatePickerHandler>]
 #endif
 	public partial class DatePicker : View, IFontElement, ITextElement, IElementConfiguration<DatePicker>, IDatePicker
 	{

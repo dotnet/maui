@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[ImageHandler]
 #else
-	[ElementHandler(typeof(ImageHandler))]
+	[ElementHandler<ImageHandler>]
 #endif
 	public partial class Image : View, IImageController, IElementConfiguration<Image>, IViewController, IImageElement, IImage, IImageSourcePartEvents, IImageSourcePartFallbacks, IImageSourcePartLoadingCancelled
 	{

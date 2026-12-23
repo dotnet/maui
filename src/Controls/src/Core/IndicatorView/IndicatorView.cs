@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[ContentProperty(nameof(IndicatorLayout))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(IndicatorViewHandler))]
+	[ElementHandler<IndicatorViewHandler>]
 	public partial class IndicatorView : TemplatedView, ITemplatedIndicatorView, IIndicatorViewShapeHint
 	{
 		const int DefaultPadding = 4;

@@ -22,9 +22,9 @@ namespace Microsoft.Maui.Controls
 	/// and position tracking.
 	/// </remarks>
 #if IOS || MACCATALYST
-	[ElementHandler(typeof(Handlers.Items2.CarouselViewHandler2))]
+	[ElementHandler<Handlers.Items2.CarouselViewHandler2>]
 #else
-	[ElementHandler(typeof(Handlers.Items.CarouselViewHandler))]
+	[ElementHandler<Handlers.Items.CarouselViewHandler>]
 #endif
 	public class CarouselView : ItemsView
 	{
