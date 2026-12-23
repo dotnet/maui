@@ -41,3 +41,5 @@ Microsoft.Maui.Graphics.TextPathOrigin
 Microsoft.Maui.Graphics.TextPathOrigin.Baseline = 1 -> Microsoft.Maui.Graphics.TextPathOrigin
 Microsoft.Maui.Graphics.TextPathOrigin.TopLeft = 0 -> Microsoft.Maui.Graphics.TextPathOrigin
 static Microsoft.Maui.Graphics.Platform.PlatformImage.FromStream(System.IO.Stream! stream, Microsoft.Maui.Graphics.ImageLoadOptions? options) -> Microsoft.Maui.Graphics.IImage!
+Microsoft.Maui.Graphics.Platform.PlatformGraphicsView.MirrorContentForRtl.get -> bool
+Microsoft.Maui.Graphics.Platform.PlatformGraphicsView.MirrorContentForRtl.set -> void
