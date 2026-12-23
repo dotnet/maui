@@ -305,6 +305,8 @@ namespace Microsoft.Maui.Handlers
 
 		partial class ButtonImageSourcePartSetter
 		{
+			MauiMaterialButton.MauiResizableDrawable? _icon;
+
 			public override void SetImageSource(Drawable? platformImage)
 			{
 				if (Handler?.PlatformView is not MaterialButton button)
@@ -312,9 +314,26 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				button.Icon = platformImage is null
-					? null
-					: (OperatingSystem.IsAndroidVersionAtLeast(23)) ? new MauiMaterialButton.MauiResizableDrawable(platformImage) : platformImage;
+				if (platformImage is null || !OperatingSystem.IsAndroidVersionAtLeast(23))
+				{
+					_icon = null;
+					button.Icon = platformImage;
+					return;
+				}
+
+				// Reuse the icon wrapper, so that changing the image does not create Java objects and their .NET peers.
+				if (_icon is { } icon && ReferenceEquals(button.Icon, icon))
+				{
+					icon.ReplaceDrawable(platformImage);
+
+					// The button ignores setting the icon it already shows, and would not size the new image.
+					button.Icon = null;
+					button.Icon = icon;
+				}
+				else
+				{
+					button.Icon = _icon = new MauiMaterialButton.MauiResizableDrawable(platformImage);
+				}
 			}
 		}
 	}

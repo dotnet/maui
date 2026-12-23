@@ -231,19 +231,11 @@ namespace Microsoft.Maui.Platform
 
 		void CalculateIconSize(int widthMeasureSpec, int heightMeasureSpec)
 		{
-			if (Icon is null)
+			if (Icon is not { } icon)
 				return;
 
-			Drawable actual;
-
-			if (Icon is MauiResizableDrawable resizableDrawable)
-			{
-				actual = resizableDrawable.Drawable;
-			}
-			else
-			{
-				actual = Icon;
-			}
+			var resizable = icon as MauiResizableDrawable;
+			var actual = resizable?.Drawable ?? icon;
 
 			// determine the total client area available for BOTH the icon AND text to fit
 			var availableWidth = MeasureSpec.GetMode(widthMeasureSpec) == MeasureSpecMode.Unspecified
@@ -265,20 +257,22 @@ namespace Microsoft.Maui.Platform
 				remainingHeight -= IconPadding;
 			}
 
-			var iconWidth = Math.Min(remainingWidth, actual.IntrinsicWidth);
-			var iconHeight = Math.Min(remainingHeight, actual.IntrinsicHeight);
+			var intrinsicWidth = actual.IntrinsicWidth;
+			var intrinsicHeight = actual.IntrinsicHeight;
+			var iconWidth = Math.Min(remainingWidth, intrinsicWidth);
+			var iconHeight = Math.Min(remainingHeight, intrinsicHeight);
 
 			// We don't use IconSize because IconSize makes everything a square
 			// So if the image doesn't have equal width and height it'll distory the image
-			if (OperatingSystem.IsAndroidVersionAtLeast(23) && Icon is MauiResizableDrawable resizable)
+			if (OperatingSystem.IsAndroidVersionAtLeast(23) && resizable is not null)
 			{
 				var ratio = Math.Min(
-					(double)iconWidth / actual.IntrinsicWidth,
-					(double)iconHeight / actual.IntrinsicHeight);
+					(double)iconWidth / intrinsicWidth,
+					(double)iconHeight / intrinsicHeight);
 
 				if (resizable.SetPreferredSize(
-					Math.Max(0, (int)(actual.IntrinsicWidth * ratio)),
-					Math.Max(0, (int)(actual.IntrinsicHeight * ratio))))
+					Math.Max(0, (int)(intrinsicWidth * ratio)),
+					Math.Max(0, (int)(intrinsicHeight * ratio))))
 				{
 					// trigger a layout re-calculation
 					Icon = null;
@@ -296,9 +290,13 @@ namespace Microsoft.Maui.Platform
 
 		internal class MauiResizableDrawable : LayerDrawable
 		{
+			// Kept here so that reading it does not look up (or create) the layer's .NET peer.
+			Drawable _drawable;
+
 			public MauiResizableDrawable(Drawable drawable)
 				: base([drawable])
 			{
+				_drawable = drawable;
 				PaddingMode = (int)LayerDrawablePaddingMode.Stack;
 				if (OperatingSystem.IsAndroidVersionAtLeast(23))
 				{
@@ -306,7 +304,21 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			public Drawable Drawable => GetDrawable(0)!;
+			public Drawable Drawable => _drawable;
+
+			/// <summary>
+			/// Shows another drawable, sized like a new <see cref="MauiResizableDrawable"/> would size it.
+			/// </summary>
+			[System.Runtime.Versioning.SupportedOSPlatform("android23.0")]
+			internal void ReplaceDrawable(Drawable drawable)
+			{
+				// MaterialButton only mutates the icon it is given, not the children of an already mutated wrapper,
+				// so mutate here before the button tints it to avoid changing a shared drawable state.
+				drawable = drawable.Mutate();
+				_drawable = drawable;
+				SetDrawable(0, drawable);
+				SetLayerSize(0, drawable.IntrinsicWidth, drawable.IntrinsicHeight);
+			}
 
 			public bool SetPreferredSize(int width, int height)
 			{
