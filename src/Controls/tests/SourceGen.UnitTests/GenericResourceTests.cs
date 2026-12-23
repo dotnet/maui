@@ -184,6 +184,78 @@ $"""
 		Assert.Contains("Colors.xaml;assembly=OtherLibrary", disabled.GetMessage(), StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData("<local:AppColors />")]
+	[InlineData("<OnPlatform x:TypeArguments=\"ResourceDictionary\"><OnPlatform.Default><local:AppColors /></OnPlatform.Default></OnPlatform>")]
+	[InlineData("<ResourceDictionary><ResourceDictionary><Color x:Key=\"Primary\">Red</Color></ResourceDictionary></ResourceDictionary>")]
+	public void ApplicationResourceDictionaryWithUnknownKeysUsesRuntimeLookup(string resources)
+	{
+		const string colorsCode = """
+			namespace TestApp
+			{
+				public class AppColors : ResourceDictionary
+				{
+					public AppColors() => this["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+				}
+			}
+			""";
+		var appXaml = $"""
+			<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.App">
+			    <Application.Resources>{resources}</Application.Resources>
+			</Application>
+			""";
+		var run = Generate(AppCode + colorsCode, appXaml);
+
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Single(run.WithId("MAUIX2033"));
+	}
+
+	[Theory]
+	[InlineData(false, "Colors.xaml;assembly=OtherLibrary")]
+	[InlineData(true, "TestApp.GenericColors")]
+	public void GenericDictionaryThatCanReplaceADeclaredValueUsesRuntimeLookup(bool codeBehind, string reason)
+	{
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.MainPage" BindingContext="{StaticResource Primary}" />
+			""";
+		const string colorsCode = """
+			namespace TestApp
+			{
+				public partial class GenericColors : ResourceDictionary
+				{
+					public GenericColors()
+					{
+						InitializeComponent();
+						this["Primary"] = "replacement";
+					}
+				}
+			}
+			""";
+		var generic = codeBehind
+			? GenericXaml.Replace("<ResourceDictionary ", "<ResourceDictionary x:Class=\"TestApp.GenericColors\" ", StringComparison.Ordinal)
+			: GenericXaml.Replace("</ResourceDictionary>", """
+				<ResourceDictionary.MergedDictionaries>
+					<ResourceDictionary Source="KnownColors.xaml" />
+					<ResourceDictionary Source="Colors.xaml;assembly=OtherLibrary" />
+				</ResourceDictionary.MergedDictionaries>
+				</ResourceDictionary>
+				""", StringComparison.Ordinal).Replace("""<Color x:Key="Primary">#512BD4</Color>""", "", StringComparison.Ordinal);
+		var run = Generate(codeBehind ? AppCode + colorsCode : AppCode, null,
+			("Themes/Generic.xaml", generic, null),
+			("Themes/KnownColors.xaml", GenericXaml, null),
+			("App.xaml", AppXaml(), null),
+			("MainPage.xaml", page, null));
+
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Contains(reason, Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+		Assert.NotNull(run.Registration);
+	}
+
 	[Fact]
 	public void MultipleApplicationsDisableBuildTimeResolution()
 	{
