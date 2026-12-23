@@ -151,12 +151,13 @@ jobs:
             if (context.eventName === 'pull_request') {
               const merged = context.payload.pull_request;
               if (originOf(merged)) pairs = [[merged, originOf(merged)]];
-            } else {
-              const open = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
-              for (const pr of open.filter(p => p.labels.some(l => l.name === SUPERSEDED))) {
-                const { data: [replacement] } = await github.rest.pulls.list({ ...repo, state: 'closed', head: `${repo.owner}:autopilot/pr-${pr.number}`, per_page: 1 });
-                if (replacement) pairs.push([replacement, pr.number]);
-              }
+            }
+            // Every run also sweeps the superseded PRs: the concurrency group keeps only one pending run, so a merge
+            // event can be dropped when two replacements merge close together.
+            const open = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
+            for (const pr of open.filter(p => p.labels.some(l => l.name === SUPERSEDED) && !pairs.some(([, n]) => n === p.number))) {
+              const { data: [replacement] } = await github.rest.pulls.list({ ...repo, state: 'closed', head: `${repo.owner}:autopilot/pr-${pr.number}`, per_page: 1 });
+              if (replacement) pairs.push([replacement, pr.number]);
             }
             for (const [replacement, number] of pairs) {
               // Re-read both: only a merged replacement of this exact PR closes an open, superseded original.
