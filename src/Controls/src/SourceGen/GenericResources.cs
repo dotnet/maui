@@ -134,10 +134,33 @@ static class GenericResources
 			projectItem.GenericResourceResolution,
 			false,
 			xClass,
-			projectItem.IsGeneric && xClass is not null && !projectItem.LazyRD && HasStaticResourceReference(root),
+			projectItem.IsGeneric && xClass is not null
+				&& (!projectItem.LazyRD ? HasStaticResourceReference(root)
+					: !projectItem.TrimmableStyles && HasEagerClassStyleResource(root)),
 			unanalyzedDictionary,
 			new EquatableArray<XamlResourceEntry>(resources.ToArray()),
 			new EquatableArray<XamlMergedDictionary>(merged.ToArray()));
+	}
+
+	static bool HasEagerClassStyleResource(ElementNode dictionary)
+	{
+		// Class styles have to be added eagerly even when ordinary dictionary entries use factories.
+		foreach (var item in dictionary.CollectionItems)
+		{
+			if (item is ElementNode style && IsMauiNamespace(style.XmlType.NamespaceUri) && style.XmlType.Name == "Style"
+				&& style.Properties.ContainsKey(new XmlName("", "Class")) && HasStaticResourceReference(style))
+				return true;
+		}
+
+		if (!TryGetProperty(dictionary, "MergedDictionaries", out var merged))
+			return false;
+
+		return merged is ListNode list
+			? list.CollectionItems.Any(IsInlineDictionaryWithEagerClassStyle)
+			: IsInlineDictionaryWithEagerClassStyle(merged);
+
+		static bool IsInlineDictionaryWithEagerClassStyle(INode node)
+			=> node is ElementNode element && IsResourceDictionary(element) && HasEagerClassStyleResource(element);
 	}
 
 	static bool HasStaticResourceReference(INode node) => node switch

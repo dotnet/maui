@@ -400,14 +400,16 @@ namespace TestApp
 		Assert.Contains("required members", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void TypedGenericDictionaryWithEagerMergeDependentResourceIsNotRegistered()
+	[Theory]
+	[InlineData(false, "")]
+	[InlineData(null, """ Class="accent" """)]
+	public void TypedGenericDictionaryWithEagerMergeDependentResourceIsNotRegistered(bool? lazy, string styleAttributes)
 	{
-		const string theme = """
+		var theme = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			                    x:Class="TestApp.Theme">
-			    <Style TargetType="Label">
+			    <Style TargetType="Label"{{styleAttributes}}>
 			        <Setter Property="TextColor" Value="{StaticResource PageAccent}" />
 			    </Style>
 			</ResourceDictionary>
@@ -442,7 +444,7 @@ namespace TestApp
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation,
 		[
-			File("Themes/Generic.xaml", theme, lazy: false),
+			File("Themes/Generic.xaml", theme, lazy),
 			File("App.xaml", AppXaml()),
 			File("MainPage.xaml", page),
 		]).Results.Single();
