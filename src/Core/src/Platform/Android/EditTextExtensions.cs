@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
-using Android.Runtime;
 using Android.Text;
 using Android.Util;
 using Android.Views;
@@ -20,12 +19,14 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void UpdateText(this EditText editText, IEntry entry)
 		{
+			var previousTextLength = editText.Length();
+
 			// Setting the text causes the cursor to reset to position zero
 			// Therefore if:
 			// User Types => VirtualView Updated => Triggers Native Update
 			// Then it will cause the cursor to reset to position zero as the user typed
 			editText.Text = entry.Text;
-			editText.SetSelection(editText.Length());
+			editText.SetSelection(editText.Text?.Length ?? 0);
 
 			// TODO ezhart The renderer sets the text to selected and shows the keyboard if the EditText is focused
 		}
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			editText.Text = editor.Text;
-			editText.SetSelection(editText.Length());
+			editText.SetSelection(editText.Text?.Length ?? 0);
 		}
 
 		public static void UpdateTextColor(this EditText editText, ITextStyle entry)
@@ -61,11 +62,8 @@ namespace Microsoft.Maui.Platform
 
 					if (cs is not null)
 					{
-						int[] DisabledState = [-global::Android.Resource.Attribute.StateEnabled];
-						int[] EnabledState = [global::Android.Resource.Attribute.StateEnabled];
-						var state = editText.Enabled ? EnabledState : DisabledState;
-						var color = new global::Android.Graphics.Color(cs.GetColorForState(state, Colors.Black.ToPlatform()));
-						editText.SetTextColor(color);
+						// Keep the whole list, so the color follows later changes to IsEnabled
+						editText.SetTextColor(cs);
 					}
 				}
 			}
@@ -266,7 +264,7 @@ namespace Microsoft.Maui.Platform
 			editText.ImeOptions = entry.ReturnType.ToPlatform();
 
 			// Restart the input on the current focused EditText
-			var imm = editText.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
+			InputMethodManager? imm = (InputMethodManager?)editText.Context?.GetSystemService(Context.InputMethodService);
 			imm?.RestartInput(editText);
 		}
 
@@ -318,8 +316,14 @@ namespace Microsoft.Maui.Platform
 
 		static int GetSelectionStart(EditText editText, ITextInput entry)
 		{
+			int start = editText.Length();
 			int cursorPosition = entry.CursorPosition;
-			int start = Math.Min(editText.Length(), cursorPosition);
+
+			if (editText.Text != null)
+			{
+				// Capping cursorPosition to the end of the text if needed
+				start = System.Math.Min(editText.Text.Length, cursorPosition);
+			}
 
 			if (start != cursorPosition)
 			{
@@ -366,6 +370,14 @@ namespace Microsoft.Maui.Platform
 			var previousCursorPosition = editText.SelectionStart;
 			var previousSelectionEnd = editText.SelectionEnd;
 			var keyboard = textInput.Keyboard;
+
+			// Android can install its 5000-character single-line filter before the Editor's
+			// MaxLength is mapped. Keep any existing limit, otherwise prevent native truncation.
+			if (textInput is IEditor && OperatingSystem.IsAndroidVersionAtLeast(31) &&
+				!Array.Exists(editText.GetFilters() ?? [], static filter => filter is InputFilterLengthFilter))
+			{
+				editText.SetLengthFilter(-1);
+			}
 
 			editText.InputType = keyboard.ToInputType();
 

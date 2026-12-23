@@ -4,7 +4,6 @@
 public class Issue29516 : ContentPage
 {
 	TitleBar _titleBar;
-	SearchBar _searchBar;
 	public Issue29516()
 	{
 		Content = new VerticalStackLayout
@@ -23,7 +22,7 @@ public class Issue29516 : ContentPage
 			Title = ".NET MAUI",
 			BackgroundColor = Colors.Blue,
 			HeightRequest = 50,
-			Content = _searchBar = new SearchBar
+			Content = new SearchBar
 			{
 				Placeholder = "TitleBar Content",
 				PlaceholderColor = Colors.White,
@@ -54,9 +53,6 @@ public class Issue29516 : ContentPage
 			}
 		};
 
-		// Mac Catalyst can make the search field first responder when the window becomes key;
-		// keep it unfocused so the screenshot only depends on the TitleBar layout.
-		_searchBar.Focused += (_, _) => Dispatcher.Dispatch(() => _searchBar.Unfocus());
 	}
 
 	protected override void OnAppearing()

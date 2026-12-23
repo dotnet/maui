@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Microsoft.Maui.ApplicationModel;
-using Microsoft.Maui.DeviceTests;
 using Microsoft.Maui.Media;
 using Microsoft.Maui.Storage;
 using Xunit;
@@ -50,56 +49,25 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Fact]
-		public void Activity_State_Manager_Default_Constructor_Registers_All_MediaPicker_Launchers()
+		public void Activity_State_Manager_Registers_All_MediaPicker_Launchers()
 		{
-			ResetMediaPickerActivityResultDiscovery();
+			var capturePhotoRegistrations = 0;
+			var captureVideoRegistrations = 0;
+			var pickVisualMediaRegistrations = 0;
+			var pickMultipleVisualMediaRegistrations = 0;
 
-			var manager = new ActivityStateManagerImplementation();
+			// MediaPicker launchers must be registered unconditionally so AndroidX can replay a
+			// pending picker or capture result after activity or process recreation.
+			ActivityStateManagerImplementation.RegisterActivityResultLaunchers(
+				() => capturePhotoRegistrations++,
+				() => captureVideoRegistrations++,
+				() => pickVisualMediaRegistrations++,
+				() => pickMultipleVisualMediaRegistrations++);
 
-			Assert.Collection(
-				GetActivityResultRequests(manager),
-				request => Assert.Same(CapturePhotoForResult.Instance, request),
-				request => Assert.Same(CaptureVideoForResult.Instance, request),
-				request => Assert.Same(PickVisualMediaForResult.Instance, request),
-				request => Assert.Same(PickMultipleVisualMediaForResult.Instance, request));
-		}
-
-		[Fact]
-		public void Activity_State_Manager_Default_Constructor_Skips_MediaPicker_Launchers_Without_Handler()
-		{
-			MediaPickerActivityResults.SetHandlerForTests(null);
-
-			var manager = new ActivityStateManagerImplementation();
-
-			Assert.Empty(GetActivityResultRequests(manager));
-		}
-
-		[Fact]
-		public async Task Startup_Discovery_Replays_Result_Before_MediaPicker_API_Call()
-		{
-			var capturePath = CreateNonEmptyMediaFile(FileExtensions.Mp4);
-			var pendingCapture = MediaPickerRecoveryManager.BeginOperation(
-				RecoveredMediaPickerResultKind.CaptureVideo,
-				[capturePath],
-				PersistedPhotoProcessingOptions.Default);
-
-			SimulateProcessRecreation();
-			ResetMediaPickerActivityResultDiscovery();
-
-			var manager = new ActivityStateManagerImplementation();
-			var captureForResult = new TestMediaCaptureForResult(RecoveredMediaPickerResultKind.CaptureVideo);
-			captureForResult.DispatchResultForTests(JavaBoolean.True);
-
-			await AssertHelpers.AssertEventually(
-				() => GetActiveOperation() is null &&
-					  MediaPickerRecoveryStore.ReadRecoveredResults().Count == 1,
-				timeout: 5000,
-				message: "The startup-discovered handler did not replay the AndroidX result.");
-
-			var recoveredResult = Assert.Single(MediaPickerRecoveryStore.ReadRecoveredResults());
-			Assert.Equal(pendingCapture.Id, recoveredResult.Id);
-			Assert.Equal(capturePath, Assert.Single(recoveredResult.FilePaths));
-			GC.KeepAlive(manager);
+			Assert.Equal(1, capturePhotoRegistrations);
+			Assert.Equal(1, captureVideoRegistrations);
+			Assert.Equal(1, pickVisualMediaRegistrations);
+			Assert.Equal(1, pickMultipleVisualMediaRegistrations);
 		}
 
 		[Fact]
@@ -2035,7 +2003,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static void ResetRecoveryState()
 		{
-			MediaPickerActivityResults.SetHandlerForTests(MediaPickerActivityResults.DiscoverHandler());
 			ClearInProcessOperationIds();
 			CompleteAndClearRecoveryWaiters();
 			MediaPickerRecoveryManager.SetPickerUriPermissionHandlersForTests(null, null);
@@ -2047,24 +2014,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			editor.Remove(ActiveOperationPreferenceKey);
 			editor.Remove(RecoveredResultsPreferenceKey);
 			editor.Apply();
-		}
-
-		static void ResetMediaPickerActivityResultDiscovery()
-		{
-			MediaPickerActivityResults.SetHandlerForTests(null);
-
-			var field = typeof(MediaPickerActivityResults)
-				.GetField("s_discoveryAttempted", BindingFlags.Static | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			field.SetValue(null, false);
-		}
-
-		static IActivityForResultRequest[] GetActivityResultRequests(ActivityStateManagerImplementation manager)
-		{
-			var field = typeof(ActivityStateManagerImplementation)
-				.GetField("activityResultRequests", BindingFlags.Instance | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			return Assert.IsType<IActivityForResultRequest[]>(field.GetValue(manager));
 		}
 
 		static PendingMediaPickerOperation GetActiveOperation()

@@ -24,61 +24,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		const string GridAbsoluteSizing = "GridAbsoluteSizing";
 		const string GridSpan = "GridSpan";
 
-		[Theory, Category(GridStarSizing)]
-		[InlineData(84)]
-		[InlineData(100)]
-		[InlineData(105)]
-		[InlineData(500)]
-		[InlineData(711)]
-		[InlineData(768)]
-		public void NestedStarRowsPreserveTheirProportionsAtDifferentHeights(double height)
-		{
-			var inner = CreateGridLayout(rows: "5*,1*,14*,1*,5*");
-			inner.VerticalLayoutAlignment.Returns(LayoutAlignment.Fill);
-			var rows = new[] { 0, 1, 3 };
-			var children = new IView[rows.Length];
-			var arranged = new Rect[rows.Length];
-			for (int i = 0; i < children.Length; i++)
-			{
-				var index = i;
-				var child = children[i] = CreateTestView();
-				child.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(call =>
-				{
-					var size = new Size(call.ArgAt<double>(0), call.ArgAt<double>(1));
-					child.DesiredSize.Returns(size);
-					return size;
-				});
-				child.When(view => view.Arrange(Arg.Any<Rect>())).Do(call => arranged[index] = call.Arg<Rect>());
-				SetLocation(inner, child, row: rows[i]);
-			}
-			SubstituteChildren(inner, children);
-
-			var innerManager = new GridLayoutManager(inner);
-			inner.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(call =>
-			{
-				var size = innerManager.Measure(call.ArgAt<double>(0), call.ArgAt<double>(1));
-				inner.DesiredSize.Returns(size);
-				return size;
-			});
-			inner.Arrange(Arg.Any<Rect>()).Returns(call => innerManager.ArrangeChildren(call.Arg<Rect>()));
-
-			var outer = CreateGridLayout(rows: "1*,100*", children: new[] { inner });
-			SetLocation(outer, inner, row: 1);
-			MeasureAndArrangeFixed(outer, 100, height);
-
-			var unit = height * 100 / 101 / 26;
-			var offset = height / 101;
-			var expectedY = new[] { offset, offset + 5 * unit, offset + 20 * unit };
-			var expectedHeights = new[] { 5 * unit, unit, unit };
-			for (int i = 0; i < arranged.Length; i++)
-			{
-				Assert.Equal(0, arranged[i].X, precision: 10);
-				Assert.Equal(100, arranged[i].Width, precision: 10);
-				Assert.Equal(expectedY[i], arranged[i].Y, precision: 10);
-				Assert.Equal(expectedHeights[i], arranged[i].Height, precision: 10);
-			}
-		}
-
 		IGridLayout CreateGridLayout(int rowSpacing = 0, int colSpacing = 0,
 			string rows = null, string columns = null, IList<IView> children = null)
 		{
@@ -1212,66 +1157,41 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			collapsedView.DidNotReceive().Arrange(Arg.Any<Rect>());
 		}
 
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void RemeasuresWhenEmptyOrCollapsedGridGetsVisibleChild(bool initiallyCollapsed)
+		[Fact]
+		public void MeasuresViewThatBecomesVisibleBetweenMeasureAndArrange()
 		{
-			var grid = CreateGridLayout(rows: "Auto", columns: "Auto");
-			var view = CreateTestView(new Size(60, 40));
+			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			var lateView = LayoutTestHelpers.CreateTestView(new Size(80, 40));
+			lateView.Visibility.Returns(Visibility.Collapsed);
 
-			if (initiallyCollapsed)
-			{
-				view.Visibility.Returns(Visibility.Collapsed);
-				SubstituteChildren(grid, view);
-			}
+			var grid = CreateGridLayout(children: new List<IView>() { view, lateView });
 
 			var manager = new GridLayoutManager(grid);
-			var initialSize = manager.Measure(100, 100);
-			Assert.Equal(Size.Zero, initialSize);
-			manager.ArrangeChildren(new Rect(Point.Zero, initialSize));
-			view.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
-			view.DidNotReceive().Arrange(Arg.Any<Rect>());
+			var measure = manager.Measure(100, double.PositiveInfinity);
 
-			if (!initiallyCollapsed)
-			{
-				SubstituteChildren(grid, view);
-			}
-			view.Visibility.Returns(Visibility.Visible);
-			SetLocation(grid, view);
+			lateView.DidNotReceive().Measure(Arg.Any<double>(), Arg.Any<double>());
 
-			var measuredSize = manager.Measure(100, 100);
-			Assert.Equal(new Size(60, 40), measuredSize);
-			manager.ArrangeChildren(new Rect(Point.Zero, measuredSize));
-			AssertArranged(view, 0, 0, 60, 40);
+			lateView.Visibility.Returns(Visibility.Visible);
+			manager.ArrangeChildren(new Rect(Point.Zero, measure));
+
+			lateView.Received().Measure(Arg.Any<double>(), Arg.Any<double>());
+			lateView.Received().Arrange(Arg.Any<Rect>());
 		}
 
 		[Fact]
-		public void RejectsNegativeChildCount()
+		public void DoesNotMeasureAgainDuringArrange()
 		{
-			var grid = CreateGridLayout();
-			grid.Count.Returns(-1);
+			var view = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			var collapsedView = LayoutTestHelpers.CreateTestView(new Size(100, 100));
+			collapsedView.Visibility.Returns(Visibility.Collapsed);
+
+			var grid = CreateGridLayout(children: new List<IView>() { view, collapsedView });
 
 			var manager = new GridLayoutManager(grid);
-			Assert.Throws<OverflowException>(() => manager.Measure(100, 100));
-		}
+			var measure = manager.Measure(100, double.PositiveInfinity);
+			manager.ArrangeChildren(new Rect(Point.Zero, measure));
 
-		[Fact]
-		public void ArrangeThrowsWhenChildrenChangeDuringArrange()
-		{
-			var first = CreateTestView(new Size(10, 10));
-			var second = CreateTestView(new Size(10, 10));
-			var children = new List<IView> { first, second };
-			var grid = CreateGridLayout(rows: "Auto", columns: "Auto", children: children);
-			grid.Count.Returns(_ => children.Count);
-			SetLocation(grid, first);
-			SetLocation(grid, second);
-
-			first.When(view => view.Arrange(Arg.Any<Rect>())).Do(_ => children.Remove(first));
-
-			var manager = new GridLayoutManager(grid);
-			manager.Measure(100, 100);
-			Assert.Throws<InvalidOperationException>(() => manager.ArrangeChildren(new Rect(0, 0, 100, 100)));
+			view.Received(1).Measure(Arg.Any<double>(), Arg.Any<double>());
 		}
 
 		[Fact]
@@ -2176,158 +2096,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 
 			Assert.Equal(10, measuredSize.Width);
 		}
-
-		[Fact("Reused manager reflects changed definitions, spans, visibility and children")]
-		public void ReusedManagerReflectsGridChanges()
-		{
-			var grid = CreateGridLayout(rows: "auto, auto", columns: "auto, auto");
-			var view0 = CreateTestView(new Size(20, 20));
-			var view1 = CreateTestView(new Size(30, 10));
-			SubstituteChildren(grid, view0, view1);
-			SetLocation(grid, view0);
-			SetLocation(grid, view1, row: 1, col: 1);
-
-			var manager = new GridLayoutManager(grid);
-			AssertMatchesFreshManager(grid, manager, view0, view1);
-
-			// Change spans and visibility, then add a third child and an extra row
-			var view2 = CreateTestView(new Size(15, 40));
-			SubRowDefs(grid, CreateTestRows("auto", "auto", "auto"));
-			SubstituteChildren(grid, view0, view1, view2);
-			SetLocation(grid, view0, colSpan: 2);
-			SetLocation(grid, view2, row: 2);
-			view1.Visibility.Returns(Visibility.Collapsed);
-			AssertMatchesFreshManager(grid, manager, view0, view2);
-
-			// Removing children and definitions must not keep stale cells or spans
-			view1.Visibility.Returns(Visibility.Visible);
-			SubRowDefs(grid, CreateTestRows("auto"));
-			SubColDefs(grid, CreateTestColumns("auto"));
-			SubstituteChildren(grid, view1);
-			SetLocation(grid, view1);
-			AssertMatchesFreshManager(grid, manager, view1);
-		}
-
-		[Fact("A throwing measure leaves the last complete measurement in place for arrange")]
-		public void ThrowingMeasureKeepsPreviousMeasurementForArrange()
-		{
-			var grid = CreateGridLayout(rows: "auto", columns: "auto");
-			var view = CreateTestView(new Size(100, 50));
-			SubstituteChildren(grid, view);
-			SetLocation(grid, view);
-
-			var manager = new GridLayoutManager(grid);
-			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
-
-			view.When(v => v.Measure(Arg.Any<double>(), Arg.Any<double>())).Do(_ => throw new InvalidOperationException());
-			Assert.Throws<InvalidOperationException>(() => manager.Measure(double.PositiveInfinity, double.PositiveInfinity));
-
-			manager.ArrangeChildren(new Rect(0, 0, 100, 50));
-
-			AssertArranged(view, new Rect(0, 0, 100, 50));
-		}
-
-		[Fact]
-		public void CachedOffsetsFollowRepeatedStarArrangement()
-		{
-			var grid = CreateGridLayout(rows: "*, *", columns: "*, *", rowSpacing: 6, colSpacing: 10);
-			grid.Padding.Returns(new Thickness(2, 3, 4, 5));
-			grid.HorizontalLayoutAlignment.Returns(LayoutAlignment.Fill);
-			grid.VerticalLayoutAlignment.Returns(LayoutAlignment.Fill);
-			var view = CreateTestView(new Size(20, 20));
-			SubstituteChildren(grid, view);
-			SetLocation(grid, view, row: 1, col: 1);
-
-			var manager = new GridLayoutManager(grid);
-			manager.Measure(210, 114);
-			manager.ArrangeChildren(new Rect(4, 8, 210, 114));
-			AssertArranged(view, new Rect(113, 67, 97, 50));
-
-			view.ClearReceivedCalls();
-			manager.ArrangeChildren(new Rect(3, 5, 110, 64));
-			AssertArranged(view, new Rect(62, 39, 47, 25));
-		}
-
-		[Fact]
-		public void CachedOffsetsPreserveFractionalOrderForOutOfOrderChildren()
-		{
-			var grid = CreateGridLayout(rows: "0.1, 0.2, 0.3", columns: "0.1, 0.2, 0.3");
-			grid.Padding.Returns(new Thickness(0.1));
-			grid.RowSpacing.Returns(0.1);
-			grid.ColumnSpacing.Returns(0.1);
-			var last = CreateTestView(new Size(0.1, 0.1));
-			var middle = CreateTestView(new Size(0.1, 0.1));
-			SubstituteChildren(grid, last, middle);
-			SetLocation(grid, last, row: 2, col: 2);
-			SetLocation(grid, middle, row: 1, col: 1);
-
-			MeasureAndArrangeAuto(grid);
-
-			double offset = 0.1;
-			offset += 0.1;
-			offset += 0.1;
-			AssertArranged(middle, new Rect(offset, offset, 0.2, 0.2));
-			offset += 0.2;
-			offset += 0.1;
-			AssertArranged(last, new Rect(offset, offset, 0.3, 0.3));
-		}
-
-		[Fact]
-		public void CachedOffsetsFollowReentrantMeasureDuringArrange()
-		{
-			var grid = CreateGridLayout(rows: "10, 10, 10", columns: "10, 10, 10");
-			grid.Padding.Returns(new Thickness(2, 3, 4, 5));
-			var first = CreateTestView(new Size(5, 5));
-			var last = CreateTestView(new Size(5, 5));
-			SubstituteChildren(grid, first, last);
-			SetLocation(grid, first);
-			SetLocation(grid, last, row: 2, col: 2);
-
-			var manager = new GridLayoutManager(grid);
-			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			manager.ArrangeChildren(new Rect(0, 0, 100, 100));
-			manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			first.When(v => v.Arrange(Arg.Any<Rect>())).Do(_ =>
-			{
-				SubRowDefs(grid, CreateTestRows("20", "30", "40"));
-				SubColDefs(grid, CreateTestColumns("20", "30", "40"));
-				manager.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			});
-
-			manager.ArrangeChildren(new Rect(0, 0, 100, 100));
-
-			AssertArranged(last, new Rect(52, 53, 40, 40));
-		}
-
-		[Fact]
-		public void SpansAfterLargeOffsetsKeepSmallSizes()
-		{
-			var grid = CreateGridLayout(rows: "100000000000000000, 1, 2", columns: "100000000000000000, 1, 2");
-			var view = CreateTestView(new Size(1, 1));
-			SubstituteChildren(grid, view);
-			SetLocation(grid, view, row: 1, col: 1, rowSpan: 2, colSpan: 2);
-
-			MeasureAndArrangeAuto(grid);
-
-			AssertArranged(view, new Rect(1e17, 1e17, 3, 3));
-		}
-
-		static void AssertMatchesFreshManager(IGridLayout grid, GridLayoutManager reused, params IView[] views)
-		{
-			var reusedSize = reused.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			reused.ArrangeChildren(new Rect(Point.Zero, reusedSize));
-			var reusedFrames = views.Select(LastArrangedFrame).ToArray();
-
-			var fresh = new GridLayoutManager(grid);
-			var freshSize = fresh.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			fresh.ArrangeChildren(new Rect(Point.Zero, freshSize));
-
-			Assert.Equal(freshSize, reusedSize);
-			Assert.Equal(views.Select(LastArrangedFrame), reusedFrames);
-		}
-
-		static Rect LastArrangedFrame(IView view) =>
-			(Rect)view.ReceivedCalls().Last(call => call.GetMethodInfo().Name == nameof(IView.Arrange)).GetArguments()[0];
 
 		[Fact("ArrangeChildren should arrange within measured size")]
 		[Category(GridStarSizing)]
@@ -3627,48 +3395,273 @@ namespace Microsoft.Maui.UnitTests.Layouts
 			AssertArranged(smallerView, new Rect(0, 0, expectedWidth, heightConstraint));
 			AssertArranged(largerView, new Rect(expectedWidth, 0, expectedWidth, heightConstraint));
 		}
-		[Fact]
-		public void SpannedCellMeasurementIncludesColumnSpacingIssue26633()
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true, 170)]
+		[InlineData(true, 310)]
+		[InlineData(false, 170)]
+		[InlineData(false, 310)]
+		public void WeightedStarsFillWhenArrangedAtOrBelowMeasuredMinimum(bool columns, double arrangedSize)
 		{
-			// Issue: https://github.com/dotnet/maui/issues/26633
-			// Grid cells spanning multiple columns with ColumnSpacing > 0 have incorrect measurement
+			var grid = CreateGridLayout(rowSpacing: 5, colSpacing: 5,
+				rows: columns ? "*" : ".6*,.2*,.6*",
+				columns: columns ? ".6*,.2*,.6*" : "*");
+			grid.Padding.Returns(new Thickness(10));
 
-			var grid = CreateGridLayout(columns: "auto, *, auto", colSpacing: 6);
-			var view = CreateTestView(new Size(50, 50));
-
-			SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
-
-			SubstituteChildren(grid, view);
-			SetLocation(grid, view, row: 0, col: 0, colSpan: 3);
+			var first = CreateTestView(new Size(120, 120));
+			var last = CreateTestView(new Size(120, 120));
+			SubstituteChildren(grid, first, last);
+			SetLocation(grid, first);
+			SetLocation(grid, last, row: columns ? 0 : 2, col: columns ? 2 : 0);
 
 			var manager = new GridLayoutManager(grid);
-			var measure = manager.Measure(200, double.PositiveInfinity);
+			var measured = manager.Measure(450, 450);
+			Assert.Equal(310, columns ? measured.Width : measured.Height, 6);
+			manager.ArrangeChildren(new Rect(0, 0, arrangedSize, arrangedSize));
 
-			// Cell spans all 3 columns: should get full grid width of 200px
-			// Without fix: gets 188px (missing spacing in calculation)
-			view.Received().Measure(Arg.Is<double>(width => width == 200), Arg.Any<double>());
+			var firstBounds = GetArrangedRect(first);
+			var lastBounds = GetArrangedRect(last);
+			var starSpace = arrangedSize - 30;
+			Assert.Equal(starSpace * 3 / 7, columns ? firstBounds.Width : firstBounds.Height, 6);
+			Assert.Equal(20 + starSpace * 4 / 7, columns ? lastBounds.X : lastBounds.Y, 6);
+			Assert.Equal(starSpace * 3 / 7, columns ? lastBounds.Width : lastBounds.Height, 6);
 		}
 
-		[Fact]
-		public void SpannedCellMeasurementIncludesRowSpacingIssue26633()
+		[Theory, Category(GridStarSizing)]
+		[InlineData(LayoutAlignment.Fill, 310)]
+		[InlineData(LayoutAlignment.Start, 270)]
+		public void StarMinimumsIncludeEmptyColumnsOnlyWhenFilling(LayoutAlignment alignment, double expectedWidth)
 		{
-			// Issue: https://github.com/dotnet/maui/issues/26633  
-			// Grid cells spanning multiple rows with RowSpacing > 0 have incorrect measurement
+			var grid = CreateGridLayout(columns: ".6*,.2*,.6*", colSpacing: 5);
+			grid.HorizontalLayoutAlignment.Returns(alignment);
+			grid.Padding.Returns(new Thickness(10));
 
-			var grid = CreateGridLayout(rows: "auto, *, auto", rowSpacing: 6);
-			var view = CreateTestView(new Size(50, 50));
-
-			SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
-
-			SubstituteChildren(grid, view);
-			SetLocation(grid, view, row: 0, col: 0, rowSpan: 3);
+			var first = CreateTestView(new Size(120, 20));
+			var last = CreateTestView(new Size(120, 20));
+			SubstituteChildren(grid, first, last);
+			SetLocation(grid, first);
+			SetLocation(grid, last, col: 2);
 
 			var manager = new GridLayoutManager(grid);
-			var measure = manager.Measure(double.PositiveInfinity, 200);
+			var measured = manager.Measure(450, double.PositiveInfinity);
+			Assert.Equal(expectedWidth, measured.Width, 6);
 
-			// Cell spans all 3 rows: should get full grid width of 200px
-			// Without fix: gets 188px (missing spacing in calculation)
-			view.Received().Measure(Arg.Any<double>(), Arg.Is<double>(height => height == 200));
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			Assert.Equal(120, GetArrangedRect(first).Width, 6);
+			Assert.Equal(120, GetArrangedRect(last).Width, 6);
 		}
-	}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(LayoutAlignment.Fill, 310)]
+		[InlineData(LayoutAlignment.Start, 270)]
+		public void StarMinimumsIncludeEmptyRowsOnlyWhenFilling(LayoutAlignment alignment, double expectedHeight)
+		{
+			var grid = CreateGridLayout(rows: ".6*,.2*,.6*", rowSpacing: 5);
+			grid.VerticalLayoutAlignment.Returns(alignment);
+			grid.Padding.Returns(new Thickness(10));
+
+			var first = CreateTestView(new Size(20, 120));
+			var last = CreateTestView(new Size(20, 120));
+			SubstituteChildren(grid, first, last);
+			SetLocation(grid, first);
+			SetLocation(grid, last, row: 2);
+
+			var manager = new GridLayoutManager(grid);
+			var measured = manager.Measure(double.PositiveInfinity, 450);
+			Assert.Equal(expectedHeight, measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			Assert.Equal(120, GetArrangedRect(first).Height, 6);
+			Assert.Equal(120, GetArrangedRect(last).Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true, 0, 500, 100, 80)]
+		[InlineData(false, 0, 500, 100, 80)]
+		[InlineData(true, 5, 500, 103.75, 80)]
+		[InlineData(false, 5, 500, 103.75, 80)]
+		[InlineData(true, 0, 80, 80, 64)]
+		[InlineData(false, 0, 80, 80, 64)]
+		public void WeightedStarSpanWithEmptyStarUsesSpanWeights(bool columns, int spacing, double constraint,
+			double expectedSize, double expectedSpanSize)
+		{
+			var grid = CreateGridLayout(rowSpacing: columns ? 0 : spacing, colSpacing: columns ? spacing : 0,
+				rows: columns ? "*" : "*,3*,*",
+				columns: columns ? "*,3*,*" : "*");
+			var view = CreateTestView(new Size(80, 80));
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, rowSpan: columns ? 1 : 2, colSpan: columns ? 2 : 1);
+
+			var manager = new GridLayoutManager(grid);
+			var measured = manager.Measure(constraint, constraint);
+			Assert.Equal(expectedSize, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			var bounds = GetArrangedRect(view);
+			Assert.Equal(expectedSpanSize, columns ? bounds.Width : bounds.Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void StarSpanAccountsForFixedDefinitionsAndSpacing(bool columns)
+		{
+			var grid = CreateGridLayout(rowSpacing: columns ? 0 : 5, colSpacing: columns ? 5 : 0,
+				rows: columns ? "*" : "20,*,3*,*",
+				columns: columns ? "20,*,3*,*" : "*");
+			var view = CreateTestView(new Size(110, 110));
+			SubstituteChildren(grid, view);
+			SetLocation(grid, view, rowSpan: columns ? 1 : 3, colSpan: columns ? 3 : 1);
+
+			var manager = new GridLayoutManager(grid);
+			var measured = manager.Measure(500, 500);
+			Assert.Equal(135, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			var bounds = GetArrangedRect(view);
+			Assert.Equal(110, columns ? bounds.Width : bounds.Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true, 120, 10)]
+		[InlineData(false, 120, 10)]
+		[InlineData(true, 125, 0)]
+		[InlineData(false, 125, 0)]
+		public void StarMinimumsRespectSpaceRemainingAfterAutoSpan(bool columns, double autoSpanSize, double expectedStarSize)
+		{
+			var grid = CreateGridLayout(rowSpacing: columns ? 0 : 5, colSpacing: columns ? 5 : 0,
+				rows: columns ? "*" : "Auto,Auto,*,*",
+				columns: columns ? "Auto,Auto,*,*" : "*");
+			grid.Padding.Returns(new Thickness(10));
+
+			var autoSpan = CreateTestView(new Size(autoSpanSize, autoSpanSize));
+			var star = CreateTestView(new Size(20, 20));
+			SubstituteChildren(grid, autoSpan, star);
+			SetLocation(grid, autoSpan, rowSpan: columns ? 1 : 2, colSpan: columns ? 2 : 1);
+			SetLocation(grid, star, row: columns ? 0 : 2, col: columns ? 2 : 0);
+
+			var manager = new GridLayoutManager(grid);
+			var constraint = autoSpanSize + 30 + 2 * expectedStarSize;
+			var measured = manager.Measure(constraint, constraint);
+			Assert.Equal(constraint, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			var starBounds = GetArrangedRect(star);
+			Assert.Equal(15 + autoSpanSize, columns ? starBounds.X : starBounds.Y, 6);
+			Assert.Equal(expectedStarSize, columns ? starBounds.Width : starBounds.Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void MultipleEmptyStarsPreserveProportions(bool columns)
+		{
+			var grid = CreateGridLayout(rowSpacing: columns ? 0 : 5, colSpacing: columns ? 5 : 0,
+				rows: columns ? "*" : ".6*,.1*,.2*,.6*",
+				columns: columns ? ".6*,.1*,.2*,.6*" : "*");
+			grid.Padding.Returns(new Thickness(10));
+			var first = CreateTestView(new Size(120, 120));
+			var last = CreateTestView(new Size(120, 120));
+			SubstituteChildren(grid, first, last);
+			SetLocation(grid, first);
+			SetLocation(grid, last, row: columns ? 0 : 3, col: columns ? 3 : 0);
+
+			var manager = new GridLayoutManager(grid);
+			var measured = manager.Measure(450, 450);
+			Assert.Equal(335, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			Assert.Equal(120, columns ? GetArrangedRect(first).Width : GetArrangedRect(first).Height, 6);
+			Assert.Equal(120, columns ? GetArrangedRect(last).Width : GetArrangedRect(last).Height, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void FullyOccupiedStarsFillWhenArrangedAtMeasuredSize(bool columns)
+		{
+			var grid = CreateGridLayout(rows: columns ? "*" : "*,*,*",
+				columns: columns ? "*,*,*" : "*");
+			var first = CreateTestView(new Size(90, 90));
+			var middle = CreateTestView(new Size(30, 30));
+			var last = CreateTestView(new Size(90, 90));
+			SubstituteChildren(grid, first, middle, last);
+			SetLocation(grid, first);
+			SetLocation(grid, middle, row: columns ? 0 : 1, col: columns ? 1 : 0);
+			SetLocation(grid, last, row: columns ? 0 : 2, col: columns ? 2 : 0);
+
+			var manager = new GridLayoutManager(grid);
+			var measured = manager.Measure(450, 450);
+			Assert.Equal(210, columns ? measured.Width : measured.Height, 6);
+
+			manager.ArrangeChildren(new Rect(0, 0, measured.Width, measured.Height));
+			Assert.Equal(70, columns ? GetArrangedRect(middle).Width : GetArrangedRect(middle).Height, 6);
+			Assert.Equal(140, columns ? GetArrangedRect(last).X : GetArrangedRect(last).Y, 6);
+		}
+
+		[Theory, Category(GridStarSizing)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public void ZeroWeightStarDoesNotChangeMeasuredSize(bool columns, bool occupied)
+		{
+			var grid = CreateGridLayout(rows: columns ? "*" : "*,*,0*",
+				columns: columns ? "*,*,0*" : "*");
+			var first = CreateTestView(new Size(90, 90));
+			var second = CreateTestView(new Size(30, 30));
+			var zero = CreateTestView(Size.Zero);
+			SubstituteChildren(grid, occupied ? new[] { first, second, zero } : new[] { first, second });
+			SetLocation(grid, first);
+			SetLocation(grid, second, row: columns ? 0 : 1, col: columns ? 1 : 0);
+			if (occupied)
+				SetLocation(grid, zero, row: columns ? 0 : 2, col: columns ? 2 : 0);
+
+			var measured = new GridLayoutManager(grid).Measure(300, 300);
+			Assert.Equal(120, columns ? measured.Width : measured.Height, 6);
+		}
+[Fact]
+public void SpannedCellMeasurementIncludesColumnSpacingIssue26633()
+{
+// Issue: https://github.com/dotnet/maui/issues/26633
+// Grid cells spanning multiple columns with ColumnSpacing > 0 have incorrect measurement
+
+var grid = CreateGridLayout(columns: "auto, *, auto", colSpacing: 6);
+var view = CreateTestView(new Size(50, 50));
+
+SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
+
+SubstituteChildren(grid, view);
+SetLocation(grid, view, row: 0, col: 0, colSpan: 3);
+
+var manager = new GridLayoutManager(grid);
+var measure = manager.Measure(200, double.PositiveInfinity);
+
+// Cell spans all 3 columns: should get full grid width of 200px
+// Without fix: gets 188px (missing spacing in calculation)
+view.Received().Measure(Arg.Is<double>(width => width == 200), Arg.Any<double>());
+}
+
+[Fact]
+public void SpannedCellMeasurementIncludesRowSpacingIssue26633()
+{
+// Issue: https://github.com/dotnet/maui/issues/26633  
+// Grid cells spanning multiple rows with RowSpacing > 0 have incorrect measurement
+
+var grid = CreateGridLayout(rows: "auto, *, auto", rowSpacing: 6);
+var view = CreateTestView(new Size(50, 50));
+
+SubstituteExtensions.ReturnsForAnyArgs(view.DesiredSize, new Size(50, 50));
+
+SubstituteChildren(grid, view);
+SetLocation(grid, view, row: 0, col: 0, rowSpan: 3);
+
+var manager = new GridLayoutManager(grid);
+var measure = manager.Measure(double.PositiveInfinity, 200);
+
+// Cell spans all 3 rows: should get full grid width of 200px
+// Without fix: gets 188px (missing spacing in calculation)
+view.Received().Measure(Arg.Any<double>(), Arg.Is<double>(height => height == 200));
+}
+}
 }
