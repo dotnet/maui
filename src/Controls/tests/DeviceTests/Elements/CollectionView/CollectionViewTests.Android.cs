@@ -31,6 +31,67 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task ItemsSourceCopyUsesCollectionSynchronization()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var source = new ObservableCollection<int>(Enumerable.Range(0, 2000));
+			var syncRoot = new object();
+			var callbackCount = 0;
+			BindingBase.EnableCollectionSynchronization(source, syncRoot, (collection, context, access, writeAccess) =>
+			{
+				System.Threading.Interlocked.Increment(ref callbackCount);
+				lock (context)
+					access();
+			});
+
+			using var stop = new System.Threading.CancellationTokenSource();
+			var writer = Task.Run(() =>
+			{
+				var next = 0;
+				while (!stop.IsCancellationRequested)
+				{
+					lock (syncRoot)
+					{
+						source.Add(next++);
+						source.RemoveAt(0);
+					}
+				}
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 300,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 50 })
+			};
+
+			try
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async _ =>
+				{
+					for (var i = 0; i < 100; i++)
+					{
+						collectionView.ItemsSource = null;
+						collectionView.ItemsSource = source;
+						await Task.Yield();
+					}
+
+					Assert.True(callbackCount > 0);
+				});
+			}
+			finally
+			{
+				stop.Cancel();
+				await writer;
+				BindingBase.DisableCollectionSynchronization(source);
+			}
+		}
+
+		[Fact]
 		public async Task RepeatedVisibilityDoesNotAwakenScrollBars()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

@@ -42,12 +42,16 @@ namespace Microsoft.Maui.Controls
 			_internalCollection = list;
 			_dispatcher = Dispatcher.GetForCurrentThread();
 			_internalCollectionChanged = InternalCollectionChanged;
-			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
 
-			foreach (var item in _internalCollection)
+			BindingBase.RunSynchronized(_internalCollection, () =>
 			{
-				Add(item);
-			}
+				_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
+
+				foreach (var item in _internalCollection)
+				{
+					Add(item);
+				}
+			});
 		}
 
 		class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
@@ -99,8 +103,11 @@ namespace Microsoft.Maui.Controls
 		ResetNotifyCollectionChangedEventArgs CaptureReset()
 		{
 			var items = new List<object>();
-			for (int n = 0; n < _internalCollection.Count; n++)
-				items.Add(_internalCollection[n]);
+			BindingBase.RunSynchronized(_internalCollection, () =>
+			{
+				for (int n = 0; n < _internalCollection.Count; n++)
+					items.Add(_internalCollection[n]);
+			});
 			return new(items);
 		}
 

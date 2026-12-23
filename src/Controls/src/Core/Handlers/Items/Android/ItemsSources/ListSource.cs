@@ -20,7 +20,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public ListSource(IEnumerable<object> enumerable)
 		{
-			_itemsSource = new List<object>(enumerable);
+			var items = new List<object>();
+			BindingBase.RunSynchronized(enumerable, () => items.AddRange(enumerable));
+			_itemsSource = items;
 		}
 
 		public ListSource(IEnumerable enumerable)

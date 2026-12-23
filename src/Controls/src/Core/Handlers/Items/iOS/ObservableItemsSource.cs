@@ -267,45 +267,69 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
-			if (_itemsSource is IList list)
-				return list.Count;
-
 			int count = 0;
-			foreach (var item in _itemsSource)
-				count++;
+			BindingBase.RunSynchronized(_itemsSource, () =>
+			{
+				if (_itemsSource is IList list)
+				{
+					count = list.Count;
+					return;
+				}
+
+				foreach (var item in _itemsSource)
+					count++;
+			});
 			return count;
 		}
 
 		internal object ElementAt(int index)
 		{
-			if (_itemsSource is IList list)
-				return (index >= 0 && index < list.Count) ? list[index] : null;
-
-			int count = 0;
-			foreach (var item in _itemsSource)
+			object element = null;
+			BindingBase.RunSynchronized(_itemsSource, () =>
 			{
-				if (count == index)
-					return item;
-				count++;
-			}
+				if (_itemsSource is IList list)
+				{
+					element = (index >= 0 && index < list.Count) ? list[index] : null;
+					return;
+				}
 
-			return null;
+				int count = 0;
+				foreach (var item in _itemsSource)
+				{
+					if (count == index)
+					{
+						element = item;
+						return;
+					}
+					count++;
+				}
+			});
+			return element;
 		}
 
 		internal int IndexOf(object item)
 		{
-			if (_itemsSource is IList list)
-				return list.IndexOf(item);
-
-			int count = 0;
-			foreach (var i in _itemsSource)
+			int index = -1;
+			BindingBase.RunSynchronized(_itemsSource, () =>
 			{
-				if (Equals(i, item))
-					return count;
-				count++;
-			}
+				if (_itemsSource is IList list)
+				{
+					index = list.IndexOf(item);
+					return;
+				}
 
-			return -1;
+				int count = 0;
+				foreach (var i in _itemsSource)
+				{
+					if (Equals(i, item))
+					{
+						index = count;
+						return;
+					}
+					count++;
+				}
+			});
+			return index;
 		}
 
 		void Update(Action<UICollectionView> update, NotifyCollectionChangedEventArgs args)
