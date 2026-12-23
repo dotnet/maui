@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Converters;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	public class InputBorderTests : BaseTestFixture
+	{
+		public static IEnumerable<object[]> Controls()
+		{
+			yield return new object[] { nameof(Entry) };
+			yield return new object[] { nameof(Editor) };
+			yield return new object[] { nameof(Picker) };
+			yield return new object[] { nameof(DatePicker) };
+			yield return new object[] { nameof(TimePicker) };
+		}
+
+		static View Create(string name) => name switch
+		{
+			nameof(Entry) => new Entry(),
+			nameof(Editor) => new Editor(),
+			nameof(Picker) => new Picker(),
+			nameof(DatePicker) => new DatePicker(),
+			nameof(TimePicker) => new TimePicker(),
+			_ => throw new ArgumentOutOfRangeException(nameof(name)),
+		};
+
+		// The five controls share the same bindable properties.
+		static BindableProperty StrokeProperty => Entry.StrokeProperty;
+		static BindableProperty StrokeThicknessProperty => Entry.StrokeThicknessProperty;
+		static BindableProperty CornerRadiusProperty => Entry.CornerRadiusProperty;
+
+		[Fact]
+		public void ControlsShareTheBindableProperties()
+		{
+			Assert.Same(Entry.StrokeProperty, Editor.StrokeProperty);
+			Assert.Same(Entry.StrokeProperty, Picker.StrokeProperty);
+			Assert.Same(Entry.StrokeProperty, DatePicker.StrokeProperty);
+			Assert.Same(Entry.StrokeProperty, TimePicker.StrokeProperty);
+
+			Assert.Same(Entry.StrokeThicknessProperty, Editor.StrokeThicknessProperty);
+			Assert.Same(Entry.StrokeThicknessProperty, Picker.StrokeThicknessProperty);
+			Assert.Same(Entry.StrokeThicknessProperty, DatePicker.StrokeThicknessProperty);
+			Assert.Same(Entry.StrokeThicknessProperty, TimePicker.StrokeThicknessProperty);
+
+			Assert.Same(Entry.CornerRadiusProperty, Editor.CornerRadiusProperty);
+			Assert.Same(Entry.CornerRadiusProperty, Picker.CornerRadiusProperty);
+			Assert.Same(Entry.CornerRadiusProperty, DatePicker.CornerRadiusProperty);
+			Assert.Same(Entry.CornerRadiusProperty, TimePicker.CornerRadiusProperty);
+
+			Assert.Equal(nameof(IInputBorder.Stroke), Entry.StrokeProperty.PropertyName);
+			Assert.Equal(nameof(IInputBorder.StrokeThickness), Entry.StrokeThicknessProperty.PropertyName);
+			Assert.Equal(nameof(IInputBorder.CornerRadius), Entry.CornerRadiusProperty.PropertyName);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void DefaultsAreUnset(string control)
+		{
+			var view = Create(control);
+			var border = Assert.IsAssignableFrom<IInputBorder>(view);
+
+			Assert.Null(view.GetValue(StrokeProperty));
+			Assert.Equal(-1d, (double)view.GetValue(StrokeThicknessProperty));
+			Assert.Equal(new CornerRadius(-1), (CornerRadius)view.GetValue(CornerRadiusProperty));
+
+			Assert.Null(border.Stroke);
+			Assert.Null(border.StrokeThickness);
+			Assert.Null(border.CornerRadius);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void SetValuesAreExposedThroughIInputBorder(string control)
+		{
+			var view = Create(control);
+			var border = (IInputBorder)view;
+
+			view.SetValue(StrokeProperty, new SolidColorBrush(Colors.Red));
+			view.SetValue(StrokeThicknessProperty, 2d);
+			view.SetValue(CornerRadiusProperty, new CornerRadius(8, 8, 0, 0));
+
+			var stroke = Assert.IsType<SolidPaint>(border.Stroke);
+			Assert.Equal(Colors.Red, stroke.Color);
+			Assert.Equal(2d, border.StrokeThickness);
+			Assert.Equal(new CornerRadius(8, 8, 0, 0), border.CornerRadius);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void ZeroThicknessIsSetNotUnset(string control)
+		{
+			var view = Create(control);
+			var border = (IInputBorder)view;
+
+			view.SetValue(StrokeThicknessProperty, 0d);
+
+			Assert.Equal(0d, border.StrokeThickness);
+			Assert.Null(border.Stroke);
+			Assert.Null(border.CornerRadius);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void ZeroCornerRadiusIsSetNotUnset(string control)
+		{
+			var view = Create(control);
+
+			view.SetValue(CornerRadiusProperty, new CornerRadius(0));
+
+			Assert.Equal(new CornerRadius(0), ((IInputBorder)view).CornerRadius);
+		}
+
+		[Theory]
+		[InlineData(-1d)]
+		[InlineData(-0.5d)]
+		[InlineData(-100d)]
+		public void NegativeThicknessIsUnset(double thickness)
+		{
+			var entry = new Entry { StrokeThickness = thickness };
+
+			Assert.Null(((IInputBorder)entry).StrokeThickness);
+		}
+
+		[Fact]
+		public void CornerRadiusWithANegativeCornerIsUnset()
+		{
+			var entry = new Entry { CornerRadius = new CornerRadius(8, 8, -1, 0) };
+
+			Assert.Null(((IInputBorder)entry).CornerRadius);
+		}
+
+		[Fact]
+		public void EmptyBrushIsUnset()
+		{
+			var entry = new Entry { Stroke = new SolidColorBrush(null) };
+
+			Assert.Null(((IInputBorder)entry).Stroke);
+		}
+
+		[Fact]
+		public void GradientStrokeIsExposed()
+		{
+			var entry = new Entry
+			{
+				Stroke = new LinearGradientBrush(new GradientStopCollection
+				{
+					new GradientStop(Colors.Red, 0),
+					new GradientStop(Colors.Blue, 1),
+				})
+			};
+
+			Assert.IsType<LinearGradientPaint>(((IInputBorder)entry).Stroke);
+		}
+
+		[Theory]
+		[MemberData(nameof(Controls))]
+		public void ClearingValuesRestoresUnset(string control)
+		{
+			var view = Create(control);
+			var border = (IInputBorder)view;
+
+			view.SetValue(StrokeProperty, new SolidColorBrush(Colors.Red));
+			view.SetValue(StrokeThicknessProperty, 0d);
+			view.SetValue(CornerRadiusProperty, new CornerRadius(8));
+
+			view.ClearValue(StrokeProperty);
+			view.ClearValue(StrokeThicknessProperty);
+			view.ClearValue(CornerRadiusProperty);
+
+			Assert.Null(border.Stroke);
+			Assert.Null(border.StrokeThickness);
+			Assert.Null(border.CornerRadius);
+		}
+
+		[Fact]
+		public void StyleAndVisualStateSettersApply()
+		{
+			var entry = new Entry
+			{
+				Style = new Style(typeof(Entry))
+				{
+					Setters =
+					{
+						new Setter { Property = Entry.StrokeThicknessProperty, Value = 0d },
+						new Setter { Property = Entry.CornerRadiusProperty, Value = new CornerRadius(4) },
+					}
+				}
+			};
+
+			Assert.Equal(0d, ((IInputBorder)entry).StrokeThickness);
+			Assert.Equal(new CornerRadius(4), ((IInputBorder)entry).CornerRadius);
+
+			var focused = new VisualState { Name = VisualStateManager.CommonStates.Focused };
+			focused.Setters.Add(new Setter { Property = Entry.StrokeProperty, Value = new SolidColorBrush(Colors.Blue) });
+			focused.Setters.Add(new Setter { Property = Entry.StrokeThicknessProperty, Value = 2d });
+
+			var group = new VisualStateGroup { Name = VisualStateManager.CommonStates.Normal };
+			group.States.Add(new VisualState { Name = VisualStateManager.CommonStates.Normal });
+			group.States.Add(focused);
+			VisualStateManager.SetVisualStateGroups(entry, new VisualStateGroupList { group });
+
+			VisualStateManager.GoToState(entry, VisualStateManager.CommonStates.Focused);
+
+			Assert.Equal(Colors.Blue, Assert.IsType<SolidPaint>(((IInputBorder)entry).Stroke).Color);
+			Assert.Equal(2d, ((IInputBorder)entry).StrokeThickness);
+
+			VisualStateManager.GoToState(entry, VisualStateManager.CommonStates.Normal);
+
+			// Back to the style's values.
+			Assert.Null(((IInputBorder)entry).Stroke);
+			Assert.Equal(0d, ((IInputBorder)entry).StrokeThickness);
+		}
+
+		[Theory]
+		[InlineData("8", 8, 8, 8, 8)]
+		[InlineData("0", 0, 0, 0, 0)]
+		[InlineData("8,8,0,0", 8, 8, 0, 0)]
+		[InlineData("1, 2, 3, 4", 1, 2, 3, 4)]
+		public void CornerRadiusConvertsFromString(string value, double topLeft, double topRight, double bottomLeft, double bottomRight)
+		{
+			var converter = new CornerRadiusTypeConverter();
+
+			var radius = (CornerRadius)converter.ConvertFromInvariantString(value);
+
+			Assert.Equal(new CornerRadius(topLeft, topRight, bottomLeft, bottomRight), radius);
+		}
+
+		[Theory]
+		[InlineData(nameof(Entry))]
+		[InlineData(nameof(Editor))]
+		[InlineData(nameof(Picker))]
+		[InlineData(nameof(DatePicker))]
+		[InlineData(nameof(TimePicker))]
+		public void BorderPropertiesLoadFromXaml(string control)
+		{
+			var xaml = $@"<{control}
+					xmlns=""http://schemas.microsoft.com/dotnet/2021/maui""
+					xmlns:x=""http://schemas.microsoft.com/winfx/2009/xaml""
+					Stroke=""Red""
+					StrokeThickness=""0""
+					CornerRadius=""8,8,0,0"" />";
+
+			var view = Create(control);
+			view.LoadFromXaml(xaml);
+			var border = (IInputBorder)view;
+
+			Assert.Equal(Colors.Red, Assert.IsType<SolidPaint>(border.Stroke).Color);
+			Assert.Equal(0d, border.StrokeThickness);
+			Assert.Equal(new CornerRadius(8, 8, 0, 0), border.CornerRadius);
+		}
+
+		[Fact]
+		public void UniformCornerRadiusLoadsFromXaml()
+		{
+			var entry = new Entry();
+			entry.LoadFromXaml(@"<Entry xmlns=""http://schemas.microsoft.com/dotnet/2021/maui"" CornerRadius=""8"" />");
+
+			Assert.Equal(new CornerRadius(8), ((IInputBorder)entry).CornerRadius);
+		}
+
+		[Fact]
+		public void HandlersMapTheBorderProperties()
+		{
+			string[] keys = [nameof(IInputBorder.Stroke), nameof(IInputBorder.StrokeThickness), nameof(IInputBorder.CornerRadius)];
+
+			foreach (var mapper in new IPropertyMapper[] { EntryHandler.Mapper, EditorHandler.Mapper, PickerHandler.Mapper, DatePickerHandler.Mapper, TimePickerHandler.Mapper })
+			{
+				var mapped = mapper.GetKeys().ToList();
+				Assert.All(keys, key => Assert.Contains(key, mapped));
+			}
+		}
+
+		[Fact]
+		public void ChangingAPropertyUpdatesTheHandler()
+		{
+			var calls = new List<string>();
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+
+			foreach (var key in new[] { nameof(IInputBorder.Stroke), nameof(IInputBorder.StrokeThickness), nameof(IInputBorder.CornerRadius) })
+				mapper.ModifyMapping(key, (_, _, _) => calls.Add(key));
+
+			var entry = new Entry();
+			var handler = new PlatformlessEntryHandler(mapper);
+			handler.SetVirtualView(entry);
+			calls.Clear();
+
+			entry.Stroke = Colors.Red;
+			entry.StrokeThickness = 0;
+			entry.CornerRadius = new CornerRadius(8, 8, 0, 0);
+
+			Assert.Equal(new[] { nameof(IInputBorder.Stroke), nameof(IInputBorder.StrokeThickness), nameof(IInputBorder.CornerRadius) }, calls);
+		}
+
+		sealed class PlatformlessEntryHandler(IPropertyMapper mapper) : EntryHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+	}
+}
