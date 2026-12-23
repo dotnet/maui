@@ -12,13 +12,14 @@
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <PublishTrimmed>false</PublishTrimmed>
     <PublishReadyToRun>false</PublishReadyToRun>
-    <RunAOTCompilation Condition="'$(UseMonoRuntime)' == 'true'">false</RunAOTCompilation>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsNamespaces>
     <!-- Physical device is recommended -->
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <DisableTransitiveFrameworkReferenceDownloads>False</DisableTransitiveFrameworkReferenceDownloads>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="Android.Widget" />
     <Using Include="Android.Runtime" />
     <Using Include="Android.Util" />
     <Using Include="BenchmarkDotNet.Analysers" />
@@ -34,6 +35,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Controls\src\Core\Controls.Core.csproj" />
+    <ProjectReference Include="..\..\..\Controls\src\Xaml\Controls.Xaml.csproj" />
+    <ProjectReference Include="..\..\..\Controls\src\BindingSourceGen\Controls.BindingSourceGen.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Core.csproj" />
   </ItemGroup>
   <Target Name="Benchmark" DependsOnTargets="Install">
