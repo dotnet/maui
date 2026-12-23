@@ -323,6 +323,21 @@ namespace Microsoft.Maui.Platform
 			return context.Resources.GetDrawableId(context.PackageName, name);
 		}
 
+		static class ImagePackageNames
+		{
+			// A Context can belong to a different package (CreatePackageContext). Cache by
+			// identity without keeping activities or other short-lived contexts alive.
+			internal static readonly ConditionalWeakTable<Context, string?> Cache = new();
+		}
+
+		internal static int GetImageDrawableId(this Context context, string name)
+		{
+			return context.Resources is { } resources &&
+				ImagePackageNames.Cache.GetValue(context, static context => context.PackageName) is { } packageName
+				? resources.GetDrawableId(packageName, name)
+				: 0;
+		}
+
 		public static int GetDrawableId(this Resources resources, string packageName, string name)
 		{
 			if (string.IsNullOrWhiteSpace(name))
