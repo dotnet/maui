@@ -45,12 +45,14 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 			var targetObject = parentObjects.Length > 0 ? parentObjects[0] : null;
 			if (!TryGetResource(key, parentObjects, out var resource, out var resourceDictionary)
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(key, out resource, out resourceDictionary)
-				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary)
-				&& !Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(key, out resource, out resourceDictionary))
+				&& !StaticResourceExtension.TryGetApplicationLevelResource(key, out resource, out resourceDictionary))
 			{
 				// Only a CLR property can be Style.BasedOn, and only when the root is a ResourceDictionary.
 				var targetProperty = targetObject is Style && rootObject is ResourceDictionary ? getTargetProperty?.Invoke() : null;
-				return StaticResourceExtension.OnResourceNotFound(key, targetObject!, targetProperty!, rootObject, new XamlLineInfo(lineNumber, linePosition));
+				if (StaticResourceExtension.TryDeferBaseStyle(key, targetObject!, targetProperty!, rootObject))
+					return null;
+				if (!Controls.Internals.GenericResourceRegistry.TryGetValueAndSource(key, out resource, out resourceDictionary))
+					return StaticResourceExtension.OnResourceNotFound(key, rootObject, new XamlLineInfo(lineNumber, linePosition));
 			}
 
 			if (VisualDiagnostics.IsEnabled)
