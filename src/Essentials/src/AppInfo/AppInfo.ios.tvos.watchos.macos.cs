@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Foundation;
 #if __IOS__ || __TVOS__
@@ -78,24 +77,13 @@ namespace Microsoft.Maui.ApplicationModel
 
 			// The default manager uses the first application scene, which may be
 			// backgrounded or windowless; custom managers remain authoritative.
-			if (manager is not WindowStateManagerImplementation || scene?.ActivationState == UISceneActivationState.ForegroundActive)
+			if (manager is not WindowStateManagerImplementation defaultManager || scene?.ActivationState == UISceneActivationState.ForegroundActive)
 				return scene?.Screen ?? UIScreen.MainScreen;
 
-			using var scenes = UIApplication.SharedApplication.ConnectedScenes;
-			if (scenes.Count == 0)
-				return scene?.Screen ?? UIScreen.MainScreen;
-
-			var applicationScenes = scenes.ToArray().OfType<UIWindowScene>()
-				.Where(candidate => candidate.Session.Role == UIWindowSceneSessionRole.Application);
-			return GetThemeScreen(scene, applicationScenes);
-		}
-
-		internal static UIScreen GetThemeScreen(UIWindowScene current, IEnumerable<UIWindowScene> applicationScenes)
-		{
-			var scene = Devices.DeviceDisplayImplementation.SelectScene(
-				current,
-				applicationScenes.Where(candidate => candidate.Windows.Length > 0),
-				static candidate => candidate.ActivationState) ?? current;
+			scene = Devices.DeviceDisplayImplementation.SelectScene(
+				scene,
+				defaultManager.GetApplicationWindowScenes().Where(static candidate => candidate.Windows.Length > 0),
+				static candidate => candidate.ActivationState) ?? scene;
 			return scene?.Screen ?? UIScreen.MainScreen;
 		}
 #elif __MACOS__

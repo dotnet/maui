@@ -1,4 +1,7 @@
 using System;
+#if __IOS__
+using System.Runtime.InteropServices;
+#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices;
@@ -10,6 +13,9 @@ using Xunit;
 
 namespace Microsoft.Maui.Essentials.DeviceTests
 {
+#if __IOS__
+	[Collection(EssentialsStaticStateCollection.Name)]
+#endif
 	[Category("AppInfo")]
 	public class AppInfo_Tests
 	{
@@ -95,13 +101,23 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		{
 			var mainStyle = UIScreen.MainScreen.TraitCollection.UserInterfaceStyle;
 			var foregroundStyle = mainStyle == UIUserInterfaceStyle.Dark ? UIUserInterfaceStyle.Light : UIUserInterfaceStyle.Dark;
+			var expected = foregroundStyle == UIUserInterfaceStyle.Dark ? AppTheme.Dark : AppTheme.Light;
 			var first = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(mainStyle)), firstState, firstHasWindow);
 			var foreground = new TestWindowScene(new TestScreen(UITraitCollection.FromUserInterfaceStyle(foregroundStyle)), UISceneActivationState.ForegroundActive, hasWindow: true);
-			var current = firstHasWindow ? first : null;
+			var scenes = new[] { first, foreground };
+			var manager = new WindowStateManagerImplementation(() => scenes);
+			Assert.Same(firstHasWindow ? first.Windows[0] : null, manager.GetCurrentUIWindow());
 
-			var screen = AppInfoImplementation.GetThemeScreen(current, new[] { first, foreground });
-
-			Assert.Equal(foregroundStyle, screen.TraitCollection.UserInterfaceStyle);
+			var originalManager = WindowStateManager.Default;
+			try
+			{
+				WindowStateManager.SetDefault(manager);
+				Assert.Equal(expected, AppInfo.RequestedTheme);
+			}
+			finally
+			{
+				WindowStateManager.SetDefault(originalManager);
+			}
 		});
 
 		sealed class TestWindowStateManager : IWindowStateManager
@@ -123,6 +139,12 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			readonly UIWindowScene scene;
 
 			public TestWindow(UIWindowScene scene) : base(NSObjectFlag.Empty) => this.scene = scene;
+
+			public override NFloat WindowLevel
+			{
+				get => UIWindowLevel.Normal;
+				set { }
+			}
 
 			public override UIWindowScene WindowScene
 			{
