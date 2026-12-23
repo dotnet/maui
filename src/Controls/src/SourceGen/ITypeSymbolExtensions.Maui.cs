@@ -20,12 +20,12 @@ static partial class ITypeSymbolExtensions
 
 	public static IFieldSymbol? GetBindableProperty(this ITypeSymbol type, string ns, ref string localName, out System.Boolean attached, SourceGenContext context, IXmlLineInfo? iXmlLineInfo)
 	{
-		var bpParentType = type;
+		ITypeSymbol? bpParentType = type;
 		//if the property assignment is attached one, like Grid.Row, update the localname and the bpParentType
 		attached = GetNameAndTypeRef(ref bpParentType, ns, ref localName, context, iXmlLineInfo);
 		var name = $"{localName}Property";
 		var bindablePropertyType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableProperty");
-		return bpParentType.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && IsBindablePropertyType(fi.Type, bindablePropertyType));
+		return bpParentType?.GetAllFields(name, context).FirstOrDefault(fi => fi.IsStatic && IsBindablePropertyType(fi.Type, bindablePropertyType));
 	}
 
 	// BindableProperty<T> fields are BindableProperty fields too.
@@ -154,7 +154,7 @@ static partial class ITypeSymbolExtensions
 		return false;
 	}
 
-	static bool GetNameAndTypeRef(ref ITypeSymbol elementType, string namespaceURI, ref string localname,
+	static bool GetNameAndTypeRef(ref ITypeSymbol? elementType, string namespaceURI, ref string localname,
 		SourceGenContext context, IXmlLineInfo? lineInfo)
 	{
 		var dotIdx = localname.IndexOf('.');
@@ -162,7 +162,7 @@ static partial class ITypeSymbolExtensions
 		{
 			var typename = localname.Substring(0, dotIdx);
 			localname = localname.Substring(dotIdx + 1);
-			elementType = new XmlType(namespaceURI, typename, null).GetTypeSymbol(context)!;
+			elementType = new XmlType(namespaceURI, typename, null).GetTypeSymbol(context, lineInfo);
 			return true;
 		}
 		return false;

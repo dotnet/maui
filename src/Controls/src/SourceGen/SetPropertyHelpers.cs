@@ -465,7 +465,7 @@ static class SetPropertyHelpers
 		// Case 1: String value - TargetType="Label"
 		if (targetTypeNode is ValueNode valueNode && valueNode.Value is string typeName)
 		{
-			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node.NamespaceResolver, valueNode, context.ProjectItem.RelativePath);
 		}
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
@@ -507,7 +507,7 @@ static class SetPropertyHelpers
 			? value
 			: extension.CollectionItems.FirstOrDefault() as ValueNode;
 		return name?.Value is string typeName
-			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style.NamespaceResolver, name, context.ProjectItem.RelativePath)
 			: null;
 	}
 
