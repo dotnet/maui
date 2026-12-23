@@ -165,6 +165,12 @@ public class XamlGenerator : IIncrementalGenerator
 				sourceProductionContext.AddSource("GenericResources.xsg.cs", GenericResources.GenerateRegistration(info));
 		});
 
+		initContext.RegisterSourceOutput(initContext.CompilationProvider.Select(GenericResources.GetReferencedRegistrations), static (context, registrations) =>
+		{
+			if (registrations.Any())
+				context.AddSource("ReferencedGenericResources.xsg.cs", GenericResources.GenerateReferencedRegistrations(registrations));
+		});
+
 		// Register the XAML pipeline for CodeBehind
 		initContext.RegisterSourceOutput(xamlSourceProviderForCB, static (sourceProductionContext, provider) =>
 		{

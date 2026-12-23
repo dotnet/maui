@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
@@ -306,6 +307,80 @@ namespace TestApp
 	}
 
 	[Fact]
+	public void LibraryUsedOnlyByResourceKeyIsReferencedByGeneratedCode()
+	{
+		const string themeXaml = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+			    <Color x:Key="GenericResourceTests.LibraryAccent">Red</Color>
+			</ResourceDictionary>
+			""";
+		var library = CreateMauiCompilation("ThemeLibrary");
+		var theme = new AdditionalFile(
+			ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes/Generic.xaml"), themeXaml),
+			"Xaml", "Themes/Generic.xaml", null, "ThemeLibrary.Themes.Generic.xaml", null, null);
+		var generated = RunGenerator<XamlGenerator>(library, theme);
+		library = library.AddSyntaxTrees(generated.GeneratedTrees);
+		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.MainPage">
+				<Label TextColor="{StaticResource GenericResourceTests.LibraryAccent}" />
+			</ContentPage>
+			""";
+		var run = Generate(app, null, ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+
+		Assert.Empty(run.WithId("MAUIG2065"));
+
+		using var appStream = new MemoryStream();
+		using var libraryStream = new MemoryStream();
+		Emit(app.AddSyntaxTrees(run.Sources.Values.Select(static text => CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken))), appStream);
+		Emit(library, libraryStream);
+		var loadContext = new AssemblyLoadContext(app.AssemblyName, isCollectible: true);
+		loadContext.Resolving += LoadTheme;
+		try
+		{
+			var assembly = loadContext.LoadFromStream(appStream);
+			var contentPage = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("TestApp.MainPage", throwOnError: true)!));
+			Assert.Equal(Graphics.Colors.Red, Assert.IsType<Label>(contentPage.Content).TextColor);
+		}
+		finally
+		{
+			loadContext.Resolving -= LoadTheme;
+			loadContext.Unload();
+		}
+
+		System.Reflection.Assembly? LoadTheme(AssemblyLoadContext context, System.Reflection.AssemblyName name)
+			=> name.Name == "ThemeLibrary" ? context.LoadFromStream(libraryStream) : null;
+
+		static void Emit(Compilation compilation, MemoryStream stream)
+		{
+			var emitted = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+			stream.Position = 0;
+		}
+	}
+
+	[Fact]
+	public void GenericDictionaryWithRequiredMembersDoesNotEmitAnInvalidFactory()
+	{
+		const string code = """
+			namespace TestApp;
+			public partial class Theme : Microsoft.Maui.Controls.ResourceDictionary
+			{
+				public required string Palette { get; init; }
+				public Theme() => InitializeComponent();
+			}
+			""";
+		var generic = GenericXaml.Replace("<ResourceDictionary ", "<ResourceDictionary x:Class=\"TestApp.Theme\" ", StringComparison.Ordinal);
+		var run = Generate(code, false, ("Themes/Generic.xaml", generic, null));
+
+		Assert.Null(run.Registration);
+		Assert.Contains("required members", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void PageChangingItsResourcesInCodeIsResolvedAtRuntime()
 	{
 		var code = AppCode.Replace("public MainPage() => InitializeComponent();", """
@@ -404,6 +479,33 @@ namespace TestApp
 	}
 
 	[Fact]
+	public void ReferencedResourceOwnerKeepsLookupAtRuntime()
+	{
+		var library = CreateMauiCompilation("PaletteLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+			namespace PaletteLibrary;
+			public class PaletteView : Microsoft.Maui.Controls.ContentView
+			{
+				public PaletteView() => Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
+			}
+			""", cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:palette="clr-namespace:PaletteLibrary;assembly=PaletteLibrary"
+			             x:Class="TestApp.MainPage">
+				<palette:PaletteView>
+					<Label TextColor="{StaticResource Primary}" />
+				</palette:PaletteView>
+			</ContentPage>
+			""";
+		var run = Generate(app, null, ("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ResourceDictionariesResolveGenericResourcesAtRuntime()
 	{
 		const string styles =
@@ -473,33 +575,6 @@ namespace TestApp
 		var missing = Assert.Single(run.WithId("MAUIG2065"));
 		Assert.Contains("Missing", missing.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"Missing\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void ReferencedResourceOwnerKeepsLookupAtRuntime()
-	{
-		var library = CreateMauiCompilation("PaletteLibrary").AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
-			namespace PaletteLibrary;
-			public class PaletteView : Microsoft.Maui.Controls.ContentView
-			{
-				public PaletteView() => Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
-			}
-			""", cancellationToken: TestContext.Current.CancellationToken));
-		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
-		const string page = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             xmlns:palette="clr-namespace:PaletteLibrary;assembly=PaletteLibrary"
-			             x:Class="TestApp.MainPage">
-				<palette:PaletteView>
-					<Label TextColor="{StaticResource Primary}" />
-				</palette:PaletteView>
-			</ContentPage>
-			""";
-		var run = Generate(app, null, ("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
-
-		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
-		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
 	}
 
 	[Fact]
