@@ -365,7 +365,7 @@ namespace Microsoft.Maui.Controls
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
-			binding.Apply(BindingContext, this, targetProperty, false, specificity);
+			ApplyBindingToTarget(binding, BindingContext, targetProperty, false, specificity);
 		}
 
 		/// <summary>
@@ -918,7 +918,27 @@ namespace Microsoft.Maui.Controls
 			var sourceContext = fromBindingContextChanged && ReferenceEquals(context.Property, BindingContextProperty)
 				? binding.Context
 				: BindingContext;
-			binding.Apply(sourceContext, this, context.Property, fromBindingContextChanged, specificity);
+			ApplyBindingToTarget(binding, sourceContext, context.Property, fromBindingContextChanged, specificity);
+		}
+
+		void ApplyBindingToTarget(BindingBase binding, object sourceContext, BindableProperty property, bool fromBindingContextChanged, SetterSpecificity specificity)
+		{
+			if (!IsApplyingBindingWriteback(property))
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+				return;
+			}
+
+			// A fresh binding application can read a replacement source, not an echo from the old setter.
+			_applyingBindingWritebackProperty = null;
+			try
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+			}
+			finally
+			{
+				_applyingBindingWritebackProperty = property;
+			}
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
@@ -993,7 +1013,8 @@ namespace Microsoft.Maui.Controls
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
-				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
+				if (currentbinding != null)
+					ApplyBindingToTarget(currentbinding, BindingContext, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
 			context.Bindings.Remove(specificity);

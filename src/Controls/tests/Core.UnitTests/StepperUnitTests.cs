@@ -454,6 +454,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MaximumIncreasePreservesReplacementBindingContextValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var stepper = new Stepper { BindingContext = source };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					stepper.BindingContext = replacement;
+			};
+
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value)));
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replacement, stepper.BindingContext);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, replacement.Value);
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Fact]
 		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
 		{
 			var source = new ValueBindingSource(150, 100);

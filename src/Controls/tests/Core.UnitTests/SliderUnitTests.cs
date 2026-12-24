@@ -214,6 +214,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MaximumIncreasePreservesReplacementBindingContextValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var replacement = new ValueBindingSource(1, 1);
+			var slider = new Slider { BindingContext = source };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 1)
+					slider.BindingContext = replacement;
+			};
+
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value)));
+
+			Assert.Equal(1, source.Value);
+			Assert.Same(replacement, slider.BindingContext);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(1, replacement.Value);
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
 		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
 		{
 			var source = new ValueBindingSource(150, 1);
