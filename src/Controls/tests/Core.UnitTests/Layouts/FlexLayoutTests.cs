@@ -47,6 +47,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public void ParentMeasuresVisibleNestedFlexLayoutAtItsAllocatedSize(bool visible, bool explicitContentSize)
+		{
+			var parent = new FlexLayout();
+			var root = new Grid();
+			if (explicitContentSize)
+				AttachWithExplicitContentSizing(root, parent);
+			else
+				root.Add(parent);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => new Size(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+			var nested = new FlexLayout
+			{
+				WidthRequest = 80,
+				HeightRequest = 30,
+				Margin = new Thickness(3, 5),
+				IsVisible = visible,
+				Handler = handler
+			};
+			parent.Add(nested);
+
+			((IFlexLayout)parent).CrossPlatformMeasure(240, 120);
+
+			if (visible)
+			{
+				handler.Received(1).GetDesiredSize(80, 30);
+				Assert.Equal(new Size(86, 40), ((IView)nested).DesiredSize);
+			}
+			else
+			{
+				handler.DidNotReceiveWithAnyArgs().GetDesiredSize(default, default);
+			}
+		}
+
 		[Fact]
 		public void LegacyLayoutUsesBasisSetDuringMeasure()
 		{
@@ -1435,7 +1474,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			_ = flexLayout.CrossPlatformMeasure(200, 200);
 			flexLayout.CrossPlatformArrange(new Rect(0, 0, 200, 200));
 
-			// A nested FlexLayout is not measured by its parent, so only check its position
+			// This handlerless layout has no intrinsic size, so only check its position
 			Assert.Equal(new Point(20, 10), nested.Frame.Location);
 		}
 
