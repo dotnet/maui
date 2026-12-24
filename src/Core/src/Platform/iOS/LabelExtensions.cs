@@ -52,11 +52,18 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdatePadding(this MauiLabel platformLabel, ILabel label)
 		{
+			var previousInsets = platformLabel.TextInsets;
 			platformLabel.TextInsets = new UIEdgeInsets(
 				(float)label.Padding.Top,
 				(float)label.Padding.Left,
 				(float)label.Padding.Bottom,
 				(float)label.Padding.Right);
+
+			if (platformLabel.LineHeightMultiple > 1 &&
+				(previousInsets.Left != platformLabel.TextInsets.Left || previousInsets.Right != platformLabel.TextInsets.Right))
+			{
+				platformLabel.UpdateLineHeightBaselineOffset(platformLabel.LineHeightMultiple);
+			}
 		}
 
 		public static void UpdateTextDecorations(this UILabel platformLabel, ILabel label)
