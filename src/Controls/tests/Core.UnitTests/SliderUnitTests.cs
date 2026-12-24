@@ -194,6 +194,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TwoWayBoundValueIsRestoredWhenMaximumIncreases()
+		{
+			var source = new Stepper
+			{
+				Maximum = 500,
+				Value = 150
+			};
+			var slider = new Slider();
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Stepper.Value), source: source));
+
+			Assert.Equal(1, source.Value);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(150, source.Value);
+			Assert.Equal(150, slider.Value);
+		}
+
+		[Fact]
 		public void ValueClampedWhenOnlyRangeChanges()
 		{
 			var slider = new Slider(); // Value defaults to 0

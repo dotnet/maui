@@ -579,6 +579,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal bool IsApplyingBinding => _applying;
+
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;

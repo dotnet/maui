@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls
 				var stepper = (Stepper)bindable;
 				var original = (double)value;
 				// Only store the requested value if the user is setting it (not during recoercion)
-				if (!stepper._isRecoercing)
+				if (!stepper._isRecoercing && !(stepper.IsApplyingBinding && original == stepper.Value))
 				{
 					stepper._requestedValue = original;
 					stepper._userSetValue = true;
