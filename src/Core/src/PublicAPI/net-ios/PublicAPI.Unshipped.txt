@@ -75,7 +75,6 @@ static Microsoft.Maui.Handlers.ImageHandler.MapReload(Microsoft.Maui.Handlers.II
 static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImageLoading(this Microsoft.Maui.Hosting.MauiAppBuilder! builder, System.Action<Microsoft.Maui.ImageLoadingOptions!>! configureDelegate) -> Microsoft.Maui.Hosting.MauiAppBuilder!
 *REMOVED*override Microsoft.Maui.Platform.MauiCheckBox.Enabled.get -> bool
 override Microsoft.Maui.Platform.MauiCheckBox.BackgroundColor.set -> void
-override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
 override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
 Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
 Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
