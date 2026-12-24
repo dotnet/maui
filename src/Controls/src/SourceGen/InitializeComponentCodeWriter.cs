@@ -17,7 +17,7 @@ static class InitializeComponentCodeWriter
 
 	public static string GeneratedCodeAttribute => $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"{typeof(InitializeComponentCodeWriter).Assembly.FullName}\", \"{typeof(InitializeComponentCodeWriter).Assembly.GetName().Version}\")]";
 
-	public static string GenerateInitializeComponent(XamlProjectItemForIC xamlItem, Compilation compilation, SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, Action<Diagnostic>? diagnosticObserver = null)
+	public static string GenerateInitializeComponent(XamlProjectItemForIC xamlItem, Compilation compilation, SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, Action<Diagnostic>? diagnosticObserver = null, GenericResourceInfo? genericResources = null)
 	{
 		Action<Diagnostic> reportDiagnostic = diagnosticObserver is null
 			? sourceProductionContext.ReportDiagnostic
@@ -104,6 +104,8 @@ static class InitializeComponentCodeWriter
 				codeWriter.WriteLine($"private partial void {methodName}()");
 				root!.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var baseType);
 				var sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
+				if (genericResources is { HasGeneric: true })
+					sgcontext.GenericResources = new GenericResourceLookup(genericResources);
 
 				// Compute stable node IDs before Visit() mutates the tree (markup expansion etc.)
 				// Use cached effective IDs (from state) if available, to stay consistent with UC patches.
@@ -289,13 +291,14 @@ $$"""
 		if (xamlResourceIdAttribute is null)
 			return null;
 
-		// XamlResourceId paths use forward slashes, while ProjectItem.RelativePath uses the host separator.
+		// MSBuild item paths can use either separator, regardless of the host.
+		resourcePath = resourcePath.Replace('\\', '/');
 		var attribute = compilation.Assembly.GetAttributes()
 			.FirstOrDefault(attribute =>
 				SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, xamlResourceIdAttribute)
 				&& attribute.ConstructorArguments.Length > 2
 				&& attribute.ConstructorArguments[1].Value is string path
-				&& path.Replace('/', Path.DirectorySeparatorChar) == resourcePath);
+				&& path.Replace('\\', '/') == resourcePath);
 		return attribute?.ConstructorArguments[2].Value as INamedTypeSymbol;
 	}
 

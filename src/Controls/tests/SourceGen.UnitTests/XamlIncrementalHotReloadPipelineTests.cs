@@ -1800,6 +1800,42 @@ public class XamlIncrementalHotReloadPipelineTests : IDisposable
 	}
 
 	[Fact]
+	public void ConverterSwap_LookupFallsBackToGenericResources()
+	{
+		const string originalKey = "HotReload_GenericOriginalConverter";
+		const string replacementKey = "HotReload_GenericReplacementConverter";
+		var original = new HotReloadTestConverter();
+		var replacement = new HotReloadTestConverter();
+		Internals.GenericResourceRegistry.Register(
+			() => new Controls.ResourceDictionary { [originalKey] = original, [replacementKey] = replacement },
+			isApplication: false);
+		try
+		{
+			var target = new Label();
+			var binding = new Xaml.BindingExtension();
+
+			binding.Converter = (IValueConverter?)Xaml.XamlComponentRegistry.FindStaticResource(target, originalKey);
+			Assert.Same(original, binding.Converter);
+
+			binding.Converter = (IValueConverter?)Xaml.XamlComponentRegistry.FindStaticResource(target, replacementKey);
+			Assert.Same(replacement, binding.Converter);
+
+			target.Resources[replacementKey] = original;
+			Assert.Same(original, Xaml.XamlComponentRegistry.FindStaticResource(target, replacementKey));
+		}
+		finally
+		{
+			GenericResourceTests.ResetGenericResourceRegistry();
+		}
+	}
+
+	sealed class HotReloadTestConverter : IValueConverter
+	{
+		public object? Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+		public object? ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => value;
+	}
+
+	[Fact]
 	public void MultipleMarkupExtensionChanges_UCCompilesWithoutDuplicateLocals()
 	{
 		// Regression: when two property changes in one UpdateComponent() each expand a markup

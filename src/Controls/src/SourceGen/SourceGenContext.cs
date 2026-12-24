@@ -42,6 +42,13 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	public IDictionary<INode, ILocalValue> Variables { get; } = new Dictionary<INode, ILocalValue>();
 	public IReadOnlyDictionary<ElementNode, string>? NodeIds { get; set; }
 	public bool UseLocalResourceFactories { get; set; }
+	GenericResourceLookup? _genericResources;
+	/// <summary>The project's Generic.xaml resources, when it has a Generic.xaml.</summary>
+	public GenericResourceLookup? GenericResources
+	{
+		get => _genericResources ?? ParentContext?.GenericResources;
+		set => _genericResources = value;
+	}
 	/// <summary>
 	/// When true, <c>{Binding}</c> and <c>{TemplateBinding}</c> extensions whose values are all known at compile time
 	/// are not instantiated; the binding is created directly from the XAML property values.

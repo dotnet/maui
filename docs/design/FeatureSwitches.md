@@ -7,6 +7,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 | MSBuild Property Name | AppContext Setting | Description |
 |-|-|-|
 | MauiXamlInflator | N/A | Controls how XAML files are processed. See [XAML Inflator](#mauixamlinflator) section below. |
+| MauiXamlGenericResourceResolution | N/A | Enables the source generator's shortcut for known keys in the application's [Generic.xaml](#mauixamlgenericresourceresolution). Defaults to `true`. |
 | MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` when no `MauiCss` items are present in the project, and `true` otherwise. |
 | MauiEnhancedCssEnabled | Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled | When enabled, stylesheets support custom properties, `@media`, `@import`, pseudo-classes, `calc()`, `!important`, shorthands and a cascade that follows source order. Defaults to `false`, because it changes how some existing stylesheets apply. See [MauiEnhancedCssEnabled](#mauienhancedcssenabled). |
 | MauiEnableIVisualAssemblyScanning | Microsoft.Maui.RuntimeFeature.IsIVisualAssemblyScanningEnabled | When enabled, MAUI will scan assemblies for types implementing `IVisual` and for `[assembly: Visual(...)]` attributes and register these types. |
@@ -157,6 +158,25 @@ You can override the inflator for individual XAML files using item metadata:
 ### Source-generated XAML line information
 
 The XAML source generator emits line directives by default in all configurations so compiler diagnostics can point to the original XAML. Set `<MauiXamlLineInfo>disable</MauiXamlLineInfo>` to turn them off; `enable` and the values `true` and `false` are also supported.
+
+## MauiXamlGenericResourceResolution
+
+Starting in .NET 12, the XAML source generator registers an eligible `Themes/Generic.xaml` as a fallback resource dictionary. After local, merged, and application resources, MAUI searches the application's Generic.xaml first, then the libraries' dictionaries in registration order. Both XAML inflators use this fallback; dictionaries are created when a lookup first reaches them.
+
+On CoreCLR, a library used only by its resource keys is loaded when a lookup misses the registered dictionaries and could match a key from that library. If the library's complete key list isn't known at build time, any such miss can load it. Use distinct library keys or override them in application resources rather than relying on library load order. Rebuild the app when updating a theme library to refresh the key list.
+
+NativeAOT may run linked libraries' module initializers during startup. Use SourceGen for theme dictionaries and their merged dictionaries in fully trimmed or NativeAOT apps; runtime XAML inflation isn't supported in those configurations.
+
+An existing `Themes/Generic.xaml` can therefore become visible outside the scopes where it was explicitly merged. Use `Generic="false"` to keep it scoped to its explicit merges, or use `Generic="true"` on one `MauiXaml` item to select a different dictionary:
+
+```xml
+<ItemGroup>
+  <MauiXaml Update="Themes/Generic.xaml" Generic="false" />
+  <MauiXaml Update="Resources/Defaults.xaml" Generic="true" />
+</ItemGroup>
+```
+
+Keep resources that depend on an enclosing scope during initialization in an explicitly merged dictionary. `MAUIX2033` explains why registration or build-time resolution was disabled. Set `<MauiXamlGenericResourceResolution>false</MauiXamlGenericResourceResolution>` to use the normal runtime lookup for all keys without disabling Generic.xaml registration or fallback.
 
 ## MauiCssEnabled
 

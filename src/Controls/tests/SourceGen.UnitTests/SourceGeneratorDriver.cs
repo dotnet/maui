@@ -18,7 +18,7 @@ public static class SourceGeneratorDriver
 {
 	private static MetadataReference[]? MauiReferences;
 
-	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null, bool? EnhancedCss = null, bool? SlimBindings = null);
+	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null, bool? EnhancedCss = null, bool? SlimBindings = null, bool? Generic = null, bool? GenericResourceResolution = null);
 	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile additionalFile, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None)
 		where T : IIncrementalGenerator, new()
 		=> RunGenerator<T>(compilation, additionalFiles: [additionalFile], assertNoCompilationErrors, disabledOutputs);
@@ -229,6 +229,8 @@ public static class SourceGeneratorDriver
 					"build_property.MauiXamlInferDataTemplateDataType" => _additionalFile.InferDataTemplateDataType?.ToString().ToLowerInvariant(),
 					"build_property.MauiEnhancedCssEnabled" => _additionalFile.EnhancedCss?.ToString().ToLowerInvariant(),
 					"build_property.MauiXamlSlimBindings" => _additionalFile.SlimBindings?.ToString().ToLowerInvariant(),
+					"build_metadata.additionalfiles.Generic" => _additionalFile.Generic?.ToString().ToLowerInvariant(),
+					"build_property.MauiXamlGenericResourceResolution" => _additionalFile.GenericResourceResolution?.ToString().ToLowerInvariant(),
 					_ => null
 				};
 
