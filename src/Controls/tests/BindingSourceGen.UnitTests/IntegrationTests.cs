@@ -991,6 +991,64 @@ public class IntegrationTests
 	}
 
 	[Theory]
+	[InlineData("(string)s.Any", "source.Any = value;", false, null)]
+	[InlineData("s.Any as string", "source.Any = value;", true, "OneWayToSource")]
+	[InlineData("(int)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s[0]", "source[0] = value;", false, "OneWayToSource")]
+	[InlineData("(string)s.Values[0]", "source.Values[0] = value;", true, "TwoWay")]
+	[InlineData("(string)s.Text", "source.Text = value;", true, "TwoWay")]
+	[InlineData("(string)(object)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s.PrivateSetter", "SetUnsafeProperty_PrivateSetter(source, value);", false, "TwoWay")]
+	[InlineData("(string)s.ReadOnly", null, false, "TwoWay")]
+	[InlineData("(object)s.Text", null, true, "OneWayToSource")]
+	[InlineData("(double)s.Number", null, true, "TwoWay")]
+	public void GenerateBindingWithTerminalCast(string expression, string? assignment, bool useCreate, string? mode)
+	{
+		var getter = $"static (Model s) => {expression}";
+		var modeArgument = mode is null ? "" : $", mode: BindingMode.{mode}";
+		var invocation = useCreate
+			? $"Binding.Create({getter}{modeArgument})"
+			: $"new Entry().SetBinding(Entry.TextProperty, {getter}{modeArgument})";
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			{{invocation}};
+
+			public class Model
+			{
+				public object? Any { get; set; }
+				public object?[] Values { get; } = new object?[1];
+				public string Text { get; set; } = "";
+				public int Number { get; set; }
+				public object PrivateSetter { get; private set; } = "";
+				public object ReadOnly => "";
+				public object? this[int index]
+				{
+					get => Values[index];
+					set => Values[index] = value;
+				}
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		if (assignment is null)
+		{
+			Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			var setter = generated.Split("setter = static (source, value) =>")[1].Split("};")[0];
+			Assert.Contains(assignment, setter, StringComparison.Ordinal);
+			Assert.DoesNotContain(" is ", setter, StringComparison.Ordinal);
+		}
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
 	[InlineData("static (MySourceClass s) => (((s.A as X)?.B as Y)?.C as Z)?.D")]
 	[InlineData("static (MySourceClass s) => ((Z?)((Y?)((X?)s.A)?.B)?.C)?.D")]
 	public void GenerateBindingWithNullableReferenceTypesCasts(string bindingLambda)

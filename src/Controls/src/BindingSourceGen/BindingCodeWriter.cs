@@ -137,6 +137,10 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			var setterPathLength = binding.Path.Length;
+			while (setterPathLength > 0 && binding.Path[setterPathLength - 1] is Cast)
+				setterPathLength--;
+
 			// Initialize setter
 			AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
@@ -150,7 +154,7 @@ public static class BindingCodeWriter
 			Append("setter = ");
 			if (binding.SetterOptions.IsWritable)
 			{
-				AppendSetterLambda(binding);
+				AppendSetterLambda(binding, setterPathLength);
 			}
 			else
 			{
@@ -200,7 +204,7 @@ public static class BindingCodeWriter
 				throw new ArgumentOutOfRangeException(nameof(binding.MethodType));
 			}
 
-			AppendUnsafeAccessors(binding);
+			AppendUnsafeAccessors(binding, setterPathLength);
 
 			Unindent();
 			AppendLine('}');
@@ -260,7 +264,7 @@ public static class BindingCodeWriter
 			AppendLine($"[global::System.Runtime.CompilerServices.InterceptsLocationAttribute({location.Version}, @\"{location.Data}\")]");
 		}
 
-		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value")
+		private void AppendSetterLambda(BindingInvocationDescription binding, int setterPathLength, string sourceVariableName = "source", string valueVariableName = "value")
 		{
 			AppendLine($"static ({sourceVariableName}, {valueVariableName}) =>");
 			AppendLine('{');
@@ -287,7 +291,7 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression);
+			var setter = Setter.From(binding.Path.Take(setterPathLength), sourceVariableName, assignedValueExpression);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");
@@ -417,7 +421,7 @@ public static class BindingCodeWriter
 			Append('}');
 		}
 
-		private void AppendUnsafeAccessors(BindingInvocationDescription binding)
+		private void AppendUnsafeAccessors(BindingInvocationDescription binding, int setterPathLength)
 		{
 			// Append unsafe accessors as local methods for members with inaccessible accessors
 			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
@@ -449,9 +453,9 @@ public static class BindingCodeWriter
 						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 
-					if (!member.IsSetterAccessible && isLastPart && binding.SetterOptions.IsWritable)
+					if (!member.IsSetterAccessible && binding.SetterOptions.IsWritable
+						&& setterPathLength > 0 && member.Equals(binding.Path[setterPathLength - 1]))
 					{
-						// We only need the unsafe setter if the item is the very last part of the path
 						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 				}

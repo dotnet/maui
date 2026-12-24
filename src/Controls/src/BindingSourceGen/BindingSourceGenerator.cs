@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -203,7 +204,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			SourceType: lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
 			PropertyType: lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable),
 			Path: new EquatableArray<IPathPart>([.. pathParseResult.Value]),
-			SetterOptions: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable),
+			SetterOptions: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, lambdaReturnTypeResult.Value, context.SemanticModel, enabledNullable),
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true);
@@ -302,40 +303,49 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		return Result<ITypeSymbol>.Success(lambdaParamType);
 	}
 
-	private static SetterOptions DeriveSetterOptions(ExpressionSyntax? lambdaBodyExpression, SemanticModel semanticModel, bool enabledNullable)
+	private static SetterOptions DeriveSetterOptions(ExpressionSyntax? expression, ITypeSymbol valueType, SemanticModel semanticModel, bool enabledNullable)
 	{
-		if (lambdaBodyExpression is null)
+		bool hasTerminalCast = false;
+		while (expression is not null)
 		{
-			return new SetterOptions(IsWritable: false, AcceptsNullValue: false);
-		}
-		else if (lambdaBodyExpression is IdentifierNameSyntax identifier)
-		{
-			var symbol = semanticModel.GetSymbolInfo(identifier).Symbol;
-			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
-		}
-		else if (lambdaBodyExpression is ElementAccessExpressionSyntax elementAccess)
-		{
-			var symbol = semanticModel.GetSymbolInfo(elementAccess).Symbol;
-			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
-		}
-		else if (lambdaBodyExpression is ElementBindingExpressionSyntax elementBinding)
-		{
-			var symbol = semanticModel.GetSymbolInfo(elementBinding).Symbol;
-			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
+			if (expression is IdentifierNameSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+			{
+				var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
+				var targetType = symbol switch
+				{
+					IPropertySymbol property => property.Type,
+					IFieldSymbol field => field.Type,
+					_ when hasTerminalCast && semanticModel.GetOperation(expression) is IArrayElementReferenceOperation element => element.Type,
+					_ => null,
+				};
+				var acceptsNull = targetType?.IsTypeNullable(enabledNullable) == true;
+				var isWritable = IsWritable(symbol);
+				if (hasTerminalCast && isWritable)
+				{
+					// The generated setter unwraps nullable values before assigning to a non-nullable target.
+					var assignedType = !acceptsNull && valueType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableValue
+						? nullableValue.TypeArguments[0]
+						: valueType;
+					isWritable = targetType is not null && semanticModel.Compilation.ClassifyConversion(assignedType, targetType).IsImplicit;
+				}
+
+				return new SetterOptions(isWritable, acceptsNull);
+			}
+
+			hasTerminalCast |= expression is CastExpressionSyntax || expression.IsKind(SyntaxKind.AsExpression);
+			expression = expression switch
+			{
+				MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+				ConditionalAccessExpressionSyntax conditionalAccess => conditionalAccess.WhenNotNull,
+				MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
+				BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => binary.Left,
+				CastExpressionSyntax cast => cast.Expression,
+				ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+				_ => null,
+			};
 		}
 
-		var nestedExpression = lambdaBodyExpression switch
-		{
-			MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
-			ConditionalAccessExpressionSyntax conditionalAccess => conditionalAccess.WhenNotNull,
-			MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
-			BinaryExpressionSyntax binary when binary.Kind() == SyntaxKind.AsExpression => binary.Left,
-			CastExpressionSyntax cast => cast.Expression,
-			ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-			_ => null,
-		};
-
-		return DeriveSetterOptions(nestedExpression, semanticModel, enabledNullable);
+		return new SetterOptions(IsWritable: false);
 
 		static bool IsWritable(ISymbol? symbol)
 			=> symbol switch
@@ -344,14 +354,6 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				IPropertySymbol propertySymbol => propertySymbol.SetMethod != null,
 				IFieldSymbol fieldSymbol => !fieldSymbol.IsReadOnly,
 				_ => true,
-			};
-
-		static bool AcceptsNullValue(ISymbol? symbol, bool enabledNullable)
-			=> symbol switch
-			{
-				IPropertySymbol propertySymbol => propertySymbol.Type.IsTypeNullable(enabledNullable),
-				IFieldSymbol fieldSymbol => fieldSymbol.Type.IsTypeNullable(enabledNullable),
-				_ => false,
 			};
 	}
 }
