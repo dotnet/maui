@@ -276,6 +276,10 @@ namespace Microsoft.Maui.Controls
 		bool _reconcilingSelection;
 		int _selectedIndexBeforeReconciling;
 
+		// Without items, the new context's SelectedIndex waits for them. Meanwhile it is -1, also in a TwoWay binding's
+		// source, which sets it again: that -1 doesn't cancel the wait.
+		bool _keepPendingSelectedIndex;
+
 		string GetDisplayMember(object item)
 		{
 			if (ItemDisplayBinding == null)
@@ -299,9 +303,14 @@ namespace Microsoft.Maui.Controls
 				if (picker.Items.Count == 0)
 				{
 					if (selectedIndex >= 0)
+					{
 						picker.SetPendingSelectedIndex(selectedIndex);
-					else
+						picker._keepPendingSelectedIndex = picker.IsApplyingBindingContext;
+					}
+					else if (!picker._keepPendingSelectedIndex)
+					{
 						picker.ClearPendingSelectedIndex();
+					}
 
 					return -1;
 				}
@@ -615,6 +624,8 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void OnBindingContextApplied()
 		{
+			_keepPendingSelectedIndex = false;
+
 			if (!_selectionNeedsReconciling)
 				return;
 
@@ -630,8 +641,9 @@ namespace Microsoft.Maui.Controls
 				var index = selectedItem is null ? -1 : ItemsSource?.IndexOf(selectedItem) ?? Items.IndexOf(selectedItem);
 				SetReconciledSelectedIndex(index);
 
-				// Without items yet, the selected item stays: it is matched when they come
-				if (index < 0 && ItemsSource is not null)
+				// Without items yet, the selected item stays: it is matched when they come. An item that is not in the
+				// items is cleared only when another one was selected, as when it is set later.
+				if (index < 0 && Items.Count > 0 && _selectedIndexBeforeReconciling >= 0)
 					UpdateSelectedItem(-1);
 			}
 			else
@@ -639,9 +651,14 @@ namespace Microsoft.Maui.Controls
 				if (TryApplyPendingSelectedIndex(forceClamp: true))
 					return;
 
+				var waitingIndex = _hasPendingSelectedIndex ? _pendingSelectedIndex : GetIsBound(SelectedIndexProperty) ? SelectedIndex : -1;
 				var index = SelectedIndex.Clamp(-1, Items.Count - 1);
 				SetReconciledSelectedIndex(index);
 				UpdateSelectedItem(index);
+
+				// Clearing the previous context's selected item also cancels the wait for the items
+				if (Items.Count == 0 && waitingIndex >= 0)
+					SetPendingSelectedIndex(waitingIndex);
 			}
 
 			if (SelectedIndex != _selectedIndexBeforeReconciling && !_suppressSelectedIndexChanged)

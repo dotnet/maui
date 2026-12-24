@@ -121,6 +121,99 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("b", first.SelectedItem);
 		}
 
+		[Theory]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		[InlineData(false, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public void ASelectedItemIsKeptWhileTheItemsAreEmpty(bool itemsFirst, bool hasPreviousContext, bool newList)
+		{
+			var picker = CreatePicker(itemsFirst);
+			if (hasPreviousContext)
+				picker.BindingContext = new ViewModel("a", "b") { SelectedItem = "b" };
+			var viewModel = new ViewModel { SelectedItem = "d" };
+
+			picker.BindingContext = viewModel;
+
+			Assert.Equal("d", viewModel.SelectedItem);
+			Assert.Equal(-1, picker.SelectedIndex);
+
+			if (newList)
+			{
+				picker.ItemsSource = new ObservableCollection<string> { "c", "d" };
+			}
+			else
+			{
+				viewModel.Items.Add("c");
+				viewModel.Items.Add("d");
+			}
+
+			Assert.Equal("d", viewModel.SelectedItem);
+			Assert.Equal("d", picker.SelectedItem);
+			Assert.Equal(1, picker.SelectedIndex);
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public void ASelectedIndexIsAppliedWhenTheItemsCome(bool itemsFirst, bool hasPreviousContext)
+		{
+			var picker = new Picker();
+			if (itemsFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(ViewModel.Items));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(ViewModel.SelectedIndex), BindingMode.TwoWay);
+			if (!itemsFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(ViewModel.Items));
+			var previous = new ViewModel("a", "b") { SelectedIndex = 1 };
+			if (hasPreviousContext)
+				picker.BindingContext = previous;
+			var viewModel = new ViewModel { SelectedIndex = 1 };
+
+			picker.BindingContext = viewModel;
+			viewModel.Items.Add("c");
+			viewModel.Items.Add("d");
+
+			Assert.Equal(1, viewModel.SelectedIndex);
+			Assert.Equal("d", picker.SelectedItem);
+			Assert.Equal(1, previous.SelectedIndex);
+		}
+
+		[Fact]
+		public void AnIndexWaitingForItemsIsNotUsedForTheNextContext()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(ViewModel.Items));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(ViewModel.SelectedIndex), BindingMode.TwoWay);
+			picker.BindingContext = new ViewModel { SelectedIndex = 1 };
+			var viewModel = new ViewModel();
+
+			picker.BindingContext = viewModel;
+			viewModel.Items.Add("c");
+			viewModel.Items.Add("d");
+
+			Assert.Equal(-1, viewModel.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+		}
+
+		[Fact]
+		public void AnUnknownSelectedItemOfTheFirstContextIsKept()
+		{
+			var picker = new Picker { ItemsSource = new[] { "a", "b" } };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(ViewModel.SelectedItem), BindingMode.TwoWay);
+			var viewModel = new ViewModel { SelectedItem = "unknown" };
+
+			picker.BindingContext = viewModel;
+
+			Assert.Equal("unknown", viewModel.SelectedItem);
+			Assert.Equal(-1, picker.SelectedIndex);
+		}
+
 		[Fact]
 		public void SelectedIndexSelectsInTheNewItems()
 		{
