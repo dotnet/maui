@@ -21,9 +21,11 @@ public class RebindBenchmarks
 	RebindItem[] _items = null!;
 	View _row = null!;
 	UIView _nativeRow = null!;
-	Action _bindBatch = null!;
-	Action _layoutBatch = null!;
-	ManualResetEventSlim _batchDone = null!;
+	readonly SemaphoreSlim _batchStart = new(0);
+	readonly SemaphoreSlim _batchDone = new(0);
+	readonly ManualResetEventSlim _loopEntered = new();
+	readonly ManualResetEventSlim _loopExited = new(true);
+	Action? _batch;
 	ExceptionDispatchInfo? _batchError;
 	int _current;
 
@@ -40,16 +42,23 @@ public class RebindBenchmarks
 
 	void Setup()
 	{
-		_batchDone = new();
-		_bindBatch = WrapBatch(RebindBatch);
-		_layoutBatch = WrapBatch(RebindLayoutBatch);
 		BenchmarkHost.RunOnMainSync(() =>
 		{
 			_page = ((RebindApp)MauiApplication.Current!).Page;
 			_items = [new(false), new(true)];
 			_row = RebindTemplates.Create(Scenario);
 			_row.BindingContext = _items[0];
-			_page.Content = _row;
+			// Pin the row to the size the layout benchmark arranges it at. As the page's direct content it
+			// would be laid out to the whole window whenever UIKit lays out the page, so its frame (and any
+			// layer drawn to its bounds) would alternate between the two sizes.
+			_page.Content = new ContentView
+			{
+				Content = _row,
+				WidthRequest = Width,
+				MaximumHeightRequest = MaxHeight,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+			};
 			var handler = _row.Handler;
 			_nativeRow = (handler?.ContainerView ?? handler?.PlatformView) as UIView
 				?? throw new InvalidOperationException($"{Scenario} has no UIKit platform view.");
@@ -68,42 +77,91 @@ public class RebindBenchmarks
 	{
 		BenchmarkHost.RunOnMainSync(() =>
 		{
+			var host = (ContentView)_page.Content;
 			_page.Content = null;
+			host.Content = null;
+			host.DisconnectHandlers();
 			_row.DisconnectHandlers();
 		});
-		_batchDone.Dispose();
 	}
 
-	// Dispatch once per batch: dispatch and its allocations are amortized, not subtracted.
-	[Benchmark(OperationsPerInvoke = RebindsPerBatch)]
-	public void Bind() => Dispatch(_bindBatch);
+	// The main thread stays inside one block for a whole iteration and runs the batches handed to it.
+	// Returning to the run loop between batches would let UIKit's end-of-iteration CoreAnimation commit
+	// lay out the page, and that layout would be charged to whichever batch the benchmark thread starts
+	// next. The commit runs between iterations instead, outside the measured invocations.
+	[IterationSetup(Target = nameof(Bind))]
+	public void StartBindIteration() => StartIteration(RebindBatch);
 
-	[Benchmark(OperationsPerInvoke = RebindsPerBatch)]
-	public void BindLayoutAndCommit() => Dispatch(_layoutBatch);
+	[IterationSetup(Target = nameof(BindLayoutAndCommit))]
+	public void StartLayoutIteration() => StartIteration(RebindLayoutBatch);
 
-	void Dispatch(Action batch)
+	[IterationCleanup]
+	public void StopIteration()
 	{
-		_batchDone.Reset();
-		DispatchQueue.MainQueue.DispatchAsync(batch);
+		_batch = null;
+		_batchStart.Release();
+		_loopExited.Wait();
+	}
+
+	void StartIteration(Action batch)
+	{
+		BenchmarkHost.WaitForIdle();
+		_batch = batch;
+		_loopEntered.Reset();
+		_loopExited.Reset();
+		DispatchQueue.MainQueue.DispatchAsync(RunBatches);
+		_loopEntered.Wait();
+	}
+
+	// Dispatch once per batch: the handoff and its allocations are amortized, not subtracted.
+	[Benchmark(OperationsPerInvoke = RebindsPerBatch)]
+	public void Bind() => RunBatch();
+
+	[Benchmark(OperationsPerInvoke = RebindsPerBatch)]
+	public void BindLayoutAndCommit() => RunBatch();
+
+	void RunBatch()
+	{
+		_batchStart.Release();
 		_batchDone.Wait();
-		_batchError?.Throw();
+		if (_batchError is { } error)
+		{
+			// BenchmarkDotNet skips IterationCleanup when the benchmark throws, but still runs GlobalCleanup,
+			// which needs the main thread. The loop has exited after an error; wait for it before rethrowing.
+			_batchError = null;
+			_loopExited.Wait();
+			error.Throw();
+		}
 	}
 
-	Action WrapBatch(Action batch) => () => RunBatch(batch);
-
-	void RunBatch(Action batch)
+	void RunBatches()
 	{
+		_loopEntered.Set();
 		try
 		{
-			batch();
-		}
-		catch (Exception error)
-		{
-			_batchError = ExceptionDispatchInfo.Capture(error);
+			while (true)
+			{
+				_batchStart.Wait();
+				if (_batch is not { } batch)
+					return;
+				try
+				{
+					batch();
+				}
+				catch (Exception error)
+				{
+					_batchError = ExceptionDispatchInfo.Capture(error);
+					return;
+				}
+				finally
+				{
+					_batchDone.Release();
+				}
+			}
 		}
 		finally
 		{
-			_batchDone.Set();
+			_loopExited.Set();
 		}
 	}
 

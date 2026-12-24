@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Diagnosers;
+using BenchmarkDotNet.Environments;
 using BenchmarkDotNet.Filters;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Toolchains.InProcess.NoEmit;
@@ -7,11 +8,7 @@ using Foundation;
 
 namespace Benchmarks.Apple;
 
-// Runs the rebind suite once the window is visible, then exits. Configure with environment variables
-// (prefix them with SIMCTL_CHILD_ for `xcrun simctl launch`):
-//   REBIND_RUN     required; GUID in N format naming the run directory
-//   REBIND_FILTER  optional scenario substring
-//   REBIND_OUTPUT  optional output root (default: the app's Documents/rebind)
+// Runs the rebind suite once the window is visible, then exits. See README.md for the environment variables.
 static class BenchmarkHost
 {
 	public static void StartWhenReady()
@@ -22,6 +19,11 @@ static class BenchmarkHost
 			Console.WriteLine("REBIND: REBIND_RUN is not set; not running benchmarks.");
 			return;
 		}
+
+		// macOS throttles an app that is not in the foreground (App Nap) after it has been idle for about a minute,
+		// which made the later scenarios of a full run several times slower. The activity prevents that for the run.
+		var activity = NSProcessInfo.ProcessInfo.BeginActivity(
+			NSActivityOptions.UserInitiated | NSActivityOptions.LatencyCritical, "Running rebind benchmarks");
 
 		new Thread(() =>
 		{
@@ -34,6 +36,7 @@ static class BenchmarkHost
 			{
 				Console.WriteLine($"REBIND: error {ex}");
 			}
+			NSProcessInfo.ProcessInfo.EndActivity(activity);
 			Console.WriteLine($"REBIND_RESULT benchmark={(success ? "passed" : "failed")}");
 			Console.Out.Flush();
 			Environment.Exit(success ? 0 : 1);
@@ -71,26 +74,24 @@ static class BenchmarkHost
 			benchmarks.SetupLayout();
 		else
 			benchmarks.SetupBind();
+		Action invoke = layout ? benchmarks.BindLayoutAndCommit : benchmarks.Bind;
+		Action startIteration = layout ? benchmarks.StartLayoutIteration : benchmarks.StartBindIteration;
+		startIteration();
 		for (var i = 0; i < 50; i++)
-			Invoke();
+			invoke();
+		benchmarks.StopIteration();
+		startIteration();
 		var allocated = GC.GetTotalAllocatedBytes(true);
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		for (var i = 0; i < batches; i++)
-			Invoke();
+			invoke();
 		var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
 		allocated = GC.GetTotalAllocatedBytes(true) - allocated;
+		benchmarks.StopIteration();
 		var rebinds = batches * 64.0;
 		Console.WriteLine($"REBIND_PROFILE scenario={parts[0]} layout={layout} rebinds={rebinds} us_per_rebind={elapsed.TotalMicroseconds / rebinds:F2} bytes_per_rebind={allocated / rebinds:F1}");
 		benchmarks.Cleanup();
 		return true;
-
-		void Invoke()
-		{
-			if (layout)
-				benchmarks.BindLayoutAndCommit();
-			else
-				benchmarks.Bind();
-		}
 	}
 
 	static bool Run(string run)
@@ -130,6 +131,11 @@ static class BenchmarkHost
 		if (!string.IsNullOrEmpty(filter))
 			config.AddFilter(new SimpleFilter(benchmark => benchmark.Parameters.Items.Any(parameter =>
 				parameter.Value is string scenario && scenario.Contains(filter, StringComparison.OrdinalIgnoreCase))));
+
+		// BenchmarkDotNet reports the .NET SDK version by running `dotnet --version`, and iOS cannot start processes.
+		if (OperatingSystem.IsIOS() && !OperatingSystem.IsMacCatalyst())
+			typeof(HostEnvironmentInfo).GetProperty(nameof(HostEnvironmentInfo.DotNetSdkVersion))!
+				.SetValue(HostEnvironmentInfo.GetCurrent(), new Lazy<string>(() => "not available on iOS"));
 
 		var summary = BenchmarkRunner.Run<RebindBenchmarks>(config);
 		return summary.Reports.Length > 0 && summary.Reports.All(report => report.Success && report.ResultStatistics is not null

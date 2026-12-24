@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
-    <TargetFrameworks>$(_MauiDotNetTfm)-ios;$(_MauiDotNetTfm)-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeIosTargetFrameworks)' == 'true'">$(_MauiDotNetTfm)-ios;$(TargetFrameworks)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeMacCatalystTargetFrameworks)' == 'true'">$(_MauiDotNetTfm)-maccatalyst;$(TargetFrameworks)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <SingleProject>true</SingleProject>
     <AssemblyName>Microsoft.Maui.Benchmarks.Apple</AssemblyName>
@@ -13,12 +14,13 @@
     <ApplicationId>com.microsoft.maui.benchmarks</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
-    <RuntimeIdentifier Condition="$(TargetFramework.Contains('-maccatalyst'))">maccatalyst-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="$(TargetFramework.Contains('-maccatalyst'))">maccatalyst-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="$(TargetFramework.Contains('-maccatalyst')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'arm64'">maccatalyst-arm64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="$(TargetFramework.Contains('-ios')) and '$(RuntimeIdentifier)' == ''">iossimulator-arm64</RuntimeIdentifier>
     <!-- BenchmarkDotNet's in-process toolchain uses reflection over the benchmark types. -->
     <MtouchLink>None</MtouchLink>
+    <!-- Without a launch screen iOS runs the app letterboxed at a legacy screen size. -->
+    <EnableBlankMauiSplashScreen>true</EnableBlankMauiSplashScreen>
     <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsNamespaces>
   </PropertyGroup>
   <ItemGroup>
@@ -36,6 +38,8 @@
     <Compile Include="..\Benchmarks.Droid\RebindTemplates.cs" Link="Shared\RebindTemplates.cs" />
     <Compile Include="..\Benchmarks.Droid\RebindItem.cs" Link="Shared\RebindItem.cs" />
     <MauiImage Include="Resources\Images\*" />
+    <!-- Same bitmap and display size (168x208) as the Android xxxhdpi drawable. -->
+    <MauiImage Include="..\Benchmarks.Droid\Resources\drawable-xxxhdpi\dotnet_bot.png" Link="Resources\Images\dotnet_bot.png" BaseSize="168,208" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Controls\src\Core\Controls.Core.csproj" />
@@ -44,4 +48,40 @@
   </ItemGroup>
   <Import Project="$(MauiSrcDirectory)Maui.InTree.props" Condition=" '$(UseMaui)' != 'true' " />
   <Import Project="$(MauiSrcDirectory)Maui.InTree.targets" Condition=" '$(UseMaui)' != 'true' " />
+  <!--
+    Runs the attached-control rebind suite and copies the BenchmarkDotNet Markdown, CSV and log to $(RebindOutput)/<run>.
+    Mac Catalyst runs on this Mac. iOS needs the UDID of a booted simulator: -p:Device=<udid>.
+    Optional: -p:RebindFilter=<scenario substring>, -p:RebindOutput=<directory>.
+  -->
+  <Target Name="RebindBenchmark" DependsOnTargets="Build">
+    <Error Condition=" '$(TargetFramework)' == '' " Text="Select the platform, for example -f $(_MauiDotNetTfm)-maccatalyst." />
+    <Error Condition=" $(TargetFramework.Contains('-ios')) and '$(Device)' == '' " Text="Pass the UDID of a booted simulator, for example -p:Device=$([System.Guid]::Empty)." />
+    <Error Condition=" '$(RebindFilter)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(RebindFilter)', '^[A-Za-z0-9]+$')) " Text="RebindFilter must contain only letters or digits." />
+    <Error Condition=" '$(Device)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(Device)', '^[A-Fa-f0-9-]+$')) " Text="Device must be a simulator UDID." />
+    <PropertyGroup>
+      <_RebindRun>$([System.Guid]::NewGuid().ToString('N'))</_RebindRun>
+      <RebindOutput Condition=" '$(RebindOutput)' == '' ">$(MSBuildThisFileDirectory)../../../../artifacts/rebind</RebindOutput>
+      <_RebindOutputDir>$([System.IO.Path]::GetFullPath('$(RebindOutput)/$(_RebindRun)'))</_RebindOutputDir>
+      <_RebindEnvPrefix Condition="$(TargetFramework.Contains('-ios'))">SIMCTL_CHILD_</_RebindEnvPrefix>
+      <_RebindEnv>$(_RebindEnvPrefix)REBIND_RUN=$(_RebindRun)</_RebindEnv>
+      <_RebindEnv Condition=" '$(RebindFilter)' != '' ">$(_RebindEnv) $(_RebindEnvPrefix)REBIND_FILTER=$(RebindFilter)</_RebindEnv>
+      <_RebindEnv Condition="$(TargetFramework.Contains('-maccatalyst'))">$(_RebindEnv) REBIND_OUTPUT=&quot;$([System.IO.Path]::GetFullPath('$(RebindOutput)'))&quot;</_RebindEnv>
+      <_RebindBundle>$([System.IO.Path]::GetFullPath('$(AppBundleDir)'))</_RebindBundle>
+      <_RebindCommand Condition="$(TargetFramework.Contains('-maccatalyst'))">env $(_RebindEnv) &quot;$(_RebindBundle)/Contents/MacOS/$(_NativeExecutableName)&quot;</_RebindCommand>
+      <_RebindCommand Condition="$(TargetFramework.Contains('-ios'))">env $(_RebindEnv) xcrun simctl launch --console-pty --terminate-running-process $(Device) $(ApplicationId)</_RebindCommand>
+    </PropertyGroup>
+    <MakeDir Directories="$(_RebindOutputDir)" />
+    <Exec Condition="$(TargetFramework.Contains('-ios'))" Command="xcrun simctl install $(Device) &quot;$(_RebindBundle)&quot;" />
+    <Message Text="Running rebind benchmarks on $(TargetFramework). This might take a while..." Importance="High" />
+    <Exec Command="$(_RebindCommand)" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_RebindLog" />
+    </Exec>
+    <WriteLinesToFile File="$(_RebindOutputDir)/app.log" Lines="$(_RebindLog)" Overwrite="true" />
+    <Exec Condition="$(TargetFramework.Contains('-ios'))" Command="xcrun simctl get_app_container $(Device) $(ApplicationId) data" ConsoleToMSBuild="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_RebindContainer" />
+    </Exec>
+    <Exec Condition="$(TargetFramework.Contains('-ios'))" Command="cp -R &quot;$(_RebindContainer)/Documents/rebind/$(_RebindRun)/.&quot; &quot;$(_RebindOutputDir)&quot;" />
+    <Error Condition=" !$(_RebindLog.Contains('REBIND_RESULT benchmark=passed')) " Text="Rebind benchmark failed. Check $(_RebindOutputDir)/app.log." />
+    <Message Text="BenchmarkDotNet Markdown and CSV: $(_RebindOutputDir)/results" Importance="High" />
+  </Target>
 </Project>
