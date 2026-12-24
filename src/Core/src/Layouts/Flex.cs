@@ -424,6 +424,18 @@ namespace Microsoft.Maui.Layouts.Flex
 			return child;
 		}
 
+		public new bool Remove(Item child)
+		{
+			if (!base.Remove(child))
+			{
+				return false;
+			}
+
+			// A nested FlexLayout reuses its item when reattached, and insertion requires it to have no parent.
+			child.Parent = null;
+			return true;
+		}
+
 		public Item Root
 		{
 			get
