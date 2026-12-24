@@ -68,6 +68,8 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
   pull-to-refresh gestures. `Auto` and `Programmatically` retain wheel-based
   scrolling. Use swipe helpers for SwipeView interactions; `DragCoordinates`
   intentionally remains a mouse drag on WinCore for drag-and-drop tests.
+  `Issue18896` uses touch gestures in both directions so its return-to-top
+  gesture does not have to undo a different wheel-scroll distance.
 - WinCore can find offscreen controls in its automation tree. `ScrollTo` keeps
   scrolling until the target is displayed, rather than stopping as soon as the
   target exists. This prevents subsequent physical taps from targeting controls
@@ -82,10 +84,26 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
   These WinCore paths do not change other drivers' failed-tap fallbacks: iOS
   uses element-relative `mobile: tap`, while the remaining tap fallback uses
   the driver's `ClickablePoint` rather than assuming the element center.
+- WinCore returns `ClickablePoint` as an object with numeric `x` and `y`, not
+  a comma-separated string. The CV1 group-footer regression test reads the raw
+  attribute response and physically clicks that UIA hit point; it must not use
+  the button's Invoke pattern or substitute its bounding-box center.
 - Time-picker hours can exist in the automation tree with zero bounds while
   virtualized. Windows tests use `windows: select` on the hour's selection
   pattern before accepting or canceling. For asynchronous button commands,
   wait for the expected result text before asserting it.
+- Windows SearchBar text transformation and `TextChanged` callbacks can finish
+  after text entry returns. Wait for the exact transformed text or event-label
+  value. Likewise, wait for the expected switch state between rapid VSM toggles.
+  The CheckBox checked-state test also waits for its bound label after reset and
+  each switch tap, before continuing to the next action or assertion.
+- Windows WebView tests must distinguish page/control existence from completion.
+  `Issue23315` waits for the navigation status to report success. A capture-result
+  label alone does not prove that the captured image contains rendered content.
+- Windows CarouselView can publish its requested position before the native
+  animation finishes. The `Issue29261` and `Issue29544` tests also wait for the
+  rendered target item to be centered before continuing. The bounce test reads
+  the label's live UIA `Name`, matching the Windows page-source value.
 - For asynchronous formatted-span updates, label existence alone does not mean
   the spans are ready. The Windows `Issue2894` test allows 500 ms for the sample's
   deliberately delayed updates before refreshing the tap coordinates. Each
@@ -107,6 +125,9 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
   changing capture bounds fail explicitly instead of producing clipped baselines.
   Window size and display scaling must match the baseline environment; image
   dimension differences are not percentage-tolerance failures.
+- When a Windows CollectionView becomes visible, its scrollbar can appear
+  temporarily. `Issue17400` uses the screenshot retry timeout to wait for the
+  unchanged baseline to match after it fades, without increasing tolerance.
 
 Run the Node provisioning regression checks with
 `Invoke-Pester ./src/Provisioning/Provisioning.Tests.ps1`.
