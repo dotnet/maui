@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Layouts
 			// MaximumWidth is always positive infinity if not defined by the user
 			if (view.HorizontalLayoutAlignment == LayoutAlignment.Fill && !IsExplicitSet(view.Width))
 			{
-				consumedWidth = Math.Min(bounds.Width, view.MaximumWidth);
+				consumedWidth = Math.Min(bounds.Width, view.MaximumWidth + margin.HorizontalThickness);
 			}
 
 			// And the actual frame width needs to subtract the margins
@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Layouts
 			// MaximumHeight is always positive infinity if not defined by the user
 			if (view.VerticalLayoutAlignment == LayoutAlignment.Fill && !IsExplicitSet(view.Height))
 			{
-				consumedHeight = Math.Min(bounds.Height, view.MaximumHeight);
+				consumedHeight = Math.Min(bounds.Height, view.MaximumHeight + margin.VerticalThickness);
 			}
 
 			// And the actual frame height needs to subtract the margins
@@ -81,7 +81,7 @@ namespace Microsoft.Maui.Layouts
 				alignment = LayoutAlignment.Center;
 
 				// If the width is not set, we use the minimum between the MaxWidth or the bound's width
-				desiredWidth = IsExplicitSet(view.Width) ? desiredWidth : Math.Min(bounds.Width, view.MaximumWidth);
+				desiredWidth = IsExplicitSet(view.Width) ? desiredWidth : Math.Min(bounds.Width, view.MaximumWidth + margin.HorizontalThickness);
 			}
 
 			var clampMarginOverflow = view.Parent is not IFlexLayout;
@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Layouts
 				alignment = LayoutAlignment.Center;
 
 				// If the height is not set, we use the minimum between the MaxHeight or the bound's height
-				desiredHeight = IsExplicitSet(view.Height) ? desiredHeight : Math.Min(bounds.Height, view.MaximumHeight);
+				desiredHeight = IsExplicitSet(view.Height) ? desiredHeight : Math.Min(bounds.Height, view.MaximumHeight + margin.VerticalThickness);
 			}
 
 			double frameY = bounds.Y + margin.Top;

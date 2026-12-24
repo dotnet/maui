@@ -8,6 +8,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class BindingConverterCultureTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void TwoWayDecimalUsesCurrentCulture(bool typed, bool nullable)
+		{
+			if (nullable)
+				AssertTwoWayRoundTrip<decimal?>(2.75m, 3.5m, typed);
+			else
+				AssertTwoWayRoundTrip(2.75m, 3.5m, typed);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void TwoWayDateTimeUsesCurrentCulture(bool typed, bool nullable)
+		{
+			var initial = new DateTime(2026, 3, 5);
+			var edited = new DateTime(2026, 7, 9);
+
+			if (nullable)
+				AssertTwoWayRoundTrip<DateTime?>(initial, edited, typed);
+			else
+				AssertTwoWayRoundTrip(initial, edited, typed);
+		}
+
+		static void AssertTwoWayRoundTrip<T>(T initial, T edited, bool typed)
+		{
+			var originalCulture = CultureInfo.CurrentCulture;
+			var originalUICulture = CultureInfo.CurrentUICulture;
+
+			try
+			{
+				var culture = CultureInfo.GetCultureInfo("de-DE");
+				CultureInfo.CurrentCulture = culture;
+				CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+				var viewModel = new RoundTripViewModel<T> { Value = initial };
+				var entry = new Entry { BindingContext = viewModel };
+				BindingBase binding = typed
+					? new TypedBinding<RoundTripViewModel<T>, T>(vm => (vm.Value, true), (vm, value) => vm.Value = value, null)
+					: new Binding(nameof(RoundTripViewModel<T>.Value));
+
+				entry.SetBinding(Entry.TextProperty, binding);
+
+				Assert.Equal(initial, viewModel.Value);
+				Assert.Equal(Convert.ToString(initial, culture), entry.Text);
+
+				entry.SetValueFromRenderer(Entry.TextProperty, Convert.ToString(edited, culture));
+
+				Assert.Equal(edited, viewModel.Value);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = originalCulture;
+				CultureInfo.CurrentUICulture = originalUICulture;
+			}
+		}
+
+		class RoundTripViewModel<T>
+		{
+			public T Value { get; set; }
+		}
+
 		[Fact]
 		public void BindingConverterCultureOverridesCurrentUICulture()
 		{
