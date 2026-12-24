@@ -175,41 +175,41 @@
     </Dependency>
   </ProductDependencies>
   <ToolsetDependencies>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Feed" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Feed" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Installers" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Installers" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Workloads" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Workloads" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.JobMonitor" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.Helix.JobMonitor" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.SharedFramework.Sdk" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.SharedFramework.Sdk" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.RemoteExecutor" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.RemoteExecutor" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.XUnitExtensions" Version="11.0.0-beta.26567.105">
+    <Dependency Name="Microsoft.DotNet.XUnitExtensions" Version="11.0.0-beta.26617.114">
       <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>81e781b0429cbad5d1984bce95e451bba6aeab0e</Sha>
+      <Sha>2eb1c268cab078f40f41c0a6a50a5c200966dda5</Sha>
     </Dependency>
   </ToolsetDependencies>
 </Dependencies>
