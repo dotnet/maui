@@ -553,5 +553,75 @@ namespace Microsoft.Maui.UnitTests
 				wem.HandleEvent(this, new PropertyChangedEventArgs("Test"), "PropertyChanged");
 			}
 		}
+
+		sealed class CountingSubscriber
+		{
+			public int Count;
+
+			public void OnEvent(object? sender, EventArgs args) => Count++;
+		}
+
+		[Fact]
+		public void HandlerStaysAliveWhileItsTargetIsAlive()
+		{
+			var source = new TestEventSource();
+			var subscriber = new CountingSubscriber();
+			// The delegate created here is referenced only by the manager.
+			source.TestEvent += subscriber.OnEvent;
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			source.FireTestEvent();
+			Assert.Equal(1, subscriber.Count);
+
+			GC.KeepAlive(subscriber);
+		}
+
+		[Fact]
+		public void MulticastHandlerRaisesAndRemovesEveryInvocation()
+		{
+			var source = new TestEventSource();
+			var first = new CountingSubscriber();
+			var second = new CountingSubscriber();
+			var handler = (EventHandler)first.OnEvent + second.OnEvent;
+
+			source.TestEvent += handler;
+			source.FireTestEvent();
+			Assert.Equal((1, 1), (first.Count, second.Count));
+
+			source.TestEvent -= handler;
+			source.FireTestEvent();
+			Assert.Equal((1, 1), (first.Count, second.Count));
+			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[Fact]
+		public void MulticastHandlerDoesNotKeepEarlierTargetsAlive()
+		{
+			var source = new TestEventSource();
+			var second = new CountingSubscriber();
+			var first = SubscribeMulticast(source, second);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(first.IsAlive);
+			source.FireTestEvent();
+			Assert.Equal(1, second.Count);
+
+			GC.KeepAlive(second);
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeMulticast(TestEventSource source, CountingSubscriber second)
+		{
+			var first = new CountingSubscriber();
+			source.TestEvent += (EventHandler)first.OnEvent + second.OnEvent;
+			return new WeakReference(first);
+		}
 	}
 }

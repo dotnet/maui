@@ -324,6 +324,20 @@ namespace Microsoft.Maui
 		{
 			SubscriptionList targets = GetOrAddSubscriptions(eventName);
 
+			if (!handler.HasSingleTarget)
+			{
+				// A multicast delegate references all of its targets, so keeping it alive through one of them would
+				// keep the others alive too. Subscribe each invocation separately so each lives only as long as its target.
+				foreach (Delegate single in handler.GetInvocationList())
+					AddSingleCastEventHandler(targets, single, invoker);
+				return;
+			}
+
+			AddSingleCastEventHandler(targets, handler, invoker);
+		}
+
+		static void AddSingleCastEventHandler(SubscriptionList targets, Delegate handler, Action<Delegate, object?, object?> invoker)
+		{
 			if (handler.Target is not object handlerTarget)
 			{
 				// This event handler is a static method
@@ -351,6 +365,18 @@ namespace Microsoft.Maui
 			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
 				return;
 
+			if (!handler.HasSingleTarget)
+			{
+				foreach (Delegate single in handler.GetInvocationList())
+					RemoveSingleCastEventHandler(subscriptions, single);
+				return;
+			}
+
+			RemoveSingleCastEventHandler(subscriptions, handler);
+		}
+
+		static void RemoveSingleCastEventHandler(SubscriptionList subscriptions, Delegate handler)
+		{
 			for (int n = subscriptions.Count - 1; n >= 0; n--)
 			{
 				Subscription current = subscriptions[n];
