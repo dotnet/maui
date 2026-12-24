@@ -267,9 +267,12 @@ namespace Microsoft.Maui.Controls
 		internal WatchList<VisualStateGroup> Groups => _internalList;
 		internal bool IsDefault { get; private set; }
 
-		// Used to check for duplicate names; we keep it around because it's cheaper to create it once and clear it
-		// than to create one every time we need to validate
+		// Used to check for duplicate names in large lists; we keep it around because it's cheaper to create it once
+		// and clear it than to create one every time we need to validate. Lists cloned for each styled element
+		// usually have a handful of names, which are checked without it.
 		HashSet<string> _names;
+
+		const int LinearNameCheckLimit = 16;
 
 		WatchList<VisualStateGroup> InternalList => _internalList ??= new WatchList<VisualStateGroup>(ValidateAndNotify, OnGroupAdded, OnGroupRemoving);
 
@@ -277,8 +280,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var groupCount = groups.Count;
 
-			// If we only have 1 group, no need to worry about duplicate group names
-			if (groupCount > 1)
+			if (groupCount > LinearNameCheckLimit)
 			{
 				_names ??= new HashSet<string>(StringComparer.Ordinal);
 				_names.Clear();
@@ -293,12 +295,37 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 			}
+			else
+			{
+				// Starting at the second group: a single group can't have a duplicate name
+				for (int n = 1; n < groupCount; n++)
+				{
+					var name = groups[n].Name;
+					for (int m = 0; m < n; m++)
+					{
+						if (string.Equals(groups[m].Name, name, StringComparison.Ordinal))
+						{
+							throw new InvalidOperationException("VisualStateGroup Names must be unique");
+						}
+					}
+				}
+			}
 
 			// State names must be unique within this group list, so we'll iterate over all the groups
-			// and their states and add the state names to a HashSet; we throw an exception if a duplicate shows up
+			// and their states and check for duplicate state names; we throw an exception if a duplicate shows up
 
-			_names ??= new HashSet<string>(StringComparer.Ordinal);
-			_names.Clear();
+			var totalStateCount = 0;
+			for (int groupIndex = 0; groupIndex < groupCount; groupIndex++)
+			{
+				totalStateCount += groups[groupIndex].States.Count;
+			}
+
+			var useSet = totalStateCount > LinearNameCheckLimit;
+			if (useSet)
+			{
+				_names ??= new HashSet<string>(StringComparer.Ordinal);
+				_names.Clear();
+			}
 
 			// Using nested for loops to avoid allocating enumerators
 			for (int groupIndex = 0; groupIndex < groupCount; groupIndex++)
@@ -308,17 +335,38 @@ namespace Microsoft.Maui.Controls
 				group.VisualElement = VisualElement;
 				group.UpdateStateTriggers();
 
-				var stateCount = group.States.Count;
+				var states = group.States;
+				var stateCount = states.Count;
 
 				for (int stateIndex = 0; stateIndex < stateCount; stateIndex++)
 				{
+					var name = states[stateIndex].Name;
 					// HashSet will return false if the string is already in the set
-					if (!_names.Add(group.States[stateIndex].Name))
+					if (useSet ? !_names.Add(name) : ContainsStateName(groups, groupIndex, stateIndex, name))
 					{
 						throw new InvalidOperationException("VisualState Names must be unique");
 					}
 				}
 			}
+		}
+
+		// Whether a state before the given one (in this group or an earlier group) has the given name.
+		static bool ContainsStateName(IList<VisualStateGroup> groups, int groupIndex, int stateIndex, string name)
+		{
+			for (int g = 0; g <= groupIndex; g++)
+			{
+				var states = groups[g].States;
+				var count = g == groupIndex ? stateIndex : states.Count;
+				for (int s = 0; s < count; s++)
+				{
+					if (string.Equals(states[s].Name, name, StringComparison.Ordinal))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>
@@ -880,6 +928,14 @@ namespace Microsoft.Maui.Controls
 
 		sealed class SetterCollection : ObservableCollection<Setter>
 		{
+			public SetterCollection()
+			{
+			}
+
+			public SetterCollection(IEnumerable<Setter> setters) : base(setters)
+			{
+			}
+
 			internal void ApplyOrUnApply(VisualElement visualElement, SetterSpecificity specificity, bool apply)
 			{
 				// Keep the list's mutation checks without boxing its enumerator.
@@ -915,13 +971,10 @@ namespace Microsoft.Maui.Controls
 		{
 			var clone = new VisualState { Name = Name, TargetType = TargetType };
 
+			// Copy without raising a collection change per setter.
 			if (_setters is { Count: > 0 } setters)
 			{
-				var cloneSetters = clone.Setters;
-				for (var i = 0; i < setters.Count; i++)
-				{
-					cloneSetters.Add(setters[i]);
-				}
+				clone._setters = new SetterCollection(setters);
 			}
 
 			if (_stateTriggers is { Count: > 0 } stateTriggers)
