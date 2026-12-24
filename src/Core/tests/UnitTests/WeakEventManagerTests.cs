@@ -623,5 +623,31 @@ namespace Microsoft.Maui.UnitTests
 			source.TestEvent += (EventHandler)first.OnEvent + second.OnEvent;
 			return new WeakReference(first);
 		}
+
+		[Fact]
+		public void GenericAndDelegateOverloadsRaiseRemoveAndWrapExceptions()
+		{
+			var wem = new WeakEventManager();
+			var received = new System.Collections.Generic.List<string>();
+			EventHandler<PropertyChangedEventArgs> generic = (s, e) => received.Add("generic:" + e.PropertyName);
+			Delegate untyped = new EventHandler<PropertyChangedEventArgs>((s, e) => received.Add("delegate:" + e.PropertyName));
+
+			wem.AddEventHandler(generic, "Generic");
+			wem.AddEventHandler(untyped, "Untyped");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("A"), "Generic");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("B"), "Untyped");
+			Assert.Equal(new[] { "generic:A", "delegate:B" }, received);
+
+			wem.RemoveEventHandler(generic, "Generic");
+			wem.RemoveEventHandler(untyped, "Untyped");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("C"), "Generic");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("D"), "Untyped");
+			Assert.Equal(2, received.Count);
+
+			wem.AddEventHandler((EventHandler<PropertyChangedEventArgs>)((s, e) => throw new InvalidOperationException()), "Throwing");
+			wem.AddEventHandler((Delegate)new EventHandler<PropertyChangedEventArgs>((s, e) => throw new InvalidOperationException()), "ThrowingUntyped");
+			Assert.IsType<InvalidOperationException>(Assert.Throws<TargetInvocationException>(() => wem.HandleEvent(this, new PropertyChangedEventArgs("E"), "Throwing")).InnerException);
+			Assert.IsType<InvalidOperationException>(Assert.Throws<TargetInvocationException>(() => wem.HandleEvent(this, new PropertyChangedEventArgs("F"), "ThrowingUntyped")).InnerException);
+		}
 	}
 }
