@@ -36,6 +36,13 @@
         "maui"
       ],
       "rollForward": false
+    },
+    "microsoft.dotnet.helix.jobmonitor": {
+      "version": "12.0.0-beta.26623.101",
+      "commands": [
+        "dotnet-helix-job-monitor"
+      ],
+      "rollForward": false
     }
   }
 }
