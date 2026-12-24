@@ -31,6 +31,47 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task KeepScrollOffsetWhenLoadingFooterIsAddedAndRemoved()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 40));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 50 }),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recyclerView.GetLayoutManager());
+				var adapter = recyclerView.GetAdapter();
+				const int anchor = 22;
+				await AssertEventually(() => layout.ChildCount > 0);
+				layout.ScrollToPositionWithOffset(anchor, -10);
+				await AssertEventually(() => layout.FindFirstVisibleItemPosition() == anchor);
+				var offset = recyclerView.ComputeVerticalScrollOffset();
+
+				collectionView.Footer = new Label { Text = "Loading", HeightRequest = 50 };
+				await AssertEventually(() => !recyclerView.HasPendingAdapterUpdates);
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.Equal(items.Count + 1, adapter.ItemCount);
+				Assert.Equal(offset, recyclerView.ComputeVerticalScrollOffset());
+
+				for (int i = 0; i < 20; i++)
+					items.Add(items.Count);
+				collectionView.Footer = null;
+				await AssertEventually(() => !recyclerView.HasPendingAdapterUpdates);
+
+				Assert.Equal(items.Count, adapter.ItemCount);
+				Assert.Equal(anchor, layout.FindFirstVisibleItemPosition());
+				Assert.Equal(offset, recyclerView.ComputeVerticalScrollOffset());
+			});
+		}
+
+		[Fact]
 		public async Task RepeatedVisibilityDoesNotAwakenScrollBars()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
