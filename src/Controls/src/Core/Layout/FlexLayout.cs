@@ -542,7 +542,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				// The engine lays out the nested item's children but does not measure the view
-				// itself. Use the same margin-inclusive slot as Arrange once flex sizing is done.
+				// itself. Use the same bounds as Arrange once flex sizing is done.
 				var bounds = itemBounds.GetFlexItemBounds(child);
 				var margin = child.Margin;
 				child.Measure(
@@ -731,7 +731,9 @@ namespace Microsoft.Maui.Controls
 
 		Graphics.Rect IFlexLayoutItemBounds.GetFlexItemBounds(IView view)
 		{
-			if (_root?.UseExplicitContentSize != true)
+			// A nested layout has no self-sizing callback, so its explicit frame sizes
+			// exclude margins in both sizing modes.
+			if (_root is null || (!_root.UseExplicitContentSize && view is not FlexLayout))
 			{
 				return ((IFlexLayout)this).GetFlexFrame(view);
 			}
