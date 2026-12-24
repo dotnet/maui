@@ -22,6 +22,9 @@ namespace Microsoft.Maui.Controls
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
 		static readonly char[] ExpressionSplit = new[] { '.' };
 
+		[ThreadStatic]
+		static Stack<(BindingExpression Expression, object Owner)> s_nestedWritebacks;
+
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
 		BindableProperty _targetProperty;
@@ -184,7 +187,11 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				var flags = BindableObject.SetValuePrivateFlags.Converted;
+				if (_parts.Count > 2 && target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(current))
+					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
+
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
@@ -216,8 +223,38 @@ namespace Microsoft.Maui.Controls
 					args = new[] { value };
 				}
 
-				part.LastSetter.Invoke(current, args);
+				if (_parts.Count <= 2 || !target.IsApplyingBindingWriteback(property))
+				{
+					part.LastSetter.Invoke(current, args);
+					return;
+				}
+
+				// A setter can replace an intermediate object before notifying the binding.
+				var writebacks = s_nestedWritebacks ??= new();
+				writebacks.Push((this, current));
+				try
+				{
+					part.LastSetter.Invoke(current, args);
+				}
+				finally
+				{
+					writebacks.Pop();
+				}
 			}
+		}
+
+		bool IsReplacementWritebackOwner(object owner)
+		{
+			if (s_nestedWritebacks is { } writebacks)
+			{
+				foreach (var writeback in writebacks)
+				{
+					if (ReferenceEquals(writeback.Expression, this))
+						return !ReferenceEquals(writeback.Owner, owner);
+				}
+			}
+
+			return false;
 		}
 
 		void ParsePath()

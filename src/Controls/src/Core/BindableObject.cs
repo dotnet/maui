@@ -741,7 +741,24 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			{
+				if ((privateAttributes & SetValuePrivateFlags.BindingSourceChanged) != 0 && IsApplyingBindingWriteback(property))
+				{
+					_applyingBindingWritebackProperty = null;
+					try
+					{
+						value = property.CoerceValue(this, value);
+					}
+					finally
+					{
+						_applyingBindingWritebackProperty = property;
+					}
+				}
+				else
+				{
+					value = property.CoerceValue(this, value);
+				}
+			}
 
 			BindablePropertyContext context = GetOrCreateContext(property);
 
@@ -1097,6 +1114,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			BindingSourceChanged = 1 << 5,
 			Default = None
 		}
 

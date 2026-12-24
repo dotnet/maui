@@ -477,6 +477,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(100, stepper.Value);
 		}
 
+		[Theory]
+		[InlineData(false, 150)]
+		[InlineData(true, 100)]
+		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var viewModel = new ValueBindingSource(0, 0) { SelectedItem = source };
+			var stepper = new Stepper { BindingContext = viewModel };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					viewModel.SelectedItem = replacement;
+			};
+
+			stepper.SetBinding(Stepper.ValueProperty, new Binding("SelectedItem.Value"));
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replaceSource ? replacement : source, viewModel.SelectedItem);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(expected, viewModel.SelectedItem.Value);
+			Assert.Equal(expected, stepper.Value);
+		}
+
 		[Fact]
 		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
 		{
@@ -562,11 +589,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			readonly double _valueWhenDisabled;
 			bool _isEnabled = true;
 			double _value;
+			ValueBindingSource _selectedItem;
 
 			public ValueBindingSource(double value, double valueWhenDisabled)
 			{
 				_value = value;
 				_valueWhenDisabled = valueWhenDisabled;
+			}
+
+			public ValueBindingSource SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					_selectedItem = value;
+					OnPropertyChanged();
+				}
 			}
 
 			public bool IsEnabled
