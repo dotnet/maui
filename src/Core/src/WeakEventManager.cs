@@ -58,7 +58,7 @@ namespace Microsoft.Maui
 			if (handler == null)
 				throw new ArgumentNullException(nameof(handler));
 
-			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			AddEventHandler(eventName, handler, GenericEventHandlerInvoker<TEventArgs>.Instance);
 		}
 
 		/// <summary>
@@ -76,7 +76,7 @@ namespace Microsoft.Maui
 		public void AddEventHandler(Delegate? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			AddEventHandler(eventName, handler, DynamicInvoker);
 		}
 
 		// The typed overloads below let MAUI's own non-generic weak events avoid the Delegate overload.
@@ -84,19 +84,19 @@ namespace Microsoft.Maui
 		internal void AddEventHandler(EventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			AddEventHandler(eventName, handler, EventHandlerInvoker);
 		}
 
 		internal void AddEventHandler(NotifyCollectionChangedEventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			AddEventHandler(eventName, handler, CollectionChangedInvoker);
 		}
 
 		internal void AddEventHandler(PropertyChangedEventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			AddEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			AddEventHandler(eventName, handler, PropertyChangedInvoker);
 		}
 
 		/// <summary>
@@ -122,7 +122,7 @@ namespace Microsoft.Maui
 
 			// Snapshot the live handlers before invoking any of them, so that handlers
 			// added or removed while the event is being raised don't affect this raise.
-			var toRaise = ArrayPool<(object? Subscriber, object Handler)>.Shared.Rent(count);
+			var toRaise = ArrayPool<(object Target, Subscription Subscription)>.Shared.Rent(count);
 			int raiseCount = 0;
 
 			try
@@ -132,20 +132,13 @@ namespace Microsoft.Maui
 				{
 					Subscription subscription = target[i];
 
-					if (subscription.Subscriber is null)
-					{
-						// For a static method, we'll just pass null as the first parameter of MethodInfo.Invoke
-						toRaise[raiseCount++] = (null, subscription.Handler);
-					}
-					else if (subscription.Subscriber.Target is object subscriber)
-					{
-						toRaise[raiseCount++] = (subscriber, subscription.Handler);
-					}
-					else
+					if (subscription.GetTarget() is not object raiseTarget)
 					{
 						// The subscriber was collected, so there's no need to keep this subscription around
 						continue;
 					}
+
+					toRaise[raiseCount++] = (raiseTarget, subscription);
 
 					if (write != i)
 						target[write] = subscription;
@@ -158,28 +151,23 @@ namespace Microsoft.Maui
 					target.SubscriptionsRemoved();
 				}
 
-				object?[]? parameters = null;
 				for (int i = 0; i < raiseCount; i++)
 				{
-					(var subscriber, var handler) = toRaise[i];
-					if (handler is Action<object, object?, object?> invoke)
+					(var raiseTarget, var subscription) = toRaise[i];
+					if (subscription.Invoker is { } invoker)
 					{
-						try
-						{
-							invoke(subscriber!, sender, args);
-						}
-						catch (Exception ex)
-						{
-							// Match the exception observed by callers of the reflective path.
-							throw new TargetInvocationException(ex);
-						}
+						invoker((Delegate)raiseTarget, sender, args);
+						continue;
 					}
-					else
+
+					try
 					{
-						parameters ??= new object?[2];
-						parameters[0] = sender;
-						parameters[1] = args;
-						((MethodInfo)handler).Invoke(subscriber, parameters);
+						((Action<object, object?, object?>)subscription.Handler!)(raiseTarget, sender, args);
+					}
+					catch (Exception ex)
+					{
+						// Match the exception observed by callers of delegate handlers.
+						throw new TargetInvocationException(ex);
 					}
 				}
 			}
@@ -187,7 +175,7 @@ namespace Microsoft.Maui
 			{
 				// Clear the snapshot so the pool doesn't keep the subscribers alive
 				toRaise.AsSpan(0, raiseCount).Clear();
-				ArrayPool<(object? Subscriber, object Handler)>.Shared.Return(toRaise);
+				ArrayPool<(object Target, Subscription Subscription)>.Shared.Return(toRaise);
 			}
 		}
 
@@ -208,7 +196,7 @@ namespace Microsoft.Maui
 			if (handler == null)
 				throw new ArgumentNullException(nameof(handler));
 
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			RemoveEventHandler(eventName, handler);
 		}
 
 		/// <summary>
@@ -226,25 +214,25 @@ namespace Microsoft.Maui
 		public void RemoveEventHandler(Delegate? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			RemoveEventHandler(eventName, handler);
 		}
 
 		internal void RemoveEventHandler(EventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			RemoveEventHandler(eventName, handler);
 		}
 
 		internal void RemoveEventHandler(NotifyCollectionChangedEventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			RemoveEventHandler(eventName, handler);
 		}
 
 		internal void RemoveEventHandler(PropertyChangedEventHandler? handler, [CallerMemberName] string eventName = "")
 		{
 			ValidateArguments(handler, eventName);
-			RemoveEventHandler(eventName, handler.Target, handler.GetMethodInfo());
+			RemoveEventHandler(eventName, handler);
 		}
 
 		static void ValidateArguments([NotNull] object? handler, string eventName)
@@ -256,32 +244,47 @@ namespace Microsoft.Maui
 				throw new ArgumentNullException(nameof(handler));
 		}
 
-		// The callback must not capture the subscriber; it receives the weak target when raised.
-		internal void AddWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
-			=> AddEventHandler(eventName, subscriber, callback);
+		// Handlers used to be stored as their target and MethodInfo and raised through reflection. Reading
+		// Delegate.Method is slow on Native AOT (the first call builds a reverse lookup of every method address),
+		// so the delegate itself is kept alive exactly as long as its target and invoked directly instead.
+		static readonly ConditionalWeakTable<object, List<Delegate>> s_liveHandlers = new();
 
-		internal void RemoveWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
-			=> RemoveEventHandler(eventName, subscriber, callback);
-
-		void AddEventHandler(string eventName, object? handlerTarget, object handler)
+		// MethodInfo.Invoke wrapped handler exceptions; keep that contract for the direct invokers.
+		static readonly Action<Delegate, object?, object?> EventHandlerInvoker = static (handler, sender, args) =>
 		{
-			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? targets))
-			{
-				targets = new SubscriptionList();
-				_eventHandlers.Add(eventName, targets);
-			}
+			try { ((EventHandler)handler)(sender, (EventArgs)args!); }
+			catch (Exception e) { throw new TargetInvocationException(e); }
+		};
 
-			if (handlerTarget == null)
-			{
-				// This event handler is a static method
-				targets.AddSubscription(new Subscription(null, handler));
-				return;
-			}
+		static readonly Action<Delegate, object?, object?> CollectionChangedInvoker = static (handler, sender, args) =>
+		{
+			try { ((NotifyCollectionChangedEventHandler)handler)(sender, (NotifyCollectionChangedEventArgs)args!); }
+			catch (Exception e) { throw new TargetInvocationException(e); }
+		};
 
-			targets.AddSubscription(new Subscription(new WeakReference(handlerTarget), handler));
+		static readonly Action<Delegate, object?, object?> PropertyChangedInvoker = static (handler, sender, args) =>
+		{
+			try { ((PropertyChangedEventHandler)handler)(sender, (PropertyChangedEventArgs)args!); }
+			catch (Exception e) { throw new TargetInvocationException(e); }
+		};
+
+		// DynamicInvoke already wraps handler exceptions in TargetInvocationException.
+		static readonly Action<Delegate, object?, object?> DynamicInvoker = static (handler, sender, args) => handler.DynamicInvoke(sender, args);
+
+		static class GenericEventHandlerInvoker<TEventArgs>
+		{
+			public static readonly Action<Delegate, object?, object?> Instance = static (handler, sender, args) =>
+			{
+				try { ((EventHandler<TEventArgs>)handler)(sender, (TEventArgs)args!); }
+				catch (Exception e) { throw new TargetInvocationException(e); }
+			};
 		}
 
-		void RemoveEventHandler(string eventName, object? handlerTarget, object handler)
+		// The callback must not capture the subscriber; it receives the weak target when raised.
+		internal void AddWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
+			=> GetOrAddSubscriptions(eventName).AddSubscription(new Subscription(new WeakReference(subscriber), callback, null));
+
+		internal void RemoveWeakEventHandler(string eventName, object subscriber, Action<object, object?, object?> callback)
 		{
 			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
 				return;
@@ -290,16 +293,76 @@ namespace Microsoft.Maui
 			{
 				Subscription current = subscriptions[n];
 
-				if (current.Subscriber != null && !current.Subscriber.IsAlive)
+				if (current.GetTarget() is not object target)
+				{
+					subscriptions.RemoveAt(n);
+					continue;
+				}
+
+				if (current.Invoker is null && ReferenceEquals(target, subscriber) && ReferenceEquals(current.Handler, callback))
+				{
+					subscriptions.RemoveAt(n);
+					break;
+				}
+			}
+
+			subscriptions.SubscriptionsRemoved();
+		}
+
+		SubscriptionList GetOrAddSubscriptions(string eventName)
+		{
+			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? targets))
+			{
+				targets = new SubscriptionList();
+				_eventHandlers.Add(eventName, targets);
+			}
+
+			return targets;
+		}
+
+		void AddEventHandler(string eventName, Delegate handler, Action<Delegate, object?, object?> invoker)
+		{
+			SubscriptionList targets = GetOrAddSubscriptions(eventName);
+
+			if (handler.Target is not object handlerTarget)
+			{
+				// This event handler is a static method
+				targets.AddSubscription(new Subscription(null, handler, invoker));
+				return;
+			}
+
+			// Reuse an equal delegate so a long-lived target only keeps one delegate per distinct handler,
+			// however many sources it subscribes to.
+			var liveHandlers = s_liveHandlers.GetValue(handlerTarget, static _ => new List<Delegate>(1));
+			lock (liveHandlers)
+			{
+				int index = liveHandlers.IndexOf(handler);
+				if (index >= 0)
+					handler = liveHandlers[index];
+				else
+					liveHandlers.Add(handler);
+			}
+
+			targets.AddSubscription(new Subscription(new WeakReference(handler), null, invoker));
+		}
+
+		void RemoveEventHandler(string eventName, Delegate handler)
+		{
+			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? subscriptions))
+				return;
+
+			for (int n = subscriptions.Count - 1; n >= 0; n--)
+			{
+				Subscription current = subscriptions[n];
+
+				if (current.GetTarget() is not object target)
 				{
 					// If not alive, remove and continue
 					subscriptions.RemoveAt(n);
 					continue;
 				}
 
-				if (current.Subscriber?.Target == handlerTarget &&
-					(ReferenceEquals(current.Handler, handler) ||
-						(current.Handler is MethodInfo currentMethod && handler is MethodInfo method && currentMethod.Name == method.Name)))
+				if (current.Invoker is not null && target.Equals(handler))
 				{
 					// Found the match, we can break
 					subscriptions.RemoveAt(n);
@@ -310,27 +373,26 @@ namespace Microsoft.Maui
 			subscriptions.SubscriptionsRemoved();
 		}
 
-		readonly struct Subscription : IEquatable<Subscription>
+		readonly struct Subscription
 		{
 			/// <summary>
-			/// Initializes a new <see cref="Subscription"/> with a weak reference to the subscriber and the handler method.
+			/// Initializes a new <see cref="Subscription"/>. A delegate handler (<paramref name="invoker"/> is not null) is held
+			/// weakly and kept alive by its target through <see cref="s_liveHandlers"/>, or strongly when it is static.
+			/// An open callback (<paramref name="invoker"/> is null) is held strongly and receives the weakly held subscriber.
 			/// </summary>
-			/// <param name="subscriber">A weak reference to the subscriber object.</param>
-			/// <param name="handler">The open callback or method info of the handler to invoke.</param>
-			public Subscription(WeakReference? subscriber, object handler)
+			public Subscription(WeakReference? subscriber, object? handler, Action<Delegate, object?, object?>? invoker)
 			{
 				Subscriber = subscriber;
-				Handler = handler ?? throw new ArgumentNullException(nameof(handler));
+				Handler = handler;
+				Invoker = invoker;
 			}
 
 			public readonly WeakReference? Subscriber;
-			public readonly object Handler;
+			public readonly object? Handler;
+			public readonly Action<Delegate, object?, object?>? Invoker;
 
-			public bool Equals(Subscription other) => Subscriber == other.Subscriber && Handler == other.Handler;
-
-			public override bool Equals(object? obj) => obj is Subscription other && Equals(other);
-
-			public override int GetHashCode() => Subscriber?.GetHashCode() ?? 0 ^ Handler.GetHashCode();
+			/// <summary>Returns the handler delegate, or the subscriber of an open callback; <see langword="null"/> once collected.</summary>
+			public object? GetTarget() => Subscriber is null ? Handler : Subscriber.Target;
 		}
 	}
 }
