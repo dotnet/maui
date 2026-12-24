@@ -5,6 +5,8 @@ Launching the app normally does not start a benchmark.
 
 ## Attached-control rebinds
 
+The same scenarios run on iOS and Mac Catalyst in [Benchmarks.Apple](../Benchmarks.Apple/README.md).
+
 After [provisioning the repo SDK and building BuildTasks](../../../../docs/testing/LocalBuildAndTest.md),
 boot an arm64 or x86_64 emulator or connect a physical device. From the repository root:
 

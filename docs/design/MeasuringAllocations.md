@@ -80,12 +80,13 @@ Record the experiment contract per
 [`copilot-instructions.md`](../../.github/copilot-instructions.md#performance-measurements).
 Build the baseline from the baseline commit, not with `git stash` (shared by all worktrees).
 
-## Android rebind microbenchmarks
+## Rebind microbenchmarks
 
-Use the [attached-control BenchmarkDotNet suite](../../src/Core/tests/Benchmarks.Droid/README.md#attached-control-rebinds)
-to compare managed bytes per rebind for individual controls and a mixed row.
-Compare `Bind` with `BindLayoutAndDraw` to see how much synchronous layout and
-software draw add. This does not measure a full CollectionView scroll: use a
+Use the attached-control BenchmarkDotNet suite for [Android](../../src/Core/tests/Benchmarks.Droid/README.md#attached-control-rebinds)
+or [iOS and Mac Catalyst](../../src/Core/tests/Benchmarks.Apple/README.md#attached-control-rebinds)
+to compare managed bytes per rebind for individual controls and a mixed row. Both apps share the same scenarios.
+Compare `Bind` with `BindLayoutAndDraw` (Android) or `BindLayoutAndCommit` (Apple) to see how much
+synchronous layout and draw or commit add. This does not measure a full CollectionView scroll: use a
 device trace for recycler callbacks, async image completion, hardware rendering
 or frame-level attribution. The suite is a measurement tool, not a regression gate.
 

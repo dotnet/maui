@@ -38,6 +38,7 @@
       "src\\Controls\\tests\\SourceGen.UnitTests\\SourceGen.UnitTests.csproj",
       "src\\Core\\maps\\src\\Maps.csproj",
       "src\\Core\\src\\Core.csproj",
+      "src\\Core\\tests\\Benchmarks.Apple\\Benchmarks.Apple.csproj",
       "src\\Core\\tests\\Benchmarks\\Core.Benchmarks.csproj",
       "src\\Core\\tests\\DeviceTests.Shared\\Core.DeviceTests.Shared.csproj",
       "src\\Core\\tests\\DeviceTests\\Core.DeviceTests.csproj",
