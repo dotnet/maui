@@ -337,7 +337,7 @@ namespace Microsoft.Maui.Controls
 		// Rectangle's geometry, so the border uses a shared description of it until something needs the Rectangle itself.
 		bool IsDefaultStrokeShapeUncreated => !HasContext(StrokeShapeProperty);
 
-		Paint? IStroke.Stroke => Stroke;
+		Paint? IStroke.Stroke => Stroke?.GetPaint();
 
 		LineCap IStroke.StrokeLineCap =>
 			StrokeLineCap switch

@@ -207,8 +207,9 @@ namespace Microsoft.Maui.Controls
 				if ((Fill is not null || Color is not null) &&
 					!(AppContext.TryGetSwitch("Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering", out var enabled) && enabled))
 					return null;
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				if (BackgroundColor.IsNotDefault())
 					return new SolidPaint(BackgroundColor);
 

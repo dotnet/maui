@@ -43,6 +43,7 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsCachedPaintValid(Paint paint) =>
 			paint is RadialGradientPaint radialGradientPaint
+			&& base.IsCachedPaintValid(paint)
 			&& radialGradientPaint.Center == Center
 			&& radialGradientPaint.Radius == Radius;
 

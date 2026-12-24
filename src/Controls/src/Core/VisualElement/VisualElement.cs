@@ -2410,8 +2410,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				// Build the SolidPaint directly; wrapping the color in a SolidColorBrush first
 				// would allocate a full Element only for the implicit Brush -> Paint conversion.
 				var backgroundColor = BackgroundColor;

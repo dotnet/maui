@@ -858,8 +858,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				if (!ImageSource.IsNullOrEmpty(BackgroundImageSource))
 					return new ImageSourcePaint(BackgroundImageSource);
 				var backgroundColor = BackgroundColor;
