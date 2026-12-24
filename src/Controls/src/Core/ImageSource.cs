@@ -106,14 +106,49 @@ namespace Microsoft.Maui.Controls
 
 		WeakEventManager _weakEventManager;
 
+		// The only subscriber of SourceChanged, while there is no other: an image source usually belongs to one image, and a
+		// weak reference is much smaller than a WeakEventManager. Any other subscription moves it to the manager first, which
+		// keeps the subscriptions in order.
+		WeakReference<IImageElement> _imageElement;
+
 		static readonly Action<object, object, object> s_onImageElementSourceChanged =
 			static (target, sender, args) => ((IImageElement)target).OnImageSourceSourceChanged(sender, (EventArgs)args);
 
-		internal void AddImageElementSourceChanged(IImageElement subscriber) =>
-			(_weakEventManager ??= new()).AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		internal void AddImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is null && _weakEventManager is null)
+			{
+				_imageElement = new WeakReference<IImageElement>(subscriber);
+				return;
+			}
 
-		internal void RemoveImageElementSourceChanged(IImageElement subscriber) =>
+			GetWeakEventManager().AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		internal void RemoveImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var current) || ReferenceEquals(current, subscriber))
+					_imageElement = null;
+				return;
+			}
+
 			_weakEventManager?.RemoveWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		WeakEventManager GetWeakEventManager()
+		{
+			_weakEventManager ??= new();
+			if (_imageElement is not null)
+			{
+				if (_imageElement.TryGetTarget(out var subscriber))
+					_weakEventManager.AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+				_imageElement = null;
+			}
+
+			return _weakEventManager;
+		}
 
 		// Created on first use: most image sources never get an implicit style.
 		internal MergedStyle _mergedStyle;
@@ -276,6 +311,27 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var subscriber))
+				{
+					_imageElement = null;
+					return;
+				}
+
+				try
+				{
+					subscriber.OnImageSourceSourceChanged(this, EventArgs.Empty);
+				}
+				catch (Exception ex)
+				{
+					// Match the exception that a subscription of the WeakEventManager reports.
+					throw new TargetInvocationException(ex);
+				}
+
+				return;
+			}
+
 			_weakEventManager?.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
 		}
 
@@ -306,7 +362,7 @@ namespace Microsoft.Maui.Controls
 
 		internal event EventHandler SourceChanged
 		{
-			add { (_weakEventManager ??= new()).AddEventHandler(value); }
+			add { GetWeakEventManager().AddEventHandler(value); }
 			remove
 			{
 				ArgumentNullException.ThrowIfNull(value, "handler");

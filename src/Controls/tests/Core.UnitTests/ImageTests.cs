@@ -264,6 +264,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SourceNotifiesImageBeforeLaterSubscriptions()
+		{
+			var source = new FileImageSource { File = "first.png" };
+			var notifications = new List<string>();
+			var first = new Image { Source = source };
+			first.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Image.Source))
+					notifications.Add("first");
+			};
+			EventHandler directHandler = (_, _) => notifications.Add("source");
+			source.SourceChanged += directHandler;
+			var second = new Image { Source = source };
+			second.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Image.Source))
+					notifications.Add("second");
+			};
+
+			source.File = "second.png";
+			Assert.Equal(new[] { "first", "source", "second" }, notifications);
+
+			source.SourceChanged -= directHandler;
+			first.Source = null;
+			notifications.Clear();
+			source.File = "third.png";
+			Assert.Equal(new[] { "second" }, notifications);
+			GC.KeepAlive(first);
+			GC.KeepAlive(second);
+		}
+
+		[Fact]
+		public void SourceNotifiesEarlierHandlerBeforeImageAddedLater()
+		{
+			var source = new FileImageSource { File = "first.png" };
+			var notifications = new List<string>();
+			var first = new Image { Source = source };
+			first.Source = null;
+			source.SourceChanged += (_, _) => notifications.Add("source");
+			var second = new Image { Source = source };
+			second.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Image.Source))
+					notifications.Add("second");
+			};
+
+			source.File = "second.png";
+			Assert.Equal(new[] { "source", "second" }, notifications);
+			GC.KeepAlive(second);
+		}
+
+		[Fact]
 		public void TestFileImageSourcePropertiesChangedTriggerResize()
 		{
 			var source = new FileImageSource();
