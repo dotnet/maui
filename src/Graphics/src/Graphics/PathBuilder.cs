@@ -139,15 +139,6 @@ namespace Microsoft.Maui.Graphics
 				pathAsString = pathAsString.Replace("Infinity", "0", StringComparison.Ordinal);
 #endif
 				pathAsString = SeparateLetterCharsWithSpaces(pathAsString);
-#if NETSTANDARD2_0
-				pathAsString = pathAsString.Replace("-", " -");
-				pathAsString = pathAsString.Replace(" E  -", "E-");
-				pathAsString = pathAsString.Replace(" e  -", "e-");
-#else
-				pathAsString = pathAsString.Replace("-", " -", StringComparison.Ordinal);
-				pathAsString = pathAsString.Replace(" E  -", "E-", StringComparison.Ordinal);
-				pathAsString = pathAsString.Replace(" e  -", "e-", StringComparison.Ordinal);
-#endif
 #if DEBUG_PATH
 				System.Diagnostics.Debug.WriteLine(aPathString);
 #endif
@@ -238,9 +229,13 @@ namespace Microsoft.Maui.Graphics
 			static string SeparateLetterCharsWithSpaces(string input)
 			{
 				var sb = new StringBuilder(input.Length, maxCapacity: 3 * input.Length);
-				foreach (var character in input)
+				for (var i = 0; i < input.Length; i++)
 				{
-					if (char.IsLetter(character))
+					var character = input[i];
+					var previous = i > 0 ? input[i - 1] : '\0';
+					var exponent = (character == 'e' || character == 'E') &&
+						(char.IsDigit(previous) || previous == '.');
+					if (char.IsLetter(character) && !exponent)
 					{
 						sb.Append(' ');
 						sb.Append(character);
@@ -248,6 +243,8 @@ namespace Microsoft.Maui.Graphics
 					}
 					else
 					{
+						if ((character == '-' || character == '+') && previous != 'e' && previous != 'E')
+							sb.Append(' ');
 						sb.Append(character);
 					}
 				}
@@ -265,7 +262,7 @@ namespace Microsoft.Maui.Graphics
 			if (firstLetter == '.')
 				return false;
 
-			if (firstLetter == '-')
+			if (firstLetter == '-' || firstLetter == '+')
 				return false;
 
 			if (firstLetter == 'e' || firstLetter == 'E')
@@ -278,7 +275,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			char c = command[0];
 
-			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-'))
+			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-' || c == '+' || c == '.'))
 			{
 				if (_lastCommand == 'M')
 				{
