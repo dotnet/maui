@@ -1904,7 +1904,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 #if WINDOWS || !PLATFORM
 			var backButtonBehavior = GetEffectiveBackButtonBehavior(GetVisiblePage());

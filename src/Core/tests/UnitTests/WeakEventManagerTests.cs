@@ -553,5 +553,101 @@ namespace Microsoft.Maui.UnitTests
 				wem.HandleEvent(this, new PropertyChangedEventArgs("Test"), "PropertyChanged");
 			}
 		}
+
+		sealed class CountingSubscriber
+		{
+			public int Count;
+
+			public void OnEvent(object? sender, EventArgs args) => Count++;
+		}
+
+		[Fact]
+		public void HandlerStaysAliveWhileItsTargetIsAlive()
+		{
+			var source = new TestEventSource();
+			var subscriber = new CountingSubscriber();
+			// The delegate created here is referenced only by the manager.
+			source.TestEvent += subscriber.OnEvent;
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			source.FireTestEvent();
+			Assert.Equal(1, subscriber.Count);
+
+			GC.KeepAlive(subscriber);
+		}
+
+		[Fact]
+		public void MulticastHandlerRaisesAndRemovesEveryInvocation()
+		{
+			var source = new TestEventSource();
+			var first = new CountingSubscriber();
+			var second = new CountingSubscriber();
+			var handler = (EventHandler)first.OnEvent + second.OnEvent;
+
+			source.TestEvent += handler;
+			source.FireTestEvent();
+			Assert.Equal((1, 1), (first.Count, second.Count));
+
+			source.TestEvent -= handler;
+			source.FireTestEvent();
+			Assert.Equal((1, 1), (first.Count, second.Count));
+			Assert.Equal(0, source.EventHandlerCount);
+		}
+
+		[Fact]
+		public void MulticastHandlerDoesNotKeepEarlierTargetsAlive()
+		{
+			var source = new TestEventSource();
+			var second = new CountingSubscriber();
+			var first = SubscribeMulticast(source, second);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(first.IsAlive);
+			source.FireTestEvent();
+			Assert.Equal(1, second.Count);
+
+			GC.KeepAlive(second);
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference SubscribeMulticast(TestEventSource source, CountingSubscriber second)
+		{
+			var first = new CountingSubscriber();
+			source.TestEvent += (EventHandler)first.OnEvent + second.OnEvent;
+			return new WeakReference(first);
+		}
+
+		[Fact]
+		public void GenericAndDelegateOverloadsRaiseRemoveAndWrapExceptions()
+		{
+			var wem = new WeakEventManager();
+			var received = new System.Collections.Generic.List<string>();
+			EventHandler<PropertyChangedEventArgs> generic = (s, e) => received.Add("generic:" + e.PropertyName);
+			Delegate untyped = new EventHandler<PropertyChangedEventArgs>((s, e) => received.Add("delegate:" + e.PropertyName));
+
+			wem.AddEventHandler(generic, "Generic");
+			wem.AddEventHandler(untyped, "Untyped");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("A"), "Generic");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("B"), "Untyped");
+			Assert.Equal(new[] { "generic:A", "delegate:B" }, received);
+
+			wem.RemoveEventHandler(generic, "Generic");
+			wem.RemoveEventHandler(untyped, "Untyped");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("C"), "Generic");
+			wem.HandleEvent(this, new PropertyChangedEventArgs("D"), "Untyped");
+			Assert.Equal(2, received.Count);
+
+			wem.AddEventHandler((EventHandler<PropertyChangedEventArgs>)((s, e) => throw new InvalidOperationException()), "Throwing");
+			wem.AddEventHandler((Delegate)new EventHandler<PropertyChangedEventArgs>((s, e) => throw new InvalidOperationException()), "ThrowingUntyped");
+			Assert.IsType<InvalidOperationException>(Assert.Throws<TargetInvocationException>(() => wem.HandleEvent(this, new PropertyChangedEventArgs("E"), "Throwing")).InnerException);
+			Assert.IsType<InvalidOperationException>(Assert.Throws<TargetInvocationException>(() => wem.HandleEvent(this, new PropertyChangedEventArgs("F"), "ThrowingUntyped")).InnerException);
+		}
 	}
 }
