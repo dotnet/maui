@@ -49,7 +49,9 @@ namespace Microsoft.Maui.Platform
 				(handler.VirtualView is not IVisualTreeElement element || element.GetVisualParent() is null))
 				Remember(platformView, handler);
 
-			platformView.AddOnAttachStateChangeListener(s_attachListener);
+			// Layouts and content views report their own attachment, which saves two JNI callbacks per attach/detach
+			if (!ReportsOwnAttachment(platformView))
+				platformView.AddOnAttachStateChangeListener(s_attachListener);
 			SubscribeToFocusChangesIfNeeded(platformView);
 		}
 
@@ -69,7 +71,8 @@ namespace Microsoft.Maui.Platform
 			Forget(platformView, handler);
 			if (platformView.IsAlive())
 			{
-				platformView.RemoveOnAttachStateChangeListener(s_attachListener);
+				if (!ReportsOwnAttachment(platformView))
+					platformView.RemoveOnAttachStateChangeListener(s_attachListener);
 				if (s_focusSubscriptions.TryGetValue(platformView, out var subscription))
 				{
 					s_focusSubscriptions.Remove(platformView);
@@ -92,6 +95,17 @@ namespace Microsoft.Maui.Platform
 			s_remembered.Remove(view);
 			if (!ReferenceEquals(GetHandler(view), remembered))
 				s_remembered.AddOrUpdate(view, remembered);
+		}
+
+		static bool ReportsOwnAttachment(AView view) => view is ContentViewGroup or LayoutViewGroup;
+
+		/// <summary>
+		/// Called when a tracked platform view is attached to a window.
+		/// </summary>
+		internal static void OnAttachedToWindow(AView view)
+		{
+			ForgetIfFoundThroughVisualTree(view);
+			ObserveAttached(view);
 		}
 
 		static bool HasEarlyFocusCallback(AView view) =>
@@ -146,8 +160,15 @@ namespace Microsoft.Maui.Platform
 		internal static void Observe(AView view)
 		{
 			// A detached view returns a temporary observer that is merged into the window's one when it is attached
-			if (!view.IsAttachedToWindow || view.ViewTreeObserver is not ViewTreeObserver observer ||
-				view.RootView is not AView root || s_windows.TryGetValue(observer, out _))
+			if (view.IsAttachedToWindow)
+				ObserveAttached(view);
+		}
+
+		static void ObserveAttached(AView view)
+		{
+			// Most views are attached to an observed window, so the root view is only looked up for a new window
+			if (view.ViewTreeObserver is not ViewTreeObserver observer || s_windows.TryGetValue(observer, out _) ||
+				view.RootView is not AView root)
 				return;
 
 			var state = new WindowState(observer, root);
@@ -228,10 +249,7 @@ namespace Microsoft.Maui.Platform
 			public void OnViewAttachedToWindow(AView? view)
 			{
 				if (view is not null)
-				{
-					ForgetIfFoundThroughVisualTree(view);
-					Observe(view);
-				}
+					PlatformFocusTracker.OnAttachedToWindow(view);
 			}
 
 			public void OnViewDetachedFromWindow(AView? view)

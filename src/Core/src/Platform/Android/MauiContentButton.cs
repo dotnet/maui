@@ -418,8 +418,8 @@ namespace Microsoft.Maui.Platform
 			var availableWidth = Math.Max(0, Math.Max(widthConstraint, _context.FromPixels(MinimumWidth)) - paddingLeft - paddingRight);
 			var availableHeight = Math.Max(0, Math.Max(heightConstraint, _context.FromPixels(MinimumHeight)) - paddingTop - paddingBottom);
 			var measured = contentView.CrossPlatformMeasure(availableWidth, availableHeight);
-			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 
 			var width = widthMode switch
 			{

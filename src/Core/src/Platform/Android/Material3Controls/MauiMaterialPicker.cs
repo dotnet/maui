@@ -61,7 +61,7 @@ public class MauiMaterialPickerBase : TextInputEditText
 
 	protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 	{
-		var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+		var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 		var heightSize = MeasureSpec.GetSize(heightMeasureSpec);
 
 		if (heightMode == MeasureSpecMode.AtMost && heightSize > 0)

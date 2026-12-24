@@ -1144,6 +1144,64 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("ContentView")]
+		[InlineData("Layout")]
+		public async Task LayoutFirstAttachedInDialogObservesItsWindow(string control)
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				Microsoft.Maui.Controls.View view = control switch
+				{
+					"ContentView" => new ContentView(),
+					"Layout" => new VerticalStackLayout(),
+					_ => throw new ArgumentOutOfRangeException(nameof(control))
+				};
+				var events = new List<bool>();
+				view.Focused += (_, _) => events.Add(true);
+				view.Unfocused += (_, _) => events.Add(false);
+
+				// Connected while detached; layouts report their own attachment instead of using an attach listener
+				var handler = (IElementHandler)view.ToHandler(MauiContext);
+				var platformView = MakeFocusable(view);
+				using var host = new LinearLayout(platformView.Context!);
+				using var other = new global::Android.Widget.Button(platformView.Context!)
+				{
+					Text = "Other",
+					FocusableInTouchMode = true
+				};
+				using var dialog = new global::Android.App.Dialog(platformView.Context!.GetActivity()!);
+				host.AddView(other);
+				// Android doesn't focus zero-sized views
+				host.AddView(platformView, new LinearLayout.LayoutParams(100, 100));
+				dialog.SetContentView(host);
+
+				try
+				{
+					dialog.Show();
+					await host.WaitForLayoutOrNonZeroSize();
+					Assert.True(PlatformFocusTracker.HasWindowFocusObserver(platformView),
+						$"The {control} attached in a dialog did not start observing the dialog's window.");
+
+					Assert.True(platformView.RequestFocus(), $"The {control} did not take native focus.");
+					await AssertHelpers.AssertEventually(() => view.IsFocused,
+						message: $"Native focus on the {control} in a dialog did not reach IsFocused.");
+					Assert.True(other.RequestFocus(), "The other view did not take native focus.");
+					await AssertHelpers.AssertEventually(() => !view.IsFocused,
+						message: $"Moving native focus away from the {control} did not clear IsFocused.");
+					Assert.Equal(new[] { true, false }, events);
+				}
+				finally
+				{
+					dialog.Dismiss();
+					host.RemoveAllViews();
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact]
 		public Task DisconnectRemovesFallbackFocusTracking()
 		{
