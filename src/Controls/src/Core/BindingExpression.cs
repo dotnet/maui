@@ -245,7 +245,20 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueFromBinding(property, value, specificity, mode, Binding, _weakSource, sourceObject);
+				if (mode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+					target.BeginCoercibleBindingWrite(context, out var original))
+				{
+					// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
+					if (!target.ValidateValue(property, value))
+						return;
+
+					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+					// User code in a coercion callback can change the source of the binding.
+					if (_weakSource?.TryGetTarget(out var source) == true && ReferenceEquals(source, sourceObject))
+						target.EndCoercibleBindingWrite(context, Binding, specificity, original, value);
+				}
+				else
+					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{

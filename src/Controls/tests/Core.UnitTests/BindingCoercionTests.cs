@@ -13,24 +13,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			Reflection,
 			TypedHandlers,
+			// Binding.Create, which creates a TypedBinding at runtime.
 			Generated,
+			// What the binding source generator and compiled XAML bindings create for a SetBinding call.
+			Slim,
+		}
+
+		public enum TargetKind
+		{
+			Slider,
+			Coerced,
+			TypedCoerced,
+		}
+
+		public static IEnumerable<object[]> TwoWayCases()
+		{
+			foreach (var kind in new[] { BindingKind.Reflection, BindingKind.TypedHandlers, BindingKind.Generated, BindingKind.Slim })
+				foreach (var targetKind in new[] { TargetKind.Slider, TargetKind.Coerced, TargetKind.TypedCoerced })
+				{
+					// A slim binding only updates a BindableProperty<T>.
+					if (kind != BindingKind.Slim || targetKind != TargetKind.Coerced)
+						yield return new object[] { kind, targetKind };
+				}
 		}
 
 		[Theory]
-		[InlineData(BindingKind.Reflection, false)]
-		[InlineData(BindingKind.Reflection, true)]
-		[InlineData(BindingKind.TypedHandlers, false)]
-		[InlineData(BindingKind.TypedHandlers, true)]
-		[InlineData(BindingKind.Generated, false)]
-		[InlineData(BindingKind.Generated, true)]
-		public void TwoWayWritesBackWhenCoercionLeavesTargetUnchanged(BindingKind kind, bool useSlider)
+		[MemberData(nameof(TwoWayCases))]
+		public void TwoWayWritesBackWhenCoercionLeavesTargetUnchanged(BindingKind kind, TargetKind targetKind)
 		{
 			var model = new Model();
-			BindableObject target = useSlider ? new Slider { Maximum = 1 } : new CoercedTarget();
-			var property = useSlider ? Slider.ValueProperty : CoercedTarget.ValueProperty;
+			var (target, property) = CreateTarget(targetKind);
 			var binding = CreateBinding(kind);
-			if (kind == BindingKind.Generated)
-				Assert.IsType<TypedBinding<Model, double>>(binding);
 			target.BindingContext = model;
 			target.SetBinding(property, binding);
 			var targetChanges = 0;
@@ -46,6 +59,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { 1d }, model.Writes);
 			Assert.Equal(1, targetChanges);
 
+			// A value that coercion leaves as it is isn't written back.
 			model.UpdateAmount(1);
 			Assert.Equal(new[] { 1d }, model.Writes);
 			Assert.Equal(1, targetChanges);
@@ -55,6 +69,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, targetChanges);
 			Assert.Equal(1d, model.Amount);
 			Assert.Equal(new[] { 1d, 1d }, model.Writes);
+		}
+
+		// Slider.Value doesn't validate its values.
+		public static IEnumerable<object[]> ValidatingCases()
+		{
+			foreach (var testCase in TwoWayCases())
+			{
+				if ((TargetKind)testCase[1] != TargetKind.Slider)
+					yield return testCase;
+			}
+		}
+
+		[Theory]
+		[MemberData(nameof(ValidatingCases))]
+		public void TwoWayDoesNotWriteBackValueThatValidationRejects(BindingKind kind, TargetKind targetKind)
+		{
+			var model = new Model();
+			var (target, property) = CreateTarget(targetKind);
+			target.BindingContext = model;
+			target.SetBinding(property, CreateBinding(kind));
+			model.UpdateAmount(5);
+			Assert.Equal(new[] { 1d }, model.Writes);
+
+			model.UpdateAmount(Rejected);
+
+			Assert.Equal(1d, (double)target.GetValue(property));
+			Assert.Equal(Rejected, model.Amount);
+			Assert.Equal(new[] { 1d }, model.Writes);
 		}
 
 		[Theory]
@@ -108,7 +150,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(replacement.Writes);
 		}
 
-		static BindingBase CreateBinding(BindingKind kind) => kind switch
+		const double Rejected = 100;
+
+		static (BindableObject, BindableProperty) CreateTarget(TargetKind kind) => kind switch
+		{
+			TargetKind.Slider => (new Slider { Maximum = 1 }, Slider.ValueProperty),
+			TargetKind.Coerced => (new CoercedTarget(), CoercedTarget.ValueProperty),
+			TargetKind.TypedCoerced => (new CoercedTarget(), CoercedTarget.TypedValueProperty),
+			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
+		};
+
+		static IBinding CreateBinding(BindingKind kind) => kind switch
 		{
 			BindingKind.Reflection => new Binding(nameof(Model.Amount), BindingMode.TwoWay),
 			BindingKind.TypedHandlers => new TypedBinding<Model, double>(
@@ -116,7 +168,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				static (model, value) => model.Amount = value,
 				new[] { Tuple.Create<Func<Model, object>, string>(static model => model, nameof(Model.Amount)) })
 			{ Mode = BindingMode.TwoWay },
-			BindingKind.Generated => Binding.Create(static (Model model) => model.Amount, BindingMode.TwoWay),
+			BindingKind.Generated => Assert.IsType<TypedBinding<Model, double>>(Binding.Create(static (Model model) => model.Amount, BindingMode.TwoWay)),
+			BindingKind.Slim => new TwoWayBindingSlim<Model, double>(static model => model.Amount, static (model, value) => model.Amount = value, 1,
+				static (Model model, ref TypedBindingListeners listeners) => listeners.Listen(model, nameof(Model.Amount))),
 			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 		};
 
@@ -124,7 +178,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(
 				"Value", typeof(double), typeof(CoercedTarget), 0d,
+				validateValue: static (_, value) => (double)value != Rejected,
 				coerceValue: static (_, value) => Math.Clamp((double)value, 0d, 1d));
+
+			public static readonly BindableProperty<double> TypedValueProperty = BindableProperty<double>.Create(
+				"TypedValue", typeof(CoercedTarget),
+				validateValue: static (_, value) => value != Rejected,
+				coerceValue: static (_, value) => Math.Clamp(value, 0d, 1d));
 		}
 
 		internal sealed class Model : INotifyPropertyChanged

@@ -108,6 +108,7 @@ namespace Microsoft.Maui.Controls.Internals
 		BindableProperty _targetProperty;
 		RelativeSourceAncestryChain _ancestryChain;
 		BindingMode _cachedMode;
+		private protected BindingMode CachedMode => _cachedMode;
 		Type _lastReportedSourceType;
 		private protected object _cachedDefaultValue; // cached default value
 		private protected bool _hasDefaultValue;
@@ -433,16 +434,21 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			target.SetValueFromBinding(property, value, specificity, _cachedMode, this, _weakSource, sourceObject);
-		}
+			if (_cachedMode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
+				if (!target.ValidateValue(property, value))
+					return;
 
-		private protected void UpdateTypedTarget<T>(BindableProperty<T> property, T value, object source, BindableObject target, SetterSpecificity specificity)
-		{
-			var writeBack = _cachedMode == BindingMode.TwoWay && source is not null &&
-				(property.TypedCoerceValue is not null || property.TypedCoerceValueForSet is not null)
-				? new BindableObject.CoercionWriteBack(this, _weakSource, source, value)
-				: default;
-			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity, isValueProjection: false, writeBack: writeBack);
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
+
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -1054,7 +1060,17 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			UpdateTypedTarget(property, value, sourceObject, target, specificity);
+			if (CachedMode == BindingMode.TwoWay && property.CoercesTypedValues && target.GetContext(property) is BindableObject.BindablePropertyContext<TProperty> context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
+
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.

@@ -80,6 +80,7 @@ namespace Microsoft.Maui.Controls
 		internal BindingPropertyChangingDelegate<T> TypedPropertyChanging { get; }
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
 		internal Func<BindableObject, T, SetterSpecificity, T> TypedCoerceValueForSet { get; private set; }
+		internal bool CoercesTypedValues => TypedCoerceValue is not null || TypedCoerceValueForSet is not null;
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
 
 		internal BindableProperty<T> WithCoercionForSet(Func<BindableObject, T, SetterSpecificity, T> coerce,
@@ -152,7 +153,7 @@ namespace Microsoft.Maui.Controls
 		// Object writes (XAML, styles, bindings, legacy SetValue) already converted, validated and coerced the value, and
 		// BindableObject.SetTypedValue handed the rare cases needing the object pipeline to it: unbox the value once and
 		// run the typed algorithm.
-		internal override void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, in BindableObject.CoercionWriteBack writeBack)
+		internal override void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 		{
 			T typed;
 			if (value is T t)
@@ -161,13 +162,13 @@ namespace Microsoft.Maui.Controls
 				typed = default;
 			else
 			{
-				bindable.SetValueTypedFallback(this, context, value, attributes, privateAttributes, specificity, writeBack: writeBack);
+				bindable.SetValueTypedFallback(this, context, value, attributes, privateAttributes, specificity);
 				return;
 			}
 
 			// Keep the caller's box for object reads only while something reads this property through the object API.
 			var typedContext = (BindableObject.BindablePropertyContext<T>)context;
-			bindable.SetValueTypedGuarded(this, typedContext, typed, attributes, specificity, typedContext.GetSpecificity(), typedContext.HasTopBox ? value : null, writeBack);
+			bindable.SetValueTypedGuarded(this, typedContext, typed, attributes, specificity, typedContext.GetSpecificity(), typedContext.HasTopBox ? value : null);
 		}
 
 		internal override void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)
@@ -278,8 +279,32 @@ namespace Microsoft.Maui.Controls
 			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static void LogInvalidTypedValue(BindableProperty property)
-			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+		void RejectTypedValue(BindableProperty property)
+		{
+			MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+			MarkValueRejected(property);
+		}
+
+		// Typed counterparts of the object BeginCoercibleBindingWrite and EndCoercibleBindingWrite, which don't box the values.
+		internal bool BeginCoercibleBindingWrite<T>(BindablePropertyContext<T> context, out T original)
+		{
+			original = default;
+			if (!BeginCoercibleBindingWrite(context))
+				return false;
+
+			original = context.GetValue();
+			return true;
+		}
+
+		internal void EndCoercibleBindingWrite<T>(BindablePropertyContext<T> context, IBinding binding, SetterSpecificity specificity, T original, T requested)
+		{
+			if (!CanWriteBackCoercedValue(context, binding, specificity))
+				return;
+
+			var value = context.GetValue();
+			if (IsSameValue(context.Property, value, original) && !IsSameValue(context.Property, value, requested))
+				ApplyBindingFromTarget(binding);
+		}
 
 		internal void SetValueTyped<T>(BindablePropertyKey propertyKey, T value)
 		{
@@ -291,18 +316,14 @@ namespace Microsoft.Maui.Controls
 			SetValueTyped(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter);
 		}
 
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity, bool isValueProjection = false)
-			=> SetValueTyped(property, value, flags, specificity, isValueProjection, in NoCoercionWriteBack);
-
 		// Typed counterpart of SetValueCore, used by SetValue<T> and by TypedBinding when the target is a BindableProperty<T>.
 		// Keep one body per T rather than inlining validation/coercion into every caller.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity, bool isValueProjection, in CoercionWriteBack writeBack)
+		internal void SetValueTyped<T>(BindableProperty<T> property, T value, SetValueFlags flags, SetterSpecificity specificity, bool isValueProjection = false)
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
-				LogInvalidTypedValue(property);
+				RejectTypedValue(property);
 				return;
 			}
 
@@ -310,7 +331,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (GetShadowedProjectionContext(property, specificity) is { } pendingContext)
 				{
-					SetValueCoreAfterCoerce(property, pendingContext, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, coerceOnReplay: true, writeBack: writeBack);
+					SetValueCoreAfterCoerce(property, pendingContext, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, coerceOnReplay: true);
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
@@ -320,7 +341,7 @@ namespace Microsoft.Maui.Controls
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
 					SetValueCoreAfterCoerce(property, styleContext, BindablePropertyContext<T>.Box(coerced), flags, SetValuePrivateFlags.Default, specificity,
-						styleRequest: BindablePropertyContext<T>.Box(value), isValueProjection: isValueProjection, writeBack: writeBack);
+						styleRequest: BindablePropertyContext<T>.Box(value), isValueProjection: isValueProjection);
 					return;
 				}
 				value = coerced;
@@ -334,9 +355,9 @@ namespace Microsoft.Maui.Controls
 			// The same check as for object writes (BindableObject.SetTypedValue), inline: compiled bindings write through here.
 			var originalSpecificity = context.GetSpecificity();
 			if (RequiresObjectPipeline(context, specificity, originalSpecificity))
-				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, isValueProjection, writeBack);
+				SetValueTypedFallback(property, context, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, isValueProjection);
 			else
-				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity, writeBack: writeBack);
+				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
 		}
 
 		bool HasPendingOrStoredStyleRequest(BindableProperty property, SetterSpecificity specificity)
@@ -371,8 +392,8 @@ namespace Microsoft.Maui.Controls
 
 		// Share the object fallback across typed instantiations without changing inlining on the legacy path.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool isValueProjection = false, in CoercionWriteBack writeBack = default)
-			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, isValueProjection: isValueProjection, writeBack: writeBack);
+		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool isValueProjection = false)
+			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, isValueProjection: isValueProjection);
 
 		// Typed mirror of ClearValueCore: same order of removal, comparison, callbacks and notifications, without boxing.
 		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
@@ -480,14 +501,14 @@ namespace Microsoft.Maui.Controls
 		// (every later set would be queued forever) or the object stuck applying a binding. Typed properties are new
 		// API, so they start exception-safe.
 		// box: the object the value of an object write came in, kept for object reads if it becomes the highest value.
-		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null, in CoercionWriteBack writeBack = default)
+		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null)
 		{
 			bool currentlyApplying = _applying;
 			BindableContextAttributes settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
-				SetValueActual(property, context, value, currentlyApplying, flags, specificity, originalSpecificity, box, writeBack);
+				SetValueActual(property, context, value, currentlyApplying, flags, specificity, originalSpecificity, box);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -527,14 +548,13 @@ namespace Microsoft.Maui.Controls
 
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
-						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull,
-						writeBack: s is CoercionSetValueArgs coerced ? coerced.WriteBack : default);
+						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull);
 				}
 			}
 		}
 
 		// Typed mirror of SetValueActual for a write with no dynamic resource, no animation and no handler projection.
-		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box, in CoercionWriteBack writeBack)
+		void SetValueActual<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, bool currentlyApplying, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box)
 		{
 			T original = context.GetValue();
 
@@ -596,18 +616,17 @@ namespace Microsoft.Maui.Controls
 			{
 				IBinding binding = context.Bindings.GetValue();
 				if (binding != null && !currentlyApplying)
-					ApplyBindingFromTarget(binding);
+				{
+					_applying = true;
+					binding.Apply(true);
+					_applying = false;
+				}
 
 				OnBindablePropertySet(property, original, value);
 			}
-			else
+			else if (_tracksPropertySets)
 			{
-				if (writeBack.IsPending && !currentlyApplying && context.Bindings.GetValue() is { } binding &&
-					writeBack.ShouldApply(context, binding, box ?? BindablePropertyContext<T>.Box(value)))
-					ApplyBindingFromTarget(binding);
-
-				if (_tracksPropertySets)
-					OnBindablePropertySetCompleted(property, false);
+				OnBindablePropertySetCompleted(property, false);
 			}
 		}
 
