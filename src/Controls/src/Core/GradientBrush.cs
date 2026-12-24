@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
 {
@@ -52,6 +53,12 @@ namespace Microsoft.Maui.Controls
 
 		public override bool IsEmpty =>
 			GradientStops is null || GradientStops.Count == 0;
+
+		internal GradientStopCollection CachedPaintStops { get; set; }
+
+		// PropertyChanged can remap a border stroke before OnGradientStopsChanged runs.
+		private protected override bool IsCachedPaintValid(Paint paint) =>
+			ReferenceEquals(CachedPaintStops, GradientStops);
 
 		static void OnGradientStopsChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -245,6 +252,7 @@ namespace Microsoft.Maui.Controls
 		{
 			// Gradient stop changes are not visible to IsCachedPaintValid, so drop the cached Paint.
 			_cachedPaint = null;
+			CachedPaintStops = null;
 			_invalidateGradientBrushRequested.Invoke(this, EventArgs.Empty);
 		}
 	}

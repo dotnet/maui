@@ -120,6 +120,8 @@ namespace Microsoft.Maui.Controls
 			if (paint is null || !IsCachedPaintValid(paint))
 			{
 				_cachedPaint = paint = this;
+				if (this is GradientBrush gradientBrush)
+					gradientBrush.CachedPaintStops = gradientBrush.GradientStops;
 			}
 
 			return paint;
