@@ -116,6 +116,7 @@ sealed class CreateProbe
 		var holderCold = new Totals(HolderStageNames.Length);
 		CreateHolder(adapter, recyclerView, viewType, 0, holderCold, holders);
 		Report(scenario, "holder", "cold", 1, holderCold, HolderStageNames);
+		Android.Util.Log.Info("MAUI", $"create-probe: {scenario} scrollbars: RecyclerView {recyclerView.VerticalScrollBarEnabled}/{recyclerView.HorizontalScrollBarEnabled}, item view {holders[0].ItemView.VerticalScrollBarEnabled}/{holders[0].ItemView.HorizontalScrollBarEnabled}");
 		var holderWarm = new Totals(HolderStageNames.Length);
 		for (var i = 0; i < warmItems; i++)
 			CreateHolder(adapter, recyclerView, viewType, (i + 1) & 63, holderWarm, holders);
