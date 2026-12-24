@@ -731,9 +731,9 @@ namespace Microsoft.Maui.Controls
 
 		Graphics.Rect IFlexLayoutItemBounds.GetFlexItemBounds(IView view)
 		{
-			// A nested layout has no self-sizing callback, so its explicit frame sizes
-			// exclude margins in both sizing modes.
-			if (_root is null || (!_root.UseExplicitContentSize && view is not FlexLayout))
+			bool isNestedFlexLayout = view is FlexLayout;
+			// Nested layouts have no self-sizing callback to include margins in the frame.
+			if (_root is null || (!_root.UseExplicitContentSize && !isNestedFlexLayout))
 			{
 				return ((IFlexLayout)this).GetFlexFrame(view);
 			}
@@ -749,14 +749,16 @@ namespace Microsoft.Maui.Controls
 
 			bool isAbsolute = item.Position == Flex.Position.Absolute;
 			// Keep the absolute frame's contribution to the parent's measured size unchanged.
-			if (isAbsolute && (InMeasureMode || view is not FlexLayout))
+			if (isAbsolute && (InMeasureMode || !isNestedFlexLayout))
 			{
 				return bounds;
 			}
 
 			// IView.Arrange expects margin-inclusive bounds. An in-flow content-sized frame
 			// already starts after the leading margin, while an absolute frame does not.
-			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis;
+			// The engine subtracts margins from Basis on the main axis of in-flow items.
+			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis ||
+				(isNestedFlexLayout && !isAbsolute && !item.Basis.IsAuto);
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
 			if (!float.IsNaN(item.Width) || (useMainAxisContentSize && mainAxisIsHorizontal))
 			{
