@@ -107,6 +107,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OnlyRecyclerViewEnablesScrollBars()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "item" },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "item" }),
+				};
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var holder = LayoutAndGetViewHolder(recycler);
+					Assert.True(recycler.VerticalScrollBarEnabled);
+					Assert.True(recycler.HorizontalScrollBarEnabled);
+					Assert.False(holder.ItemView.VerticalScrollBarEnabled);
+					Assert.False(holder.ItemView.HorizontalScrollBarEnabled);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task RebindingSelectableHolderDoesNotDuplicateSubscriptions()
 		{
 			SetupBuilder();
