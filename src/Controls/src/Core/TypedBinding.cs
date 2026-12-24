@@ -433,7 +433,16 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+			target.SetValueFromBinding(property, value, specificity, _cachedMode, this, _weakSource, sourceObject);
+		}
+
+		private protected void UpdateTypedTarget<T>(BindableProperty<T> property, T value, object source, BindableObject target, SetterSpecificity specificity)
+		{
+			var writeBack = _cachedMode == BindingMode.TwoWay && source is not null &&
+				(property.TypedCoerceValue is not null || property.TypedCoerceValueForSet is not null)
+				? new BindableObject.CoercionWriteBack(this, _weakSource, source, value)
+				: default;
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity, isValueProjection: false, writeBack: writeBack);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -1045,7 +1054,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+			UpdateTypedTarget(property, value, sourceObject, target, specificity);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.

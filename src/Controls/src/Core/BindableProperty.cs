@@ -555,8 +555,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Stores a value that was already converted, validated and coerced by the object pipeline.</summary>
-		internal virtual void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
-			=> bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity);
+		internal virtual void SetCoercedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, object value, Internals.SetValueFlags attributes, BindableObject.SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, in BindableObject.CoercionWriteBack writeBack)
+			=> bindable.SetValueCoreAfterCoerce(this, context, value, attributes, privateAttributes, specificity, writeBack: writeBack);
 
 		// Only typed contexts get here: BindableProperty<T> clears its unboxed values.
 		internal virtual void ClearTypedValue(BindableObject bindable, BindableObject.BindablePropertyContext context, SetterSpecificity specificity)

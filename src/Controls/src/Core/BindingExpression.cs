@@ -245,7 +245,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				target.SetValueFromBinding(property, value, specificity, mode, Binding, _weakSource, sourceObject);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
