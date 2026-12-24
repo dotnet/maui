@@ -195,6 +195,31 @@ public class PlatformInterop {
         return true;
     }
 
+    /**
+     * Replaces the view's background with a new MAUI ripple background (a solid background layer and a stroke layer
+     * inside a ripple with a rounded mask), the structure that updateMauiRippleSolidBackground updates.
+     */
+    public static void setMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId,
+            @ColorInt int color, int cornerRadius, int strokeWidth, @ColorInt int strokeColor, @Nullable ColorStateList rippleColor, @ColorInt int defaultRippleColor) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setTint(Color.WHITE);
+        mask.setCornerRadius(cornerRadius);
+
+        GradientDrawable stroke = new GradientDrawable();
+        stroke.setCornerRadius(cornerRadius);
+        stroke.setStroke(strokeWidth, getButtonColorStateList(strokeColor, strokeColor, strokeColor, strokeColor));
+
+        LayerDrawable layers = new LayerDrawable(new Drawable[] { new SolidBackgroundDrawable(color, cornerRadius, strokeWidth), stroke });
+        layers.setId(0, backgroundLayerId);
+        layers.setId(1, strokeLayerId);
+
+        if (rippleColor == null) {
+            rippleColor = ColorStateList.valueOf(defaultRippleColor);
+        }
+
+        view.setBackground(new RippleDrawable(rippleColor, new InsetDrawable(layers, 0, 0, 0, 0), mask));
+    }
+
     public static boolean updateMauiRippleLinearBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId,
             @ColorInt int first, float firstOffset, @ColorInt int second, float secondOffset, int angle, int cornerRadius, int strokeWidth) {
         Drawable drawable = view.getBackground();
