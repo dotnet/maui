@@ -73,50 +73,66 @@ namespace Microsoft.Maui.Platform
 
 			if (modAttrText is not null)
 			{
-				if (platformLabel is MauiLabel)
+				platformLabel.AttributedText = modAttrText;
+				if (platformLabel is MauiLabel mauiLabel)
 				{
-					var range = new NSRange(0, modAttrText.Length);
-					for (int index = 0; index < modAttrText.Length;)
-					{
-						var original = modAttrText.GetAttribute(LineHeightOriginalBaselineOffsetKey, index, out var originalRange);
-						if (original is not null)
-						{
-							if (original is NSNull)
-								modAttrText.RemoveAttribute(UIStringAttributeKey.BaselineOffset, originalRange);
-							else
-								modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, original, originalRange);
-						}
+					mauiLabel.LineHeightMultiple = label.LineHeight;
+					mauiLabel.BaselineOffsetWidth = mauiLabel.Bounds.Width;
+					mauiLabel.UpdateLineHeightBaselineOffset(label.LineHeight);
+				}
+			}
+		}
 
-						index = (int)(originalRange.Location + originalRange.Length);
+		internal static void UpdateLineHeightBaselineOffset(this MauiLabel platformLabel, double lineHeight)
+		{
+			if (platformLabel.AttributedText is not { Length: > 0 } attributedText)
+				return;
+
+			NSMutableAttributedString? modAttrText = null;
+			if (attributedText.GetAttribute(LineHeightOriginalBaselineOffsetKey, 0, out _) is not null)
+			{
+				modAttrText = new NSMutableAttributedString(attributedText);
+				var range = new NSRange(0, modAttrText.Length);
+				for (int index = 0; index < modAttrText.Length;)
+				{
+					var original = modAttrText.GetAttribute(LineHeightOriginalBaselineOffsetKey, index, out var originalRange);
+					if (original is not null)
+					{
+						if (original is NSNull)
+							modAttrText.RemoveAttribute(UIStringAttributeKey.BaselineOffset, originalRange);
+						else
+							modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, original, originalRange);
 					}
 
-					modAttrText.RemoveAttribute(LineHeightOriginalBaselineOffsetKey, range);
-					if (label.LineHeight > 1 && IsSingleLine(platformLabel))
-					{
-						// UIKit places glyphs at the bottom of the enlarged line box.
-						var offset = (double)platformLabel.Font.LineHeight * (label.LineHeight - 1) / 2;
-						for (int index = 0; index < modAttrText.Length;)
-						{
-							var original = modAttrText.GetAttribute(UIStringAttributeKey.BaselineOffset, index, out var originalRange);
-							modAttrText.AddAttribute(LineHeightOriginalBaselineOffsetKey, original ?? NSNull.Null, originalRange);
-							var baseline = (original as NSNumber)?.DoubleValue ?? 0;
-							modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, NSNumber.FromDouble(baseline + offset), originalRange);
-							index = (int)(originalRange.Location + originalRange.Length);
-						}
-					}
+					index = (int)(originalRange.Location + originalRange.Length);
 				}
 
+				modAttrText.RemoveAttribute(LineHeightOriginalBaselineOffsetKey, range);
 				platformLabel.AttributedText = modAttrText;
 			}
+
+			if (lineHeight <= 1 || platformLabel.Bounds.Width <= 0 || !IsSingleLine(platformLabel))
+				return;
+
+			modAttrText ??= new NSMutableAttributedString(attributedText);
+			// UIKit places glyphs at the bottom of the enlarged line box.
+			var offset = (double)platformLabel.Font.LineHeight * (lineHeight - 1) / 2;
+			for (int index = 0; index < modAttrText.Length;)
+			{
+				var original = modAttrText.GetAttribute(UIStringAttributeKey.BaselineOffset, index, out var originalRange);
+				modAttrText.AddAttribute(LineHeightOriginalBaselineOffsetKey, original ?? NSNull.Null, originalRange);
+				var baseline = (original as NSNumber)?.DoubleValue ?? 0;
+				modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, NSNumber.FromDouble(baseline + offset), originalRange);
+				index = (int)(originalRange.Location + originalRange.Length);
+			}
+
+			platformLabel.AttributedText = modAttrText;
 		}
 
 		static bool IsSingleLine(UILabel label)
 		{
-			if (label.Lines == 1)
-				return true;
-
 			var width = label.Bounds.Width;
-			if (width <= 0)
+			if (label.Lines == 1)
 				return true;
 
 			var singleLineHeight = label.SizeThatFits(new CoreGraphics.CGSize(nfloat.MaxValue, nfloat.MaxValue)).Height;

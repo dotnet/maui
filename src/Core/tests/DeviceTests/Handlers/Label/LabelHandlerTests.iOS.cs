@@ -164,6 +164,7 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = await CreateHandlerAsync(label);
 			var platformLabel = (MauiLabel)handler.PlatformView;
 
+			await InvokeOnMainThreadAsync(() => handler.PlatformArrange(new Rect(0, 0, 200, 40)));
 			var (initialOffset, initialLineHeight) = await InvokeOnMainThreadAsync(() =>
 				(GetBaselineOffset(platformLabel), (double)platformLabel.Font.LineHeight));
 			Assert.Equal(initialLineHeight / 2, initialOffset, 2);
@@ -184,6 +185,92 @@ namespace Microsoft.Maui.DeviceTests
 
 		static double GetBaselineOffset(MauiLabel label) =>
 			((NSNumber)label.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _)).DoubleValue;
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task UpdatingWrappedLabelLineHeightDoesNotAddBaselineOffset()
+		{
+			var label = new LabelStub
+			{
+				Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+				LineHeight = 1
+			};
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 200, 250));
+
+				label.LineHeight = 3;
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task UpdatingSingleLineLabelAfterArrangeKeepsBaselineCompensation()
+		{
+			var label = new LabelStub { Text = "Short text", LineHeight = 1 };
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 200, 40));
+
+				label.LineHeight = 2;
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task ResizingLabelAcrossWrappingThresholdUpdatesBaselineOffset()
+		{
+			var label = new LabelStub
+			{
+				Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+				LineHeight = 2
+			};
+			var handler = await CreateHandlerAsync(label);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				platformLabel.Bounds = new CoreGraphics.CGRect(0, 0, 0, 0);
+				handler.UpdateValue(nameof(ILabel.LineHeight));
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 600, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				handler.PlatformArrange(new Rect(0, 0, 0, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				handler.PlatformArrange(new Rect(0, 0, 600, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+				Assert.Equal(2, label.LineHeight);
+			});
+		}
 
 		[Theory(DisplayName = "HorizontalTextAlignment adjusts for FlowDirection")]
 		[InlineData(TextAlignment.Start, FlowDirection.LeftToRight, UITextAlignment.Left)]
