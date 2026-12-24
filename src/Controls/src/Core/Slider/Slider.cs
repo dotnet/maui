@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls
 			var slider = (Slider)bindable;
 			var original = (double)value;
 			// Only store the requested value if the user is setting it (not during recoercion)
-			if (!slider._isRecoercing && !(slider.IsApplyingBinding && original == slider.Value))
+			if (!slider._isRecoercing && !(slider.IsApplyingBindingWriteback(ValueProperty) && original == slider.Value))
 			{
 				slider._requestedValue = original;
 				slider._userSetValue = true;

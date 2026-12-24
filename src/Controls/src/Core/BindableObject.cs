@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
+		BindableProperty _applyingBindingWritebackProperty;
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
@@ -579,7 +580,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal bool IsApplyingBinding => _applying;
+		internal bool IsApplyingBindingWriteback(BindableProperty property) =>
+			ReferenceEquals(_applyingBindingWritebackProperty, property);
 
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
@@ -835,9 +837,19 @@ namespace Microsoft.Maui.Controls
 			{
 				if (binding != null && !currentlyApplying)
 				{
+					var previousApplying = _applying;
+					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
 					_applying = true;
-					binding.Apply(true);
-					_applying = false;
+					_applyingBindingWritebackProperty = property;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applyingBindingWritebackProperty = previousApplyingBindingWritebackProperty;
+						_applying = previousApplying;
+					}
 				}
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);

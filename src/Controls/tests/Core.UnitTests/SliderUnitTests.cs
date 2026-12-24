@@ -214,6 +214,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var slider = new Slider
+			{
+				BindingContext = source
+			};
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+
+			Assert.Equal(1, slider.Value);
+
+			source.SetValueWithoutNotification(1);
+			slider.RefreshBindingFromContext(Slider.ValueProperty);
+			slider.Maximum = 500;
+
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
+		public void ValueChangeDuringAnotherPropertyWritebackRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var slider = new Slider
+			{
+				BindingContext = source
+			};
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+			slider.SetBinding(Slider.IsEnabledProperty, new Binding(nameof(ValueBindingSource.IsEnabled), mode: BindingMode.TwoWay));
+
+			slider.IsEnabled = false;
+			slider.Maximum = 500;
+
+			Assert.Equal(1, source.Value);
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
 		public void ValueClampedWhenOnlyRangeChanges()
 		{
 			var slider = new Slider(); // Value defaults to 0
@@ -346,6 +383,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			((ISliderController)slider).SendDragCompleted();
 
 			Assert.True(completed);
+		}
+
+		sealed class ValueBindingSource : BindableObject
+		{
+			readonly double _valueWhenDisabled;
+			bool _isEnabled = true;
+			double _value;
+
+			public ValueBindingSource(double value, double valueWhenDisabled)
+			{
+				_value = value;
+				_valueWhenDisabled = valueWhenDisabled;
+			}
+
+			public bool IsEnabled
+			{
+				get => _isEnabled;
+				set
+				{
+					if (_isEnabled == value)
+						return;
+
+					_isEnabled = value;
+					Value = _valueWhenDisabled;
+					OnPropertyChanged();
+				}
+			}
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					if (_value == value)
+						return;
+
+					_value = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public void SetValueWithoutNotification(double value)
+			{
+				_value = value;
+			}
 		}
 	}
 }
