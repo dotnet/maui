@@ -38,7 +38,20 @@
     <ProjectReference Include="..\..\..\Controls\src\Xaml\Controls.Xaml.csproj" />
     <ProjectReference Include="..\..\..\Controls\src\BindingSourceGen\Controls.BindingSourceGen.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\..\Controls\src\SourceGen\Controls.SourceGen.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Core.csproj" />
+  </ItemGroup>
+  <!-- The item creation benchmarks inflate XAML with the XAML source generator, as apps do by default. -->
+  <ItemGroup>
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="GenKind" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="ManifestResourceName" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TargetPath" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RelativePath" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="Inflator" />
+    <CompilerVisibleProperty Include="Configuration" />
+    <AdditionalFiles Include="Create\*.xaml" GenKind="Xaml" Inflator="SourceGen" TargetPath="%(Filename)%(Extension)"
+                     RelativePath="Create/%(Filename)%(Extension)" ManifestResourceName="Benchmarks.Droid.Create.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="Benchmark" DependsOnTargets="Install">
     <Message Text="Running benchmarks. This might take a while... See 'adb logcat' for realtime progress." Importance="High" />
@@ -83,5 +96,29 @@
     <Exec Command="$(_RebindAdb) pull /sdcard/Android/data/$(ApplicationId)/files/rebind/$(_RebindRun)/. &quot;$(_RebindOutputDir)&quot;" />
     <Error Condition=" !$(_RebindInstrumentation.Contains('INSTRUMENTATION_RESULT: benchmark=passed')) " Text="Rebind benchmark failed. Check $(_RebindOutputDir) and run: adb -s $(Device) logcat -d -s MAUI AndroidRuntime" />
     <Message Text="BenchmarkDotNet Markdown and CSV: $(_RebindOutputDir)/results" Importance="High" />
+  </Target>
+  <!--
+    Runs the item creation suite (CreateBenchmarks) on the device selected with -p:Device=<serial> and copies the
+    BenchmarkDotNet results to $(CreateOutput)/<run>. Optional: -p:CreateFilter=<scenario substring>, -p:CreateOutput=<directory>.
+  -->
+  <Target Name="CreateBenchmark" DependsOnTargets="Install">
+    <Error Condition=" '$(Device)' == '' " Text="Pass the adb serial of the device to use, for example -p:Device=emulator-5554." />
+    <Error Condition=" '$(CreateFilter)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(CreateFilter)', '^[A-Za-z0-9]+$')) " Text="CreateFilter must contain only letters or digits." />
+    <PropertyGroup>
+      <_CreateRun>$([System.Guid]::NewGuid().ToString('N'))</_CreateRun>
+      <CreateOutput Condition=" '$(CreateOutput)' == '' ">$(MSBuildThisFileDirectory)../../../../artifacts/create</CreateOutput>
+      <_CreateOutputDir>$([System.IO.Path]::GetFullPath('$(CreateOutput)/$(_CreateRun)'))</_CreateOutputDir>
+      <_CreateArgs>-e create-run $(_CreateRun)</_CreateArgs>
+      <_CreateArgs Condition=" '$(CreateFilter)' != '' ">$(_CreateArgs) -e create-filter $(CreateFilter)</_CreateArgs>
+      <_CreateAdb>&quot;$([System.IO.Path]::Combine('$(AdbToolPath)', '$(AdbToolExe)'))&quot; $(AdbTarget)</_CreateAdb>
+    </PropertyGroup>
+    <MakeDir Directories="$(_CreateOutputDir)" />
+    <Exec Command="$(_CreateAdb) shell am instrument -w $(_CreateArgs) $(ApplicationId)/com.microsoft.maui.MainInstrumentation" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_CreateInstrumentation" />
+    </Exec>
+    <WriteLinesToFile File="$(_CreateOutputDir)/instrumentation.log" Lines="$(_CreateInstrumentation)" Overwrite="true" />
+    <Exec Command="$(_CreateAdb) pull /sdcard/Android/data/$(ApplicationId)/files/create/$(_CreateRun)/. &quot;$(_CreateOutputDir)&quot;" />
+    <Error Condition=" !$(_CreateInstrumentation.Contains('INSTRUMENTATION_RESULT: benchmark=passed')) " Text="Create benchmark failed. Check $(_CreateOutputDir) and run: adb -s $(Device) logcat -d -s MAUI AndroidRuntime" />
+    <Message Text="BenchmarkDotNet Markdown and CSV: $(_CreateOutputDir)/results" Importance="High" />
   </Target>
 </Project>
