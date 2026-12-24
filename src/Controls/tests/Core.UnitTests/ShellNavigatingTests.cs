@@ -1853,5 +1853,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		ShellNavigatingEventArgs CreateShellNavigatedEventArgs() =>
 			new ShellNavigatingEventArgs("..", "../newstate", ShellNavigationSource.Push, true);
+
+		// dotnet/maui#13538
+		[Fact]
+		public Task GoToAsyncFromAnotherThreadRunsOnTheMainThread() => Maui.UnitTests.DispatcherTest.Run(async () =>
+		{
+			var onMainThread = false;
+			var dispatched = 0;
+			Maui.UnitTests.DispatcherProviderStubOptions.IsInvokeRequired = () => !onMainThread;
+			Maui.UnitTests.DispatcherProviderStubOptions.InvokeOnMainThread = action =>
+			{
+				dispatched++;
+				onMainThread = true;
+				action();
+				onMainThread = false;
+			};
+
+			onMainThread = true;
+			var shell = new Shell();
+			var one = new ShellItem { Route = "one" };
+			var two = new ShellItem { Route = "two" };
+			one.Items.Add(MakeSimpleShellSection("tabone", "content"));
+			two.Items.Add(MakeSimpleShellSection("tabtwo", "content"));
+			shell.Items.Add(one);
+			shell.Items.Add(two);
+			_ = new Window { Page = shell };
+			var navigatingOnMainThread = false;
+			shell.Navigating += (_, _) => navigatingOnMainThread = onMainThread;
+			onMainThread = false;
+			dispatched = 0;
+
+			await shell.GoToAsync("//two/tabtwo");
+
+			Assert.Equal(1, dispatched);
+			Assert.True(navigatingOnMainThread);
+			Assert.Equal("//two/tabtwo/content", shell.CurrentState.Location.ToString());
+		});
 	}
 }
