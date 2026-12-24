@@ -879,13 +879,15 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false, registryDown = false, githubLimited = false;
+              let rateLimited = false, registryDown = false, githubLimited = false, authFailed = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
                   if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$|400 The requested model is not supported/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
+                  // Copilot intermittently rejects a valid pool token (HTTP 401) before the agent starts: it recovers within minutes.
+                  if (/Copilot authentication failed through the gh-aw API proxy \(HTTP 401|Authentication failed with provider at \S+ \(HTTP 401\)/.test(log)) authFailed = true;
                   // GitHub's secondary rate limit on content creation, when it is the only reason safe outputs failed.
                   const rejected = log.match(/✗ Message \d+ \([a-z_]+\) failed:[^\n]*/g) || [];
                   if (job.name === 'safe_outputs') githubLimited = rejected.length > 0 && rejected.every(l => /"code":"abuse"|secondary rate limit/.test(l));
@@ -893,14 +895,14 @@ jobs:
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:|^Authentication failed with provider .*\(HTTP 401\)/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited, authFailed };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -1017,6 +1019,7 @@ jobs:
             // A Copilot API rate limit (429) clears on its own; retrying at once just hits it again.
             const errors = jobFailed ? await collectErrors() : { text: incomplete.replace(/```/g, "'''"), rateLimited: false };
             const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
+            const authFailed = process.env.AGENT_RESULT === 'failure' && errors.authFailed;
             const loopStart = process.env.LOOP_START || '';
             // The agent's container images could not be pulled: the round never started, so wait for ghcr.io like a rate limit.
             if (failed && !rateLimited && process.env.AGENT_RESULT === 'failure' && errors.registryDown && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
@@ -1039,6 +1042,17 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: moved ? '' : process.env.OPUS_RUN || '' } });
               return core.info(`#${number}: GitHub rate limited the replies; the loop continues.`);
+            }
+            // Copilot rejecting the token (HTTP 401) before the round started is not a failure of the step: wait it out too.
+            if (failed && authFailed && !rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for Copilot authentication', 'Copilot rejected the fix round\'s token (HTTP 401) before the round started. This clears on its own, so the loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: Copilot rejected the token; trying again.`);
             }
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
