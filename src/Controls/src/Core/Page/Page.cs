@@ -560,10 +560,37 @@ namespace Microsoft.Maui.Controls
 
 		bool? _hasBackButtonPressedOverride;
 
+		/// <summary>
+		/// Whether an app or third-party type overrides <see cref="OnBackButtonPressed"/>. Types in this assembly don't
+		/// override it (their behavior lives in <see cref="OnFrameworkBackButtonPressed"/>), so any override is external.
+		/// </summary>
+		/// <remarks>
+		/// Delegates bound to the same page are equal exactly when the virtual call resolves to <see cref="Page"/>'s own
+		/// implementation. This avoids <c>Delegate.Method</c>, whose first call on Native AOT builds a reverse lookup of
+		/// every method entry point in the app (about 1.4 MB).
+		/// </remarks>
 		internal bool HasBackButtonPressedOverride =>
-			_hasBackButtonPressedOverride ??=
-				new Func<bool>(OnBackButtonPressed).Method.DeclaringType is Type declaringType &&
-				declaringType.Assembly != typeof(Page).Assembly;
+			_hasBackButtonPressedOverride ??= ComputeHasBackButtonPressedOverride();
+
+		bool ComputeHasBackButtonPressedOverride()
+		{
+			if (GetType() == typeof(Page))
+				return false;
+
+			if (CreatePageOnBackButtonPressed() is Func<bool> pageImplementation)
+				return !new Func<bool>(OnBackButtonPressed).Equals(pageImplementation);
+
+			// Only types outside this assembly that derive from Page directly get here; none can supply a
+			// non-virtual delegate to Page's implementation, so fall back to reflection.
+			return new Func<bool>(OnBackButtonPressed).Method.DeclaringType != typeof(Page);
+		}
+
+		/// <summary>
+		/// Returns a non-virtual delegate to <see cref="Page.OnBackButtonPressed"/> bound to this page, or <see langword="null"/>
+		/// when it can't be created. Every type in this assembly that derives from <see cref="Page"/> directly overrides it with
+		/// <c>base.OnBackButtonPressed</c>.
+		/// </summary>
+		private protected virtual Func<bool> CreatePageOnBackButtonPressed() => null;
 
 		/// <summary>
 		/// Lays out the child elements when the layout is invalidated.
@@ -592,7 +619,14 @@ namespace Microsoft.Maui.Controls
 		/// <para>Application developers can override this method to provide behavior when the back button is pressed. 
 		/// When overridden to handle or cancel the navigation yourself, this method should return <see langword="true"/>.</para>
 		/// </remarks>
-		protected virtual bool OnBackButtonPressed()
+		protected virtual bool OnBackButtonPressed() => OnFrameworkBackButtonPressed();
+
+		/// <summary>
+		/// The framework's back button behavior for this page type. Types in this assembly override this instead of
+		/// <see cref="OnBackButtonPressed"/>, so that <see cref="HasBackButtonPressedOverride"/> can tell app overrides apart
+		/// without reflection.
+		/// </summary>
+		private protected virtual bool OnFrameworkBackButtonPressed()
 		{
 			if (RealParent is BaseShellItem || RealParent is Shell)
 				return false;

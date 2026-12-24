@@ -477,7 +477,9 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Color>)IconColorProperty, value);
 		}
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (CurrentPage.SendBackButtonPressed())
 				return true;
@@ -488,7 +490,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		void SendNavigated(Page previousPage, NavigationType navigationType)

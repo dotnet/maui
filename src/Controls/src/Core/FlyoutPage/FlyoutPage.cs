@@ -243,7 +243,9 @@ namespace Microsoft.Maui.Controls
 			base.OnDisappearing();
 		}
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (IsPresented)
 			{
@@ -265,7 +267,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		protected override void OnParentSet()

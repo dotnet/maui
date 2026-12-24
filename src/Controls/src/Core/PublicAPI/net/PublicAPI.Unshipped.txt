@@ -685,3 +685,7 @@ static Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<TConverter>
 Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.get -> bool
 Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.set -> void
 ~static readonly Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtlProperty -> Microsoft.Maui.Controls.BindableProperty
+*REMOVED*override Microsoft.Maui.Controls.FlyoutPage.OnBackButtonPressed() -> bool
+*REMOVED*override Microsoft.Maui.Controls.MultiPage<T>.OnBackButtonPressed() -> bool
+*REMOVED*override Microsoft.Maui.Controls.NavigationPage.OnBackButtonPressed() -> bool
+*REMOVED*override Microsoft.Maui.Controls.Shell.OnBackButtonPressed() -> bool
