@@ -492,14 +492,16 @@ flowchart TD
     M -- "conflicts only under src/" --> A["One-shot MAUI Autopilot round (GPT-6.2 Sol),<br/>resolve-conflicts mode"]
     M -- "conflicts outside src/" --> U["s/conflicts-unresolved"]
     A --> P
-    P -- "yes" --> F["force-push with lease: s/conflicts-resolved"]
+    P -- "yes" --> F["force-push with lease,<br/>conflicts labels removed"]
     P -- "no" --> FU["[autopilot] follow-up PR, original superseded and closed"]
 ```
 
 - **Eligible automatically:** open (drafts included), targeting `main` or `net11`, updated in the last 30 days
   (`vars.AUTOPILOT_CONFLICTS_STALE_DAYS`), not by a bot (Autopilot's own `autopilot/pr-<n>` follow-ups excepted),
   not running an Autopilot loop (the loop resolves conflicts first) and not superseded. Every author is handled. A head that
-  couldn't be resolved isn't tried again until it changes or a maintainer comments `/review resolve-conflicts`.
+  couldn't be resolved is tried again whenever its target branch has moved since that attempt (a push to it, or the
+  hourly sweep), when the head changes, or when a maintainer comments `/review resolve-conflicts`. Resolution can run
+  on the same PR any number of times.
 - **Without AI first.** Each PR commit is replayed onto the latest target branch with `git merge-tree`, keeping its
   author, date and message. `PublicAPI.Unshipped.txt` conflicts are combined as in Autopilot's conflicts round (the
   base's entries, plus the PR's added ones, minus its removed ones). If a commit conflicts on its own, or the PR has
@@ -515,13 +517,14 @@ flowchart TD
   force-pushed with `AUTOPILOT_PUSH_TOKEN`, with a lease on the head that was evaluated, so CI and the readiness gate
   run on the new commit. Otherwise its net change continues in an `[autopilot]` follow-up PR from `autopilot/pr-<n>`
   (`s/autopilot-replacement-pr`), and the original is superseded and closed, as Autopilot does.
-- **Labels**, each with a `Merge conflicts` (or `MAUI Autopilot`) comment that explains it:
+- **Labels** only mark a PR that has merge conflicts now, each with a `Merge conflicts` (or `MAUI Autopilot`)
+  comment that explains it. A resolved PR gets a `Merge conflicts — Resolved` comment and no label, and each sweep
+  removes `s/conflicts-unresolved` from PRs that no longer conflict:
 
   | Label | Meaning |
   |---|---|
-  | `s/conflicts-resolving` | The resolve-conflicts Autopilot round is running |
-  | `s/conflicts-resolved` | The PR was rebased onto its latest target branch; the comment says how |
-  | `s/conflicts-unresolved` | The conflicts couldn't be resolved automatically; the comment says why |
+  | `s/conflicts-resolving` | The PR conflicts, and the resolve-conflicts Autopilot round is running |
+  | `s/conflicts-unresolved` | The PR conflicts, and the last attempt couldn't resolve it; the comment says why |
 
 - **Readiness and Autopilot.** The readiness gate still skips conflicting PRs and ignores the resolve-conflicts
   loop's labels and comments, so it tests the rebased commit. `/review autopilot` keeps resolving conflicts as its
