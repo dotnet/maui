@@ -8,7 +8,6 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using Windows.Foundation;
@@ -180,11 +179,7 @@ namespace Microsoft.Maui.Platform
 			AppTitleBarContentControl = (ContentControl?)GetTemplateChild("AppTitleBarContentControl") ??
 				AppTitleBarContainer.GetDescendantByName<ContentControl>("AppTitleBarContentControl");
 
-			SetBinding(WindowTitleForegroundProperty, new Binding
-			{
-				Source = AppTitleBarContainer,
-				Path = new PropertyPath(nameof(Control.Foreground))
-			});
+			SyncWindowTitleForeground();
 
 			if (AppTitleBarContentControl != null)
 			{
@@ -198,6 +193,14 @@ namespace Microsoft.Maui.Platform
 			OnApplyTemplateFinished?.Invoke(this, EventArgs.Empty);
 
 			UpdateAppTitleBarMargins();
+		}
+
+		internal void SyncWindowTitleForeground()
+		{
+			if (AppTitleBarContainer is Control container)
+			{
+				WindowTitleForeground = container.Foreground;
+			}
 		}
 
 		void OnAppTitleBarContainerLoaded(object sender, RoutedEventArgs e)
