@@ -1,5 +1,6 @@
 using System;
 
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -478,9 +479,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false, 150)]
-		[InlineData(true, 100)]
-		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool replaceSource, double expected)
+		[InlineData(false, false, 150)]
+		[InlineData(false, true, 100)]
+		[InlineData(true, false, 150)]
+		[InlineData(true, true, 100)]
+		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool compiled, bool replaceSource, double expected)
 		{
 			var source = new ValueBindingSource(150, 100);
 			var replacement = new ValueBindingSource(100, 100);
@@ -492,7 +495,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					viewModel.SelectedItem = replacement;
 			};
 
-			stepper.SetBinding(Stepper.ValueProperty, new Binding("SelectedItem.Value"));
+			BindingBase binding = compiled
+				? new TypedBinding<ValueBindingSource, double>(
+					static vm => (vm.SelectedItem.Value, true),
+					static (vm, value) => vm.SelectedItem.Value = value,
+					new[]
+					{
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm, nameof(ValueBindingSource.SelectedItem)),
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm.SelectedItem, nameof(ValueBindingSource.Value))
+					})
+				: new Binding("SelectedItem.Value");
+			stepper.SetBinding(Stepper.ValueProperty, binding);
 
 			Assert.Equal(100, source.Value);
 			Assert.Same(replaceSource ? replacement : source, viewModel.SelectedItem);
