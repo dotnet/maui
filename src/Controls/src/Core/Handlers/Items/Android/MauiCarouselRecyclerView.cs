@@ -1167,18 +1167,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// I found that "AtMost" also causes this behavior so
 			// that's why I'm turning "AtMost" into "Exactly"
-			if (MeasureSpec.GetMode(widthMeasureSpec) == MeasureSpecMode.AtMost)
+			if (MeasureSpecExtensions.GetMode(widthMeasureSpec) == MeasureSpecMode.AtMost)
 			{
 				widthMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(widthMeasureSpec.GetSize());
 			}
 
-			if (MeasureSpec.GetMode(heightMeasureSpec) == MeasureSpecMode.AtMost)
+			if (MeasureSpecExtensions.GetMode(heightMeasureSpec) == MeasureSpecMode.AtMost)
 			{
 				heightMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(heightMeasureSpec.GetSize());
 			}
 
-			if (MeasureSpec.GetMode(widthMeasureSpec) == MeasureSpecMode.Unspecified ||
-				MeasureSpec.GetMode(heightMeasureSpec) == MeasureSpecMode.Unspecified)
+			if (MeasureSpecExtensions.GetMode(widthMeasureSpec) == MeasureSpecMode.Unspecified ||
+				MeasureSpecExtensions.GetMode(heightMeasureSpec) == MeasureSpecMode.Unspecified)
 			{
 				if (ItemsViewAdapter.ItemCount > 0)
 				{

@@ -246,10 +246,10 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// determine the total client area available for BOTH the icon AND text to fit
-			var availableWidth = MeasureSpec.GetMode(widthMeasureSpec) == MeasureSpecMode.Unspecified
+			var availableWidth = MeasureSpecExtensions.GetMode(widthMeasureSpec) == MeasureSpecMode.Unspecified
 				? int.MaxValue
 				: MeasureSpec.GetSize(widthMeasureSpec);
-			var availableHeight = MeasureSpec.GetMode(heightMeasureSpec) == MeasureSpecMode.Unspecified
+			var availableHeight = MeasureSpecExtensions.GetMode(heightMeasureSpec) == MeasureSpecMode.Unspecified
 				? int.MaxValue
 				: MeasureSpec.GetSize(heightMeasureSpec);
 

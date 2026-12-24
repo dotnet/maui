@@ -54,8 +54,8 @@ namespace Microsoft.Maui
 			var deviceIndependentWidth = widthMeasureSpec.ToDouble(context);
 			var deviceIndependentHeight = heightMeasureSpec.ToDouble(context);
 
-			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 
 			measureFunc ??= virtualView.Measure;
 			var measure = measureFunc(deviceIndependentWidth, deviceIndependentHeight);

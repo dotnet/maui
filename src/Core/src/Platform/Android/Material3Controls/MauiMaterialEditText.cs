@@ -36,7 +36,7 @@ public class MauiMaterialEditText : TextInputEditText
 
 	protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 	{
-		var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+		var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 		var heightSize = MeasureSpec.GetSize(heightMeasureSpec);
 
 		if (heightMode == MeasureSpecMode.AtMost && heightSize > 0 && MaxLines == 1)
@@ -69,7 +69,7 @@ public class MauiMaterialTextInputLayout : TextInputLayout
 	protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 	{
 		// Get the measure spec mode and size
-		var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
+		var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
 		var widthSize = MeasureSpec.GetSize(widthMeasureSpec);
 
 		// If we have an AtMost constraint with a specific size, treat it as Exactly
