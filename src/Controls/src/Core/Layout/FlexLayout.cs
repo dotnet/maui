@@ -502,16 +502,53 @@ namespace Microsoft.Maui.Controls
 		// And we need to disable the public API analyzer briefly, because it doesn't understand hiding.
 		new public Graphics.Size CrossPlatformMeasure(double widthConstraint, double heightConstraint)
 		{
-			if (_root == null)
+			if (_root is null)
+			{
 				return Graphics.Size.Zero;
+			}
 
 			var layoutManager = _layoutManager ??= CreateLayoutManager();
 
+			Graphics.Size result;
 			InMeasureMode = true;
-			var result = layoutManager.Measure(widthConstraint, heightConstraint);
-			InMeasureMode = false;
+			try
+			{
+				result = layoutManager.Measure(widthConstraint, heightConstraint);
+			}
+			finally
+			{
+				InMeasureMode = false;
+			}
+
+			MeasureNestedFlexLayouts();
 
 			return result;
+		}
+
+		void MeasureNestedFlexLayouts()
+		{
+			if (_root is not { } root)
+			{
+				return;
+			}
+
+			var itemBounds = (IFlexLayoutItemBounds)this;
+			for (int i = 0; i < Count; i++)
+			{
+				var child = this[i];
+				if (child is not FlexLayout nested || nested._root?.Parent != root || !nested.IsVisible)
+				{
+					continue;
+				}
+
+				// The engine lays out the nested item's children but does not measure the view
+				// itself. Use the same margin-inclusive slot as Arrange once flex sizing is done.
+				var bounds = itemBounds.GetFlexItemBounds(child);
+				var margin = child.Margin;
+				child.Measure(
+					Math.Max(bounds.Width, margin.HorizontalThickness),
+					Math.Max(bounds.Height, margin.VerticalThickness));
+			}
 		}
 
 		internal bool InMeasureMode { get; set; }
