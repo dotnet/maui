@@ -21,6 +21,7 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using ItemViewType = Microsoft.Maui.Controls.Handlers.Items.ItemViewType;
 using MotionEvent = Android.Views.MotionEvent;
 using MotionEventActions = Android.Views.MotionEventActions;
 using ScrollView = Microsoft.Maui.Controls.ScrollView;
@@ -39,6 +40,8 @@ namespace Microsoft.Maui.DeviceTests
 			var collectionView = new CollectionView
 			{
 				ItemsSource = items,
+				HeightRequest = 300,
+				VerticalOptions = LayoutOptions.Start,
 				ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 50 }),
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
 			};
@@ -65,10 +68,65 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.Footer = null;
 				await AssertEventually(() => !recyclerView.HasPendingAdapterUpdates);
 
+				Assert.Same(adapter, recyclerView.GetAdapter());
 				Assert.Equal(items.Count, adapter.ItemCount);
 				Assert.Equal(anchor, layout.FindFirstVisibleItemPosition());
 				Assert.Equal(offset, recyclerView.ComputeVerticalScrollOffset());
 			});
+		}
+
+		[Fact]
+		public async Task ClearingFooterBeforeObservableEnumerableAppendIsPublishedRebuildsAdapter()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 40));
+			var collectionView = new CollectionView
+			{
+				Footer = new Label { Text = "Loading" },
+				ItemsSource = new ObservableEnumerable(items),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+			items.CollectionChanged += (_, _) => collectionView.Footer = null;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				Assert.Equal(41, adapter.ItemCount);
+				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(40));
+
+				using var removals = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					items.Add(40);
+
+					Assert.Empty(removals.Removals);
+					Assert.Null(collectionView.Footer);
+					var updatedAdapter = recyclerView.GetAdapter();
+					Assert.NotSame(adapter, updatedAdapter);
+					Assert.Equal(41, updatedAdapter.ItemCount);
+					Assert.NotEqual(ItemViewType.Footer, updatedAdapter.GetItemViewType(40));
+				}
+				finally
+				{
+					// A rebuild disposes the old adapter and its observers.
+					if (ReferenceEquals(adapter, recyclerView.GetAdapter()))
+						adapter.UnregisterAdapterDataObserver(removals);
+				}
+			});
+		}
+
+		sealed class ObservableEnumerable(ObservableCollection<int> items) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => items.CollectionChanged += value;
+				remove => items.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => items.GetEnumerator();
 		}
 
 		[Fact]

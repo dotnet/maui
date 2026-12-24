@@ -1,5 +1,7 @@
 ﻿#nullable disable
 using System;
+using System.Collections;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Android.Content;
 using AndroidX.RecyclerView.Widget;
@@ -64,7 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				bool hadFooter = ItemsSource.HasFooter;
 				if (hadFooter != (ItemsView.Footer is not null) && GetRecyclerViewForFooterUpdate() is not null)
 				{
-					// The mapper will publish the structural change on the attached adapter.
+					// Leave the previous footer state for the mapper to publish or rebuild.
 					return;
 				}
 
@@ -96,6 +98,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool IItemsViewFooterUpdater.TryUpdateFooterInPlace()
 		{
 			if (ItemsSource.HasFooter == (ItemsView.Footer is not null) || GetRecyclerViewForFooterUpdate() is not { } recyclerView)
+				return false;
+
+			// Observable non-list sources are read live and may have changed before notifying the adapter.
+			if (ItemsView.ItemsSource is INotifyCollectionChanged and not IList)
 				return false;
 
 			// A SimpleViewHolder is created with the footer content and cannot bind a new footer.
