@@ -82,6 +82,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_footerTemplateSeen = true;
 			}
 
+			// Footer added/removed in place preserves the RecyclerView scroll anchor (KeepScrollOffset).
+			if (!isHeader && adapter is IItemsViewFooterUpdater footerUpdater && footerUpdater.TryUpdateFooterInPlace())
+			{
+				return;
+			}
+
 			if (hasHeaderOrFooter != exists)
 			{
 				// Header/footer was added or removed - item positions shift, so the adapter needs a full rebuild.
