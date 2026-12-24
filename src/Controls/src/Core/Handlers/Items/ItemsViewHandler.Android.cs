@@ -26,6 +26,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void DisconnectHandler(RecyclerView platformView)
 		{
+			_firstScreenLimitedView = null;
+			_firstScreenState = FirstScreenNone;
 			base.DisconnectHandler(platformView);
 			(platformView as IMauiRecyclerView<TItemsView>)?.TearDownOldElement(VirtualView);
 		}
@@ -63,7 +65,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_firstScreenState == FirstScreenPending)
 			{
-				LimitLayoutToFirstScreen((int)Context.ToPixels(frame.Y), (int)height);
+				frame = LimitFrameToFirstScreen(frame);
 			}
 
 			base.PlatformArrange(frame);
@@ -74,17 +76,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const int FirstScreenDone = 2;
 
 		int _firstScreenState;
-		int _firstScreenPaddingBottom;
-		bool _firstScreenClipToPadding;
-		bool _firstScreenCompletionPosted;
+		RecyclerView _firstScreenLimitedView;
+		Size _firstScreenSize;
+		double _firstScreenWidthConstraint;
 
 		// A vertical list measured with an unbounded height (e.g. inside a ScrollView) would realize every item
-		// before the first frame. Until the list has been laid out once, measure only one screen of items and
-		// estimate the rest; the remaining items are realized right after the first frame, off screen.
+		// before the first frame. Until the list has been laid out once, measure only a few items and estimate
+		// the total height; the items below the visible part of the window are realized right after the first frame.
 		bool TryMeasureFirstScreen(double widthConstraint, double heightConstraint, out Size size)
 		{
 			size = default;
-			var platformView = PlatformView;
+			var platformView = (RecyclerView)((IElementHandler)this).PlatformView;
 			IView virtualView = VirtualView;
 
 			if (_firstScreenState == FirstScreenDone || !double.IsInfinity(heightConstraint) || platformView is null || virtualView is null)
@@ -98,7 +100,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 
-			if (GetItemsLayout() is not ItemsLayout { Orientation: ItemsLayoutOrientation.Vertical }
+			if (_firstScreenLimitedView is not null)
+			{
+				// Keep the estimate while the first screen is pending, unless the width changed.
+				if (widthConstraint == _firstScreenWidthConstraint)
+				{
+					size = _firstScreenSize;
+					return true;
+				}
+
+				_firstScreenLimitedView = null;
+				_firstScreenState = FirstScreenDone;
+				return false;
+			}
+
+			if (virtualView is CarouselView
+				|| GetItemsLayout() is not LinearItemsLayout { Orientation: ItemsLayoutOrientation.Vertical }
+				|| platformView.GetLayoutManager() is not LinearLayoutManager layoutManager
+				|| platformView is not IFirstLayoutDeferralTarget { PositionsFirstLayout: false }
 				|| platformView.GetAdapter() is not { } adapter || adapter is EmptyViewAdapter || adapter.ItemCount < 2)
 			{
 				return false;
@@ -115,86 +134,94 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var packed = PlatformInterop.MeasureAndGetWidthAndHeight(platformView,
 				widthSpec, global::Android.Views.MeasureSpecMode.AtMost.MakeMeasureSpec(Math.Max(1, screenHeight / 4)));
 			var measuredWidth = (int)(packed >> 32);
-			var measuredHeight = (int)(packed & 0xffffffffL);
 
-			var realized = platformView.GetLayoutManager()?.ChildCount ?? 0;
+			var realized = layoutManager.ChildCount;
 			var itemCount = adapter.ItemCount;
 
 			if (realized == 0 || realized >= itemCount)
 			{
-				// Everything fits in one screen: this is the exact size.
-				if (_firstScreenState == FirstScreenPending)
-				{
-					CompleteFirstScreen();
-				}
+				// Everything fits in the sampled height, so the regular measure is exact and cheap.
+				_firstScreenState = FirstScreenDone;
+				return false;
+			}
 
+			// The measured height is clamped to the sampled height while the last realized item usually extends
+			// past it, so estimate from the realized items' own bounds (including item spacing decorations).
+			var first = layoutManager.GetChildAt(0);
+			var last = layoutManager.GetChildAt(realized - 1);
+			var realizedHeight = layoutManager.GetDecoratedBottom(last) - layoutManager.GetDecoratedTop(first);
+			if (realizedHeight <= 0)
+			{
 				_firstScreenState = FirstScreenDone;
 				return false;
 			}
 
 			_firstScreenState = FirstScreenPending;
-			var estimatedHeight = (int)Math.Ceiling((double)measuredHeight * itemCount / realized);
+			var estimatedHeight = platformView.PaddingTop + platformView.PaddingBottom
+				+ (int)Math.Ceiling((double)realizedHeight * itemCount / realized);
 			size = Context.FromPixels(measuredWidth, estimatedHeight);
+			_firstScreenSize = size;
+			_firstScreenWidthConstraint = widthConstraint;
 			return true;
 		}
 
-		void LimitLayoutToFirstScreen(int frameTop, int frameHeight)
+		// The layout manager realizes items for the whole height it is laid out with, so lay the platform view out
+		// with only the part of the estimated frame that can be on screen. Layouts keep the estimated frame.
+		Rect LimitFrameToFirstScreen(Rect frame)
 		{
 			var platformView = PlatformView;
 
-			// Fill only the part of the list that can be on screen; parents are already positioned during layout.
+			if (platformView is IFirstLayoutDeferralTarget { PositionsFirstLayout: true })
+			{
+				// A scroll requested after the measure needs the whole list; measure it for real instead.
+				_firstScreenLimitedView = null;
+				_firstScreenState = FirstScreenDone;
+				(VirtualView as IView)?.InvalidateMeasure();
+				return frame;
+			}
+
 			var windowHeight = platformView.RootView?.Height ?? 0;
 			if (windowHeight <= 0)
 			{
-				windowHeight = Context.Resources?.DisplayMetrics?.HeightPixels ?? frameHeight;
+				windowHeight = Context.Resources?.DisplayMetrics?.HeightPixels ?? 0;
 			}
 
-			var top = frameTop;
-			if (platformView.Parent is global::Android.Views.View parent)
+			// The frame is relative to the parent of the outermost platform view (a wrapper view when one exists).
+			var top = (int)Context.ToPixels(frame.Y);
+			var outermostView = (((IViewHandler)this).ContainerView as global::Android.Views.View) ?? platformView;
+			if (outermostView.Parent is global::Android.Views.View parent)
 			{
 				var location = new int[2];
 				parent.GetLocationInWindow(location);
 				top += location[1];
 			}
 
-			var visible = Math.Clamp(windowHeight - top, 0, frameHeight);
-
-			if (!_firstScreenCompletionPosted)
+			if (_firstScreenLimitedView is null)
 			{
-				_firstScreenCompletionPosted = true;
-				_firstScreenPaddingBottom = platformView.PaddingBottom;
-				_firstScreenClipToPadding = platformView.ClipToPadding;
-				platformView.SetClipToPadding(false);
-				platformView.Post(CompleteFirstScreen);
+				_firstScreenLimitedView = platformView;
+				platformView.Post(() =>
+				{
+					if (ReferenceEquals(_firstScreenLimitedView, platformView) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
+					{
+						CompleteFirstScreen();
+					}
+				});
 			}
 
-			// The layout manager fills only the space inside the padding, so pad out the estimated remainder.
-			var extra = frameHeight - visible;
-			if (platformView.PaddingBottom != _firstScreenPaddingBottom + extra)
-			{
-				platformView.SetPadding(platformView.PaddingLeft, platformView.PaddingTop, platformView.PaddingRight, _firstScreenPaddingBottom + extra);
-			}
+			var visibleHeight = Context.FromPixels(Math.Max(0, windowHeight - top));
+			return visibleHeight < frame.Height ? new Rect(frame.X, frame.Y, frame.Width, visibleHeight) : frame;
 		}
 
 		void CompleteFirstScreen()
 		{
-			if (_firstScreenState == FirstScreenDone && !_firstScreenCompletionPosted)
-			{
-				return;
-			}
-
 			_firstScreenState = FirstScreenDone;
-
-			if (_firstScreenCompletionPosted)
+			if (_firstScreenLimitedView is IFirstLayoutDeferralTarget recyclerView)
 			{
-				_firstScreenCompletionPosted = false;
-				if (PlatformView is { } platformView)
-				{
-					platformView.SetClipToPadding(_firstScreenClipToPadding);
-					platformView.SetPadding(platformView.PaddingLeft, platformView.PaddingTop, platformView.PaddingRight, _firstScreenPaddingBottom);
-				}
+				// Only the height changes from the limited to the real size; the realized items' measures stay valid.
+				recyclerView.KeepItemMeasuresOnNextHeightChange();
 			}
 
+			_firstScreenLimitedView = null;
 			(VirtualView as IView)?.InvalidateMeasure();
 		}
 
