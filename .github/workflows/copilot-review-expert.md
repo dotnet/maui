@@ -231,7 +231,7 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false, registryDown = false, modelDown = false;
+              let rateLimited = false, registryDown = false, modelDown = false, authFailed = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
@@ -240,18 +240,20 @@ jobs:
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
                   // Copilot briefly rejects a model it serves ("400 The requested model is not supported"): an outage, not a review failure.
                   if (/400 The requested model is not supported/.test(log)) modelDown = true;
+                  // Copilot intermittently rejects a valid pool token (HTTP 401) before the agent starts: it recovers within minutes.
+                  if (/Copilot authentication failed through the gh-aw API proxy \(HTTP 401|Authentication failed with provider at \S+ \(HTTP 401\)/.test(log)) authFailed = true;
                   for (const raw of log.split('\n')) {
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:|^Authentication failed with provider .*\(HTTP 401\)/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, modelDown };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, modelDown, authFailed };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -302,6 +304,16 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
               return core.info(`#${number}: model unavailable; trying again.`);
+            }
+            if (errors.authFailed && !rateLimited && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for Copilot authentication', 'Copilot rejected the review\'s token (HTTP 401) before the review started. This clears on its own, so the loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+              return core.info(`#${number}: Copilot rejected the token; trying again.`);
             }
             if (rateLimited && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
               await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
