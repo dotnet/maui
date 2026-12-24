@@ -27,13 +27,16 @@ const MARK = '<!-- autopilot-conflicts -->';
 const MODE_MARK = '<!-- maui-expert-autopilot-mode: resolve-conflicts -->';
 const HEAD_RE = /<!-- autopilot-conflicts-head: ([0-9a-f]{40}) -->/;
 const REQUESTER_RE = /<!-- autopilot-conflicts-requester: ([A-Za-z0-9][A-Za-z0-9-]*) -->/;
-// An automatic run doesn't try a head it couldn't resolve again; a new commit or /review resolve-conflicts does.
+// An automatic run tries a head it couldn't resolve again once the target branch has moved since that attempt; a new
+// commit or /review resolve-conflicts always does.
 const FAILED = head => `<!-- autopilot-conflicts-failed: ${head} -->`;
+// Labels only mark a PR that has merge conflicts now; a resolved PR has none of them.
 const LABELS = {
   resolving: ['s/conflicts-resolving', 'FBCA04', 'MAUI Autopilot is resolving this PR\'s merge conflicts'],
-  resolved: ['s/conflicts-resolved', '0E8A16', 'Merge conflicts resolved: the PR was rebased onto its latest target branch'],
-  unresolved: ['s/conflicts-unresolved', 'B60205', 'The merge conflicts could not be resolved automatically; see the PR comment'],
+  unresolved: ['s/conflicts-unresolved', 'B60205', 'This PR has merge conflicts that could not be resolved automatically; see the PR comment'],
 };
+// Removed from PRs that no longer conflict, including the retired s/conflicts-resolved.
+const ALL_LABELS = [...Object.values(LABELS).map(([n]) => n), 's/conflicts-resolved'];
 const RUNNING = 's/autopilot-running';
 const MAX_LOOPS = 20;
 const API = /(^|\/)PublicAPI\.Unshipped\.txt$/;
@@ -47,7 +50,7 @@ const listComments = (github, repo, number) => github.paginate(github.rest.issue
 // Only one label of this workflow at a time; `null` removes them all.
 async function setLabel(github, repo, pr, key) {
   const names = (pr.labels || []).map(l => l.name || l);
-  for (const [name] of Object.values(LABELS).filter(([n]) => n !== LABELS[key]?.[0] && names.includes(n)))
+  for (const name of ALL_LABELS.filter(n => n !== LABELS[key]?.[0] && names.includes(n)))
     await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name }).catch(() => {});
   if (!key) return;
   const [name, color, description] = LABELS[key];
@@ -66,7 +69,8 @@ async function hideOld(github, repo, number) {
 /**
  * For maui-expert-autopilot's resolve-conflicts mode: the next step of the one-shot loop.
  * Conflicting and not yet tried on this head: a conflicts round. Still conflicting after a round moved the head, or no
- * longer conflicting: stop with s/conflicts-unresolved or s/conflicts-resolved (the note is posted by the loop).
+ * longer conflicting: stop with s/conflicts-unresolved, or without a conflicts label (the note is posted by the loop).
+ * When the target branch moved during the round, the next push or hourly sweep tries again.
  */
 async function decide({ github, repo, pr, conflicting, requester }) {
   const comments = await listComments(github, repo, pr.number);
@@ -77,13 +81,14 @@ async function decide({ github, repo, pr, conflicting, requester }) {
     if (!startHead || startHead === pr.head.sha) return { stage: 'fix', source: 'conflicts', note: '' };
     await setLabel(github, repo, pr, 'unresolved');
     return { stage: 'stop', source: '', note: `## Merge conflicts \u2014 Not resolved\n\n${ping(requester)}\u274c The PR still conflicts with ${base} after MAUI Autopilot's conflicts round. ` +
-      `Resolve the remaining conflicts and push, or comment \`/review resolve-conflicts\` to try again.\n\nLabel: \`${LABELS.unresolved[0]}\`\n\n${FAILED(pr.head.sha)}` };
+      `If ${base} moved during the round, conflict resolution runs again automatically when ${base} moves next or in the hourly sweep. ` +
+      `Otherwise resolve the remaining conflicts and push, or comment \`/review resolve-conflicts\` to try again.\n\nLabel: \`${LABELS.unresolved[0]}\`\n\n${FAILED(pr.head.sha)}` };
   }
-  await setLabel(github, repo, pr, 'resolved');
+  await setLabel(github, repo, pr, null);
   const moved = startHead && startHead !== pr.head.sha;
   return { stage: 'done', source: '', note: `## Merge conflicts \u2014 Resolved\n\n${ping(requester)}` +
     (moved ? `MAUI Autopilot resolved the merge conflicts and rebased the PR onto the latest ${base} (\`${pr.head.sha.slice(0, 7)}\`). Please check the resolution in the latest commit; CI and the readiness check run on it.`
-      : `The PR no longer conflicts with ${base}.`) + `\n\nLabel: \`${LABELS.resolved[0]}\`` };
+      : `The PR no longer conflicts with ${base}.`) };
 }
 
 /** The maintainer who asked for the resolve-conflicts loop on any of `numbers` ('' for an automatic run). */
@@ -292,15 +297,17 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (pr.mergeable === null) return reply('GitHub is still checking whether the PR conflicts. Try again in a minute.');
     if (pr.mergeable !== false) return reply(`The PR doesn't conflict with \`${pr.base.ref}\`.`);
     const head = pr.head.sha;
+    const base = git.base(pr.base.ref);
     if (!manual) {
       const last = (await listComments(github, repo, number)).filter(c => isBot(c) && (c.body || '').includes(MARK)).pop();
-      if ((last?.body || '').includes(FAILED(head))) return core.info(`#${number}: already tried on ${head.slice(0, 7)}.`);
+      // The same head against the same target branch would fail the same way; a moved target branch is a new attempt.
+      if ((last?.body || '').includes(FAILED(head)) && Date.parse(git.run(['log', '-1', '--format=%cI', base]).trim()) <= Date.parse(last.created_at))
+        return core.info(`#${number}: already tried on ${head.slice(0, 7)}, and \`${pr.base.ref}\` hasn't moved since.`);
     }
     if (!push) return core.warning(`#${number}: AUTOPILOT_PUSH_TOKEN is not available.`);
 
     const fork = pr.head.repo?.full_name !== pr.base.repo.full_name;
     const pushable = !!pr.head.repo && (!fork || pr.maintainer_can_modify) && pr.head.ref !== pr.head.repo.default_branch && pr.head.ref !== pr.base.ref;
-    const base = git.base(pr.base.ref);
     git.pr(number, head);
     const result = rebase(git, pr, base);
     const fail = (title, text) => act(`#${number}: label ${LABELS.unresolved[0]}`, () => setLabel(github, repo, pr, 'unresolved'))
@@ -353,9 +360,9 @@ module.exports = async ({ github, context, core, getOctokit }) => {
         if (/stale info|fetch first|rejected/.test(r.err)) return core.info(`#${number}: the branch moved; the next event handles it.`);
         return fail('Not resolved', `The branch was rebased, but pushing it failed: \`${r.err.trim().split('\n').pop().slice(0, 200)}\`. Rebase the branch and push.`);
       }
-      await setLabel(github, repo, pr, 'resolved');
+      await setLabel(github, repo, pr, null);
       await comment(number, 'Resolved', `${ping(who)}The PR conflicted with \`${pr.base.ref}\`, so it was rebased onto the latest \`${pr.base.ref}\` and force-pushed (\`${head.slice(0, 7)}\` \u2192 \`${result.head.slice(0, 7)}\`). ` +
-        `${how}.${api} No AI was involved. CI and the readiness check run on the new commit.`, 'resolved');
+        `${how}.${api} No AI was involved. CI and the readiness check run on the new commit.`);
       return core.info(`#${number}: rebased (${result.method}) and pushed ${result.head}.`);
     }
     const behind = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.ref}...${head}` }).catch(() => null))?.data.behind_by || 0;
@@ -370,8 +377,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
         if (p.status !== 0) { pushError = p.err; throw new Error(`push to ${branch} failed`); }
       } }).catch(e => ({ reason: pushError ? `pushing the follow-up branch failed (\`${pushError.trim().split('\n').pop().slice(0, 200)}\`)` : e.message }));
     if (r.reason) return fail('Not resolved', `The conflicts were resolved, but maintainers can't push to this branch and ${r.reason}. Rebase the branch onto the latest \`${pr.base.ref}\` and push, or enable **Allow edits by maintainers** and comment \`/review resolve-conflicts\`.`);
-    if (r.followUp) await setLabel(github, repo, { number: r.followUp.number, labels: [] }, 'resolved')
-      .then(() => comment(r.followUp.number, 'Resolved', `This PR carries #${number} rebased onto the latest \`${pr.base.ref}\`. ${how}.${api} No AI was involved.`, 'resolved'));
+    if (r.followUp) await comment(r.followUp.number, 'Resolved', `This PR carries #${number} rebased onto the latest \`${pr.base.ref}\`. ${how}.${api} No AI was involved.`);
   };
 
   try {
@@ -386,8 +392,9 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     const cutoff = Date.now() - staleDays * 864e5;
     const query = `query($owner: String!, $repo: String!, $base: String!, $after: String) { repository(owner: $owner, name: $repo) {
       pullRequests(states: OPEN, baseRefName: $base, first: 50, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
-        pageInfo { hasNextPage endCursor } nodes { number mergeable updatedAt } } } }`;
+        pageInfo { hasNextPage endCursor } nodes { number mergeable updatedAt labels(first: 50) { nodes { name } } } } } }`;
     const candidates = new Map();
+    const labelled = new Map();
     const scan = async () => {
       for (const base of bases) {
         let after = null, more = true;
@@ -397,9 +404,13 @@ module.exports = async ({ github, context, core, getOctokit }) => {
           more = page.pageInfo.hasNextPage;
           after = page.pageInfo.endCursor;
           for (const p of page.nodes) {
-            if (Date.parse(p.updatedAt) < cutoff) { more = false; break; }
+            const names = p.labels.nodes.map(l => l.name).filter(n => ALL_LABELS.includes(n) && n !== LABELS.resolving[0]);
+            if (names.length) labelled.set(p.number, { mergeable: p.mergeable, names });
+            if (Date.parse(p.updatedAt) < cutoff) continue;
             candidates.set(p.number, p.mergeable);
           }
+          // Older PRs are only scanned for stale conflicts labels.
+          if (page.nodes.length && Date.parse(page.nodes[page.nodes.length - 1].updatedAt) < cutoff && !page.nodes.some(p => p.labels.nodes.some(l => ALL_LABELS.includes(l.name)))) more = false;
         }
       }
     };
@@ -409,6 +420,12 @@ module.exports = async ({ github, context, core, getOctokit }) => {
       await scan();
       if (![...candidates.values()].includes('UNKNOWN')) break;
       await new Promise(r => setTimeout(r, 30000));
+    }
+    // A conflicts label only stays on a PR that still conflicts.
+    for (const [number, { mergeable, names }] of labelled) {
+      if (mergeable !== 'MERGEABLE' && !names.includes('s/conflicts-resolved')) continue;
+      for (const name of names.filter(n => mergeable === 'MERGEABLE' || n === 's/conflicts-resolved'))
+        await act(`#${number}: remove ${name}`, () => github.rest.issues.removeLabel({ ...repo, issue_number: number, name }).catch(() => {}));
     }
     const conflicting = [...candidates].filter(([, m]) => m === 'CONFLICTING').map(([n]) => n);
     core.info(`${candidates.size} PR(s) updated in the last ${staleDays} days on ${bases.join(', ')}; conflicting: ${conflicting.join(', ') || 'none'}.`);
