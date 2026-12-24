@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Platform
 					}
 
 					modAttrText.RemoveAttribute(LineHeightOriginalBaselineOffsetKey, range);
-					if (label.LineHeight > 1)
+					if (label.LineHeight > 1 && IsSingleLine(platformLabel))
 					{
 						// UIKit places glyphs at the bottom of the enlarged line box.
 						var offset = (double)platformLabel.Font.LineHeight * (label.LineHeight - 1) / 2;
@@ -108,6 +108,20 @@ namespace Microsoft.Maui.Platform
 
 				platformLabel.AttributedText = modAttrText;
 			}
+		}
+
+		static bool IsSingleLine(UILabel label)
+		{
+			if (label.Lines == 1)
+				return true;
+
+			var width = label.Bounds.Width;
+			if (width <= 0)
+				return true;
+
+			var singleLineHeight = label.SizeThatFits(new CoreGraphics.CGSize(nfloat.MaxValue, nfloat.MaxValue)).Height;
+			var wrappedHeight = label.SizeThatFits(new CoreGraphics.CGSize(width, nfloat.MaxValue)).Height;
+			return wrappedHeight <= singleLineHeight + 1;
 		}
 
 		internal static void UpdateTextHtml(this UILabel platformLabel, string text)
