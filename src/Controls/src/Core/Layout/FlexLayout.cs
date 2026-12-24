@@ -747,25 +747,28 @@ namespace Microsoft.Maui.Controls
 			// Through the interface, so a subclass that re-implements GetFlexFrame is still honored
 			var bounds = ((IFlexLayout)this).GetFlexFrame(view);
 
-			// An absolutely positioned item is placed without its margins
-			if (item.Position == Flex.Position.Absolute)
+			bool isAbsolute = item.Position == Flex.Position.Absolute;
+			// Keep the absolute frame's contribution to the parent's measured size unchanged.
+			if (isAbsolute && (InMeasureMode || view is not FlexLayout))
 			{
 				return bounds;
 			}
 
-			// A content-sized engine frame starts after the leading margin.
-			// IView.Arrange expects bounds that include the margins.
+			// IView.Arrange expects margin-inclusive bounds. An in-flow content-sized frame
+			// already starts after the leading margin, while an absolute frame does not.
 			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis;
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
 			if (!float.IsNaN(item.Width) || (useMainAxisContentSize && mainAxisIsHorizontal))
 			{
-				bounds.X -= item.MarginLeft;
+				if (!isAbsolute)
+					bounds.X -= item.MarginLeft;
 				bounds.Width += item.MarginLeft + item.MarginRight;
 			}
 
 			if (!float.IsNaN(item.Height) || (useMainAxisContentSize && !mainAxisIsHorizontal))
 			{
-				bounds.Y -= item.MarginTop;
+				if (!isAbsolute)
+					bounds.Y -= item.MarginTop;
 				bounds.Height += item.MarginTop + item.MarginBottom;
 			}
 

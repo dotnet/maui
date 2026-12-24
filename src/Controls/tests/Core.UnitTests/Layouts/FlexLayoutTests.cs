@@ -1439,6 +1439,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitAbsoluteNestedFlexLayoutWithLeadingMarginsKeepsItsOrigin(bool useExplicitContentSizing)
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Position = FlexPosition.Absolute,
+				WidthRequest = 80,
+				HeightRequest = 40,
+				Margin = new Thickness(20, 10, 0, 0),
+				Handler = handler
+			};
+			if (useExplicitContentSizing)
+			{
+				AttachWithExplicitContentSizing(root, outer);
+				AttachWithExplicitContentSizing(outer, nested);
+			}
+			else
+			{
+				root.Add(outer);
+				outer.Add(nested);
+			}
+
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(_ => nested.CrossPlatformMeasure(80, 40));
+
+			var measured = outer.CrossPlatformMeasure(200, 200);
+			outer.CrossPlatformArrange(new Rect(0, 0, 200, 200));
+
+			Assert.Equal(new Rect(20, 10, 80, 40), nested.Frame);
+			Assert.Equal(new Size(80, 40), measured);
+			handler.Received(1).GetDesiredSize(80, 40);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
