@@ -42,6 +42,35 @@ with ReadyToRun and trimming disabled. BDN 0.13.10 may label the runtime NativeA
 because Android loads core assemblies from the APK without a standalone assembly
 path. These measurements are not CI gates.
 
+## List item creation
+
+Rebinding reuses an item's views; a list creates new ones at startup, while the first scroll fills the
+RecyclerView pool, and whenever the pool is empty. `CreateBenchmarks` measures that, for the XAML item templates
+of the `dotnet new maui --sample-content` app (compiled by the XAML source generator, with the template's
+styles applied) and for every control of the rebind suite:
+
+```bash
+./.dotnet/dotnet build src/Core/tests/Benchmarks.Droid/Benchmarks.Droid.csproj -t:CreateBenchmark -c Release -p:Device=<serial> [-p:CreateFilter=XamlTask]
+```
+
+Each method runs one more stage than the previous one, so differences between methods are stage costs:
+`Inflate` (`DataTemplate.CreateContent`), `Bind` (binding context), `Handler` (handlers and native views),
+`Attach` (adding to an attached window), `Layout` (measure, arrange and software draw). `Holder` runs the
+CollectionView adapter path instead: `CreateViewHolder`, `BindViewHolder`, attach, measure, layout and draw.
+
+For a quicker per-stage breakdown with Java heap bytes, JNI global references and native view counts, and the
+cold cost of the first item in the process, run the probe after installing the app:
+
+```bash
+adb -s <serial> shell am instrument -w -e create-probe "$(uuidgen | tr -d - | tr A-Z a-z):XamlTask,Label:64" \
+  com.microsoft.maui.benchmarks/com.microsoft.maui.MainInstrumentation
+```
+
+The probe writes `files/create-probe/<run>.csv` in the app's external data directory. Use `all` for every scenario,
+`parts` for individual native constructions, and append `:mappers` to a build with
+`-p:MauiEnableHandlerInstrumentation=true` to rank handler mappings. The app uses JIT, so cold numbers include
+JIT compilation that a ReadyToRun app avoids.
+
 ## Legacy handler creation and image loading benchmarks
 
 ```bash

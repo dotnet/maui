@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The sample-content template's Pages/Controls/ProjectCardView.xaml, using the default font for the icon glyph. -->
+<Border xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+        xmlns:local="clr-namespace:Benchmarks.Droid"
+        x:Class="Benchmarks.Droid.ProjectCardItemView"
+        SemanticProperties.Description="{Binding AccessibilityDescription}"
+        Style="{StaticResource CardStyle}"
+        MinimumHeightRequest="250"
+        x:DataType="local:CreateProject">
+    <VerticalStackLayout Spacing="15">
+        <Image HorizontalOptions="Start" Aspect="Center">
+            <Image.Source>
+                <FontImageSource
+            Glyph="{Binding Icon}"
+            Color="{AppThemeBinding Light={StaticResource DarkOnLightBackground}, Dark={StaticResource LightOnDarkBackground}}"
+            Size="{StaticResource IconSize}"/>
+            </Image.Source>
+        </Image>
+        <Label Text="{Binding Name}" TextColor="{AppThemeBinding Light={StaticResource Gray600}, Dark={StaticResource Gray400}}" FontSize="14" TextTransform="Uppercase"/>
+        <Label Text="{Binding Description}" LineBreakMode="WordWrap"/>
+        <FlexLayout Wrap="Wrap" Direction="Row" AlignItems="Start" JustifyContent="Start" BindableLayout.ItemsSource="{Binding Tags}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="local:CreateTag">
+                    <local:TagItemView />
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </FlexLayout>
+    </VerticalStackLayout>
+</Border>
