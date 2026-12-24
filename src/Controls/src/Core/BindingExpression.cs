@@ -22,9 +22,6 @@ namespace Microsoft.Maui.Controls
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
 		static readonly char[] ExpressionSplit = new[] { '.' };
 
-		[ThreadStatic]
-		static Stack<(BindingExpression Expression, object Owner)> s_nestedWritebacks;
-
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
 		BindableProperty _targetProperty;
@@ -188,7 +185,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				var flags = BindableObject.SetValuePrivateFlags.Converted;
-				if (_parts.Count > 2 && target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(current))
+				if (target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current))
 					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
 
 				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
@@ -223,38 +220,24 @@ namespace Microsoft.Maui.Controls
 					args = new[] { value };
 				}
 
-				if (_parts.Count <= 2 || !target.IsApplyingBindingWriteback(property))
+				if ((_parts.Count <= 2 && Binding is not Binding { Source: RelativeBindingSource }) ||
+					!target.IsApplyingBindingWriteback(property) || property.CoerceValue == null)
 				{
 					part.LastSetter.Invoke(current, args);
 					return;
 				}
 
-				// A setter can replace an intermediate object before notifying the binding.
-				var writebacks = s_nestedWritebacks ??= new();
-				writebacks.Push((this, current));
+				// A setter can replace an intermediate object or an ancestor context before notifying the binding.
+				Binding.BeginSourceWriteback(current);
 				try
 				{
 					part.LastSetter.Invoke(current, args);
 				}
 				finally
 				{
-					writebacks.Pop();
+					BindingBase.EndSourceWriteback();
 				}
 			}
-		}
-
-		bool IsReplacementWritebackOwner(object owner)
-		{
-			if (s_nestedWritebacks is { } writebacks)
-			{
-				foreach (var writeback in writebacks)
-				{
-					if (ReferenceEquals(writeback.Expression, this))
-						return !ReferenceEquals(writeback.Owner, owner);
-				}
-			}
-
-			return false;
 		}
 
 		void ParsePath()

@@ -240,6 +240,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false, 150)]
 		[InlineData(true, 1)]
+		public void MaximumIncreaseDistinguishesAncestorBindingEchoFromReplacement(bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(0, 0);
+			var replacement = new ValueBindingSource(1, 1);
+			var slider = new Slider { BindingContext = new object() };
+			var ancestor = new StackLayout { BindingContext = source, Children = { slider } };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), source:
+				new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(ValueBindingSource))));
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 1)
+					ancestor.BindingContext = replacement;
+			};
+
+			source.Value = 150;
+
+			Assert.Equal(1, source.Value);
+			Assert.Same(replaceSource ? replacement : source, ancestor.BindingContext);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(expected, (replaceSource ? replacement : source).Value);
+			Assert.Equal(expected, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, 150)]
+		[InlineData(true, 1)]
 		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool replaceSource, double expected)
 		{
 			var source = new ValueBindingSource(150, 1);
