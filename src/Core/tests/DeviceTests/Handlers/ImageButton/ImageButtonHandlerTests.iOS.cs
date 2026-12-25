@@ -1153,7 +1153,7 @@ namespace Microsoft.Maui.DeviceTests
 			var radiusKey = nameof(IButtonStroke.CornerRadius);
 			mapper.AppendToMapping(radiusKey, (handler, view) =>
 			{
-				if (view.CornerRadius >= 0)
+				if (view.CornerRadius.TopLeft >= 0)
 					return;
 
 				var button = handler.PlatformView;
@@ -1452,8 +1452,8 @@ namespace Microsoft.Maui.DeviceTests
 				var button = handler.PlatformView;
 				button.ClipsToBounds = false;
 				radiusSeenByMapper = (double)button.Layer.CornerRadius;
-				if (radiusSeenByMapper != view.CornerRadius)
-					button.Layer.CornerRadius = view.CornerRadius;
+				if (radiusSeenByMapper != view.CornerRadius.TopLeft)
+					button.Layer.CornerRadius = (nfloat)view.CornerRadius.TopLeft;
 			});
 			var imageButton = new ImageButtonStub
 			{
@@ -2385,6 +2385,91 @@ namespace Microsoft.Maui.DeviceTests
 			return InvokeOnMainThreadAsync(() =>
 			{
 				GetPlatformImageButton(CreateHandler(button)).SendActionForControlEvents(UIControlEvent.TouchUpInside);
+			});
+		}
+
+		[Fact]
+		public async Task FractionalUniformCornerRadiusIsPreserved()
+		{
+			var imageButton = new ImageButtonStub { CornerRadius = 8.5 };
+
+			var radius = await GetValueAsync(imageButton, handler => (double)handler.PlatformView.Layer.CornerRadius);
+
+			Assert.Equal(8.5, radius, Precision);
+		}
+
+		[Fact]
+		public async Task FractionalDefaultCornerRadiusKeepsNativeRadius()
+		{
+			var imageButton = new ImageButtonStub { CornerRadius = -1 };
+
+			var radius = await GetValueAsync(imageButton, handler =>
+			{
+				handler.PlatformView.Layer.CornerRadius = 7;
+				imageButton.CornerRadius = -0.5;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				return (double)handler.PlatformView.Layer.CornerRadius;
+			});
+
+			// -0.5 asks for the platform default; it must not be truncated into an explicit 0.
+			Assert.Equal(7, radius, Precision);
+		}
+
+		[Fact]
+		public async Task PaddingReservesCornerMaskStroke()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				StrokeColor = Colors.Blue,
+				StrokeThickness = 4,
+				CornerRadius = 10,
+				Padding = new Thickness(2),
+			};
+
+			var insets = await GetValueAsync(imageButton, handler =>
+			{
+				var uniform = GetNativePadding(handler);
+				imageButton.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				return (uniform, masked: GetNativePadding(handler));
+			});
+
+			Assert.Equal(6, (double)insets.uniform.Left, Precision);
+			// The layer border is cleared under the mask, but its stroke still needs the same room.
+			Assert.Equal(6, (double)insets.masked.Left, Precision);
+			Assert.Equal(6, (double)insets.masked.Top, Precision);
+		}
+
+		[Fact]
+		public async Task GradientRefreshesWhenSwitchingCornerMask()
+		{
+			var imageButton = new ImageButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				StrokeColor = Colors.Green,
+				StrokeThickness = 2,
+				CornerRadius = 10,
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(imageButton);
+				CALayer GetGradient() =>
+					Assert.Single(handler.PlatformView.Layer.Sublayers ?? [], l => l.Name == "MauiBackgroundLayer");
+
+				Assert.Equal(2, (double)GetGradient().BorderWidth);
+
+				imageButton.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.NotNull(handler.PlatformView.Layer.Mask);
+				Assert.Equal(0, (double)GetGradient().CornerRadius);
+				Assert.Equal(0, (double)GetGradient().BorderWidth);
+
+				imageButton.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Null(handler.PlatformView.Layer.Mask);
+				Assert.Equal(10, (double)GetGradient().CornerRadius, Precision);
+				Assert.Equal(2, (double)GetGradient().BorderWidth);
 			});
 		}
 

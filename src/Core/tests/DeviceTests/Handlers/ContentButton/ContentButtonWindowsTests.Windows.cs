@@ -585,6 +585,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UnsetCornersUseHandlerProvidedRadius()
+		{
+			var button = new ContentButtonStub();
+			var handler = await InvokeOnMainThreadAsync(() =>
+				CreateHandler<ContentButtonHandler, StyledContentButtonHandler>(button, MauiContext));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				button.CornerRadius = new CornerRadius(12, -1, -1, -1);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+
+				// Unset corners keep the button's own radius (5), not the app-wide ControlCornerRadius.
+				var radius = Assert.IsType<WCornerRadius>(handler.PlatformView.Resources["ControlCornerRadius"]);
+				Assert.Equal(12, radius.TopLeft);
+				Assert.Equal(StyledContentButtonHandler.CornerRadius.TopRight, radius.TopRight);
+				Assert.Equal(StyledContentButtonHandler.CornerRadius.BottomRight, radius.BottomRight);
+				Assert.Equal(StyledContentButtonHandler.CornerRadius.BottomLeft, radius.BottomLeft);
+			});
+		}
+
 		static readonly string[] StylingResourceKeys =
 		{
 			"ButtonBackground",

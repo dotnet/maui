@@ -11,20 +11,62 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateStrokeColor(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
+			// Differing corner radii draw the stroke through a mask layer instead of the layer border.
+			if (platformButton.UpdateCornerMaskStroke(buttonStroke))
+				return;
+
 			if (buttonStroke.StrokeColor is not null)
 				platformButton.Layer.BorderColor = buttonStroke.StrokeColor.ToCGColor();
 		}
 
 		public static void UpdateStrokeThickness(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
+			if (platformButton.UpdateCornerMaskStroke(buttonStroke))
+				return;
+
 			if (buttonStroke.StrokeThickness >= 0)
 				platformButton.Layer.BorderWidth = (float)buttonStroke.StrokeThickness;
 		}
 
 		public static void UpdateCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
-			if (buttonStroke.CornerRadius >= 0)
-				platformButton.Layer.CornerRadius = buttonStroke.CornerRadius;
+			if (platformButton.UpdateUniformCornerRadius(buttonStroke))
+				platformButton.Layer.CornerRadius = (nfloat)buttonStroke.CornerRadius.TopLeft;
+		}
+
+		/// <summary>
+		/// Updates the corner radius and reports whether the button switched between a single layer radius
+		/// and a corner mask, which changes how a framework gradient background must be shaped.
+		/// </summary>
+		internal static bool UpdateCornerRadiusAndDetectMaskChange(this UIButton platformButton, IButtonStroke buttonStroke)
+		{
+			var hadMask = platformButton.HasCornerMask();
+			platformButton.UpdateCornerRadius(buttonStroke);
+			return hadMask != platformButton.HasCornerMask();
+		}
+
+		/// <summary>
+		/// Draws differing corner radii through a mask, or removes a mask that is no longer needed and
+		/// reapplies the stroke to the layer border.
+		/// </summary>
+		/// <returns>
+		/// <see langword="true"/> when the corners are uniform and set, so the caller should apply
+		/// <see cref="CornerRadius.TopLeft"/> to the layer as the single radius.
+		/// </returns>
+		internal static bool UpdateUniformCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
+		{
+			var hadMask = platformButton.HasCornerMask();
+			if (platformButton.UpdateCornerMask(buttonStroke))
+				return false;
+
+			if (hadMask)
+			{
+				// Removing the mask restored the layer border it replaced; reapply the current stroke.
+				platformButton.UpdateStrokeColor(buttonStroke);
+				platformButton.UpdateStrokeThickness(buttonStroke);
+			}
+
+			return buttonStroke.CornerRadius.TopLeft >= 0;
 		}
 
 		public static void UpdateText(this UIButton platformButton, IText button) =>
@@ -145,7 +187,8 @@ namespace Microsoft.Maui.Platform
 			if (padding.IsNaN)
 				padding = defaultPadding ?? Thickness.Zero;
 
-			int additionalPadding = (int)platformButton.Layer.BorderWidth;
+			// While a corner mask draws the border, the layer border is cleared but the stroke still needs room.
+			int additionalPadding = (int)platformButton.GetEffectiveBorderWidth();
 			padding = new Thickness(padding.Left + additionalPadding, padding.Top + additionalPadding, padding.Right + additionalPadding, padding.Bottom + additionalPadding);
 
 			// top and bottom insets reset to a "default" if they are exactly 0

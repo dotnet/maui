@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Platform
 		ShapeAppearanceModel? _initialShapeAppearanceModel;
 		ShapeAppearanceModel? _defaultShapeAppearanceModel;
 		ShapeAppearanceModel? _mappedShapeAppearanceModel;
-		float _mappedShapeRadius;
+		PixelCornerRadii _mappedShapeRadius;
 		bool _mappedShapeUsesDefault;
 		int _defaultStrokeWidth;
 		float _defaultRadius;
@@ -236,36 +236,42 @@ namespace Microsoft.Maui.Platform
 				if (refreshRippleStroke)
 					this.UpdateMauiRippleDrawableStroke(button);
 
-				if (useDefaultWidth || useDefaultColor)
+				var usesDefaultStroke = useDefaultWidth || useDefaultColor;
+				var strokeWidth = useDefaultWidth ? _defaultStrokeWidth : (int)_context.ToPixels(button.StrokeThickness);
+				if (usesDefaultStroke)
 				{
-					var strokeWidth = useDefaultWidth ? _defaultStrokeWidth : (int)_context.ToPixels(button.StrokeThickness);
 					var strokeColor = useDefaultColor
 						? _defaultStrokeColor
 						: ColorStateListExtensions.CreateButton(button.StrokeColor!.ToPlatform());
 					stroke.SetStroke(strokeWidth, strokeColor);
 					background.SetStroke(strokeWidth, AColor.Transparent);
-
-					if (button.CornerRadius >= 0)
-					{
-						// Match GetStrokeProperties, which insets the radius by half the stroke width.
-						var radius = (int)_context.ToPixels(button.CornerRadius) - strokeWidth / 2;
-						background.SetCornerRadius(radius);
-						stroke.SetCornerRadius(radius);
-						mask.SetCornerRadius(radius);
-					}
 				}
 
-				if (button.CornerRadius < 0)
+				if (button.CornerRadius.IsPlatformDefault())
 				{
 					background.SetCornerRadius(_defaultRadius);
 					stroke.SetCornerRadius(_defaultRadius);
 					mask.SetCornerRadius(_defaultRadius);
 					if (updateShape)
-						UpdateShape(_defaultRadius, true);
+						UpdateShape(DefaultRadii, true);
 				}
-				else if (updateShape)
+				else
 				{
-					UpdateShape(background.CornerRadius, false);
+					// Match GetStrokeProperties, which insets the radius by half the stroke width.
+					// Unset corners use the card's own default radius rather than the button default.
+					var appliedStrokeWidth = usesDefaultStroke ? strokeWidth : button.GetStrokeMetrics(_context, false).Thickness;
+					var radius = GetCornerRadii(button).Inset(appliedStrokeWidth / 2);
+
+					// The ripple stroke already applied a uniform radius with this stroke width.
+					if (usesDefaultStroke || !button.CornerRadius.IsUniform())
+					{
+						radius.ApplyTo(background);
+						radius.ApplyTo(stroke);
+						radius.ApplyTo(mask);
+					}
+
+					if (updateShape)
+						UpdateShape(radius, false);
 				}
 
 				StrokeWidth = 0;
@@ -298,10 +304,10 @@ namespace Microsoft.Maui.Platform
 			if (!updateShape)
 				return;
 
-			if (button.CornerRadius < 0)
-				UpdateShape(_defaultRadius, true);
+			if (button.CornerRadius.IsPlatformDefault())
+				UpdateShape(DefaultRadii, true);
 			else
-				UpdateShape((int)_context.ToPixels(button.CornerRadius), false);
+				UpdateShape(GetCornerRadii(button), false);
 		}
 
 		void SetMappedStrokeColor(ColorStateList? color)
@@ -316,7 +322,30 @@ namespace Microsoft.Maui.Platform
 		internal bool HasMauiBackground =>
 			this.TryGetMauiBackground(out _, out _, out _, out _, out _);
 
-		void UpdateShape(float radius, bool useDefaultShape)
+		PixelCornerRadii DefaultRadii
+		{
+			get
+			{
+				var radius = (int)_defaultRadius;
+				return new PixelCornerRadii(radius, radius, radius, radius);
+			}
+		}
+
+		// Converts each corner to pixels, using the card's default radius for corners that are unset (negative).
+		PixelCornerRadii GetCornerRadii(IContentButton button)
+		{
+			var cornerRadius = button.CornerRadius;
+			return new PixelCornerRadii(
+				ToCornerPixels(cornerRadius.TopLeft),
+				ToCornerPixels(cornerRadius.TopRight),
+				ToCornerPixels(cornerRadius.BottomLeft),
+				ToCornerPixels(cornerRadius.BottomRight));
+		}
+
+		int ToCornerPixels(double radius) =>
+			radius < 0 ? (int)_defaultRadius : (int)_context.ToPixels(radius);
+
+		void UpdateShape(PixelCornerRadii radius, bool useDefaultShape)
 		{
 			if (_mappedShapeAppearanceModel is not null &&
 				Equals(ShapeAppearanceModel, _mappedShapeAppearanceModel) &&
@@ -331,14 +360,19 @@ namespace Microsoft.Maui.Platform
 				ShapeAppearanceModel = _defaultShapeAppearanceModel;
 			}
 			else if (useDefaultShape)
-				Radius = radius;
-			else
+				Radius = _defaultRadius;
+			else if (radius.IsUniform)
 			{
 				ShapeAppearanceModel = ShapeAppearanceModel
 					.ToBuilder()
-					.SetAllCorners(CornerFamily.Rounded, radius)
+					.SetAllCorners(CornerFamily.Rounded, radius.TopLeft)
 					.Build();
-				Radius = radius;
+				Radius = radius.TopLeft;
+			}
+			else
+			{
+				// Setting Radius would reset every corner, so a per-corner shape lives only in the shape model.
+				ShapeAppearanceModel = radius.ApplyTo(ShapeAppearanceModel);
 			}
 
 			_mappedShapeAppearanceModel = ShapeAppearanceModel;

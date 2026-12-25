@@ -54,7 +54,11 @@ namespace Microsoft.Maui.Platform
 
 				platformView.StrokeWidth = width;
 
-				platformView.CornerRadius = radius;
+				// MaterialButton.CornerRadius resets every corner, so only per-corner shapes need the shape model.
+				if (radius.IsUniform)
+					platformView.CornerRadius = radius.TopLeft;
+				else
+					platformView.ShapeAppearanceModel = radius.ApplyTo(platformView.ShapeAppearanceModel);
 			}
 		}
 

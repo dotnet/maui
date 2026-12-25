@@ -106,8 +106,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="CornerRadius"/> bindable property.
 		/// </summary>
-		[BindableProperty<int>]
-		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<int>.CreateCompatible(nameof(CornerRadius), typeof(Button), defaultValue: BorderElement.DefaultCornerRadius);
+		[BindableProperty<CornerRadius>]
+		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(Button), defaultValue: new CornerRadius(BorderElement.DefaultCornerRadius));
 
 		/// <summary>
 		/// The backing store for the <see cref="ImageSource" /> bindable property.
@@ -249,10 +249,16 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the corner radius for the button, in device-independent units. This is a bindable property.
 		/// </summary>
-		public int CornerRadius
+		/// <value>
+		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
+		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
+		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
+		/// A negative corner uses the platform default for that corner.
+		/// </value>
+		public CornerRadius CornerRadius
 		{
-			get { return GetValue((BindableProperty<int>)CornerRadiusProperty); }
-			set { SetValue((BindableProperty<int>)CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -501,7 +507,9 @@ namespace Microsoft.Maui.Controls
 
 		void IImageElement.RaiseImageSourcePropertyChanged() => OnPropertyChanged(ImageSourceProperty.PropertyName);
 
-		int IBorderElement.CornerRadiusDefaultValue => (int)CornerRadiusProperty.DefaultValue;
+		int IBorderElement.CornerRadius => (int)CornerRadius.TopLeft;
+
+		int IBorderElement.CornerRadiusDefaultValue => (int)((CornerRadius)CornerRadiusProperty.DefaultValue).TopLeft;
 
 		Color IBorderElement.BorderColorDefaultValue => (Color)BorderColorProperty.DefaultValue;
 
@@ -611,7 +619,7 @@ namespace Microsoft.Maui.Controls
 
 		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
 
-		int IButtonStroke.CornerRadius => GetValue((BindableProperty<int>)CornerRadiusProperty);
+		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
 
 		/// <summary>
 		/// Represents the layout of the button content whenever an image is shown.

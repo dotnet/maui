@@ -49,14 +49,7 @@ namespace Microsoft.Maui.Platform
 
 				platformView.StrokeWidth = width;
 
-				platformView.ShapeAppearanceModel =
-					platformView.ShapeAppearanceModel
-						.ToBuilder()
-						.SetTopLeftCorner(CornerFamily.Rounded, radius)
-						.SetTopRightCorner(CornerFamily.Rounded, radius)
-						.SetBottomLeftCorner(CornerFamily.Rounded, radius)
-						.SetBottomRightCorner(CornerFamily.Rounded, radius)
-						.Build();
+				platformView.ShapeAppearanceModel = radius.ApplyTo(platformView.ShapeAppearanceModel);
 			}
 		}
 
