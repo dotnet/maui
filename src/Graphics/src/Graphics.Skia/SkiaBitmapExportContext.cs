@@ -67,6 +67,12 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// </summary>
 		public override ICanvas Canvas => _canvas;
 
+		internal void ScaleForRasterization(float scaleX, float scaleY)
+		{
+			_platformCanvas.DisplayTransformScale = (scaleX, scaleY);
+			_canvas.Scale(scaleX, scaleY);
+		}
+
 		/// <summary>
 		/// Gets the resulting image after drawing operations have been performed.
 		/// </summary>

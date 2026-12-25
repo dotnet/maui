@@ -27,6 +27,7 @@ public class Issue29544 : _IssuesUITest
 			var currentPos = App.FindElement("CurrentPositionLabel").GetText();
 			Assert.That(currentPos, Does.Contain("3"),
 				"CarouselView should reach position 3 after ScrollTo");
+			AssertWindowsItemCentered("Item 4");
 		});
 
 		var previousPositionText = App.FindElement("PreviousPositionLabel").GetText();
@@ -44,6 +45,7 @@ public class Issue29544 : _IssuesUITest
 			var currentPos = App.FindElement("CurrentPositionLabel").GetText();
 			Assert.That(currentPos, Does.Contain("1"),
 				"CarouselView should reach position 1 after second ScrollTo");
+			AssertWindowsItemCentered("Item 2");
 		});
 
 		var secondPreviousPosition = App.FindElement("PreviousPositionLabel").GetText();
@@ -53,6 +55,19 @@ public class Issue29544 : _IssuesUITest
 		var secondPreviousItem = App.FindElement("PreviousItemLabel").GetText();
 		Assert.That(secondPreviousItem, Does.Contain("Item 4"),
 			"After scrolling from position 3 to 1, PreviousItem should be 'Item 4'");
+	}
+
+	void AssertWindowsItemCentered(string itemName)
+	{
+#if WINDOWS
+		// Position is committed before the native scroll animation finishes.
+		var carouselRect = App.FindElement("CarouselView").GetRect();
+		var item = App.FindElement(AppiumQuery.ByName(itemName));
+		Assert.That(item, Is.Not.Null);
+		var itemRect = item!.GetRect();
+		Assert.That(itemRect.Width, Is.GreaterThan(0));
+		Assert.That(itemRect.CenterX(), Is.EqualTo(carouselRect.CenterX()).Within(1));
+#endif
 	}
 
 	[Test]

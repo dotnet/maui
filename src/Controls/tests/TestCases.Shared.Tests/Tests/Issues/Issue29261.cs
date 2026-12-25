@@ -20,13 +20,44 @@ public class Issue29261 : _IssuesUITest
 
 		// Use button to navigate to the last position
 		App.Tap("goToLastButton");
-		App.WaitForTextToBePresentInElement("positionLabel", "CarouselView Position - 2");
+		WaitForLastItem();
 
 		// Swipe once more past the end — should bounce back to position 2
 		App.ScrollRight("carouselview", ScrollStrategy.Gesture, 0.9, 500);
 		App.ScrollRight("carouselview", ScrollStrategy.Gesture, 0.9, 500);
+		AssertLastPosition();
+	}
+
+	void WaitForLastItem()
+	{
+#if WINDOWS
+		App.RetryAssert(() =>
+		{
+			var carouselRect = App.FindElement("carouselview").GetRect();
+			var item = App.FindElement(AppiumQuery.ByName("Last Item"));
+			Assert.That(item, Is.Not.Null);
+			var itemRect = item!.GetRect();
+			Assert.That(itemRect.Width, Is.GreaterThan(0));
+			Assert.That(itemRect.CenterX(), Is.EqualTo(carouselRect.CenterX()).Within(5));
+			Assert.That(App.FindElement("positionLabel").GetAttribute<string>("Name"),
+				Is.EqualTo("CarouselView Position - 2"));
+		});
+#else
+		App.WaitForTextToBePresentInElement("positionLabel", "CarouselView Position - 2");
+#endif
+	}
+
+	void AssertLastPosition()
+	{
+#if WINDOWS
+		App.RetryAssert(() =>
+		{
+			var text = App.FindElement("positionLabel").GetAttribute<string>("Name");
+			Assert.That(text, Is.EqualTo("CarouselView Position - 2"));
+		});
+#else
 		var text = App.FindElement("positionLabel").GetText();
 		Assert.That(text, Is.EqualTo("CarouselView Position - 2"));
-
+#endif
 	}
 }

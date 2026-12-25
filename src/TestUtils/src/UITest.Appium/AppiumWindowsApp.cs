@@ -8,7 +8,12 @@ namespace UITest.Appium
 	public class AppiumWindowsApp : AppiumApp, IWindowsApp
 	{
 		public AppiumWindowsApp(Uri remoteAddress, IConfig config)
-			: base(new WindowsDriver(remoteAddress, GetOptions(config)), config)
+			: this(new WindowsDriver(remoteAddress, GetOptions(config)), config)
+		{
+		}
+
+		internal AppiumWindowsApp(WindowsDriver driver, IConfig config)
+			: base(driver, config)
 		{
 			_commandExecutor.AddCommandGroup(new AppiumWindowsAlertActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumWindowsContextMenuActions(this));
@@ -50,14 +55,20 @@ namespace UITest.Appium
 			return Query.ByAccessibilityId(id);
 		}
 
-		private static AppiumOptions GetOptions(IConfig config)
+		internal static AppiumOptions GetOptions(IConfig config)
 		{
 			config.SetProperty("PlatformName", "Windows");
-			config.SetProperty("AutomationName", "Windows");
+			config.SetProperty("AutomationName", "Wincore");
 			config.SetProperty("DeviceName", "WindowsPC");
 
 			var options = new AppiumOptions();
 			SetGeneralAppiumOptions(config, options);
+			// WinCore otherwise teleports timed moves, including drags that need intermediate pointer events.
+			options.AddAdditionalAppiumOption("smoothPointerMove", "linear");
+			options.AddAdditionalAppiumOption("ms:waitForAppLaunch", 50);
+			var args = config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
+			if (args is { Count: > 0 })
+				options.AddAdditionalAppiumOption("appArguments", StartupArguments.ToCommandLine(args));
 			return options;
 		}
 	}

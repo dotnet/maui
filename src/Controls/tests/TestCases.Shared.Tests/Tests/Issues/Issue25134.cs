@@ -22,6 +22,14 @@ public class Issue25134 : _IssuesUITest
         App.Tap("replace");
         var button = App.WaitForElement("checkReference");
         App.Tap("checkReference");
+        WaitForReferenceCheck();
         Assert.That(button.GetText(), Is.EqualTo("gone"));
+    }
+
+    void WaitForReferenceCheck()
+    {
+#if WINDOWS
+        Assert.That(App.WaitForTextToBePresentInElement("checkReference", "gone"), Is.True);
+#endif
     }
 }

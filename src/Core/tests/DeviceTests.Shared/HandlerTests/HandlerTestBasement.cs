@@ -31,7 +31,7 @@ namespace Microsoft.Maui.DeviceTests
 		IMauiContext _mauiContext;
 		bool _isCreated;
 		// Collection assertions must be able to release views before fixture teardown.
-		readonly List<(WeakReference<IElementHandler> Handler, WeakReference<object> PlatformView)> _initializedHandlers = new();
+		readonly List<WeakReference<IElementHandler>> _initializedHandlers = new();
 
 		public void EnsureHandlerCreated(Action<MauiAppBuilder> additionalCreationActions = null)
 		{
@@ -105,17 +105,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			mauiContext ??= MauiContext;
 			handler.SetMauiContext(mauiContext);
-			var initializedHandler = (Handler: new WeakReference<IElementHandler>(handler), PlatformView: new WeakReference<object>(null));
-			_initializedHandlers.Add(initializedHandler);
-			try
-			{
-				element.Handler = handler;
-				handler.SetVirtualView(element);
-			}
-			finally
-			{
-				initializedHandler.PlatformView.SetTarget(handler.PlatformView);
-			}
+			_initializedHandlers.Add(new WeakReference<IElementHandler>(handler));
+			element.Handler = handler;
+			handler.SetVirtualView(element);
 
 			if (element is IView view && handler is IViewHandler viewHandler)
 			{
@@ -337,35 +329,23 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						try
 						{
-							foreach (var (reference, platformViewReference) in _initializedHandlers)
+							foreach (var reference in _initializedHandlers)
 							{
 								if (!reference.TryGetTarget(out var handler) || handler.VirtualView is null)
 									continue;
 
 #if ANDROID
-								// A handler can survive in a finalizing peer's object graph. Recover the
-								// peer through its own short weak reference before calling native methods.
-								if (!platformViewReference.TryGetTarget(out var platformView) ||
-									platformView is global::Java.Lang.Object nativeView && nativeView.Handle == IntPtr.Zero)
+								if (handler.PlatformView is global::Java.Lang.Object nativeView && nativeView.Handle == IntPtr.Zero)
 									continue;
 #endif
 
-								try
-								{
-									if (handler.VirtualView is IWindow window)
-										window.Content?.DisconnectHandlers();
+								if (handler.VirtualView is IWindow window)
+									window.Content?.DisconnectHandlers();
 
-									if (handler.VirtualView is IView view)
-										view.DisconnectHandlers();
-									else
-										handler.DisconnectHandler();
-								}
-								finally
-								{
-#if ANDROID
-									GC.KeepAlive(platformView);
-#endif
-								}
+								if (handler.VirtualView is IView view)
+									view.DisconnectHandlers();
+								else
+									handler.DisconnectHandler();
 							}
 						}
 						finally

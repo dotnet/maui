@@ -60,13 +60,23 @@ public class VisualStateManager_SwitchFeatureTests : _GalleryUITest
 	{
 		App.WaitForElement("SwitchReset");
 		App.Tap("SwitchReset");
+		WaitForWindowsSwitchState("State: Normal");
 		App.WaitForElement("VSMSwitch");
 		App.Tap("VSMSwitch");
+		WaitForWindowsSwitchState("State: On");
 		var stateText = App.FindElement("SwitchState").GetText();
 		Assert.That(stateText, Is.EqualTo("State: On"));
 		App.Tap("VSMSwitch");
+		WaitForWindowsSwitchState("State: Off");
 		stateText = App.FindElement("SwitchState").GetText();
 		Assert.That(stateText, Is.EqualTo("State: Off"));
+	}
+
+	void WaitForWindowsSwitchState(string expected)
+	{
+#if WINDOWS
+		Assert.That(App.WaitForTextEqualToElement("SwitchState", expected), Is.True);
+#endif
 	}
 
 	[Test, Order(6)]
