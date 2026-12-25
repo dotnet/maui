@@ -18,30 +18,74 @@ public class Issue2951 : _IssuesUITest
 	{
 		App.WaitForElement("Ready");
 
-		var initialButtonCount = App.FindElements("btnChangeStatus").Count();
-		Assert.That(initialButtonCount, Is.EqualTo(3));
+		const string firstButton = "ChangeStatusButtonA";
+		const string middleButton = "ChangeStatusButtonB";
+		const string lastButton = "ChangeStatusButtonC";
 
-		ClickChangeStatusButton(1);
+		App.WaitForElement(firstButton);
+		App.WaitForElement(middleButton);
+		App.WaitForElement(lastButton);
 
-		// The cell re-renders after the tap, which can invalidate element references
-		// (StaleElementReferenceException on Mac Catalyst), so re-query on each attempt.
-		App.RetryAssert(() =>
-			Assert.That(App.FindElements("btnChangeStatus").ElementAt(1).GetText(), Is.EqualTo("B")));
+		ClickChangeStatusButton(middleButton);
 
-		ClickChangeStatusButton(1);
-		App.RetryAssert(() =>
-			Assert.That(App.FindElements("btnChangeStatus").Count(), Is.EqualTo(2)));
+		bool useTouch = Device is TestDevice.iOS;
+		System.Drawing.Rectangle updatedButtonBounds = default;
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			var updatedButton = App.FindElement(middleButton);
+			Assert.That(updatedButton?.GetText(), Is.EqualTo("B"));
 
-		ClickChangeStatusButton(1);
+			if (useTouch)
+			{
+				updatedButtonBounds = updatedButton!.GetRect();
+				Assert.That(updatedButtonBounds.Width, Is.Positive);
+				Assert.That(updatedButtonBounds.Height, Is.Positive);
+			}
+		});
+
+		// Send the second touch to the started button instead of invoking it through accessibility.
+		if (useTouch)
+			App.TapCoordinates(updatedButtonBounds.CenterX(), updatedButtonBounds.CenterY());
+		else
+			ClickChangeStatusButton(middleButton);
+		App.WaitForNoElement(middleButton);
+
+		ClickChangeStatusButton(lastButton);
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			Assert.That(App.FindElement(firstButton)?.GetText(), Is.EqualTo("A"));
+			Assert.That(App.FindElement(lastButton)?.GetText(), Is.EqualTo("B"));
+		});
 
 		// Use VerifyScreenshot to ensure the button background color has been updated properly
 		// This screenshot is captured to visually confirm that the background color has changed as expected
 		VerifyScreenshot();
 	}
 
-	// ListView can re-render its rows after "Ready" appears, so a found button can go stale
-	// before the Catalyst click reads its identifier. That read happens before the click is
-	// dispatched, so re-querying and retrying cannot double-tap the button.
-	void ClickChangeStatusButton(int index) =>
-		App.RetryAssert(() => App.FindElements("btnChangeStatus").ElementAt(index).Click());
+	void ClickChangeStatusButton(string automationId)
+	{
+		if (Device is TestDevice.Mac or TestDevice.iOS)
+		{
+			// The row button can be found by ID while its Catalyst frame is still zero-sized just after
+			// "Ready". On iOS, removing a row replaces the remaining rows' accessibility elements, and an
+			// element tap on a replaced button is dropped while the request still succeeds. Wait for
+			// layout, then send a single native touch at the button's center.
+			System.Drawing.Rectangle bounds = default;
+			UtilExtensions.RetryAssert(App, () =>
+			{
+				bounds = App.WaitForElementAndGetRect(automationId);
+				Assert.That(bounds.Width, Is.Positive);
+				Assert.That(bounds.Height, Is.Positive);
+			});
+			App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
+			return;
+		}
+
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			var button = App.FindElement(automationId);
+			Assert.That(button, Is.Not.Null, $"Could not find '{automationId}'.");
+			button!.Click();
+		});
+	}
 }
