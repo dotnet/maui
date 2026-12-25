@@ -504,9 +504,9 @@ internal struct CompiledBindingMarkup
 							var enumMember = enumType.GetMembers()
 								.OfType<IFieldSymbol>()
 								.FirstOrDefault(f => f.IsStatic && f.Name == indexArg);
-							if (enumMember != null)
+							if (enumMember is { ConstantValue: { } constantValue })
 							{
-								index = new EnumIndex($"{enumType.ToFQDisplayString()}.{indexArg}");
+								index = new EnumIndex($"{enumType.ToFQDisplayString()}.{indexArg}", constantValue);
 							}
 							else
 							{
