@@ -196,23 +196,47 @@ namespace Microsoft.Maui.Platform
 			ViewExtensions.UpdateBackground(this, button.Background, button);
 		}
 
+		// Unset stroke values fall back to the border captured before any MAUI styling, not to whatever
+		// border was mapped when a corner mask happened to be created.
+		ButtonCornerMaskExtensions.NativeBorder NativeBorder => new(_defaultBorderWidth, _defaultBorderColor);
+
 		internal void UpdateStrokeColor(IContentButton button)
 		{
 			CaptureNativeDefaults();
-			Layer.BorderColor = button.StrokeColor?.ToCGColor() ?? _defaultBorderColor;
+
+			// Differing corner radii draw the stroke through a mask layer instead of the layer border.
+			if (!this.UpdateCornerMaskStroke(button))
+				Layer.BorderColor = button.StrokeColor?.ToCGColor() ?? _defaultBorderColor;
 		}
 
 		internal void UpdateStrokeThickness(IContentButton button)
 		{
 			CaptureNativeDefaults();
-			Layer.BorderWidth = button.StrokeThickness >= 0 ? (nfloat)button.StrokeThickness : _defaultBorderWidth;
+
+			if (!this.UpdateCornerMaskStroke(button))
+				Layer.BorderWidth = button.StrokeThickness >= 0 ? (nfloat)button.StrokeThickness : _defaultBorderWidth;
+
 			this.InvalidateMeasure();
 		}
 
 		internal void UpdateCornerRadius(IContentButton button)
 		{
 			CaptureNativeDefaults();
-			Layer.CornerRadius = button.CornerRadius >= 0 ? button.CornerRadius : _defaultCornerRadius;
+
+			var hadMask = this.HasCornerMask();
+			if (!this.UpdateCornerMask(button, _defaultCornerRadius, NativeBorder))
+			{
+				if (hadMask)
+				{
+					// Removing the mask restored the layer border it replaced; reapply the current stroke.
+					UpdateStrokeColor(button);
+					UpdateStrokeThickness(button);
+				}
+
+				var radius = button.CornerRadius.TopLeft;
+				Layer.CornerRadius = radius >= 0 ? (nfloat)radius : _defaultCornerRadius;
+			}
+
 			SetNeedsLayout();
 		}
 
