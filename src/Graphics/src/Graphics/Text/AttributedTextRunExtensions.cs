@@ -117,27 +117,74 @@ namespace Microsoft.Maui.Graphics.Text
 
 			runs.Sort(AttributedTextRunComparer.Instance);
 
-			// Loop through the runs and join the ones that overlap.
-			for (int i = 1; i < runs.Count; i++)
+			var previous = -1;
+			for (int i = 0; i < runs.Count; i++)
 			{
-				var previous = runs[i - 1];
 				var run = runs[i];
+				if (run.GetEnd() <= run.Start)
+					continue;
 
-				if (previous.IntersectsExactly(run))
+				if (previous >= 0 && runs[previous].GetEnd() > run.Start)
 				{
-					var combined = previous.Attributes.Union(run.Attributes);
-					runs[i - 1] = new AttributedTextRun(run.Start, run.Length, combined);
-					runs.RemoveAt(i--);
+					MergeOverlappingRuns(runs, previous);
+					break;
 				}
-				else if (run.Length > 0 && previous.Intersects(run))
-				{
-					var intersections = previous.CalculatedIntersections(run);
-					runs.RemoveRange(i - 1, 2);
-					runs.InsertRange(i - 1, intersections);
-					runs.Sort(AttributedTextRunComparer.Instance);
-					i--; // Recheck adjacent runs after sorting.
-				}
+				previous = i;
 			}
+		}
+
+		static void MergeOverlappingRuns(List<IAttributedTextRun> runs, int first)
+		{
+			var merged = new List<IAttributedTextRun>(runs.Count - first);
+			var active = new List<IAttributedTextRun>();
+			var index = first;
+			var start = runs[index].Start;
+
+			// Sweep the original run boundaries without letting split fragments change precedence.
+			while (index < runs.Count || active.Count > 0)
+			{
+				for (int i = active.Count - 1; i >= 0; i--)
+				{
+					if (active[i].GetEnd() == start)
+						active.RemoveAt(i);
+				}
+
+				while (index < runs.Count && runs[index].Start == start)
+				{
+					var run = runs[index++];
+					if (run.GetEnd() > start)
+						active.Add(run);
+					else
+						merged.Add(run);
+				}
+
+				var end = index < runs.Count ? runs[index].Start : int.MaxValue;
+				if (active.Count == 1)
+				{
+					var run = active[0];
+					var runEnd = run.GetEnd();
+					end = Math.Min(end, runEnd);
+					merged.Add(run.Start == start && runEnd == end
+						? run
+						: new AttributedTextRun(start, end - start, run.Attributes));
+				}
+				else if (active.Count > 1)
+				{
+					var combined = new TextAttributes();
+					foreach (var run in active)
+					{
+						end = Math.Min(end, run.GetEnd());
+						foreach (var entry in run.Attributes)
+							combined[entry.Key] = entry.Value;
+					}
+					merged.Add(new AttributedTextRun(start, end - start, combined));
+				}
+
+				start = end;
+			}
+
+			runs.RemoveRange(first, runs.Count - first);
+			runs.AddRange(merged);
 		}
 	}
 }

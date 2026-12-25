@@ -72,6 +72,26 @@ public class RunOverlapTests
 	}
 
 	[Fact]
+	public void OverlappingColorsKeepTheirPrecedenceWhenBoldEnds()
+	{
+		var runs = new List<IAttributedTextRun>
+		{
+			new AttributedTextRun(3, 3, new TextAttributes { [TextAttribute.Color] = "#0000FF" }),
+			new AttributedTextRun(0, 10, new TextAttributes { [TextAttribute.Color] = "#FF0000" }),
+			new AttributedTextRun(2, 2, new TextAttributes { [TextAttribute.Bold] = "True" }),
+		};
+
+		runs.Optimize(10);
+
+		Assert.Collection(runs,
+			run => AssertRun(run, 0, 2, bold: false, italic: false, color: "#FF0000"),
+			run => AssertRun(run, 2, 1, bold: true, italic: false, color: "#FF0000"),
+			run => AssertRun(run, 3, 1, bold: true, italic: false, color: "#0000FF"),
+			run => AssertRun(run, 4, 2, bold: false, italic: false, color: "#0000FF"),
+			run => AssertRun(run, 6, 4, bold: false, italic: false, color: "#FF0000"));
+	}
+
+	[Fact]
 	public void OverlappingSuffixesPreserveStylesAfterSorting()
 	{
 		var runs = new List<IAttributedTextRun>
@@ -88,15 +108,14 @@ public class RunOverlapTests
 			run => AssertRun(run, 3, 2, bold: true, italic: true, color: "#FF0000"),
 			run => AssertRun(run, 5, 4, bold: false, italic: true, color: "#FF0000"),
 			run => AssertRun(run, 9, 1, bold: false, italic: false, color: "#FF0000"));
+	}
 
-		static void AssertRun(IAttributedTextRun run, int start, int length, bool bold, bool italic, string color)
-		{
-			Assert.Equal(start, run.Start);
-			Assert.Equal(length, run.Length);
-			Assert.Equal(bold, run.Attributes.GetBold());
-			Assert.Equal(italic, run.Attributes.GetItalic());
-			run.Attributes.TryGetValue(TextAttribute.Color, out var actualColor);
-			Assert.Equal(color, actualColor);
-		}
+	static void AssertRun(IAttributedTextRun run, int start, int length, bool bold, bool italic, string color)
+	{
+		Assert.Equal(start, run.Start);
+		Assert.Equal(length, run.Length);
+		Assert.Equal(bold, run.Attributes.GetBold());
+		Assert.Equal(italic, run.Attributes.GetItalic());
+		Assert.Equal(color, run.Attributes.GetForegroundColor());
 	}
 }
