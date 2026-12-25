@@ -10,6 +10,7 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.Maui.Graphics;
+using ALayoutDirection = Android.Views.LayoutDirection;
 using ARect = Android.Graphics.Rect;
 using AView = Android.Views.View;
 using AViewCompat = AndroidX.Core.View.ViewCompat;
@@ -1277,6 +1278,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int GetGridAnchorOffset(GridLayoutManager gridLayoutManager, AView anchorView, bool vertical)
 		{
+			var fromEnd = gridLayoutManager.ReverseLayout ^ (!vertical && LayoutDirection == ALayoutDirection.Rtl);
+
+			if (fromEnd)
+			{
+				return vertical
+					? Height - PaddingBottom - gridLayoutManager.GetDecoratedBottom(anchorView)
+					: Width - PaddingRight - gridLayoutManager.GetDecoratedRight(anchorView);
+			}
+
 			return vertical
 				? gridLayoutManager.GetDecoratedTop(anchorView) - PaddingTop
 				: gridLayoutManager.GetDecoratedLeft(anchorView) - PaddingLeft;

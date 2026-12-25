@@ -13893,17 +13893,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(2, ItemsLayoutOrientation.Vertical, 1, false)]
-		[InlineData(3, ItemsLayoutOrientation.Vertical, 1, false)]
-		[InlineData(3, ItemsLayoutOrientation.Vertical, 4, false)]
-		[InlineData(2, ItemsLayoutOrientation.Horizontal, 1, false)]
-		[InlineData(2, ItemsLayoutOrientation.Vertical, 3, true)]
-		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool synchronous)
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 1, false, false)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 1, false, false)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 4, false, false)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 1, false, false)]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 3, true, false)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 2, true, true)]
+		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool synchronous, bool rightToLeft)
 		{
 			SetupBuilder();
 
 			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
 			var collectionView = CreateKeepScrollOffsetGrid(items, span, orientation);
+			if (rightToLeft)
+				collectionView.FlowDirection = FlowDirection.RightToLeft;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -13920,6 +13923,10 @@ namespace Microsoft.Maui.DeviceTests
 				int RelativeOffset(int position)
 				{
 					var view = layoutManager.FindViewByPosition(position);
+					Assert.NotNull(view);
+					if (rightToLeft)
+						return layoutManager.GetDecoratedRight(view);
+
 					return orientation == ItemsLayoutOrientation.Vertical
 						? layoutManager.GetDecoratedTop(view)
 						: layoutManager.GetDecoratedLeft(view);
