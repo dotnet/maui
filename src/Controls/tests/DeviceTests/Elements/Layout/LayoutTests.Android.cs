@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using AView = Android.Views.View;
@@ -11,8 +12,15 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class LayoutTests
 	{
 		[Fact]
-		public Task GrowingNestedFlexLayoutUpdatesNativeLabelWithoutChangingBounds() =>
-			InvokeOnMainThreadAsync(() =>
+		public Task GrowingNestedFlexLayoutUpdatesNativeLabelWithoutChangingBounds()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Layout, LayoutHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(() =>
 			{
 				var label = new Label { Text = "A" };
 				var nested = new FlexLayout { label };
@@ -46,6 +54,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformLabel.Width > originalLabelWidth,
 					$"Expected the native label to grow from {originalLabelWidth}px, but was {platformLabel.Width}px.");
 			});
+		}
 
 		void ValidateInputTransparentOnPlatformView(IView view)
 		{
