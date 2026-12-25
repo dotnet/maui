@@ -44,7 +44,7 @@
                                                        Query="{Binding Query}"
                                                        QueryIcon="{Binding QueryIcon}"
                                                        SearchBoxVisibility="{Binding SearchBoxVisibility}"
-                                                       ShowsResults="{Binding ShowsResults}"
+                                                       ShowsResults="{Binding ShowsResults, Mode=OneWay}"
                                                        TextColor="{Binding TextColor}"
                                                        TextTransform="{Binding TextTransform}"
                                                        VerticalTextAlignment="{Binding VerticalTextAlignment}"/>

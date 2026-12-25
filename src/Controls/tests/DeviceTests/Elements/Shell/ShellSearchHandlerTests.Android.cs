@@ -21,8 +21,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() => editText.InputType = inputType);
 
-			var newText = await InvokeOnMainThreadAsync(() =>
-				Microsoft.Maui.Controls.Platform.EditTextExtensions.GetTransformedText(editText, "AbC", searchHandler));
+			var (_, newText) = await InvokeOnMainThreadAsync(() =>
+				Microsoft.Maui.Controls.Platform.EditTextExtensions.GetTexts(editText, "AbC", searchHandler));
 
 			Assert.Equal(expected, newText);
 		}
