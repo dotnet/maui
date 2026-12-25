@@ -163,13 +163,12 @@ namespace Microsoft.Maui.Platform
 				SetDefaultBackgroundColor();
 		}
 
-		public void SetBackground(SolidPaint solidPaint)
-		{
-			if (solidPaint.Color == null)
-				SetDefaultBackgroundColor();
-			else
-				_backgroundColor = solidPaint.Color.ToPlatform();
+		public void SetBackground(SolidPaint solidPaint) =>
+			SetSolidBackgroundColor(solidPaint.Color?.ToPlatform() ?? UIColor.Clear);
 
+		internal void SetSolidBackgroundColor(UIColor color)
+		{
+			_backgroundColor = color;
 			_background = null;
 
 			SetNeedsDisplay();
