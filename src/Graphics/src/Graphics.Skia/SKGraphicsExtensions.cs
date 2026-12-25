@@ -190,9 +190,13 @@ namespace Microsoft.Maui.Graphics.Skia
 			var pointIndex = 0;
 			var arcAngleIndex = 0;
 			var arcClockwiseIndex = 0;
+			var figureEnd = -1;
+			var contourStart = -1;
+			var closedAtArc = false;
 
-			foreach (var type in path.SegmentTypes)
+			for (var i = 0; i < path.OperationCount; i++)
 			{
+				var type = path.GetSegmentType(i);
 				if (type == PathOperation.Move)
 				{
 					var point = path[pointIndex++];
@@ -224,30 +228,64 @@ namespace Microsoft.Maui.Graphics.Skia
 					var bottomRight = path[pointIndex++];
 					var startAngle = path.GetArcAngle(arcAngleIndex++);
 					var endAngle = path.GetArcAngle(arcAngleIndex++);
-					var clockwise = path.GetArcClockwise(arcClockwiseIndex++);
+					var continuesContour = path.ArcContinuesContour(arcClockwiseIndex) &&
+						i > 0 && i != contourStart && path.GetSegmentType(i - 1) != PathOperation.Close;
+					var clockwise = path.GetArcClockwise(arcClockwiseIndex);
+					AddTransformedArc(platformPathBuilder, topLeft, bottomRight, startAngle, endAngle, clockwise, ppux, ppuy, ox, oy, continuesContour);
 
-					while (startAngle < 0)
+					if (path.ArcBreaksSkiaContourAfter(arcClockwiseIndex))
 					{
-						startAngle += 360;
+						if (figureEnd <= i)
+						{
+							var lookaheadArcIndex = arcClockwiseIndex + 1;
+							figureEnd = i + 1;
+							while (figureEnd < path.OperationCount)
+							{
+								var nextType = path.GetSegmentType(figureEnd);
+								if (nextType is PathOperation.Move or PathOperation.Close)
+									break;
+								// An ordinary arc starts a new contour and takes ownership of any later close.
+								if (nextType == PathOperation.Arc)
+								{
+									var nextArcIndex = lookaheadArcIndex++;
+									if (!path.ArcContinuesContour(nextArcIndex) && !path.ArcBreaksSkiaContourAfter(nextArcIndex))
+										break;
+								}
+								figureEnd++;
+							}
+						}
+
+						// A closing edge belongs to the last Skia contour of the original figure.
+						if (!closedAtArc && figureEnd < path.OperationCount && path.GetSegmentType(figureEnd) == PathOperation.Close)
+						{
+							platformPathBuilder.Close();
+							closedAtArc = true;
+						}
+
+						if (path.ArcHasReverseConnector(arcClockwiseIndex) &&
+							i + 1 < path.OperationCount && path.GetSegmentType(i + 1) == PathOperation.Line)
+						{
+							var point = path[pointIndex++];
+							platformPathBuilder.MoveTo(ox + point.X * ppux, oy + point.Y * ppuy);
+							i++;
+						}
+						else if (i + 1 < path.OperationCount &&
+							path.GetSegmentType(i + 1) is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic)
+						{
+							var point = path.GetArcPoint(pointIndex - 2, arcAngleIndex - 1);
+							platformPathBuilder.MoveTo(ox + point.X * ppux, oy + point.Y * ppuy);
+						}
+
+						contourStart = i + 1;
 					}
 
-					while (endAngle < 0)
-					{
-						endAngle += 360;
-					}
-
-					var rect = new SKRect(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
-					var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-
-					startAngle *= -1;
-					if (!clockwise)
-						sweep *= -1;
-
-					platformPathBuilder.AddArc(rect, startAngle, sweep);
+					arcClockwiseIndex++;
 				}
 				else if (type == PathOperation.Close)
 				{
-					platformPathBuilder.Close();
+					if (!closedAtArc)
+						platformPathBuilder.Close();
+					closedAtArc = false;
 				}
 			}
 
@@ -320,28 +358,62 @@ namespace Microsoft.Maui.Graphics.Skia
 				var startAngle = target.GetArcAngle(arcAngleIndex++);
 				var endAngle = target.GetArcAngle(arcAngleIndex);
 				var clockwise = target.GetArcClockwise(arcClockwiseIndex);
-
-				while (startAngle < 0)
-				{
-					startAngle += 360;
-				}
-
-				while (endAngle < 0)
-				{
-					endAngle += 360;
-				}
-
-				var rect = new SKRect(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
-				var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-
-				startAngle *= -1;
-				if (!clockwise)
-					sweep *= -1;
-
-				pathBuilder.AddArc(rect, startAngle, sweep);
+				AddTransformedArc(pathBuilder, topLeft, bottomRight, startAngle, endAngle, clockwise, ppu, ppu, 0, 0, continuesContour: false);
 			}
 
 			return pathBuilder.Detach();
+		}
+
+		static void AddTransformedArc(SKPathBuilder builder, PointF topLeft, PointF bottomRight,
+			float startAngle, float endAngle, bool clockwise, float scaleX, float scaleY, float ox, float oy, bool continuesContour)
+		{
+			while (startAngle < 0)
+				startAngle += 360;
+
+			while (endAngle < 0)
+				endAngle += 360;
+
+			var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
+			if (!clockwise)
+				sweep *= -1;
+
+			if (scaleX < 0 || scaleY < 0)
+			{
+				// Skia skips inverted bounds; transform the arc after constructing it.
+				using var arcBuilder = new SKPathBuilder();
+				AddArc(arcBuilder, new SKRect(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y), -startAngle, sweep, continuesContour);
+				using var arc = arcBuilder.Detach();
+				var transform = SKMatrix.CreateScale(scaleX, scaleY);
+				transform.TransX = ox;
+				transform.TransY = oy;
+				arc.Transform(in transform);
+				builder.AddPath(arc, continuesContour ? SKPathAddMode.Extend : SKPathAddMode.Append);
+			}
+			else
+			{
+				var rect = new SKRect(ox + topLeft.X * scaleX, oy + topLeft.Y * scaleY,
+					ox + bottomRight.X * scaleX, oy + bottomRight.Y * scaleY);
+				AddArc(builder, rect, -startAngle, sweep, continuesContour);
+			}
+		}
+
+		static void AddArc(SKPathBuilder builder, SKRect rect, float startAngle, float sweep, bool continuesContour)
+		{
+			if (!continuesContour)
+			{
+				builder.AddArc(rect, startAngle, sweep);
+			}
+			else if (Math.Abs(sweep) >= 360 && startAngle % 90 == 0)
+			{
+				// ArcTo wraps a full sweep; AddArc draws an oval but starts a separate contour.
+				var halfSweep = Math.Sign(sweep) * 180;
+				builder.ArcTo(rect, startAngle, halfSweep, false);
+				builder.ArcTo(rect, startAngle + halfSweep, halfSweep, false);
+			}
+			else
+			{
+				builder.ArcTo(rect, startAngle, sweep, false);
+			}
 		}
 
 		/// <summary>
@@ -355,83 +427,11 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// <returns>A SkiaSharp SKPath that corresponds to the specified PathF, scaled by the specified pixels-per-unit value and zoom level, and rotated around the specified center point.</returns>
 		public static SKPath AsRotatedAndroidPath(this PathF target, PointF center, float ppu, float zoom, float angle)
 		{
-			ppu = zoom * ppu;
-
-			using var pathBuilder = new SKPathBuilder();
-
-			var pointIndex = 0;
-			var arcAngleIndex = 0;
-			var arcClockwiseIndex = 0;
-
-			foreach (var type in target.SegmentTypes)
-			{
-				if (type == PathOperation.Move)
-				{
-					var point = target.GetRotatedPoint(pointIndex++, center, angle);
-					pathBuilder.MoveTo(point.X * ppu, point.Y * ppu);
-				}
-				else if (type == PathOperation.Line)
-				{
-					var endPoint = target.GetRotatedPoint(pointIndex++, center, angle);
-					pathBuilder.LineTo(endPoint.X * ppu, endPoint.Y * ppu);
-				}
-				else if (type == PathOperation.Quad)
-				{
-					var controlPoint1 = target.GetRotatedPoint(pointIndex++, center, angle);
-					var endPoint = target.GetRotatedPoint(pointIndex++, center, angle);
-					pathBuilder.QuadTo(
-						controlPoint1.X * ppu,
-						controlPoint1.Y * ppu,
-						endPoint.X * ppu,
-						endPoint.Y * ppu);
-				}
-				else if (type == PathOperation.Cubic)
-				{
-					var controlPoint1 = target.GetRotatedPoint(pointIndex++, center, angle);
-					var controlPoint2 = target.GetRotatedPoint(pointIndex++, center, angle);
-					var endPoint = target.GetRotatedPoint(pointIndex++, center, angle);
-					pathBuilder.CubicTo(
-						controlPoint1.X * ppu,
-						controlPoint1.Y * ppu,
-						controlPoint2.X * ppu,
-						controlPoint2.Y * ppu,
-						endPoint.X * ppu,
-						endPoint.Y * ppu);
-				}
-				else if (type == PathOperation.Arc)
-				{
-					var topLeft = target[pointIndex++];
-					var bottomRight = target[pointIndex++];
-					var startAngle = target.GetArcAngle(arcAngleIndex++);
-					var endAngle = target.GetArcAngle(arcAngleIndex++);
-					var clockwise = target.GetArcClockwise(arcClockwiseIndex++);
-
-					while (startAngle < 0)
-					{
-						startAngle += 360;
-					}
-
-					while (endAngle < 0)
-					{
-						endAngle += 360;
-					}
-
-					var rect = new SKRect(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y);
-					var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-
-					startAngle *= -1;
-					if (!clockwise)
-						sweep *= -1;
-
-					pathBuilder.AddArc(rect, startAngle, sweep);
-				}
-				else if (type == PathOperation.Close)
-				{
-					pathBuilder.Close();
-				}
-			}
-
-			return pathBuilder.Detach();
+			var scale = zoom * ppu;
+			var path = target.AsSkiaPath(scale);
+			var rotation = SKMatrix.CreateRotationDegrees(angle, center.X * scale, center.Y * scale);
+			path.Transform(in rotation);
+			return path;
 		}
 
 		/// <summary>
@@ -478,10 +478,8 @@ namespace Microsoft.Maui.Graphics.Skia
 
 			using (var context = new SkiaBitmapExportContext((int)(pattern.Width * scale), (int)(pattern.Height * scale), scale, disposeBitmap: false))
 			{
-				var canvas = context.Canvas;
-
-				canvas.Scale(scale, scale);
-				pattern.Draw(canvas);
+				context.ScaleForRasterization(scale, scale);
+				pattern.Draw(context.Canvas);
 
 				return context.Bitmap;
 			}
@@ -509,7 +507,7 @@ namespace Microsoft.Maui.Graphics.Skia
 				{
 				}
 
-				canvas.Scale(scaleX, scaleY);
+				context.ScaleForRasterization(scaleX, scaleY);
 				pattern.Draw(canvas);
 
 				if (currentFigure != null)
