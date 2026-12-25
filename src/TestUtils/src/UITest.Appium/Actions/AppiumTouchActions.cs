@@ -82,7 +82,7 @@ namespace UITest.Appium
 					if (!string.IsNullOrEmpty(buttonName) &&
 						buttonName.Equals("right", StringComparison.OrdinalIgnoreCase))
 					{
-						return RightClick(element);
+						return RightClick(element.Id);
 					}
 				}
 				return TapElement(element);
@@ -114,6 +114,9 @@ namespace UITest.Appium
 
 			CommandResponse ProcessException()
 			{
+				if (_appiumApp.GetTestDevice() == TestDevice.iOS)
+					return TapIOSCenter(_appiumApp, element);
+
 				// Some elements aren't "clickable" from an automation perspective (e.g., Frame renders as a Border
 				// with content in it; if the content is just a TextBlock, we'll end up here)
 
@@ -122,6 +125,18 @@ namespace UITest.Appium
 				TapCoordinates(p.X, p.Y);
 				return CommandResponse.SuccessEmptyResponse;
 			}
+		}
+
+		internal static CommandResponse TapIOSCenter(AppiumApp app, AppiumElement element)
+		{
+			var size = element.Size;
+			app.Driver.ExecuteScript("mobile: tap", new Dictionary<string, object>
+			{
+				["elementId"] = element.Id,
+				["x"] = size.Width / 2,
+				["y"] = size.Height / 2,
+			});
+			return CommandResponse.SuccessEmptyResponse;
 		}
 
 		CommandResponse TapCoordinates(float x, float y)
@@ -157,20 +172,14 @@ namespace UITest.Appium
 			return CommandResponse.SuccessEmptyResponse;
 		}
 
-		CommandResponse RightClick(AppiumElement element)
+		CommandResponse RightClick(string elementId)
 		{
 			// "ActionSequence" and "Actions" is not supported for right click on Windows
 			if (_appiumApp.GetTestDevice() == TestDevice.Windows)
 			{
-				// WinAppDriver reports the element relative to the app window, but x/y
-				// without an elementId in windows: click are virtual-screen coordinates.
-				var windowOrigin = _appiumApp.Driver.Manage().Window.Position;
-				var location = element.Location;
-				var size = element.Size;
 				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
 				{
-					{ "x", windowOrigin.X + location.X + size.Width / 2 },
-					{ "y", windowOrigin.Y + location.Y + size.Height / 2 },
+					{ "elementId", elementId },
 					{ "button", "right" },
 				});
 			}
@@ -178,7 +187,7 @@ namespace UITest.Appium
 			{
 				_appiumApp.Driver.ExecuteScript("macos: rightClick", new Dictionary<string, object>
 				{
-					{ "elementId", element.Id }
+					{ "elementId", elementId }
 				});
 			}
 
