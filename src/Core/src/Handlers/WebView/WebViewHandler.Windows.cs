@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -17,7 +18,15 @@ namespace Microsoft.Maui.Handlers
 		readonly WebView2Proxy _proxy = new();
 		readonly HashSet<string> _loadedCookies = new();
 
+		// Reparenting a loaded WebView2 into a WrapperView throws (https://github.com/dotnet/maui/issues/42194).
+		public override bool NeedsContainer => true;
+
 		protected override WebView2 CreatePlatformView() => new MauiWebView(this);
+
+		/// <inheritdoc/>
+		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
+			// The wrapper is measured, but MAUI maps explicit dimensions onto the WebView2.
+			this.GetDesiredSizeFromHandler(widthConstraint, heightConstraint, PlatformView);
 
 		internal WebNavigationEvent CurrentNavigationEvent
 		{
@@ -140,10 +149,18 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			if (handler is WebViewHandler w)
-				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			var platformView = handler.PlatformView;
+			if (platformView is null || !platformView.IsValid())
+			{
+				return;
+			}
 
-			handler.PlatformView?.UpdateReload(webView);
+			if (handler is WebViewHandler webViewHandler)
+			{
+				webViewHandler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+			}
+
+			platformView.UpdateReload(webView);
 		}
 
 		public static void MapEval(IWebViewHandler handler, IWebView webView, object? arg)

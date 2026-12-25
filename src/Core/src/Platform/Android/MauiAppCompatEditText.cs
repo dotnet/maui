@@ -8,9 +8,6 @@ namespace Microsoft.Maui.Platform
 	{
 		public event EventHandler? SelectionChanged;
 
-		// The text watcher of the connected handler, so text set by MAUI can skip marshaling the text back.
-		internal MauiTextChangedWatcher? TextChangedWatcher { get; set; }
-
 		public MauiAppCompatEditText(Context context) : base(context)
 		{
 		}
