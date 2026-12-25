@@ -14,7 +14,8 @@ identity (AADSTS53003, Conditional Access) and Azure Pipelines ignores `/azp run
 the run is dispatched through the pipeline's CI trigger instead: a commit pushed to a
 run-tests/* branch, made of the PR's test-merge tree with eng/pipelines and .github replaced by the
 target branch's trusted copies, plus eng/pipelines/common/run-tests-request.yml carrying the
-validated selection. maui-pr-uitests builds it with only the selected tests and without the
+validated selection. GitHub recomputes the test-merge only when the PR head changes, so when the target branch
+has moved since, the PR head is merged into its current tip instead (Get-FreshTestMerge). maui-pr-uitests builds it with only the selected tests and without the
 MAUI variable group, like a pull-request build from a fork (see eng/pipelines/ci-uitests.yml).
 
 That build reports its checks on the dispatch commit, so a "maui-pr-uitests (selected run)"
@@ -224,6 +225,66 @@ function Get-VerifiedPullRequest {
     }
 }
 
+function Get-FreshTestMerge {
+    <#
+    .SYNOPSIS
+    GitHub recomputes a PR's test-merge commit only when the PR head changes, so a PR not pushed
+    since its target branch moved is still merged into the old base: a build break already fixed
+    there keeps failing its tests. Returns a test-merge of the same head into the current tip of the
+    target branch, made by adding the files the target branch changed since the old base to the
+    stale merge. When the PR changes any of those files, that is not a trivial merge: returns the
+    stale merge unchanged.
+    #>
+    param([Parameter(Mandatory)]$PullRequest, [Parameter(Mandatory)]$MergeCommit)
+    $oldBase = [string]@($MergeCommit.parents)[0].sha
+    $tip = [string](Invoke-GhJson @("repos/$Repository/git/ref/heads/$($PullRequest.base.ref)")).object.sha
+    if ($tip -cnotmatch '^[0-9a-f]{40}$' -or $tip -ceq $oldBase) { return $MergeCommit }
+    $range = "$($oldBase.Substring(0, 8))..$($tip.Substring(0, 8))"
+    $compare = Invoke-GhJson @("repos/$Repository/compare/$oldBase...$tip")
+    # The compare API lists at most 300 files.
+    if ($compare.status -ne 'ahead' -or @($compare.files).Count -ge 300) {
+        Write-Host "Building GitHub's test-merge on $($oldBase.Substring(0, 8)): $($PullRequest.base.ref) moved by $range ($($compare.status), $(@($compare.files).Count) files)."
+        return $MergeCommit
+    }
+    if ([int]$PullRequest.changed_files -ge 3000) { return $MergeCommit }
+    $prPaths = @(& gh api --paginate "repos/$Repository/pulls/$($PullRequest.number)/files" --jq '.[] | .filename, (.previous_filename // empty)')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not list the files of the PR.' }
+    $baseFiles = @($compare.files)
+    $overlap = @($baseFiles | ForEach-Object { $_.filename; $_.previous_filename } | Where-Object { $_ -and $_ -cin $prPaths } | Sort-Object -Unique)
+    if ($overlap.Count) {
+        Write-Host "Building GitHub's test-merge on $($oldBase.Substring(0, 8)): this PR and $range both change $($overlap -join ', ')."
+        return $MergeCommit
+    }
+    # The new entries keep each file's mode (for example executable scripts) from its directory at the tip.
+    $directories = @{}
+    $entries = foreach ($file in $baseFiles) {
+        if ($file.status -ceq 'renamed' -and $file.previous_filename) {
+            @{ path = $file.previous_filename; mode = '100644'; type = 'blob'; sha = $null }
+        }
+        if ($file.status -ceq 'removed') {
+            @{ path = $file.filename; mode = '100644'; type = 'blob'; sha = $null }
+            continue
+        }
+        $directory = if ($file.filename.Contains('/')) { $file.filename.Substring(0, $file.filename.LastIndexOf('/')) } else { '' }
+        if (-not $directories.ContainsKey($directory)) {
+            $treeish = if ($directory) { "${tip}:$(($directory -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/')" } else { $tip }
+            $directories[$directory] = @((Invoke-GhJson @("repos/$Repository/git/trees/$treeish")).tree)
+        }
+        $name = $file.filename.Substring($file.filename.LastIndexOf('/') + 1)
+        $entry = @($directories[$directory] | Where-Object { $_.path -ceq $name })[0]
+        if (-not $entry) { throw "$($file.filename) is missing at $tip." }
+        @{ path = $file.filename; mode = $entry.mode; type = $entry.type; sha = $entry.sha }
+    }
+    $treeSha = $MergeCommit.tree.sha
+    if (@($entries).Count) {
+        $treeSha = (Invoke-GhJson @('-X', 'POST', "repos/$Repository/git/trees") -InputJson (@{ base_tree = $treeSha; tree = @($entries) } | ConvertTo-Json -Depth 5)).sha
+    }
+    $message = "Test-merge of $($PullRequest.head.sha) into $($PullRequest.base.ref) at $tip (GitHub's merged $oldBase)."
+    $fresh = Invoke-GhJson @('-X', 'POST', "repos/$Repository/git/commits") -InputJson (@{ message = $message; tree = $treeSha; parents = @($tip, $PullRequest.head.sha) } | ConvertTo-Json)
+    Write-Host "GitHub's test-merge merged $($PullRequest.base.ref) at $($oldBase.Substring(0, 8)); building $($fresh.sha.Substring(0, 8)), the same head merged into $($tip.Substring(0, 8)) ($($baseFiles.Count) files changed since)."
+    return $fresh
+}
+
 function Get-RunTestsTreeEntry {
     <#
     .SYNOPSIS
@@ -325,6 +386,13 @@ function Wait-RunTestsDispatchBuild {
 
 $verified = Get-VerifiedPullRequest
 $pr = $verified.pr
+if ($verified.merge -and -not $DryRun -and -not $SkipQueue) {
+    try {
+        $verified.mergeCommit = Get-FreshTestMerge -PullRequest $pr -MergeCommit $verified.mergeCommit
+    } catch {
+        Write-Warning "Could not merge the PR into the current $($pr.base.ref); building GitHub's test-merge: $($_.Exception.Message)"
+    }
+}
 
 function Invoke-SuiteRun {
     <#
