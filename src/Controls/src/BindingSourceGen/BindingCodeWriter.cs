@@ -457,7 +457,7 @@ public static class BindingCodeWriter
 					if (!member.IsSetterAccessible && binding.SetterOptions.IsWritable
 						&& i == setterPathLength - 1)
 					{
-						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.ToString(), member.ContainingType.GlobalName);
 					}
 				}
 				else
