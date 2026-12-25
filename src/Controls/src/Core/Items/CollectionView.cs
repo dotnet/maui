@@ -11,5 +11,8 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A <see cref="Microsoft.Maui.Controls.SelectableItemsView"/> that presents a collection of items.</summary>
 	public class CollectionView : ReorderableItemsView
 	{
+#if ANDROID
+		internal WeakReference<View>? RecycledFooterView { get; set; }
+#endif
 	}
 }

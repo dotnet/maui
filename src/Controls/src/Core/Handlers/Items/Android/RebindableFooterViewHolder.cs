@@ -58,7 +58,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				// The same footer may already have moved to a different holder.
 				if ((parent is null || ReferenceEquals(parent, _viewHost)) && view.Parent == itemsView)
+				{
+					if (itemsView is CollectionView collectionView && ReferenceEquals(collectionView.Footer, view))
+					{
+						if (collectionView.RecycledFooterView is { } recycledFooter)
+							recycledFooter.SetTarget(view);
+						else
+							collectionView.RecycledFooterView = new(view);
+					}
+
 					itemsView.RemoveLogicalChild(view);
+				}
 			}
 			else if (_textHost?.Parent == host)
 			{

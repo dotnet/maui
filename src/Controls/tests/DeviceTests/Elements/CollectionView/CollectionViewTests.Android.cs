@@ -203,6 +203,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectHandlersDisconnectsAssignedRecycledFooter()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var child = new Label { Text = "Loading" };
+				var footer = new Grid { child };
+				var collectionView = new CollectionView { ItemsSource = new[] { 0 }, Footer = footer };
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				var position = adapter.ItemCount - 1;
+				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(position));
+				using var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
+					adapter.CreateViewHolder(recyclerView, ItemViewType.Footer));
+				adapter.BindViewHolder(holder, position);
+				Assert.Same(collectionView, footer.Parent);
+
+				adapter.OnViewRecycled(holder);
+				Assert.Same(footer, collectionView.Footer);
+				Assert.Null(footer.Parent);
+				Assert.NotNull(footer.Handler);
+				Assert.NotNull(child.Handler);
+
+				collectionView.DisconnectHandlers();
+
+				Assert.Null(footer.Handler);
+				Assert.Null(child.Handler);
+			});
+		}
+
 		sealed class ObservableEnumerable(ObservableCollection<int> items) : IEnumerable, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged
