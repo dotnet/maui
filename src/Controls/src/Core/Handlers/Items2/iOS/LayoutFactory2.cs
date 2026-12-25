@@ -718,21 +718,19 @@ internal static class LayoutFactory2
 			var section = first.Section;
 			var item = first.Item;
 			var removed = 0;
+			var newSection = section;
+			List<nint>? insertedSections = null;
 			var insertedInEarlierSection = false;
 			var insertedAt = new List<nint>();
 
 			foreach (var update in updateItems)
 			{
-				// Section-level updates use NSNotFound as their item index.
-				if (update.UpdateAction == UICollectionUpdateAction.Insert && update.IndexPathAfterUpdate is { } after && after.Item != nint.MaxValue)
+				if (update.UpdateAction == UICollectionUpdateAction.Insert && update.IndexPathAfterUpdate is { } after)
 				{
-					if (after.Section < section)
+					// Section-level updates use NSNotFound as their item index.
+					if (after.Item == nint.MaxValue)
 					{
-						insertedInEarlierSection = true;
-					}
-					else if (after.Section == section)
-					{
-						insertedAt.Add(after.Item);
+						(insertedSections ??= new()).Add(after.Section);
 					}
 				}
 				else if (update.UpdateAction == UICollectionUpdateAction.Delete && update.IndexPathBeforeUpdate is { } before && before.Item != nint.MaxValue)
@@ -753,6 +751,36 @@ internal static class LayoutFactory2
 				else if (update.UpdateAction != UICollectionUpdateAction.None)
 				{
 					return;
+				}
+			}
+
+			if (insertedSections is not null)
+			{
+				insertedSections.Sort();
+				foreach (var position in insertedSections)
+				{
+					if (position <= newSection)
+					{
+						newSection++;
+						insertedInEarlierSection = true;
+					}
+				}
+			}
+
+			// Insert paths are in the updated coordinate space; deletes use the old indices.
+			foreach (var update in updateItems)
+			{
+				if (update.UpdateAction == UICollectionUpdateAction.Insert
+					&& update.IndexPathAfterUpdate is { } after && after.Item != nint.MaxValue)
+				{
+					if (after.Section < newSection)
+					{
+						insertedInEarlierSection = true;
+					}
+					else if (after.Section == newSection)
+					{
+						insertedAt.Add(after.Item);
+					}
 				}
 			}
 
@@ -781,7 +809,7 @@ internal static class LayoutFactory2
 			}
 
 			_hasAnchor = true;
-			_anchorSection = section;
+			_anchorSection = newSection;
 			_anchorItem = newItem;
 			_anchorOrigin = attributes.Frame.Location;
 			_anchorOffset = scrollOffset;

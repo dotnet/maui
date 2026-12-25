@@ -2821,6 +2821,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			PrependItems,
 			ReplaceLayoutThenPrepend,
+			PrependGroup,
 		}
 
 		[Theory]
@@ -2829,6 +2830,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, ItemsLayoutOrientation.Horizontal, 4, false, GridAnchorUpdate.PrependItems)]
 		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, true, GridAnchorUpdate.PrependItems)]
 		[InlineData(2, ItemsLayoutOrientation.Vertical, 3, false, GridAnchorUpdate.ReplaceLayoutThenPrepend)]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, true, GridAnchorUpdate.PrependGroup)]
 		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool grouped, GridAnchorUpdate update)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -2883,21 +2885,31 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				var before = RelativeOrigin(anchor.Item, visibleSection);
+				var prependGroup = update == GridAnchorUpdate.PrependGroup;
 
-				for (int i = 0; i < inserted; i++)
+				if (prependGroup)
 				{
-					items.Insert(0, -1 - i);
-					await Task.Delay(100);
+					groups!.Insert(0, new ObservableCollection<int>(Enumerable.Range(-20, 20)));
+					await AssertEventually(() => platformView.NumberOfSections() == 3);
 				}
+				else
+				{
+					for (int i = 0; i < inserted; i++)
+					{
+						items.Insert(0, -1 - i);
+						await Task.Delay(100);
+					}
 
-				await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted);
+					await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted);
+				}
 
 				await Task.Delay(300);
 
-				var after = RelativeOrigin(grouped ? anchor.Item : anchor.Item + inserted, visibleSection);
+				var newSection = prependGroup ? visibleSection + 1 : visibleSection;
+				var after = RelativeOrigin(grouped ? anchor.Item : anchor.Item + inserted, newSection);
 
 				if (grouped)
-					Assert.True(platformView.CollectionViewLayout.LayoutAttributesForItem(NSIndexPath.FromItemSection(anchor.Item, visibleSection)).Frame.Y > initialAnchorY);
+					Assert.True(platformView.CollectionViewLayout.LayoutAttributesForItem(NSIndexPath.FromItemSection(anchor.Item, newSection)).Frame.Y > initialAnchorY);
 
 				if (orientation == ItemsLayoutOrientation.Vertical)
 					Assert.Equal(before.Y, after.Y, 1);
