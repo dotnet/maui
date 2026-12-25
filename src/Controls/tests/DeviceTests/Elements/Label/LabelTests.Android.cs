@@ -12,6 +12,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using PaintFlags = Android.Graphics.PaintFlags;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -292,6 +293,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.Equal(textLength, underlineSpans);
+		}
+
+		[Fact]
+		public async Task SwitchingBetweenPlainAndFormattedTextUpdatesViewWideDecorations()
+		{
+			const TextDecorations decorations = TextDecorations.Underline | TextDecorations.Strikethrough;
+			const PaintFlags decorationFlags = PaintFlags.UnderlineText | PaintFlags.StrikeThruText;
+			var label = new Label { Text = "Plain text", TextDecorations = decorations };
+			var formattedText = new FormattedString();
+			formattedText.Spans.Add(new Span { Text = "An undecorated span", TextDecorations = TextDecorations.None });
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var textView = GetPlatformLabel(handler);
+				Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+
+				label.FormattedText = formattedText;
+				Assert.Equal("An undecorated span", textView.Text);
+				Assert.Equal((PaintFlags)0, textView.PaintFlags & decorationFlags);
+
+				label.TextDecorations = TextDecorations.None;
+				Assert.Equal((PaintFlags)0, textView.PaintFlags & decorationFlags);
+
+				label.TextDecorations = decorations;
+				label.Text = "Plain text again";
+				Assert.Equal("Plain text again", textView.Text);
+				Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+			});
 		}
 
 		TextView GetPlatformLabel(LabelHandler labelHandler) =>
