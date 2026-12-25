@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
+using CoreGraphics;
 using ObjCRuntime;
 using Microsoft.Maui.Graphics;
 using UIKit;
@@ -38,6 +39,12 @@ namespace Microsoft.Maui.Platform
 
 		public override RectangleF PlaceholderRect(RectangleF forBounds) =>
 			base.PlaceholderRect(forBounds.InsetForInputBorder(_inputBorderTextInsets));
+
+		public override CGSize SizeThatFits(CGSize size)
+		{
+			var desired = base.SizeThatFits(size);
+			return new CGSize(desired.Width, desired.Height + _inputBorderTextInsets.Top + _inputBorderTextInsets.Bottom);
+		}
 
 		void IInputBorderTextField.UpdateInputBorder(InputBorderShape? shape, UIEdgeInsets textInsets)
 		{
