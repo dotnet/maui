@@ -70,4 +70,33 @@ public class RunOverlapTests
 		Assert.Equal(a + lengthA > b + lengthB, runs[2].Attributes.GetBold());
 		Assert.Equal(b + lengthB > a + lengthA, runs[2].Attributes.GetItalic());
 	}
+
+	[Fact]
+	public void OverlappingSuffixesPreserveStylesAfterSorting()
+	{
+		var runs = new List<IAttributedTextRun>
+		{
+			new AttributedTextRun(0, 5, new TextAttributes { [TextAttribute.Bold] = "True" }),
+			new AttributedTextRun(3, 6, new TextAttributes { [TextAttribute.Italic] = "True" }),
+			new AttributedTextRun(3, 7, new TextAttributes { [TextAttribute.Color] = "#FF0000" })
+		};
+
+		runs.Optimize(10);
+
+		Assert.Collection(runs,
+			run => AssertRun(run, 0, 3, bold: true, italic: false, color: null),
+			run => AssertRun(run, 3, 2, bold: true, italic: true, color: "#FF0000"),
+			run => AssertRun(run, 5, 4, bold: false, italic: true, color: "#FF0000"),
+			run => AssertRun(run, 9, 1, bold: false, italic: false, color: "#FF0000"));
+
+		static void AssertRun(IAttributedTextRun run, int start, int length, bool bold, bool italic, string color)
+		{
+			Assert.Equal(start, run.Start);
+			Assert.Equal(length, run.Length);
+			Assert.Equal(bold, run.Attributes.GetBold());
+			Assert.Equal(italic, run.Attributes.GetItalic());
+			run.Attributes.TryGetValue(TextAttribute.Color, out var actualColor);
+			Assert.Equal(color, actualColor);
+		}
+	}
 }

@@ -118,31 +118,25 @@ namespace Microsoft.Maui.Graphics.Text
 			runs.Sort(AttributedTextRunComparer.Instance);
 
 			// Loop through the runs and join the ones that overlap.
-			IAttributedTextRun previous = null;
-			for (int i = 0; i < runs.Count; i++)
+			for (int i = 1; i < runs.Count; i++)
 			{
+				var previous = runs[i - 1];
 				var run = runs[i];
 
-				if (previous != null)
+				if (previous.IntersectsExactly(run))
 				{
-					if (previous.IntersectsExactly(run))
-					{
-						var combined = previous.Attributes.Union(run.Attributes);
-						run = runs[i - 1] = new AttributedTextRun(run.Start, run.Length, combined);
-						runs.RemoveAt(i--);
-					}
-					else if (previous.Intersects(run))
-					{
-						var intersections = previous.CalculatedIntersections(run);
-						runs.RemoveAt(i--);
-						runs.RemoveAt(i);
-						runs.InsertRange(i++, intersections);
-						run = runs[i];
-						runs.Sort(AttributedTextRunComparer.Instance);
-					}
+					var combined = previous.Attributes.Union(run.Attributes);
+					runs[i - 1] = new AttributedTextRun(run.Start, run.Length, combined);
+					runs.RemoveAt(i--);
 				}
-
-				previous = run;
+				else if (run.Length > 0 && previous.Intersects(run))
+				{
+					var intersections = previous.CalculatedIntersections(run);
+					runs.RemoveRange(i - 1, 2);
+					runs.InsertRange(i - 1, intersections);
+					runs.Sort(AttributedTextRunComparer.Instance);
+					i--; // Recheck adjacent runs after sorting.
+				}
 			}
 		}
 	}
