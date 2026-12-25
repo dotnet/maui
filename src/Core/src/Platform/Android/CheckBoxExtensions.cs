@@ -1,6 +1,8 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Android.Content.Res;
+using Android.Graphics;
 using AndroidX.AppCompat.Widget;
+using AndroidX.Core.Widget;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
 
@@ -8,19 +10,20 @@ namespace Microsoft.Maui.Platform
 {
 	public static class CheckBoxExtensions
 	{
-		static readonly ConditionalWeakTable<AppCompatCheckBox, DefaultButtonTint> _defaultButtonTints = new();
+		// Store the original theme button tint per checkbox instance to support:
+		// - Per-Activity theming (different Activities can have different themes)
+		// - Theme switching at runtime (dark mode, Material2/3 toggle)
+		// - Thread safety (no shared mutable state)
+		static readonly ConditionalWeakTable<AppCompatCheckBox, ColorStateList> _defaultButtonTintCache = new();
 
-		public static void UpdateBackground(this AppCompatCheckBox platformCheckBox, ICheckBox check) =>
-			platformCheckBox.UpdateCheckBoxBackground(check);
-
-		internal static void UpdateCheckBoxBackground(this AppCompatCheckBox platformCheckBox, IView view)
+		public static void UpdateBackground(this AppCompatCheckBox platformCheckBox, ICheckBox check)
 		{
-			var paint = view.Background;
+			var paint = check.Background;
 
 			if (paint.IsNullOrEmpty())
 				platformCheckBox.SetBackgroundColor(AColor.Transparent);
 			else
-				platformCheckBox.UpdateBackground(view);
+				platformCheckBox.UpdateBackground((IView)check);
 		}
 
 		public static void UpdateIsChecked(this AppCompatCheckBox platformCheckBox, ICheckBox check)
@@ -28,37 +31,52 @@ namespace Microsoft.Maui.Platform
 			platformCheckBox.Checked = check.IsChecked;
 		}
 
-		public static void UpdateForeground(this AppCompatCheckBox platformCheckBox, ICheckBox check) =>
-			platformCheckBox.UpdateCheckBoxForeground(check.Foreground);
-
-		// For the moment, we're only supporting solid color Paint for the Android Checkbox
-		internal static void UpdateCheckBoxForeground(this AppCompatCheckBox platformCheckBox, Graphics.Paint? foreground) =>
-			platformCheckBox.UpdateCheckBoxColor((foreground as SolidPaint)?.Color);
-
-		internal static void UpdateCheckBoxColor(this AppCompatCheckBox platformCheckBox, Graphics.Color? color)
+		public static void UpdateForeground(this AppCompatCheckBox platformCheckBox, ICheckBox check)
 		{
-			var defaultTint = RuntimeFeature.IsMaterial3Enabled
-				? _defaultButtonTints.GetValue(platformCheckBox, static view => new DefaultButtonTint(view.ButtonTintList)).Tint
-				: null;
+			var mode = PorterDuff.Mode.SrcIn;
 
-			if (color is not null)
-			{
-				PlatformInterop.SetCheckBoxColor(platformCheckBox, color.ToPlatform());
-			}
-			else if (defaultTint is not null)
-			{
-				PlatformInterop.ApplyCheckBoxTint(platformCheckBox, defaultTint);
-			}
-			else
-			{
-				Graphics.Color accent = platformCheckBox.Context?.GetAccentColor() ?? Graphics.Color.FromArgb("#ff33b5e5");
-				PlatformInterop.SetCheckBoxColor(platformCheckBox, accent.ToPlatform());
-			}
+			CompoundButtonCompat.SetButtonTintList(platformCheckBox, platformCheckBox.GetColorStateList(check));
+			CompoundButtonCompat.SetButtonTintMode(platformCheckBox, mode);
+
+			if (platformCheckBox is MauiMaterialCheckBox materialCheckBox)
+				materialCheckBox.UsesThemeButtonTint = check.Foreground is not SolidPaint;
 		}
 
-		sealed class DefaultButtonTint(ColorStateList? tint)
+		internal static ColorStateList GetColorStateList(this AppCompatCheckBox platformCheckBox, ICheckBox check)
 		{
-			public ColorStateList? Tint { get; } = tint;
+			// Cache the original theme button tint for this checkbox instance before we modify it.
+			// This must happen before SetButtonTintList is called, as that will overwrite ButtonTintList.
+			if (!_defaultButtonTintCache.TryGetValue(platformCheckBox, out var defaultButtonTintList))
+			{
+				var currentTint = platformCheckBox.ButtonTintList;
+				if (currentTint is not null)
+				{
+					_defaultButtonTintCache.Add(platformCheckBox, currentTint);
+					defaultButtonTintList = currentTint;
+				}
+			}
+
+			// For the moment, we're only supporting solid color Paint for the Android Checkbox
+			if (check.Foreground is SolidPaint solid)
+			{
+				var color = solid.Color;
+				AColor tintColor = color.ToPlatform();
+				return ColorStateListExtensions.CreateCheckBox(tintColor);
+			}
+
+			if (RuntimeFeature.IsMaterial3Enabled)
+			{
+				var themeButtonTintList = (platformCheckBox as MauiMaterialCheckBox)?.ThemeButtonTint ?? defaultButtonTintList;
+				if (themeButtonTintList is not null)
+				{
+					return themeButtonTintList;
+				}
+			}
+
+			// Material 2: Use accent color
+			Graphics.Color accent = platformCheckBox.Context?.GetAccentColor() ?? Graphics.Color.FromArgb("#ff33b5e5");
+			AColor tintColor2 = accent.ToPlatform();
+			return ColorStateListExtensions.CreateCheckBox(tintColor2);
 		}
 	}
 }

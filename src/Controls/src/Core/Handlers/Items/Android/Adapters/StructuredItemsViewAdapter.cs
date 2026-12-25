@@ -1,5 +1,7 @@
 ﻿#nullable disable
 using System;
+using System.Collections;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Android.Content;
 using AndroidX.RecyclerView.Widget;
@@ -8,7 +10,12 @@ using ViewGroup = Android.Views.ViewGroup;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class StructuredItemsViewAdapter<TItemsView, TItemsViewSource> : ItemsViewAdapter<TItemsView, TItemsViewSource>
+	internal interface IItemsViewFooterUpdater
+	{
+		bool TryUpdateFooterInPlace();
+	}
+
+	public class StructuredItemsViewAdapter<TItemsView, TItemsViewSource> : ItemsViewAdapter<TItemsView, TItemsViewSource>, IItemsViewFooterUpdater
 		where TItemsView : StructuredItemsView
 		where TItemsViewSource : IItemsViewSource
 	{
@@ -57,6 +64,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (property.Is(Microsoft.Maui.Controls.StructuredItemsView.FooterProperty))
 			{
 				bool hadFooter = ItemsSource.HasFooter;
+				if (hadFooter != (ItemsView.Footer is not null) && GetRecyclerViewForFooterUpdate() is not null)
+				{
+					// Leave the previous footer state for the mapper to publish or rebuild.
+					return;
+				}
+
 				UpdateHasFooter();
 
 				if (hadFooter && ItemsSource.HasFooter && ItemsView.FooterTemplate is not null)
@@ -73,6 +86,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateHasFooter();
 				NotifyDataSetChanged();
 			}
+		}
+
+		RecyclerView GetRecyclerViewForFooterUpdate() =>
+			ItemsView is CollectionView { IsGrouped: false, FooterTemplate: null, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset }
+			&& ItemsView.Handler?.PlatformView is RecyclerView recyclerView
+			&& ReferenceEquals(recyclerView.GetAdapter(), this)
+				? recyclerView
+				: null;
+
+		bool IItemsViewFooterUpdater.TryUpdateFooterInPlace()
+		{
+			if (ItemsSource.HasFooter == (ItemsView.Footer is not null) || GetRecyclerViewForFooterUpdate() is not { } recyclerView)
+				return false;
+
+			// Observable non-list sources are read live and may have changed before notifying the adapter.
+			if (ItemsView.ItemsSource is INotifyCollectionChanged and not IList)
+				return false;
+
+			// A SimpleViewHolder is created with the footer content and cannot bind a new footer.
+			recyclerView.GetRecycledViewPool().SetMaxRecycledViews(ItemViewType.Footer, 0);
+
+			UpdateHasFooter();
+			if (ItemsSource.HasFooter)
+			{
+				NotifyItemInserted(ItemCount - 1);
+			}
+			else
+			{
+				NotifyItemRemoved(ItemCount);
+			}
+
+			return true;
 		}
 
 		public override int GetItemViewType(int position)
