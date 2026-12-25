@@ -22,13 +22,7 @@ public class Issue29544 : _IssuesUITest
 		App.WaitForElement("ScrollTo3Button");
 		App.Tap("ScrollTo3Button");
 
-		App.RetryAssert(() =>
-		{
-			var currentPos = App.FindElement("CurrentPositionLabel").GetText();
-			Assert.That(currentPos, Does.Contain("3"),
-				"CarouselView should reach position 3 after ScrollTo");
-			AssertWindowsItemCentered("Item 4");
-		});
+		WaitForScrollToPosition(3);
 
 		var previousPositionText = App.FindElement("PreviousPositionLabel").GetText();
 		Assert.That(previousPositionText, Does.Contain("0"),
@@ -40,13 +34,7 @@ public class Issue29544 : _IssuesUITest
 
 		App.Tap("ScrollTo1Button");
 
-		App.RetryAssert(() =>
-		{
-			var currentPos = App.FindElement("CurrentPositionLabel").GetText();
-			Assert.That(currentPos, Does.Contain("1"),
-				"CarouselView should reach position 1 after second ScrollTo");
-			AssertWindowsItemCentered("Item 2");
-		});
+		WaitForScrollToPosition(1);
 
 		var secondPreviousPosition = App.FindElement("PreviousPositionLabel").GetText();
 		Assert.That(secondPreviousPosition, Does.Contain("3"),
@@ -57,17 +45,29 @@ public class Issue29544 : _IssuesUITest
 			"After scrolling from position 3 to 1, PreviousItem should be 'Item 4'");
 	}
 
-	void AssertWindowsItemCentered(string itemName)
+	void WaitForScrollToPosition(int position)
 	{
 #if WINDOWS
-		// Position is committed before the native scroll animation finishes.
-		var carouselRect = App.FindElement("CarouselView").GetRect();
-		var item = App.FindElement(AppiumQuery.ByName(itemName));
-		Assert.That(item, Is.Not.Null);
-		var itemRect = item!.GetRect();
-		Assert.That(itemRect.Width, Is.GreaterThan(0));
-		Assert.That(itemRect.CenterX(), Is.EqualTo(carouselRect.CenterX()).Within(1));
+		var itemQuery = AppiumQuery.ByName($"Item {position + 1}");
+		bool wasCentered = false;
 #endif
+		App.RetryAssert(() =>
+		{
+#if WINDOWS
+			// The requested position and even a centered item can be observed before
+			// the native animation's final position update.
+			bool wasPreviouslyCentered = wasCentered;
+			wasCentered = false;
+			var label = App.FindElement("CurrentPositionLabel");
+			var center = App.FindElement("CarouselView").GetRect().CenterX();
+			wasCentered = label.GetAttribute<string>("Name") == $"Current Position: {position}" &&
+				App.FindElements(itemQuery).Select(item => item.GetRect())
+					.Any(rect => rect.Width > 0 && Math.Abs(rect.CenterX() - center) <= 1);
+			Assert.That(wasPreviouslyCentered && wasCentered, Is.True, $"CarouselView should settle at position {position} after ScrollTo.");
+#else
+			Assert.That(App.FindElement("CurrentPositionLabel").GetText(), Does.Contain(position.ToString()));
+#endif
+		});
 	}
 
 	[Test]
