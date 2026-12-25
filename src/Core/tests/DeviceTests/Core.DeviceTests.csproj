@@ -75,6 +75,9 @@
   <ItemGroup>
     <AndroidEnvironment Include="Platforms\Android\environment.txt" />
   </ItemGroup>
+  <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
+    <AndroidResource Include="Resources\Fonts\dokdo_regular.ttf" Link="Resources\font\graphics_resource_only.ttf" />
+  </ItemGroup>
 
   <!-- include/exclude the *.<platform>.cs files -->
   <ItemGroup>

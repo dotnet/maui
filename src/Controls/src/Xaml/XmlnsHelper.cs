@@ -5,6 +5,24 @@ namespace Microsoft.Maui.Controls.Xaml
 {
 	static class XmlnsHelper
 	{
+		/// <summary>
+		/// Returns the XML namespace an <c>XmlnsPrefixAttribute</c> maps its prefix to. A bare CLR namespace
+		/// (e.g. <c>MyApp.Controls</c>) that isn't an XML namespace defined by an <c>XmlnsDefinitionAttribute</c>
+		/// is mapped to <c>clr-namespace:MyApp.Controls;assembly=&lt;declaring assembly&gt;</c>.
+		/// </summary>
+		public static string NormalizePrefixXmlNamespace(string xmlNamespace, string declaringAssemblyName, Func<string, bool> isDefinedXmlNamespace)
+		{
+			if (string.IsNullOrWhiteSpace(xmlNamespace)
+				|| xmlNamespace.IndexOf(":", StringComparison.Ordinal) >= 0
+				|| isDefinedXmlNamespace(xmlNamespace))
+				return xmlNamespace;
+
+			var clrNamespace = xmlNamespace.Trim();
+			return string.IsNullOrEmpty(declaringAssemblyName)
+				? $"clr-namespace:{clrNamespace}"
+				: $"clr-namespace:{clrNamespace};assembly={declaringAssemblyName}";
+		}
+
 		public static string ParseNamespaceFromXmlns(string xmlns)
 		{
 			string typeName;

@@ -31,8 +31,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		//    has a live port before Blazor sends any messages.
 		//  - Sets window.__BlazorStarted after the Blazor.start() Promise resolves (used by test helpers as a readiness signal).
 		//  - Logs startup failures without discarding the captured native port because Blazor may already be attached.
-		//  - Dispatches native→JS messages (arriving via PostWebMessage) directly to window.external.__callback.
-		//  - Validates message origin: only processes messages from the native PostWebMessage API
+		//  - Dispatches native→JS messages (arriving on that port) directly to window.external.__callback.
+		//  - Validates the origin of 'capturePort': only processes messages from the native PostWebMessage API
 		//    (event.source === null), skipping messages from subframes or other JS contexts.
 		private const string BlazorInitScript = """
 			(function () {
@@ -62,6 +62,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					if (event.data === 'capturePort') {
 						if (event.ports && event.ports[0] && !window.__nativePort) {
 							window.__nativePort = event.ports[0];
+							window.__nativePort.onmessage = function (portEvent) {
+								if (window.external.__callback) {
+									window.external.__callback(portEvent.data);
+								}
+							};
 							Promise.resolve().then(function () {
 								return Blazor.start();
 							}).then(function () {
@@ -70,11 +75,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 								console.error('Blazor.start() failed:', err);
 							});
 						}
-						return;
-					}
-
-					if (window.external.__callback) {
-						window.external.__callback(event.data);
 					}
 				};
 

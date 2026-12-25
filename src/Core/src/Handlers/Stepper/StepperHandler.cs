@@ -29,6 +29,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static CommandMapper<IStepper, IStepperHandler> CommandMapper = new(ViewCommandMapper)
 		{
+#if __IOS__ || MACCATALYST
+			[nameof(IStepper.Frame)] = MapMacIdiomFrame,
+#endif
 		};
 
 		public StepperHandler() : base(Mapper, CommandMapper)

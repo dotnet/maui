@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.Maui.Storage;
 using Xunit;
 
@@ -264,6 +267,114 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			var get = Preferences.Default.Get("datetime_compat", DateTime.MinValue, null);
 
 			Assert.Equal(testDateTime, get);
+		}
+
+		[Fact]
+		public void Unpackaged_Save_Replaces_File_And_Leaves_No_Temporary_Files()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+				preferences.Set("first", "1");
+				preferences.Set("second", "2", sharedNameTestData);
+				preferences.Remove("first");
+				preferences.Set("third", 3);
+
+				Assert.Equal(new[] { path }, Directory.GetFiles(directory));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.False(reloaded.ContainsKey("first"));
+				Assert.Equal("2", reloaded.Get<string>("second", null, sharedNameTestData));
+				Assert.Equal(3, reloaded.Get("third", 0));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void Unpackaged_Leftover_Temporary_File_Is_Ignored_And_Reused()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				new UnpackagedPreferencesImplementation(path).Set("kept", "value");
+
+				// A process killed during a save leaves a partial temporary file next to the intact one.
+				File.WriteAllText($"{path}.tmp", "{\"\":{\"kept\":\"tru");
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.Equal("value", reloaded.Get<string>("kept", null));
+
+				// The next save reuses the temporary file name, so nothing is left behind.
+				reloaded.Set("next", "value");
+				Assert.Equal(new[] { path }, Directory.GetFiles(directory));
+				Assert.Equal("value", new UnpackagedPreferencesImplementation(path).Get<string>("kept", null));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void Unpackaged_Failed_Save_Preserves_Committed_Preferences()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+				preferences.Set("existing", "committed");
+
+				// Fail at the staging path without protecting the committed file from a direct write.
+				Directory.CreateDirectory($"{path}.tmp");
+				Assert.Throws<UnauthorizedAccessException>(() => preferences.Set("existing", "uncommitted"));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.Equal("committed", reloaded.Get<string>("existing", null));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public async Task Unpackaged_Concurrent_Sets_Do_Not_Throw()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+
+				await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+				{
+					for (var i = 0; i < 50; i++)
+						preferences.Set($"worker{worker}", i);
+				})));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				for (var worker = 0; worker < 8; worker++)
+					Assert.Equal(49, reloaded.Get($"worker{worker}", -1));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
 		}
 #endif
 

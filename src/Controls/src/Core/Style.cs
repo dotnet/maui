@@ -92,8 +92,13 @@ namespace Microsoft.Maui.Controls
 		public IList<Behavior> Behaviors => _behaviors ??= new AttachedCollection<Behavior>();
 
 		/// <summary>
-		/// Gets or sets whether this style can cascade to nested elements.
+		/// Gets or sets whether, when this style is applied as an implicit style, the implicit style for the same
+		/// type defined further up the resource lookup chain (for example in a parent page or in
+		/// <see cref="Application.Resources"/>) is also applied, with a lower priority than this style.
 		/// </summary>
+		/// <remarks>
+		/// The outer implicit style can itself set <see cref="CanCascade"/> to keep cascading to the next one.
+		/// </remarks>
 		public bool CanCascade { get; set; }
 
 		/// <summary>

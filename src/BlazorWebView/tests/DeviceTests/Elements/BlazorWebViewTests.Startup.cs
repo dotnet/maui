@@ -231,7 +231,7 @@ public partial class BlazorWebViewTests
 		await WebViewHelpers.WaitForCondition(platformWebView, "window.__testMessageSeen === true");
 
 		// Now we can safely check: the callback count should still be zero because
-		// only native-sourced messages (null source) are dispatched to the callback.
+		// only messages from the native port are dispatched to the callback.
 		var count = await WebViewHelpers.ExecuteScriptAsync(platformWebView, "window.__nativeCallbackCount");
 		Assert.Equal("0", count);
 	});

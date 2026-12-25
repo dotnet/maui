@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		IItemsViewSource _itemsSource;
 		ScrollToRequestEventArgs _pendingScrollTo;
+		bool _pendingReplayPosted;
 
 		public bool HasPendingScrollTo => _pendingScrollTo != null;
 
@@ -48,11 +49,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		// A jump requested during layout needs another layout, which the current traversal can consume.
+		public void PostPendingScrollToReplay(RecyclerView recyclerView)
+		{
+			if (_pendingScrollTo is null || _pendingReplayPosted)
+				return;
+
+			_pendingReplayPosted = recyclerView.Post(() =>
+			{
+				_pendingReplayPosted = false;
+				if (recyclerView.IsAttachedToWindow)
+					CheckPendingScrollToEvents(recyclerView);
+			});
+		}
+
 		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;
 
 		public void ClearPendingScrollTo() => _pendingScrollTo = null;
 
-		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
+		public int GetGoToIndex(RecyclerView recyclerView, int newPosition)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
 				return -1;

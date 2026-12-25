@@ -1072,10 +1072,34 @@ namespace Microsoft.Maui.Graphics.Platform
 			System.Diagnostics.Debug.WriteLine("[x:{1:0.000},y:{2:0.000}] [w:{3:0.000},h:{4:0.000}] {0}",value,rx,ry,rw,rh);
 #endif
 
+			var currentPath = _context.IsPathEmpty() ? null : _context.CopyPath();
+
 			_context.SaveState();
-			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, _fontColor, 0, 0);
-			_context.RestoreState();
-			path.Dispose();
+			try
+			{
+				if (textFlow == TextFlow.ClipBounds)
+				{
+					// Clip in the caller's coordinates before the Core Text flip and any
+					// alignment translation. The complete text is always laid out, so this clip
+					// is what keeps ClipBounds text inside the box.
+					_context.ClipToRect(new CGRect(x, y, width, height));
+				}
+
+				DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, _context, _font, _fontSize, _fontColor, 0, 0);
+			}
+			finally
+			{
+				_context.RestoreState();
+
+				if (currentPath is not null)
+				{
+					_context.BeginPath();
+					_context.AddPath(currentPath);
+					currentPath.Dispose();
+				}
+
+				path.Dispose();
+			}
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
@@ -1089,7 +1113,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			string value,
 			HorizontalAlignment horizontalAlignment,
 			VerticalAlignment verticalAlignment,
-			TextFlow textFlow,
 			CGContext context,
 			IFont font,
 			float fontSize,
@@ -1099,14 +1122,10 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			var rect = path.PathBoundingBox;
 
-			context.SaveState();
 			context.TranslateCTM(0, rect.Height);
 			context.ScaleCTM(1, -1f);
 
-			context.TextMatrix = CGAffineTransform.MakeIdentity();
-			context.TextMatrix.Translate(ix, iy);
-
-			var attributedString = new NSMutableAttributedString(value);
+			using var attributedString = new NSMutableAttributedString(value);
 
 			var attributes = new CTStringAttributes();
 
@@ -1145,33 +1164,36 @@ namespace Microsoft.Maui.Graphics.Platform
 					break;
 			}
 
-			var paragraphStyle = new CTParagraphStyle(paragraphSettings);
+			using var paragraphStyle = new CTParagraphStyle(paragraphSettings);
 			attributes.ParagraphStyle = paragraphStyle;
 
 			// Set the attributes for the complete length of the string
 			attributedString.SetAttributes(attributes, new NSRange(0, value.Length));
 
 			// Create the framesetter with the attributed string.
-			var frameSetter = new CTFramesetter(attributedString);
+			using var frameSetter = new CTFramesetter(attributedString);
 
 			// Create the frame and draw it into the graphics context
-			var frame = frameSetter.GetFrame(new NSRange(0, 0), path, null);
+			// Lay out the complete text for every TextFlow; ClipBounds is handled by the caller's clip.
+			using var frame = CreateFrame(frameSetter, path, value.Length);
+
+			context.TextMatrix = CGAffineTransform.MakeIdentity();
 
 			if (frame != null)
 			{
 				if (verticalAlignment != VerticalAlignment.Top)
 				{
-					var textFrameSize = PlatformStringSizeService.GetTextSize(frame);
-					if (textFrameSize.Height > 0)
+					var textHeight = GetTextHeight(frame);
+					if (textHeight > 0)
 					{
 						if (verticalAlignment == VerticalAlignment.Bottom)
 						{
-							var dy = rect.Height - textFrameSize.Height + iy;
+							var dy = rect.Height - textHeight + iy;
 							context.TranslateCTM(-ix, -dy);
 						}
 						else
 						{
-							var dy = (rect.Height - textFrameSize.Height) / 2 + iy;
+							var dy = (rect.Height - textHeight) / 2 + iy;
 							context.TranslateCTM(-ix, -dy);
 						}
 					}
@@ -1182,16 +1204,83 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 
 				frame.Draw(context);
-				frame.Dispose();
 			}
 
-			frameSetter.Dispose();
-			attributedString.Dispose();
-			paragraphStyle.Dispose();
 			//font.Dispose();
-			path.Dispose();
+		}
 
-			context.RestoreState();
+		// A frame for the box only contains the lines that fit. When text is missing, retry with taller
+		// frames that keep the original top edge, so the caller's flip and alignment math are unchanged.
+		static CTFrame CreateFrame(CTFramesetter frameSetter, CGPath path, int length)
+		{
+			var frame = frameSetter.GetFrame(new NSRange(0, 0), path, null);
+
+			try
+			{
+				if (frame is null || (int)frame.GetVisibleStringRange().Length >= length)
+					return frame;
+
+				var rect = path.PathBoundingBox;
+				var suggested = frameSetter.SuggestFrameSize(new NSRange(0, 0), null, new CGSize(rect.Width, nfloat.MaxValue), out _);
+				var height = Math.Max(rect.Height, (float)Math.Ceiling((double)suggested.Height)) + 1;
+
+				for (var attempt = 0; attempt < 3 && (int)frame.GetVisibleStringRange().Length < length; attempt++, height = height * 2)
+				{
+					// The frame retains its path, so the local reference can be released immediately.
+					using var candidatePath = new CGPath();
+					candidatePath.AddRect(new CGRect(rect.X, rect.Y + rect.Height - height, rect.Width, height));
+
+					var candidate = frameSetter.GetFrame(new NSRange(0, 0), candidatePath, null);
+					try
+					{
+						if (candidate is not null && candidate.GetVisibleStringRange().Length > frame.GetVisibleStringRange().Length)
+						{
+							var previous = frame;
+							frame = candidate;
+							candidate = null;
+							previous.Dispose();
+						}
+					}
+					finally
+					{
+						candidate?.Dispose();
+					}
+				}
+
+				return frame;
+			}
+			catch
+			{
+				frame.Dispose();
+				throw;
+			}
+		}
+
+		// Core Text line origins are baselines in a bottom-up coordinate space. The previous
+		// shared helper used the ascent for the lower edge and the descent for the upper edge,
+		// which only produces the right block height when every line has the same metrics.
+		static float GetTextHeight(CTFrame frame)
+		{
+			var lines = frame.GetLines();
+			var origins = new CGPoint[lines.Length];
+			frame.GetLineOrigins(new NSRange(0, 0), origins);
+
+			var top = float.MinValue;
+			var bottom = float.MaxValue;
+
+			for (var i = 0; i < lines.Length; i++)
+			{
+				var line = lines[i];
+				line.GetTypographicBounds(out var ascent, out var descent, out _);
+
+				var origin = origins[i];
+				top = (float)Math.Max(top, origin.Y + ascent);
+				bottom = (float)Math.Min(bottom, origin.Y - descent);
+
+				line.Dispose();
+			}
+
+			return lines.Length == 0 ? 0 : MathF.Max(0, top - bottom);
 		}
 
 		public static void DrawAttributedText(
@@ -1233,9 +1322,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			context.TextMatrix = CGAffineTransform.MakeIdentity();
 			context.TextMatrix.Translate(ix, iy);
 
-			var attributedString = text.AsNSAttributedString(font, fontSize, fontColor?.ToHex(), true);
+			var attributedString = text.AsNSAttributedStringForCanvas(font, fontSize, fontColor?.ToHex());
 			if (attributedString == null)
 				return;
+
+			var hasStrikethrough = HasStrikethrough(text);
 
 			// Create the frame setter with the attributed string.
 			var framesetter = new CTFramesetter(attributedString);
@@ -1267,13 +1358,165 @@ namespace Microsoft.Maui.Graphics.Platform
 					context.TranslateCTM(-ix, -iy);
 				}
 
-				frame.Draw(context);
+				// Core Text can render the standard strikethrough attribute itself, but it does
+				// not inherit the CGContext fill. The canvas conversion uses a private marker
+				// instead, so this pass is the only renderer and the strike follows the text color.
+				// Isolate the frame drawing state and paint the decorated runs over the same layout.
+				if (hasStrikethrough)
+				{
+					context.SaveState();
+					frame.Draw(context);
+					context.RestoreState();
+
+					DrawStrikethroughs(context, frame, path, rect, font, fontSize, fontColor);
+				}
+				else
+				{
+					frame.Draw(context);
+				}
+
 				frame.Dispose();
 			}
 
 			framesetter.Dispose();
 			attributedString.Dispose();
 			context.RestoreState();
+		}
+
+		static bool HasStrikethrough(IAttributedText text)
+		{
+			if (text?.Runs == null)
+				return false;
+
+			foreach (var run in text.Runs)
+			{
+				if (run.Attributes?.GetStrikethrough() == true)
+					return true;
+			}
+
+			return false;
+		}
+
+		static void DrawStrikethroughs(
+			CGContext context,
+			CTFrame frame,
+			CGPath framePath,
+			CGRect frameBounds,
+			IFont font,
+			float fontSize,
+			Color fontColor)
+		{
+			var lines = frame.GetLines();
+			if (lines.Length == 0)
+				return;
+
+			var origins = new CGPoint[lines.Length];
+			frame.GetLineOrigins(new NSRange(0, 0), origins);
+
+			var currentPath = context.IsPathEmpty() ? null : context.CopyPath();
+
+			context.SaveState();
+			try
+			{
+				context.BeginPath();
+				context.AddPath(framePath);
+				context.Clip();
+
+				for (var i = 0; i < lines.Length; i++)
+				{
+					var line = lines[i];
+					using (line)
+					{
+						var lineOrigin = origins[i];
+
+						foreach (var run in line.GetGlyphRuns())
+						{
+							using (run)
+							{
+								if (run.GlyphCount == 0)
+									continue;
+
+								var attributes = run.GetAttributes();
+								if (attributes is null)
+									continue;
+
+								var dictionary = attributes.Dictionary;
+								if (dictionary is null
+									|| !dictionary.TryGetValue(AttributedTextExtensions.MauiStrikethroughAttribute, out var strike)
+									|| strike is not NSNumber number
+									|| number.Int32Value <= 0)
+									continue;
+
+								var positions = run.GetPositions();
+								var advances = run.GetAdvances();
+								if (positions.Length == 0 || advances.Length != positions.Length)
+									continue;
+
+								var minX = float.MaxValue;
+								var maxX = float.MinValue;
+
+								for (var glyph = 0; glyph < positions.Length; glyph++)
+								{
+									var start = (float)positions[glyph].X;
+									var end = start + (float)advances[glyph].Width;
+
+									if (start > end)
+										(start, end) = (end, start);
+
+									minX = Math.Min(minX, start);
+									maxX = Math.Max(maxX, end);
+								}
+
+								if (maxX <= minX)
+									continue;
+
+								using var runFont = attributes.Font ?? font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
+								var thickness = Math.Max((float)runFont.UnderlineThickness, 0.5f);
+								var baseline = (float)(frameBounds.Y + lineOrigin.Y + positions[0].Y);
+								var strikeCenter = baseline + (float)runFont.XHeightMetric / 2f;
+								var strikeBounds = new CGRect(
+									frameBounds.X + (float)lineOrigin.X + minX,
+									strikeCenter - thickness / 2f,
+									maxX - minX,
+									thickness);
+
+								using var attributedColor = attributes.ForegroundColor;
+								using var fallbackColor = attributedColor is null && fontColor is not null ? fontColor.AsCGColor() : null;
+								var runColor = attributedColor ?? fallbackColor;
+
+								if (runColor is null)
+								{
+									context.FillRect(strikeBounds);
+								}
+								else
+								{
+									context.SaveState();
+									try
+									{
+										context.SetFillColor(runColor);
+										context.FillRect(strikeBounds);
+									}
+									finally
+									{
+										context.RestoreState();
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			finally
+			{
+				context.RestoreState();
+
+				if (currentPath is not null)
+				{
+					context.BeginPath();
+					context.AddPath(currentPath);
+					currentPath.Dispose();
+				}
+			}
 		}
 
 		public override void SetShadow(SizeF offset, float blur, Color color)

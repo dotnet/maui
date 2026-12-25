@@ -7,8 +7,13 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items2;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
+using WItemContainer = Microsoft.UI.Xaml.Controls.ItemContainer;
+using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -187,6 +192,316 @@ public class CollectionView2MemoryTests : ControlsHandlerTestBase
 		var references = new[] { new WeakReference(owner), new WeakReference(container) };
 		GC.KeepAlive(owner);
 		return (factory, references);
+	}
+}
+
+[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
+[Category(TestCategory.CollectionView)]
+public class CollectionView2ItemReleaseTests : ControlsHandlerTestBase
+{
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingItemsSourceDoesNotRecreateReleasedContent(bool clearSourceFirst)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<Grid, DisconnectTrackingLayoutHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 200,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label { Shadow = new Shadow { Brush = Colors.Black, Radius = 2 } };
+				label.SetBinding(Label.TextProperty, ".");
+				return new Grid
+				{
+					HeightRequest = 40,
+					Shadow = new Shadow { Brush = Colors.Black, Radius = 4 },
+					Children = { label }
+				};
+			})
+		};
+
+		await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+		{
+			await AssertEventually(() => handler.PlatformView.GetChildren<ElementWrapper>()
+				.Any(wrapper => wrapper?.Content is not null));
+			var oldWrappers = handler.PlatformView.GetChildren<ElementWrapper>()
+				.Where(wrapper => wrapper?.VirtualView is not null).ToArray();
+			Assert.NotEmpty(oldWrappers);
+			var oldViews = oldWrappers.Select(wrapper => wrapper.VirtualView).ToArray();
+			var oldHandlers = oldWrappers.Select(wrapper =>
+			{
+				var oldHandler = Assert.IsType<DisconnectTrackingLayoutHandler>(wrapper.VirtualView.Handler);
+				oldHandler.ItemWrapper = wrapper;
+				return oldHandler;
+			}).ToArray();
+
+			if (clearSourceFirst)
+				collectionView.ItemsSource = null;
+			collectionView.ItemsSource = new[] { "Replacement item" };
+
+			foreach (var oldHandler in oldHandlers)
+				Assert.Equal(false, oldHandler.HadContentDuringDisconnect);
+
+			foreach (var wrapper in oldWrappers)
+			{
+				Assert.Null(wrapper.Content);
+				Assert.NotNull(wrapper.XamlRoot);
+				wrapper.InvalidateMeasure();
+				wrapper.Measure(new global::Windows.Foundation.Size(300, 200));
+				Assert.Null(wrapper.Content);
+			}
+			foreach (var view in oldViews)
+				Assert.Null(view.Handler);
+
+			await AssertEventually(() => collectionView.LogicalChildrenInternal.OfType<Grid>()
+				.Any(row => Equals(row.BindingContext, "Replacement item") && row.IsLoaded));
+		});
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task ReplacingSourceOrTemplateReleasesRowsInCustomNativeItemsView(bool replaceTemplate, bool useNullIntermediate)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CustomNativeItemsViewHandler>();
+			handlers.AddHandler<Grid, DisconnectTrackingLayoutHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 200,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() => new Grid { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<CustomNativeItemsViewHandler>(collectionView, async handler =>
+		{
+			Assert.IsType<Microsoft.UI.Xaml.Controls.ItemsView>(handler.PlatformView);
+			ElementWrapper oldWrapper = null;
+			await AssertEventually(() => (oldWrapper = handler.PlatformView.GetChildren<ElementWrapper>()
+				.FirstOrDefault(wrapper => wrapper?.Content is not null && wrapper.VirtualView is Grid)) is not null);
+			var oldView = Assert.IsType<Grid>(oldWrapper.VirtualView);
+			var oldHandler = Assert.IsType<DisconnectTrackingLayoutHandler>(oldView.Handler);
+			oldHandler.ItemWrapper = oldWrapper;
+
+			if (replaceTemplate)
+			{
+				if (useNullIntermediate)
+					collectionView.ItemTemplate = null;
+				collectionView.ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 });
+			}
+			else
+			{
+				if (useNullIntermediate)
+					collectionView.ItemsSource = null;
+				collectionView.ItemsSource = new[] { "Replacement item" };
+			}
+
+			Assert.Equal(false, oldHandler.HadContentDuringDisconnect);
+			Assert.Null(oldWrapper.Content);
+			Assert.Null(oldWrapper.VirtualView);
+			Assert.Null(oldView.Handler);
+			Assert.DoesNotContain(oldView, collectionView.LogicalChildrenInternal);
+			await AssertEventually(() => handler.PlatformView.GetChildren<ElementWrapper>().Any(wrapper =>
+				wrapper?.Content is not null && (replaceTemplate
+					? wrapper.VirtualView is Label { BindingContext: "Original item" }
+					: wrapper.VirtualView is Grid { BindingContext: "Replacement item" })));
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingItemsSourcePreservesHeaderCollectionRows(bool clearSourceFirst)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var header = new CollectionView
+		{
+			HeightRequest = 80,
+			ItemsSource = new[] { "Header item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+		var collectionView = new CollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 240,
+			Header = header,
+			ItemsSource = new[] { "Original item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+		{
+			await AssertEventually(() => header.Handler is CollectionViewHandler2 headerHandler &&
+				GetFirstRow(handler)?.Content is not null &&
+				GetFirstRow(headerHandler)?.Content is not null);
+			var headerHandler = Assert.IsType<CollectionViewHandler2>(header.Handler);
+			var oldRow = Assert.IsType<ElementWrapper>(GetFirstRow(handler));
+			var headerRow = Assert.IsType<ElementWrapper>(GetFirstRow(headerHandler));
+			var headerView = Assert.IsType<Label>(headerRow.VirtualView);
+			var headerContent = headerRow.Content;
+			var headerViewHandler = headerView.Handler;
+
+			if (clearSourceFirst)
+				collectionView.ItemsSource = null;
+			collectionView.ItemsSource = new[] { "Replacement item" };
+
+			Assert.Null(oldRow.VirtualView);
+			Assert.Null(oldRow.Content);
+			Assert.Same(headerView, headerRow.VirtualView);
+			Assert.Same(headerContent, headerRow.Content);
+			Assert.Same(headerViewHandler, headerView.Handler);
+
+			await AssertEventually(() => GetFirstRow(handler) is
+				{ Content: not null, VirtualView: Label { BindingContext: "Replacement item" } });
+			Assert.Same(headerRow, GetFirstRow(headerHandler));
+			Assert.Same(headerContent, headerRow.Content);
+		});
+
+		static ElementWrapper GetFirstRow(CollectionViewHandler2 handler) =>
+			((MauiItemsView)handler.PlatformView).ItemsRepeaterControl?.TryGetElement(0) is
+				Microsoft.UI.Xaml.Controls.ItemContainer { Child: ElementWrapper wrapper } ? wrapper : null;
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ReplacingSourceOrTemplatePreservesNestedItemsViewRows(bool replaceTemplate)
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+			handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			handlers.AddHandler<TemplatedCollectionView, TemplatedNativeItemsViewHandler>();
+			handlers.AddHandler<Label, LabelHandler>();
+		}));
+		var outer = new TemplatedCollectionView
+		{
+			WidthRequest = 300,
+			HeightRequest = 240,
+			ItemsSource = new[] { "Outer item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+		var nested = new CollectionView
+		{
+			ItemsSource = new[] { "Nested item" },
+			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
+		};
+
+		await CreateHandlerAndAddToWindow<TemplatedNativeItemsViewHandler>(outer, async handler =>
+		{
+			var platformView = handler.PlatformView;
+			var host = Assert.IsType<WGrid>(platformView.GetDescendantByName<WGrid>("NestedHost"));
+			var nestedPlatformView = Assert.IsAssignableFrom<WItemsView>(nested.ToPlatform(handler.MauiContext));
+			host.Children.Add(nestedPlatformView);
+			try
+			{
+				await AssertEventually(() => FindRow("Outer item") is not null && FindRow("Nested item") is not null);
+				var oldOuterRow = FindRow("Outer item");
+				var oldOuterView = Assert.IsType<Label>(oldOuterRow.VirtualView);
+				// Find the nested row using the same traversal as the outer cleanup.
+				var nestedRow = FindRow("Nested item");
+				var nestedView = Assert.IsType<Label>(nestedRow.VirtualView);
+				var nestedContent = nestedRow.Content;
+				var nestedHandler = Assert.IsAssignableFrom<LabelHandler>(nestedView.Handler);
+
+				if (replaceTemplate)
+					outer.ItemTemplate = new DataTemplate(() => new Label { Text = "New template", HeightRequest = 40 });
+				else
+					outer.ItemsSource = new[] { "Replacement item" };
+
+				Assert.Null(oldOuterRow.VirtualView);
+				Assert.Null(oldOuterRow.Content);
+				Assert.Null(oldOuterView.Handler);
+				Assert.DoesNotContain(oldOuterView, outer.LogicalChildrenInternal);
+				Assert.Same(nestedView, nestedRow.VirtualView);
+				Assert.Same(nestedContent, nestedRow.Content);
+				Assert.Same(nestedHandler, nestedView.Handler);
+
+				await AssertEventually(() => replaceTemplate
+					? FindRow("Outer item")?.VirtualView is Label { Text: "New template" }
+					: FindRow("Replacement item") is not null);
+				Assert.Same(nestedRow, FindRow("Nested item"));
+			}
+			finally
+			{
+				host.Children.Remove(nestedPlatformView);
+				nested.DisconnectHandlers();
+			}
+
+			ElementWrapper FindRow(string item) => platformView.GetChildren<WItemContainer>()
+				.Select(container => container.Child)
+				.OfType<ElementWrapper>()
+				.SingleOrDefault(wrapper => wrapper.Content is not null && wrapper.VirtualView is Label label &&
+					Equals(label.BindingContext, item));
+		});
+	}
+
+	sealed class TemplatedCollectionView : CollectionView
+	{
+	}
+
+	sealed class TemplatedNativeItemsViewHandler : CollectionViewHandler2
+	{
+		protected override WItemsView CreatePlatformView() => new()
+		{
+			Layout = new Microsoft.UI.Xaml.Controls.StackLayout(),
+			Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+				<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+					xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+					xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+					TargetType="controls:ItemsView">
+					<Grid>
+						<Grid.RowDefinitions>
+							<RowDefinition Height="*" />
+							<RowDefinition Height="80" />
+						</Grid.RowDefinitions>
+						<controls:ScrollView x:Name="PART_ScrollView">
+							<controls:ItemsRepeater x:Name="PART_ItemsRepeater"
+								ItemsSource="{TemplateBinding ItemsSource}"
+								ItemTemplate="{TemplateBinding ItemTemplate}"
+								Layout="{TemplateBinding Layout}" />
+						</controls:ScrollView>
+						<Grid x:Name="NestedHost" Grid.Row="1" />
+					</Grid>
+				</ControlTemplate>
+				""")
+		};
+	}
+
+	sealed class CustomNativeItemsViewHandler : CollectionViewHandler2
+	{
+		protected override Microsoft.UI.Xaml.Controls.ItemsView CreatePlatformView() =>
+			new() { Layout = new Microsoft.UI.Xaml.Controls.StackLayout() };
+	}
+
+	sealed class DisconnectTrackingLayoutHandler : LayoutHandler
+	{
+		public ElementWrapper ItemWrapper { get; set; }
+		public bool? HadContentDuringDisconnect { get; private set; }
+
+		protected override void DisconnectHandler(LayoutPanel platformView)
+		{
+			if (ItemWrapper is not null)
+				HadContentDuringDisconnect = ItemWrapper.Content is not null;
+			base.DisconnectHandler(platformView);
+		}
 	}
 }
 

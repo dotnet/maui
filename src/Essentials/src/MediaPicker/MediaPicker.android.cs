@@ -166,25 +166,37 @@ namespace Microsoft.Maui.Media
 
 		async Task<string> CaptureVideoWithActivityResultAsync(ComponentActivity launchingActivity, MediaPickerOptions options)
 		{
-			var fileName = Guid.NewGuid().ToString("N") + FileExtensions.Mp4;
-			var captureFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, fileName);
-			var outputUri = FileProvider.GetUriForFile(captureFile);
+			string capturePath = null;
+			var outputUri = AndroidUri.Empty;
+
+			// Keep the .NET 10 workaround for Android 12's pending MediaStore ownership.
+			// On other versions, use the finalized video URI returned by the camera.
+			if (OperatingSystem.IsAndroidVersionAtLeast(31) && !OperatingSystem.IsAndroidVersionAtLeast(33))
+			{
+				var fileName = Guid.NewGuid().ToString("N") + FileExtensions.Mp4;
+				var captureFile = FileSystemUtils.GetTemporaryFile(Application.Context.CacheDir, fileName);
+				capturePath = captureFile.AbsolutePath;
+				outputUri = FileProvider.GetUriForFile(captureFile);
+			}
 
 			var pendingOperation = await MediaPickerRecoveryManager.BeginOperationWithRecoveryAsync(
 				RecoveredMediaPickerResultKind.CaptureVideo,
-				[captureFile.AbsolutePath],
+				capturePath is null ? [] : [capturePath],
 				PersistedPhotoProcessingOptions.Default);
 
 			try
 			{
 				var result = await CaptureVideoForResult.Instance.Launch(launchingActivity, outputUri);
 
-				if (result?.BooleanValue() != true || !MediaPickerRecoveryManager.IsFileAvailable(captureFile.AbsolutePath))
+				if (result.ResultCode != (int)Result.Ok)
 				{
 					return null;
 				}
 
-				return captureFile.AbsolutePath;
+				var acceptedPaths = await MediaPickerRecoveryManager.MaterializeAcceptedFilePathsAsync(
+					pendingOperation.Id, throwOnMaterializationFailure: true);
+				var path = acceptedPaths.FirstOrDefault();
+				return MediaPickerRecoveryManager.IsFileAvailable(path) ? path : null;
 			}
 			finally
 			{
