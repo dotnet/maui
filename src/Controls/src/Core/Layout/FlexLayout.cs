@@ -778,9 +778,10 @@ namespace Microsoft.Maui.Controls
 			// IView.Arrange expects margin-inclusive bounds. An in-flow content-sized frame
 			// already starts after the leading margin, while an absolute frame does not.
 			// A wrapped item's automatic cross size comes from the full line size instead.
+			// Use the mode that produced the frame: unbounded main-axis layout disables wrapping temporarily.
 			bool isInFlowNestedFlexLayout = isNestedFlexLayout && !isAbsolute;
 			bool useMainAxisContentSize = isInFlowNestedFlexLayout || item.UsesContentSizeOnWrappingMainAxis;
-			bool useCrossAxisContentSize = isInFlowNestedFlexLayout && _root.Wrap == Flex.Wrap.NoWrap;
+			bool useCrossAxisContentSize = isInFlowNestedFlexLayout && !_root.LaidOutWithWrap;
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
 			bool widthIsContentSize = !float.IsNaN(item.Width) || (mainAxisIsHorizontal ? useMainAxisContentSize : useCrossAxisContentSize);
 			bool heightIsContentSize = !float.IsNaN(item.Height) || (mainAxisIsHorizontal ? useCrossAxisContentSize : useMainAxisContentSize);

@@ -1634,6 +1634,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void WrappingNestedFlexLayoutMeasuresWithFullCrossAxisSpaceWhenMainAxisIsUnbounded()
+		{
+			var outer = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				IsClippedToBounds = true
+			};
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { Margin = new Thickness(0, 10, 0, 0), Handler = handler };
+			FlexLayout.SetBasis(nested, new FlexBasis(60));
+			outer.Add(nested);
+			outer.Add(new FixedSizeLabel(40, 50) { WidthRequest = 40, HeightRequest = 50 });
+
+			outer.CrossPlatformMeasure(double.PositiveInfinity, 50);
+			outer.CrossPlatformArrange(new Rect(0, 0, 120, 50));
+
+			handler.Received(1).GetDesiredSize(60, 40);
+			Assert.Equal(new Rect(0, 10, 60, 40), nested.Frame);
+		}
+
+		[Fact]
 		public void ShrinkingNestedFlexLayoutArrangesWithinItsSlot()
 		{
 			var outer = new FlexLayout();
