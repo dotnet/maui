@@ -5,12 +5,43 @@
     <AvailableItemName Include="RazorComponent"/>
   </ItemGroup>
 
-  <!-- Prevent Razor files from being packaged as bundle resources in iOS/MacCatalyst targets by declaring them
-       as RazorComponent instead of Content. -->
+  <!-- Discover default components during evaluation so later RazorComponent Remove/Update items still apply. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
-    <Content Remove="**\*.razor" />
-    <RazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
+    <RazorComponent Include="**\*.razor" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);@(RazorComponent)">
+      <_MauiDefaultRazorComponent>true</_MauiDefaultRazorComponent>
+    </RazorComponent>
   </ItemGroup>
+
+  <!-- Honor Content exclusions after evaluation without recreating components removed or updated by the project. -->
+  <Target Name="_ResolveMauiRazorComponentInputs"
+      BeforeTargets="CheckForDuplicateItems;AssignTargetPaths;ResolveRazorComponentInputs;GetMauiItems;_CollectBundleResources;_CollectHotRestartBundleResources;_CheckForContent"
+      Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <!-- Web-content glob exclusions do not opt components out of compilation. -->
+      <_MauiExcludedRazorComponent Include="@(RazorComponent)" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(DefaultWebContentItemExcludes)"
+                                  Condition="'$(EnableDefaultItems)' == 'true' and '$(EnableDefaultContentItems)' == 'true' and '%(RazorComponent._MauiDefaultRazorComponent)' == 'true'" />
+      <!-- Retained content can use a different path spelling for the same file. -->
+      <_MauiExcludedRazorComponent Remove="@(Content)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+      <!-- Match provenance too, so explicit items sharing a default component's path survive. -->
+      <RazorComponent Remove="@(_MauiExcludedRazorComponent)" MatchOnMetadata="FullPath;_MauiDefaultRazorComponent" />
+      <!-- Keep Razor sources out of content output snapshots and platform bundle resources. -->
+      <Content Remove="**\*.razor" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RemoveDuplicateAppleMauiAssetContent"
+      AfterTargets="ProcessMauiAssets"
+      Condition="'$(EnableMauiAssetProcessing)' == 'true' and '$(DesignTimeBuild)' != 'true' and ($([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst') and ('$(OutputType)' == 'Exe' or '$(IsAppExtension)' == 'True')">
+    <ItemGroup>
+      <!-- Only remove defaults after replacement Content has been registered by ProcessMauiAssets. -->
+      <_MauiNonWebAssets Include="@(MauiProcessedAsset)" Exclude="wwwroot\**" />
+      <!-- Content Update retains the Razor SDK origin, so also check for an explicitly configured destination. -->
+      <Content Remove="@(_MauiNonWebAssets)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike"
+               Condition="'%(Content.DefiningProjectName)' == 'Sdk.StaticWebAssets.StaticAssets.ProjectSystem'
+                          and '%(Content.Link)' == '' and '%(Content.TargetPath)' == ''
+                          and '%(Content.LogicalName)' == '' and '%(Content.PublishFolderType)' == ''" />
+    </ItemGroup>
+  </Target>
   
   <!-- Ensure global.json isn't published with the app. -->
   <ItemGroup>
@@ -76,20 +107,6 @@
       <Content Remove="$(AppDesignerFolder)\**" Condition="'$(AppDesignerFolder)' != ''" />
     </ItemGroup>
 
-  </Target>
-
-  <!--
-    The static web assets SDK creates $(_StaticWebAssetsIntermediateOutputPath) only once per project
-    instance, in ResolveStaticWebAssetsConfiguration. iOS builds paired to a Mac run Clean during the first
-    Build (_VerifyBuildSignature -> _CleanMacBuild), which deletes $(IntermediateOutputPath). If static web
-    assets were configured before that, the directory is gone when the pack files are written, and the
-    build fails with MSB4018 DirectoryNotFoundException.
-    See: https://github.com/dotnet/maui/issues/31369
-  -->
-  <Target Name="_MauiEnsureStaticWebAssetsIntermediateDirectory"
-      BeforeTargets="GenerateStaticWebAssetsPackFiles"
-      Condition="'$(IsPackable)' == 'true' and '$(_StaticWebAssetsIntermediateOutputPath)' != ''">
-    <MakeDir Directories="$(_StaticWebAssetsIntermediateOutputPath)" />
   </Target>
 
   <Target Name="_RemoveStaticWebAssetsDevelopmentManifest" BeforeTargets="GetCopyToOutputDirectoryItems">

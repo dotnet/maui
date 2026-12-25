@@ -31,9 +31,6 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.DisconnectHandler(platformView);
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
-			// A load into the view that has not finished (or has not started yet) must not show its image anymore.
-			if (platformView.IsAlive())
-				PlatformInterop.StopUnfinishedImageViewLoad(platformView);
 			SourceLoader.Reset();
 		}
 
@@ -101,8 +98,8 @@ namespace Microsoft.Maui.Handlers
 			// Glide will automatically clear out the image if the Fragment or Activity is destroyed
 			// So we want to reload the image here if it's supposed to have an image
 			if (imageHandler.SourceLoader.CheckForImageLoadedOnAttached &&
-				imageHandler.VirtualView.Source is not null && !imageHandler.SourceLoader.SourceManager.IsLoading &&
-				!PlatformInterop.HasImageViewDrawable(imageHandler.PlatformView))
+				imageHandler.PlatformView.Drawable is null &&
+				imageHandler.VirtualView.Source is not null && !imageHandler.SourceLoader.SourceManager.IsLoading)
 			{
 				imageHandler.SourceLoader.CheckForImageLoadedOnAttached = false;
 				imageHandler.UpdateValue(nameof(IImage.Source));
