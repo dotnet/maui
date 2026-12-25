@@ -295,8 +295,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(textLength, underlineSpans);
 		}
 
-		[Fact]
-		public async Task SwitchingBetweenPlainAndFormattedTextUpdatesViewWideDecorations()
+		[Theory]
+		[InlineData(TextType.Text)]
+		[InlineData(TextType.Html)]
+		public async Task SwitchingFromFormattedSpansRestoresViewWideDecorations(TextType replacementTextType)
 		{
 			const TextDecorations decorations = TextDecorations.Underline | TextDecorations.Strikethrough;
 			const PaintFlags decorationFlags = PaintFlags.UnderlineText | PaintFlags.StrikeThruText;
@@ -318,9 +320,17 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal((PaintFlags)0, textView.PaintFlags & decorationFlags);
 
 				label.TextDecorations = decorations;
-				label.Text = "Plain text again";
-				Assert.Equal("Plain text again", textView.Text);
+				label.TextType = replacementTextType;
+				label.Text = replacementTextType == TextType.Html ? "<b>Ready</b>" : "Ready";
+				Assert.Equal("Ready", textView.Text);
 				Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+
+				if (replacementTextType == TextType.Html)
+				{
+					label.TextType = TextType.Text;
+					Assert.Equal("<b>Ready</b>", textView.Text);
+					Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+				}
 			});
 		}
 

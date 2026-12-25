@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Controls
 			MapText(handler, label);
 
 #if ANDROID
-			if (label.TextType == TextType.Text && !label.HasFormattedTextSpans)
+			if (!label.HasFormattedTextSpans)
 				handler.UpdateValue(nameof(TextDecorations));
 #endif
 		}
