@@ -400,7 +400,7 @@ namespace Microsoft.Maui.Controls
 
 			if (background != null)
 			{
-				SetInheritedBindingContext(background, BindingContext);
+				BrushBindingContext.Apply(background, this, BackgroundProperty);
 				_backgroundChanged ??= (sender, e) => OnPropertyChanged(nameof(Background));
 				_backgroundProxy ??= new();
 				TrackWeakEventProxy(_backgroundProxy);
@@ -421,7 +421,7 @@ namespace Microsoft.Maui.Controls
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(background.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(background, null);
+				BrushBindingContext.Release(background, this, BackgroundProperty);
 				_backgroundProxy?.Detach();
 			}
 		}
@@ -2788,7 +2788,7 @@ namespace Microsoft.Maui.Controls
 		void PropagateBindingContextToBrush()
 		{
 			if (Background != null)
-				SetInheritedBindingContext(Background, BindingContext);
+				BrushBindingContext.Apply(Background, this, BackgroundProperty);
 		}
 
 		void PropagateBindingContextToShadow()

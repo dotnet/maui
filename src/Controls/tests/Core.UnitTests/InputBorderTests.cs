@@ -417,6 +417,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(brush.BindingContext);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingSharedBrushKeepsTheOtherControlsBindingContext(bool clearBorder)
+		{
+			var brush = new SolidColorBrush();
+			brush.SetBinding(SolidColorBrush.ColorProperty, "Color");
+			var border = new Border { BindingContext = new { Color = Colors.Red }, Stroke = brush };
+			var entry = new Entry { BindingContext = new { Color = Colors.Blue }, Stroke = brush };
+			Assert.Equal(Colors.Blue, brush.Color);
+
+			if (clearBorder)
+				border.Stroke = null;
+			else
+				entry.Stroke = null;
+
+			Assert.Same(clearBorder ? entry.BindingContext : border.BindingContext, brush.BindingContext);
+			Assert.Equal(clearBorder ? Colors.Blue : Colors.Red, brush.Color);
+		}
+
 		[Fact]
 		public void RemovingEntryWithLocalContextDoesNotLeaveItRootedByItsStroke()
 		{
