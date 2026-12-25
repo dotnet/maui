@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
@@ -26,10 +27,30 @@ namespace Microsoft.Maui.ApplicationModel.DataTransfer
 			return Task.CompletedTask;
 		}
 
-		public bool HasText =>
-			ClipboardManager is not null &&
-			ClipboardManager.HasPrimaryClip &&
-			!string.IsNullOrEmpty(ClipboardManager.PrimaryClip?.GetItemAt(0)?.Text);
+		public bool HasText
+		{
+			get
+			{
+				// Reading the clip itself can trigger Android's clipboard access notification.
+				var description = ClipboardManager?.PrimaryClipDescription;
+				if (description is null)
+				{
+					return false;
+				}
+
+				for (var i = 0; i < description.MimeTypeCount; i++)
+				{
+					var mimeType = description.GetMimeType(i);
+					if (mimeType is not ("text/vnd.android.intent" or "text/uri-list") &&
+						mimeType?.StartsWith("text/", StringComparison.Ordinal) == true)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+		}
 
 		public Task<string?> GetTextAsync() =>
 			Task.FromResult(ClipboardManager?.PrimaryClip?.GetItemAt(0)?.Text);

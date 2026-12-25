@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -261,6 +262,86 @@ public interface IViewModel : IBaseViewModel
 		var dataType = compilation.GetTypeByMetadataName("TestApp.IViewModel");
 
 		var result = MemberResolver.Resolve("Name", GetPageType(), dataType);
+
+		Assert.Equal(MemberLocation.DataType, result.Location);
+	}
+
+	[Theory]
+	[InlineData(".Name", "Name")]
+	[InlineData("!.IsBusy", "!IsBusy")]
+	[InlineData(".A && .B", "A && B")]
+	[InlineData("(.A ?? .B).Length", "(A ?? B).Length")]
+	[InlineData("Foo(.A, .B)", "Foo(A, B)")]
+	[InlineData("x ? .A : .B", "x ? A : B")]
+	[InlineData("a.B", "a.B")]
+	[InlineData("a?.B", "a?.B")]
+	[InlineData("a!.B", "a!.B")]
+	[InlineData("a! .B", "a! .B")]
+	[InlineData("a !.B", "a !.B")]
+	[InlineData("a /* before */ ! /* after */ .B", "a /* before */ ! /* after */ .B")]
+	[InlineData("! /* negation */ .B", "! /* negation */ B")]
+	[InlineData("++ /* increment */ .B", "++ /* increment */ B")]
+	[InlineData("--.B", "--B")]
+	[InlineData("new[] { 1, 2 }.Length + .Offset", "new[] { 1, 2 }.Length + Offset")]
+	[InlineData("new Foo { Value = .Name }.Value", "new Foo { Value = Name }.Value")]
+	[InlineData("(a).B", "(a).B")]
+	[InlineData("(int?).B", "(int?)B")]
+	[InlineData("nameof(int.MaxValue).Length + .Offset", "nameof(int.MaxValue).Length + Offset")]
+	[InlineData("sizeof(int).ToString() + .Name", "sizeof(int).ToString() + Name")]
+	[InlineData("a[0].B", "a[0].B")]
+	[InlineData("this.A", "this.A")]
+	[InlineData("string.Empty", "string.Empty")]
+	[InlineData("\"x\".Length", "\"x\".Length")]
+	[InlineData("\"\"\"\nabc\n\"\"\".Length + .Offset", "\"\"\"\nabc\n\"\"\".Length + Offset")]
+	[InlineData("\"abc\"u8.Length + .Offset", "\"abc\"u8.Length + Offset")]
+	[InlineData("\"\"\"abc\"\"\"u8.Length + .Offset", "\"\"\"abc\"\"\"u8.Length + Offset")]
+	[InlineData("\"\"\"\nabc\n\"\"\"u8.Length + .Offset", "\"\"\"\nabc\n\"\"\"u8.Length + Offset")]
+	[InlineData("a[..2]", "a[..2]")]
+	[InlineData(".5 * .A", ".5 * A")]
+	[InlineData("Value >.Limit", "Value >Limit")]
+	[InlineData("x >= .A", "x >= A")]
+	[InlineData("A < B && C >.D", "A < B && C >D")]
+	[InlineData("A < (B) > .C", "A < (B) > C")]
+	[InlineData("Generic<Value> >.Limit", "Generic<Value> >Limit")]
+	[InlineData("Foo<T>.B", "Foo<T>.B")]
+	[InlineData("Dictionary<string, int>.Empty", "Dictionary<string, int>.Empty")]
+	public void StripBindingContextDotPrefixes_OnlyRemovesPrefixDots(string input, string expected)
+	{
+		Assert.Equal(expected, CSharpExpressionHelpers.StripBindingContextDotPrefixes(input));
+	}
+
+	[Fact]
+	public void StripBindingContextDotPrefixes_KeepLeading()
+	{
+		Assert.Equal(".A && B", CSharpExpressionHelpers.StripBindingContextDotPrefixes(".A && .B", keepLeading: true));
+	}
+
+	[Fact]
+	public void StripBindingContextDotPrefixes_ReportsPrefixedIdentifiers()
+	{
+		var stripped = CSharpExpressionHelpers.StripBindingContextDotPrefixes(".A && this.B != .C(.D) && E.F", out var prefixed, keepLeading: true);
+
+		Assert.Equal(".A && this.B != C(D) && E.F", stripped);
+		Assert.NotNull(prefixed);
+		Assert.Equal(new[] { "A", "C", "D" }, prefixed!.OrderBy(n => n, StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void StripBindingContextDotPrefixes_OnlyRewritesInterpolationExpressions()
+	{
+		var stripped = CSharpExpressionHelpers.StripBindingContextDotPrefixes(
+			"$\".NotAnExpression {.Amount,8:0.00 .units} {User! .Name} {.Other}\"", out var prefixed, keepLeading: true);
+
+		Assert.Equal("$\".NotAnExpression {Amount,8:0.00 .units} {User! .Name} {Other}\"", stripped);
+		Assert.NotNull(prefixed);
+		Assert.Equal(new[] { "Amount", "Other" }, prefixed!.OrderBy(n => n, StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void Resolve_DataTypeIsThisType_ReturnsDataType()
+	{
+		var page = GetPageType();
+		var result = MemberResolver.Resolve("SharedName", page, page);
 
 		Assert.Equal(MemberLocation.DataType, result.Location);
 	}

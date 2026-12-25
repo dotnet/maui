@@ -193,12 +193,6 @@ public class IncrementalGenerationTests
 			_ => null
 		};
 
-		// Outputs combined with compilation-wide inputs are tuples whose first item is the binding.
-		while (bindingCandidate is System.Runtime.CompilerServices.ITuple { Length: > 0 } tuple)
-		{
-			bindingCandidate = tuple[0];
-		}
-
 		return bindingCandidate switch
 		{
 			BindingInvocationDescription => [(BindingInvocationDescription)bindingCandidate],

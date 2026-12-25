@@ -1,4 +1,5 @@
 ﻿<?xml version="1.0" encoding="UTF-8" ?>
 <resources>
   <string name="overflow_tab_title">More</string>
+  <string name="maui_flyout_close_drawer_description">Close navigation drawer</string>
 </resources>

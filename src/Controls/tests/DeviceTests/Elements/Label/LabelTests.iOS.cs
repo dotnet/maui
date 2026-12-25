@@ -1,9 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Threading.Tasks;
-using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -30,52 +28,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, GetPlatformMaxLines(handler));
 				Assert.Equal(LineBreakMode.TailTruncation.ToPlatform(), GetPlatformLineBreakMode(handler));
 			}));
-		}
-
-		[Fact(DisplayName = "Text Changes With Default Formatting Don't Use AttributedText")]
-		public async Task TextChangesWithDefaultFormattingDoNotUseAttributedText()
-		{
-			var label = new Label() { Text = "Initial" };
-
-			var accesses = await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<AttributedTextCountingLabelHandler>(label);
-
-				label.Text = "Updated";
-				label.TextTransform = TextTransform.Uppercase;
-
-				var platformLabel = (AttributedTextCountingLabel)handler.PlatformView;
-				return (platformLabel.Reads, platformLabel.Writes);
-			});
-
-			// Reading AttributedText builds an attributed string from the plain text, and writing it replaces the text.
-			Assert.Equal((0, 0), accesses);
-		}
-
-		class AttributedTextCountingLabel : MauiLabel
-		{
-			public int Reads { get; private set; }
-
-			public int Writes { get; private set; }
-
-			public override NSAttributedString AttributedText
-			{
-				get
-				{
-					Reads++;
-					return base.AttributedText;
-				}
-				set
-				{
-					Writes++;
-					base.AttributedText = value;
-				}
-			}
-		}
-
-		class AttributedTextCountingLabelHandler : LabelHandler
-		{
-			protected override MauiLabel CreatePlatformView() => new AttributedTextCountingLabel();
 		}
 
 		UILabel GetPlatformLabel(LabelHandler labelHandler) =>

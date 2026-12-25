@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
+using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -438,6 +439,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(appearing);
 		}
 
+		[Fact]
+		public async Task PushedPageDisappearsBeforeNewShellItemAppears()
+		{
+			var destinationPage = new ContentPage();
+			var shell = new TestShell(
+				CreateShellItem<FlyoutItem>(shellItemRoute: "one"),
+				CreateShellItem<FlyoutItem>(destinationPage, shellItemRoute: "two"));
+			var detailPage = shell.RegisterPage("detail");
+			var events = new List<string>();
+			detailPage.Disappearing += (_, _) => events.Add("Detail disappearing");
+			destinationPage.Appearing += (_, _) => events.Add("Two appearing");
+
+			await shell.GoToAsync("detail");
+			Assert.Same(detailPage, shell.CurrentPage);
+
+			await shell.GoToAsync("//two");
+
+			Assert.Equal(new[] { "Detail disappearing", "Two appearing" }, events);
+		}
+
 
 		[Fact]
 		public void OnNavigatedOnlyFiresOnce()
@@ -539,6 +560,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			await shell.Navigation.PopToRootAsync();
 			shell.TestCount(1);
+		}
+
+		[Theory]
+		[InlineData(NavigationType.Pop)]
+		[InlineData(NavigationType.PopToRoot)]
+		public void RootPageKeepsHandlerWhenPopCompletesAfterPush(NavigationType navigationType)
+		{
+			var rootPage = new ContentPage();
+			var shell = new TestShell(CreateShellItem(rootPage));
+			var handler = Substitute.For<IViewHandler>();
+			rootPage.Handler = handler;
+
+			rootPage.SendNavigatedFrom(new NavigatedFromEventArgs(new ContentPage(), navigationType));
+
+			handler.DidNotReceive().DisconnectHandler();
 		}
 
 		[Fact]

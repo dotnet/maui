@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media.Imaging;
-using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WImage = Microsoft.UI.Xaml.Controls.Image;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
@@ -87,11 +86,8 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateBackground(this Button platformButton, IButton button)
 		{
 			ControlExtensions.BackgroundImageRequests.Begin(platformButton);
-			platformButton.UpdateBackgroundBrush(button.Background?.ToPlatform());
-		}
+			var brush = button.Background?.ToPlatform();
 
-		internal static void UpdateBackgroundBrush(this Button platformButton, WBrush? brush)
-		{
 			if (brush is UI.Xaml.Media.SolidColorBrush newBrush &&
 				BackgroundResourceKeys.Length > 0 &&
 				platformButton.Resources.Keys.Contains(BackgroundResourceKeys[0]) &&
@@ -194,19 +190,37 @@ namespace Microsoft.Maui.Platform
 					nativeImage.MaxHeight = double.PositiveInfinity;
 				}
 
-				// Ensure that we only scale images down and never up
-				if (nativeImageSource is BitmapImage bitmapImage)
+				// Bitmaps decoded before assignment do not raise ImageOpened again.
+				if (nativeImageSource is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } decodedBitmap)
 				{
-					// This will fire after `nativeImageSource.Source` is set
+					if (platformButton.XamlRoot is not null)
+					{
+						nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+					}
+					else
+					{
+						// Wait for attachment so the cap uses the window's display scale.
+						platformButton.Loaded += OnButtonLoaded;
+						void OnButtonLoaded(object sender, RoutedEventArgs e)
+						{
+							platformButton.Loaded -= OnButtonLoaded;
+							if (ReferenceEquals(nativeImage.Source, decodedBitmap))
+							{
+								nativeImage.MaxHeight = decodedBitmap.GetImageSourceSize(platformButton).Height;
+							}
+						}
+					}
+				}
+				else if (nativeImageSource is BitmapImage bitmapImage)
+				{
 					bitmapImage.ImageOpened += OnImageOpened;
 					void OnImageOpened(object sender, RoutedEventArgs e)
 					{
 						bitmapImage.ImageOpened -= OnImageOpened;
 
-						var actualImageSource = sender as BitmapImage;
-						if (actualImageSource is not null)
+						if (ReferenceEquals(nativeImage.Source, bitmapImage))
 						{
-							nativeImage.MaxHeight = nativeImageSource.GetImageSourceSize(platformButton).Height;
+							nativeImage.MaxHeight = bitmapImage.GetImageSourceSize(platformButton).Height;
 						}
 					}
 				}
