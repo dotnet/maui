@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using UIKit;
@@ -9,6 +10,15 @@ namespace Microsoft.Maui.Platform
 	{
 		public const double AlmostZero = 0.00001;
 
+		static readonly ConditionalWeakTable<UIButton, StrongBox<ButtonCornerMaskExtensions.NativeBorder>> s_nativeBorders = new();
+
+		// Capture before the first mapped stroke or mask overwrites the layer, not when switching to a mask later.
+		static ButtonCornerMaskExtensions.NativeBorder GetOrCaptureNativeBorder(this UIButton button) =>
+			s_nativeBorders.GetValue(button, static view => new(new(view.Layer.BorderWidth, view.Layer.BorderColor))).Value;
+
+		internal static void UpdateCornerMask(this UIButton button, IButtonStroke stroke) =>
+			button.UpdateCornerMask(stroke, default, button.GetOrCaptureNativeBorder());
+
 		public static void UpdateStrokeColor(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
 			// Differing corner radii draw the stroke through a mask layer instead of the layer border.
@@ -16,7 +26,10 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			if (buttonStroke.StrokeColor is not null)
+			{
+				platformButton.GetOrCaptureNativeBorder();
 				platformButton.Layer.BorderColor = buttonStroke.StrokeColor.ToCGColor();
+			}
 		}
 
 		public static void UpdateStrokeThickness(this UIButton platformButton, IButtonStroke buttonStroke)
@@ -25,7 +38,10 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			if (buttonStroke.StrokeThickness >= 0)
+			{
+				platformButton.GetOrCaptureNativeBorder();
 				platformButton.Layer.BorderWidth = (float)buttonStroke.StrokeThickness;
+			}
 		}
 
 		public static void UpdateCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
@@ -56,12 +72,16 @@ namespace Microsoft.Maui.Platform
 		internal static bool UpdateUniformCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
 			var hadMask = platformButton.HasCornerMask();
-			if (platformButton.UpdateCornerMask(buttonStroke))
+			if (!buttonStroke.CornerRadius.IsUniformOrPlatformDefault())
+			{
+				platformButton.UpdateCornerMask(buttonStroke);
 				return false;
+			}
 
 			if (hadMask)
 			{
-				// Removing the mask restored the layer border it replaced; reapply the current stroke.
+				platformButton.RemoveCornerMask();
+				// Removing the mask restored the native defaults; reapply any explicit stroke.
 				platformButton.UpdateStrokeColor(buttonStroke);
 				platformButton.UpdateStrokeThickness(buttonStroke);
 			}

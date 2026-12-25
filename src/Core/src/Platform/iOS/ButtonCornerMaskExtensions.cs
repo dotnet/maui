@@ -46,15 +46,14 @@ internal static class ButtonCornerMaskExtensions
 	/// <param name="stroke">The button's stroke and corner radius.</param>
 	/// <param name="defaultRadius">The radius for corners that are unset (negative).</param>
 	/// <param name="nativeBorder">
-	/// The native border to draw for an unset stroke color or thickness. When omitted, the layer border
-	/// in place when the mask is created stands in for it.
+	/// The native border to draw for an unset stroke color or thickness.
 	/// </param>
 	/// <returns>
 	/// <see langword="true"/> when the mask now draws the button's shape and stroke, so the native
 	/// layer's corner radius and border must be left alone; <see langword="false"/> when the radii are
 	/// uniform, or all ask for the platform default, and the caller applies them to the layer as usual.
 	/// </returns>
-	internal static bool UpdateCornerMask(this UIView view, IButtonStroke stroke, nfloat defaultRadius = default, NativeBorder? nativeBorder = null)
+	internal static bool UpdateCornerMask(this UIView view, IButtonStroke stroke, nfloat defaultRadius, NativeBorder nativeBorder)
 	{
 		var radius = stroke.CornerRadius;
 
@@ -86,7 +85,7 @@ internal static class ButtonCornerMaskExtensions
 		return true;
 	}
 
-	static void RemoveCornerMask(UIView view)
+	internal static void RemoveCornerMask(this UIView view)
 	{
 		if (!s_states.TryGetValue(view, out var state))
 			return;
@@ -105,9 +104,6 @@ internal static class ButtonCornerMaskExtensions
 		readonly CAShapeLayer _stroke = new() { Name = StrokeLayerName, FillColor = null, ZPosition = StrokeLayerZPosition };
 		readonly KeyValueObservation _boundsObservation;
 
-		// The layer border the mask stands in for, restored when the corners become uniform again.
-		readonly nfloat _nativeBorderWidth;
-		readonly CGColor? _nativeBorderColor;
 		readonly nfloat _nativeCornerRadius;
 
 		nfloat _strokeThickness;
@@ -116,7 +112,7 @@ internal static class ButtonCornerMaskExtensions
 
 		public nfloat DefaultRadius { get; set; }
 
-		public NativeBorder? NativeBorder { get; set; }
+		public NativeBorder NativeBorder { get; set; }
 
 		public nfloat VisibleStrokeThickness => _stroke.Hidden ? 0 : _strokeThickness;
 
@@ -124,8 +120,6 @@ internal static class ButtonCornerMaskExtensions
 		{
 			_host = new WeakReference<UIView>(view);
 			var host = view.Layer;
-			_nativeBorderWidth = host.BorderWidth;
-			_nativeBorderColor = host.BorderColor;
 			_nativeCornerRadius = host.CornerRadius;
 
 			// The native border would be clipped at the masked corners, so the stroke layer draws it instead.
@@ -139,10 +133,8 @@ internal static class ButtonCornerMaskExtensions
 
 		public void UpdateStroke(IButtonStroke stroke)
 		{
-			var nativeWidth = NativeBorder?.Width ?? _nativeBorderWidth;
-			var nativeColor = NativeBorder is { } nativeBorder ? nativeBorder.Color : _nativeBorderColor;
-			_strokeThickness = stroke.StrokeThickness >= 0 ? (nfloat)stroke.StrokeThickness : nativeWidth;
-			_stroke.StrokeColor = stroke.StrokeColor?.ToCGColor() ?? nativeColor;
+			_strokeThickness = stroke.StrokeThickness >= 0 ? (nfloat)stroke.StrokeThickness : NativeBorder.Width;
+			_stroke.StrokeColor = stroke.StrokeColor?.ToCGColor() ?? NativeBorder.Color;
 			_stroke.LineWidth = _strokeThickness;
 			_stroke.Hidden = _strokeThickness <= 0 || _stroke.StrokeColor is null;
 		}
@@ -190,8 +182,8 @@ internal static class ButtonCornerMaskExtensions
 			if (host.Mask?.Handle == _mask.Handle)
 				host.Mask = null;
 
-			host.BorderWidth = _nativeBorderWidth;
-			host.BorderColor = _nativeBorderColor;
+			host.BorderWidth = NativeBorder.Width;
+			host.BorderColor = NativeBorder.Color;
 			host.CornerRadius = _nativeCornerRadius;
 		}
 

@@ -250,6 +250,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ClearingMaskedStrokeRestoresNativeBorder()
+		{
+			var button = new ButtonStub { CornerRadius = 12, StrokeThickness = -1 };
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layer = handler.PlatformView.Layer;
+				layer.BorderColor = Colors.Green.ToCGColor();
+				layer.BorderWidth = 1;
+				var nativeColor = layer.BorderColor;
+
+				void SetStroke(Color color, double width)
+				{
+					button.StrokeColor = color;
+					button.StrokeThickness = width;
+					handler.UpdateValue(nameof(IButtonStroke.StrokeColor));
+					handler.UpdateValue(nameof(IButtonStroke.StrokeThickness));
+				}
+
+				SetStroke(Colors.Blue, 6);
+				button.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				var stroke = Assert.IsType<CoreAnimation.CAShapeLayer>(
+					Assert.Single(layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke"));
+				SetStroke(Colors.Red, 2);
+				Assert.Equal(2, (double)stroke.LineWidth);
+
+				SetStroke(null, -1);
+				Assert.Equal(nativeColor, stroke.StrokeColor);
+				Assert.Equal(1, (double)stroke.LineWidth);
+
+				button.CornerRadius = 12;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(nativeColor, layer.BorderColor);
+				Assert.Equal(1, (double)layer.BorderWidth);
+			});
+		}
+
 		[Fact(DisplayName = "An all-default per-corner CornerRadius keeps the native shape")]
 		public async Task AllDefaultCornersDoNotMaskButton()
 		{
