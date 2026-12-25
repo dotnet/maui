@@ -156,7 +156,9 @@ namespace Microsoft.Maui.Platform
 					if (platformView is MauiImageButton imageButton)
 					{
 						PropertyMapper.EnlistBackgroundMapping(imageButton);
-						imageButton.TrackMappedBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
+						// Differing corner radii are clipped by the button's mask, so the gradient radius is not managed.
+						var requestedRadius = stroke is not null && stroke.CornerRadius.IsUniformOrPlatformDefault() ? stroke.CornerRadius.TopLeft : -1;
+						imageButton.TrackMappedBackgroundLayer(backgroundLayer, requestedRadius);
 					}
 				}
 			}
@@ -925,14 +927,23 @@ namespace Microsoft.Maui.Platform
 			if (stroke == null)
 				return;
 
+			var cornerRadius = stroke.CornerRadius;
+			if (!cornerRadius.IsUniformOrPlatformDefault())
+			{
+				// The button's corner mask clips this layer and draws the stroke, so it stays square and borderless.
+				layer.BorderWidth = 0;
+				layer.CornerRadius = 0;
+				return;
+			}
+
 			if (stroke.StrokeColor != null)
 				layer.BorderColor = stroke.StrokeColor.ToCGColor();
 
 			if (stroke.StrokeThickness >= 0)
 				layer.BorderWidth = (float)stroke.StrokeThickness;
 
-			if (stroke.CornerRadius >= 0)
-				layer.CornerRadius = stroke.CornerRadius;
+			if (cornerRadius.TopLeft >= 0)
+				layer.CornerRadius = (nfloat)cornerRadius.TopLeft;
 		}
 
 		internal static T? FindResponder<T>(this UIView view) where T : UIResponder

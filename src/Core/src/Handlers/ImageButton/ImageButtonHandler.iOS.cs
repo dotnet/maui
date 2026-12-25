@@ -117,7 +117,27 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is MauiImageButton imageButton)
 			{
 				var exposeStockRadius = PropertyMapper.EnlistCornerRadiusMapping(handler, imageButton, out var mapping);
-				imageButton.SetCornerRadius(buttonStroke.CornerRadius, exposeStockRadius, mapping);
+				var cornerRadius = buttonStroke.CornerRadius;
+				var hadMask = imageButton.HasCornerMask();
+				if (cornerRadius.IsUniformOrPlatformDefault())
+				{
+					// Remove any corner mask first: restoring the layer it replaced is a native radius write,
+					// which the managed radius below then takes ownership of again.
+					imageButton.UpdateUniformCornerRadius(buttonStroke);
+					imageButton.SetCornerRadius(cornerRadius.TopLeft, exposeStockRadius, mapping);
+				}
+				else
+				{
+					// A corner mask draws differing radii, so the single-radius clamping stands down.
+					imageButton.SetCornerRadius(-1, exposeStockRadius, mapping);
+					imageButton.UpdateCornerMask(buttonStroke);
+				}
+
+				// A framework gradient is shaped for the rendering mode it was created under.
+				if (hadMask != imageButton.HasCornerMask() &&
+					buttonStroke is IImageButton { Background: GradientPaint } &&
+					imageButton.HasGradientBackgroundLayer())
+					handler.UpdateValue(nameof(IView.Background));
 			}
 			else
 				handler.PlatformView?.UpdateCornerRadius(buttonStroke);

@@ -1,4 +1,5 @@
 #nullable enable
+using System.Runtime.CompilerServices;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -53,14 +54,45 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateCornerRadius(this Button platformButton, IButtonStroke buttonStroke)
 		{
 			var radius = buttonStroke.CornerRadius;
+			var nativeRadius = GetNativeCornerRadius(platformButton);
 
-			if (radius >= 0)
-				platformButton.Resources.SetValueForAllKey(CornerRadiusResourceKeys, WinUIHelpers.CreateCornerRadius(radius));
-			else
+			if (radius.IsPlatformDefault())
 				platformButton.Resources.RemoveKeys(CornerRadiusResourceKeys);
+			else if (radius.IsUniform())
+				platformButton.Resources.SetValueForAllKey(CornerRadiusResourceKeys, WinUIHelpers.CreateCornerRadius(radius.TopLeft));
+			else
+				platformButton.Resources.SetValueForAllKey(CornerRadiusResourceKeys, WinUIHelpers.CreateCornerRadius(radius, nativeRadius.Value ?? GetThemeCornerRadius()));
 
 			platformButton.RefreshThemeResources();
 		}
+
+		// The radius each button had before MAUI first wrote one: a local ControlCornerRadius that a handler
+		// customization supplied, or null when the button inherits it from the theme.
+		static readonly ConditionalWeakTable<Button, StrongBox<Microsoft.UI.Xaml.CornerRadius?>> s_nativeCornerRadii = new();
+
+		static StrongBox<Microsoft.UI.Xaml.CornerRadius?> GetNativeCornerRadius(Button platformButton) =>
+			s_nativeCornerRadii.GetValue(platformButton, static button =>
+			{
+				var resources = button.Resources;
+				var key = CornerRadiusResourceKeys[0];
+				Microsoft.UI.Xaml.CornerRadius? local = resources.Keys.Contains(key) && resources.TryGetValue(key, out var value) && value is Microsoft.UI.Xaml.CornerRadius radius
+					? radius
+					: null;
+				return new StrongBox<Microsoft.UI.Xaml.CornerRadius?>(local);
+			});
+
+		// The app-wide ControlCornerRadius is what an unset corner shows when the button has no local radius.
+		static Microsoft.UI.Xaml.CornerRadius GetThemeCornerRadius()
+		{
+			var resources = Microsoft.UI.Xaml.Application.Current?.Resources;
+			if (resources is not null && resources.TryGetValue("ControlCornerRadius", out var value) && value is Microsoft.UI.Xaml.CornerRadius themeRadius)
+				return themeRadius;
+
+			return WinUIHelpers.CreateCornerRadius(DefaultThemeCornerRadius);
+		}
+
+		// WinUI's default ControlCornerRadius.
+		const double DefaultThemeCornerRadius = 4;
 
 		static readonly string[] CornerRadiusResourceKeys =
 		{

@@ -698,6 +698,69 @@ namespace Microsoft.Maui.DeviceTests
 			return (reference, handler);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PerCornerRadiusClipsOpaqueContent(bool customBackground)
+		{
+			var button = new ContentButtonStub { CornerRadius = new CornerRadius(20, 0, 20, 0) };
+			if (customBackground)
+			{
+				button.Background = new SolidPaint(Colors.Blue);
+				button.StrokeColor = Colors.Green;
+				button.StrokeThickness = 4;
+			}
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = Assert.IsType<MauiContentButton>(handler.PlatformView);
+				var context = platformView.Context!;
+				using var child = new AView(context);
+				child.SetBackgroundColor(AColor.Magenta);
+				platformView.SetContent(child);
+				try
+				{
+					var size = (int)context.ToPixels(64);
+					AssertContentPixels(size, size, leftClipped: true, rightClipped: false);
+					AssertContentPixels(size * 2, size, leftClipped: true, rightClipped: false);
+
+					button.CornerRadius = new CornerRadius(0, 20, 0, 20);
+					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+					AssertContentPixels(size * 2, size, leftClipped: false, rightClipped: true);
+
+					button.StrokeThickness = 0;
+					button.CornerRadius = 0;
+					handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+					AssertContentPixels(size * 2, size, leftClipped: false, rightClipped: false);
+				}
+				finally
+				{
+					platformView.SetContent(null);
+				}
+
+				void AssertContentPixels(int width, int height, bool leftClipped, bool rightClipped)
+				{
+					platformView.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
+					platformView.Layout(0, 0, width, height);
+					child.Layout(0, 0, width, height);
+					using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(width, height, global::Android.Graphics.Bitmap.Config.Argb8888!);
+					using var canvas = new global::Android.Graphics.Canvas(bitmap!);
+					platformView.Draw(canvas);
+
+					var contentColor = AColor.Magenta.ToArgb();
+					Assert.Equal(contentColor, bitmap!.GetPixel(width / 2, height / 2));
+					Assert.Equal(leftClipped, bitmap.GetPixel(1, 1) != contentColor);
+					Assert.Equal(leftClipped, bitmap.GetPixel(1, height - 2) != contentColor);
+					Assert.Equal(rightClipped, bitmap.GetPixel(width - 2, 1) != contentColor);
+					Assert.Equal(rightClipped, bitmap.GetPixel(width - 2, height - 2) != contentColor);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task PositionOnlyLayoutKeepsBackgroundWhileResizingRefreshesIt()
 		{
@@ -1494,7 +1557,7 @@ namespace Microsoft.Maui.DeviceTests
 					out var mask));
 				Assert.NotNull(ripple);
 
-				var expectedRadius = button.GetStrokeProperties(platformView.Context!, false).Radius;
+				var expectedRadius = button.GetStrokeProperties(platformView.Context!, false).Radius.TopLeft;
 				Assert.Equal(expectedRadius, background.CornerRadius, 1);
 				Assert.Equal(expectedRadius, stroke.CornerRadius, 1);
 				Assert.Equal(expectedRadius, mask.CornerRadius, 1);

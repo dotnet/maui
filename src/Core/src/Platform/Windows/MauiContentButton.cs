@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Platform
 		{
 			CaptureNativeDefaults();
 
-			if (button.CornerRadius < 0)
+			if (button.CornerRadius.IsPlatformDefault())
 				RestoreNativeDefaults(CornerRadiusResourceKeys);
 			else
 				ButtonExtensions.UpdateCornerRadius(this, button);

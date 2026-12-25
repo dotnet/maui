@@ -1,4 +1,6 @@
-﻿using Android.Widget;
+﻿using System.Runtime.CompilerServices;
+using Android.Graphics.Drawables;
+using Android.Widget;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
@@ -8,6 +10,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static class ButtonExtensions
 	{
+		static readonly ConditionalWeakTable<MaterialButton, Drawable> s_perCornerBackgrounds = new();
+
 		public static void UpdateBackground(this MaterialButton platformView, IButton button) =>
 			platformView.UpdateButtonBackground(button);
 
@@ -54,7 +58,29 @@ namespace Microsoft.Maui.Platform
 
 				platformView.StrokeWidth = width;
 
-				platformView.CornerRadius = radius;
+				if (radius.IsUniform)
+				{
+					if (s_perCornerBackgrounds.TryGetValue(platformView, out var shapedBackground))
+					{
+						s_perCornerBackgrounds.Remove(platformView);
+
+						// The scalar setter can skip a write when its cached value already matches.
+						// Only update the shape if Material still owns the background we shaped.
+						if (platformView.CornerRadius == radius.TopLeft && ReferenceEquals(platformView.Background, shapedBackground))
+						{
+							platformView.ShapeAppearanceModel = platformView.ShapeAppearanceModel
+								.ToBuilder().SetAllCornerSizes(radius.TopLeft).Build();
+						}
+					}
+
+					platformView.CornerRadius = radius.TopLeft;
+				}
+				else
+				{
+					platformView.ShapeAppearanceModel = radius.ApplyTo(platformView.ShapeAppearanceModel);
+					if (platformView.Background is { } background)
+						s_perCornerBackgrounds.AddOrUpdate(platformView, background);
+				}
 			}
 		}
 

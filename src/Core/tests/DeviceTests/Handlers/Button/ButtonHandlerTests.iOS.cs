@@ -198,6 +198,153 @@ namespace Microsoft.Maui.DeviceTests
 			return button.TitleLabel.Font.PointSize;
 		}
 
+		[Fact(DisplayName = "Per-corner CornerRadius masks the button and draws its stroke")]
+		public async Task PerCornerRadiusMasksButton()
+		{
+			var button = new ButtonStub
+			{
+				StrokeColor = Colors.Blue,
+				StrokeThickness = 2,
+				CornerRadius = new CornerRadius(4, 8, 12, 16),
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layer = handler.PlatformView.Layer;
+
+				var mask = Assert.IsType<CoreAnimation.CAShapeLayer>(layer.Mask);
+				Assert.Equal("MauiButtonCornerMask", mask.Name);
+
+				// The layer border would be clipped at the masked corners, so a shape layer draws the stroke.
+				Assert.Equal(0, (double)layer.BorderWidth);
+				Assert.Equal(0, (double)layer.CornerRadius);
+				var stroke = Assert.Single(layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke");
+				Assert.Equal(2, (double)Assert.IsType<CoreAnimation.CAShapeLayer>(stroke).LineWidth);
+			});
+		}
+
+		[Fact(DisplayName = "Going back to a uniform CornerRadius restores the layer border")]
+		public async Task UniformRadiusRemovesCornerMask()
+		{
+			var button = new ButtonStub
+			{
+				StrokeColor = Colors.Blue,
+				StrokeThickness = 2,
+				CornerRadius = new CornerRadius(4, 8, 12, 16),
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				button.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+
+				var layer = handler.PlatformView.Layer;
+				Assert.Null(layer.Mask);
+				Assert.DoesNotContain(layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke");
+				Assert.Equal(10, (double)layer.CornerRadius);
+				Assert.Equal(2, (double)layer.BorderWidth);
+			});
+		}
+
+		[Fact]
+		public async Task ClearingMaskedStrokeRestoresNativeBorder()
+		{
+			var button = new ButtonStub { CornerRadius = 12, StrokeThickness = -1 };
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layer = handler.PlatformView.Layer;
+				layer.BorderColor = Colors.Green.ToCGColor();
+				layer.BorderWidth = 1;
+				var nativeColor = layer.BorderColor;
+
+				void SetStroke(Color color, double width)
+				{
+					button.StrokeColor = color;
+					button.StrokeThickness = width;
+					handler.UpdateValue(nameof(IButtonStroke.StrokeColor));
+					handler.UpdateValue(nameof(IButtonStroke.StrokeThickness));
+				}
+
+				SetStroke(Colors.Blue, 6);
+				button.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				var stroke = Assert.IsType<CoreAnimation.CAShapeLayer>(
+					Assert.Single(layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke"));
+				SetStroke(Colors.Red, 2);
+				Assert.Equal(2, (double)stroke.LineWidth);
+
+				SetStroke(null, -1);
+				Assert.Equal(nativeColor, stroke.StrokeColor);
+				Assert.Equal(1, (double)stroke.LineWidth);
+
+				button.CornerRadius = 12;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(nativeColor, layer.BorderColor);
+				Assert.Equal(1, (double)layer.BorderWidth);
+			});
+		}
+
+		[Fact(DisplayName = "An all-default per-corner CornerRadius keeps the native shape")]
+		public async Task AllDefaultCornersDoNotMaskButton()
+		{
+			var button = new ButtonStub
+			{
+				CornerRadius = new CornerRadius(-1, -2, -1, -1),
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var layer = handler.PlatformView.Layer;
+				Assert.Null(layer.Mask);
+				Assert.DoesNotContain(layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke");
+			});
+		}
+
+		[Fact(DisplayName = "A gradient follows the button between uniform and per-corner radii")]
+		public async Task GradientRefreshesWhenSwitchingCornerMask()
+		{
+			var button = new ButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				StrokeColor = Colors.Green,
+				StrokeThickness = 2,
+				CornerRadius = 10,
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				CoreAnimation.CALayer GetGradient() =>
+					Assert.Single(handler.PlatformView.Layer.Sublayers ?? [], l => l.Name == "MauiBackgroundLayer");
+
+				Assert.Equal(10, (double)GetGradient().CornerRadius);
+				Assert.Equal(2, (double)GetGradient().BorderWidth);
+
+				// Under a corner mask the gradient is clipped by the mask and must not draw its own border.
+				button.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.NotNull(handler.PlatformView.Layer.Mask);
+				Assert.Equal(0, (double)GetGradient().CornerRadius);
+				Assert.Equal(0, (double)GetGradient().BorderWidth);
+
+				// Back to uniform: the mask is gone, so the gradient is rounded and bordered again.
+				button.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Null(handler.PlatformView.Layer.Mask);
+				Assert.Equal(10, (double)GetGradient().CornerRadius);
+				Assert.Equal(2, (double)GetGradient().BorderWidth);
+			});
+		}
+
 		UILineBreakMode GetNativeLineBreakMode(ButtonHandler buttonHandler) =>
 			GetNativeButton(buttonHandler).TitleLabel.LineBreakMode;
 	}
