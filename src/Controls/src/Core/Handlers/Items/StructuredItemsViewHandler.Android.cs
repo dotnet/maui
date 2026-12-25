@@ -16,15 +16,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.OnDisconnected(oldVirtualView, traversal);
 
-			if (oldVirtualView is CollectionView { Handler: null, RecycledFooterView: { } recycledFooter } collectionView)
-			{
-				collectionView.RecycledFooterView = null;
-				if (recycledFooter.TryGetTarget(out var footer) && ReferenceEquals(collectionView.Footer, footer)
-					&& footer.Parent is null && traversal?.Contains(footer) != true)
-				{
-					footer.DisconnectHandlers();
-				}
-			}
+			if (oldVirtualView is CollectionView { Handler: null } collectionView)
+				collectionView.DisconnectRecycledFooters(traversal);
 		}
 
 		// HeaderProperty and HeaderTemplateProperty (and the Footer equivalents) both route here, since the

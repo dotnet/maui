@@ -236,6 +236,75 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectHandlersDisconnectsFormerRecycledFootersUnlessReparented()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { 0 },
+					ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+				};
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+
+				var firstChild = new Label();
+				var firstFooter = new Grid { firstChild };
+				using (var holder = BindFooter(firstFooter))
+					adapter.OnViewRecycled(holder);
+				collectionView.Footer = null;
+
+				var secondChild = new Label();
+				var secondFooter = new Grid { secondChild };
+				using (var holder = BindFooter(secondFooter))
+				{
+					collectionView.Footer = null;
+					adapter.OnViewRecycled(holder);
+				}
+
+				var adoptedFooter = new Label();
+				using (var holder = BindFooter(adoptedFooter))
+					adapter.OnViewRecycled(holder);
+				collectionView.Footer = null;
+				var newParent = new Grid { adoptedFooter };
+				var adoptedHandler = Assert.IsAssignableFrom<IElementHandler>(adoptedFooter.Handler);
+
+				Assert.Null(firstFooter.Parent);
+				Assert.Null(secondFooter.Parent);
+				Assert.NotNull(firstFooter.Handler);
+				Assert.NotNull(firstChild.Handler);
+				Assert.NotNull(secondFooter.Handler);
+				Assert.NotNull(secondChild.Handler);
+
+				collectionView.DisconnectHandlers();
+
+				Assert.Null(firstFooter.Handler);
+				Assert.Null(firstChild.Handler);
+				Assert.Null(secondFooter.Handler);
+				Assert.Null(secondChild.Handler);
+				Assert.Same(newParent, adoptedFooter.Parent);
+				Assert.Same(adoptedHandler, adoptedFooter.Handler);
+				newParent.DisconnectHandlers();
+
+				RecyclerView.ViewHolder BindFooter(View footer)
+				{
+					collectionView.Footer = footer;
+					Assert.Same(adapter, recyclerView.GetAdapter());
+					var position = adapter.ItemCount - 1;
+					Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(position));
+					var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
+						adapter.CreateViewHolder(recyclerView, ItemViewType.Footer));
+					adapter.BindViewHolder(holder, position);
+					Assert.Same(collectionView, footer.Parent);
+					return holder;
+				}
+			});
+		}
+
 		sealed class ObservableEnumerable(ObservableCollection<int> items) : IEnumerable, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged
