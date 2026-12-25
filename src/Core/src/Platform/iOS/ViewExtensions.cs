@@ -108,6 +108,10 @@ namespace Microsoft.Maui.Platform
 		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, IView view)
 		{
+			// A custom IInputBorder draws the background itself, clipped to the border.
+			if (view is IInputBorder && platformView.UpdateInputBorder(view))
+				return;
+
 			platformView.UpdateBackground(view.Background, view as IButtonStroke);
 		}
 
