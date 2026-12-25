@@ -214,7 +214,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			if (TypedBindingBase.TryConvertToTarget<TValue, TProperty>(_converter, _converterParameter, value, source, target, context.Property, out var converted))
-				WriteTarget(target, context, converted, version);
+				WriteTarget(target, context, converted, version, fromSource: true);
 		}
 
 		void UpdateSource(TSource source, BindableObject target, BindableObject.BindablePropertyContext<TProperty> context, int version)
@@ -239,13 +239,16 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// User code in the getter, the converter or a default value creator can apply or unapply the binding, which then holds
 		// a newer value.
-		void WriteTarget(BindableObject target, BindableObject.BindablePropertyContext<TProperty> context, TProperty value, int version)
+		void WriteTarget(BindableObject target, BindableObject.BindablePropertyContext<TProperty> context, TProperty value, int version, bool fromSource = false)
 		{
 			if (version != _version)
 				return;
 
 			_writing = value;
 			_isWriting = true;
+			TProperty original = default!;
+			bool checkCoercion = fromSource && _mode == BindingMode.TwoWay && _isChecked &&
+				((BindableProperty<TProperty>)context.Property).CoercesTypedValues && target.BeginCoercibleBindingWrite(context, out original);
 			try
 			{
 				Write(target, context, value, _specificity, _isChecked);
@@ -255,6 +258,9 @@ namespace Microsoft.Maui.Controls.Internals
 				_isWriting = false;
 				_writing = default;
 			}
+
+			if (checkCoercion && version == _version)
+				target.EndCoercibleBindingWrite(context, this, _specificity, original, value);
 		}
 
 		// Whether the target holds the value that the binding is writing to it.

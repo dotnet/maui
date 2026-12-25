@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
@@ -17,6 +18,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Generated,
 			// What the binding source generator and compiled XAML bindings create for a SetBinding call.
 			Slim,
+			SlimWithSource,
+			SlimWithConverter,
 		}
 
 		public enum TargetKind
@@ -28,11 +31,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		public static IEnumerable<object[]> TwoWayCases()
 		{
-			foreach (var kind in new[] { BindingKind.Reflection, BindingKind.TypedHandlers, BindingKind.Generated, BindingKind.Slim })
+			foreach (var kind in Enum.GetValues<BindingKind>())
 				foreach (var targetKind in new[] { TargetKind.Slider, TargetKind.Coerced, TargetKind.TypedCoerced })
 				{
 					// A slim binding only updates a BindableProperty<T>.
-					if (kind != BindingKind.Slim || targetKind != TargetKind.Coerced)
+					if (kind < BindingKind.Slim || targetKind != TargetKind.Coerced)
 						yield return new object[] { kind, targetKind };
 				}
 		}
@@ -43,8 +46,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var model = new Model();
 			var (target, property) = CreateTarget(targetKind);
-			var binding = CreateBinding(kind);
-			target.BindingContext = model;
+			var binding = CreateBinding(kind, model);
+			if (kind != BindingKind.SlimWithSource)
+				target.BindingContext = model;
 			target.SetBinding(property, binding);
 			var targetChanges = 0;
 			target.PropertyChanged += (_, e) =>
@@ -87,8 +91,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var model = new Model();
 			var (target, property) = CreateTarget(targetKind);
-			target.BindingContext = model;
-			target.SetBinding(property, CreateBinding(kind));
+			if (kind != BindingKind.SlimWithSource)
+				target.BindingContext = model;
+			target.SetBinding(property, CreateBinding(kind, model));
 			model.UpdateAmount(5);
 			Assert.Equal(new[] { 1d }, model.Writes);
 
@@ -126,7 +131,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var replacement = new Model();
 			replacement.UpdateAmount(1);
 			var target = new CoercedTarget { BindingContext = model };
-			target.SetBinding(CoercedTarget.ValueProperty, CreateBinding(BindingKind.Reflection));
+			target.SetBinding(CoercedTarget.ValueProperty, CreateBinding(BindingKind.Reflection, model));
 			var targetChanges = 0;
 			target.PropertyChanged += (_, e) =>
 			{
@@ -150,6 +155,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(replacement.Writes);
 		}
 
+		[Theory]
+		[InlineData(TargetKind.Slider)]
+		[InlineData(TargetKind.Coerced)]
+		public void ReentrantRoundTripWritesBackOnlyOnce(TargetKind kind)
+		{
+			var model = new Model();
+			model.UpdateAmount(0.25);
+			var (target, property) = CreateTarget(kind);
+			target.BindingContext = model;
+			target.SetBinding(property, CreateBinding(BindingKind.Reflection, model));
+			model.Writes.Clear();
+			target.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == property.PropertyName && (double)target.GetValue(property) == 0.75)
+					target.SetValue(property, 0.25, SetterSpecificity.FromHandler);
+			};
+
+			model.UpdateAmount(0.75);
+
+			Assert.Equal(0.25, (double)target.GetValue(property));
+			Assert.Equal(0.25, model.Amount);
+			Assert.Equal(new[] { 0.75, 0.25 }, model.Writes);
+		}
+
+		[Fact]
+		public void MissingDictionaryEntryIsNotCreatedByCoercedFallback()
+		{
+			var model = new Dictionary<string, double>();
+			var slider = new Slider { Minimum = 1, Maximum = 2, BindingContext = model };
+			slider.SetBinding(Slider.ValueProperty, new Binding("[missing]", BindingMode.TwoWay) { FallbackValue = 0d });
+
+			Assert.Equal(1d, slider.Value);
+			Assert.Empty(model);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void CoercedTargetNullValueKeepsTheSourceUnchanged(bool typed, bool converterReturnsNull)
+		{
+			var model = new NullableModel { Amount = converterReturnsNull ? 0d : null };
+			var slider = new Slider { Minimum = 1, Maximum = 2, BindingContext = model };
+			var converter = converterReturnsNull ? new NullConverter() : null;
+			BindingBase binding = typed
+				? new TypedBinding<NullableModel, double?>(static m => (m.Amount, true), static (m, value) => m.Amount = value, null)
+					{ Mode = BindingMode.TwoWay, Converter = converter }
+				: new Binding(nameof(NullableModel.Amount), BindingMode.TwoWay, converter);
+			binding.TargetNullValue = 0d;
+			slider.SetBinding(Slider.ValueProperty, binding);
+
+			Assert.Equal(1d, slider.Value);
+			Assert.Equal(converterReturnsNull ? 0d : (double?)null, model.Amount);
+		}
+
 		const double Rejected = 100;
 
 		static (BindableObject, BindableProperty) CreateTarget(TargetKind kind) => kind switch
@@ -160,7 +221,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 		};
 
-		static IBinding CreateBinding(BindingKind kind) => kind switch
+		static IBinding CreateBinding(BindingKind kind, Model model) => kind switch
 		{
 			BindingKind.Reflection => new Binding(nameof(Model.Amount), BindingMode.TwoWay),
 			BindingKind.TypedHandlers => new TypedBinding<Model, double>(
@@ -171,8 +232,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			BindingKind.Generated => Assert.IsType<TypedBinding<Model, double>>(Binding.Create(static (Model model) => model.Amount, BindingMode.TwoWay)),
 			BindingKind.Slim => new TwoWayBindingSlim<Model, double>(static model => model.Amount, static (model, value) => model.Amount = value, 1,
 				static (Model model, ref TypedBindingListeners listeners) => listeners.Listen(model, nameof(Model.Amount))),
+			BindingKind.SlimWithSource => new SourcedBindingSlim(CreateBinding(BindingKind.Slim, model), model),
+			BindingKind.SlimWithConverter => new ConverterBindingSlim<Model, double, double>(BindingMode.TwoWay, new PassThroughConverter(), null,
+				static model => model.Amount, static (model, value) => model.Amount = value, 1,
+				static (Model model, ref TypedBindingListeners listeners) => listeners.Listen(model, nameof(Model.Amount))),
 			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 		};
+
+		sealed class PassThroughConverter : IValueConverter
+		{
+			public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+			public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+		}
+
+		sealed class NullConverter : IValueConverter
+		{
+			public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => null;
+			public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => value;
+		}
+
+		sealed class NullableModel
+		{
+			public double? Amount { get; set; }
+		}
 
 		sealed class CoercedTarget : BindableObject
 		{
