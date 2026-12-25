@@ -26,7 +26,12 @@ internal static class ColorUtils
 			}
 		}
 
-		if (value.StartsWith("rgba".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		var openingParenthesis = value.IndexOf('(');
+		if (openingParenthesis < 0 || value[value.Length - 1] != ')')
+			return false;
+		var functionName = value.Slice(0, openingParenthesis).TrimEnd();
+
+		if (functionName.Equals("rgba".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseFourColorRanges(value,
 				out ReadOnlySpan<char> quad0,
@@ -52,7 +57,7 @@ internal static class ColorUtils
 			return true;
 		}
 
-		if (value.StartsWith("rgb".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		if (functionName.Equals("rgb".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseThreeColorRanges(value,
 				out ReadOnlySpan<char> triplet0,
@@ -76,7 +81,7 @@ internal static class ColorUtils
 			return true;
 		}
 
-		if (value.StartsWith("hsla".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		if (functionName.Equals("hsla".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseFourColorRanges(value,
 				out ReadOnlySpan<char> quad0,
@@ -100,7 +105,7 @@ internal static class ColorUtils
 			return true;
 		}
 
-		if (value.StartsWith("hsl".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		if (functionName.Equals("hsl".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseThreeColorRanges(value,
 				out ReadOnlySpan<char> triplet0,
@@ -122,7 +127,7 @@ internal static class ColorUtils
 			return true;
 		}
 
-		if (value.StartsWith("hsva".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		if (functionName.Equals("hsva".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseFourColorRanges(value,
 				out ReadOnlySpan<char> quad0,
@@ -146,7 +151,7 @@ internal static class ColorUtils
 			return true;
 		}
 
-		if (value.StartsWith("hsv".AsSpan(), StringComparison.OrdinalIgnoreCase))
+		if (functionName.Equals("hsv".AsSpan(), StringComparison.OrdinalIgnoreCase))
 		{
 			if (!TryParseThreeColorRanges(value,
 				out ReadOnlySpan<char> triplet0,
