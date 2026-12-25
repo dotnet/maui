@@ -1,9 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Collections.Specialized;
-using System.Threading;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -12,26 +10,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableItemsSource : IObservableItemsViewSource
 	{
-		const int Observing = 0;
-		const int ObservationPaused = 1;
-		const int ObservationPausedWithChanges = 2;
-
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		readonly bool _grouped;
-		int _section;
+		readonly int _section;
 		readonly IEnumerable _itemsSource;
-		readonly WeakReference<ObservableGroupedSource> _groupedSource;
-		WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
-		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
-		volatile List<object> _deferredItems;
-		int _snapshotVersion;
-		int _queuedDeferredChanges;
-		int _observationState;
 
-		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
-			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
+		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1)
 		{
 			_collectionViewController = new(collectionViewController);
 
@@ -39,15 +24,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_grouped = group >= 0;
 
 			_itemsSource = itemSource;
-			_groupedSource = groupedSource;
-			if (materializeDeferredItems && itemSource is not IList)
-				_deferredItems = MaterializeItems();
-			_collectionChangedHandler = CollectionChanged;
 
 			Count = ItemsCount();
 
-			_collectionChangedProxy.Subscribe((INotifyCollectionChanged)itemSource, _collectionChangedHandler);
-			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
+			((INotifyCollectionChanged)itemSource).CollectionChanged += CollectionChanged;
 		}
 
 		internal event NotifyCollectionChangedEventHandler CollectionViewUpdating;
@@ -58,30 +38,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public int Count { get; private set; }
 
 		public int Section => _section;
-
-		internal IEnumerable GroupSource => _grouped ? _itemsSource : null;
-
-		internal bool TryReuseGroup(IEnumerable group, int section, bool keepUnchangedSections)
-		{
-			if (!_grouped || (!keepUnchangedSections && _itemsSource is IList) ||
-				!ObservableGroupedSource.IsSameGroup(_itemsSource, group))
-				return false;
-
-			_section = section;
-			return true;
-		}
-
-		internal bool BeginDeferredGroupMaterialization(IEnumerable group)
-		{
-			if (!ObservableGroupedSource.IsSameGroup(_itemsSource, group))
-				return false;
-
-			// This snapshot includes changes already made by an earlier event subscriber.
-			RefreshChangeSubscription();
-			return true;
-		}
-
-		internal void SetDeferredGroupCount(int count) => Count = count;
 
 		public object this[int index] => ElementAt(index);
 
@@ -96,8 +52,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (disposing)
 				{
-					WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
-					_collectionChangedProxy.Unsubscribe();
+					((INotifyCollectionChanged)_itemsSource).CollectionChanged -= CollectionChanged;
 				}
 
 				_disposed = true;
@@ -106,7 +61,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int ItemCountInGroup(nint group)
 		{
-			ReconcileSuppressedChangesForReload();
 			return Count;
 		}
 
@@ -122,29 +76,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
-			int index = _deferredItems?.IndexOf(item) ?? ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
-			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(_section, index);
+			for (int n = 0; n < Count; n++)
+			{
+				if (Equals(this[n], item))
+				{
+					return NSIndexPath.Create(_section, n);
+				}
+			}
+
+			return NSIndexPath.Create(-1, -1);
 		}
 
 		public int GroupCount => 1;
 
 		public int ItemCount => Count;
 
-		public bool ObserveChanges
-		{
-			get => Volatile.Read(ref _observationState) == Observing;
-			set
-			{
-				if (!value)
-				{
-					Interlocked.CompareExchange(ref _observationState, ObservationPaused, Observing);
-					return;
-				}
-
-				if (Interlocked.Exchange(ref _observationState, Observing) == ObservationPausedWithChanges && !_disposed)
-					RefreshAfterSuppressedChanges();
-			}
-		}
+		public bool ObserveChanges { get; set; } = true;
 
 		public object this[NSIndexPath indexPath]
 		{
@@ -161,79 +108,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
-			var deferred = _itemsSource is not IList;
-			// A worker must mark the snapshot dirty before the UI thread can resume observation.
-			if (!ObserveChanges && (!deferred ||
-				Interlocked.CompareExchange(ref _observationState, ObservationPausedWithChanges, ObservationPaused) != Observing))
-				return;
-
-			var onMainThread = ApplicationModel.MainThread.IsMainThread;
-			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
+			if (!ObserveChanges)
 			{
-				if (deferred)
-					Interlocked.Increment(ref _queuedDeferredChanges);
-				var dispatched = false;
-				try
-				{
-					var captured = deferred && (_deferredItems is not null ||
-						(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
-						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
-						: default;
-					// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() =>
-					{
-						try
-						{
-							CollectionChanged(args, snapshotVersion, captured);
-						}
-						finally
-						{
-							if (deferred)
-								Interlocked.Decrement(ref _queuedDeferredChanges);
-						}
-					});
-					dispatched = true;
-				}
-				finally
-				{
-					if (deferred && !dispatched)
-						Interlocked.Decrement(ref _queuedDeferredChanges);
-				}
+				return;
+			}
+
+			if (!ApplicationModel.MainThread.IsMainThread)
+			{
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args));
 			}
 			else
 			{
-				CollectionChanged(args, snapshotVersion);
+				CollectionChanged(args);
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion,
-			DeferredItemsSnapshot.CapturedChange captured = default)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
-			if (_disposed || snapshotVersion != _snapshotVersion || !_collectionViewController.TryGetTarget(out var controller))
+			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
-
-			if (snapshotVersion != _snapshotVersion)
-				return;
-
-			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
-			{
-				_deferredItems = captured.Replacement ?? MaterializeItems();
-				Reload();
-				return;
-			}
-
-			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
-				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured))
-			{
-				Reload();
-				return;
-			}
 
 			switch (args.Action)
 			{
@@ -267,9 +165,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Count = ItemsCount();
 
 			OnCollectionViewUpdating(args);
-
-			if (_groupedSource?.TryGetTarget(out var groupedSource) == true)
-				groupedSource.ReconcileDeferredGroups();
 
 			var collectionView = controller.CollectionView;
 			collectionView.ReloadData();
@@ -367,18 +262,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count;
 
-			Update(c => c.ReloadItems(CreateIndexesFrom(start, end - start)), args);
+			Update(c => c.ReloadItems(CreateIndexesFrom(start, end)), args);
 		}
 
 		internal int ItemsCount()
-		{
-			if (_deferredItems is not null)
-				return _deferredItems.Count;
-
-			return LiveItemsCount();
-		}
-
-		int LiveItemsCount()
 		{
 			if (_itemsSource is IList list)
 				return list.Count;
@@ -391,9 +278,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal object ElementAt(int index)
 		{
-			if (_deferredItems is not null)
-				return (index >= 0 && index < _deferredItems.Count) ? _deferredItems[index] : null;
-
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
@@ -410,9 +294,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int IndexOf(object item)
 		{
-			if (_deferredItems is not null)
-				return _deferredItems.IndexOf(item);
-
 			if (_itemsSource is IList list)
 				return list.IndexOf(item);
 
@@ -427,66 +308,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return -1;
 		}
 
-		internal bool UpdateItemTapEnabled(bool enabled)
-		{
-			if (_itemsSource is IList || _grouped || (_deferredItems is not null) == enabled)
-				return false;
-
-			_deferredItems = enabled ? MaterializeItems() : null;
-			ReconcileCountForReload();
-			return true;
-		}
-
-		internal void ReconcileCountForReload()
-		{
-			RefreshChangeSubscription();
-			Count = ItemsCount();
-		}
-
-		internal void ReconcileSuppressedChangesForReload()
-		{
-			// UIKit can request new rows before the caller resumes notifications.
-			if (Volatile.Read(ref _observationState) == ObservationPausedWithChanges && !_disposed &&
-				Interlocked.CompareExchange(ref _observationState, ObservationPaused, ObservationPausedWithChanges) == ObservationPausedWithChanges)
-				RefreshAfterSuppressedChanges();
-		}
-
-		void RefreshAfterSuppressedChanges()
-		{
-			var materialized = _deferredItems is not null;
-			var groupedSnapshot = _groupedSource?.TryGetTarget(out var grouped) == true &&
-				grouped.InvalidateDeferredGroup(_section, _itemsSource);
-			if (!materialized && !groupedSnapshot)
-				return;
-
-			// The caller owns the native reload, but it must see the current projection.
-			RefreshChangeSubscription();
-			if (materialized)
-				_deferredItems = MaterializeItems();
-			Count = ItemsCount();
-		}
-
-		void RefreshChangeSubscription()
-		{
-			// The reload already includes pending edits, even if the notification is still
-			// in an earlier subscriber. Only the new proxy can update the new snapshot.
-			InvalidateQueuedChanges();
-			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
-			_collectionChangedProxy.Unsubscribe();
-			_collectionChangedProxy = new((INotifyCollectionChanged)_itemsSource, _collectionChangedHandler);
-			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
-		}
-
-		void InvalidateQueuedChanges() => Interlocked.Increment(ref _snapshotVersion);
-
-		List<object> MaterializeItems()
-		{
-			var items = new List<object>();
-			foreach (var item in _itemsSource)
-				items.Add(item);
-			return items;
-		}
-
 		void Update(Action<UICollectionView> update, NotifyCollectionChangedEventArgs args)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
@@ -499,16 +320,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			OnCollectionViewUpdating(args);
-			var observer = controller as IItemsUpdateObserver;
-			observer?.ItemsUpdating();
-			try
-			{
-				update(collectionView);
-			}
-			finally
-			{
-				observer?.ItemsUpdated();
-			}
+			update(collectionView);
 			OnCollectionViewUpdated(args);
 		}
 

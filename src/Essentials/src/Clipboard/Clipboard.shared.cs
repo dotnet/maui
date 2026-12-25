@@ -12,6 +12,7 @@ namespace Microsoft.Maui.ApplicationModel.DataTransfer
 		/// <summary>
 		/// Gets a value indicating whether there is any text on the clipboard.
 		/// </summary>
+		/// <remarks>On Android, this checks the clip's advertised formats without reading its contents. A value of <see langword="true"/> does not guarantee that <see cref="GetTextAsync"/> returns a nonempty string.</remarks>
 		bool HasText { get; }
 
 		/// <summary>
@@ -51,6 +52,7 @@ namespace Microsoft.Maui.ApplicationModel.DataTransfer
 		/// <summary>
 		/// Gets a value indicating whether there is any text on the clipboard.
 		/// </summary>
+		/// <inheritdoc cref="IClipboard.HasText" path="/remarks" />
 		public static bool HasText
 			=> Default.HasText;
 
