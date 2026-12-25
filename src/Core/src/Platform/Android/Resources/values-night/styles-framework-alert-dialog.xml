@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <!-- The inherited framework accent can be unreadable in dark WebView input pickers.
+         Apps can override android:alertDialogTheme on their own activity theme. -->
+    <style name="Maui.Material2.DayNight" parent="Theme.MaterialComponents.DayNight">
+        <item name="android:alertDialogTheme">@style/MauiFrameworkAlertDialogTheme</item>
+    </style>
+
+    <style name="Maui.Material3.DayNight" parent="Theme.Material3.DayNight">
+        <item name="android:alertDialogTheme">@style/MauiFrameworkAlertDialogTheme</item>
+    </style>
+
+    <!-- The Material framework overlay resets android:buttonBarButtonStyle; otherwise the
+         Material3 activity button style leaks into the framework dialog without its theme overlay. -->
+    <style name="MauiFrameworkAlertDialogTheme" parent="ThemeOverlay.MaterialComponents.Dialog.Alert.Framework">
+        <item name="colorPrimary">?attr/colorOnSurface</item>
+        <item name="android:colorAccent">?attr/colorOnSurface</item>
+    </style>
+</resources>

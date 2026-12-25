@@ -182,10 +182,27 @@
           MatchOnMetadata="FullPath"
           MatchOnMetadataOptions="PathLike" />
 
-      <!-- Remove all Windows (WinUI) XAML Files from the Windows folder -->
-      <_MauiXamlToRemove
+      <!--
+        Remove XAML under the Windows folder from MauiXaml. On non-Windows targets all of it is
+        removed. On Windows only WinUI XAML (Page/ApplicationDefinition) is removed, so .NET MAUI
+        XAML placed there (e.g. a ResourceDictionary) is still compiled. See
+        https://github.com/dotnet/maui/issues/33555.
+      -->
+      <_MauiWindowsFolderXamlToRemove
           Condition="'$(WindowsProjectFolder)' != ''"
           Include="$(WindowsProjectFolder)**/*.xaml" />
+      <_MauiWindowsFolderMauiXaml
+          Condition="'$(TargetPlatformIdentifier)' == 'windows'"
+          Include="@(_MauiWindowsFolderXamlToRemove)" />
+      <_MauiWindowsFolderMauiXaml
+          Remove="@(Page);@(ApplicationDefinition)"
+          MatchOnMetadata="FullPath"
+          MatchOnMetadataOptions="PathLike" />
+      <_MauiWindowsFolderXamlToRemove
+          Remove="@(_MauiWindowsFolderMauiXaml)"
+          MatchOnMetadata="FullPath"
+          MatchOnMetadataOptions="PathLike" />
+      <_MauiXamlToRemove Include="@(_MauiWindowsFolderXamlToRemove)" />
 
       <!--
         Remove non-active-platform MAUI XAML files under Platforms/<Platform>. Unlike Compile

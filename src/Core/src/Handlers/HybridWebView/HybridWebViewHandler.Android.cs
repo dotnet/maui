@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				LayoutParameters = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent)
 			};
+			platformView.ReapplyAppCompatNightMode();
 
 			platformView.Settings.DomStorageEnabled = true;
 			platformView.Settings.SetSupportMultipleWindows(true);
@@ -74,14 +75,10 @@ namespace Microsoft.Maui.Handlers
 				{
 					webViewClient.Disconnect();
 				}
-				//if (platformView.WebChromeClient is MauiWebChromeClient webChromeClient)
-				//{
-				//	webChromeClient.Disconnect();
-				//}
 			}
 
 			platformView.SetWebViewClient(null!);
-			//platformView.SetWebChromeClient(null);
+			platformView.SetWebChromeClient(null);
 
 			platformView.StopLoading();
 			ContainerView?.RemoveFromParent();

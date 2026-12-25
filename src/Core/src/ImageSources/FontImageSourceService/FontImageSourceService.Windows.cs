@@ -18,7 +18,10 @@ namespace Microsoft.Maui
 		public override Task<IImageSourceServiceResult<WImageSource>?> GetImageSourceAsync(IImageSource imageSource, float scale = 1, CancellationToken cancellationToken = default) =>
 			GetImageSourceAsync((IFontImageSource)imageSource, scale, cancellationToken);
 
-		public async Task<IImageSourceServiceResult<WImageSource>?> GetImageSourceAsync(IFontImageSource imageSource, float scale = 1, CancellationToken cancellationToken = default)
+		public Task<IImageSourceServiceResult<WImageSource>?> GetImageSourceAsync(IFontImageSource imageSource, float scale = 1, CancellationToken cancellationToken = default) =>
+			GetImageSourceAsync(imageSource, colorOverride: null, scale, cancellationToken);
+
+		internal async Task<IImageSourceServiceResult<WImageSource>?> GetImageSourceAsync(IFontImageSource imageSource, Color? colorOverride, float scale = 1, CancellationToken cancellationToken = default)
 		{
 			if (imageSource.IsEmpty)
 				return null;
@@ -38,7 +41,7 @@ namespace Microsoft.Maui
 				scale = 1;
 
 				// TODO: use a cached way
-				var image = RenderImageSource(imageSource, scale);
+				var image = RenderImageSource(imageSource, scale, colorOverride);
 
 				if (image == null)
 					throw new InvalidOperationException("Unable to generate font image.");
@@ -57,7 +60,7 @@ namespace Microsoft.Maui
 			}
 		}
 
-		internal CanvasImageSource RenderImageSource(IFontImageSource imageSource, float scale)
+		internal CanvasImageSource RenderImageSource(IFontImageSource imageSource, float scale, Color? colorOverride = null)
 		{
 			// TODO: The DPI not working as the view is not respecting the
 			//       value, so just reset to 1 to keep the correct size.
@@ -68,7 +71,7 @@ namespace Microsoft.Maui
 
 			var fontFamily = GetFontSource(imageSource);
 			var fontSize = (float)imageSource.Font.Size;
-			var color = (imageSource.Color ?? Colors.White).ToWindowsColor();
+			var color = (colorOverride ?? imageSource.Color ?? Colors.White).ToWindowsColor();
 
 			using var textFormat = new CanvasTextFormat
 			{
@@ -127,13 +130,11 @@ namespace Microsoft.Maui
 				}
 			}
 
-			if (!AppInfoUtils.IsPackagedApp)
-			{
-				fontSource = GetUnpackagedFontSource(fontSource);
-			}
-
-			return fontSource;
+			return GetWin2DFontSource(fontSource);
 		}
+
+		internal static string GetWin2DFontSource(string fontSource) =>
+			AppInfoUtils.IsPackagedApp ? fontSource : GetUnpackagedFontSource(fontSource);
 
 		internal static string GetUnpackagedFontSource(string fontSource)
 		{

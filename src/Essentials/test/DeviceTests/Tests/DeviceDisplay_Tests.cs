@@ -22,32 +22,18 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			});
 		}
 
-#if ANDROID
+#if __ANDROID__
 		[Fact]
-		public Task Screen_Metrics_Are_Read_Once_Until_The_Configuration_Changes()
+		public void Reading_Metrics_Does_Not_Dispose_Shared_WindowManager()
 		{
-			return Utils.OnMainThread(() =>
-			{
-				var display = new DeviceDisplayImplementation();
-				var metrics = display.MainDisplayInfo;
+			// GetSystemService hands every caller the same managed peer for the WindowManager.
+			var windowManager = global::Android.App.Application.Context.GetSystemService(global::Android.Content.Context.WindowService);
+			Assert.NotNull(windowManager);
 
-				// Reading the info anew creates Java objects (the window manager, display, metrics and configuration).
-				var peers = CountJavaPeers();
-				var allReadsEqual = true;
-				for (var i = 0; i < 10; i++)
-					allReadsEqual &= metrics.Equals(display.MainDisplayInfo);
+			_ = DeviceDisplay.MainDisplayInfo;
 
-				Assert.True(allReadsEqual);
-				Assert.Equal(peers, CountJavaPeers());
-
-				display.InvalidateMainDisplayInfo();
-				Assert.Equal(metrics, display.MainDisplayInfo);
-				Assert.Equal(DeviceDisplay.MainDisplayInfo, display.MainDisplayInfo);
-			});
+			Assert.NotEqual(IntPtr.Zero, windowManager.Handle);
 		}
-
-		static int CountJavaPeers() =>
-			Java.Interop.JniEnvironment.Runtime.ValueManager.GetSurfacedPeers().Count;
 #endif
 
 		[Fact]
