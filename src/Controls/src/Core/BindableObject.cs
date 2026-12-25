@@ -925,6 +925,83 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		// Lets a TwoWay binding tell a value that typed validation rejected from one that coercion turned into the current
+		// value (see EndCoercibleBindingWrite): neither changes the target. Object writes are validated by the binding first.
+		void MarkValueRejected(BindableProperty property)
+		{
+			if (GetContext(property) is { } context)
+				context.Attributes |= BindableContextAttributes.IsValueRejected;
+		}
+
+		// A set that coerces the value of a TwoWay binding into the value that its target already holds changes nothing, so it
+		// doesn't write the coerced value back to the source as a set that changes the target does
+		// (https://github.com/dotnet/maui/issues/42276). Only TwoWay bindings to a property that coerces its values bracket
+		// their writes with these, and write the coerced value back themselves.
+
+		/// <summary>Returns whether the binding checks its write with EndCoercibleBindingWrite.</summary>
+		internal bool BeginCoercibleBindingWrite(BindablePropertyContext context)
+		{
+			// The binding is writing to its source, which sends back the value that the target gave it.
+			if (_applying)
+				return false;
+
+			// The set queues the write: the binding reads its source again when the set settles, and checks that write.
+			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+			{
+				context.Attributes |= BindableContextAttributes.RefreshBindingWhenSetSettles;
+				return false;
+			}
+
+			context.Attributes &= ~BindableContextAttributes.IsValueRejected;
+			return true;
+		}
+
+		internal bool BeginCoercibleBindingWrite(BindablePropertyContext context, out object original)
+		{
+			original = null;
+			if (!BeginCoercibleBindingWrite(context))
+				return false;
+
+			original = context.Values.GetValue();
+			return true;
+		}
+
+		/// <summary>
+		/// Writes the value of the target back to the source of <paramref name="binding"/> when coercion turned
+		/// <paramref name="requested"/> into the value that the target held before the write.
+		/// </summary>
+		internal void EndCoercibleBindingWrite(BindablePropertyContext context, IBinding binding, SetterSpecificity specificity, object original, object requested)
+		{
+			if (!CanWriteBackCoercedValue(context, binding, specificity))
+				return;
+
+			var value = context.Values.GetValue();
+			if (IsSameValue(context.Property, value, original) && !IsSameValue(context.Property, value, requested))
+				ApplyBindingFromTarget(binding);
+		}
+
+		// Whether the write that the binding checks stored its value, as the highest one, and the binding still updates the target.
+		bool CanWriteBackCoercedValue(BindablePropertyContext context, IBinding binding, SetterSpecificity specificity)
+		{
+			bool rejected = (context.Attributes & BindableContextAttributes.IsValueRejected) != 0;
+			context.Attributes &= ~BindableContextAttributes.IsValueRejected;
+			return !rejected && !_applying && ReferenceEquals(context.Bindings.GetValue(), binding) &&
+				context.Values.GetSpecificity() == specificity;
+		}
+
+		void ApplyBindingFromTarget(IBinding binding)
+		{
+			_applying = true;
+			try
+			{
+				binding.Apply(true);
+			}
+			finally
+			{
+				_applying = false;
+			}
+		}
+
 		// Out of line so the untyped object path keeps its inlining.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
@@ -2143,6 +2220,8 @@ namespace Microsoft.Maui.Controls
 			// A binding whose source changed while the property was being set reads it again once the set settles
 			// (see TypedBindingSlimHelpers).
 			RefreshBindingWhenSetSettles = 1 << 8,
+			// Validation rejected the last value written (see MarkValueRejected).
+			IsValueRejected = 1 << 9,
 		}
 
 		internal abstract class BindablePropertyContext

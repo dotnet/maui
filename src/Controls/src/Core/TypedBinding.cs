@@ -108,6 +108,7 @@ namespace Microsoft.Maui.Controls.Internals
 		BindableProperty _targetProperty;
 		RelativeSourceAncestryChain _ancestryChain;
 		BindingMode _cachedMode;
+		private protected BindingMode CachedMode => _cachedMode;
 		Type _lastReportedSourceType;
 		private protected object _cachedDefaultValue; // cached default value
 		private protected bool _hasDefaultValue;
@@ -432,6 +433,20 @@ namespace Microsoft.Maui.Controls.Internals
 			// User code in the getter, the converter or a diagnostic handler applied the binding again.
 			if (version != _version || refresh != _refresh)
 				return;
+
+			if (_cachedMode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
+				if (!target.ValidateValue(property, value))
+					return;
+
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
 
 			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
 		}
@@ -1044,6 +1059,16 @@ namespace Microsoft.Maui.Controls.Internals
 			// User code in the getter or a diagnostic handler applied the binding again.
 			if (version != _version || refresh != _refresh)
 				return;
+
+			if (CachedMode == BindingMode.TwoWay && property.CoercesTypedValues && target.GetContext(property) is BindableObject.BindablePropertyContext<TProperty> context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
 
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
 		}

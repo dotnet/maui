@@ -189,6 +189,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 			_writing = value;
 			_isWriting = true;
+			TProperty original = default!;
+			bool checkCoercion = _isChecked && ((BindableProperty<TProperty>)context.Property).CoercesTypedValues && target.BeginCoercibleBindingWrite(context, out original);
 			try
 			{
 				Write(target, context, value, _specificity, _isChecked);
@@ -198,6 +200,10 @@ namespace Microsoft.Maui.Controls.Internals
 				_isWriting = false;
 				_writing = default;
 			}
+
+			// User code in a coercion callback can apply or unapply the binding.
+			if (checkCoercion && version == _version)
+				target.EndCoercibleBindingWrite(context, this, _specificity, original, value);
 		}
 
 		// Whether the target holds the value that the binding is writing to it.

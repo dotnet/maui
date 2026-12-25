@@ -80,6 +80,7 @@ namespace Microsoft.Maui.Controls
 		internal BindingPropertyChangingDelegate<T> TypedPropertyChanging { get; }
 		internal CoerceValueDelegate<T> TypedCoerceValue { get; }
 		internal Func<BindableObject, T, SetterSpecificity, T> TypedCoerceValueForSet { get; private set; }
+		internal bool CoercesTypedValues => TypedCoerceValue is not null || TypedCoerceValueForSet is not null;
 		internal CreateDefaultValueDelegate<BindableObject, T> TypedDefaultValueCreator { get; }
 
 		internal BindableProperty<T> WithCoercionForSet(Func<BindableObject, T, SetterSpecificity, T> coerce,
@@ -278,8 +279,32 @@ namespace Microsoft.Maui.Controls
 			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set the BindableProperty \"{property.PropertyName}\" because it is readonly.");
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static void LogInvalidTypedValue(BindableProperty property)
-			=> MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+		void RejectTypedValue(BindableProperty property)
+		{
+			MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+			MarkValueRejected(property);
+		}
+
+		// Typed counterparts of the object BeginCoercibleBindingWrite and EndCoercibleBindingWrite, which don't box the values.
+		internal bool BeginCoercibleBindingWrite<T>(BindablePropertyContext<T> context, out T original)
+		{
+			original = default;
+			if (!BeginCoercibleBindingWrite(context))
+				return false;
+
+			original = context.GetValue();
+			return true;
+		}
+
+		internal void EndCoercibleBindingWrite<T>(BindablePropertyContext<T> context, IBinding binding, SetterSpecificity specificity, T original, T requested)
+		{
+			if (!CanWriteBackCoercedValue(context, binding, specificity))
+				return;
+
+			var value = context.GetValue();
+			if (IsSameValue(context.Property, value, original) && !IsSameValue(context.Property, value, requested))
+				ApplyBindingFromTarget(binding);
+		}
 
 		internal void SetValueTyped<T>(BindablePropertyKey propertyKey, T value)
 		{
@@ -298,7 +323,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
-				LogInvalidTypedValue(property);
+				RejectTypedValue(property);
 				return;
 			}
 
