@@ -3,7 +3,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.View.Accessibility;
-using global::Android.Content.Res;
 using global::Android.Text;
 using global::Android.Text.Method;
 using global::Android.Views.InputMethods;
@@ -24,30 +23,28 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
-		[Fact]
-		public void RecolorReusesUniformStateListAfterColorChanges()
+		[Theory(DisplayName = "Default Text Color Follows IsEnabled")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DefaultTextColorFollowsIsEnabled(bool initiallyEnabled)
 		{
-			using var original = PlatformInterop.GetEditTextColorStateList(AColor.Green, AColor.Blue);
-			var red = PlatformInterop.CreateEditTextColorStateList(original, AColor.Red);
-			Assert.NotNull(red);
-			var blue = PlatformInterop.CreateEditTextColorStateList(red, AColor.Blue);
-			Assert.NotNull(blue);
+			var changing = new EntryStub { Text = "Test", IsEnabled = initiallyEnabled };
+			var expected = new EntryStub { Text = "Test", IsEnabled = !initiallyEnabled };
 
-			Assert.Same(red, PlatformInterop.CreateEditTextColorStateList(blue, AColor.Red));
-			Assert.Null(PlatformInterop.CreateEditTextColorStateList(red, AColor.Red));
-			Assert.Equal(AColor.Red, red.GetColorForState([global::Android.Resource.Attribute.StateEnabled], AColor.Transparent));
-			Assert.Equal(AColor.Red, red.GetColorForState([], AColor.Transparent));
-			Assert.Equal(AColor.Blue, original.GetColorForState([], AColor.Transparent));
-		}
+			var changingHandler = await CreateHandlerAsync(changing);
+			var expectedHandler = await CreateHandlerAsync(expected);
 
-		[Fact]
-		public void RecolorKeepsCustomStateListWhenEnabledAndDisabledColorsMatch()
-		{
-			using var custom = new ColorStateList(
-				[[global::Android.Resource.Attribute.StateFocused], [global::Android.Resource.Attribute.StateEnabled], []],
-				[AColor.Blue.ToArgb(), AColor.Red.ToArgb(), AColor.Red.ToArgb()]);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var initialColor = GetNativeEntry(changingHandler).CurrentTextColor;
+				var expectedColor = GetNativeEntry(expectedHandler).CurrentTextColor;
+				Assert.NotEqual(initialColor, expectedColor);
 
-			Assert.Null(PlatformInterop.CreateEditTextColorStateList(custom, AColor.Red));
+				changing.IsEnabled = !initiallyEnabled;
+				changingHandler.UpdateValue(nameof(IView.IsEnabled));
+
+				Assert.Equal(expectedColor, GetNativeEntry(changingHandler).CurrentTextColor);
+			});
 		}
 
 		[Theory]
