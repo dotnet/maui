@@ -121,9 +121,11 @@ namespace Microsoft.Maui.Graphics
 		{
 			set
 			{
-				var dashOffset = value;
-
-				_currentState.StrokeDashOffset = dashOffset;
+				if (_currentState.StrokeDashOffset != value)
+				{
+					_currentState.StrokeDashOffset = value;
+					_strokeDashPatternDirty = true;
+				}
 			}
 		}
 
