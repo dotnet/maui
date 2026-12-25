@@ -326,7 +326,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					var assignedType = !acceptsNull && valueType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableValue
 						? nullableValue.TypeArguments[0]
 						: valueType;
-					isWritable = targetType is not null && semanticModel.Compilation.ClassifyConversion(assignedType, targetType).IsImplicit;
+					isWritable = targetType is not null
+						&& semanticModel.Compilation.ClassifyConversion(assignedType, targetType).IsImplicit
+						&& (symbol is not IPropertySymbol { IsIndexer: true } || symbol.IsSetterAccessible());
 				}
 
 				return new SetterOptions(isWritable, acceptsNull);
