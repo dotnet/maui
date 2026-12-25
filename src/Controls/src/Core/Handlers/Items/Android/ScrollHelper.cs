@@ -32,6 +32,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_lastScrollY = _recyclerView.ComputeVerticalScrollOffset();
 		}
 
+		internal void CancelNextScrollAdjustment() => _undoNextScrollAdjustment = false;
+
 		public void AdjustScroll()
 		{
 			_pendingScrollAdjustment?.Invoke();

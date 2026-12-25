@@ -13979,8 +13979,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task GridKeepScrollOffsetAppendDoesNotOverrideExplicitScroll()
+		[Theory]
+		[InlineData(200, false)]
+		[InlineData(60, false)]
+		[InlineData(60, true)]
+		public async Task GridKeepScrollOffsetUpdateDoesNotOverrideExplicitScroll(int index, bool remove)
 		{
 			SetupBuilder();
 
@@ -13993,12 +13996,16 @@ namespace Microsoft.Maui.DeviceTests
 				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
 				await AssertEventually(() => recyclerView.ChildCount > 0);
 
-				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
-				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 40);
-
 				collectionView.ScrollTo(80, position: ScrollToPosition.Start, animate: false);
-				items.Add(200);
 				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 80);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				if (remove)
+					items.RemoveAt(index);
+				else
+					items.Insert(index, -1);
+
+				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 40);
 			});
 		}
 

@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		bool _hasGridAnchor;
 		bool _gridAnchorLayoutPending;
+		bool _explicitGridScrollPending;
 		int _gridAnchorPosition;
 		int _gridAnchorOffset;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
@@ -563,6 +564,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
+				if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset
+					&& GetLayoutManager() is GridLayoutManager)
+				{
+					_hasGridAnchor = false;
+					_gridAnchorLayoutPending = false;
+					_explicitGridScrollPending = true;
+					ScrollHelper.CancelNextScrollAdjustment();
+				}
+
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
 		}
@@ -780,6 +790,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
 			_gridAnchorLayoutPending = false;
+			_explicitGridScrollPending = false;
 			base.OnLayout(changed, l, t, r, b);
 			ClipBounds = new ARect(0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
@@ -1200,7 +1211,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)
 			{
-				ScrollHelper.UndoNextScrollAdjustment();
+				if (!_explicitGridScrollPending && !_gridAnchorLayoutPending)
+				{
+					ScrollHelper.UndoNextScrollAdjustment();
+				}
 			}
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
 				&& itemsInserted && ItemsView is not CarouselView)
@@ -1215,7 +1229,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void KeepGridAnchor(int positionStart, int itemCountChange)
 		{
-			if (ItemsView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset
+			if (_explicitGridScrollPending
+				|| ItemsView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset
 				|| GetLayoutManager() is not GridLayoutManager gridLayoutManager)
 			{
 				return;
