@@ -47,12 +47,12 @@
 
 		private void ScrollToTopButton_Clicked(object sender, EventArgs e)
 		{
-			PersonList.ScrollTo(0, animate: false);
+			PersonList.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
 		}
 
 		private void ScrollToBottomButton_Clicked(object sender, EventArgs e)
 		{
-			PersonList.ScrollTo(people.Count - 1, animate: false);
+			PersonList.ScrollTo(people.Count - 1, position: ScrollToPosition.End, animate: false);
 		}
 	}
 }
