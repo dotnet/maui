@@ -556,7 +556,8 @@ namespace Microsoft.Maui.Controls
 
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
-						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull);
+						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull,
+						suppressBindingWriteBack: s.SuppressBindingWriteBack);
 				}
 			}
 		}
