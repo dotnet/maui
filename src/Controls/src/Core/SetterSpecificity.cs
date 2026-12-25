@@ -16,13 +16,12 @@ namespace Microsoft.Maui.Controls
 	/// 
 	/// Then everything coming from the Handlers has a special priority. it is always applied, but is overridden by almost everything else
 	/// </remarks>
-	internal readonly struct SetterSpecificity : IEquatable<SetterSpecificity>
+	internal readonly struct SetterSpecificity
 	{
 		const byte ExtrasVsm = 0x01;
 		const byte ExtrasHandler = 0xFF;
 
 		const ulong VsmMask = 0x0100000000000000UL;
-		const ulong AnimationValue = 0x0200000000000000UL;
 		const ulong ImplicitVsmMask = 0x0000000004000000UL;
 
 		public const ushort ManualTriggerBaseline = 2;
@@ -40,11 +39,6 @@ namespace Microsoft.Maui.Controls
 
 		public static readonly SetterSpecificity DynamicResourceSetter = new SetterSpecificity(0, 0, 1, 0, 0, 0, 0, 0);
 
-		// An animation shows a value above every VSM, Style, Manual and Trigger combination (the highest of which
-		// is 0x01FFF00000FFFFFF) and below Handler. It is built from its raw value: the 8-argument constructor
-		// collapses extras to a single VSM bit. See BindableObject.Animations.cs.
-		public static readonly SetterSpecificity Animation = new SetterSpecificity(AnimationValue);
-
 		// handler always apply, but are removed when anything else comes in. see SetValueActual
 		public static readonly SetterSpecificity FromHandler = new SetterSpecificity(0xFF, 0, 0, 0, 0, 0, 0, 0);
 
@@ -54,11 +48,9 @@ namespace Microsoft.Maui.Controls
 
 		public bool IsDefault => _value == 0ul;
 		public bool IsHandler => _value == 0xFFFFFFFFFFFFFFFF;
-		public bool IsAnimation => _value == AnimationValue;
 		public bool IsVsm => (_value & VsmMask) != 0;
 		public bool IsVsmImplicit => (_value & ImplicitVsmMask) != 0;
 		public bool IsManual => ((_value >> 28) & 0xFFFF) == 1;
-		internal bool IsTrigger => !IsHandler && ((_value >> 28) & 0xFFFF) >= ManualTriggerBaseline;
 		public ushort TriggerIndex => GetTriggerIndex();
 		public bool IsDynamicResource => ((_value >> 24) & 0x02) != 0;
 		public bool IsBinding => ((_value >> 24) & 0x01) != 0;
@@ -184,9 +176,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Creates a specificity from its raw value.
+		/// Special private constructor to create DefaultValue specificity
 		/// </summary>
-		internal SetterSpecificity(ulong value)
+		SetterSpecificity(ulong value)
 		{
 			_value = value;
 		}
@@ -209,8 +201,6 @@ namespace Microsoft.Maui.Controls
 
 		public SetterSpecificity CopyStyle(byte extras, ushort manual, byte isDynamicResource, byte isBinding)
 		{
-			// The animation rank carries no style information; rebuilding it would drop it below Binding.
-			System.Diagnostics.Debug.Assert(_value != AnimationValue, "The animation rank must never be copied.");
 			return new SetterSpecificity(
 				extras,
 				manual,
@@ -247,8 +237,7 @@ namespace Microsoft.Maui.Controls
 			return new SetterSpecificity(newValue);
 		}
 
-		public bool Equals(SetterSpecificity other) => _value == other._value;
-		public override bool Equals(object obj) => obj is SetterSpecificity other && Equals(other);
+		public override bool Equals(object obj) => obj is SetterSpecificity s && s._value == _value;
 		public override int GetHashCode() => _value.GetHashCode();
 
 		public static bool operator <(SetterSpecificity left, SetterSpecificity right) => left._value < right._value;

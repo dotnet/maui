@@ -11,13 +11,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
 {
-	internal interface IShellSearchHandlerAppearanceTracker : IDisposable
-	{
-		void UpdateSearchBarColors();
-		void UpdateFlowDirection(Shell shell);
-	}
-
-	public class SearchHandlerAppearanceTracker : IDisposable, IShellSearchHandlerAppearanceTracker
+	public class SearchHandlerAppearanceTracker : IDisposable
 	{
 		IFontManager _fontManager;
 		UIColor _cancelButtonTextColorDefaultDisabled;
@@ -66,8 +60,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateSearchBarBackgroundColor(uiTextField);
 			UpdateText(uiTextField);
 		}
-
-		void IShellSearchHandlerAppearanceTracker.UpdateFlowDirection(Shell shell) => UpdateFlowDirection(shell);
 
 		internal void UpdateFlowDirection(Shell shell)
 		{
