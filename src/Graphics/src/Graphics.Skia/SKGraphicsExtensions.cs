@@ -358,7 +358,8 @@ namespace Microsoft.Maui.Graphics.Skia
 		{
 			var scale = zoom * ppu;
 			var path = target.AsSkiaPath(scale);
-			path.Transform(SKMatrix.CreateRotationDegrees(angle, center.X * scale, center.Y * scale));
+			var rotation = SKMatrix.CreateRotationDegrees(angle, center.X * scale, center.Y * scale);
+			path.Transform(in rotation);
 			return path;
 		}
 

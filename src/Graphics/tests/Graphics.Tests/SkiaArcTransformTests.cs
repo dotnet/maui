@@ -15,7 +15,8 @@ public class SkiaArcTransformTests
 		var path = new PathF(1, 2).LineTo(3, 4).AddArc(2, 4, 12, 24, 0, 180, true);
 		using var actual = path.AsRotatedAndroidPath(new PointF(3, 5), 2, 1.5f, degrees);
 		using var expected = path.AsSkiaPath(3);
-		expected.Transform(SKMatrix.CreateRotationDegrees(degrees, 9, 15));
+		var rotation = SKMatrix.CreateRotationDegrees(degrees, 9, 15);
+		expected.Transform(in rotation);
 		Assert.Equal(expected.Points, actual.Points);
 	}
 
