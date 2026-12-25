@@ -756,18 +756,19 @@ namespace Microsoft.Maui.Controls
 
 			// IView.Arrange expects margin-inclusive bounds. An in-flow content-sized frame
 			// already starts after the leading margin, while an absolute frame does not.
-			// The engine subtracts margins from Basis on the main axis of in-flow items.
-			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis ||
-				(isNestedFlexLayout && !isAbsolute && !item.Basis.IsAuto);
+			// A wrapped item's automatic cross size comes from the full line size instead.
+			bool isInFlowNestedFlexLayout = isNestedFlexLayout && !isAbsolute;
+			bool useMainAxisContentSize = isInFlowNestedFlexLayout || item.UsesContentSizeOnWrappingMainAxis;
+			bool useCrossAxisContentSize = isInFlowNestedFlexLayout && _root.Wrap == Flex.Wrap.NoWrap;
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
-			if (!float.IsNaN(item.Width) || (useMainAxisContentSize && mainAxisIsHorizontal))
+			if (!float.IsNaN(item.Width) || (mainAxisIsHorizontal ? useMainAxisContentSize : useCrossAxisContentSize))
 			{
 				if (!isAbsolute)
 					bounds.X -= item.MarginLeft;
 				bounds.Width += item.MarginLeft + item.MarginRight;
 			}
 
-			if (!float.IsNaN(item.Height) || (useMainAxisContentSize && !mainAxisIsHorizontal))
+			if (!float.IsNaN(item.Height) || (mainAxisIsHorizontal ? useCrossAxisContentSize : useMainAxisContentSize))
 			{
 				if (!isAbsolute)
 					bounds.Y -= item.MarginTop;

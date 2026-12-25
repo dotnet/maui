@@ -1571,6 +1571,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void GrowingAndStretchingNestedFlexLayoutWithMarginsFitsItsSlot()
+		{
+			var outer = new FlexLayout();
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				IsClippedToBounds = true,
+				Margin = new Thickness(10, 5, 0, 0),
+				Handler = handler
+			};
+			nested.Add(new FixedSizeLabel(90, 45));
+			FlexLayout.SetGrow(nested, 1);
+			outer.Add(nested);
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => nested.CrossPlatformMeasure(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+
+			outer.CrossPlatformMeasure(100, 50);
+			((IFlexLayout)outer).CrossPlatformArrange(new Rect(0, 0, 100, 50));
+
+			Assert.Equal(new Rect(10, 5, 90, 45), nested.Frame);
+			handler.Received(1).GetDesiredSize(90, 45);
+		}
+
+		[Fact]
 		public void GrowingNestedFlexLayoutIsMeasuredAgainAtItsUnchangedSlot()
 		{
 			var root = new Grid();
