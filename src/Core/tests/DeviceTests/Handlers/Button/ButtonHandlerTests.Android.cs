@@ -164,6 +164,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Per-corner CornerRadius rounds each corner of the background")]
+		public async Task PerCornerRadiusRoundsEachCorner()
+		{
+			var button = new ButtonStub
+			{
+				Background = new SolidPaint(Colors.Red),
+				CornerRadius = new CornerRadius(4, 8, 12, 16),
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiContext.Context;
+				float Px(double radius) => (int)context.ToPixels(radius);
+
+				// GradientDrawable orders the pairs top-left, top-right, bottom-right, bottom-left.
+				var expected = new[] { Px(4), Px(4), Px(8), Px(8), Px(16), Px(16), Px(12), Px(12) };
+
+				Assert.True(handler.PlatformView.TryGetMauiBackground(out _, out _, out var background, out var stroke, out var mask));
+				Assert.Equal(expected, background.GetCornerRadii());
+				Assert.Equal(expected, stroke.GetCornerRadii());
+				Assert.Equal(expected, mask.GetCornerRadii());
+			});
+		}
+
+		[Fact(DisplayName = "Going back to a uniform CornerRadius clears the per-corner radii")]
+		public async Task UniformRadiusReplacesPerCornerRadius()
+		{
+			var button = new ButtonStub
+			{
+				Background = new SolidPaint(Colors.Red),
+				CornerRadius = new CornerRadius(4, 8, 12, 16),
+			};
+
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				button.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				handler.UpdateValue(nameof(IView.Background));
+
+				var expected = (int)MauiContext.Context.ToPixels(10);
+
+				Assert.True(handler.PlatformView.TryGetMauiBackground(out _, out _, out var background, out var stroke, out var mask));
+				Assert.Null(background.GetCornerRadii());
+				Assert.Equal(expected, background.CornerRadius);
+				Assert.Null(stroke.GetCornerRadii());
+				Assert.Equal(expected, stroke.CornerRadius);
+				Assert.Null(mask.GetCornerRadii());
+				Assert.Equal(expected, mask.CornerRadius);
+			});
+		}
+
 		AppCompatButton GetNativeButton(ButtonHandler buttonHandler) =>
 			buttonHandler.PlatformView;
 
