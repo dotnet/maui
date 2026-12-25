@@ -121,6 +121,14 @@ the fix round; it waits 15 minutes and continues.
   source line, compare the assembly and member, failing project and target framework, and unchanged build inputs.
   The evidence collector includes matching raw logs from recent independent runs when available. Otherwise, the round
   stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
+- **Base test failures:** a screenshot test that fails the same way on the base branch (same environment and the
+  same `% difference` in the base's own latest CI builds) is `unrelated` and doesn't hold up the PR, but the round also
+  opens a fix PR from `autopilot/base-test-fix-pr-<n>` into `main` or `net11`. That PR updates only the failing
+  baselines, using the base build's own screenshots, and names the base commit that intentionally changed the
+  rendering; a diff that looks like a defect gets no new baseline. The round links an existing open fix for the same
+  baseline instead of opening another. If two rounds race, the workflow closes the newer PR as a duplicate of the
+  older one that changes the same files. The PR's result comment links the fix. Other base test failures are named in
+  the triage table, without a fix PR.
 
 ### Labels show where the PR is
 
