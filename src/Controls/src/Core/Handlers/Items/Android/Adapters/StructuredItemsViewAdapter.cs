@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool IItemsViewFooterUpdater.TryUpdateFooterInPlace()
 		{
-			if (ItemsSource.HasFooter == (ItemsView.Footer is not null) || GetRecyclerViewForFooterUpdate() is not { } recyclerView)
+			if (ItemsSource.HasFooter == (ItemsView.Footer is not null) || GetRecyclerViewForFooterUpdate() is null)
 				return false;
 
 			// Observable non-list sources are read live and may have changed before notifying the adapter.
@@ -111,9 +111,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A live non-observable list can change without publishing new row positions.
 			if (_unobservedListItemCount is int publishedCount && ItemsView.ItemsSource is IList list && list.Count != publishedCount)
 				return false;
-
-			// A SimpleViewHolder is created with the footer content and cannot bind a new footer.
-			recyclerView.GetRecycledViewPool().SetMaxRecycledViews(ItemViewType.Footer, 0);
 
 			UpdateHasFooter();
 			if (ItemsSource.HasFooter)
@@ -154,6 +151,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (viewType == ItemViewType.Footer)
 			{
+				if (ItemsView is CollectionView { IsGrouped: false, FooterTemplate: null })
+					return new RebindableFooterViewHolder(context);
+
 				return CreateHeaderFooterViewHolder(ItemsView.Footer, ItemsView.FooterTemplate, context);
 			}
 
@@ -177,6 +177,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (holder is TemplatedItemViewHolder templatedItemViewHolder)
 				{
 					BindTemplatedItemViewHolder(templatedItemViewHolder, ItemsView.Footer);
+				}
+				else if (holder is RebindableFooterViewHolder footerViewHolder)
+				{
+					footerViewHolder.Bind(ItemsView);
 				}
 
 				return;

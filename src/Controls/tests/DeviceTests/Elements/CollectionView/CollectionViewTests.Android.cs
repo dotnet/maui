@@ -158,6 +158,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoadingFooterHolderRecyclesItsContentAndBindsReplacement()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 40));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				var footer = new Label { Text = "Loading" };
+				collectionView.Footer = footer;
+				var position = items.Count;
+				var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
+					adapter.CreateViewHolder(recyclerView, adapter.GetItemViewType(position)));
+				adapter.BindViewHolder(holder, position);
+				var footerHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(footer.Handler);
+				var platformFooter = Assert.IsAssignableFrom<AView>(footerHandler.ContainerView ?? footerHandler.PlatformView);
+				var viewHost = Assert.IsType<ItemContentView>(platformFooter.Parent);
+				Assert.Same(footer, viewHost.View);
+
+				collectionView.Footer = null;
+				adapter.OnViewRecycled(holder);
+				Assert.Null(viewHost.View);
+				Assert.Null(platformFooter.Parent);
+
+				var pool = recyclerView.GetRecycledViewPool();
+				pool.PutRecycledView(holder);
+				Assert.Same(holder, pool.GetRecycledView(ItemViewType.Footer));
+
+				collectionView.Footer = "Loading more";
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				adapter.BindViewHolder(holder, position);
+				var host = Assert.IsAssignableFrom<global::Android.Views.ViewGroup>(holder.ItemView);
+				Assert.Equal("Loading more", Assert.IsType<TextView>(host.GetChildAt(0)).Text);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
 		sealed class ObservableEnumerable(ObservableCollection<int> items) : IEnumerable, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged
