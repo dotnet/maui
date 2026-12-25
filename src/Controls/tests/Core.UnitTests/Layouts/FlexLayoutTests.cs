@@ -1596,6 +1596,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			handler.Received(1).GetDesiredSize(90, 45);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WrappingNestedFlexLayoutWithLeadingCrossAxisMarginFitsItsLine(bool isColumn)
+		{
+			var outer = new FlexLayout
+			{
+				Direction = isColumn ? FlexDirection.Column : FlexDirection.Row,
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				IsClippedToBounds = true
+			};
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Margin = isColumn ? new Thickness(10, 0, 0, 0) : new Thickness(0, 10, 0, 0),
+				Handler = handler
+			};
+			FlexLayout.SetBasis(nested, new FlexBasis(60));
+			outer.Add(nested);
+			outer.Add(isColumn
+				? new FixedSizeLabel(50, 40) { WidthRequest = 50, HeightRequest = 40 }
+				: new FixedSizeLabel(40, 50) { WidthRequest = 40, HeightRequest = 50 });
+
+			var available = isColumn ? new Size(50, 120) : new Size(120, 50);
+			var measured = outer.CrossPlatformMeasure(
+				isColumn ? double.PositiveInfinity : available.Width,
+				isColumn ? available.Height : double.PositiveInfinity);
+			outer.CrossPlatformArrange(new Rect(Point.Zero, available));
+
+			Assert.Equal(isColumn ? new Rect(10, 0, 40, 60) : new Rect(0, 10, 60, 40), nested.Frame);
+			Assert.Equal(isColumn ? new Size(50, 100) : new Size(100, 50), measured);
+			handler.Received(1).GetDesiredSize(isColumn ? 40 : 60, isColumn ? 60 : 40);
+		}
+
 		[Fact]
 		public void GrowingNestedFlexLayoutIsMeasuredAgainAtItsUnchangedSlot()
 		{

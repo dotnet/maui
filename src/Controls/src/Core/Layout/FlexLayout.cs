@@ -761,19 +761,20 @@ namespace Microsoft.Maui.Controls
 			bool useMainAxisContentSize = isInFlowNestedFlexLayout || item.UsesContentSizeOnWrappingMainAxis;
 			bool useCrossAxisContentSize = isInFlowNestedFlexLayout && _root.Wrap == Flex.Wrap.NoWrap;
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
-			if (!float.IsNaN(item.Width) || (mainAxisIsHorizontal ? useMainAxisContentSize : useCrossAxisContentSize))
+			bool widthIsContentSize = !float.IsNaN(item.Width) || (mainAxisIsHorizontal ? useMainAxisContentSize : useCrossAxisContentSize);
+			bool heightIsContentSize = !float.IsNaN(item.Height) || (mainAxisIsHorizontal ? useCrossAxisContentSize : useMainAxisContentSize);
+			if (!isAbsolute)
 			{
-				if (!isAbsolute)
+				if (widthIsContentSize || isInFlowNestedFlexLayout)
 					bounds.X -= item.MarginLeft;
-				bounds.Width += item.MarginLeft + item.MarginRight;
+				if (heightIsContentSize || isInFlowNestedFlexLayout)
+					bounds.Y -= item.MarginTop;
 			}
 
-			if (!float.IsNaN(item.Height) || (mainAxisIsHorizontal ? useCrossAxisContentSize : useMainAxisContentSize))
-			{
-				if (!isAbsolute)
-					bounds.Y -= item.MarginTop;
+			if (widthIsContentSize)
+				bounds.Width += item.MarginLeft + item.MarginRight;
+			if (heightIsContentSize)
 				bounds.Height += item.MarginTop + item.MarginBottom;
-			}
 
 			return bounds;
 		}
