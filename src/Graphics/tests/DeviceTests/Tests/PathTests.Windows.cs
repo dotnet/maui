@@ -110,6 +110,28 @@ public class PathTests
 		AssertGeometry(geometry, 20 + MathF.Sqrt(200) + 5 * MathF.PI, 0, 0, 120, 110);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void DeletingClosedArcFigurePreservesRectanglePerimeter(bool useWin2D)
+	{
+		var path = new PathF(0, 0).LineTo(10, 0).LineTo(10, 10).LineTo(0, 10);
+		var closeIndex = path.OperationCount;
+		path.Close();
+		var arcIndex = path.OperationCount;
+		path.AddArc(100, 100, 120, 120, 0, 90, false);
+		path.Close();
+		path.RemoveSegment(arcIndex);
+
+		using var closedGeometry = ConvertPath(path, useWin2D);
+		AssertGeometry(closedGeometry, 40, 0, 0, 10, 10);
+
+		path.RemoveSegment(closeIndex);
+
+		using var openGeometry = ConvertPath(path, useWin2D);
+		AssertGeometry(openGeometry, 30, 0, 0, 10, 10);
+	}
+
 	static CanvasGeometry ConvertPath(PathF path, bool useWin2D)
 	{
 		var device = CanvasDevice.GetSharedDevice();
