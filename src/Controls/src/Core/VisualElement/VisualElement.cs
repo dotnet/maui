@@ -371,6 +371,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Background"/>.</summary>
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty BackgroundProperty = BindableProperty<Brush>.CreateCompatible(nameof(Background), typeof(VisualElement), Brush.Default,
+			compareByReference: true,
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
 				if (oldvalue == null || ReferenceEquals(oldvalue, newvalue))

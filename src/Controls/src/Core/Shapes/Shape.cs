@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Fill), typeof(Shape), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
@@ -70,6 +71,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Shape), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))

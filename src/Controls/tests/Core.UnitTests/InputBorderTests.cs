@@ -8,6 +8,8 @@ using Microsoft.Maui.Converters;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Xunit;
+using Rectangle = Microsoft.Maui.Controls.Shapes.Rectangle;
+using Shape = Microsoft.Maui.Controls.Shapes.Shape;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
@@ -436,6 +438,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Same(clearBorder ? entry.BindingContext : border.BindingContext, brush.BindingContext);
 			Assert.Equal(clearBorder ? Colors.Blue : Colors.Red, brush.Color);
+		}
+
+		[Theory]
+		[InlineData(nameof(Border), nameof(Border.Stroke))]
+		[InlineData(nameof(BoxView), nameof(BoxView.Fill))]
+		[InlineData(nameof(Shape), nameof(Shape.Fill))]
+		[InlineData(nameof(Shape), nameof(Shape.Stroke))]
+		[InlineData(nameof(VisualElement), nameof(VisualElement.Background))]
+		public void ReplacingAnEqualSharedBrushReleasesTheOldOwner(string control, string propertyName)
+		{
+			(VisualElement, BindableProperty) brushOwner = (control, propertyName) switch
+			{
+				(nameof(Border), _) => (new Border(), Border.StrokeProperty),
+				(nameof(BoxView), _) => (new BoxView(), BoxView.FillProperty),
+				(nameof(Shape), nameof(Shape.Fill)) => (new Rectangle(), Shape.FillProperty),
+				(nameof(Shape), nameof(Shape.Stroke)) => (new Rectangle(), Shape.StrokeProperty),
+				(nameof(VisualElement), _) => (new ContentView(), VisualElement.BackgroundProperty),
+				_ => throw new ArgumentOutOfRangeException(nameof(control)),
+			};
+			var (owner, property) = brushOwner;
+			owner.BindingContext = new object();
+			var original = new SolidColorBrush(Colors.Red);
+			var replacement = new SolidColorBrush(Colors.Red);
+			owner.SetValue(property, original);
+			var entry = new Entry { BindingContext = new object(), Stroke = original };
+			Assert.Same(entry.BindingContext, original.BindingContext);
+			Assert.Equal(original, replacement);
+
+			owner.SetValue(property, replacement);
+			Assert.Same(replacement, owner.GetValue(property));
+			var replacementContext = replacement.BindingContext;
+			owner.ClearValue(property);
+			entry.Stroke = null;
+
+			Assert.Null(original.BindingContext);
+			Assert.Same(owner.BindingContext, replacementContext);
+			Assert.Null(replacement.BindingContext);
+			GC.KeepAlive(owner);
 		}
 
 		[Fact]
