@@ -121,7 +121,8 @@ static class CodeBehindCodeWriter
 		if (eventHandlerAccessor is not null)
 		{
 			const string tableType = "global::System.Runtime.CompilerServices.ConditionalWeakTable<object, global::System.Collections.Generic.Dictionary<string, global::System.Delegate>>";
-			sb.AppendLine($"\t\tprivate {tableType} {eventHandlerAccessor}_table = null!;");
+			// No initializer: it would run in every constructor and make the debugger step into this generated file.
+			sb.AppendLine($"\t\tprivate {tableType} {eventHandlerAccessor}_table;");
 			sb.AppendLine($"\t\tprivate {tableType} {eventHandlerAccessor}() => {eventHandlerAccessor}_table ??= new();");
 		}
 
