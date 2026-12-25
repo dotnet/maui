@@ -19,8 +19,14 @@
     <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == '' and '$(Configuration)' == 'Debug'">true</EnableMauiIncrementalHotReload>
     <EnableMauiIncrementalHotReload Condition="'$(EnableMauiIncrementalHotReload)' == ''">false</EnableMauiIncrementalHotReload>
 
-    <!-- XAML Hot Reload mode for IDE communication (Legacy or SourceGen) -->
-    <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == '' and '$(EnableMauiIncrementalHotReload)' == 'true'">SourceGen</MauiXamlHotReload>
+    <!-- XAML Hot Reload mode for IDE communication (Legacy or SourceGen).
+         SourceGen hot reload only works when pages are actually inflated by the source generator. If the
+         inflator includes Runtime or XamlC, InitializeComponent uses that inflator instead, so XAML edits never
+         reach the generated code and the IDE must use legacy XAML Hot Reload. -->
+    <_MauiXamlInflatorLower>$([System.String]::new('$(_MauiXamlInflator)').ToLowerInvariant())</_MauiXamlInflatorLower>
+    <_MauiXamlInflatorIsSourceGenOnly>false</_MauiXamlInflatorIsSourceGenOnly>
+    <_MauiXamlInflatorIsSourceGenOnly Condition="$(_MauiXamlInflatorLower.Contains('sourcegen')) and !$(_MauiXamlInflatorLower.Contains('runtime')) and !$(_MauiXamlInflatorLower.Contains('xamlc'))">true</_MauiXamlInflatorIsSourceGenOnly>
+    <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == '' and '$(EnableMauiIncrementalHotReload)' == 'true' and '$(_MauiXamlInflatorIsSourceGenOnly)' == 'true'">SourceGen</MauiXamlHotReload>
     <MauiXamlHotReload Condition="'$(MauiXamlHotReload)' == ''">Legacy</MauiXamlHotReload>
 
     <EnableMauiXamlDiagnostics Condition=" '$(EnableMauiXamlDiagnostics)' == '' ">$(EnableMauiDiagnostics)</EnableMauiXamlDiagnostics>

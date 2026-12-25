@@ -14,6 +14,8 @@ override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAd
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnVisibilityAggregated(bool isVisible) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SwapAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter, bool removeAndRecycleExistingViews) -> void
+Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadAppliedEventArgs.ReloadRequiredTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Microsoft.Maui.Controls.Xaml.Diagnostics.HotReloadSkippedEventArgs.ReloadRequiredTypes.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 override Microsoft.Maui.Controls.Handlers.PathHandler.NeedsContainer.get -> bool
 override Microsoft.Maui.Controls.Handlers.PathHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect frame) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.ItemsViewAdapter<TItemsView, TItemsViewSource>.OnAttachedToRecyclerView(AndroidX.RecyclerView.Widget.RecyclerView recyclerView) -> void

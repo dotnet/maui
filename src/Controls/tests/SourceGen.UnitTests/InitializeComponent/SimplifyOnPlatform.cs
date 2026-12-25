@@ -440,6 +440,39 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
+	public void OnPlatformCollectionWithoutMatchingPlatformAssignsNull()
+	{
+		var xaml = """
+			<Picker xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			        x:Class="Test.TestPicker">
+			    <Picker.ItemsSource>
+			        <OnPlatform x:TypeArguments="Grid" />
+			    </Picker.ItemsSource>
+			</Picker>
+			""";
+
+		var code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPicker : Picker
+			{
+				public TestPicker() => InitializeComponent();
+			}
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net11.0-android");
+
+		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.NotNull(generated);
+		Assert.Matches(@"global::Microsoft\.Maui\.Controls\.Grid (\w+) = default!;[\s\S]*\.SetValue\(global::Microsoft\.Maui\.Controls\.Picker\.ItemsSourceProperty, \(global::System\.Collections\.IList\)\1\);", generated);
+	}
+
+	[Fact]
 	public void OnPlatformViewWithMissingTargetPlatformShouldNotEmitNullabilityWarnings()
 	{
 		var xaml =

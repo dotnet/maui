@@ -1164,6 +1164,97 @@ public class MemoryTests : ControlsHandlerTestBase
 	{
 		await AssertionExtensions.WaitForGC(new WeakReference(new object()));
 	}
+
+#if IOS || MACCATALYST
+	// https://github.com/dotnet/maui/issues/34461
+	[Fact("CollectionView Header Bound To Its Page Does Not Leak")]
+	public async Task CollectionViewHeaderBoundToItsPageDoesNotLeak()
+	{
+		SetupBuilder();
+
+		WeakReference pageReference = null;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var page = new ContentPage
+			{
+				Content = new CollectionView
+				{
+					Header = new Label { Text = "Header" },
+					ItemsSource = new[] { "One", "Two", "Three" },
+				}
+			};
+			// The header inherits the page as its BindingContext, like a XAML page with BindingContext = this
+			page.BindingContext = page;
+			pageReference = new WeakReference(page);
+
+			await navPage.Navigation.PushAsync(page);
+			await navPage.Navigation.PopAsync();
+		});
+
+		await AssertionExtensions.WaitForGC(pageReference);
+	}
+#endif
+
+#if IOS || MACCATALYST
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionView2ReorderingDoesNotLeakAfterNavigationPop(bool canReorderItems)
+	{
+		SetupBuilder();
+
+		var navPage = new NavigationPage(new ContentPage { Title = "Root" });
+		await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async _ =>
+		{
+			var references = new List<WeakReference>();
+			for (var visit = 0; visit < 5; visit++)
+			{
+				references.AddRange(await PushReorderableCollectionView(navPage, canReorderItems));
+				await Task.Delay(700);
+				await navPage.Navigation.PopAsync(animated: true);
+				await Task.Delay(700);
+			}
+
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}, timeOut: TimeSpan.FromSeconds(60));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference[]> PushReorderableCollectionView(NavigationPage navPage, bool canReorderItems)
+	{
+		var collectionView = new CollectionView
+		{
+			CanReorderItems = canReorderItems,
+			ItemsSource = new ObservableCollection<string> { "One", "Two", "Three" },
+			ItemTemplate = new DataTemplate(static () =>
+			{
+				var label = new Label { HeightRequest = 40 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			})
+		};
+		var page = new ContentPage { Content = collectionView };
+		await navPage.Navigation.PushAsync(page, animated: true);
+		await OnLoadedAsync(collectionView, TimeSpan.FromSeconds(10));
+		await Task.Delay(300);
+
+		var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+		var controller = Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(handler.Controller);
+		var nativeView = controller.CollectionView;
+		Assert.NotNull(nativeView.CollectionViewLayout);
+		Assert.NotNull(nativeView.Delegate);
+
+		return
+		[
+			new(controller),
+			new(nativeView),
+			new(nativeView.CollectionViewLayout),
+			new(nativeView.Delegate)
+		];
+	}
+#endif
 }
 
 sealed class AnimationPage : ContentPage

@@ -15,6 +15,7 @@ namespace Microsoft.Maui
 	static class RuntimeFeature
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
+		internal const string WindowsAutomaticStackClippingSwitch = $"{FeatureSwitchPrefix}.{nameof(IsWindowsAutomaticStackClippingEnabled)}";
 
 		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
 
@@ -164,6 +165,15 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
+
+		/// <summary>
+		/// Opts in to automatic clipping of explicitly sized stacks on Windows.
+		/// </summary>
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition(WindowsAutomaticStackClippingSwitch)]
+#endif
+		internal static bool IsWindowsAutomaticStackClippingEnabled =>
+			AppContext.TryGetSwitch(WindowsAutomaticStackClippingSwitch, out bool enabled) && enabled;
 
 		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
 			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}", out bool isEnabled)

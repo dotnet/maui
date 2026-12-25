@@ -567,5 +567,97 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal((nuint)updatedTaps, GetNativeTapGestureRecognizer().NumberOfTapsRequired);
 			});
 		}
+
+		[Fact]
+		public async Task HandlerWithoutGesturesDoesNotReadInteractions()
+		{
+			var view = new CountingElement();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CountingHandler>(view);
+				var platformView = (CountingPlatformView)handler.PlatformView;
+
+				Assert.Equal(0, platformView.Reads);
+
+				view.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				Assert.Equal(0, platformView.Reads);
+
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
+		[Fact]
+		public async Task DragInteractionIsRecreatedAfterNativeRemoval()
+		{
+			var label = new Label();
+			label.GestureRecognizers.Add(new DragGestureRecognizer());
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<LabelHandler>(label);
+				var platformView = handler.PlatformView;
+
+				platformView.RemoveInteraction(Assert.Single(platformView.Interactions.OfType<UIDragInteraction>()));
+
+				label.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				Assert.Single(platformView.Interactions.OfType<UIDragInteraction>());
+			});
+		}
+
+		class CountingElement : View
+		{
+		}
+
+		class CountingPlatformView : UIView
+		{
+			public int Reads { get; private set; }
+
+			public override IUIInteraction[] Interactions
+			{
+				get
+				{
+					Reads++;
+					return base.Interactions;
+				}
+			}
+		}
+
+		class CountingHandler : ViewHandler<CountingElement, CountingPlatformView>
+		{
+			public CountingHandler() : base(ViewMapper)
+			{
+			}
+
+			protected override CountingPlatformView CreatePlatformView() => new CountingPlatformView();
+		}
+
+#if MACCATALYST
+		[Fact]
+		public async Task SecondaryTapInteractionIsRecreatedAfterNativeRemoval()
+		{
+			var label = new Label();
+			var tap = new TapGestureRecognizer() { Buttons = ButtonsMask.Secondary };
+			label.GestureRecognizers.Add(tap);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<LabelHandler>(label);
+				var first = Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
+
+				handler.PlatformView.RemoveInteraction((IUIInteraction)first);
+				label.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				var recreated = Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
+				Assert.NotSame(first, recreated);
+
+				tap.Buttons = ButtonsMask.Primary;
+
+				Assert.Empty(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
+			});
+		}
+#endif
 	}
 }

@@ -10,8 +10,16 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>
 	/// Also see the specialized <see cref="VerticalStackLayout" /> and <see cref="HorizontalStackLayout" />, which might be more suitable if you do not need to change the orientation at runtime.
 	/// </remarks>
-	public class StackLayout : StackBase, IStackLayout
+	public class StackLayout : StackBase, IStackLayout, IStackLayoutOrientation
 	{
+		bool? IStackLayoutOrientation.IsHorizontal =>
+			_layoutManager is StackLayoutManager manager &&
+			manager.GetType() == typeof(StackLayoutManager) &&
+			ReferenceEquals(manager.Stack, this) ? Orientation == StackOrientation.Horizontal : null;
+
+		bool IStackLayoutOrientation.UsesStandardSlots =>
+			_layoutManager is StackLayoutManager { LastArrangedUsesStandardSlots: true };
+
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
 		public static readonly BindableProperty OrientationProperty = BindableProperty.Create(nameof(Orientation), typeof(StackOrientation), typeof(StackLayout), StackOrientation.Vertical,
 			propertyChanged: OrientationChanged);

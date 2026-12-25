@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
 		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
+		LongPressGestureHandler? _longPressGestureHandler;
+		bool _keepTouchListenerForPendingButtonClick;
 		readonly bool _subscribeToElementChanges;
 		bool _disposed;
 		bool _inputTransparent;
@@ -75,6 +77,8 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				return false;
 			}
+
+			_longPressGestureHandler?.UpdatePendingButtonClick(e);
 
 			if (!_isEnabled || _inputTransparent)
 			{
@@ -139,6 +143,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var context = Control.Context;
 			var pointerHandler = InitializePointerHandler();
+			_longPressGestureHandler = new LongPressGestureHandler(() => _handler, () => View);
 			var listener = new InnerGestureListener(
 				new TapGestureHandler(() => View, () =>
 				{
@@ -151,7 +156,7 @@ namespace Microsoft.Maui.Controls.Platform
 				new SwipeGestureHandler(() => View),
 				InitializeDragAndDropHandler(),
 				pointerHandler,
-				new LongPressGestureHandler(() => _handler, () => View),
+				_longPressGestureHandler,
 				ViewConfiguration.Get(context)!.ScaledTouchSlop
 			);
 
@@ -228,6 +233,9 @@ namespace Microsoft.Maui.Controls.Platform
 				shouldAddTouchEvent = true;
 			}
 
+			_keepTouchListenerForPendingButtonClick =
+				!shouldAddTouchEvent && _longPressGestureHandler?.HasPendingButtonClickCancellation == true;
+
 			// Always unsubscribe first to avoid duplicates
 			ClearRecyclerViewTouchListener(platformView);
 			platformView.Touch -= OnPlatformViewTouched;
@@ -272,6 +280,10 @@ namespace Microsoft.Maui.Controls.Platform
 			else
 			{
 				_focusableDefaultValue = null;
+				if (_keepTouchListenerForPendingButtonClick)
+				{
+					platformView.Touch += OnPlatformViewTouched;
+				}
 			}
 
 			UpdateContextClickable();
@@ -399,6 +411,15 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					bool handled = OnTouchEvent(e.Event);
 					e.Handled = Element is not (Entry or Editor) && handled;
+				}
+			}
+
+			if (_keepTouchListenerForPendingButtonClick && _longPressGestureHandler?.HasPendingButtonClickCancellation != true)
+			{
+				_keepTouchListenerForPendingButtonClick = false;
+				if (sender is AView platformView)
+				{
+					platformView.Touch -= OnPlatformViewTouched;
 				}
 			}
 		}
