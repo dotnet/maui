@@ -192,16 +192,35 @@ namespace Microsoft.Maui.DeviceTests
 			var label = CreateFormattedLabel(TextDecorations.Underline, new Span { Text = "second span", TextDecorations = TextDecorations.None });
 
 			var handler = await CreateHandlerAsync<LabelHandler>(label);
-			var (firstUnderline, secondUnderline) = await InvokeOnMainThreadAsync(() =>
-			{
-				var attributedText = GetPlatformLabel(handler).AttributedText;
-				var first = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _);
-				var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
-				return (first?.Int32Value ?? 0, second?.Int32Value ?? 0);
-			});
+			await InvokeOnMainThreadAsync(() => AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None));
+		}
 
-			Assert.Equal((int)NSUnderlineStyle.Single, firstUnderline);
-			Assert.Equal((int)NSUnderlineStyle.None, secondUnderline);
+		[Fact]
+		public async Task ChangingSpanDecorationOverrideUpdatesOnlyThatSpan()
+		{
+			var secondSpan = new Span { Text = "second span" };
+			var label = CreateFormattedLabel(TextDecorations.Underline, secondSpan);
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+
+				secondSpan.TextDecorations = TextDecorations.None;
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None);
+
+				secondSpan.ClearValue(Span.TextDecorationsProperty);
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+			});
+		}
+
+		void AssertSpanUnderlineStyles(LabelHandler handler, NSUnderlineStyle firstStyle, NSUnderlineStyle secondStyle)
+		{
+			var attributedText = GetPlatformLabel(handler).AttributedText;
+			var first = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _);
+			var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
+			Assert.Equal((int)firstStyle, first?.Int32Value ?? 0);
+			Assert.Equal((int)secondStyle, second?.Int32Value ?? 0);
 		}
 	}
 }
