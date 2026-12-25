@@ -49,6 +49,13 @@ namespace Microsoft.Maui.Platform
 		public override CGRect PlaceholderRect(CGRect forBounds) =>
 			base.PlaceholderRect(forBounds.InsetForInputBorder(_inputBorderTextInsets));
 
+		/// <inheritdoc/>
+		public override CGSize SizeThatFits(CGSize size)
+		{
+			var desired = base.SizeThatFits(size);
+			return new CGSize(desired.Width, desired.Height + _inputBorderTextInsets.Top + _inputBorderTextInsets.Bottom);
+		}
+
 		void IInputBorderTextField.UpdateInputBorder(InputBorderShape? shape, UIEdgeInsets textInsets)
 		{
 			var insetsChanged = !_inputBorderTextInsets.Equals(textInsets);
