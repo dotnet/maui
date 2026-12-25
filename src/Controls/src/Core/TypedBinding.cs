@@ -357,9 +357,11 @@ namespace Microsoft.Maui.Controls.Internals
 			// Subscribe on every Apply so that intermediate objects that changed are re-subscribed.
 			// Subscribe() is idempotent: it diffs old vs new subscription targets and only
 			// updates what changed, so calling this repeatedly is safe.
+			var owner = sourceObject;
 			if (isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
 			{
-				Subscribe((TSource)sourceObject);
+				// The last handler resolves the object that owns the bound property.
+				owner = Subscribe((TSource)sourceObject, sourceObject);
 			}
 
 			if (needsGetter)
@@ -408,7 +410,11 @@ namespace Microsoft.Maui.Controls.Internals
 					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				var flags = BindableObject.SetValuePrivateFlags.Converted;
+				if (target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(owner))
+					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
+
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
 				return;
 			}
 
@@ -427,9 +433,22 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 				}
 
+				bool trackOwner = mode == BindingMode.TwoWay && property.CoerceValue != null &&
+					target.IsApplyingBindingWriteback(property) &&
+					(_handlers is { Length: > 1 } || Source is RelativeBindingSource);
 				try
 				{
-					_setter((TSource)sourceObject, (TProperty)value);
+					if (trackOwner)
+						BeginSourceWriteback(owner);
+					try
+					{
+						_setter((TSource)sourceObject, (TProperty)value);
+					}
+					finally
+					{
+						if (trackOwner)
+							EndSourceWriteback();
+					}
 				}
 				catch (Exception ex) when (ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
 				{
@@ -620,7 +639,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		void Subscribe(TSource sourceObject)
+		object Subscribe(TSource sourceObject, object owner)
 		{
 			for (var i = 0; i < _handlers.Length; i++)
 			{
@@ -631,10 +650,12 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					// Later getters in an ordered path may dereference the missing part.
 					Unsubscribe(i);
-					break;
+					return null;
 				}
 				_handlers[i].Part = part as INotifyPropertyChanged;
+				owner = part;
 			}
+			return owner;
 		}
 
 		void Unsubscribe(int startIndex = 0)

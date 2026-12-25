@@ -184,7 +184,11 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				var flags = BindableObject.SetValuePrivateFlags.Converted;
+				if (target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current))
+					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
+
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
@@ -216,7 +220,23 @@ namespace Microsoft.Maui.Controls
 					args = new[] { value };
 				}
 
-				part.LastSetter.Invoke(current, args);
+				if ((_parts.Count <= 2 && Binding is not Binding { Source: RelativeBindingSource }) ||
+					!target.IsApplyingBindingWriteback(property) || property.CoerceValue == null)
+				{
+					part.LastSetter.Invoke(current, args);
+					return;
+				}
+
+				// A setter can replace an intermediate object or an ancestor context before notifying the binding.
+				Binding.BeginSourceWriteback(current);
+				try
+				{
+					part.LastSetter.Invoke(current, args);
+				}
+				finally
+				{
+					BindingBase.EndSourceWriteback();
+				}
 			}
 		}
 

@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
+		BindableProperty _applyingBindingWritebackProperty;
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
@@ -364,7 +365,7 @@ namespace Microsoft.Maui.Controls
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
-			binding.Apply(BindingContext, this, targetProperty, false, specificity);
+			ApplyBindingToTarget(binding, BindingContext, targetProperty, false, specificity);
 		}
 
 		/// <summary>
@@ -579,6 +580,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal bool IsApplyingBindingWriteback(BindableProperty property) =>
+			ReferenceEquals(_applyingBindingWritebackProperty, property);
+
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;
@@ -737,7 +741,24 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			{
+				if ((privateAttributes & SetValuePrivateFlags.BindingSourceChanged) != 0 && IsApplyingBindingWriteback(property))
+				{
+					_applyingBindingWritebackProperty = null;
+					try
+					{
+						value = property.CoerceValue(this, value);
+					}
+					finally
+					{
+						_applyingBindingWritebackProperty = property;
+					}
+				}
+				else
+				{
+					value = property.CoerceValue(this, value);
+				}
+			}
 
 			BindablePropertyContext context = GetOrCreateContext(property);
 
@@ -833,9 +854,19 @@ namespace Microsoft.Maui.Controls
 			{
 				if (binding != null && !currentlyApplying)
 				{
+					var previousApplying = _applying;
+					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
 					_applying = true;
-					binding.Apply(true);
-					_applying = false;
+					_applyingBindingWritebackProperty = property;
+					try
+					{
+						binding.Apply(true);
+					}
+					finally
+					{
+						_applyingBindingWritebackProperty = previousApplyingBindingWritebackProperty;
+						_applying = previousApplying;
+					}
 				}
 
 				OnBindablePropertySet(property, original, value, !sameValue, true);
@@ -925,7 +956,27 @@ namespace Microsoft.Maui.Controls
 			var sourceContext = fromBindingContextChanged && ReferenceEquals(context.Property, BindingContextProperty)
 				? binding.Context
 				: BindingContext;
-			binding.Apply(sourceContext, this, context.Property, fromBindingContextChanged, specificity);
+			ApplyBindingToTarget(binding, sourceContext, context.Property, fromBindingContextChanged, specificity);
+		}
+
+		void ApplyBindingToTarget(BindingBase binding, object sourceContext, BindableProperty property, bool fromBindingContextChanged, SetterSpecificity specificity)
+		{
+			if (!IsApplyingBindingWriteback(property))
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+				return;
+			}
+
+			// A fresh binding application can read a replacement source, not an echo from the old setter.
+			_applyingBindingWritebackProperty = null;
+			try
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+			}
+			finally
+			{
+				_applyingBindingWritebackProperty = property;
+			}
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
@@ -1000,7 +1051,8 @@ namespace Microsoft.Maui.Controls
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
-				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
+				if (currentbinding != null)
+					ApplyBindingToTarget(currentbinding, BindingContext, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
 			context.Bindings.Remove(specificity);
@@ -1083,6 +1135,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			BindingSourceChanged = 1 << 5,
 			Default = None
 		}
 
