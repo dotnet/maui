@@ -718,18 +718,24 @@ internal static class LayoutFactory2
 			var section = first.Section;
 			var item = first.Item;
 			var removed = 0;
+			var insertedInEarlierSection = false;
 			var insertedAt = new List<nint>();
 
 			foreach (var update in updateItems)
 			{
-				if (update.UpdateAction == UICollectionUpdateAction.Insert && update.IndexPathAfterUpdate is { } after)
+				// Section-level updates use NSNotFound as their item index.
+				if (update.UpdateAction == UICollectionUpdateAction.Insert && update.IndexPathAfterUpdate is { } after && after.Item != nint.MaxValue)
 				{
-					if (after.Section == section)
+					if (after.Section < section)
+					{
+						insertedInEarlierSection = true;
+					}
+					else if (after.Section == section)
 					{
 						insertedAt.Add(after.Item);
 					}
 				}
-				else if (update.UpdateAction == UICollectionUpdateAction.Delete && update.IndexPathBeforeUpdate is { } before)
+				else if (update.UpdateAction == UICollectionUpdateAction.Delete && update.IndexPathBeforeUpdate is { } before && before.Item != nint.MaxValue)
 				{
 					if (before.Section == section)
 					{
@@ -762,7 +768,7 @@ internal static class LayoutFactory2
 				}
 			}
 
-			if (newItem == item)
+			if (newItem == item && !insertedInEarlierSection)
 			{
 				return;
 			}

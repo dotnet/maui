@@ -2818,10 +2818,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(2, ItemsLayoutOrientation.Vertical, 4)]
-		[InlineData(3, ItemsLayoutOrientation.Vertical, 4)]
-		[InlineData(2, ItemsLayoutOrientation.Horizontal, 4)]
-		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted)
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 4, false)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 4, false)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 4, false)]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, true)]
+		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool grouped)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2830,11 +2831,15 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 
 			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
+			var visibleSection = grouped ? 1 : 0;
 			var collectionView = new CollectionView
 			{
 				WidthRequest = 300,
 				HeightRequest = 300,
-				ItemsSource = items,
+				IsGrouped = grouped,
+				ItemsSource = grouped
+					? new ObservableCollection<ObservableCollection<int>> { items, new(Enumerable.Range(100, 100)) }
+					: items,
 				ItemsLayout = new GridItemsLayout(span, orientation),
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				ItemTemplate = new DataTemplate(() =>
@@ -2850,16 +2855,17 @@ namespace Microsoft.Maui.DeviceTests
 				var platformView = handler.Controller.CollectionView;
 				await AssertEventually(() => platformView.VisibleCells.Length > 0);
 
-				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
-				await AssertEventually(() => platformView.IndexPathsForVisibleItems.Any(path => path.Item == 40));
+				collectionView.ScrollTo(40, groupIndex: grouped ? visibleSection : -1, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => platformView.IndexPathsForVisibleItems.Any(path => path.Section == visibleSection && path.Item == 40));
 				await Task.Delay(200);
 
+				Assert.All(platformView.IndexPathsForVisibleItems, path => Assert.Equal((nint)visibleSection, path.Section));
 				var anchor = platformView.IndexPathsForVisibleItems.OrderBy(path => path.Item).First();
-				var anchorItem = (int)anchor.Item;
+				var initialAnchorY = platformView.CollectionViewLayout.LayoutAttributesForItem(anchor).Frame.Y;
 
 				CGPoint RelativeOrigin(nint item)
 				{
-					var frame = platformView.CollectionViewLayout.LayoutAttributesForItem(NSIndexPath.FromItemSection(item, 0)).Frame;
+					var frame = platformView.CollectionViewLayout.LayoutAttributesForItem(NSIndexPath.FromItemSection(item, visibleSection)).Frame;
 					return new CGPoint(frame.X - platformView.ContentOffset.X, frame.Y - platformView.ContentOffset.Y);
 				}
 
@@ -2874,7 +2880,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted);
 				await Task.Delay(300);
 
-				var after = RelativeOrigin(anchorItem + inserted);
+				var after = RelativeOrigin(grouped ? anchor.Item : anchor.Item + inserted);
+
+				if (grouped)
+					Assert.True(platformView.CollectionViewLayout.LayoutAttributesForItem(anchor).Frame.Y > initialAnchorY);
 
 				if (orientation == ItemsLayoutOrientation.Vertical)
 					Assert.Equal(before.Y, after.Y, 1);
