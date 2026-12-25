@@ -17,13 +17,8 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// <param name="linenumber">The line number.</param>
 		/// <param name="lineposition">The position within the line.</param>
 		public XmlLineInfo(int linenumber, int lineposition)
-			: this(linenumber, lineposition, true)
 		{
-		}
-
-		internal XmlLineInfo(int linenumber, int lineposition, bool hasLineInfo)
-		{
-			_hasLineInfo = hasLineInfo;
+			_hasLineInfo = true;
 			LineNumber = linenumber;
 			LinePosition = lineposition;
 		}

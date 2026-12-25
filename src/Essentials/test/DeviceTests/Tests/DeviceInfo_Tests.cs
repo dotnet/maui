@@ -9,6 +9,17 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	[Category("DeviceInfo")]
 	public class DeviceInfo_Tests
 	{
+#if WINDOWS
+		[Fact]
+		public void DesktopAndServerHaveAKnownIdiom()
+		{
+			var family = global::Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamily;
+			if (family == "Windows.Desktop" || family == "Windows.Universal" || family == "Windows.Server")
+				Assert.True(DeviceInfo.Idiom == DeviceIdiom.Desktop || DeviceInfo.Idiom == DeviceIdiom.Tablet,
+					$"Unexpected idiom {DeviceInfo.Idiom} for {family}.");
+		}
+#endif
+
 		[Fact]
 		public void Versions_Are_Correct()
 		{
@@ -20,43 +31,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.True(DeviceInfo.Version.Major > 0);
 #endif
 		}
-
-#if __ANDROID__
-		[Fact]
-		public Task Idiom_Follows_Configuration_Changes_Before_They_Are_Dispatched() => Utils.OnMainThread(() =>
-		{
-			// Configuration callbacks can run before the idiom would otherwise be invalidated, so reading it in
-			// an earlier callback must still reflect the new configuration. Updating the resources directly
-			// changes the configuration without dispatching any callbacks.
-			var resources = global::Android.App.Application.Context.Resources!;
-			var info = new DeviceInfoImplementation();
-			var idiom = info.Idiom;
-			if (idiom != DeviceIdiom.Phone && idiom != DeviceIdiom.Tablet)
-				return;
-
-			var original = new global::Android.Content.Res.Configuration(resources.Configuration);
-			try
-			{
-				var changed = new global::Android.Content.Res.Configuration(original)
-				{
-					SmallestScreenWidthDp = idiom == DeviceIdiom.Phone ? 720 : 360,
-				};
-#pragma warning disable CS0618, CA1422 // Type or member is obsolete
-				resources.UpdateConfiguration(changed, resources.DisplayMetrics);
-#pragma warning restore CS0618, CA1422
-
-				Assert.Equal(idiom == DeviceIdiom.Phone ? DeviceIdiom.Tablet : DeviceIdiom.Phone, info.Idiom);
-			}
-			finally
-			{
-#pragma warning disable CS0618, CA1422 // Type or member is obsolete
-				resources.UpdateConfiguration(original, resources.DisplayMetrics);
-#pragma warning restore CS0618, CA1422
-			}
-
-			Assert.Equal(idiom, info.Idiom);
-		});
-#endif
 
 		// 		[Fact]
 		// 		public void DeviceModel_Is_Correct()

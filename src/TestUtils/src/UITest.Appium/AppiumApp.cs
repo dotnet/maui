@@ -20,7 +20,7 @@ namespace UITest.Appium
 			_commandExecutor = new AppiumCommandExecutor();
 			_commandExecutor.AddCommandGroup(new AppiumMouseActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumTouchActions(this));
-			_commandExecutor.AddCommandGroup(new AppiumTextActions());
+			_commandExecutor.AddCommandGroup(new AppiumTextActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumGeneralActions());
 			_commandExecutor.AddCommandGroup(new AppiumClipboardActions(this));
 			_commandExecutor.AddCommandGroup(new AppiumDeviceActions(this));
@@ -39,19 +39,19 @@ namespace UITest.Appium
 		public AppiumDriver Driver => _driver;
 		public ICommandExecution CommandExecutor => _commandExecutor;
 		public string ElementTree => _driver.PageSource;
+		internal bool UsesWinCore => this.GetTestDevice() == TestDevice.Windows &&
+			string.Equals(_config.GetProperty<string>("AutomationName"), "Wincore", StringComparison.OrdinalIgnoreCase);
 
 		public FileInfo Screenshot(string fileName)
 		{
-			Screenshot screenshot = _driver.GetScreenshot();
-			screenshot.SaveAsFile(fileName);
+			File.WriteAllBytes(fileName, Screenshot());
 			var file = new FileInfo(fileName);
 			return file;
 		}
 
 		public byte[] Screenshot()
 		{
-			Screenshot screenshot = _driver.GetScreenshot();
-			return screenshot.AsByteArray;
+			return UsesWinCore ? WindowsScreenshot.Capture(_driver) : _driver.GetScreenshot().AsByteArray;
 		}
 
 		public IEnumerable<string> GetLogTypes()
