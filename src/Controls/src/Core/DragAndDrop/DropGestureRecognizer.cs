@@ -15,32 +15,25 @@ namespace Microsoft.Maui.Controls
 	public class DropGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="AllowDrop"/>.</summary>
-		[BindableProperty<bool>]
-		public static readonly BindableProperty AllowDropProperty = BindableProperty<bool>.CreateCompatible(nameof(AllowDrop), typeof(DropGestureRecognizer), true);
+		public static readonly BindableProperty AllowDropProperty = BindableProperty.Create(nameof(AllowDrop), typeof(bool), typeof(DropGestureRecognizer), BooleanBoxes.TrueBox);
 
 		/// <summary>Bindable property for <see cref="DragOverCommand"/>.</summary>
-		[BindableProperty<ICommand>]
-		public static readonly BindableProperty DragOverCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragOverCommand), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DragOverCommandProperty = BindableProperty.Create(nameof(DragOverCommand), typeof(ICommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragOverCommandParameter"/>.</summary>
-		[BindableProperty<object>]
-		public static readonly BindableProperty DragOverCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DragOverCommandParameter), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DragOverCommandParameterProperty = BindableProperty.Create(nameof(DragOverCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragLeaveCommand"/>.</summary>
-		[BindableProperty<ICommand>]
-		public static readonly BindableProperty DragLeaveCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragLeaveCommand), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DragLeaveCommandProperty = BindableProperty.Create(nameof(DragLeaveCommand), typeof(ICommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragLeaveCommandParameter"/>.</summary>
-		[BindableProperty<object>]
-		public static readonly BindableProperty DragLeaveCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DragLeaveCommandParameter), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DragLeaveCommandParameterProperty = BindableProperty.Create(nameof(DragLeaveCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DropCommand"/>.</summary>
-		[BindableProperty<ICommand>]
-		public static readonly BindableProperty DropCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DropCommand), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DropCommandProperty = BindableProperty.Create(nameof(DropCommand), typeof(ICommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DropCommandParameter"/>.</summary>
-		[BindableProperty<object>]
-		public static readonly BindableProperty DropCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DropCommandParameter), typeof(DropGestureRecognizer), null);
+		public static readonly BindableProperty DropCommandParameterProperty = BindableProperty.Create(nameof(DropCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="DropGestureRecognizer"/> class.
@@ -69,8 +62,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool AllowDrop
 		{
-			get { return GetValue((BindableProperty<bool>)AllowDropProperty); }
-			set { SetValue((BindableProperty<bool>)AllowDropProperty, value); }
+			get { return (bool)GetValue(AllowDropProperty); }
+			set { SetValue(AllowDropProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -78,8 +71,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand DragOverCommand
 		{
-			get { return GetValue((BindableProperty<ICommand>)DragOverCommandProperty); }
-			set { SetValue((BindableProperty<ICommand>)DragOverCommandProperty, value); }
+			get { return (ICommand)GetValue(DragOverCommandProperty); }
+			set { SetValue(DragOverCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -96,8 +89,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand DragLeaveCommand
 		{
-			get { return GetValue((BindableProperty<ICommand>)DragLeaveCommandProperty); }
-			set { SetValue((BindableProperty<ICommand>)DragLeaveCommandProperty, value); }
+			get { return (ICommand)GetValue(DragLeaveCommandProperty); }
+			set { SetValue(DragLeaveCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -114,8 +107,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand DropCommand
 		{
-			get { return GetValue((BindableProperty<ICommand>)DropCommandProperty); }
-			set { SetValue((BindableProperty<ICommand>)DropCommandProperty, value); }
+			get { return (ICommand)GetValue(DropCommandProperty); }
+			set { SetValue(DropCommandProperty, value); }
 		}
 
 		/// <summary>

@@ -6,14 +6,13 @@ using System.Linq;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use Microsoft.Maui.Controls.Handlers.Items2.ItemsViewController2<TItemsView> instead.")]
-	public abstract class ItemsViewController<TItemsView> : UICollectionViewController, IDeferredGroupSnapshotReconciler
+	public abstract class ItemsViewController<TItemsView> : UICollectionViewController
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -22,9 +21,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public IItemsViewSource ItemsSource { get; protected set; }
 		public TItemsView ItemsView => _itemsView.GetTargetOrDefault();
-
-		void IDeferredGroupSnapshotReconciler.ReconcileDeferredGroups() =>
-			(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 
 		// ItemsViewLayout provides an accessor to the typed UICollectionViewLayout. It's also important to note that the
 		// initial UICollectionViewLayout which is passed in to the ItemsViewController (and accessed via the Layout property)
@@ -78,7 +74,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialized)
 			{
 				// Reload the data so the currently visible cells get arranged according to the new layout
-				(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 				CollectionView.ReloadData();
 			}
 		}
@@ -216,14 +211,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				AutomaticallyAdjustsScrollViewInsets = false;
 			}
-			else
-			{
-				// We set this property to keep iOS from trying to be helpful about insetting all the 
-				// CollectionView content when we're in landscape mode (to avoid the notch)
-				// The SetUseSafeArea Platform Specific is already taking care of this for us 
-				// That said, at some point it's possible folks will want a PS for controlling this behavior
-				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-			}
 
 			RegisterViewTypes();
 
@@ -233,7 +220,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void LoadView()
 		{
 			base.LoadView();
-			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
+			var collectionView = new MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11)
+#if TVOS
+				|| OperatingSystem.IsTvOSVersionAtLeast(11)
+#endif
+			)
+			{
+				collectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
+			}
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}
@@ -410,11 +405,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return _emptyUIView.Frame.Size.ToSize();
 			}
 
-			// A measure can run after the frame changes but before this controller lays out again. Constrain the
-			// items to the current bounds first so the content size isn't computed from a stale (possibly zero)
-			// item width; UIKit's flow layout doesn't finish a row of zero-width self-sizing items.
-			ConstrainItemsToBounds();
-
 			var contentSize = CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
 
 			// For horizontal layouts, items use the CollectionView frame height as their height
@@ -469,7 +459,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual IItemsViewSource CreateItemsViewSource()
 		{
-			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this, ItemsView is SelectableItemsView { IsItemTapEnabled: true });
+			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this);
 		}
 
 		public virtual void UpdateItemsSource()
@@ -482,13 +472,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CollectionView.ReloadData();
 			CollectionView.CollectionViewLayout.InvalidateLayout();
 
-			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
+			// UIKit does not reset ContentOffset during ReloadData. Automatic insets move the start below the safe area.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			var startOffset = MauiCollectionView.GetStartContentOffset(CollectionView);
+			if (CollectionView.ContentOffset != startOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
-				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
+				CollectionView.ContentOffset = startOffset;
 			}
 
 			(ItemsView as IView)?.InvalidateMeasure();
@@ -555,8 +546,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void UpdateDefaultCell(DefaultCell cell, NSIndexPath indexPath)
 		{
 			cell.Label.Text = ItemsSource[indexPath].ToString();
-			if (ItemsView is CollectionView)
-				cell.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 
 			if (cell is ItemsViewCell constrainedCell)
 			{
@@ -576,7 +565,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_measurementCells.Remove(bindingContext);
 				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
 				cell.UseContent(measurementCell);
-				cell.UpdateAccessibilityTraits(ItemsView);
 			}
 			else
 			{
@@ -1052,7 +1040,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (CollectionView.Hidden)
 				{
-					(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 					CollectionView.ReloadData();
 					CollectionView.Hidden = false;
 					Layout.InvalidateLayout();
