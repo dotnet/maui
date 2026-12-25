@@ -16,6 +16,35 @@ public class RunOverlapTests
 		Assert.Equal(new[] { first, second }, second.CalculatedIntersections(first));
 	}
 
+	[Fact]
+	public void EmptyRunDoesNotInterruptOverlappingStyles()
+	{
+		var runs = new List<IAttributedTextRun>
+		{
+			new AttributedTextRun(0, 10, new TextAttributes { [TextAttribute.Bold] = "True" }),
+			new AttributedTextRun(3, 0, new TextAttributes()),
+			new AttributedTextRun(5, 5, new TextAttributes { [TextAttribute.Italic] = "True" })
+		};
+
+		runs.Optimize(10);
+
+		Assert.Collection(runs,
+			prefix =>
+			{
+				Assert.Equal(0, prefix.Start);
+				Assert.Equal(5, prefix.Length);
+				Assert.True(prefix.Attributes.GetBold());
+				Assert.False(prefix.Attributes.GetItalic());
+			},
+			overlap =>
+			{
+				Assert.Equal(5, overlap.Start);
+				Assert.Equal(5, overlap.Length);
+				Assert.True(overlap.Attributes.GetBold());
+				Assert.True(overlap.Attributes.GetItalic());
+			});
+	}
+
 	[Theory]
 	[InlineData(0, 5, 3, 6, 3, 2, 4)]
 	[InlineData(3, 6, 0, 5, 3, 2, 4)]

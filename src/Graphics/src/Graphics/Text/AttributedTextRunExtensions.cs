@@ -95,6 +95,8 @@ namespace Microsoft.Maui.Graphics.Text
 
 		public static void Optimize(this List<IAttributedTextRun> runs, int textLength)
 		{
+			runs.RemoveAll(static run => run.Length == 0);
+
 			// Loop through the runs and make sure that they don't extend beyond the bounds of the text.
 			for (int i = 0; i < runs.Count; i++)
 			{
