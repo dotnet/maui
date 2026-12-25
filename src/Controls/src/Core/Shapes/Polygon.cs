@@ -1,14 +1,12 @@
 #nullable disable
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that draws a closed polygon from a series of connected lines.
 	/// </summary>
-	[ElementHandler<PolygonHandler>]
 	public sealed partial class Polygon : Shape, IShape
 	{
 		/// <summary>
@@ -24,22 +22,20 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
-		[BindableProperty<PointCollection>]
 		public static readonly BindableProperty PointsProperty =
-			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polygon), null, defaultValueCreator: bindable => new PointCollection());
+			BindableProperty.Create(nameof(Points), typeof(PointCollection), typeof(Polygon), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
-		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polygon), FillRule.EvenOdd);
+			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(Polygon), FillRule.EvenOdd);
 
 		/// <summary>
 		/// Gets or sets the vertices of the polygon. This is a bindable property.
 		/// </summary>
 		public PointCollection Points
 		{
-			set { SetValue((BindableProperty<PointCollection>)PointsProperty, value); }
-			get { return GetValue((BindableProperty<PointCollection>)PointsProperty); }
+			set { SetValue(PointsProperty, value); }
+			get { return (PointCollection)GetValue(PointsProperty); }
 		}
 
 		/// <summary>
@@ -47,12 +43,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
-			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
+			set { SetValue(FillRuleProperty, value); }
+			get { return (FillRule)GetValue(FillRuleProperty); }
 
 		}
 
-		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
+		// TODO this should move to a remapped mapper
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
