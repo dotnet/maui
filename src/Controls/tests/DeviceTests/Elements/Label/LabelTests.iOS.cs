@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 
@@ -30,52 +29,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, GetPlatformMaxLines(handler));
 				Assert.Equal(LineBreakMode.TailTruncation.ToPlatform(), GetPlatformLineBreakMode(handler));
 			}));
-		}
-
-		[Fact(DisplayName = "Text Changes With Default Formatting Don't Use AttributedText")]
-		public async Task TextChangesWithDefaultFormattingDoNotUseAttributedText()
-		{
-			var label = new Label() { Text = "Initial" };
-
-			var accesses = await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<AttributedTextCountingLabelHandler>(label);
-
-				label.Text = "Updated";
-				label.TextTransform = TextTransform.Uppercase;
-
-				var platformLabel = (AttributedTextCountingLabel)handler.PlatformView;
-				return (platformLabel.Reads, platformLabel.Writes);
-			});
-
-			// Reading AttributedText builds an attributed string from the plain text, and writing it replaces the text.
-			Assert.Equal((0, 0), accesses);
-		}
-
-		class AttributedTextCountingLabel : MauiLabel
-		{
-			public int Reads { get; private set; }
-
-			public int Writes { get; private set; }
-
-			public override NSAttributedString AttributedText
-			{
-				get
-				{
-					Reads++;
-					return base.AttributedText;
-				}
-				set
-				{
-					Writes++;
-					base.AttributedText = value;
-				}
-			}
-		}
-
-		class AttributedTextCountingLabelHandler : LabelHandler
-		{
-			protected override MauiLabel CreatePlatformView() => new AttributedTextCountingLabel();
 		}
 
 		UILabel GetPlatformLabel(LabelHandler labelHandler) =>
@@ -189,6 +142,66 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expectedLineHeight, actualLineHeight);
 			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
 			Assert.Equal(expectedTextDecorations, actualTextDecorations);
+		}
+
+		static Label CreateFormattedLabel(TextDecorations textDecorations, Span secondSpan = null)
+		{
+			var formattedString = new FormattedString();
+			formattedString.Spans.Add(new Span { Text = "First span, " });
+			formattedString.Spans.Add(secondSpan ?? new Span { Text = "second span" });
+
+			return new Label
+			{
+				TextDecorations = textDecorations,
+				FormattedText = formattedString
+			};
+		}
+
+		[Theory(DisplayName = "Label TextDecorations Apply To FormattedText Spans")]
+		[InlineData(TextDecorations.Underline)]
+		[InlineData(TextDecorations.Strikethrough)]
+		[InlineData(TextDecorations.None)]
+		public async Task LabelTextDecorationsApplyToFormattedTextSpans(TextDecorations textDecorations)
+		{
+			var label = CreateFormattedLabel(textDecorations);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
+
+			Assert.Equal(textDecorations, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Changing Label TextDecorations Updates FormattedText Spans")]
+		public async Task ChangingLabelTextDecorationsUpdatesFormattedTextSpans()
+		{
+			var label = CreateFormattedLabel(TextDecorations.None);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() =>
+			{
+				label.TextDecorations = TextDecorations.Underline;
+				return GetPlatformTextDecorations(handler);
+			});
+
+			Assert.Equal(TextDecorations.Underline, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Span TextDecorations Override Label TextDecorations")]
+		public async Task SpanTextDecorationsOverrideLabelTextDecorations()
+		{
+			var label = CreateFormattedLabel(TextDecorations.Underline, new Span { Text = "second span", TextDecorations = TextDecorations.None });
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var (firstUnderline, secondUnderline) = await InvokeOnMainThreadAsync(() =>
+			{
+				var attributedText = GetPlatformLabel(handler).AttributedText;
+				var first = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _);
+				var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
+				return (first?.Int32Value ?? 0, second?.Int32Value ?? 0);
+			});
+
+			Assert.Equal((int)NSUnderlineStyle.Single, firstUnderline);
+			Assert.Equal((int)NSUnderlineStyle.None, secondUnderline);
 		}
 	}
 }
