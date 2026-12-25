@@ -2,9 +2,11 @@
 using System;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WASDKApp = Microsoft.UI.Xaml.Application;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
 using WListView = Microsoft.UI.Xaml.Controls.ListView;
 using WScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode;
 using WSetter = Microsoft.UI.Xaml.Setter;
@@ -18,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		View _currentFooter;
 		WeakNotifyPropertyChangedProxy _layoutPropertyChangedProxy;
 		PropertyChangedEventHandler _layoutPropertyChanged;
+		ItemsLayoutOrientation _listViewOrientation;
 		const string ListViewItemStyleKey = "DefaultListViewItemStyle";
 		const string GridViewItemStyleKey = "DefaultGridViewItemStyle";
 		static WStyle _listViewItemStyle;
@@ -29,6 +32,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
+			if (Layout is LinearItemsLayout linearLayout)
+				_listViewOrientation = linearLayout.Orientation;
+
 			base.ConnectHandler(platformView);
 			UpdateItemsLayoutSubscription();
 		}
@@ -99,11 +105,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemSizingStrategy(StructuredItemsViewHandler<TItemsView> handler, StructuredItemsView itemsView)
 		{
-
+			if (handler.ListViewBase is FormsGridView gridView)
+			{
+				gridView.ItemSizingStrategy = itemsView.ItemSizingStrategy;
+			}
 		}
 
 		protected override void UpdateItemsLayout()
 		{
+			if (RequiresNewListViewBase())
+			{
+				ReplaceListViewBase();
+				return;
+			}
+
 			var layoutChanged = UpdateItemsLayoutSubscription();
 
 			if (layoutChanged && ListViewBase is FormsGridView gridView && Layout is GridItemsLayout gridLayout)
@@ -114,6 +129,83 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.UpdateItemsLayout();
 		}
 
+		// The native control type depends on the layout kind (and orientation for linear layouts), so it can't be updated in place.
+		bool RequiresNewListViewBase() =>
+			(ListViewBase, Layout) switch
+			{
+				(FormsGridView, LinearItemsLayout) => true,
+				(FormsListView, GridItemsLayout) => true,
+				(FormsListView, LinearItemsLayout linearLayout) => _listViewOrientation != linearLayout.Orientation,
+				_ => false
+			};
+
+		void ReplaceListViewBase()
+		{
+			var oldListViewBase = PlatformView;
+
+			OnDisconnectHandler(oldListViewBase);
+			ReleaseScrollViewer();
+
+			// Release content that is reassigned to the new control; a UIElement can have only one parent.
+			oldListViewBase.ItemsSource = null;
+			oldListViewBase.Header = null;
+			oldListViewBase.Footer = null;
+			(oldListViewBase as IEmptyView)?.SetEmptyView(null, null);
+			_currentHeader?.DisconnectHandlers();
+			_currentFooter?.DisconnectHandlers();
+
+			var newListViewBase = CreatePlatformView();
+			PlatformView = newListViewBase;
+			OnConnectHandler(newListViewBase);
+
+			if (ContainerView is WrapperView)
+			{
+				ReconnectContainer();
+			}
+			else
+			{
+				ReplaceInParent(oldListViewBase, newListViewBase);
+			}
+
+			// Capture the new control's native defaults before the replay applies explicit scrollbar overrides;
+			// the cached defaults belong to the old control and the ItemsLayout mapping would recapture overridden values.
+			var horizontalDefault = ScrollViewer.GetHorizontalScrollBarVisibility(newListViewBase);
+			var verticalDefault = ScrollViewer.GetVerticalScrollBarVisibility(newListViewBase);
+			ResetDefaultScrollBarVisibility();
+			_mapper.UpdateProperties(this, VirtualView);
+			SetDefaultScrollBarVisibility(horizontalDefault, verticalDefault);
+		}
+
+		static void ReplaceInParent(FrameworkElement oldView, FrameworkElement newView)
+		{
+			switch (oldView.Parent)
+			{
+				// Use the owner's Content setter so it tracks the new view and keeps it inside its clip host.
+				case ContentPanel contentPanel when ReferenceEquals(contentPanel.Content, oldView):
+					contentPanel.Content = newView;
+					break;
+				case ContentPanelClipHost clipHost when ReferenceEquals(clipHost.Owner.Content, oldView):
+					clipHost.Owner.Content = newView;
+					break;
+				case Panel panel:
+#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
+					var children = panel is MauiPanel mauiPanel ? mauiPanel.CachedChildren : panel.Children;
+#pragma warning restore RS0030 // Do not use banned APIs
+					var index = children.IndexOf(oldView);
+					if (index >= 0)
+					{
+						children[index] = newView;
+					}
+					break;
+				case ContentControl contentControl:
+					contentControl.Content = newView;
+					break;
+				case WBorder border:
+					border.Child = newView;
+					break;
+			}
+		}
+
 		protected override ListViewBase SelectListViewBase()
 		{
 			_listViewItemStyle = GetDefaultStyle(ListViewItemStyleKey);
@@ -122,7 +214,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (VirtualView.ItemsLayout)
 			{
 				case GridItemsLayout gridItemsLayout:
-					return CreateGridView(gridItemsLayout);
+					return CreateGridView(gridItemsLayout, VirtualView.ItemSizingStrategy);
 				case LinearItemsLayout listItemsLayout when listItemsLayout.Orientation == ItemsLayoutOrientation.Vertical:
 					return CreateVerticalListView(listItemsLayout);
 				case LinearItemsLayout listItemsLayout when listItemsLayout.Orientation == ItemsLayoutOrientation.Horizontal:
@@ -135,19 +227,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void UpdateHeader()
 		{
 			if (ListViewBase == null)
-			{
-				return;
+			{				return;
 			}
 
-			var header = ItemsView.Header ?? ItemsView.HeaderTemplate;
+			var header = ItemsView.Header;
+			var headerTemplate = ItemsView.HeaderTemplate;
 
 			// Header and HeaderTemplate both map here, so the same view comes through again. Taking it out
 			// of the logical tree and back would set its inherited BindingContext to null in between.
-			if (_currentHeader != null && !ReferenceEquals(_currentHeader, header))
+			if (_currentHeader != null && (headerTemplate != null || !ReferenceEquals(_currentHeader, header)))
 			{
 				Element.RemoveLogicalChild(_currentHeader);
 				_currentHeader.Cleanup();
 				_currentHeader = null;
+			}
+
+			if (headerTemplate != null)
+			{
+				ListViewBase.HeaderTemplate = ItemsViewTemplate;
+				ListViewBase.Header = new ItemTemplateContext(headerTemplate, header ?? headerTemplate, Element,
+					mauiContext: MauiContext, isHeaderOrFooter: true);
+				return;
 			}
 
 			switch (header)
@@ -172,17 +272,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var headerTemplate = ItemsView.HeaderTemplate;
-					if (headerTemplate != null)
-					{
-						ListViewBase.HeaderTemplate = ItemsViewTemplate;
-						ListViewBase.Header = new ItemTemplateContext(headerTemplate, header, Element, mauiContext: MauiContext);
-					}
-					else
-					{
-						ListViewBase.HeaderTemplate = null;
-						ListViewBase.Header = null;
-					}
+					ListViewBase.HeaderTemplate = null;
+					ListViewBase.Header = null;
 					break;
 			}
 		}
@@ -194,14 +285,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var footer = ItemsView.Footer ?? ItemsView.FooterTemplate;
+			var footer = ItemsView.Footer;
+			var footerTemplate = ItemsView.FooterTemplate;
 
 			// the same as for the header: keep a view that comes through again in the logical tree
-			if (_currentFooter != null && !ReferenceEquals(_currentFooter, footer))
+			if (_currentFooter != null && (footerTemplate != null || !ReferenceEquals(_currentFooter, footer)))
 			{
 				Element.RemoveLogicalChild(_currentFooter);
 				_currentFooter.Cleanup();
 				_currentFooter = null;
+			}
+
+			if (footerTemplate != null)
+			{
+				ListViewBase.FooterTemplate = ItemsViewTemplate;
+				ListViewBase.Footer = new ItemTemplateContext(footerTemplate, footer ?? footerTemplate, Element,
+					mauiContext: MauiContext, isHeaderOrFooter: true);
+				return;
 			}
 
 			switch (footer)
@@ -226,24 +326,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 
 				default:
-					var footerTemplate = ItemsView.FooterTemplate;
-					if (footerTemplate != null)
-					{
-						ListViewBase.FooterTemplate = ItemsViewTemplate;
-						ListViewBase.Footer = new ItemTemplateContext(footerTemplate, footer, Element, mauiContext: MauiContext);
-					}
-					else
-					{
-						ListViewBase.FooterTemplate = null;
-						ListViewBase.Footer = null;
-					}
+					ListViewBase.FooterTemplate = null;
+					ListViewBase.Footer = null;
 					break;
 			}
 		}
 
-		static ListViewBase CreateGridView(GridItemsLayout gridItemsLayout)
+		static ListViewBase CreateGridView(GridItemsLayout gridItemsLayout, ItemSizingStrategy itemSizingStrategy)
 		{
-			var gridView = new FormsGridView();
+			var gridView = new FormsGridView { ItemSizingStrategy = itemSizingStrategy };
 			ConfigureGridView(gridView, gridItemsLayout, isInitialLayout: true);
 			return gridView;
 		}

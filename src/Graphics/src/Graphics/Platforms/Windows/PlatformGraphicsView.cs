@@ -71,6 +71,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			// Explicitly remove references to allow the Win2D controls to get garbage collected
 			if (_canvasControl != null && !_canvasControl.IsLoaded)
 			{
+				_canvasControl.Draw -= OnDraw;
 				_canvasControl.RemoveFromVisualTree();
 				_canvasControl = null;
 			}
@@ -109,7 +110,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				_canvas.Session = args.DrawingSession;
 				_canvas.CanvasSize = new global::Windows.Foundation.Size(_dirty.Width, _dirty.Height);
-				_canvas.BlendSurfaceSize = new global::Windows.Foundation.Size(actualWidth, actualHeight);
 
 				// Apply adjusted scale via PlatformCanvas (not DrawingSession.Transform directly)
 				// so the scale is tracked in CurrentState.Matrix, allowing any transforms applied
@@ -130,7 +130,6 @@ namespace Microsoft.Maui.Graphics.Platform
 						Matrix3x2.CreateTranslation(_dirty.Width, 0));
 				}
 
-				_canvas.CaptureBaseTransform();
 				_drawable.Draw(_canvas, _dirty);
 			}
 			finally
@@ -141,14 +140,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 				finally
 				{
-					try
-					{
-						_canvas.Session = null;
-					}
-					finally
-					{
-						PlatformGraphicsService.ThreadLocalCreator = null;
-					}
+					_canvas.Session = null;
+					PlatformGraphicsService.ThreadLocalCreator = null;
 				}
 			}
 		}
