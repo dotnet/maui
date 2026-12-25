@@ -16,7 +16,9 @@ using static System.String;
 namespace Microsoft.Maui.Controls.Xaml
 {
 	[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+#if !NETSTANDARD
 	[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+#endif
 	class ApplyPropertiesVisitor : IXamlNodeVisitor
 	{
 		public static readonly IList<XmlName> Skips = [
@@ -44,10 +46,8 @@ namespace Microsoft.Maui.Controls.Xaml
 		public bool StopOnDataTemplate => true;
 		public bool StopOnResourceDictionary { get; }
 		public bool VisitNodeOnDataTemplate => true;
-		public bool StopOnStyle => false;
 		public bool SkipChildren(INode node, INode parentNode) => false;
 		public bool IsResourceDictionary(ElementNode node) => Context.Types.TryGetValue(node, out var type) && typeof(ResourceDictionary).IsAssignableFrom(type);
-		public bool IsStyle(ElementNode node) => false;
 
 		public void Visit(ValueNode node, INode parentNode)
 		{
@@ -421,6 +421,15 @@ namespace Microsoft.Maui.Controls.Xaml
 			var localName = propertyName.LocalName;
 			xpe = null;
 
+			void registerSourceInfo(object target, string path)
+			{
+				if (VisualDiagnostics.GetSourceInfo(target) != null)
+					return;
+				var assemblyName = rootElement.GetType().Assembly?.GetName().Name;
+				if (lineInfo != null)
+					VisualDiagnostics.RegisterSourceInfo(target, new Uri($"{path};assembly={assemblyName}", UriKind.Relative), lineInfo.LineNumber, lineInfo.LinePosition);
+			}
+
 			//If it's an attached BP, update elementType and propertyName
 			var bpOwnerType = element.GetType();
 			var attached = GetRealNameAndType(ref bpOwnerType, propertyName.NamespaceURI, ref localName, rootElement, lineInfo);
@@ -437,28 +446,32 @@ namespace Microsoft.Maui.Controls.Xaml
 			//If value is BindingBase, SetBinding
 			if (xpe == null && TrySetBinding(element, property, localName, value, lineInfo, out var binding, out xpe))
 			{
-				XamlSourceInfoRegistrar.Register(binding, rootElement, null, lineInfo, onlyIfMissing: true);
+				if (binding != null && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
+					registerSourceInfo(binding, path);
 				return true;
 			}
 
 			//If it's a BindableProberty, SetValue
 			if (xpe == null && TrySetValue(element, property, attached, value, lineInfo, serviceProvider, out xpe))
 			{
-				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
+				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
+					registerSourceInfo(value, path);
 				return true;
 			}
 
 			//If we can assign that value to a normal property, let's do it
 			if (xpe == null && TrySetProperty(element, localName, value, lineInfo, serviceProvider, rootElement, out xpe))
 			{
-				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
+				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
+					registerSourceInfo(value, path);
 				return true;
 			}
 
 			//If it's an already initialized property, add to it
 			if (xpe == null && TryAddToProperty(element, propertyName, value, xKey, lineInfo, serviceProvider, rootElement, out xpe))
 			{
-				XamlSourceInfoRegistrar.Register(value, rootElement, null, lineInfo, onlyIfMissing: true);
+				if (value != null && !value.GetType().IsValueType && XamlFilePathAttribute.GetFilePathForObject(rootElement) is string path)
+					registerSourceInfo(value, path);
 				return true;
 			}
 

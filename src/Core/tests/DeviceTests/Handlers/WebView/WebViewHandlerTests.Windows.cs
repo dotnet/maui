@@ -9,11 +9,92 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public Task ExplicitSizeCanExceedParentConstraints() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub { Width = 300, Height = 250 });
+
+				AssertWithinTolerance(new Size(300, 250), handler.GetDesiredSize(200, 150));
+			});
+
+		[Theory(DisplayName = "Native View Bounding Box is not empty")]
+		[InlineData(1)]
+		[InlineData(100)]
+		[InlineData(1000)]
+		public override Task ReturnsNonEmptyNativeBoundingBox(int size)
+		{
+			var webView = new WebViewStub { Width = size, Height = size };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(webView);
+				var wrapper = Assert.IsType<WrapperView>(webView.ToPlatform());
+
+				// Give the wrapper a layout slot independent of the test window's client area.
+				var host = new WBorder { Width = size, Height = size, Child = wrapper };
+				return AttachAndRun(host, () =>
+				{
+					var expectedSize = new Size(size, size);
+					AssertWithinTolerance(expectedSize, handler.GetDesiredSize(size, size));
+					handler.PlatformArrange(new Rect(0, 0, size, size));
+
+					AssertWithinTolerance(expectedSize, wrapper.GetBoundingBox().Size);
+					AssertWithinTolerance(expectedSize, handler.PlatformView.GetBoundingBox().Size);
+				});
+			});
+		}
+
+		[Fact]
+		public Task SettingShadowAfterNavigationKeepsWebViewWorking() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var webView = new WebViewStub { Width = 160, Height = 120 };
+
+				return AttachAndRun(webView, async handler =>
+				{
+					var navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+					webView.NavigatedDelegate = (_, _, result) => navigated.TrySetResult(result);
+					webView.Source = new HtmlWebViewSourceStub { Html = "<title>shadow test</title>" };
+					handler.UpdateValue(nameof(IWebView.Source));
+					Assert.Equal(WebNavigationResult.Success, await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+
+					var platformView = handler.PlatformView;
+					var parent = platformView.Parent;
+					webView.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Radius = 10, Opacity = 1 };
+					handler.UpdateValue(nameof(IView.Shadow));
+
+					var wrapper = Assert.IsType<WrapperView>(platformView.Parent);
+					Assert.Same(parent, wrapper);
+					Assert.Same(webView.Shadow, wrapper.Shadow);
+					Assert.Equal("\"shadow test\"", await platformView.CoreWebView2.ExecuteScriptAsync("document.title"));
+				});
+			});
+
+		[Fact]
+		public Task ReloadWithoutSourceIsANoOp() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var webView = new WebViewStub();
+
+				return AttachAndRun(webView, handler =>
+				{
+					Assert.Null(handler.PlatformView.CoreWebView2);
+					var navigationEvent = handler.CurrentNavigationEvent;
+
+					handler.Invoke(nameof(IWebView.Reload), null);
+
+					Assert.Null(handler.PlatformView.CoreWebView2);
+					Assert.Equal(navigationEvent, handler.CurrentNavigationEvent);
+				});
+			});
+
 		[Theory(DisplayName = "IsUriWithLocalScheme classifies URLs by parsed host")]
 		[InlineData("https://appdir/index.html", true)]        // exact appdir host
 		[InlineData("https://appdir/", true)]                   // appdir root
