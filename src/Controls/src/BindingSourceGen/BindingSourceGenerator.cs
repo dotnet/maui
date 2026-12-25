@@ -308,7 +308,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		bool hasTerminalCast = false;
 		while (expression is not null)
 		{
-			if (expression is IdentifierNameSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
+			if (expression is IdentifierNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
 			{
 				var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
 				var targetType = symbol switch
@@ -328,7 +329,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 						: valueType;
 					isWritable = targetType is not null
 						&& semanticModel.Compilation.ClassifyConversion(assignedType, targetType).IsImplicit
-						&& (symbol is not IPropertySymbol { IsIndexer: true } || symbol.IsSetterAccessible());
+						&& (symbol is not IPropertySymbol { IsIndexer: true } || symbol.IsSetterAccessible())
+						&& HasWritableReceiver(semanticModel.GetOperation(expression));
 				}
 
 				return new SetterOptions(isWritable, acceptsNull);
@@ -337,9 +339,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			hasTerminalCast |= expression is CastExpressionSyntax || expression.IsKind(SyntaxKind.AsExpression);
 			expression = expression switch
 			{
-				MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
 				ConditionalAccessExpressionSyntax conditionalAccess => conditionalAccess.WhenNotNull,
-				MemberBindingExpressionSyntax memberBinding => memberBinding.Name,
 				BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => binary.Left,
 				CastExpressionSyntax cast => cast.Expression,
 				ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
@@ -357,5 +357,36 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				IFieldSymbol fieldSymbol => !fieldSymbol.IsReadOnly,
 				_ => true,
 			};
+
+		static bool HasWritableReceiver(IOperation? target)
+		{
+			for (var receiver = GetReceiver(target); receiver?.Type?.IsValueType == true; receiver = GetReceiver(receiver))
+			{
+				if (receiver is IFieldReferenceOperation { Field.IsReadOnly: true }
+					or IPropertyReferenceOperation { Property.SetMethod: null or { IsInitOnly: true } }
+					|| receiver is IPropertyReferenceOperation { Property.IsIndexer: true } indexer && !indexer.Property.IsSetterAccessible())
+					return false;
+			}
+
+			return true;
+
+			static IOperation? GetReceiver(IOperation? operation) => operation switch
+			{
+				IMemberReferenceOperation member => member.Instance,
+				IArrayElementReferenceOperation element => element.ArrayReference,
+				IConditionalAccessInstanceOperation instance => GetConditionalReceiver(instance),
+				_ => null,
+			};
+
+			static IOperation? GetConditionalReceiver(IOperation instance)
+			{
+				for (var parent = instance.Parent; parent is not null; parent = parent.Parent)
+				{
+					if (parent is IConditionalAccessOperation conditional)
+						return conditional.Operation;
+				}
+				return null;
+			}
+		}
 	}
 }
