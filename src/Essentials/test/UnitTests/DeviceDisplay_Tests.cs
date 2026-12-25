@@ -364,7 +364,7 @@ namespace Tests
 
 			public int GetMainDisplayInfoCount { get; private set; }
 
-			internal void RaiseDisplayChanged(DisplayInfo info) => OnMainDisplayInfoChanged(new(info));
+			internal void RaiseDisplayChanged(DisplayInfo info) => OnMainDisplayInfoChanged(info);
 
 			event EventHandler<DisplayInfoChangedEventArgs> IDeviceDisplay.MainDisplayInfoChanged
 			{
