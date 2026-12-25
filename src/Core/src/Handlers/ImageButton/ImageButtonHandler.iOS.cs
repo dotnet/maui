@@ -134,7 +134,9 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				// A framework gradient is shaped for the rendering mode it was created under.
-				if (hadMask != imageButton.HasCornerMask() && imageButton.HasBackgroundLayer())
+				if (hadMask != imageButton.HasCornerMask() &&
+					buttonStroke is IImageButton { Background: GradientPaint } &&
+					imageButton.HasGradientBackgroundLayer())
 					handler.UpdateValue(nameof(IView.Background));
 			}
 			else

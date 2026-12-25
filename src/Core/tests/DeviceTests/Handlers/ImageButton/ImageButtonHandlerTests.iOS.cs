@@ -2441,6 +2441,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ImageBackgroundIsNotRemappedWhenSwitchingCornerMask()
+		{
+			var source = new FileImageSourceStub("red.png");
+			var mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageButtonHandler.Mapper);
+			int backgroundMaps = 0;
+			mapper.AppendToMapping(nameof(IView.Background), (_, _) => backgroundMaps++);
+			var imageButton = new ImageButtonStub { CornerRadius = 10, PropertyMapperOverrides = mapper };
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(imageButton);
+				var platformView = handler.PlatformView;
+				var provider = handler.Services.GetRequiredService<IImageSourceServiceProvider>();
+				await platformView.UpdateBackgroundImageSourceAsync(source, provider);
+				imageButton.Background = new ImageSourcePaint(source);
+
+				var background = Assert.Single(platformView.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer");
+				var initialMaps = backgroundMaps;
+				imageButton.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.NotNull(platformView.Layer.Mask);
+				imageButton.CornerRadius = 10;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Null(platformView.Layer.Mask);
+
+				Assert.Equal(initialMaps, backgroundMaps);
+				Assert.Same(background, Assert.Single(platformView.Layer.Sublayers!, layer => layer.Name == "MauiBackgroundLayer"));
+			});
+		}
+
+		[Fact]
 		public async Task GradientRefreshesWhenSwitchingCornerMask()
 		{
 			var imageButton = new ImageButtonStub

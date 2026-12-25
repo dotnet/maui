@@ -286,7 +286,7 @@ namespace Microsoft.Maui.Handlers
 
 			// A framework gradient is shaped for the rendering mode it was created under: rounded and bordered
 			// with a single layer radius, square and borderless under a corner mask.
-			if (platformView.UpdateCornerRadiusAndDetectMaskChange(buttonStroke) && platformView.HasBackgroundLayer())
+			if (platformView.UpdateCornerRadiusAndDetectMaskChange(buttonStroke) && platformView.HasGradientBackgroundLayer())
 				handler.UpdateValue(nameof(IView.Background));
 		}
 
