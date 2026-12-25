@@ -120,7 +120,7 @@ namespace Microsoft.Maui.Controls
 
 			if (fill is not null)
 			{
-				SetInheritedBindingContext(fill, BindingContext);
+				BrushBindingContext.Apply(fill, this, FillProperty);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
 				TrackWeakEventProxy(_fillProxy);
@@ -144,7 +144,7 @@ namespace Microsoft.Maui.Controls
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(fill, null);
+				BrushBindingContext.Release(fill, this, FillProperty);
 				_fillProxy?.Detach();
 			}
 		}

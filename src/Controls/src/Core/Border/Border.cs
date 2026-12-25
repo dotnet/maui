@@ -157,7 +157,7 @@ namespace Microsoft.Maui.Controls
 
 			if (stroke is not null)
 			{
-				SetInheritedBindingContext(stroke, BindingContext);
+				BrushBindingContext.Apply(stroke, this, StrokeProperty);
 				_strokeProxy ??= new(observeGradientInvalidation: false);
 				_strokeChanged ??= OnStrokePropertyChanged;
 				TrackWeakEventProxy(_strokeProxy);
@@ -179,7 +179,7 @@ namespace Microsoft.Maui.Controls
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(stroke, null);
+				BrushBindingContext.Release(stroke, this, StrokeProperty);
 				_strokeProxy?.Detach();
 			}
 		}
