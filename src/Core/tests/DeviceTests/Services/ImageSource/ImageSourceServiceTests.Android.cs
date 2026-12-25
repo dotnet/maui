@@ -33,7 +33,7 @@ namespace Microsoft.Maui.DeviceTests
 			// get an image
 			var result1 = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
 			var drawable1 = result1.Value;
-			var bitmapDrawable1 = Assert.IsType<BitmapDrawable>(drawable1);
+			var bitmapDrawable1 = Assert.IsType<BitmapDrawable>(drawable1.UnwrapDrawable());
 			var bitmap1 = bitmapDrawable1.Bitmap;
 
 			// try collect it
@@ -43,7 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 			// get the image again
 			var result2 = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
 			var drawable2 = result2.Value;
-			var bitmapDrawable2 = Assert.IsType<BitmapDrawable>(drawable2);
+			var bitmapDrawable2 = Assert.IsType<BitmapDrawable>(drawable2.UnwrapDrawable());
 			var bitmap2 = bitmapDrawable2.Bitmap;
 
 			// make sure it was NOT collected and we got the same image
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.DeviceTests
 		static async Task<Bitmap> LoadAndDisposeBitmapAsync(FileImageSourceService service, FileImageSourceStub imageSource)
 		{
 			var result = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
-			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value);
+			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value.UnwrapDrawable());
 			var bitmap = bitmapDrawable.Bitmap;
 			result.Dispose();
 			return bitmap;

@@ -31,10 +31,11 @@ namespace Microsoft.Maui.Controls.Platform
 		VisualElement? _element;
 		TappedEventHandler? _tappedEventHandler;
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
-		PointerEventHandler? _pgrPointerWheelChangedHandler;
-
-		// Text input controls and selectable text mark Tapped/DoubleTapped as handled, so listen for handled events too.
-		bool ReceivesHandledTapEvents => _control is TextBox || (_control is TextBlock && Element is Label { IsTextSelectable: true });
+		PointerEventHandler? _handledPanPointerPressedHandler;
+		PointerEventHandler? _handledPanPointerReleasedHandler;
+		PointerEventHandler? _recoveredPanPointerCanceledHandler;
+		PointerEventHandler? _recoveredPanPointerCaptureLostHandler;
+		HashSet<uint>? _recoveredPanPointers;
 		LongPressGestureHandler? _longPressGestureHandler;
 
 		SubscriptionFlags _subscriptionFlags = SubscriptionFlags.None;
@@ -86,6 +87,8 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				ClearContainerEventHandlers();
+				// Recognizer refreshes keep the same container, so an in-progress recovered pan must survive them.
+				ClearRecoveredPanPointers();
 
 				_container = value;
 
@@ -149,7 +152,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var view = Element as View;
-			var gestures = view?.GestureRecognizersOrEmpty;
+			var gestures = view?.GestureRecognizers;
 
 			if (gestures is null)
 			{
@@ -364,7 +367,7 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					_subscriptionFlags &= ~SubscriptionFlags.ContainerTapAndRightTabEventSubscribed;
 
-					if (_tappedEventHandler is not null)
+					if (_control is TextBox)
 					{
 						_container.RemoveHandler(FrameworkElement.TappedEvent, _tappedEventHandler);
 						_tappedEventHandler = null;
@@ -381,7 +384,7 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					_subscriptionFlags &= ~SubscriptionFlags.ContainerDoubleTapEventSubscribed;
 
-					if (_doubleTappedEventHandler is not null)
+					if (_control is TextBox)
 					{
 						_container.RemoveHandler(FrameworkElement.DoubleTappedEvent, _doubleTappedEventHandler);
 						_doubleTappedEventHandler = null;
@@ -401,12 +404,6 @@ namespace Microsoft.Maui.Controls.Platform
 					_container.PointerMoved -= OnPgrPointerMoved;
 					_container.PointerPressed -= OnPgrPointerPressed;
 					_container.PointerReleased -= OnPgrPointerReleased;
-
-					if (_pgrPointerWheelChangedHandler is not null)
-					{
-						_container.RemoveHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler);
-						_pgrPointerWheelChangedHandler = null;
-					}
 				}
 
 				if ((_subscriptionFlags & SubscriptionFlags.ContainerManipulationAndPointerEventsSubscribed) != 0)
@@ -417,6 +414,22 @@ namespace Microsoft.Maui.Controls.Platform
 					_container.ManipulationStarted -= OnManipulationStarted;
 					_container.ManipulationCompleted -= OnManipulationCompleted;
 					_container.PointerCanceled -= OnPointerCanceled;
+
+					if (_handledPanPointerPressedHandler is not null && _handledPanPointerReleasedHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler);
+						_container.RemoveHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler);
+						_handledPanPointerPressedHandler = null;
+						_handledPanPointerReleasedHandler = null;
+					}
+
+					if (_recoveredPanPointerCanceledHandler is not null && _recoveredPanPointerCaptureLostHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerCanceledEvent, _recoveredPanPointerCanceledHandler);
+						_container.RemoveHandler(UIElement.PointerCaptureLostEvent, _recoveredPanPointerCaptureLostHandler);
+						_recoveredPanPointerCanceledHandler = null;
+						_recoveredPanPointerCaptureLostHandler = null;
+					}
 				}
 
 				if (Element is View && ElementGestureRecognizers is { } gestureRecognizers)
@@ -510,7 +523,7 @@ namespace Microsoft.Maui.Controls.Platform
 						return;
 					}
 
-					IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(recognizer =>
+					IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer =>
 						recognizer.NumberOfTapsRequired == 1 &&
 						(recognizer.Buttons & ButtonsMask.Primary) == ButtonsMask.Primary);
 
@@ -586,7 +599,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isSwiping = true;
 
-			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
+			foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
 			{
 				((ISwipeGestureController)recognizer).SendSwipe(view, e.Cumulative.Translation.X, e.Cumulative.Translation.Y);
 				e.Handled = true;
@@ -602,7 +615,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_isPanning = true;
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (!_wasPanGestureStartedSent)
 				{
@@ -625,7 +638,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				global::Windows.Foundation.Point translationPoint = container.TransformToVisual(Container).TransformPoint(e.Position);
 				var scaleOriginPoint = new Point(translationPoint.X / view.Width, translationPoint.Y / view.Height);
-				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
+				IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
 
 				foreach (IPinchGestureController recognizer in pinchGestures)
 				{
@@ -654,6 +667,7 @@ namespace Microsoft.Maui.Controls.Platform
 			PanComplete(true);
 
 			_fingers.Clear();
+			_recoveredPanPointers?.Clear();
 		}
 
 		void OnManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
@@ -687,6 +701,7 @@ namespace Microsoft.Maui.Controls.Platform
 			PanComplete(false);
 
 			_fingers.Clear();
+			_recoveredPanPointers?.Clear();
 		}
 
 		void OnPointerExited(object sender, PointerRoutedEventArgs e)
@@ -695,7 +710,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (!_isPanning && !_isPinching && !_isSwiping)
 			{
-				_fingers.Remove(e.Pointer.PointerId);
+				ForgetPanPointer(e.Pointer.PointerId);
 			}
 		}
 
@@ -713,7 +728,65 @@ namespace Microsoft.Maui.Controls.Platform
 			SwipeComplete(true);
 			PanComplete(true);
 
-			_fingers.Remove(e.Pointer.PointerId);
+			ForgetPanPointer(e.Pointer.PointerId);
+		}
+
+		void ForgetPanPointer(uint id)
+		{
+			_fingers.Remove(id);
+			_recoveredPanPointers?.Remove(id);
+		}
+
+		void OnHandledPanPointerPressed(object sender, PointerRoutedEventArgs e)
+		{
+			uint id = e.Pointer.PointerId;
+			if (e.Handled && !_fingers.Contains(id) &&
+				IsInsideCollectionViewItem(_container, e.OriginalSource, out var itemHost, includeGridViewItems: true) &&
+				itemHost is ListViewBase)
+			{
+				OnPointerPressed(sender, e);
+				(_recoveredPanPointers ??= new()).Add(id);
+			}
+		}
+
+		void OnHandledPanPointerReleased(object sender, PointerRoutedEventArgs e)
+		{
+			if (e.Handled && _recoveredPanPointers?.Contains(e.Pointer.PointerId) == true)
+			{
+				OnPointerReleased(sender, e);
+			}
+		}
+
+		void ClearRecoveredPanPointers()
+		{
+			if (_recoveredPanPointers is { Count: > 0 } recoveredPointers)
+			{
+				foreach (uint id in recoveredPointers)
+				{
+					_fingers.Remove(id);
+				}
+				recoveredPointers.Clear();
+			}
+		}
+
+		void OnRecoveredPanPointerCanceled(object sender, PointerRoutedEventArgs e)
+		{
+			if (_recoveredPanPointers?.Remove(e.Pointer.PointerId) == true)
+			{
+				PanComplete(false);
+				_fingers.Remove(e.Pointer.PointerId);
+			}
+		}
+
+		void OnRecoveredPanPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+		{
+			// Capture can change owners mid-drag. Read the latest point, not the captured pointer's state.
+			uint id = e.Pointer.PointerId;
+			if (_recoveredPanPointers?.Contains(id) == true &&
+				e.GetCurrentPoint(null) is { } point && point.PointerId == id && !point.IsInContact)
+			{
+				OnRecoveredPanPointerCanceled(sender, e);
+			}
 		}
 
 		void OnPgrPointerEntered(object sender, PointerRoutedEventArgs e)
@@ -745,34 +818,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnPgrPointerReleased(object sender, PointerRoutedEventArgs e)
 			=> HandlePgrPointerButtonAction(sender, e, false);
-
-		void OnPgrPointerWheelChanged(object sender, PointerRoutedEventArgs e)
-		{
-			if (!ElementGestureRecognizers.HasAnyGesturesFor<PointerGestureRecognizer>(static recognizer => recognizer.HasPointerWheelChangedSubscribers))
-			{
-				return;
-			}
-
-			var properties = e.GetCurrentPoint(sender as UIElement ?? _container)?.Properties;
-			if (properties is null || properties.MouseWheelDelta == 0)
-			{
-				return;
-			}
-
-			double delta = properties.MouseWheelDelta;
-			double deltaX = properties.IsHorizontalMouseWheel ? delta : 0;
-			double deltaY = properties.IsHorizontalMouseWheel ? 0 : delta;
-
-			bool handled = false;
-			HandlePgrPointerEvent(e, (view, recognizer)
-				=> handled |= recognizer.SendPointerWheelChanged(view, (relativeTo)
-					=> GetPosition(relativeTo, e), _control is null ? null : new PlatformPointerEventArgs(_control, e), deltaX, deltaY));
-
-			if (handled)
-			{
-				e.Handled = true;
-			}
-		}
 
 		void HandlePgrPointerButtonAction(object sender, PointerRoutedEventArgs e, bool isPressed)
 		{
@@ -917,7 +962,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (Element is SelectableItemsView &&
-				IsTapOnCollectionViewItem(_control, e.OriginalSource, out var tappedCollectionView) &&
+				IsInsideCollectionViewItem(_control, e.OriginalSource, out var tappedCollectionView) &&
 				!ReferenceEquals(tappedCollectionView, _control))
 			{
 				e.SetHandled(true);
@@ -945,7 +990,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
+			IEnumerable<TapGestureRecognizer> tapGestures = view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(ValidateGesture);
 			ProcessGestureRecognizers(tapGestures);
 
 			bool ProcessGestureRecognizers(IEnumerable<TapGestureRecognizer>? tapGestures)
@@ -1022,7 +1067,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (success)
 			{
-				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
+				foreach (SwipeGestureRecognizer recognizer in view.GestureRecognizers.GetGesturesFor<SwipeGestureRecognizer>())
 				{
 					((ISwipeGestureController)recognizer).DetectSwipe(view, recognizer.Direction);
 				}
@@ -1038,7 +1083,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			foreach (IPanGestureController recognizer in view.GestureRecognizersOrEmpty.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
+			foreach (IPanGestureController recognizer in view.GestureRecognizers.GetGesturesFor<PanGestureRecognizer>().Where(g => g.TouchPoints == _fingers.Count))
 			{
 				if (success)
 				{
@@ -1061,7 +1106,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizersOrEmpty.GetGesturesFor<PinchGestureRecognizer>();
+			IEnumerable<PinchGestureRecognizer> pinchGestures = view.GestureRecognizers.GetGesturesFor<PinchGestureRecognizer>();
 			foreach (IPinchGestureController recognizer in pinchGestures)
 			{
 				if (success)
@@ -1079,7 +1124,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDropGestureRecognizers()
 		{
-			if (_container is null || Element is not View view || view.GestureRecognizersOrEmpty is not IList<IGestureRecognizer> gestures)
+			if (_container is null || Element is not View view || view.GestureRecognizers is not IList<IGestureRecognizer> gestures)
 			{
 				return;
 			}
@@ -1120,7 +1165,7 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdatingGestureRecognizers()
 		{
 			var view = Element as View;
-			IList<IGestureRecognizer>? gestures = view?.GestureRecognizersOrEmpty;
+			IList<IGestureRecognizer>? gestures = view?.GestureRecognizers;
 
 			if (_container is null || gestures is null)
 			{
@@ -1173,7 +1218,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_subscriptionFlags |= SubscriptionFlags.ContainerTapAndRightTabEventSubscribed;
 
-				if (ReceivesHandledTapEvents)
+				if (_control is TextBox)
 				{
 					_tappedEventHandler = new TappedEventHandler(OnTap);
 					_container.AddHandler(FrameworkElement.TappedEvent, _tappedEventHandler, true);
@@ -1204,7 +1249,7 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_subscriptionFlags |= SubscriptionFlags.ContainerDoubleTapEventSubscribed;
 
-				if (ReceivesHandledTapEvents)
+				if (_control is TextBox)
 				{
 					_doubleTappedEventHandler = new DoubleTappedEventHandler(OnTap);
 					_container.AddHandler(FrameworkElement.DoubleTappedEvent, _doubleTappedEventHandler, true);
@@ -1233,6 +1278,11 @@ namespace Microsoft.Maui.Controls.Platform
 			bool hasSwipeGesture = gestures.HasAnyGesturesFor<SwipeGestureRecognizer>();
 			bool hasPinchGesture = gestures.HasAnyGesturesFor<PinchGestureRecognizer>();
 			bool hasPanGesture = gestures.HasAnyGesturesFor<PanGestureRecognizer>();
+
+			if (!hasPanGesture)
+			{
+				ClearRecoveredPanPointers();
+			}
 
 			if (!hasSwipeGesture && !hasPinchGesture && !hasPanGesture)
 			{
@@ -1273,6 +1323,19 @@ namespace Microsoft.Maui.Controls.Platform
 			_container.ManipulationStarted += OnManipulationStarted;
 			_container.ManipulationCompleted += OnManipulationCompleted;
 			_container.PointerCanceled += OnPointerCanceled;
+
+			if (hasPanGesture)
+			{
+				// Legacy item rows can handle pointer events before the parent sees them.
+				_handledPanPointerPressedHandler = OnHandledPanPointerPressed;
+				_handledPanPointerReleasedHandler = OnHandledPanPointerReleased;
+				_recoveredPanPointerCanceledHandler = OnRecoveredPanPointerCanceled;
+				_recoveredPanPointerCaptureLostHandler = OnRecoveredPanPointerCaptureLost;
+				_container.AddHandler(UIElement.PointerPressedEvent, _handledPanPointerPressedHandler, true);
+				_container.AddHandler(UIElement.PointerReleasedEvent, _handledPanPointerReleasedHandler, true);
+				_container.AddHandler(UIElement.PointerCanceledEvent, _recoveredPanPointerCanceledHandler, true);
+				_container.AddHandler(UIElement.PointerCaptureLostEvent, _recoveredPanPointerCaptureLostHandler, true);
+			}
 		}
 
 		void SubscribePointerEvents(FrameworkElement container)
@@ -1284,16 +1347,12 @@ namespace Microsoft.Maui.Controls.Platform
 			container.PointerMoved += OnPgrPointerMoved;
 			container.PointerPressed += OnPgrPointerPressed;
 			container.PointerReleased += OnPgrPointerReleased;
-
-			// Scrollable controls can mark wheel input as handled before it reaches instance handlers.
-			_pgrPointerWheelChangedHandler ??= OnPgrPointerWheelChanged;
-			container.AddHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler, true);
 		}
 
 		void HandleTapped(object sender, TappedRoutedEventArgs tappedRoutedEventArgs)
 		{
 			if (Element is not SelectableItemsView ||
-				IsTapOnCollectionViewItem(sender as FrameworkElement, tappedRoutedEventArgs.OriginalSource, out _))
+				IsInsideCollectionViewItem(sender as FrameworkElement, tappedRoutedEventArgs.OriginalSource, out _))
 			{
 				tappedRoutedEventArgs.Handled = true;
 			}
@@ -1302,13 +1361,14 @@ namespace Microsoft.Maui.Controls.Platform
 		void HandleDoubleTapped(object sender, DoubleTappedRoutedEventArgs doubleTappedRoutedEventArgs)
 		{
 			if (Element is not SelectableItemsView ||
-				IsTapOnCollectionViewItem(sender as FrameworkElement, doubleTappedRoutedEventArgs.OriginalSource, out _))
+				IsInsideCollectionViewItem(sender as FrameworkElement, doubleTappedRoutedEventArgs.OriginalSource, out _))
 			{
 				doubleTappedRoutedEventArgs.Handled = true;
 			}
 		}
 
-		static bool IsTapOnCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView)
+		static bool IsInsideCollectionViewItem(FrameworkElement? control, object? originalSource, out FrameworkElement? tappedCollectionView,
+			bool includeGridViewItems = false)
 		{
 			tappedCollectionView = null;
 			if (control is null || originalSource is not DependencyObject source)
@@ -1329,7 +1389,7 @@ namespace Microsoft.Maui.Controls.Platform
 					return isInsideItem;
 				}
 
-				if (current is ItemContainer or ListViewItem)
+				if (current is ItemContainer or ListViewItem || (includeGridViewItems && current is GridViewItem))
 				{
 					isInsideItem = true;
 				}
@@ -1364,13 +1424,6 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (e.PropertyName == SelectableItemsView.SelectionModeProperty.PropertyName)
 			{
-				UpdatingGestureRecognizers();
-				return;
-			}
-
-			if (e.PropertyName == Label.IsTextSelectableProperty.PropertyName && _control is TextBlock)
-			{
-				// Selectable text marks Tapped/DoubleTapped as handled, so the subscriptions have to be rebuilt.
 				UpdatingGestureRecognizers();
 				return;
 			}
