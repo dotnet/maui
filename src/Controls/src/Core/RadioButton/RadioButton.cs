@@ -156,7 +156,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>. This is a bindable property.</summary>
-		[BindableProperty<int>]
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty = BorderElement.CornerRadiusProperty;
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>. This is a bindable property.</summary>
@@ -318,11 +318,16 @@ namespace Microsoft.Maui.Controls
 		/// Gets or sets the corner radius of the radio button border.
 		/// This is a bindable property.
 		/// </summary>
-		/// <value>The corner radius in device-independent units. The default is -1, which indicates the platform default.</value>
-		public int CornerRadius
+		/// <value>
+		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
+		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
+		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
+		/// A negative corner uses the platform default for that corner.
+		/// </value>
+		public CornerRadius CornerRadius
 		{
-			get { return GetValue((BindableProperty<int>)CornerRadiusProperty); }
-			set { SetValue((BindableProperty<int>)CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -397,7 +402,9 @@ namespace Microsoft.Maui.Controls
 		public virtual string UpdateFormsText(string source, TextTransform textTransform)
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
-		int IBorderElement.CornerRadiusDefaultValue => (int)BorderElement.CornerRadiusProperty.DefaultValue;
+		int IBorderElement.CornerRadius => (int)CornerRadius.TopLeft;
+
+		int IBorderElement.CornerRadiusDefaultValue => (int)((CornerRadius)BorderElement.CornerRadiusProperty.DefaultValue).TopLeft;
 
 		Color IBorderElement.BorderColorDefaultValue => (Color)BorderElement.BorderColorProperty.DefaultValue;
 
@@ -782,7 +789,7 @@ namespace Microsoft.Maui.Controls
 
 		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
 
-		int IButtonStroke.CornerRadius => GetValue((BindableProperty<int>)CornerRadiusProperty);
+		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
 
 		bool IRadioButton.IsChecked
 		{
@@ -820,7 +827,7 @@ namespace Microsoft.Maui.Controls
 			{
 				return new RoundRectangle
 				{
-					CornerRadius = (int)value,
+					CornerRadius = ((CornerRadius)value).WithPlatformDefault(0),
 				};
 			}
 

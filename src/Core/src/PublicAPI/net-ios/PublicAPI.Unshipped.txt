@@ -133,3 +133,5 @@ virtual Microsoft.Maui.Handlers.SearchBarHandler.CancelBulkMappingOnAttachmentCh
 override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
 static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
+Microsoft.Maui.IButtonStroke.CornerRadius.get -> Microsoft.Maui.CornerRadius
+*REMOVED*Microsoft.Maui.IButtonStroke.CornerRadius.get -> int

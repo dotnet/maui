@@ -1494,7 +1494,7 @@ namespace Microsoft.Maui.DeviceTests
 					out var mask));
 				Assert.NotNull(ripple);
 
-				var expectedRadius = button.GetStrokeProperties(platformView.Context!, false).Radius;
+				var expectedRadius = button.GetStrokeProperties(platformView.Context!, false).Radius.TopLeft;
 				Assert.Equal(expectedRadius, background.CornerRadius, 1);
 				Assert.Equal(expectedRadius, stroke.CornerRadius, 1);
 				Assert.Equal(expectedRadius, mask.CornerRadius, 1);
