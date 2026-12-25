@@ -47,43 +47,6 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	internal ScrollViewer? ScrollViewerControl => _scrollViewer;
 	internal event Action<int>? ContainerPrepared;
 
-	/// <summary>
-	/// Brings the item at <paramref name="index"/> into view like <see cref="UI.Xaml.Controls.ItemsView.StartBringItemIntoView(int, BringIntoViewOptions)"/>.
-	/// </summary>
-	/// <remarks>
-	/// When the target container is recycled during its layout pass, WinAppSDK 2.7's
-	/// ItemsView.GetElementIndex restarts its ancestor walk at the same container and never returns.
-	/// This template has no ScrollView part, so ItemsView's own anchoring does not apply and the
-	/// remaining steps can be done here, reading the index from the repeater directly.
-	/// </remarks>
-	internal void BringItemIntoView(int index, BringIntoViewOptions options)
-	{
-		if (ItemsRepeaterControl is not { ItemsSourceView: { } source } repeater || index < 0 || index >= source.Count)
-		{
-			// Let ItemsView report a missing repeater, source or an invalid index.
-			StartBringItemIntoView(index, options);
-			return;
-		}
-
-		var element = repeater.GetOrCreateElement(index);
-		element.UpdateLayout();
-
-		if (repeater.ItemsSourceView is not { } updatedSource || index >= updatedSource.Count)
-			return;
-
-		if (repeater.GetElementIndex(element) != index)
-		{
-			// The element was recycled during the layout; the replacement is already positioned.
-			element = repeater.GetOrCreateElement(index);
-			if (repeater.GetElementIndex(element) != index)
-				return;
-
-			options.AnimationDesired = false;
-		}
-
-		element.StartBringIntoView(options);
-	}
-
 	public MauiItemsView()
 	{
 		Template = (WControlTemplate)WApp.Current.Resources["MauiItemsViewTemplate"];
@@ -217,36 +180,34 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 	}
 
 	/// <summary>Sets the empty view content and its MAUI view counterpart.</summary>
-	public void SetEmptyView(FrameworkElement emptyView, View mauiEmptyView)
+	public void SetEmptyView(FrameworkElement? emptyView, View? mauiEmptyView)
 	{
-		_emptyView = emptyView;
 		_mauiEmptyView = mauiEmptyView;
-
-		if (_emptyViewContentControl is not null)
-		{
-			_emptyViewContentControl.Content = emptyView;
-		}
+		SetSupplementaryContent(ref _emptyView, _emptyViewContentControl, emptyView);
 	}
 
 	/// <summary>Sets the header content.</summary>
-	internal void SetHeader(FrameworkElement header)
-	{
-		_header = header;
-
-		if (_headerContentControl is not null)
-		{
-			_headerContentControl.Content = header;
-		}
-	}
+	internal void SetHeader(FrameworkElement? header) =>
+		SetSupplementaryContent(ref _header, _headerContentControl, header);
 
 	/// <summary>Sets the footer content.</summary>
-	internal void SetFooter(FrameworkElement footer)
-	{
-		_footer = footer;
+	internal void SetFooter(FrameworkElement? footer) =>
+		SetSupplementaryContent(ref _footer, _footerContentControl, footer);
 
-		if (_footerContentControl is not null)
+	static void SetSupplementaryContent(ref FrameworkElement? current, ContentControl? contentControl, FrameworkElement? next)
+	{
+		var previous = current;
+		current = next;
+
+		if (contentControl is not null)
 		{
-			_footerContentControl.Content = footer;
+			contentControl.Content = next;
+		}
+
+		if (!ReferenceEquals(previous, next))
+		{
+			// A detached panel still owns its child. Release it so the same view can be hosted again.
+			ElementWrapper.ReleaseViewHost(previous);
 		}
 	}
 
@@ -262,9 +223,9 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		// Override it again here so it stays null regardless of template application order.
 		ItemTransitionProvider = null;
 
-		_emptyViewContentControl = GetTemplateChild("EmptyViewContentControl") as ContentControl;
-		_headerContentControl = GetTemplateChild("HeaderContentControl") as ContentControl;
-		_footerContentControl = GetTemplateChild("FooterContentControl") as ContentControl;
+		UpdateContentHost(ref _emptyViewContentControl, "EmptyViewContentControl", _emptyView);
+		UpdateContentHost(ref _headerContentControl, "HeaderContentControl", _header);
+		UpdateContentHost(ref _footerContentControl, "FooterContentControl", _footer);
 		_containerPanel = GetTemplateChild("PART_ContainerStack") as WStackPanel;
 		_itemsRepeater = GetTemplateChild("PART_ItemsRepeater") as FrameworkElement;
 		_scrollViewer = GetTemplateChild("PART_ScrollViewer") as ScrollViewer;
@@ -311,6 +272,17 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		// allocates a Storyboard + 2 DoubleAnimations per drag gesture; caching one instance
 		// avoids the repeated allocations.
 		InitInsertionFadeStoryboard();
+	}
+
+	void UpdateContentHost(ref ContentControl? host, string templatePart, FrameworkElement? content)
+	{
+		var newHost = GetTemplateChild(templatePart) as ContentControl;
+		if (content is not null && host is not null && !ReferenceEquals(host, newHost) && ReferenceEquals(host.Content, content))
+		{
+			host.Content = null;
+		}
+
+		host = newHost;
 	}
 
 	void ItemsRepeater_AutomationElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)
