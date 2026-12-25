@@ -1,106 +1,68 @@
 #nullable disable
 using System;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A control that can edit multiple lines of text.</summary>
-#if ANDROID
-	[EditorHandler]
-#else
-	[ElementHandler<EditorHandler>]
-#endif
 	public partial class Editor : InputView, IEditorController, ITextAlignmentElement, IElementConfiguration<Editor>, IEditor
 	{
-#if ANDROID
-		internal sealed class EditorHandlerAttribute : ElementHandlerAttribute
-		{
-			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
-			public override Type GetHandlerType()
-			{
-				if (RuntimeFeature.IsMaterial3Enabled)
-					return typeof(EditorHandler2);
-
-				return typeof(EditorHandler);
-			}
-		}
-#endif
-
 		/// <summary>Identifies the Text bindable property.</summary>
-		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
 		/// <inheritdoc cref="InputView.FontFamilyProperty"/>
-		[BindableProperty<string>]
 		public new static readonly BindableProperty FontFamilyProperty = InputView.FontFamilyProperty;
 
 		/// <inheritdoc cref="InputView.FontSizeProperty"/>
-		[BindableProperty<double>]
 		public new static readonly BindableProperty FontSizeProperty = InputView.FontSizeProperty;
 
 		/// <inheritdoc cref="InputView.FontAttributesProperty"/>
-		[BindableProperty<FontAttributes>]
 		public new static readonly BindableProperty FontAttributesProperty = InputView.FontAttributesProperty;
 
 		/// <inheritdoc cref="InputView.FontAutoScalingEnabledProperty"/>
-		[BindableProperty<bool>]
 		public new static readonly BindableProperty FontAutoScalingEnabledProperty = InputView.FontAutoScalingEnabledProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.TextColor"/> property.</summary>
-		[BindableProperty<Color>]
 		public new static readonly BindableProperty TextColorProperty = InputView.TextColorProperty;
 
 		/// <summary>Bindable property for character spacing in the editor text. This is a bindable property.</summary>
-		[BindableProperty<double>]
 		public new static readonly BindableProperty CharacterSpacingProperty = InputView.CharacterSpacingProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.Placeholder"/> property.</summary>
-		[BindableProperty<string>]
 		public new static readonly BindableProperty PlaceholderProperty = InputView.PlaceholderProperty;
 
 		/// <summary>Backing store for the <see cref="Microsoft.Maui.Controls.InputView.PlaceholderColor"/> property.</summary>
-		[BindableProperty<Color>]
 		public new static readonly BindableProperty PlaceholderColorProperty = InputView.PlaceholderColorProperty;
 
 		/// <inheritdoc cref="InputView.IsTextPredictionEnabledProperty"/>
-		[BindableProperty<bool>]
 		public new static readonly BindableProperty IsTextPredictionEnabledProperty = InputView.IsTextPredictionEnabledProperty;
 
 		/// <inheritdoc cref="InputView.CursorPositionProperty"/>
-		[BindableProperty<int>]
 		public new static readonly BindableProperty CursorPositionProperty = InputView.CursorPositionProperty;
 
 		/// <inheritdoc cref="InputView.SelectionLengthProperty"/>
-		[BindableProperty<int>]
 		public new static readonly BindableProperty SelectionLengthProperty = InputView.SelectionLengthProperty;
 
 		/// <summary>Bindable property for <see cref="AutoSize"/>.</summary>
-		[BindableProperty<EditorAutoSizeOption>]
-		public static readonly BindableProperty AutoSizeProperty = BindableProperty<EditorAutoSizeOption>.CreateCompatible(nameof(AutoSize), typeof(Editor), defaultValue: EditorAutoSizeOption.Disabled, propertyChanged: (bindable, oldValue, newValue)
+		public static readonly BindableProperty AutoSizeProperty = BindableProperty.Create(nameof(AutoSize), typeof(EditorAutoSizeOption), typeof(Editor), defaultValue: EditorAutoSizeOption.Disabled, propertyChanged: (bindable, oldValue, newValue)
 			=> ((Editor)bindable)?.UpdateAutoSizeOption());
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
-		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
-		[BindableProperty<TextAlignment>]
-		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(nameof(VerticalTextAlignment), typeof(Editor), TextAlignment.Start);
+		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty.Create(nameof(VerticalTextAlignment), typeof(TextAlignment), typeof(Editor), TextAlignment.Start);
 
 		/// <summary>Bindable property for <see cref="ReturnCommand"/>.</summary>
-		[BindableProperty<ICommand>]
-		public static readonly BindableProperty ReturnCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(ReturnCommand), typeof(Editor), default(ICommand));
+		public static readonly BindableProperty ReturnCommandProperty = BindableProperty.Create(nameof(ReturnCommand), typeof(ICommand), typeof(Editor), default(ICommand));
 
 		/// <summary>Bindable property for <see cref="ReturnCommandParameter"/>.</summary>
-		[BindableProperty<object>]
-		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(ReturnCommandParameter), typeof(Editor), default(object));
+		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty.Create(nameof(ReturnCommandParameter), typeof(object), typeof(Editor), default(object));
 
 		readonly Lazy<PlatformConfigurationRegistry<Editor>> _platformConfigurationRegistry;
 
@@ -109,8 +71,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Automatic resizing is turned off by default.</remarks>
 		public EditorAutoSizeOption AutoSize
 		{
-			get { return GetValue((BindableProperty<EditorAutoSizeOption>)AutoSizeProperty); }
-			set { SetValue((BindableProperty<EditorAutoSizeOption>)AutoSizeProperty, value); }
+			get { return (EditorAutoSizeOption)GetValue(AutoSizeProperty); }
+			set { SetValue(AutoSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -119,8 +81,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return GetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty); }
-			set { SetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty, value); }
+			get { return (TextAlignment)GetValue(HorizontalTextAlignmentProperty); }
+			set { SetValue(HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -129,8 +91,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return GetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty); }
-			set { SetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty, value); }
+			get { return (TextAlignment)GetValue(VerticalTextAlignmentProperty); }
+			set { SetValue(VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -139,8 +101,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand ReturnCommand
 		{
-			get => GetValue((BindableProperty<ICommand>)ReturnCommandProperty);
-			set => SetValue((BindableProperty<ICommand>)ReturnCommandProperty, value);
+			get => (ICommand)GetValue(ReturnCommandProperty);
+			set => SetValue(ReturnCommandProperty, value);
 		}
 
 		/// <summary>
@@ -282,12 +244,6 @@ namespace Microsoft.Maui.Controls
 				return width == otherWidth ||
 					(width - otherWidth) < double.Epsilon;
 			}
-		}
-
-		internal override bool TrySetValue(string text)
-		{
-			Text = text;
-			return true;
 		}
 	}
 }
