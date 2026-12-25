@@ -24,11 +24,12 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement(scrollUpButton);
 			App.WaitForElement(scrollDownButton);
 			App.Tap(scrollDownButton);
-			WaitForVisibleRow("Tom 99");
+			// Check rows near the ends so a clipped boundary row doesn't block the screenshot.
+			WaitForVisibleRow("Tom 98");
 			App.Tap(scrollUpButton);
-			WaitForVisibleRow("Kath 0");
+			WaitForVisibleRow("Steve 0");
 			App.Tap(scrollDownButton);
-			WaitForVisibleRow("Tom 99");
+			WaitForVisibleRow("Tom 98");
 			VerifyScreenshot();
 		}
 
