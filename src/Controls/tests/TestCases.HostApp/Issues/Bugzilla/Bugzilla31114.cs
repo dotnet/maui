@@ -17,7 +17,7 @@ public class Bugzilla31114 : TestContentPage
 	{
 
 		RefreshListCommand = new Command(LoadItemsFromCommand, CanRefreshList);
-		_listView = new ListView();
+		_listView = new ListView { AutomationId = "TaskList" };
 		_listView.ItemsSource = _items;
 		_listView.ItemTemplate = new DataTemplate(typeof(TaskItemTemplate));
 		_listView.RowHeight = 64;

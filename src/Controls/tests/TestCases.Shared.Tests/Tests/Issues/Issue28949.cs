@@ -19,7 +19,7 @@ public class Issue28949 : _IssuesUITest
 		App.WaitForElement("ToggleButton");
 		App.Tap("ToggleButton");
 		var spanRect = App.WaitForElement("Label").GetRect();
-		App.TapCoordinates(spanRect.X + 5, spanRect.Y + 5);
+		App.TapElementCoordinates(spanRect.X + 5, spanRect.Y + 5);
 		App.WaitForElement("Success");
 	}
 }

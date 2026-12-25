@@ -6,7 +6,7 @@ public class RadioButtonHandler2 : RadioButtonHandler
 {
 	protected override MaterialRadioButton CreatePlatformView()
 	{
-		return new MaterialRadioButton(MauiMaterialContextThemeWrapper.Create(Context))
+		return new MauiMaterialRadioButton(MauiMaterialContextThemeWrapper.Create(Context))
 		{
 			SoundEffectsEnabled = false
 		};

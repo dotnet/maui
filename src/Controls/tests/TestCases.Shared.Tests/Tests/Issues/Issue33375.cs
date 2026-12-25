@@ -19,15 +19,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement("TestCollectionView");
 			var statusLabel = App.WaitForElement("StatusLabel");
 			Assert.That(statusLabel.GetText(), Is.EqualTo("No swipe detected"));
-			var collectionView = App.FindElement("TestCollectionView");
-
 			// Scroll right in the CollectionView
-			App.DragCoordinates(
-				collectionView.GetRect().CenterX(),
-				collectionView.GetRect().CenterY(),
-				collectionView.GetRect().X + 50,
-				collectionView.GetRect().CenterY()
-			);
+			ScrollCollectionView(scrollRight: true);
 
 			App.WaitForElement("StatusLabel");
 			statusLabel = App.FindElement("StatusLabel");
@@ -35,17 +28,29 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 				"SwipeGestureRecognizer should not trigger when scrolling CollectionView");
 
 			// Scroll back left to original position
-			App.DragCoordinates(
-				collectionView.GetRect().X + 50,
-				collectionView.GetRect().CenterY(),
-				collectionView.GetRect().CenterX(),
-				collectionView.GetRect().CenterY()
-			);
+			ScrollCollectionView(scrollRight: false);
 
 			App.WaitForElement("StatusLabel");
 			statusLabel = App.FindElement("StatusLabel");
 			Assert.That(statusLabel.GetText(), Is.EqualTo("No swipe detected"),
 				"SwipeGestureRecognizer should not trigger when scrolling back");
+		}
+
+		void ScrollCollectionView(bool scrollRight)
+		{
+#if WINDOWS
+			if (scrollRight)
+				App.ScrollRight("TestCollectionView", ScrollStrategy.Gesture, swipePercentage: 0.5, swipeSpeed: 250);
+			else
+				App.ScrollLeft("TestCollectionView", ScrollStrategy.Gesture, swipePercentage: 0.5, swipeSpeed: 250);
+#else
+			var rect = App.WaitForElement("TestCollectionView").GetRect();
+			App.DragCoordinates(
+				scrollRight ? rect.CenterX() : rect.X + 50,
+				rect.CenterY(),
+				scrollRight ? rect.X + 50 : rect.CenterX(),
+				rect.CenterY());
+#endif
 		}
 	}
 }
