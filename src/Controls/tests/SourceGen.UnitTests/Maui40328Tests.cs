@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.Maui.Controls.SourceGen.UnitTests.HotReload;
 using Xunit;
 
@@ -710,9 +714,72 @@ public class Maui40328Tests : SourceGenXamlInitializeComponentTestBase
 		});
 	}
 
-	static (GeneratorDriverRunResult result, Compilation compilation) Generate(string xaml, bool incrementalHotReload, bool preview = true, string inflator = "SourceGen", NullableContextOptions? nullableContext = null)
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void EventHandlerTableDoesNotAddGeneratedSequencePointsToConstructors(bool inlineHandler)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+				{{(inlineHandler ? """<x:Code><![CDATA[ void OnClicked(object? sender, System.EventArgs args) { } ]]></x:Code>""" : "")}}
+				<Button {{(inlineHandler ? "Clicked=\"OnClicked\"" : "")}} />
+			</ContentPage>
+			""";
+		// Field initializers run in every constructor that doesn't chain with this(); cover both kinds and a subclass.
+		const string extraConstructors = """
+			namespace TestApp;
+			public partial class TestPage
+			{
+				public TestPage(int unused) { InitializeComponent(); }
+				public TestPage(string title) : this() => Title = title;
+			}
+			public class DerivedPage : TestPage
+			{
+				public DerivedPage() { }
+			}
+			""";
+		var (result, compilation) = Generate(xaml, incrementalHotReload: true, nullableContext: NullableContextOptions.Enable, extraSource: extraConstructors);
+		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("__GetXamlEventHandlers_", StringComparison.Ordinal));
+
+		using var peStream = new MemoryStream();
+		using var pdbStream = new MemoryStream();
+		var emit = compilation.Emit(peStream, pdbStream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb), cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+		Assert.DoesNotContain(emit.Diagnostics, d => d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree is { } tree && result.GeneratedTrees.Contains(tree));
+
+		peStream.Position = 0;
+		pdbStream.Position = 0;
+		using var peReader = new PEReader(peStream);
+		using var pdbProvider = MetadataReaderProvider.FromPortablePdbStream(pdbStream);
+		var metadata = peReader.GetMetadataReader();
+		var pdb = pdbProvider.GetMetadataReader();
+		var constructors = metadata.MethodDefinitions.Where(handle =>
+		{
+			var method = metadata.GetMethodDefinition(handle);
+			return metadata.GetString(method.Name) == ".ctor"
+				&& metadata.GetString(metadata.GetTypeDefinition(method.GetDeclaringType()).Name) is "TestPage" or "DerivedPage";
+		}).ToArray();
+		Assert.Equal(4, constructors.Length);
+		var generatedPaths = result.GeneratedTrees.Select(tree => tree.FilePath).ToHashSet(StringComparer.Ordinal);
+		foreach (var constructor in constructors)
+		{
+			var visibleDocuments = pdb.GetMethodDebugInformation(constructor).GetSequencePoints()
+				.Where(point => !point.IsHidden)
+				.Select(point => pdb.GetString(pdb.GetDocument(point.Document).Name))
+				.ToArray();
+
+			Assert.NotEmpty(visibleDocuments);
+			Assert.DoesNotContain(visibleDocuments, generatedPaths.Contains);
+		}
+	}
+
+	static (GeneratorDriverRunResult result, Compilation compilation) Generate(string xaml, bool incrementalHotReload, bool preview = true, string inflator = "SourceGen", NullableContextOptions? nullableContext = null, string? extraSource = null)
 	{
 		var compilation = (CSharpCompilation)CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(CodeBehind));
+		if (extraSource is not null)
+			compilation = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(extraSource));
 		if (nullableContext is not null)
 			compilation = compilation.WithOptions(compilation.Options.WithNullableContextOptions(nullableContext.Value));
 		var file = new AdditionalXamlFile("Maui40328.xaml", xaml, EnableIncrementalHotReload: incrementalHotReload, EnablePreviewFeatures: preview, Inflator: inflator);
