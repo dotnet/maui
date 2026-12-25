@@ -262,12 +262,12 @@ namespace Microsoft.Maui.Controls.Internals
 			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
 		}
 
-		internal override object GetSourceValue(object value, Type targetPropertyType)
+		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
 			if (Converter != null)
 				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			return base.GetSourceValue(value, targetPropertyType);
+			return base.GetSourceValue(value, targetPropertyType, out isSubstitute);
 		}
 
 		internal override object GetTargetValue(object value, Type sourcePropertyType)
@@ -413,7 +413,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
 		// fallback or default value.
-		private protected void UpdateTarget(object value, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
+		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
 		{
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			if (_cachedMode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+			if (!isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
 				target.BeginCoercibleBindingWrite(context, out var original))
 			{
 				// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
@@ -966,6 +966,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
+				bool isSubstitute = true;
 
 				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
 				// The getter usually reads the same path, so only its exception is reported and thrown.
@@ -994,7 +995,7 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						try
 						{
-							value = GetSourceValue(retval, property.ReturnType);
+							value = GetSourceValue(retval, property.ReturnType, out isSubstitute);
 						}
 						catch (Exception ex) when (SwallowCompiledBindingExceptions
 							|| ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
@@ -1005,7 +1006,7 @@ namespace Microsoft.Maui.Controls.Internals
 					}
 				}
 
-				UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh);
 				return;
 			}
 
@@ -1045,7 +1046,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (!success)
 			{
-				UpdateTarget(defaultValue, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(defaultValue, true, pathException, sourceObject, target, property, specificity, version, refresh);
 				return;
 			}
 

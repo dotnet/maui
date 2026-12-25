@@ -220,11 +220,12 @@ namespace Microsoft.Maui.Controls
 					throw;
 				}
 
+				bool isSubstitute = true;
 				if (found || part.IsSelf)
 				{
 					try
 					{
-						value = Binding.GetSourceValue(value, property.ReturnType);
+						value = Binding.GetSourceValue(value, property.ReturnType, out isSubstitute);
 					}
 					catch (Exception ex) when (ReportException(ex, ConverterExceptionErrorMessage, current, target, property))
 					{
@@ -245,7 +246,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				if (mode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+				if (!isSubstitute && mode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
 					target.BeginCoercibleBindingWrite(context, out var original))
 				{
 					// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.

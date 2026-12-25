@@ -129,7 +129,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!fromTarget)
 			{
-				var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
+				var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType, out _);
 				if (value != DoNothing)
 				{
 					_applying = true;
@@ -233,7 +233,7 @@ namespace Microsoft.Maui.Controls
 			if (this.GetRealizedMode(_targetProperty) == BindingMode.OneWayToSource)
 				return;
 
-			var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType);
+			var value = GetSourceValue(GetValueArray(), _targetProperty.ReturnType, out _);
 			if (value != DoNothing)
 			{
 				_applying = true;
@@ -260,19 +260,25 @@ namespace Microsoft.Maui.Controls
 			return valuearray;
 		}
 
-		internal override object GetSourceValue(object value, Type targetPropertyType)
+		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
 			var valuearray = value as object[];
 			if (valuearray != null && Converter != null)
 				value = Converter.Convert(valuearray, targetPropertyType, ConverterParameter, ConverterCulture);
 
 			if (valuearray != null && Converter == null && StringFormat != null && BindingBase.TryFormat(StringFormat, valuearray, out var formatted))
+			{
+				isSubstitute = false;
 				return formatted;
+			}
 
 			if (ReferenceEquals(BindableProperty.UnsetValue, value))
+			{
+				isSubstitute = true;
 				return FallbackValue;
+			}
 
-			return base.GetSourceValue(value, targetPropertyType);
+			return base.GetSourceValue(value, targetPropertyType, out isSubstitute);
 		}
 
 		internal override object GetTargetValue(object value, Type sourcePropertyType)
