@@ -22,10 +22,11 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement(scrollUpButton);
 			App.WaitForElement(scrollDownButton);
 			App.Tap(scrollDownButton);
-			App.WaitForElement(scrollUpButton);
+			App.WaitForElement("Tom 99", "The last row did not appear after scrolling to the bottom.");
 			App.Tap(scrollUpButton);
-			App.WaitForElement(scrollDownButton);
+			App.WaitForElement("Kath 0", "The first row did not appear after scrolling to the top.");
 			App.Tap(scrollDownButton);
+			App.WaitForElement("Tom 99", "The last row did not appear after scrolling back to the bottom.");
 			VerifyScreenshot();
 		}
 	}

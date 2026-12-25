@@ -186,7 +186,11 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		public bool AntiAlias
 		{
-			set => StrokePaint.IsAntialias = value;
+			set
+			{
+				StrokePaint.IsAntialias = value;
+				FillPaint.IsAntialias = value;
+			}
 		}
 
 		public bool IsBlurred => _isBlurred;
