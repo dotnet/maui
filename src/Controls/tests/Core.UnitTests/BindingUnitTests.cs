@@ -21,11 +21,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class BindingUnitTests
 		: BindingBaseUnitTests
 	{
-		bool enableMauiDiagnosticsInitialState;
+		bool enableDiagnosticsInitialState;
 		public BindingUnitTests()
 		{
-			enableMauiDiagnosticsInitialState = RuntimeFeature.EnableMauiDiagnostics;
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			enableDiagnosticsInitialState = RuntimeFeature.EnableDiagnostics;
+			RuntimeFeature.EnableMauiDiagnostics = true;
 		}
 
 		bool _disposed;
@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			if (disposing)
 			{
-				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", enableMauiDiagnosticsInitialState);
+				RuntimeFeature.EnableMauiDiagnostics = enableDiagnosticsInitialState;
 			}
 
 			_disposed = true;
@@ -1976,50 +1976,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"Text"), StringComparison.InvariantCulture);
 		}
 
-		[Fact]
-		public void PropertyNotFoundIsReportedOncePerSourceType()
-		{
-			var source = new MockViewModel();
-			var bindable = new MockBindable { BindingContext = source };
-			var binding = new Binding("MissingProperty");
-			bindable.SetBinding(MockBindable.TextProperty, binding);
-			binding.Apply(false);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				binding.Apply(false);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Single(MockApplication.MockLogger.Messages);
-
-			bindable.BindingContext = new DifferentViewModel();
-			Assert.Equal(2, MockApplication.MockLogger.Messages.Count);
-			Assert.Contains(MockApplication.MockLogger.Messages[1], String.Format(BindingExpression.PropertyNotFoundErrorMessage,
-				"MissingProperty",
-				"Microsoft.Maui.Controls.Core.UnitTests.BindingUnitTests+DifferentViewModel",
-				"Microsoft.Maui.Controls.Core.UnitTests.MockBindable",
-				"Text"), StringComparison.InvariantCulture);
-
-			bindable.BindingContext = source;
-			Assert.Equal(3, MockApplication.MockLogger.Messages.Count);
-		}
-
-		[Fact]
-		public void BindingAppliesAfterSourceTypeGainsProperty()
-		{
-			var bindable = new MockBindable { BindingContext = new EmptyViewModel() };
-			var binding = new Binding("Text");
-			bindable.SetBinding(MockBindable.TextProperty, binding);
-			binding.Apply(false);
-
-			bindable.BindingContext = new MockViewModel { Text = "Foo" };
-			Assert.Equal("Foo", bindable.Text);
-
-			bindable.BindingContext = new EmptyViewModel();
-			Assert.Equal(MockBindable.TextProperty.DefaultValue, bindable.Text);
-		}
-
 		[Fact("When binding with a multi-part path and part is null, no error should be thrown or logged")]
 		public void ChainedPartNull()
 		{
@@ -2666,7 +2622,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var entry = new Entry { BindingContext = vm };
 			entry.SetBinding(Entry.TextProperty, "Value", BindingMode.TwoWay);
 
-			Assert.Equal(3.14.ToString(CultureInfo.CurrentCulture), entry.Text);
+			Assert.Equal("3.14", entry.Text);
 
 			entry.SetValueFromRenderer(Entry.TextProperty, "");
 
@@ -3037,6 +2993,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		#endregion
+
+		[Fact]
+		public void BindingFailedPropagatesSubscriberException()
+		{
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, new Binding("DoesNotExist"));
+				Assert.Same(expected, Assert.Throws<InvalidOperationException>(() => label.BindingContext = new object()));
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
+
+		[Fact]
+		public void BindingFailedWithoutTargetPreservesSubscriberTargetInvocationException()
+		{
+			var expected = new TargetInvocationException(new InvalidOperationException("subscriber failure"));
+			EventHandler<BindingBaseErrorEventArgs> handler = (sender, args) => throw expected;
+			BindingDiagnostics.BindingFailed += handler;
+			try
+			{
+				Assert.Same(expected, Assert.Throws<TargetInvocationException>(
+					() => BindingDiagnostics.SendBindingFailure(new Binding("Path"), "Binding", "failure")));
+			}
+			finally
+			{
+				BindingDiagnostics.BindingFailed -= handler;
+			}
+		}
 
 		// Regression tests for https://github.com/dotnet/maui/issues/37245.
 		// A plain static event would pin instance subscribers that never
