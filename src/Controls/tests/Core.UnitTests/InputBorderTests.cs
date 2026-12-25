@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Converters;
 using Microsoft.Maui.Graphics;
@@ -369,6 +370,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			view.BindingContext = new { Color = Colors.Blue };
 			Assert.NotEqual(Colors.Blue, first.Color);
+		}
+
+		[Theory]
+		[InlineData("Theme")]
+		[InlineData(".")]
+		public void ClearedStrokeDoesNotRetainTheSourceOfItsBindingContext(string path)
+		{
+			var brush = new SolidColorBrush(Colors.Red);
+			var source = AttachAndClearStroke(brush, path);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(source.IsAlive);
+			GC.KeepAlive(brush);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachAndClearStroke(Brush brush, string path)
+		{
+			var source = new { Theme = new object() };
+			brush.SetBinding(BindableObject.BindingContextProperty, path);
+			var entry = new Entry { BindingContext = source, Stroke = brush };
+			Assert.Same(path == "." ? source : source.Theme, brush.BindingContext);
+			entry.Stroke = null;
+			Assert.Null(entry.Stroke);
+			return new WeakReference(source);
 		}
 
 		[Theory]

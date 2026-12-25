@@ -126,8 +126,8 @@ namespace Microsoft.Maui.Controls
 			_stroke = null;
 			((IElementDefinition)_owner).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 			_owner.BindingContextChanged -= _bindingContextChanged;
-			BindableObject.SetInheritedBindingContext(stroke, null);
 			_proxy?.Detach();
+			BindableObject.SetInheritedBindingContext(stroke, null);
 		}
 
 		void OnBindingContextChanged(object? sender, EventArgs e)
