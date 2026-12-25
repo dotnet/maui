@@ -984,7 +984,8 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			var activeBinding = context.Bindings.GetValue();
-			return ReferenceEquals(activeBinding, binding);
+			return ReferenceEquals(activeBinding, binding) ||
+				(activeBinding is SourcedBindingSlim sourced && ReferenceEquals(sourced.Binding, binding));
 		}
 
 		void ApplyBindingFromTarget(IBinding binding)
