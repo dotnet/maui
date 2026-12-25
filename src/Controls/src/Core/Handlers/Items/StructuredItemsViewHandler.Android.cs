@@ -12,6 +12,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override StructuredItemsViewAdapter<TItemsView, IItemsViewSource> CreateAdapter() => new(VirtualView);
 
+		private protected override void OnDisconnected(IElement oldVirtualView, Maui.ViewExtensions.HandlerDisconnectTraversal traversal)
+		{
+			base.OnDisconnected(oldVirtualView, traversal);
+
+			if (oldVirtualView is CollectionView { Handler: null, RecycledFooterView: { } recycledFooter } collectionView)
+			{
+				collectionView.RecycledFooterView = null;
+				if (recycledFooter.TryGetTarget(out var footer) && ReferenceEquals(collectionView.Footer, footer)
+					&& footer.Parent is null && traversal?.Contains(footer) != true)
+				{
+					footer.DisconnectHandlers();
+				}
+			}
+		}
+
 		// HeaderProperty and HeaderTemplateProperty (and the Footer equivalents) both route here, since the
 		// shared PropertyMapper maps them to the same action. _lastHeaderTemplate/_lastFooterTemplate let us
 		// tell a template swap (needs a full adapter rebuild) apart from a plain content change (doesn't).
