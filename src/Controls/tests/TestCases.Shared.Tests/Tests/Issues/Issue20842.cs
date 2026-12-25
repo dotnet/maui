@@ -1,4 +1,5 @@
 ﻿using NUnit.Framework;
+using OpenQA.Selenium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -8,6 +9,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 	{
 		const string scrollUpButton = "ScrollUpButton";
 		const string scrollDownButton = "ScrollDownButton";
+		const string personList = "PersonList";
 
 		public Issue20842(TestDevice device) : base(device)
 		{
@@ -22,12 +24,35 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement(scrollUpButton);
 			App.WaitForElement(scrollDownButton);
 			App.Tap(scrollDownButton);
-			App.WaitForElement("Tom 99", "The last row did not appear after scrolling to the bottom.");
+			WaitForVisibleRow("Tom 99");
 			App.Tap(scrollUpButton);
-			App.WaitForElement("Kath 0", "The first row did not appear after scrolling to the top.");
+			WaitForVisibleRow("Kath 0");
 			App.Tap(scrollDownButton);
-			App.WaitForElement("Tom 99", "The last row did not appear after scrolling back to the bottom.");
+			WaitForVisibleRow("Tom 99");
 			VerifyScreenshot();
+		}
+
+		void WaitForVisibleRow(string name)
+		{
+			var viewport = App.WaitForElementAndGetRect(personList);
+			App.WaitForElement(() =>
+			{
+				var row = App.FindElementByText(name);
+				if (row is null)
+					return null;
+
+				try
+				{
+					var bounds = row.GetRect();
+					return bounds.Height > 0 && viewport.Top <= bounds.Top && bounds.Bottom <= viewport.Bottom
+						? row
+						: null;
+				}
+				catch (StaleElementReferenceException)
+				{
+					return null;
+				}
+			}, $"The row '{name}' did not scroll into the CollectionView viewport.");
 		}
 	}
 }
