@@ -15,7 +15,6 @@ namespace Microsoft.Maui.Controls.Platform
 		float _progress;
 		bool _disposed;
 		ValueAnimator _animator;
-		Paint _paint;
 
 		internal AColor StartColor => _startColor;
 		internal AColor EndColor => _endColor;
@@ -60,22 +59,19 @@ namespace Microsoft.Maui.Controls.Platform
 			float distanceFromCenter = MathF.Abs(width / 2 - _center.X);
 			float radius = (width / 2 + distanceFromCenter) * 1.1f;
 
-			// Drawn on every animation frame: reuse one Paint rather than create a Java peer per frame
-			_paint ??= new Paint
+			var paint = new Paint
 			{
 #pragma warning disable CA1416 // https://github.com/xamarin/xamarin-android/issues/6962
 				Color = _endColor
 #pragma warning restore CA1416
 			};
 
-			canvas.DrawCircle(centerX, centerY, radius * _progress, _paint);
+			canvas.DrawCircle(centerX, centerY, radius * _progress, paint);
 		}
 
 		void OnUpdate(object sender, ValueAnimator.AnimatorUpdateEventArgs e)
 		{
-			// AnimatedValue would create a java.lang.Float peer per frame; for an animator from 0 to 1 the
-			// (interpolated) AnimatedFraction is the same value as a primitive
-			_progress = e.Animation.AnimatedFraction;
+			_progress = (float)e.Animation.AnimatedValue;
 
 			InvalidateSelf();
 		}
@@ -99,9 +95,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 					_animator = null;
 				}
-
-				_paint?.Dispose();
-				_paint = null;
 			}
 
 			base.Dispose(disposing);

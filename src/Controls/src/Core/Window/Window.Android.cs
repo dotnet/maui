@@ -60,6 +60,13 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view.Parent is Application app)
 			{
+				var modeProperty = PlatformConfiguration.AndroidSpecific.Application.WindowSoftInputModeAdjustProperty;
+				var nativeMode = handler.PlatformView?.Window?.Attributes?.SoftInputMode ?? SoftInput.AdjustUnspecified;
+				// A page can opt into inset-based keyboard avoidance before its window handler is created.
+				// Do not replace that native choice with the application's implicit AdjustPan default.
+				if (!app.IsSet(modeProperty) && (nativeMode & SoftInput.MaskAdjust) == SoftInput.AdjustNothing)
+					return;
+
 				var setting = PlatformConfiguration.AndroidSpecific.Application.GetWindowSoftInputModeAdjust(app);
 				view.UpdateWindowSoftInputModeAdjust(setting.ToPlatform());
 			}
