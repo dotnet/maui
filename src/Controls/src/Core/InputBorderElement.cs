@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls
 		Brush? _stroke;
 		bool _ownsContext;
 		bool _wasParented;
+		bool _wasInWindow;
 
 		public InputBorderStrokeObserver(VisualElement owner)
 		{
@@ -101,6 +102,7 @@ namespace Microsoft.Maui.Controls
 			_bindingContextChanged = OnBindingContextChanged;
 			_parentChanged = OnParentChanged;
 			_wasParented = owner.Parent is not null;
+			_wasInWindow = owner.Window is not null;
 		}
 
 		public void Attach(Brush stroke)
@@ -113,6 +115,7 @@ namespace Microsoft.Maui.Controls
 			_stroke = stroke;
 			_owner.BindingContextChanged += _bindingContextChanged;
 			_owner.ParentChanged += _parentChanged;
+			((IControlsVisualElement)_owner).WindowChanged += _bindingContextChanged;
 
 			_proxy ??= new();
 			_owner.TrackWeakEventProxy(_proxy);
@@ -133,6 +136,7 @@ namespace Microsoft.Maui.Controls
 			((IElementDefinition)_owner).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 			_owner.BindingContextChanged -= _bindingContextChanged;
 			_owner.ParentChanged -= _parentChanged;
+			((IControlsVisualElement)_owner).WindowChanged -= _bindingContextChanged;
 			_proxy?.Detach();
 			ReleaseContext(stroke);
 		}
@@ -151,6 +155,15 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_stroke is not { } stroke)
 				return;
+
+			// Navigation can detach an entire page without changing the input's immediate parent.
+			if (_owner.Window is not null)
+				_wasInWindow = true;
+			else if (_wasInWindow)
+			{
+				ReleaseContext(stroke);
+				return;
+			}
 
 			if (_owner.Parent is not null)
 				_wasParented = true;
@@ -175,6 +188,5 @@ namespace Microsoft.Maui.Controls
 
 		void OnStrokeChanged(object? sender, EventArgs e) =>
 			_owner.Handler?.UpdateValue(nameof(IInputBorder.Stroke));
-
 	}
 }

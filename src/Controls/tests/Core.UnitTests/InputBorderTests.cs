@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Converters;
 using Microsoft.Maui.Graphics;
@@ -451,6 +452,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(source.IsAlive);
 			GC.KeepAlive(brush);
 			GC.KeepAlive(page);
+		}
+
+		[Fact]
+		public async Task PoppingPageWithEntryReleasesTheStrokesInheritedBindingSource()
+		{
+			var navigation = new TestNavigationPage(true, new ContentPage());
+			var window = new TestWindow(navigation);
+			var brush = new SolidColorBrush(Colors.Red);
+			navigation.Resources["Stroke"] = brush;
+			var source = new { Theme = new object() };
+			var entry = new Entry { BindingContext = source, Stroke = brush };
+			var layout = new VerticalStackLayout { Children = { entry } };
+			var page = new ContentPage { Content = layout };
+			brush.SetBinding(BindableObject.BindingContextProperty, "Theme");
+			var binding = brush.GetContext(BindableObject.BindingContextProperty);
+
+			await navigation.PushAsync(page);
+			Assert.Same(window, entry.Window);
+			Assert.Same(source, binding.InheritedBindingContext);
+			Assert.Same(source.Theme, brush.BindingContext);
+			Assert.Same(page, await navigation.PopAsync());
+			Assert.Same(layout, entry.Parent);
+			Assert.Null(entry.Window);
+			Assert.Null(binding.InheritedBindingContext);
+			Assert.Null(brush.BindingContext);
+
+			await navigation.PushAsync(page);
+			Assert.Same(source, binding.InheritedBindingContext);
+			Assert.Same(source.Theme, brush.BindingContext);
+			Assert.Same(page, await navigation.PopAsync());
+			Assert.Null(binding.InheritedBindingContext);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
