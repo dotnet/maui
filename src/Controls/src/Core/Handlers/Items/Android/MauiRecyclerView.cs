@@ -1237,13 +1237,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var vertical = gridLayoutManager.Orientation == LinearLayoutManager.Vertical;
+			var fromEnd = gridLayoutManager.ReverseLayout ^ (!vertical && LayoutDirection == ALayoutDirection.Rtl);
 
 			// Before layout, the cached position includes updates that the attached views do not reflect yet.
 			if (_hasGridAnchor && !_gridAnchorLayoutPending)
 			{
 				var currentView = gridLayoutManager.FindViewByPosition(_gridAnchorPosition);
 
-				if (currentView is null || Math.Abs((long)GetGridAnchorOffset(gridLayoutManager, currentView, vertical) - _gridAnchorOffset) > 1)
+				if (currentView is null || Math.Abs((long)GetGridAnchorOffset(gridLayoutManager, currentView, vertical, fromEnd) - _gridAnchorOffset) > 1)
 				{
 					_hasGridAnchor = false;
 				}
@@ -1251,11 +1252,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!_hasGridAnchor)
 			{
-				if (ComputeVerticalScrollOffset() == 0 && ComputeHorizontalScrollOffset() == 0)
-				{
-					return;
-				}
-
 				var anchorPosition = gridLayoutManager.FindFirstVisibleItemPosition();
 				var anchorView = anchorPosition >= 0 ? gridLayoutManager.FindViewByPosition(anchorPosition) : null;
 
@@ -1264,8 +1260,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
+				var offset = GetGridAnchorOffset(gridLayoutManager, anchorView, vertical, fromEnd);
+				if (anchorPosition == 0 && offset >= 0)
+				{
+					// Reverse layouts measure scrollbar offset from the other end of the data.
+					if (fromEnd && positionStart == 0 && itemCountChange > 0)
+					{
+						QueueGridAnchor(gridLayoutManager, 0, 0);
+					}
+
+					return;
+				}
+
 				_gridAnchorPosition = anchorPosition;
-				_gridAnchorOffset = GetGridAnchorOffset(gridLayoutManager, anchorView, vertical);
+				_gridAnchorOffset = offset;
 				_hasGridAnchor = true;
 			}
 
@@ -1281,14 +1289,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_gridAnchorPosition += itemCountChange;
-			_gridAnchorLayoutPending = true;
-			gridLayoutManager.ScrollToPositionWithOffset(_gridAnchorPosition, _gridAnchorOffset);
+			QueueGridAnchor(gridLayoutManager, _gridAnchorPosition, _gridAnchorOffset);
 		}
 
-		int GetGridAnchorOffset(GridLayoutManager gridLayoutManager, AView anchorView, bool vertical)
+		void QueueGridAnchor(GridLayoutManager gridLayoutManager, int position, int offset)
 		{
-			var fromEnd = gridLayoutManager.ReverseLayout ^ (!vertical && LayoutDirection == ALayoutDirection.Rtl);
+			_gridAnchorLayoutPending = true;
+			ScrollHelper.CancelNextScrollAdjustment();
+			gridLayoutManager.ScrollToPositionWithOffset(position, offset);
+		}
 
+		int GetGridAnchorOffset(GridLayoutManager gridLayoutManager, AView anchorView, bool vertical, bool fromEnd)
+		{
 			if (fromEnd)
 			{
 				return vertical

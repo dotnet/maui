@@ -14009,6 +14009,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GridKeepScrollOffsetShowsNewColumnAtHorizontalRtlStart()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
+			var collectionView = CreateKeepScrollOffsetGrid(items, 2, ItemsLayoutOrientation.Horizontal);
+			collectionView.FlowDirection = FlowDirection.RightToLeft;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
+				bool FirstColumnIsAtStart() => !recyclerView.IsLayoutRequested
+					&& layoutManager.FindFirstVisibleItemPosition() == 0
+					&& layoutManager.FindViewByPosition(0) is { } first
+					&& layoutManager.GetDecoratedRight(first) == recyclerView.Width - recyclerView.PaddingRight;
+
+				await AssertEventually(FirstColumnIsAtStart);
+
+				items.Insert(0, -1);
+				items.Insert(0, -2);
+
+				await AssertEventually(FirstColumnIsAtStart);
+			});
+		}
+
 		static CollectionView CreateKeepScrollOffsetGrid(ObservableCollection<int> items, int span, ItemsLayoutOrientation orientation) => new()
 		{
 			WidthRequest = 300,
