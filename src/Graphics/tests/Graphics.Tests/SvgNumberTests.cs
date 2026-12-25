@@ -34,4 +34,15 @@ public class SvgNumberTests
 		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Close, PathOperation.Move }, path.SegmentTypes);
 		Assert.Equal(new PointF(3, 4), path.LastPoint);
 	}
+
+	[Theory]
+	[InlineData("M1 2 +3 +4 5 6", 3, 4, 5, 6)]
+	[InlineData("m1 2 +3 +4 -5 .5", 4, 6, -1, 6.5f)]
+	public void TreatsImplicitMoveCoordinatesAsLines(string definition, float lineX, float lineY, float endX, float endY)
+	{
+		var path = PathBuilder.Build(definition);
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Line }, path.SegmentTypes);
+		Assert.Equal(new PointF(lineX, lineY), path[1]);
+		Assert.Equal(new PointF(endX, endY), path.LastPoint);
+	}
 }

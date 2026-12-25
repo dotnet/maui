@@ -201,11 +201,16 @@ namespace Microsoft.Maui.Graphics
 					var firstLetter = topCommand[0];
 
 					if (IsCommand(firstLetter))
-						HandleCommand(topCommand);
+						HandleCommand(firstLetter);
 					else if (_lastCommand is not ('~' or 'Z' or 'z'))
 					{
 						_commandStack.Push(topCommand);
-						HandleCommand(_lastCommand.ToString());
+						HandleCommand(_lastCommand switch
+						{
+							'M' => 'L',
+							'm' => 'l',
+							_ => _lastCommand
+						});
 					}
 					else
 					{
@@ -273,113 +278,6 @@ namespace Microsoft.Maui.Graphics
 				return false;
 
 			return true;
-		}
-
-		private void HandleCommand(string command)
-		{
-			char c = command[0];
-
-			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-' || c == '+' || c == '.'))
-			{
-				if (_lastCommand == 'M')
-				{
-					_commandStack.Push(command);
-					HandleCommand('L');
-				}
-				else if (_lastCommand == 'm')
-				{
-					_commandStack.Push(command);
-					HandleCommand('l');
-				}
-				else if (_lastCommand == 'L')
-				{
-					_commandStack.Push(command);
-					HandleCommand('L');
-				}
-				else if (_lastCommand == 'l')
-				{
-					_commandStack.Push(command);
-					HandleCommand('l');
-				}
-				else if (_lastCommand == 'H')
-				{
-					_commandStack.Push(command);
-					HandleCommand('H');
-				}
-				else if (_lastCommand == 'h')
-				{
-					_commandStack.Push(command);
-					HandleCommand('h');
-				}
-				else if (_lastCommand == 'V')
-				{
-					_commandStack.Push(command);
-					HandleCommand('V');
-				}
-				else if (_lastCommand == 'v')
-				{
-					_commandStack.Push(command);
-					HandleCommand('v');
-				}
-				else if (_lastCommand == 'C')
-				{
-					_commandStack.Push(command);
-					HandleCommand('C');
-				}
-				else if (_lastCommand == 'c')
-				{
-					_commandStack.Push(command);
-					HandleCommand('c');
-				}
-				else if (_lastCommand == 'S')
-				{
-					_commandStack.Push(command);
-					HandleCommand('S');
-				}
-				else if (_lastCommand == 's')
-				{
-					_commandStack.Push(command);
-					HandleCommand('s');
-				}
-				else if (_lastCommand == 'Q')
-				{
-					_commandStack.Push(command);
-					HandleCommand('Q');
-				}
-				else if (_lastCommand == 'q')
-				{
-					_commandStack.Push(command);
-					HandleCommand('q');
-				}
-				else if (_lastCommand == 'T')
-				{
-					_commandStack.Push(command);
-					HandleCommand('T');
-				}
-				else if (_lastCommand == 't')
-				{
-					_commandStack.Push(command);
-					HandleCommand('t');
-				}
-				else if (_lastCommand == 'A')
-				{
-					_commandStack.Push(command);
-					HandleCommand('A');
-				}
-				else if (_lastCommand == 'a')
-				{
-					_commandStack.Push(command);
-					HandleCommand('a');
-				}
-				else
-				{
-					System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
-				}
-			}
-			else
-			{
-				HandleCommand(c);
-			}
 		}
 
 		private void HandleCommand(char command)
