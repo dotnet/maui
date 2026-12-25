@@ -368,11 +368,11 @@ namespace Microsoft.Maui.Controls.Xaml
 		}
 
 #if !__SOURCEGEN__
-		// Global xmlns definitions only apply to the assembly declaring them, so keep their source assembly
-		// and expose a filtered view per current assembly.
+		// Only global xmlns definitions need their declaring assembly's identity. Keep it weak so
+		// the snapshot does not prevent collectible assemblies from unloading.
 		sealed class XmlnsDefinitionsSnapshot(
 			int version,
-			List<(Assembly Source, XmlnsDefinitionAttribute Definition)> definitions,
+			List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)> definitions,
 			List<XmlnsPrefixAttribute> prefixes)
 		{
 			const int MaxCachedTypes = 4096;
@@ -387,9 +387,10 @@ namespace Microsoft.Maui.Controls.Xaml
 			public List<XmlnsDefinitionAttribute> For(Assembly currentAssembly)
 				=> currentAssembly is null ? _withoutAssembly : _forAssembly.GetValue(currentAssembly, assembly => Filter(definitions, assembly));
 
-			static List<XmlnsDefinitionAttribute> Filter(List<(Assembly Source, XmlnsDefinitionAttribute Definition)> definitions, Assembly currentAssembly)
+			static List<XmlnsDefinitionAttribute> Filter(List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)> definitions, Assembly currentAssembly)
 				=> definitions
-					.Where(d => d.Definition.XmlNamespace != MauiGlobalUri || d.Source == currentAssembly)
+					.Where(d => d.GlobalSource is null
+						|| (d.GlobalSource.TryGetTarget(out var source) && source == currentAssembly))
 					.Select(d => d.Definition)
 					.ToList();
 
@@ -453,12 +454,13 @@ namespace Microsoft.Maui.Controls.Xaml
 		static XmlnsDefinitionsSnapshot GatherXmlnsDefinitionAndXmlnsPrefixAttributes(int version)
 		{
 			Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-			var xmlnsDefinitions = new List<(Assembly Source, XmlnsDefinitionAttribute Definition)>();
+			var xmlnsDefinitions = new List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)>();
 			var xmlnsPrefixes = new List<XmlnsPrefixAttribute>();
 			foreach (var assembly in assemblies)
 			{
 				try
 				{
+					WeakReference<Assembly> globalSource = null;
 					foreach (XmlnsDefinitionAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsDefinitionAttribute)))
 					{
 						attribute.AssemblyName ??= assembly.FullName;
@@ -468,7 +470,7 @@ namespace Microsoft.Maui.Controls.Xaml
 							Debug.WriteLine($"Can not overloadxmlns {attribute.XmlNamespace}. cause it's protected.");
 							continue;
 						}
-						xmlnsDefinitions.Add((assembly, attribute));
+						xmlnsDefinitions.Add((attribute.XmlNamespace == MauiGlobalUri ? globalSource ??= new(assembly) : null, attribute));
 					}
 
 					foreach (XmlnsPrefixAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsPrefixAttribute), false))

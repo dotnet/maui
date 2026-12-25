@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Xunit;
 using static Microsoft.Maui.Controls.Xaml.UnitTests.MockSourceGenerator;
@@ -92,6 +93,41 @@ public class RuntimeTypeResolutionTests
 		Assert.NotNull(ambiguous);
 		Assert.Contains("Ambiguous type", ambiguous.Message, StringComparison.Ordinal);
 		Assert.Equal(second.GetType("Second.Late", throwOnError: true), Resolve(late));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void UnrelatedInflationDoesNotKeepCollectibleXmlnsAssemblyAlive(bool global)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui">
+				<Label />
+			</ContentPage>
+			""";
+		Assert.IsType<Label>(new ContentPage().LoadFromXaml(xaml).Content);
+		var assembly = LoadCollectibleXmlnsAndInflate(xaml, global);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.False(assembly.IsAlive);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference LoadCollectibleXmlnsAndInflate(string xaml, bool global)
+	{
+		var id = Guid.NewGuid().ToString("N");
+		var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName($"RuntimeXamlCollectible_{id}"), AssemblyBuilderAccess.RunAndCollect);
+		var constructor = typeof(XmlnsDefinitionAttribute).GetConstructor([typeof(string), typeof(string)]);
+		var uri = global ? XamlParser.MauiGlobalUri : $"urn:runtime-xaml-collectible:{id}";
+		assembly.SetCustomAttribute(new CustomAttributeBuilder(constructor, [uri, "Toolkit"]));
+
+		Assert.IsType<Label>(new ContentPage().LoadFromXaml(xaml).Content);
+		// AppDomain enumeration can expose the underlying runtime assembly, not the builder.
+		var runtimeAssembly = Assert.Single(AppDomain.CurrentDomain.GetAssemblies(), candidate => candidate.FullName == assembly.FullName);
+		return new WeakReference(runtimeAssembly);
 	}
 
 	[Fact]
