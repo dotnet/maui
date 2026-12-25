@@ -46,4 +46,41 @@ public class SkiaArcTransformTests
 			12 * ppu * zoom, 24 * ppu * zoom, 0, 180, true).AsSkiaPath();
 		Assert.Equal(expected.Points, actual.Points);
 	}
+
+	[Theory]
+	[InlineData(-1, 1)]
+	[InlineData(1, -1)]
+	public void ReflectionPreservesPartialArc(float fx, float fy)
+	{
+		var path = new PathF(1, 2).LineTo(3, 4).AddArc(2, 4, 12, 24, 30, 120, true);
+		using var actual = path.AsSkiaPath(2, 5, 8, fx, fy);
+		using var expected = path.AsSkiaPath();
+		var reflection = SKMatrix.CreateScale(2 * fx, 2 * fy);
+		reflection.TransX = 5;
+		reflection.TransY = 8;
+		expected.Transform(in reflection);
+
+		Assert.Equal(expected.Points, actual.Points);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void NegativeZoomPreservesPartialArc(bool rotate)
+	{
+		var path = new PathF().AddArc(2, 4, 12, 24, 30, 120, true);
+		using var actual = rotate
+			? path.AsRotatedAndroidPath(new PointF(3, 5), 2, -1, 90)
+			: path.AsSkiaPathFromSegment(0, 2, -1);
+		using var expected = path.AsSkiaPath();
+		var scale = SKMatrix.CreateScale(-2, -2);
+		expected.Transform(in scale);
+		if (rotate)
+		{
+			var rotation = SKMatrix.CreateRotationDegrees(90, -6, -10);
+			expected.Transform(in rotation);
+		}
+
+		Assert.Equal(expected.Points, actual.Points);
+	}
 }

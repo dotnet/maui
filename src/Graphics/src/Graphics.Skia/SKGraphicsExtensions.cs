@@ -225,26 +225,7 @@ namespace Microsoft.Maui.Graphics.Skia
 					var startAngle = path.GetArcAngle(arcAngleIndex++);
 					var endAngle = path.GetArcAngle(arcAngleIndex++);
 					var clockwise = path.GetArcClockwise(arcClockwiseIndex++);
-
-					while (startAngle < 0)
-					{
-						startAngle += 360;
-					}
-
-					while (endAngle < 0)
-					{
-						endAngle += 360;
-					}
-
-					var rect = new SKRect(ox + topLeft.X * ppux, oy + topLeft.Y * ppuy,
-						ox + bottomRight.X * ppux, oy + bottomRight.Y * ppuy);
-					var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-
-					startAngle *= -1;
-					if (!clockwise)
-						sweep *= -1;
-
-					platformPathBuilder.AddArc(rect, startAngle, sweep);
+					AddTransformedArc(platformPathBuilder, topLeft, bottomRight, startAngle, endAngle, clockwise, ppux, ppuy, ox, oy);
 				}
 				else if (type == PathOperation.Close)
 				{
@@ -321,28 +302,43 @@ namespace Microsoft.Maui.Graphics.Skia
 				var startAngle = target.GetArcAngle(arcAngleIndex++);
 				var endAngle = target.GetArcAngle(arcAngleIndex);
 				var clockwise = target.GetArcClockwise(arcClockwiseIndex);
-
-				while (startAngle < 0)
-				{
-					startAngle += 360;
-				}
-
-				while (endAngle < 0)
-				{
-					endAngle += 360;
-				}
-
-				var rect = new SKRect(topLeft.X * ppu, topLeft.Y * ppu, bottomRight.X * ppu, bottomRight.Y * ppu);
-				var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
-
-				startAngle *= -1;
-				if (!clockwise)
-					sweep *= -1;
-
-				pathBuilder.AddArc(rect, startAngle, sweep);
+				AddTransformedArc(pathBuilder, topLeft, bottomRight, startAngle, endAngle, clockwise, ppu, ppu, 0, 0);
 			}
 
 			return pathBuilder.Detach();
+		}
+
+		static void AddTransformedArc(SKPathBuilder builder, PointF topLeft, PointF bottomRight,
+			float startAngle, float endAngle, bool clockwise, float scaleX, float scaleY, float ox, float oy)
+		{
+			while (startAngle < 0)
+				startAngle += 360;
+
+			while (endAngle < 0)
+				endAngle += 360;
+
+			var sweep = GeometryUtil.GetSweep(startAngle, endAngle, clockwise);
+			if (!clockwise)
+				sweep *= -1;
+
+			if (scaleX < 0 || scaleY < 0)
+			{
+				// Skia skips inverted bounds; transform the arc after constructing it.
+				using var arcBuilder = new SKPathBuilder();
+				arcBuilder.AddArc(new SKRect(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y), -startAngle, sweep);
+				using var arc = arcBuilder.Detach();
+				var transform = SKMatrix.CreateScale(scaleX, scaleY);
+				transform.TransX = ox;
+				transform.TransY = oy;
+				arc.Transform(in transform);
+				builder.AddPath(arc);
+			}
+			else
+			{
+				var rect = new SKRect(ox + topLeft.X * scaleX, oy + topLeft.Y * scaleY,
+					ox + bottomRight.X * scaleX, oy + bottomRight.Y * scaleY);
+				builder.AddArc(rect, -startAngle, sweep);
+			}
 		}
 
 		/// <summary>
