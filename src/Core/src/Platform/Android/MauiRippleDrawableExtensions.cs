@@ -3,6 +3,8 @@ using System.Diagnostics.CodeAnalysis;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
+using Google.Android.Material.ImageView;
+using Google.Android.Material.Shape;
 using Microsoft.Maui.Graphics;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
@@ -28,77 +30,62 @@ static class MauiRippleDrawableExtensions
 	// There is a different default for Android 22-27, but we are not using that one:
 	// https://github.com/material-components/material-components-android/blob/778a9f2a490394906e97881bb29ac491a64c23d7/lib/java/com/google/android/material/resources/res/values-v21/dimens.xml#L36-L48
 	const float DefaultRippleAlpha = 0.24f;
-	static readonly Color DefaultRippleColor = Colors.White.WithAlpha(DefaultRippleAlpha);
 
 	internal static bool UpdateMauiRippleDrawableStroke(this AView platformView, IButtonStroke button)
 	{
-		// Updated in a single call that does not expose any drawables (or the image view's shape) to .NET.
-		var (width, radius) = button.GetStrokeMetrics(platformView, false);
-		var color = (button.StrokeColor ?? DefaultStrokeColor).ToPlatform();
-		return PlatformInterop.UpdateMauiRippleStroke(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, width, color, radius);
+		if (!platformView.TryGetMauiBackground(out _, out _, out var gradientDrawable, out var strokeDrawable, out var maskDrawable))
+		{
+			return false;
+		}
+
+		var (width, color, radius) = button.GetStrokeProperties(platformView.Context!, false);
+
+		strokeDrawable.SetStroke(width, color);
+		strokeDrawable.SetCornerRadius(radius);
+
+		// Set the background stroke as well in order to ensure the behavior
+		// is the same where the background is inset half the stroke width.
+		gradientDrawable.SetStroke(width, AColor.Transparent);
+
+		// The other drawables need to be updated as the stroke is just a layer
+		// and the background/mask are separate drawables.
+		gradientDrawable.SetCornerRadius(radius);
+		maskDrawable.SetCornerRadius(radius);
+
+		if (platformView is ShapeableImageView shapeableImageView)
+		{
+			var maxRadius = Math.Min(platformView.Width, platformView.Height) / 2;
+			var shapeRadius = maxRadius > 0 ? Math.Min(radius, maxRadius) : radius;
+
+			// Update the ShapeAppearanceModel to match the stroke radius
+			// so that the corners are rounded correctly.
+			shapeableImageView.ShapeAppearanceModel =
+				shapeableImageView.ShapeAppearanceModel
+					.ToBuilder()
+					.SetTopLeftCorner(CornerFamily.Rounded, shapeRadius)
+					.SetTopRightCorner(CornerFamily.Rounded, shapeRadius)
+					.SetBottomLeftCorner(CornerFamily.Rounded, shapeRadius)
+					.SetBottomRightCorner(CornerFamily.Rounded, shapeRadius)
+					.Build();
+		}
+
+		return true;
 	}
 
-	internal static void UpdateMauiRippleDrawableBackground<TView>(this TView platformView,
+	internal static void UpdateMauiRippleDrawableBackground(this AView platformView,
 		Paint? background,
 		IButtonStroke stroke,
-		Func<TView, int?>? getEmptyBackgroundColor = null,
-		Func<TView, ColorStateList?>? getDefaultRippleColor = null,
-		Action<TView>? beforeSet = null) where TView : AView
+		Func<int?>? getEmptyBackgroundColor = null,
+		Func<ColorStateList?>? getDefaultRippleColor = null,
+		Action? beforeSet = null)
 	{
-		// Solid colors are the common case, so update an existing MAUI background with a single call
-		// that does not expose any drawables to .NET and skips the update if nothing changed.
-		if (background is SolidPaint { Color: { } solidColor })
-		{
-			var (solidStrokeWidth, solidRadius) = stroke.GetStrokeMetrics(platformView, false);
-			var argb = solidColor.ToPlatform().ToArgb();
-			if (PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, argb, solidRadius, solidStrokeWidth))
-			{
-				return;
-			}
-
-			// The view has no MAUI background yet (the same check as TryGetMauiBackground): build the whole
-			// ripple in one call instead of creating and configuring each drawable through JNI.
-			var rippleColor = getDefaultRippleColor?.Invoke(platformView);
-			beforeSet?.Invoke(platformView);
-			PlatformInterop.SetMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, argb, solidRadius, solidStrokeWidth,
-				(stroke.StrokeColor ?? Colors.Black).ToPlatform().ToArgb(), rippleColor, DefaultRippleColor.ToPlatform().ToArgb());
-			return;
-		}
-
-		// Pass two stops as primitives so recycling a button does not marshal arrays or drawable peers.
-		// A stop without a color makes the paint empty, which the general path below handles.
-		if (background is LinearGradientPaint { GradientStops: [{ Color: { } firstColor } first, { Color: { } secondColor } second] } gradient)
-		{
-			var (strokeWidth, cornerRadius) = stroke.GetStrokeMetrics(platformView, false);
-			if (first.Offset > second.Offset)
-			{
-				(first, second) = (second, first);
-				(firstColor, secondColor) = (secondColor, firstColor);
-			}
-
-			var angle = gradient.GetNearestOrientationAngle();
-			if (PlatformInterop.UpdateMauiRippleLinearBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId,
-				firstColor.ToPlatform().ToArgb(), first.Offset,
-				secondColor.ToPlatform().ToArgb(), second.Offset, angle, cornerRadius, strokeWidth))
-			{
-				return;
-			}
-		}
-
-		// An empty background leaves a native/default background alone; don't bring its drawables into .NET.
-		var isEmpty = background.IsNullOrEmpty();
-		if (isEmpty && !PlatformInterop.HasMauiRippleBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId))
-		{
-			return;
-		}
-
 		// Get the current background
 		var recreateRipple = false;
 		if (!platformView.TryGetMauiBackground(out var rippleDrawable, out var layerDrawable, out _, out var strokeDrawable, out _))
 		{
 			// The current background is the default one.
 
-			if (isEmpty)
+			if (background.IsNullOrEmpty())
 			{
 				// The new background is empty/default, so no need to do anything.
 				return;
@@ -108,7 +95,7 @@ static class MauiRippleDrawableExtensions
 			recreateRipple = true;
 		}
 
-		var (width, radius) = stroke.GetStrokeMetrics(platformView.Context!, false);
+		var (width, color, radius) = stroke.GetStrokeProperties(platformView.Context!, false);
 
 		// The previous background may have had transparency or a gradient which cannot
 		// be un-set, so we need an entirely new drawable.
@@ -120,7 +107,7 @@ static class MauiRippleDrawableExtensions
 		{
 			// The new background is null/empty.
 
-			var defaultColor = getEmptyBackgroundColor?.Invoke(platformView);
+			var defaultColor = getEmptyBackgroundColor?.Invoke();
 			if (defaultColor is null)
 			{
 				// There does not need to be any background so do nothing.
@@ -171,7 +158,7 @@ static class MauiRippleDrawableExtensions
 			strokeDrawable.SetStroke(width, strokeColorList);
 
 			// Create the entire drawable structure
-			var rippleColor = getDefaultRippleColor?.Invoke(platformView) ?? ColorStateList.ValueOf(DefaultRippleColor.ToPlatform());
+			var rippleColor = getDefaultRippleColor?.Invoke() ?? ColorStateList.ValueOf(Colors.White.WithAlpha(DefaultRippleAlpha).ToPlatform());
 			Drawable[] layers;
 			rippleDrawable =
 				new RippleDrawable(
@@ -188,7 +175,7 @@ static class MauiRippleDrawableExtensions
 			idx = Array.IndexOf(layers, strokeDrawable);
 			layerDrawable.SetId(idx, MauiStrokeDrawableId);
 
-			beforeSet?.Invoke(platformView);
+			beforeSet?.Invoke();
 
 			// Finally, we replace the background and Android will tell us that we are now
 			// responsible for everything - which we want.
@@ -200,32 +187,13 @@ static class MauiRippleDrawableExtensions
 	{
 		var strokeColor = button.StrokeColor ?? DefaultStrokeColor;
 		var strokeColorList = ColorStateListExtensions.CreateButton(strokeColor.ToPlatform());
-		var (strokeWidthPixels, cornerRadiusPixels) = button.GetStrokeMetrics(context, defaultButtonLogic);
 
-		return (strokeWidthPixels, strokeColorList, cornerRadiusPixels);
-	}
-
-	// Avoids allocating a ColorStateList when only the stroke geometry is needed.
-	internal static (int Thickness, int Radius) GetStrokeMetrics(this IButtonStroke button, Context context, bool defaultButtonLogic)
-	{
-		var (strokeWidth, cornerRadius) = button.GetStrokeMetricsInDp();
-		return GetStrokeMetricsInPixels((int)context.ToPixels(strokeWidth), (int)context.ToPixels(cornerRadius), defaultButtonLogic);
-	}
-
-	// Converts using the view to avoid looking up its Context.
-	internal static (int Thickness, int Radius) GetStrokeMetrics(this IButtonStroke button, AView view, bool defaultButtonLogic)
-	{
-		var (strokeWidth, cornerRadius) = button.GetStrokeMetricsInDp();
-		return GetStrokeMetricsInPixels((int)view.ToPixels(strokeWidth), (int)view.ToPixels(cornerRadius), defaultButtonLogic);
-	}
-
-	static (double StrokeWidth, double CornerRadius) GetStrokeMetricsInDp(this IButtonStroke button)
-	{
 		var strokeWidth = button.StrokeThickness >= 0 && button.StrokeColor is not null
 			? button.StrokeThickness
 			: button.StrokeColor is not null
 				? DefaultStrokeThicknessWithColor
 				: DefaultStrokeThicknessNoColor;
+		var strokeWidthPixels = (int)context.ToPixels(strokeWidth);
 
 		// Get default corner radius based on Material Design version
 		var defaultCornerRadius = RuntimeFeature.IsMaterial3Enabled
@@ -235,12 +203,8 @@ static class MauiRippleDrawableExtensions
 		var cornerRadius = button.CornerRadius >= 0
 			? button.CornerRadius
 			: defaultCornerRadius;
+		var cornerRadiusPixels = (int)context.ToPixels(cornerRadius);
 
-		return (strokeWidth, cornerRadius);
-	}
-
-	static (int Thickness, int Radius) GetStrokeMetricsInPixels(int strokeWidthPixels, int cornerRadiusPixels, bool defaultButtonLogic)
-	{
 		if (!defaultButtonLogic)
 		{
 			// Perform some "advanced" mathematics to match the default button formatting
@@ -253,7 +217,7 @@ static class MauiRippleDrawableExtensions
 			cornerRadiusPixels -= strokeWidthPixels / 2;
 		}
 
-		return (strokeWidthPixels, cornerRadiusPixels);
+		return (strokeWidthPixels, strokeColorList, cornerRadiusPixels);
 	}
 
 	internal static bool TryGetMauiBackground(

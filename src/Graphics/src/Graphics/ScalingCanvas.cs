@@ -6,6 +6,10 @@ using Microsoft.Maui.Graphics.Text;
 
 namespace Microsoft.Maui.Graphics
 {
+	internal interface INativeAffineTransformCanvas
+	{
+	}
+
 	/// <summary>
 	/// A canvas implementation that applies scaling to drawing operations before delegating to a wrapped canvas.
 	/// </summary>
@@ -13,13 +17,11 @@ namespace Microsoft.Maui.Graphics
 	{
 		private readonly ICanvas _canvas;
 		private readonly IBlurrableCanvas _blurrableCanvas;
-		private readonly IScaledPathCanvas _scaledPathCanvas;
+		private readonly bool _appliesAffineTransformNatively;
 		private readonly Stack<float> _scaleXStack = new Stack<float>();
 		private readonly Stack<float> _scaleYStack = new Stack<float>();
 		private float _scaleX = 1f;
 		private float _scaleY = 1f;
-		private float _baseScaleX = 1f;
-		private float _baseScaleY = 1f;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="ScalingCanvas"/> class.
@@ -30,7 +32,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			_canvas = wrapped;
 			_blurrableCanvas = _canvas as IBlurrableCanvas;
-			_scaledPathCanvas = _canvas is IScaledPathCanvas { CanScalePaths: true } scaledPathCanvas ? scaledPathCanvas : null;
+			_appliesAffineTransformNatively = wrapped is INativeAffineTransformCanvas or ScalingCanvas { _appliesAffineTransformNatively: true };
 		}
 
 		/// <inheritdoc/>
@@ -207,36 +209,18 @@ namespace Microsoft.Maui.Graphics
 
 		public void DrawPath(PathF path)
 		{
-			if (_scaledPathCanvas is not null)
-			{
-				_scaledPathCanvas.DrawPath(path, _scaleX, _scaleY);
-				return;
-			}
-
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.DrawPath(scaledPath);
 		}
 
 		public void FillPath(PathF path, WindingMode windingMode)
 		{
-			if (_scaledPathCanvas is not null)
-			{
-				_scaledPathCanvas.FillPath(path, windingMode, _scaleX, _scaleY);
-				return;
-			}
-
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.FillPath(scaledPath, windingMode);
 		}
 
 		public void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
-			if (_scaledPathCanvas is not null)
-			{
-				_scaledPathCanvas.ClipPath(path, windingMode, _scaleX, _scaleY);
-				return;
-			}
-
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.ClipPath(scaledPath, windingMode);
 		}
@@ -253,17 +237,7 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetFillPaint(Paint paint, RectF rectangle)
 		{
-			var scaledBounds = new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY);
-#if ANDROID
-			if ((_scaleX == 0 || _scaleY == 0) &&
-				paint is (LinearGradientPaint or RadialGradientPaint) &&
-				_canvas is Platform.PlatformCanvas platformCanvas)
-			{
-				platformCanvas.SetFillPaintWithLogicalBounds(paint, scaledBounds, rectangle, (_scaleX, _scaleY));
-				return;
-			}
-#endif
-			_canvas.SetFillPaint(paint, scaledBounds);
+			_canvas.SetFillPaint(paint, new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY));
 		}
 
 		public void Rotate(float degrees)
@@ -285,48 +259,13 @@ namespace Microsoft.Maui.Graphics
 
 		public void ConcatenateTransform(Matrix3x2 transform)
 		{
-			transform.DeconstructScales(out _, out var sx, out var sy);
-			_scaleX *= sx;
-			_scaleY *= sy;
+			if (!_appliesAffineTransformNatively)
+			{
+				transform.DeconstructScales(out _, out var sx, out var sy);
+				_scaleX *= sx;
+				_scaleY *= sy;
+			}
 			_canvas.ConcatenateTransform(transform);
-#if ANDROID
-			if (_canvas is Platform.PlatformCanvas platformCanvas)
-			{
-				platformCanvas.ScaleGradientBounds(sx, sy);
-			}
-#endif
-		}
-
-		/// <inheritdoc/>
-		public void SetTransform(Matrix3x2 transform)
-		{
-			// The wrapped canvas receives pre-scaled coordinates: convert to logical units,
-			// apply the transform, then convert back to the wrapped canvas' units.
-			var forwarded = transform;
-			if (_baseScaleX != 0 && _baseScaleY != 0)
-			{
-				forwarded = Matrix3x2.CreateScale(1 / _baseScaleX, 1 / _baseScaleY) *
-					transform *
-					Matrix3x2.CreateScale(_baseScaleX, _baseScaleY);
-			}
-
-			_canvas.SetTransform(forwarded);
-			_scaleX = _baseScaleX;
-			_scaleY = _baseScaleY;
-		}
-
-		/// <inheritdoc/>
-		public void ResetTransform()
-		{
-			_canvas.ResetTransform();
-			_scaleX = _baseScaleX;
-			_scaleY = _baseScaleY;
-		}
-
-		internal void CaptureBaseTransform()
-		{
-			_baseScaleX = _scaleX;
-			_baseScaleY = _scaleY;
 		}
 
 		public void SaveState()

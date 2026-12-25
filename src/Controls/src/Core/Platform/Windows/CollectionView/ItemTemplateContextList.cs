@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	internal class ItemTemplateContextList : IReadOnlyList<ItemTemplateContext>
+	internal partial class ItemTemplateContextList : IReadOnlyList<ItemTemplateContext>
 	{
 		readonly IList _itemsSource;
 		readonly DataTemplate _itemTemplate;
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.Platform
 			return GetEnumerator();
 		}
 
-		internal class ItemTemplateContextListEnumerator : IEnumerator<ItemTemplateContext>
+		internal partial class ItemTemplateContextListEnumerator : IEnumerator<ItemTemplateContext>
 		{
 			public ItemTemplateContext Current { get; private set; }
 			object IEnumerator.Current => Current;
