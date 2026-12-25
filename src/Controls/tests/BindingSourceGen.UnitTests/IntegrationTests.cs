@@ -1049,6 +1049,99 @@ public class IntegrationTests
 	}
 
 	[Theory]
+	[InlineData("enable", "s.Child?.Value as string", "if (source.Child is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("disable", "(string)s.Value", "if (source is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("enable", "(Model)s.Child.Child", null, "SetUnsafeProperty_Child(source.Child, value);")]
+	[InlineData("enable", "(int?)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	[InlineData("enable", "(int)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	public void GenerateTerminalCastWithPrivateSetter(string nullableContext, string expression, string? guard, string assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			#nullable {{nullableContext}}
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public Model Child { get; private set; } = null!;
+				public object Value { get; private set; } = "";
+				public int? Count { get; private set; } = 1;
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (guard is not null)
+			Assert.Contains(guard, generated, StringComparison.Ordinal);
+		if (expression.EndsWith(".Count", StringComparison.Ordinal))
+			Assert.Contains("SetUnsafeProperty_Count(global::Model source, int? value);", generated, StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	[Theory]
+	[InlineData("(string)s[0]", null)]
+	[InlineData("(string)s[Slot.Current]", "source[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[Slot.Current]", "source.Overloads[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[(Slot)(-1)]", "source.Overloads[(global::Slot)(-1)] = value;")]
+	[InlineData("(int)s.ReadonlyState.Nested.Value", null)]
+	[InlineData("(int)s.MutableState.Nested.Value", "source.MutableState.Nested.Value = value;")]
+	[InlineData("(string)s.ReadonlyState.Referenced.Value", "source.ReadonlyState.Referenced.Value = value;")]
+	public void GenerateTerminalCastWithIndexerOrStructReceiver(string expression, string? assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.OneWay);
+
+			public enum Slot { Current = 0 }
+
+			public class Model
+			{
+				public readonly State ReadonlyState;
+				public State MutableState;
+				public WritableIndexers Overloads { get; } = new();
+				public object this[int index] { get => ""; private set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public class WritableIndexers
+			{
+				public object this[int index] { get => ""; set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public struct State
+			{
+				public NestedState Nested;
+				public ReferencedState Referenced;
+			}
+
+			public struct NestedState
+			{
+				public object Value { get; set; }
+			}
+
+			public class ReferencedState
+			{
+				public object Value { get; set; } = "";
+			}
+			""");
+
+		Assert.Contains(assignment ?? "Cannot set value on the source object.", SourceGenHelpers.GetGeneratedBindingSource(result), StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	private static void AssertBindingCompiles(CodeGeneratorResult result)
+	{
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
 	[InlineData("static (MySourceClass s) => (((s.A as X)?.B as Y)?.C as Z)?.D")]
 	[InlineData("static (MySourceClass s) => ((Z?)((Y?)((X?)s.A)?.B)?.C)?.D")]
 	public void GenerateBindingWithNullableReferenceTypesCasts(string bindingLambda)

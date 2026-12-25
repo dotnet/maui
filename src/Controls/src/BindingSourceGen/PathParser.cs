@@ -254,6 +254,16 @@ internal class PathParser
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(indexExpression.GetLocation()));
 		}
 
+		var enumType = elementAccessSymbol is IPropertySymbol { Parameters.Length: 1 } property
+			&& property.Parameters[0].Type.TypeKind == TypeKind.Enum
+			? property.Parameters[0].Type
+			: _context.SemanticModel.GetTypeInfo(indexExpression).Type;
+		if (enumType?.TypeKind == TypeKind.Enum)
+		{
+			var literal = SymbolDisplay.FormatPrimitive(indexValue, quoteStrings: false, useHexadecimalNumbers: false);
+			indexValue = new EnumIndex($"({enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})", indexValue);
+		}
+
 		var name = elementAccessSymbol.GetIndexerName();
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
