@@ -58,37 +58,34 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button) =>
-			platformView.UpdateButtonBackground(button, button.Background);
-
-		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button, Paint? background)
+		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button)
 		{
 			platformView.UpdateMauiRippleDrawableBackground(
-				background,
+				button.Background,
 				button,
-				static view =>
+				() =>
 				{
 					// Copy the tints from a temporary button.
 					// TODO: optimize this to avoid creating a new button every time.
 
-					var context = view.Context!;
+					var context = platformView.Context!;
 					using var btn = new MaterialButton(context);
 					var defaultTintList = btn.BackgroundTintList;
 					var defaultColor = defaultTintList?.GetColorForState([R.Attribute.StateEnabled], AColor.Black);
 
 					return defaultColor ?? AColor.Black;
 				},
-				static view =>
+				() =>
 				{
 					// If some theme or user value has been set, we can override the default, white
 					// ripple color using this button property.
-					return view.RippleColor;
+					return platformView.RippleColor;
 				},
-				static view =>
+				() =>
 				{
 					// We have a background, so we need to null out the tint list to avoid the tint
 					// overriding the background.
-					view.BackgroundTintList = null;
+					platformView.BackgroundTintList = null;
 				});
 		}
 

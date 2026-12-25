@@ -18,7 +18,7 @@ namespace Microsoft.Maui
 		internal static Size LayoutVirtualView(
 			this IPlatformViewHandler viewHandler,
 			int l, int t, int r, int b,
-			ICrossPlatformLayout? layout = null)
+			Func<Rect, Size>? arrangeFunc = null)
 		{
 			var context = viewHandler.MauiContext?.Context;
 			var virtualView = viewHandler.VirtualView;
@@ -30,7 +30,8 @@ namespace Microsoft.Maui
 			}
 
 			var destination = context.ToCrossPlatformRectInReferenceFrame(l, t, r, b);
-			return layout is null ? virtualView.Arrange(destination) : layout.CrossPlatformArrange(destination);
+			arrangeFunc ??= virtualView.Arrange;
+			return arrangeFunc(destination);
 		}
 
 		// TODO: Possibly reconcile this code with LayoutViewGroup.OnMeasure
@@ -40,7 +41,7 @@ namespace Microsoft.Maui
 			this IPlatformViewHandler viewHandler,
 			int widthMeasureSpec,
 			int heightMeasureSpec,
-			ICrossPlatformLayout? layout = null)
+			Func<double, double, Size>? measureFunc = null)
 		{
 			var context = viewHandler.MauiContext?.Context;
 			var virtualView = viewHandler.VirtualView;
@@ -54,12 +55,11 @@ namespace Microsoft.Maui
 			var deviceIndependentWidth = widthMeasureSpec.ToDouble(context);
 			var deviceIndependentHeight = heightMeasureSpec.ToDouble(context);
 
-			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
 
-			var measure = layout is null
-				? virtualView.Measure(deviceIndependentWidth, deviceIndependentHeight)
-				: layout.CrossPlatformMeasure(deviceIndependentWidth, deviceIndependentHeight);
+			measureFunc ??= virtualView.Measure;
+			var measure = measureFunc(deviceIndependentWidth, deviceIndependentHeight);
 
 			// If the measure spec was exact, we should return the explicit size value, even if the content
 			// measure came out to a different size
@@ -99,7 +99,7 @@ namespace Microsoft.Maui
 			return context.FromPixels(measuredWidth, measuredHeight);
 		}
 
-		internal static void PlatformArrangeHandler(this IViewHandler viewHandler, Rect frame, CommandMapper? commandMapper = null)
+		internal static void PlatformArrangeHandler(this IViewHandler viewHandler, Rect frame)
 		{
 			var platformView = viewHandler.ToPlatform();
 
@@ -119,14 +119,18 @@ namespace Microsoft.Maui
 
 			var (left, top, right, bottom) = context.ToPixels(frame);
 
-			// Mirrors within an RTL parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets)
-			// doesn't shift the child (dotnet/maui#36543). Done in Java to avoid a peer lookup of the parent.
-			PlatformInterop.LayoutView(platformView, left, top, right, bottom);
+			var viewParent = platformView.Parent;
+			if (viewParent?.LayoutDirection == LayoutDirection.Rtl && viewParent is View parentView)
+			{
+				// Mirror within the parent's padded content box so asymmetric padding (e.g. landscape display-cutout insets) doesn't shift the child (dotnet/maui#36543).
+				var width = right - left;
+				left = parentView.Width - parentView.PaddingRight - (left - parentView.PaddingLeft) - width;
+				right = left + width;
+			}
 
-			if (commandMapper is null)
-				Handlers.ViewHandler.InvokeFrame(viewHandler, frame);
-			else if (viewHandler.VirtualView is IElement element)
-				commandMapper.InvokeBoxingArgsIfRead(viewHandler, element, nameof(IView.Frame), frame, Handlers.ViewHandler.BuiltInFrameCommand);
+			platformView.Layout(left, top, right, bottom);
+
+			viewHandler.Invoke(nameof(IView.Frame), frame);
 		}
 
 		/// <summary>
