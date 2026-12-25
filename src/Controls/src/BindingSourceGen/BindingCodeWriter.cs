@@ -350,17 +350,12 @@ public static class BindingCodeWriter
 			foreach (var part in binding.Path)
 			{
 				var previousExpression = nextExpression;
-				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
-				forceConditonalAccessToNextPart = part is Cast;
+				var innerPart = part is ConditionalAccess conditional ? conditional.Part : part;
 
 				// Make binding react for PropertyChanged events on indexer itself
-				if (part is IndexAccess indexAccess)
+				if (innerPart is IndexAccess indexAccess)
 				{
 					AppendLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
-				}
-				else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
-				{
-					AppendLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
 				}
 
 				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
@@ -368,6 +363,13 @@ public static class BindingCodeWriter
 				{
 					AppendLine($"new(static source => {previousExpression}, {SyntaxFactory.Literal(propertyName).Text}),");
 				}
+
+				// The original getter can use inaccessible enum keys, but generated code cannot walk through them.
+				if (IndexAccess.HasUnnameableEnumKey(part))
+					break;
+
+				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
+				forceConditonalAccessToNextPart = part is Cast;
 			}
 			Unindent();
 
@@ -426,6 +428,9 @@ public static class BindingCodeWriter
 			for (int i = 0; i < binding.Path.Length; i++)
 			{
 				var part = binding.Path[i];
+				if (IndexAccess.HasUnnameableEnumKey(part))
+					break;
+
 				if ((part is ConditionalAccess conditional ? conditional.Part : part) is not MemberAccess { HasInaccessibleAccessor: true } member)
 					continue;
 

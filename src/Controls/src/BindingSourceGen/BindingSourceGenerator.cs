@@ -198,13 +198,18 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Failure(pathParseResult.Diagnostics);
 		}
 
+		var path = pathParseResult.Value;
+		var setterOptions = path.Any(IndexAccess.HasUnnameableEnumKey)
+			? new SetterOptions(IsWritable: false)
+			: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, lambdaReturnTypeResult.Value, context.SemanticModel, enabledNullable);
+
 		var binding = new BindingInvocationDescription(
 			InterceptableLocation: new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 			SimpleLocation: sourceCodeLocation.ToSimpleLocation(),
 			SourceType: lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
 			PropertyType: lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable),
-			Path: new EquatableArray<IPathPart>([.. pathParseResult.Value]),
-			SetterOptions: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, lambdaReturnTypeResult.Value, context.SemanticModel, enabledNullable),
+			Path: new EquatableArray<IPathPart>([.. path]),
+			SetterOptions: setterOptions,
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true);

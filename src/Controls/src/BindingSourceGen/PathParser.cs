@@ -260,8 +260,13 @@ internal class PathParser
 			: _context.SemanticModel.GetTypeInfo(indexExpression).Type;
 		if (enumType?.TypeKind == TypeKind.Enum)
 		{
+			var compilation = _context.SemanticModel.Compilation;
 			var literal = SymbolDisplay.FormatPrimitive(indexValue, quoteStrings: false, useHexadecimalNumbers: false);
-			indexValue = new EnumIndex($"({enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})", indexValue);
+			var enumExpression = compilation.IsSymbolAccessibleWithin(enumType, compilation.Assembly)
+				&& !IsWithinFileLocalType(enumType)
+				? $"({enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})"
+				: null;
+			indexValue = new EnumIndex(enumExpression, indexValue);
 		}
 
 		var name = elementAccessSymbol.GetIndexerName();
@@ -270,5 +275,16 @@ internal class PathParser
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+
+		static bool IsWithinFileLocalType(ITypeSymbol type)
+		{
+			for (var current = type as INamedTypeSymbol; current is not null; current = current.ContainingType)
+			{
+				if (current.IsFileLocal || current.TypeArguments.Any(IsWithinFileLocalType))
+					return true;
+			}
+
+			return false;
+		}
 	}
 }

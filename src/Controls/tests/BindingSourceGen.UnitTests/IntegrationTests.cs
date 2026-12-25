@@ -1132,6 +1132,45 @@ public class IntegrationTests
 		AssertBindingCompiles(result);
 	}
 
+	[Theory]
+	[InlineData("(string)m[Key.Current]")]
+	[InlineData("m.Labels[Key.Current]")]
+	[InlineData("m.Items[Key.Current].Name")]
+	public void GenerateBindingWithPrivateEnumIndex(string expression)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+			using System.Collections.Generic;
+
+			PageBindings.Create();
+
+			public static class PageBindings
+			{
+				private enum Key { Current = 1 }
+
+				public static BindingBase Create() =>
+					Binding.Create(static (Model m) => {{expression}}, mode: BindingMode.OneWay);
+			}
+
+			public class Model
+			{
+				public Dictionary<object, string> Labels { get; } = new();
+				public Dictionary<object, Item> Items { get; } = new();
+				public object this[object index] { get => ""; set { } }
+			}
+
+			public class Item
+			{
+				public string Name { get; set; } = "";
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("source.Items[1]", generated, StringComparison.Ordinal);
+	}
+
 	private static void AssertBindingCompiles(CodeGeneratorResult result)
 	{
 		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
