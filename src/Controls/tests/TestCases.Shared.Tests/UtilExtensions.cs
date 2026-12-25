@@ -144,8 +144,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public static void NavigateToGallery(this IApp app, string page, string? pageReadyElement = null)
 		{
-			// For Catalyst app directly go the test page while opening.
-			if (app is not AppiumCatalystApp)
+			if (!app.Config.GetProperty<bool>("DirectLaunch"))
 			{
 				app.WaitForGoToTestButtonWithRecovery();
 				NavigateTo(app, page, pageReadyElement);
@@ -239,8 +238,9 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public static void TapElement(this IApp app, string automationId)
 		{
-			var element = app.WaitForElement(automationId);
-			var rect = element.GetRect();
+			// The element can be re-rendered between the query and the geometry read (for example
+			// filtered SearchHandler results), so re-query on a stale reference before tapping.
+			var rect = app.WaitForElementAndGetRect(automationId);
 			app.TapCoordinates(rect.CenterX(), rect.CenterY());
 		}
 
@@ -270,9 +270,11 @@ namespace Microsoft.Maui.TestCases.Tests
 				var y = searchHandler.GetRect().Y + searchHandler.GetRect().Height;
 				app.TapCoordinates(searchHandler.GetRect().X + 10, y + 10);
 			}
-			else if (app is AppiumCatalystApp)
+			else if (app is AppiumCatalystApp || app is AppiumIOSApp)
 			{
 				// Native clicks wait for idle and can lose the filtered result before dispatching the click.
+				// The results list can also be re-rendered between the query and the tap, leaving a stale
+				// element reference; read a fresh rect (retrying on stale) and tap its coordinates instead.
 				var rect = app.WaitForElementAndGetRect(searchResultIdentifier);
 				app.TapCoordinates(rect.CenterX(), rect.CenterY());
 			}

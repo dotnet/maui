@@ -98,6 +98,10 @@ namespace Microsoft.Maui.Controls.Platform
 		public void RequestPrompt(Page page, PromptArguments arguments) =>
 			_subscription?.OnPromptRequested(page, arguments);
 
+		[Obsolete("Page busy notifications are obsolete and have no replacement. Remove usage or leave an empty implementation. This method will be removed in a future release.")]
+		public void RequestPageBusy(Page page, bool isBusy) =>
+			_subscription?.OnPageBusy(page, isBusy);
+
 		private partial IAlertManagerSubscription CreateSubscription(IMauiContext mauiContext);
 
 		internal partial class AlertRequestHelper : IAlertManagerSubscription
@@ -107,6 +111,9 @@ namespace Microsoft.Maui.Controls.Platform
 			public partial void OnAlertRequested(Page sender, AlertArguments arguments);
 
 			public partial void OnPromptRequested(Page sender, PromptArguments arguments);
+
+			[Obsolete("Page busy notifications are obsolete and have no replacement. Remove usage or leave an empty implementation. This method will be removed in a future release.")]
+			public partial void OnPageBusy(Page sender, bool enabled);
 		}
 	}
 }

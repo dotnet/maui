@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 		bool _firstActivated;
 
+		readonly Dictionary<Page, NavigationRootManager> _modalNavigationRoots = new();
+		readonly Dictionary<Page, TaskCompletionSource<bool>> _pendingModalDismissals = new();
+
 		// Tracks the AppWindow subscription used to update the top modal's title bar
 		// when the user enters or exits full-screen while a modal is visible.
 		AppWindow? _appWindowForPresenterChanges;
@@ -24,14 +27,13 @@ namespace Microsoft.Maui.Controls.Platform
 		// in the Changed event handler.
 		Microsoft.UI.Dispatching.DispatcherQueue? _windowDispatcherQueue;
 
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned) =>
+			abandoned = _useBuiltInPlatform && !_modalPages.Contains(request);
+
 		partial void InitializePlatform()
 		{
 			_window.Created += (_, _) => SyncModalStackWhenPlatformIsReady();
-			_window.Destroying += (_, _) =>
-			{
-				_firstActivated = false;
-				UnsubscribeFromPresenterChanges();
-			};
+			_window.Destroying += (_, _) => DisconnectPlatformWindow();
 			_window.Activated += OnWindowActivated;
 			_window.HandlerChanging += OnPlatformWindowHandlerChanging;
 		}
@@ -44,8 +46,47 @@ namespace Microsoft.Maui.Controls.Platform
 			// is resynced after the handler is reconnected.
 			if (e.OldHandler is not null)
 			{
-				_firstActivated = false;
-				UnsubscribeFromPresenterChanges();
+				DisconnectPlatformWindow();
+			}
+		}
+
+		void DisconnectPlatformWindow()
+		{
+			_firstActivated = false;
+			UnsubscribeFromPresenterChanges();
+
+			ClearIncomingPage()?.TrySetCanceled();
+
+			foreach (var dismissal in _pendingModalDismissals.Values)
+				dismissal.TrySetCanceled();
+			_pendingModalDismissals.Clear();
+
+			// A modal's native root can outlive its page handler.
+			foreach (var modalRoot in _modalNavigationRoots.Values)
+			{
+				modalRoot.SetTitleBar(null, null);
+				modalRoot.Disconnect();
+			}
+			_modalNavigationRoots.Clear();
+		}
+
+		partial void CheckPendingPlatformDismissalReady(ref bool ready)
+		{
+			// A deferred pop can remove its tracked root without an outgoing page handler.
+			ready = _useBuiltInPlatform && IsWindowReady && IsWindowReadyForModals &&
+				_platformModalPages.Count > 0 &&
+				_pendingPopAnimations.ContainsKey(CurrentPlatformModalPage) &&
+				_modalNavigationRoots.ContainsKey(CurrentPlatformModalPage);
+		}
+
+		partial void CompletePendingModalDismissal(Page page, Exception? error)
+		{
+			if (_pendingModalDismissals.Remove(page, out var dismissal))
+			{
+				if (error is null)
+					dismissal.TrySetResult(true);
+				else
+					dismissal.TrySetException(error);
 			}
 		}
 
@@ -58,24 +99,52 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		Task<Page> PopModalPlatformCoreAsync(bool animated)
+		async Task<Page> PopModalPlatformCoreAsync(bool animated)
 		{
-			var tcs = new TaskCompletionSource<Page>();
+			var generation = ScopeGeneration;
+			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var poppedPage = CurrentPlatformModalPage;
 			_platformModalPages.Remove(poppedPage);
-			SetCurrent(CurrentPlatformPage, poppedPage, true, () => tcs.SetResult(poppedPage));
-			return tcs.Task;
+			SetCurrent(CurrentPlatformPage, poppedPage, true, completion);
+			await completion.Task;
+			if (generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			return poppedPage;
 		}
 
-		Task PushModalPlatformCoreAsync(Page modal, bool animated)
+		partial void GetPendingModalDismissal(Page modal, ref Task? dismissal)
+		{
+			// A page still on the logical stack is a real duplicate; ValidateModalPush rejects it.
+			if (!_useBuiltInPlatform || _modalPages.TryGetValue(modal, out _) || !_pendingPopAnimations.ContainsKey(modal))
+				return;
+
+			if (!_pendingModalDismissals.TryGetValue(modal, out var pending))
+			{
+				pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				_pendingModalDismissals[modal] = pending;
+			}
+
+			dismissal = pending.Task;
+		}
+
+		partial void ValidateModalPush(Page modal)
+		{
+			if (_modalPages.TryGetValue(modal, out _) || _modalNavigationRoots.ContainsKey(modal))
+				throw new InvalidOperationException("The page is already on the modal stack.");
+		}
+
+		async Task PushModalPlatformCoreAsync(Page modal, bool animated)
 		{
 			_ = modal ?? throw new ArgumentNullException(nameof(modal));
 
-			var tcs = new TaskCompletionSource<bool>();
+			var generation = ScopeGeneration;
+			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var currentPage = CurrentPlatformPage;
 			_platformModalPages.Add(modal);
-			SetCurrent(modal, currentPage, false, () => tcs.SetResult(true));
-			return tcs.Task;
+			SetCurrent(modal, currentPage, false, completion);
+			await completion.Task;
+			if (generation != ScopeGeneration)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
 		}
 
 		void RemovePage(Page page, bool popping)
@@ -83,34 +152,77 @@ namespace Microsoft.Maui.Controls.Platform
 			if (page is null)
 				return;
 
-			var mauiContext = page.FindMauiContext() ??
-				throw new InvalidOperationException("Maui Context removed from outgoing page too early");
+			if (!_modalNavigationRoots.TryGetValue(page, out var windowManager))
+			{
+				var mauiContext = page.FindMauiContext() ??
+					throw new InvalidOperationException("Maui Context removed from outgoing page too early");
+				windowManager = mauiContext.GetNavigationRootManager();
+			}
 
-			var windowManager = mauiContext.GetNavigationRootManager();
 			Container.RemovePage(windowManager.RootView);
 
 			if (!popping)
 				return;
 
-			page
-				.FindMauiContext()
-				?.GetNavigationRootManager()
-				?.Disconnect();
-
+			windowManager.Disconnect();
+			_modalNavigationRoots.Remove(page);
 			page.DisconnectHandlers();
 		}
 
 		IDisposable? _waitingForIncomingPage;
+		Page? _incomingPage;
+		UI.Xaml.FrameworkElement? _incomingPlatformView;
+		TaskCompletionSource<bool>? _incomingPageCompletion;
+
+		TaskCompletionSource<bool>? ClearIncomingPage()
+		{
+			var completion = _incomingPageCompletion;
+			_waitingForIncomingPage?.Dispose();
+			_waitingForIncomingPage = null;
+			_incomingPage = null;
+			_incomingPlatformView = null;
+			_incomingPageCompletion = null;
+			return completion;
+		}
+
+		void WaitForIncomingPage(Page page, UI.Xaml.FrameworkElement platform, TaskCompletionSource<bool> completion)
+		{
+			if (platform.IsLoaded)
+			{
+				completion.TrySetResult(true);
+				return;
+			}
+
+			_incomingPage = page;
+			_incomingPlatformView = platform;
+			_incomingPageCompletion = completion;
+			_waitingForIncomingPage = platform.OnLoaded(() =>
+			{
+				if (ReferenceEquals(_incomingPageCompletion, completion))
+					ClearIncomingPage()?.TrySetResult(true);
+			});
+		}
+
 		void SetCurrent(
 			Page newPage,
 			Page previousPage,
 			bool popping,
-			Action? completedCallback = null)
+			TaskCompletionSource<bool> completion)
 		{
+			var completesDismissedPush = popping && ReferenceEquals(_incomingPage, previousPage);
+			// A user's Loaded handler can start another transition before our Loaded callback runs.
+			var previousPageLoaded = _incomingPlatformView?.IsLoaded == true;
+			var previousCompletion = ClearIncomingPage();
+			if (!completesDismissedPush && previousCompletion is not null)
+			{
+				if (previousPageLoaded)
+					previousCompletion.TrySetResult(true);
+				else
+					previousCompletion.TrySetCanceled();
+			}
+
 			try
 			{
-				_waitingForIncomingPage?.Dispose();
-
 				if (popping)
 				{
 					RemovePage(previousPage, popping);
@@ -147,6 +259,8 @@ namespace Microsoft.Maui.Controls.Platform
 					var windowManager = modalContext.GetNavigationRootManager();
 					if (windowManager is not null)
 					{
+						_modalNavigationRoots.Add(newPage, windowManager);
+
 						// The NavigationRootManager constructor unconditionally reserves 32px for the
 						// title bar based on ExtendsContentIntoTitleBar (true by default). Suppress
 						// this reservation when the app has hidden the title bar (IsVisible = false)
@@ -169,7 +283,17 @@ namespace Microsoft.Maui.Controls.Platform
 						}
 
 						var platform = newPage.ToPlatform(modalContext);
-						_waitingForIncomingPage = platform.OnLoaded(() => completedCallback?.Invoke());
+						// Handler creation can pop this modal and remove its root before it is attached.
+						if (!_modalNavigationRoots.TryGetValue(newPage, out var currentRoot) ||
+							!ReferenceEquals(currentRoot, windowManager))
+						{
+							if (newPage.Parent is null && ReferenceEquals(newPage.Handler?.MauiContext, modalContext))
+								newPage.DisconnectHandlers();
+							completion.TrySetResult(true);
+							return;
+						}
+
+						WaitForIncomingPage(newPage, platform, completion);
 						windowManager.Connect(platform);
 						Container.AddPage(windowManager.RootView);
 
@@ -215,9 +339,7 @@ namespace Microsoft.Maui.Controls.Platform
 					navRoot?.SetTitleBarVisibility(showTitleBar);
 
 					// Restore the titlebar
-					if (previousPage is not null &&
-						previousPage.GetParentWindow() is Window window &&
-						window.TitleBar is TitleBar titlebar)
+					if (_window.TitleBar is TitleBar titlebar)
 					{
 						windowManager.SetTitleBar(titlebar, context);
 					}
@@ -233,7 +355,7 @@ namespace Microsoft.Maui.Controls.Platform
 						((IShellController)shell).AppearanceChanged(shellPage, false);
 					}
 
-					_waitingForIncomingPage = platform.OnLoaded(() => completedCallback?.Invoke());
+					WaitForIncomingPage(newPage, platform, completion);
 					Container.AddPage(windowManager.RootView);
 				}
 			}
@@ -245,6 +367,12 @@ namespace Microsoft.Maui.Controls.Platform
 				throw new InvalidOperationException(
 					"Changing the current page is only allowed if it's being called from the same UI thread." +
 					"Please ensure that the new page is in the same UI thread as the current page.", error);
+			}
+			finally
+			{
+				// A deferred dismissal can remove a modal before it loads. Its push no longer needs to wait for Loaded.
+				if (completesDismissedPush)
+					previousCompletion?.TrySetResult(true);
 			}
 		}
 
