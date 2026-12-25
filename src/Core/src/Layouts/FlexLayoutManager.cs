@@ -8,9 +8,12 @@ namespace Microsoft.Maui.Layouts
 	{
 		IFlexLayout FlexLayout { get; }
 
+		readonly IFlexLayoutItemBounds? _itemBounds;
+
 		public FlexLayoutManager(IFlexLayout flexLayout)
 		{
 			FlexLayout = flexLayout;
+			_itemBounds = flexLayout as IFlexLayoutItemBounds;
 		}
 
 		public Size ArrangeChildren(Rect bounds)
@@ -24,9 +27,9 @@ namespace Microsoft.Maui.Layouts
 
 			FlexLayout.Layout(availableWidth, availableHeight);
 
-			foreach (var child in new LayoutChildEnumerator(FlexLayout))
+			foreach (var child in FlexLayout)
 			{
-				var frame = FlexLayout.GetFlexFrame(child);
+				var frame = GetItemBounds(child);
 				if (double.IsNaN(frame.X)
 					|| double.IsNaN(frame.Y)
 					|| double.IsNaN(frame.Width)
@@ -40,6 +43,9 @@ namespace Microsoft.Maui.Layouts
 			return bounds.Size;
 		}
 
+		Rect GetItemBounds(IView child) =>
+			_itemBounds?.GetFlexItemBounds(child) ?? FlexLayout.GetFlexFrame(child);
+
 		public Size Measure(double widthConstraint, double heightConstraint)
 		{
 			var padding = FlexLayout.Padding;
@@ -50,18 +56,47 @@ namespace Microsoft.Maui.Layouts
 			double measuredHeight = 0;
 			double measuredWidth = 0;
 
+			bool isRow = FlexLayout.Direction == FlexDirection.Row || FlexLayout.Direction == FlexDirection.RowReverse;
+			bool unboundedCrossAxis = FlexLayout.Wrap == FlexWrap.NoWrap
+				&& double.IsPositiveInfinity(isRow ? availableHeight : availableWidth);
+
 			FlexLayout.Layout(availableWidth, availableHeight);
 
-			foreach (var child in new LayoutChildEnumerator(FlexLayout))
+			foreach (var child in FlexLayout)
 			{
 				if (child.IsCollapsedForMeasure())
 				{
 					continue;
 				}
 
-				var frame = FlexLayout.GetFlexFrame(child);
-				measuredHeight = Math.Max(measuredHeight, frame.Bottom);
-				measuredWidth = Math.Max(measuredWidth, frame.Right);
+				// The flex engine computes nested frames without invoking the child's measure
+				// callback. Measure the nested layout at its allocated size so its handler
+				// can refresh the native layout even when its bounds have not changed.
+				if (child is IFlexLayout)
+				{
+					// GetItemBounds can already include margins. Start with the content frame
+					// because IView.Measure subtracts the margins before calling the handler.
+					var content = FlexLayout.GetFlexFrame(child);
+					var margin = child.Margin;
+					child.Measure(
+						Math.Max(0, content.Width) + margin.HorizontalThickness,
+						Math.Max(0, content.Height) + margin.VerticalThickness);
+				}
+
+				var frame = GetItemBounds(child);
+				bool centered = false;
+				if (unboundedCrossAxis)
+				{
+					var alignSelf = FlexLayout.GetAlignSelf(child);
+					centered = alignSelf == FlexAlignSelf.Center
+						|| (alignSelf == FlexAlignSelf.Auto && FlexLayout.AlignItems == FlexAlignItems.Center);
+				}
+
+				// The engine centers against zero on an unbounded cross axis. A negative alignment
+				// offset must not reduce the child's contribution, but a positive one (e.g. from an
+				// asymmetric margin) must still be reserved.
+				measuredHeight = Math.Max(measuredHeight, centered && isRow ? Math.Max(frame.Height, frame.Bottom) : frame.Bottom);
+				measuredWidth = Math.Max(measuredWidth, centered && !isRow ? Math.Max(frame.Width, frame.Right) : frame.Right);
 			}
 
 			var finalHeight = LayoutManager.ResolveConstraints(heightConstraint, FlexLayout.Height, measuredHeight + padding.VerticalThickness,

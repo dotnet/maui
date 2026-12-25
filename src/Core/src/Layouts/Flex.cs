@@ -9,6 +9,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Microsoft.Maui.Layouts.Flex
 {
@@ -241,44 +242,13 @@ namespace Microsoft.Maui.Layouts.Flex
 		public Item? Parent { get; private set; }
 		bool ShouldOrderChildren { get; set; }
 
-		sealed class OrderedKeysBuffer
-		{
-			long[] _keys = Array.Empty<long>();
-			int _count;
+		internal bool UseExplicitContentSize { get; set; }
 
-			public int Count => _count;
+		internal bool HasNonFillMainAxisAlignment { get; set; }
 
-			public int GetItemIndex(int index)
-			{
-#if NET8_0_OR_GREATER
-				ArgumentOutOfRangeException.ThrowIfNegative(index);
-				ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _count);
-#else
-				if ((uint)index >= (uint)_count)
-					throw new ArgumentOutOfRangeException(nameof(index));
-#endif
-
-				// The low 32 bits of each sort key store the original child index.
-				return (int)(uint)_keys[index];
-			}
-
-			public void SetKeys(Item item)
-			{
-				_count = item.Count;
-				if (_keys.Length < _count)
-					Array.Resize(ref _keys, _count);
-
-				for (int i = 0; i < _count; i++)
-					// Pack Order in the high 32 bits and the original index in the low 32 bits,
-					// so sorting also preserves insertion order for equal Order values.
-					_keys[i] = ((long)item[i].Order << 32) | (uint)i;
-
-				Array.Sort(_keys, 0, _count);
-			}
-		}
-
-		// Reused across layout passes to avoid allocating when children must be reordered.
-		OrderedKeysBuffer? orderedKeysBuffer;
+		internal bool UsesContentSizeOnWrappingMainAxis =>
+			Parent is { UseExplicitContentSize: true, Wrap: not Wrap.NoWrap } &&
+			Position != Position.Absolute && SelfSizing != null;
 
 		///<summary>This property defines how the layout engine will distribute space between and around child items that have been arranged on multiple lines. This property is ignored if the root item does not have its <see cref="P:Microsoft.Maui.Controls.Flex.Item.Wrap" /> property set to Wrap or WrapReverse.</summary>
 		///<remarks>The default value for this property is Stretch.</remarks>
@@ -320,9 +290,6 @@ namespace Microsoft.Maui.Layouts.Flex
 		public float Height { get; set; } = float.NaN;
 
 		public bool IsVisible { get; set; } = true;
-
-		/// <summary>Gets or sets whether the owner must re-read this item's flex properties (order, grow, shrink, basis and align-self) before the next layout.</summary>
-		internal bool NeedsFlexPropertiesUpdate { get; set; }
 
 		/// <summary>This property defines how the layout engine will distribute space between and around child items along the main-axis.</summary>
 		/// <value>Any value part of the<see cref="T:Microsoft.Maui.Controls.Flex.Align" /> enumeration, with the exception of Stretch and Auto.</value>
@@ -502,6 +469,9 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			int last_layout_child = 0;
 			int relative_children_count = 0;
+			bool line_has_fixed_size = false;
+			bool line_has_constrained_shrink = false;
+			float line_shrink_limit = float.PositiveInfinity;
 			for (int i = 0; i < item.Count; i++)
 			{
 				var child = layout.child_at(item, i);
@@ -542,63 +512,89 @@ namespace Microsoft.Maui.Layouts.Flex
 						child.Frame[layout.frame_size2_i] = (layout.vertical ? width : height) - child.MarginThickness(!layout.vertical);
 				}
 
+				float basis_dim = layout.vertical ? height : width;
+
 				// Call the self_sizing callback if provided. Only non-NAN values
 				// are taken into account. If the item's cross-axis align property
-				// is set to stretch, ignore the value returned by the callback.
+				// is set to stretch, ignore the value returned by the callback unless the
+				// item has an explicit cross-axis size in the opted-in layout.
 				if (child.SelfSizing != null)
 				{
-					float self_width = child.Frame[2];
-					float self_height = child.Frame[3];
+					float childWidth = child.Frame[2];
+					float childHeight = child.Frame[3];
 
-					child.SelfSizing(child, ref self_width, ref self_height, inMeasureMode);
+					if (inMeasureMode && child.UsesContentSizeOnWrappingMainAxis && !child.Basis.IsAuto &&
+						float.IsNaN(layout.vertical ? child.Height : child.Width))
+					{
+						// Give auto-sized content the basis slot (including margins) as its
+						// measure constraint. Zero parent size represents an unbounded axis.
+						float basis_constraint = child.Basis.IsRelative && basis_dim == 0 ? float.NaN : basis_size(child.Basis, basis_dim);
+						if (layout.vertical)
+							childHeight = basis_constraint;
+						else
+							childWidth = basis_constraint;
+					}
+
+					child.SelfSizing(child, ref childWidth, ref childHeight, inMeasureMode);
 
 					for (int j = 0; j < 2; j++)
 					{
 						int size_off = j + 2;
-						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0)
+						if (size_off == layout.frame_size2_i && child_align(child, item) == AlignItems.Stretch && layout.align_dim > 0 &&
+							(!item.UseExplicitContentSize || float.IsNaN(layout.vertical ? child.Width : child.Height)))
 							continue;
-						float val = j == 0 ? self_width : self_height;
+						float val = j == 0 ? childWidth : childHeight;
 						if (!float.IsNaN(val))
 							child.Frame[size_off] = val;
 					}
 				}
 
-				// Honor the `basis' property which overrides the main-axis size.
+				float child_margin = child.MarginThickness(layout.vertical);
+				float child_content_size = child.Frame[layout.frame_size_i];
+				// Read the basis after the callback, since measuring the child can change it.
 				if (!child.Basis.IsAuto)
-				{
-					if (child.Basis.Length < 0)
-						throw new Exception("basis should >=0");
-					if (child.Basis.IsRelative && child.Basis.Length > 1)
-						throw new Exception("relative basis should be <=1");
-					float basis = child.Basis.Length;
-					if (child.Basis.IsRelative)
-						basis *= (layout.vertical ? height : width);
-					child.Frame[layout.frame_size_i] = basis - child.MarginThickness(layout.vertical);
-				}
+					child.Frame[layout.frame_size_i] = basis_size(child.Basis, basis_dim) - child_margin;
 
-#if ANDROID || WINDOWS
-				// A small tolerance value used to account for floating-point precision errors
-				// when determining whether a child item fits on the current line during flex wrapping.
-				// Without this tolerance, items that should fit may be incorrectly wrapped to a new line
-				// due to minor rounding discrepancies in size calculations.
-				// 0.1f accounts for sub-pixel rounding errors introduced by DPI scaling factors
-				// (e.g., 1.25x on Windows, 2.625x density on Android). Values below 1.0f have
-				// no meaningful effect on intentional layout gaps which are always >= 1dp.
+				// Account for rounding when comparing fractional slots. Preserve the existing
+				// tolerance for legacy layouts on Android and Windows.
 				const float FlexWrapTolerance = 0.1f;
-
-				// The issue was originally reported on Windows, related to device density or
-				// scaling factor. It has also been reproduced on Android due to density variations.
-				// The tolerance is applied unconditionally across all platforms as a conservative fix;
-				// it has no adverse effects on layout behavior.
+#if ANDROID || WINDOWS
 				float flex_tolerance = layout.flex_dim + FlexWrapTolerance;
 #else
-				// On other platforms, we haven't observed the same precision issues, so we can use the actual available space as the tolerance.
-				float flex_tolerance = layout.flex_dim;
+				float flex_tolerance = layout.flex_dim + (item.UseExplicitContentSize ? FlexWrapTolerance : 0);
 #endif
 				float child_size = child.Frame[layout.frame_size_i];
+				float child_outer_size = child_size + child_margin;
 				if (layout.wrap)
 				{
-					if (flex_tolerance < child_size)
+					bool has_explicit_size = item.UseExplicitContentSize &&
+						!float.IsNaN(layout.vertical ? child.Height : child.Width);
+					bool keeps_desired_size = has_explicit_size || child.HasNonFillMainAxisAlignment;
+					bool uses_measured_content = !has_explicit_size && child.UsesContentSizeOnWrappingMainAxis;
+					// Auto-sized content with margins is now measured without the legacy
+					// extra inset. Don't shrink it below the size used to measure wrapping content.
+					bool constrains_shrink = keeps_desired_size || (uses_measured_content && child_margin > 0);
+					bool use_outer_size = item.UseExplicitContentSize &&
+						((uses_measured_content && child.Basis.IsAuto) ||
+						(layout.size_dim > 0 && (keeps_desired_size || line_has_constrained_shrink ||
+						(constrains_shrink && child.Shrink > 0) ||
+						(line_has_fixed_size && layout.flex_shrinks == 0 && child.Shrink == 0))));
+					bool wraps = flex_tolerance < (use_outer_size ? child_outer_size : child_size);
+					float child_shrink_limit = float.PositiveInfinity;
+					if (item.UseExplicitContentSize && child.Shrink > 0)
+					{
+						// Only unused basis space can be removed without squeezing measured content.
+						child_shrink_limit = !child.Basis.IsAuto && child.SelfSizing != null
+							? Math.Max(0, child_size - child_content_size) / child.Shrink : 0;
+					}
+					float total_shrink = layout.flex_shrinks + child.Shrink;
+					if (wraps && use_outer_size && layout.flex_dim > 0 && total_shrink > 0)
+					{
+						// Each participant must be able to give up its own share of the deficit.
+						float shrink_per_unit = (child_outer_size - layout.flex_dim) / total_shrink;
+						wraps = shrink_per_unit > Math.Min(line_shrink_limit, child_shrink_limit);
+					}
+					if (wraps)
 					{
 						// Not enough space for this child on this line, layout the
 						// remaining items and move it to a new line.
@@ -607,7 +603,15 @@ namespace Microsoft.Maui.Layouts.Flex
 						layout.reset();
 						last_layout_child = i;
 						relative_children_count = 0;
+						line_has_fixed_size = false;
+						line_has_constrained_shrink = false;
+						line_shrink_limit = float.PositiveInfinity;
 					}
+
+					line_has_fixed_size |= keeps_desired_size;
+					line_has_constrained_shrink |= constrains_shrink && child.Shrink > 0;
+					line_shrink_limit = Math.Min(line_shrink_limit, child_shrink_limit);
+					layout.has_growing_basis |= inMeasureMode && child.has_growing_auto_basis(layout.vertical);
 
 					float child_size2 = child.Frame[layout.frame_size2_i];
 					if (!float.IsNaN(child_size2) && child_size2 + child.MarginThickness(!layout.vertical) > layout.line_dim)
@@ -628,7 +632,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					// If flex_dim is zero, it's because we're measuring unconstrained in that direction
 					// So we don't need to keep a running tally of available space
 
-					layout.flex_dim -= child_size + child.MarginThickness(layout.vertical);
+					layout.flex_dim -= child_outer_size;
 				}
 
 				relative_children_count++;
@@ -645,13 +649,13 @@ namespace Microsoft.Maui.Layouts.Flex
 			// In wrap mode we may need to tweak the position of each line according to
 			// the align_content property as well as the cross-axis size of items that
 			// haven't been set yet.
-			if (layout.need_lines && layout.lines_count > 0)
+			if (layout.need_lines && (layout.lines?.Length ?? 0) > 0)
 			{
 				float pos = 0;
 				float spacing = 0;
 				float flex_dim = layout.align_dim - layout.lines_sizes;
 				if (flex_dim > 0)
-					layout_align(item.AlignContent, flex_dim, (uint)layout.lines_count, ref pos, ref spacing);
+					layout_align(item.AlignContent, flex_dim, (uint)(layout.lines?.Length ?? 0), ref pos, ref spacing);
 
 				float old_pos = 0;
 				if (layout.reverse2)
@@ -660,7 +664,7 @@ namespace Microsoft.Maui.Layouts.Flex
 					old_pos = layout.align_dim;
 				}
 
-				for (int i = 0; i < layout.lines_count; i++)
+				for (uint i = 0; i < (layout.lines?.Length ?? 0); i++)
 				{
 
 					flex_layout.flex_layout_line line = layout.lines![i];
@@ -701,11 +705,25 @@ namespace Microsoft.Maui.Layouts.Flex
 				}
 			}
 
-			layout.cleanup(item);
+			layout.cleanup();
 		}
 
 		float MarginThickness(bool vertical) =>
 			vertical ? MarginTop + MarginBottom : MarginLeft + MarginRight;
+
+		static float basis_size(Basis basis, float dimension)
+		{
+			if (basis.Length < 0)
+				throw new Exception("basis should >=0");
+			if (basis.IsRelative && basis.Length > 1)
+				throw new Exception("relative basis should be <=1");
+
+			return basis.IsRelative ? basis.Length * dimension : basis.Length;
+		}
+
+		bool has_growing_auto_basis(bool vertical) =>
+			Grow > 0 && !Basis.IsAuto && UsesContentSizeOnWrappingMainAxis &&
+			float.IsNaN(vertical ? Height : Width);
 
 		static void layout_align(Justify align, float flex_dim, int children_count, ref float pos_p, ref float spacing_p)
 		{
@@ -803,6 +821,15 @@ namespace Microsoft.Maui.Layouts.Flex
 				layout.flex_dim += layout.extra_flex_dim;
 			}
 
+			// layout.flex_dim was inflated by extra_flex_dim. Recover the actual free
+			// space so growing children keep their basis plus their share of that space.
+			float grow_per_unit = layout.flex_dim > 0 && layout.flex_grows != 0
+				? Math.Max(0, layout.flex_dim - layout.extra_flex_dim) / layout.flex_grows : 0;
+			if (layout.has_growing_basis && grow_per_unit > 0)
+			{
+				measure_growing_basis_items(item, child_begin, child_end, grow_per_unit, ref layout);
+			}
+
 			// Determine the main axis initial position and optional spacing.
 			float pos = 0;
 			float spacing = 0;
@@ -843,15 +870,9 @@ namespace Microsoft.Maui.Layouts.Flex
 				float flex_size = 0;
 				if (layout.flex_dim > 0)
 				{
-					// Only the free space is distributed proportionally,
-					// not the total container space. layout.flex_dim was inflated by extra_flex_dim
-					// (the sum of measured sizes of growing items), so we recover the actual free
-					// space by subtracting it back. The item's measured size is preserved and the
-					// proportional share of free space is added on top.
-					float freeSpace = Math.Max(0, layout.flex_dim - layout.extra_flex_dim);
 					if (child.Grow != 0)
 					{
-						flex_size = (freeSpace / layout.flex_grows) * child.Grow;
+						flex_size = grow_per_unit * child.Grow;
 					}
 				}
 				else if (layout.flex_dim < 0)
@@ -880,7 +901,9 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 
 					case AlignItems.Stretch:
-						if (align_size == 0)
+						// Compatibility layouts still use zero as a stretch sentinel, even for explicit sizes.
+						if (align_size == 0 && (!item.UseExplicitContentSize ||
+							float.IsNaN(layout.vertical ? child.Width : child.Height)))
 						{
 							child.Frame[layout.frame_size2_i] = layout.line_dim
 								- ((layout.vertical ? child.MarginLeft : child.MarginTop)
@@ -926,20 +949,9 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			if (layout.need_lines)
 			{
-				if (layout.lines is null || layout.lines_count == layout.lines.Length)
-				{
-					// Grow geometrically: growing by one line at a time allocated O(n^2) bytes for n lines.
-					// The last line of the pass (child_end == item.Count) only needs room for itself, so a
-					// single line still takes one 1-element array. If doubling could overflow, grow by one
-					// line as before.
-					int capacity = layout.lines_count + 1;
-					if (child_end != item.Count && layout.lines_count <= int.MaxValue / 2)
-						capacity = Math.Max(2, layout.lines_count * 2);
+				Array.Resize(ref layout.lines, (layout.lines?.Length ?? 0) + 1);
 
-					Array.Resize(ref layout.lines, capacity);
-				}
-
-				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines_count++];
+				ref flex_layout.flex_layout_line line = ref layout.lines[layout.lines.Length - 1];
 
 				line.child_begin = child_begin;
 				line.child_end = child_end;
@@ -971,6 +983,38 @@ namespace Microsoft.Maui.Layouts.Flex
 			}
 		}
 
+		static void measure_growing_basis_items(Item item, int child_begin, int child_end, float grow_per_unit, ref flex_layout layout)
+		{
+			// The basis determined line membership; wrapping content needs the final
+			// slot to determine the line's cross size.
+			layout.line_dim = 0;
+			for (int i = child_begin; i < child_end; i++)
+			{
+				var child = layout.child_at(item, i);
+				if (!child.IsVisible || child.Position == Position.Absolute)
+					continue;
+
+				if (child.SelfSizing is { } measure && child.has_growing_auto_basis(layout.vertical))
+				{
+					float slot = child.Frame[layout.frame_size_i] + grow_per_unit * child.Grow + child.MarginThickness(layout.vertical);
+					float width = layout.vertical ? child.Width : slot;
+					float height = layout.vertical ? slot : child.Height;
+					measure(child, ref width, ref height, true);
+
+					float cross_size = layout.vertical ? width : height;
+					if (!float.IsNaN(cross_size) && (child_align(child, item) != AlignItems.Stretch || layout.align_dim <= 0 ||
+						!float.IsNaN(layout.vertical ? child.Width : child.Height)))
+					{
+						child.Frame[layout.frame_size2_i] = cross_size;
+					}
+				}
+
+				float outer_cross_size = child.Frame[layout.frame_size2_i] + child.MarginThickness(!layout.vertical);
+				if (outer_cross_size > layout.line_dim)
+					layout.line_dim = outer_cross_size;
+			}
+		}
+
 		static float absolute_size(float val, float pos1, float pos2, float dim) =>
 			!float.IsNaN(val) ? val : (!float.IsNaN(pos1) && !float.IsNaN(pos2) ? dim - pos2 - pos1 : 0);
 
@@ -993,7 +1037,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public uint frame_pos2_i;           // cross axis position
 			public uint frame_size_i;           // main axis size
 			public uint frame_size2_i;          // cross axis size
-			OrderedKeysBuffer? ordered_keys;
+			int[]? ordered_indices;
 
 			// Set for each line layout.
 			public float line_dim;              // the cross axis size
@@ -1001,6 +1045,7 @@ namespace Microsoft.Maui.Layouts.Flex
 			public float extra_flex_dim;        // sizes of flexible items
 			public float flex_grows;
 			public float flex_shrinks;
+			public bool has_growing_basis;
 			public float pos2;                  // cross axis position
 
 			// Calculated layout lines - only tracked when needed:
@@ -1015,7 +1060,6 @@ namespace Microsoft.Maui.Layouts.Flex
 			};
 
 			public flex_layout_line[]? lines;
-			public int lines_count;             // number of recorded lines (lines may have spare capacity)
 			public float lines_sizes;
 
 			//LAYOUT_RESET
@@ -1026,6 +1070,7 @@ namespace Microsoft.Maui.Layouts.Flex
 				extra_flex_dim = 0;
 				flex_grows = 0;
 				flex_shrinks = 0;
+				has_growing_basis = false;
 			}
 
 			//layout_init
@@ -1065,10 +1110,15 @@ namespace Microsoft.Maui.Layouts.Flex
 						break;
 				}
 
-				ordered_keys = null;
+				ordered_indices = null;
 				if (item.ShouldOrderChildren && item.Count > 0)
 				{
-					ordered_keys = GetOrderedKeys(item);
+					// Sort original indices by each child's Order using a stable sort.
+					// OrderBy is guaranteed stable in .NET, preserving insertion order
+					// for children with equal Order values.
+					ordered_indices = Enumerable.Range(0, item.Count)
+						.OrderBy(i => item[i].Order)
+						.ToArray();
 				}
 
 				flex_dim = 0;
@@ -1092,47 +1142,16 @@ namespace Microsoft.Maui.Layouts.Flex
 
 				need_lines = wrap && item.AlignContent != AlignContent.Start;
 				lines = null;
-				lines_count = 0;
 				lines_sizes = 0;
 			}
 
-			// Returns null when the children are already in order. Otherwise each key packs
-			// (Order, original index), so sorting the unique keys is equivalent to a stable sort
-			// by Order that preserves insertion order for equal values.
-			static OrderedKeysBuffer? GetOrderedKeys(Item item)
-			{
-				int count = item.Count;
-				bool sorted = true;
-				for (int i = 1; i < count; i++)
-				{
-					if (item[i - 1].Order > item[i].Order)
-					{
-						sorted = false;
-						break;
-					}
-				}
-
-				if (sorted)
-					return null;
-
-				// Lease the buffer for this pass so a reentrant layout of the same item cannot overwrite it.
-				var keys = item.orderedKeysBuffer;
-				item.orderedKeysBuffer = null;
-				keys ??= new OrderedKeysBuffer();
-				keys.SetKeys(item);
-				return keys;
-			}
-
 			public Item child_at(Item item, int i) =>
-				item[ordered_keys is null ? i : ordered_keys.GetItemIndex(i)];
+				item[ordered_indices?[i] ?? i];
 
-			public void cleanup(Item item)
+			public void cleanup()
 			{
-				if (ordered_keys is not null)
-					item.orderedKeysBuffer = ordered_keys;
-				ordered_keys = null;
+				ordered_indices = null;
 				lines = null;
-				lines_count = 0;
 			}
 		}
 	}
