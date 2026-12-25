@@ -722,6 +722,14 @@ namespace Microsoft.Maui.Controls
 			=> SetValueCore(property, value, attributes, privateAttributes, new SetterSpecificity());
 
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			=> SetValueCore(property, value, attributes, privateAttributes, specificity, fromBinding: false);
+
+		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false)
+			=> SetValueCore(property, value, SetValueFlags.ClearDynamicResource,
+				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
+				specificity, fromBinding: true, writeBack);
+
+		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -742,12 +750,13 @@ namespace Microsoft.Maui.Controls
 
 			if (property.CoerceValue != null)
 			{
+				object coerced;
 				if ((privateAttributes & SetValuePrivateFlags.BindingSourceChanged) != 0 && IsApplyingBindingWriteback(property))
 				{
 					_applyingBindingWritebackProperty = null;
 					try
 					{
-						value = property.CoerceValue(this, value);
+						coerced = property.CoerceValue(this, value);
 					}
 					finally
 					{
@@ -756,8 +765,12 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					value = property.CoerceValue(this, value);
+					coerced = property.CoerceValue(this, value);
 				}
+
+				if (writeBack.Binding != null && IsSameValue(property, coerced, value))
+					writeBack = default;
+				value = coerced;
 			}
 
 			BindablePropertyContext context = GetOrCreateContext(property);
@@ -770,13 +783,13 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, fromBinding, writeBack));
 			}
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -785,7 +798,7 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
 					}
 
 					context.DelayedSetters = null;
@@ -795,7 +808,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool fromBinding, BindingWriteBack writeBack)
 		{
 			var specificityAndValue = context.Values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
@@ -852,7 +865,8 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				// A coerced source value can only be written back through the binding that supplied it.
+				if (binding != null && !currentlyApplying && (!fromBinding || ReferenceEquals(binding, writeBack.Binding)))
 				{
 					var previousApplying = _applying;
 					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
@@ -860,7 +874,10 @@ namespace Microsoft.Maui.Controls
 					_applyingBindingWritebackProperty = property;
 					try
 					{
-						binding.Apply(true);
+						if (fromBinding)
+							writeBack.Apply();
+						else
+							binding.Apply(true);
 					}
 					finally
 					{
@@ -1139,6 +1156,19 @@ namespace Microsoft.Maui.Controls
 			Default = None
 		}
 
+		internal readonly struct BindingWriteBack(BindingBase binding, object source, object owner, BindingExpression expression = null, object sourceValue = null)
+		{
+			public readonly BindingBase Binding = binding;
+
+			public void Apply()
+			{
+				if (expression != null)
+					expression.ApplyCoercedValue(source, owner);
+				else if (Binding is TypedBindingBase typed)
+					typed.ApplyCoercedValue(source, owner, sourceValue);
+			}
+		}
+
 		internal sealed class SetValueArgs
 		{
 			public readonly SetValueFlags Attributes;
@@ -1147,8 +1177,10 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
+			public readonly bool FromBinding;
+			public readonly BindingWriteBack WriteBack;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack)
 			{
 				Property = property;
 				Context = context;
@@ -1156,6 +1188,8 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				FromBinding = fromBinding;
+				WriteBack = writeBack;
 			}
 		}
 	}
