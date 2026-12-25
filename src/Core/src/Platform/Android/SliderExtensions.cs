@@ -1,10 +1,12 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Threading.Tasks;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Widget;
+using AndroidX.AppCompat.Graphics.Drawable;
 using Google.Android.Material.Slider;
 
 namespace Microsoft.Maui.Platform
@@ -22,24 +24,18 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueFrom = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
+			mSlider.ValueFrom = (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this SeekBar seekBar, ISlider slider) => UpdateValue(seekBar, slider);
 
 		public static void UpdateMaximum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueTo = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
+			mSlider.ValueTo = (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this SeekBar seekBar, ISlider slider)
 		{
-			if (SliderSteps.TryCreate(slider, out var steps))
-			{
-				seekBar.Progress = (int)System.Math.Round(steps.Position(slider.Value) * PlatformMaxValue);
-				return;
-			}
-
 			var min = slider.Minimum;
 			var max = slider.Maximum;
 			var value = slider.Value;
@@ -49,10 +45,9 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateValue(this Slider mSlider, ISlider slider)
 		{
-			float value = SliderSteps.TryCreate(slider, out var steps) ? (float)steps.Position(slider.Value) : (float)slider.Value;
-			if (value != mSlider.Value)
+			if ((float)slider.Value != mSlider.Value)
 			{
-				mSlider.Value = value;
+				mSlider.Value = (float)slider.Value;
 			}
 		}
 
@@ -200,15 +195,32 @@ namespace Microsoft.Maui.Platform
 
 				if (mSlider.IsAlive() && thumbDrawable is not null)
 				{
-					if (slider.ThumbColor is not null)
+					if (thumbDrawable is DrawableWrapperCompat { Drawable: BitmapDrawable { Bitmap: { } sourceBitmap } })
 					{
-						// Mutate the drawable to avoid affecting other instances
-						thumbDrawable = thumbDrawable.Mutate();
-						thumbDrawable.SetColorFilter(slider.ThumbColor.ToPlatform(), FilterMode.SrcIn);
+						// Material clones the drawable via constant state. Give it pixels that outlive Glide's request.
+						using var sourceResult = result;
+						using var bitmap = sourceBitmap.Copy(Bitmap.Config.Argb8888!, false)
+							?? throw new InvalidOperationException("Unable to copy the slider thumb bitmap.");
+						using var ownedDrawable = new BitmapDrawable(context.Resources, bitmap);
+						SetCustomThumbDrawable(mSlider, slider, ownedDrawable);
 					}
-					mSlider.SetCustomThumbDrawable(thumbDrawable);
+					else
+					{
+						SetCustomThumbDrawable(mSlider, slider, thumbDrawable);
+					}
 				}
 			}
+		}
+
+		static void SetCustomThumbDrawable(Slider platformSlider, ISlider slider, Drawable drawable)
+		{
+			if (slider.ThumbColor is not null)
+			{
+				drawable = drawable.Mutate();
+				drawable.SetColorFilter(slider.ThumbColor.ToPlatform(), FilterMode.SrcIn);
+			}
+
+			platformSlider.SetCustomThumbDrawable(drawable);
 		}
 	}
 }
