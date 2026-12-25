@@ -423,11 +423,12 @@ public static class BindingCodeWriter
 
 		private void AppendUnsafeAccessors(BindingInvocationDescription binding, int setterPathLength)
 		{
-			// Append unsafe accessors as local methods for members with inaccessible accessors
-			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
-
-			foreach (var member in membersWithInaccessibleAccessors)
+			for (int i = 0; i < binding.Path.Length; i++)
 			{
+				var part = binding.Path[i];
+				if (part is not MemberAccess { HasInaccessibleAccessor: true } member)
+					continue;
+
 				AppendBlankLine();
 
 				// Members with inaccessible accessors must have MemberType and ContainingType populated
@@ -443,7 +444,7 @@ public static class BindingCodeWriter
 				}
 				else if (member.Kind == AccessorKind.Property)
 				{
-					bool isLastPart = member.Equals(binding.Path.Last());
+					bool isLastPart = i == binding.Path.Length - 1;
 					bool needsGetterForLastPart = binding.RequiresAllUnsafeGetters;
 
 					if (!member.IsGetterAccessible && (!isLastPart || needsGetterForLastPart))
@@ -454,7 +455,7 @@ public static class BindingCodeWriter
 					}
 
 					if (!member.IsSetterAccessible && binding.SetterOptions.IsWritable
-						&& setterPathLength > 0 && member.Equals(binding.Path[setterPathLength - 1]))
+						&& i == setterPathLength - 1)
 					{
 						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
