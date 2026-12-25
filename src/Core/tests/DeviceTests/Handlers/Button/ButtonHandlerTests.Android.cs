@@ -219,6 +219,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativeButtonRestoresTheSameUniformRadiusAfterPerCornerRadius()
+		{
+			var button = new ButtonStub { CornerRadius = 12 };
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = handler.PlatformView;
+				var expected = (float)(int)MauiContext.Context.ToPixels(12);
+				var bounds = new global::Android.Graphics.RectF(0, 0, expected * 4, expected * 4);
+
+				Assert.Equal(expected, platformView.ShapeAppearanceModel.TopRightCornerSize.GetCornerSize(bounds));
+				button.CornerRadius = new CornerRadius(12, 0, 12, 0);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.Equal(0f, platformView.ShapeAppearanceModel.TopRightCornerSize.GetCornerSize(bounds));
+
+				button.CornerRadius = 12;
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				var shape = platformView.ShapeAppearanceModel;
+				Assert.Equal(expected, shape.TopLeftCornerSize.GetCornerSize(bounds));
+				Assert.Equal(expected, shape.TopRightCornerSize.GetCornerSize(bounds));
+				Assert.Equal(expected, shape.BottomLeftCornerSize.GetCornerSize(bounds));
+				Assert.Equal(expected, shape.BottomRightCornerSize.GetCornerSize(bounds));
+			});
+		}
+
 		AppCompatButton GetNativeButton(ButtonHandler buttonHandler) =>
 			buttonHandler.PlatformView;
 
