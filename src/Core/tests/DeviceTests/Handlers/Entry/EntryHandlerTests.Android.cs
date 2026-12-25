@@ -443,6 +443,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InputBorderKeepsTextClearOfTheStrokeAndRestoresPadding()
+		{
+			var entry = new EntryStub { Text = "Bordered text" };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				var native = handler.PlatformView;
+				native.SetPadding(3, 5, 7, 9);
+
+				foreach (var thickness in new double[] { 2, 6 })
+				{
+					entry.StrokeThickness = thickness;
+					handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+
+					var horizontal = (int)native.ToPixels(thickness + 8);
+					var vertical = (int)native.ToPixels(thickness);
+					Assert.Equal((3 + horizontal, 5 + vertical, 7 + horizontal, 9 + vertical),
+						(native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
+				}
+
+				entry.StrokeThickness = null;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.Equal((3, 5, 7, 9), (native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
+			});
+		}
+
 		[Fact(DisplayName = "PlaceholderColor Initializes Correctly")]
 		public async Task PlaceholderColorInitializesCorrectly()
 		{
