@@ -823,7 +823,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if ((privateAttributes & SetValuePrivateFlags.Validated) == 0 && !ValidateValue(property, value))
+			{
+				CancelQueuedBindingRefresh(property, refreshOnQueue);
 				return;
+			}
 
 			if (property.CoerceValueForSet is { } coerceForSet)
 			{
@@ -1007,6 +1010,18 @@ namespace Microsoft.Maui.Controls
 					context.Attributes |= BindableContextAttributes.RefreshIsSourceEcho;
 				else
 					context.Attributes &= ~BindableContextAttributes.RefreshIsSourceEcho;
+			}
+		}
+
+		void CancelQueuedBindingRefresh(BindableProperty property, IBinding binding)
+		{
+			// A later rejected write must not be retried by an earlier queued write's settle read.
+			if (binding is not null && GetContext(property) is { } context &&
+				(context.Attributes & BindableContextAttributes.RefreshBindingWhenSetSettles) != 0 &&
+				ReferenceEquals(context.Rare.BindingToRefresh, binding))
+			{
+				context.Attributes &= ~(BindableContextAttributes.RefreshBindingWhenSetSettles | BindableContextAttributes.RefreshIsSourceEcho);
+				context.Rare.BindingToRefresh = null;
 			}
 		}
 

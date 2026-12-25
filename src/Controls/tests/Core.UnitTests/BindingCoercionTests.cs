@@ -159,8 +159,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(replacement.Writes);
 		}
 
-		[Fact]
-		public void RejectedMinimumDateIsNotRetriedAfterTheMaximumChanges()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RejectedMinimumDateIsNotRetriedAfterTheMaximumChanges(bool queueAcceptedWrite)
 		{
 			var start = new DateTime(2026, 1, 1);
 			var picker = new DatePicker { MaximumDate = start.AddDays(5), Date = start.AddDays(3) };
@@ -172,6 +174,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				if (e.PropertyName == nameof(DatePicker.MinimumDate) && picker.MinimumDate == accepted)
 				{
+					if (queueAcceptedWrite)
+						model.Minimum = accepted.AddHours(12);
 					model.Minimum = rejected;
 					picker.MaximumDate = rejected;
 				}

@@ -325,6 +325,7 @@ namespace Microsoft.Maui.Controls
 			if (property.TypedValidateValue != null && !property.TypedValidateValue(this, value))
 			{
 				RejectTypedValue(property);
+				CancelQueuedBindingRefresh(property, refreshOnQueue);
 				return;
 			}
 
