@@ -1254,24 +1254,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_hasGridAnchor = true;
 			}
 
-			if (itemCountChange > 0)
+			if (positionStart > _gridAnchorPosition || itemCountChange == 0)
 			{
-				if (positionStart <= _gridAnchorPosition)
-				{
-					_gridAnchorPosition += itemCountChange;
-				}
-			}
-			else if (positionStart <= _gridAnchorPosition)
-			{
-				if (_gridAnchorPosition < positionStart - itemCountChange)
-				{
-					_hasGridAnchor = false;
-					return;
-				}
-
-				_gridAnchorPosition += itemCountChange;
+				return;
 			}
 
+			if (itemCountChange < 0 && _gridAnchorPosition < positionStart - itemCountChange)
+			{
+				_hasGridAnchor = false;
+				return;
+			}
+
+			_gridAnchorPosition += itemCountChange;
 			_gridAnchorLayoutPending = true;
 			gridLayoutManager.ScrollToPositionWithOffset(_gridAnchorPosition, _gridAnchorOffset);
 		}

@@ -13979,6 +13979,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GridKeepScrollOffsetAppendDoesNotOverrideExplicitScroll()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 200));
+			var collectionView = CreateKeepScrollOffsetGrid(items, 2, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
+				await AssertEventually(() => recyclerView.ChildCount > 0);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 40);
+
+				collectionView.ScrollTo(80, position: ScrollToPosition.Start, animate: false);
+				items.Add(200);
+				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 80);
+			});
+		}
+
 		static CollectionView CreateKeepScrollOffsetGrid(ObservableCollection<int> items, int span, ItemsLayoutOrientation orientation) => new()
 		{
 			WidthRequest = 300,
