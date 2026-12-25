@@ -26,7 +26,7 @@ src/Controls/tests/Xaml.UnitTests/Issues/
 Most unit tests will:
 1. Check that the XAML page can be created/inflated
 2. Perform some assertions on the created page
-3. Apply to both `XamlInflator` test variations (Runtime and SourceGen) where relevant
+3. Apply to all `[XamlInflator]` test variations (runtime, XamlC, SourceGen)
 
 **XAML file (Maui12345.xaml):**
 ```xaml
@@ -40,8 +40,6 @@ Most unit tests will:
 
 **Code-behind (Maui12345.xaml.cs):**
 ```csharp
-using Xunit;
-
 namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 
 public partial class Maui12345 : ContentPage
@@ -51,34 +49,47 @@ public partial class Maui12345 : ContentPage
         InitializeComponent();
     }
 
-    [Collection("Issue")]
-    public class Tests
+    [TestFixture]
+    class Tests
     {
-        [Theory]
-        [XamlInflatorData]
-        internal void MyTest(XamlInflator inflator)
+        [Test]
+        public void MyTest([Values] XamlInflator inflator)
         {
             var page = new Maui12345(inflator);
-            Assert.NotNull(page);
+            Assert.That(page, Is.Not.Null);
             // Additional assertions
         }
     }
 }
 ```
 
-**Note**: Use explicit `[InlineData]` values when only particular inflators apply. Only add setup or cleanup if the test requires it (e.g., for `DispatcherProvider` or `Application.Current`).
+**Note**: Only add `[SetUp]` and `[TearDown]` methods if your test requires special initialization (e.g., setting up `DispatcherProvider` or `Application.Current`). Most tests don't need them.
 
-## 3. Testing Source Generation
+## 3. Testing IL Correctness (XamlC) or Source Generation
 
 When the test specifically validates compile-time behavior for a specific inflator:
+
+**XamlC (IL generation):**
+```csharp
+[Test]
+public void MyTest([Values] XamlInflator inflator)
+{
+    if (inflator == XamlInflator.XamlC)
+        Assert.Throws<BuildException>(() => MockCompiler.Compile(typeof(Maui12345)));
+    else
+    {
+        var page = new Maui12345(inflator);
+        Assert.That(page, Is.Not.Null);
+    }
+}
+```
 
 **Source Generation:**
 ```csharp
 using static Microsoft.Maui.Controls.Xaml.UnitTests.MockSourceGenerator;
 
-[Theory]
-[XamlInflatorData]
-internal void MyTest(XamlInflator inflator)
+[Test]
+public void MyTest([Values] XamlInflator inflator)
 {
     if (inflator == XamlInflator.SourceGen)
     {
@@ -94,12 +105,12 @@ public partial class Maui12345 : ContentPage
 }
 """)
             .RunMauiSourceGenerator(typeof(Maui12345));
-        Assert.Empty(result.Diagnostics); // or Assert.NotEmpty for error cases
+        Assert.That(result.Diagnostics, Is.Empty); // or Is.Not.Empty for error cases
     }
     else
     {
         var page = new Maui12345(inflator);
-        Assert.NotNull(page);
+        Assert.That(page, Is.Not.Null);
     }
 }
 ```
@@ -110,11 +121,11 @@ When testing scenarios where code generation is **expected to fail** or produce 
 
 | Extension | Behavior | Use Case |
 |-----------|----------|----------|
-| `.rt.xaml` | Runtime inflation only | SourceGen should fail, but runtime should work |
-| `.sgen.xaml` | SourceGen only | Only source-generated inflation is under test |
-| `.rtsg.xaml` | Runtime + SourceGen | Explicitly exercise both supported inflators |
+| `.rt.xaml` | Runtime inflation only | XamlC/SourceGen should fail, but runtime should work |
+| `.rtsg.xaml` | Runtime + SourceGen only | XamlC should fail |
+| `.rtxc.xaml` | Runtime + XamlC only | SourceGen should fail |
 
-**Why?** The test project maps these extensions to `MauiXaml` inflator metadata. For example, `.rt.xaml` keeps invalid source-generator input out of the project build while `MockSourceGenerator` can test its diagnostics.
+**Why?** These extensions prevent the compiler and build tasks from processing the XAML file, allowing your test to execute and verify the expected behavior.
 
 **Example:**
 ```
@@ -128,10 +139,10 @@ Issues/
 | Scenario | Location | Naming | Special Extension |
 |----------|----------|--------|-------------------|
 | Issue test | `Issues/` | `MauiXXXXX.*` | None (unless invalid codegen) |
-| Invalid SourceGen | `Issues/` | `MauiXXXXX.rt.xaml` | `.rt.xaml` |
+| Invalid XamlC | `Issues/` | `MauiXXXXX.rt.xaml` | `.rt.xaml` |
+| Invalid SourceGen | `Issues/` | `MauiXXXXX.rt.xaml` or `.rtxc.xaml` | Depends on what should fail |
+| Test XamlC IL | Anywhere | Any | Use `MockCompiler` |
 | Test SourceGen | Anywhere | Any | Use `MockSourceGenerator` |
-
-Use Runtime and SourceGen as the supported inflators; target only the applicable mode for mode-specific tests.
 
 ## Related Documentation
 
