@@ -25,8 +25,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler ReorderCompleted;
 
 		/// <summary>Bindable property for <see cref="CanMixGroups"/>.</summary>
-		[BindableProperty<bool>]
-		public static readonly BindableProperty CanMixGroupsProperty = BindableProperty<bool>.CreateCompatible(nameof(CanMixGroups), typeof(ReorderableItemsView), false);
+		public static readonly BindableProperty CanMixGroupsProperty = BindableProperty.Create(nameof(CanMixGroups), typeof(bool), typeof(ReorderableItemsView), BooleanBoxes.FalseBox);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether items from different groups can be mixed together during reordering.
@@ -39,13 +38,12 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool CanMixGroups
 		{
-			get { return GetValue((BindableProperty<bool>)CanMixGroupsProperty); }
-			set { SetValue((BindableProperty<bool>)CanMixGroupsProperty, value); }
+			get { return (bool)GetValue(CanMixGroupsProperty); }
+			set { SetValue(CanMixGroupsProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>Bindable property for <see cref="CanReorderItems"/>.</summary>
-		[BindableProperty<bool>]
-		public static readonly BindableProperty CanReorderItemsProperty = BindableProperty<bool>.CreateCompatible(nameof(CanReorderItems), typeof(ReorderableItemsView), false);
+		public static readonly BindableProperty CanReorderItemsProperty = BindableProperty.Create(nameof(CanReorderItems), typeof(bool), typeof(ReorderableItemsView), BooleanBoxes.FalseBox);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether items in the collection can be reordered by the user.
@@ -58,8 +56,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool CanReorderItems
 		{
-			get { return GetValue((BindableProperty<bool>)CanReorderItemsProperty); }
-			set { SetValue((BindableProperty<bool>)CanReorderItemsProperty, value); }
+			get { return (bool)GetValue(CanReorderItemsProperty); }
+			set { SetValue(CanReorderItemsProperty, BooleanBoxes.Box(value)); }
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
