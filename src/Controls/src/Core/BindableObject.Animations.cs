@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Controls
 		void RaiseAnimationChange(BindablePropertyContext context, object oldValue, object newValue, AnimationMutation mutation, IAnimationHoldOwner owner, SetValueArgs projection = null, object request = null)
 		{
 			var property = context.Property;
-			(bool Notify, IBinding Binding) settled = default;
+			(BindableContextAttributes Attributes, IBinding Binding) settled = default;
 
 			// Nested inside the property's own write (a commit refused under rule 13 releases its hold here): that write
 			// stays marked as being set and drains the queue itself.

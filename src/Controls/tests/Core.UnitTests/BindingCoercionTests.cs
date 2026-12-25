@@ -185,6 +185,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(BindingKind.Slim, 5d, 1d)]
+		[InlineData(BindingKind.SlimWithConverter, 5d, 1d)]
+		[InlineData(BindingKind.Slim, 0.5d, 0.5d)]
+		[InlineData(BindingKind.SlimWithConverter, 0.5d, 0.5d)]
+		public void DeferredSourceEchoRefreshesWithoutRepeatingCoercionWriteBack(BindingKind kind, double retainedAmount, double expectedValue)
+		{
+			var model = new Model { RetainedAmount = retainedAmount };
+			var slider = new Slider { Maximum = 1, BindingContext = model };
+			slider.SetBinding(Slider.ValueProperty, CreateBinding(kind, model));
+
+			model.UpdateAmount(5);
+
+			Assert.Equal(expectedValue, slider.Value);
+			Assert.Equal(retainedAmount, model.Amount);
+			Assert.Equal(new[] { 1d }, model.Writes);
+		}
+
+		[Theory]
 		[InlineData(BindingKind.Reflection)]
 		[InlineData(BindingKind.TypedHandlers)]
 		[InlineData(BindingKind.SlimWithSource)]
@@ -345,6 +363,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			double _amount;
 			public List<double> Writes { get; } = new();
+			public double? RetainedAmount { get; set; }
 
 			public double Amount
 			{
@@ -352,7 +371,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				set
 				{
 					Writes.Add(value);
-					UpdateAmount(value);
+					UpdateAmount(RetainedAmount ?? value);
 				}
 			}
 

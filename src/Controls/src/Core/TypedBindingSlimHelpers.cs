@@ -62,12 +62,12 @@ namespace Microsoft.Maui.Controls.Internals
 		/// its source again when the set settles.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static bool DefersRead(BindableObject.BindablePropertyContext context, IBinding binding)
+		public static bool DefersRead(BindableObject target, BindableObject.BindablePropertyContext context, IBinding binding)
 		{
 			if ((context.Attributes & BindableObject.BindableContextAttributes.IsBeingSet) == 0)
 				return false;
 
-			BindableObject.RequestBindingRefresh(context, binding);
+			target.RequestBindingRefresh(context, binding);
 			return true;
 		}
 

@@ -511,7 +511,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueTypedGuarded<T>(BindableProperty<T> property, BindablePropertyContext<T> context, T value, SetValueFlags flags, SetterSpecificity specificity, SetterSpecificity originalSpecificity, object box = null)
 		{
 			bool currentlyApplying = _applying;
-			(bool Notify, IBinding Binding) settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -688,7 +688,7 @@ namespace Microsoft.Maui.Controls
 		internal void FinishUnstoredPropertySet(BindablePropertyContext context, bool published)
 		{
 			bool currentlyApplying = _applying;
-			(bool Notify, IBinding Binding) settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			try
 			{
 				if (published && context.DelayedSetters is { } delayQueue)

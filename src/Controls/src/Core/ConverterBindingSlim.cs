@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		void UpdateTarget(TSource source, int version)
 		{
-			if (_getter is not { } getter || _target is not { } target || _context is not { } context || DefersRead(context, this))
+			if (_getter is not { } getter || _target is not { } target || _context is not { } context || DefersRead(target, context, this))
 				return;
 
 			if (!TryRead(getter, source, target, context, out var value))

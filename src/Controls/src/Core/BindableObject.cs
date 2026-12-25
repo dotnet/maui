@@ -937,7 +937,7 @@ namespace Microsoft.Maui.Controls
 		internal bool BeginCoercibleBindingWrite(BindablePropertyContext context)
 		{
 			// Source echoes don't need a check, and nested writes can only request a refresh once queued.
-			if (_applying || (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+			if (_applying || (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.RefreshingSourceEcho)) != 0)
 				return false;
 
 			context.Attributes |= BindableContextAttributes.CheckCoercibleBindingWrite;
@@ -997,12 +997,16 @@ namespace Microsoft.Maui.Controls
 				? activeBinding : null;
 		}
 
-		internal static void RequestBindingRefresh(BindablePropertyContext context, IBinding binding)
+		internal void RequestBindingRefresh(BindablePropertyContext context, IBinding binding)
 		{
 			if (GetActiveBinding(context, binding) is { } activeBinding)
 			{
 				context.Rare.BindingToRefresh = activeBinding;
 				context.Attributes |= BindableContextAttributes.RefreshBindingWhenSetSettles;
+				if (_applying)
+					context.Attributes |= BindableContextAttributes.RefreshIsSourceEcho;
+				else
+					context.Attributes &= ~BindableContextAttributes.RefreshIsSourceEcho;
 			}
 		}
 
@@ -1041,7 +1045,7 @@ namespace Microsoft.Maui.Controls
 		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
 		{
 			bool currentlyApplying = _applying;
-			(bool Notify, IBinding Binding) settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -1096,7 +1100,7 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull)
 		{
-			(bool Notify, IBinding Binding) settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -1132,9 +1136,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Returns the work that waits for the set to settle.
-		static (bool Notify, IBinding Binding) EndPropertySet(BindablePropertyContext context)
+		static (BindableContextAttributes Attributes, IBinding Binding) EndPropertySet(BindablePropertyContext context)
 		{
-			const BindableContextAttributes settleRequests = BindableContextAttributes.NotifyWhenSetSettles | BindableContextAttributes.RefreshBindingWhenSetSettles;
+			const BindableContextAttributes settleRequests = BindableContextAttributes.NotifyWhenSetSettles |
+				BindableContextAttributes.RefreshBindingWhenSetSettles | BindableContextAttributes.RefreshIsSourceEcho;
 			var attributes = context.Attributes;
 			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | settleRequests);
 			IBinding binding = null;
@@ -1144,14 +1149,30 @@ namespace Microsoft.Maui.Controls
 				binding = state.BindingToRefresh;
 				state.BindingToRefresh = null;
 			}
-			return ((attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0, binding);
+			return (attributes & settleRequests, binding);
 		}
 
-		void OnPropertySetSettled(BindablePropertyContext context, (bool Notify, IBinding Binding) requests)
+		void OnPropertySetSettled(BindablePropertyContext context, (BindableContextAttributes Attributes, IBinding Binding) requests)
 		{
 			if (requests.Binding is { } binding && ReferenceEquals(context.Bindings.GetValue(), binding))
-				binding.Apply(fromTarget: false);
-			if (requests.Notify)
+			{
+				// The source setter's notification still gets a read, but it isn't a new request to write back.
+				const BindableContextAttributes sourceEcho = BindableContextAttributes.RefreshingSourceEcho;
+				var previous = context.Attributes & sourceEcho;
+				if ((requests.Attributes & BindableContextAttributes.RefreshIsSourceEcho) != 0)
+					context.Attributes |= sourceEcho;
+				else
+					context.Attributes &= ~sourceEcho;
+				try
+				{
+					binding.Apply(fromTarget: false);
+				}
+				finally
+				{
+					context.Attributes = (context.Attributes & ~sourceEcho) | previous;
+				}
+			}
+			if ((requests.Attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0)
 				OnPropertySetSettled(context.Property);
 		}
 
@@ -2251,6 +2272,8 @@ namespace Microsoft.Maui.Controls
 			// The current TwoWay write is a candidate for unchanged-coercion write-back. Validation rejection
 			// or an effective value change cancels it, even if a queued setter later restores the original value.
 			CheckCoercibleBindingWrite = 1 << 9,
+			RefreshIsSourceEcho = 1 << 10,
+			RefreshingSourceEcho = 1 << 11,
 		}
 
 		internal abstract class BindablePropertyContext
