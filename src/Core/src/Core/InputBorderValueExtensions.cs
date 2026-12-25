@@ -22,6 +22,48 @@ namespace Microsoft.Maui
 			return stroke.IsNullOrEmpty() ? null : stroke;
 		}
 
+		internal static Paint? GetDrawableStroke(this IInputBorder border)
+		{
+			var stroke = border.GetStroke();
+			if (stroke is not GradientPaint gradient)
+				return stroke;
+
+			var stops = gradient.GradientStops;
+			var coloredCount = 0;
+			Color? firstColor = null;
+			foreach (var stop in stops)
+			{
+				if (stop?.Color is not { } color)
+					continue;
+
+				firstColor ??= color;
+				coloredCount++;
+			}
+
+			if (coloredCount == 0)
+				return null;
+			if (coloredCount == 1)
+				return new SolidPaint(firstColor);
+			if (coloredCount == stops.Length)
+				return stroke;
+
+			// Don't change the caller's paint as its unresolved stops may be populated later.
+			var coloredStops = new PaintGradientStop[coloredCount];
+			var index = 0;
+			foreach (var stop in stops)
+			{
+				if (stop?.Color is not null)
+					coloredStops[index++] = stop;
+			}
+
+			return gradient switch
+			{
+				LinearGradientPaint linear => new LinearGradientPaint(coloredStops, linear.StartPoint, linear.EndPoint),
+				RadialGradientPaint radial => new RadialGradientPaint(coloredStops, radial.Center, radial.Radius),
+				_ => stroke,
+			};
+		}
+
 		/// <summary>Gets the stroke thickness, treating negative and non-finite values as unset.</summary>
 		internal static double? GetStrokeThickness(this IInputBorder border)
 		{
