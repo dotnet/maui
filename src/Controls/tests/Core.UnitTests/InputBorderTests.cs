@@ -388,6 +388,69 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(brush);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingSharedStrokeKeepsTheRemainingOwnersBindingContext(bool clearLastAttached)
+		{
+			var page = new VerticalStackLayout { BindingContext = new { Color = Colors.Red } };
+			var brush = new SolidColorBrush();
+			brush.SetBinding(SolidColorBrush.ColorProperty, "Color");
+			var first = new Entry();
+			var second = new Entry();
+			page.Children.Add(first);
+			page.Children.Add(second);
+			first.Stroke = brush;
+			second.Stroke = brush;
+			var removed = clearLastAttached ? second : first;
+			var remaining = clearLastAttached ? first : second;
+
+			removed.Stroke = null;
+
+			Assert.Same(brush, remaining.Stroke);
+			Assert.Same(page.BindingContext, brush.BindingContext);
+			Assert.Equal(Colors.Red, brush.Color);
+			page.BindingContext = new { Color = Colors.Blue };
+			Assert.Equal(Colors.Blue, brush.Color);
+
+			remaining.Stroke = null;
+			Assert.Null(brush.BindingContext);
+		}
+
+		[Fact]
+		public void RemovingEntryWithLocalContextDoesNotLeaveItRootedByItsStroke()
+		{
+			var brush = new SolidColorBrush(Colors.Red);
+			var page = new VerticalStackLayout();
+			var source = RemoveEntryWithStroke(page, brush);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(source.IsAlive);
+			GC.KeepAlive(brush);
+			GC.KeepAlive(page);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference RemoveEntryWithStroke(VerticalStackLayout page, Brush brush)
+		{
+			var source = new { Theme = new object() };
+			brush.SetBinding(BindableObject.BindingContextProperty, "Theme");
+			var entry = new Entry { BindingContext = source, Stroke = brush };
+			page.Children.Add(entry);
+			Assert.Same(source.Theme, brush.BindingContext);
+			Assert.True(page.Children.Remove(entry));
+			Assert.Null(entry.Parent);
+
+			page.Children.Add(entry);
+			Assert.Same(source.Theme, brush.BindingContext);
+			Assert.True(page.Children.Remove(entry));
+			Assert.Same(brush, entry.Stroke);
+			return new WeakReference(source);
+		}
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static WeakReference AttachAndClearStroke(Brush brush, string path)
 		{

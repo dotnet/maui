@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -85,17 +86,24 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	sealed class InputBorderStrokeObserver
 	{
+		static readonly ConditionalWeakTable<Brush, StrokeContextOwners> ContextOwners = new();
+
 		readonly VisualElement _owner;
 		readonly EventHandler _strokeChanged;
 		readonly EventHandler _bindingContextChanged;
+		readonly EventHandler _parentChanged;
 		WeakBrushChangedProxy? _proxy;
 		Brush? _stroke;
+		StrokeContextOwners? _contextOwners;
+		bool _wasParented;
 
 		public InputBorderStrokeObserver(VisualElement owner)
 		{
 			_owner = owner;
 			_strokeChanged = OnStrokeChanged;
 			_bindingContextChanged = OnBindingContextChanged;
+			_parentChanged = OnParentChanged;
+			_wasParented = owner.Parent is not null;
 		}
 
 		public void Attach(Brush stroke)
@@ -106,14 +114,15 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_stroke = stroke;
-			BindableObject.SetInheritedBindingContext(stroke, _owner.BindingContext);
 			_owner.BindingContextChanged += _bindingContextChanged;
+			_owner.ParentChanged += _parentChanged;
 
 			_proxy ??= new();
 			_owner.TrackWeakEventProxy(_proxy);
 			_proxy.Subscribe(stroke, _strokeChanged);
 
 			_owner.AddResourceScopeChangedListener(stroke.ParentResourcesChangedHandler);
+			UpdateContextOwnership();
 			_owner.RefreshResourcesOnBrushAttachment();
 		}
 
@@ -126,17 +135,84 @@ namespace Microsoft.Maui.Controls
 			_stroke = null;
 			((IElementDefinition)_owner).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 			_owner.BindingContextChanged -= _bindingContextChanged;
+			_owner.ParentChanged -= _parentChanged;
 			_proxy?.Detach();
-			BindableObject.SetInheritedBindingContext(stroke, null);
+			ReleaseContext(stroke);
 		}
 
-		void OnBindingContextChanged(object? sender, EventArgs e)
+		void OnBindingContextChanged(object? sender, EventArgs e) => UpdateContextOwnership();
+
+		void OnParentChanged(object? sender, EventArgs e)
 		{
-			if (_stroke is not null)
-				BindableObject.SetInheritedBindingContext(_stroke, _owner.BindingContext);
+			if (_owner.Parent is null || _contextOwners is null)
+				UpdateContextOwnership();
+			else
+				_wasParented = true;
+		}
+
+		void UpdateContextOwnership()
+		{
+			if (_stroke is not { } stroke)
+				return;
+
+			if (_owner.Parent is not null)
+				_wasParented = true;
+			else if (_wasParented)
+			{
+				ReleaseContext(stroke);
+				return;
+			}
+
+			if (_contextOwners is null)
+			{
+				_contextOwners = ContextOwners.GetValue(stroke, static _ => new());
+				_contextOwners.Attach(this);
+			}
+
+			_contextOwners.Apply(stroke, this);
+		}
+
+		void ReleaseContext(Brush stroke)
+		{
+			var owners = _contextOwners;
+			_contextOwners = null;
+			owners?.Detach(stroke, this);
 		}
 
 		void OnStrokeChanged(object? sender, EventArgs e) =>
 			_owner.Handler?.UpdateValue(nameof(IInputBorder.Stroke));
+
+		sealed class StrokeContextOwners
+		{
+			readonly WeakList<InputBorderStrokeObserver> _owners = new();
+			WeakReference<InputBorderStrokeObserver>? _current;
+
+			public void Attach(InputBorderStrokeObserver observer) => _owners.Add(observer);
+
+			public void Apply(Brush stroke, InputBorderStrokeObserver observer)
+			{
+				if (_current is null)
+					_current = new(observer);
+				else
+					_current.SetTarget(observer);
+				BindableObject.SetInheritedBindingContext(stroke, observer._owner.BindingContext);
+			}
+
+			public void Detach(Brush stroke, InputBorderStrokeObserver observer)
+			{
+				_owners.Remove(observer);
+				if (_current?.TryGetTarget(out var current) == true && !ReferenceEquals(current, observer))
+					return;
+
+				foreach (var remaining in _owners)
+				{
+					Apply(stroke, remaining);
+					return;
+				}
+
+				ContextOwners.Remove(stroke);
+				BindableObject.SetInheritedBindingContext(stroke, null);
+			}
+		}
 	}
 }
