@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Diagnostics;
-using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Content.Res;
@@ -15,8 +14,6 @@ namespace Microsoft.Maui.Devices
 {
 	partial class DeviceDisplayImplementation
 	{
-		OrientationEventListener? orientationListener;
-
 		protected override bool GetKeepScreenOn()
 		{
 			var window = ActivityStateManager.Default.GetCurrentActivity(true)?.Window;
@@ -70,14 +67,10 @@ namespace Microsoft.Maui.Devices
 			}
 		}
 
-		void OnConfigurationChanged()
+		void OnDisplayMetricsChanged()
 		{
 			InvalidateMainDisplayInfo();
-
-			// The orientation listener reads the info only after the device turns, which may be before the
-			// configuration changed, so the change is reported again with the new configuration.
-			if (orientationListener is not null)
-				OnMainDisplayInfoChanged();
+			OnMainDisplayInfoChanged();
 		}
 
 		Display? GetCachedDisplay()
@@ -145,7 +138,7 @@ namespace Microsoft.Maui.Devices
 
 			try
 			{
-				// The display's size can also change without a public configuration change.
+				// Display callbacks also cover changes without a configuration change, such as a 180-degree rotation.
 				var displayManager = Application.Context.GetSystemService(Context.DisplayService) as DisplayManager;
 				displayManager?.RegisterDisplayListener(configurationListener, new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!));
 			}
@@ -173,18 +166,11 @@ namespace Microsoft.Maui.Devices
 				CalculateOrientation());
 		}
 
-		protected override void StartScreenMetricsListeners()
-		{
-			orientationListener = new Listener(Application.Context, OnMainDisplayInfoChanged);
-			orientationListener.Enable();
-		}
+		// Reading the initial metrics installs the callbacks, which stay active to invalidate the cache
+		// even without event subscribers.
+		protected override void StartScreenMetricsListeners() { }
 
-		protected override void StopScreenMetricsListeners()
-		{
-			orientationListener?.Disable();
-			orientationListener?.Dispose();
-			orientationListener = null;
-		}
+		protected override void StopScreenMetricsListeners() { }
 
 		static DisplayRotation CalculateRotation(Display? display) =>
 			display?.Rotation switch
@@ -233,7 +219,7 @@ namespace Microsoft.Maui.Devices
 			public void OnConfigurationChanged(Configuration newConfig)
 			{
 				if (owner.TryGetTarget(out var implementation))
-					implementation.OnConfigurationChanged();
+					implementation.OnDisplayMetricsChanged();
 			}
 
 			public void OnLowMemory()
@@ -243,7 +229,7 @@ namespace Microsoft.Maui.Devices
 			public void OnDisplayChanged(int displayId)
 			{
 				if (displayId == Display.DefaultDisplay && owner.TryGetTarget(out var implementation))
-					implementation.InvalidateMainDisplayInfo();
+					implementation.OnDisplayMetricsChanged();
 			}
 
 			public void OnDisplayAdded(int displayId)
@@ -252,20 +238,6 @@ namespace Microsoft.Maui.Devices
 
 			public void OnDisplayRemoved(int displayId)
 			{
-			}
-		}
-
-		class Listener : OrientationEventListener
-		{
-			readonly Action onChanged;
-
-			internal Listener(Context context, Action handler)
-				: base(context) => onChanged = handler;
-
-			public override async void OnOrientationChanged(int orientation)
-			{
-				await Task.Delay(500);
-				onChanged();
 			}
 		}
 	}

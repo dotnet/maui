@@ -137,19 +137,19 @@ namespace Microsoft.Maui.Devices
 				metrics.Rotation,
 				metrics.RefreshRate);
 
-		protected void OnMainDisplayInfoChanged(DisplayInfoChangedEventArgs e)
+		protected void OnMainDisplayInfoChanged(DisplayInfo metrics)
 		{
-			if (!_currentMetrics.Equals(e.DisplayInfo))
+			if (!_currentMetrics.Equals(metrics))
 			{
-				SetCurrent(e.DisplayInfo);
-				_mainDisplayInfoChanged.Invoke(null, e);
+				SetCurrent(metrics);
+				_mainDisplayInfoChanged.Invoke(null, new DisplayInfoChangedEventArgs(metrics));
 			}
 		}
 
 		protected void OnMainDisplayInfoChanged()
 		{
-			var metrics = GetMainDisplayInfo();
-			OnMainDisplayInfoChanged(new DisplayInfoChangedEventArgs(metrics));
+			if (_mainDisplayInfoChanged.HasHandlers)
+				OnMainDisplayInfoChanged(GetMainDisplayInfo());
 		}
 
 		protected abstract DisplayInfo GetMainDisplayInfo();
