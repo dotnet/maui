@@ -145,6 +145,53 @@ public class IndexedModel
 	}
 
 	[Fact]
+	public void BindingToEnumIndexer()
+	{
+		var xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestViewModel">
+	<Label Text="{Binding [Selected]}"/>
+</ContentPage>
+""";
+
+		var code =
+"""
+#nullable enable
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+}
+
+public enum Key : long
+{
+	Selected = 4294967296L,
+}
+
+public class TestViewModel
+{
+	public string this[Key key] => key.ToString();
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.NotNull(generated);
+		Assert.Contains("source[global::Test.Key.Selected]", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Item[4294967296]\"", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void BindingToListIndexer()
 	{
 		// Test binding to List<T> indexer - should use the typed indexer returning T, not object
