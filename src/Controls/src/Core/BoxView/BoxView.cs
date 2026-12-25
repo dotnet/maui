@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))

@@ -137,6 +137,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Border), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue is not null && !ReferenceEquals(oldvalue, newvalue))
