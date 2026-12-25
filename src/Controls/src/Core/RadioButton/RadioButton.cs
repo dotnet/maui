@@ -825,9 +825,14 @@ namespace Microsoft.Maui.Controls
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
 			{
+				var radius = (CornerRadius)value;
+				// Preserve the legacy path for uniform radii, including the negative default.
+				if (!radius.IsUniform())
+					radius = radius.WithPlatformDefault(radius.IsPlatformDefault() ? -1 : 0);
+
 				return new RoundRectangle
 				{
-					CornerRadius = ((CornerRadius)value).WithPlatformDefault(0),
+					CornerRadius = radius,
 				};
 			}
 

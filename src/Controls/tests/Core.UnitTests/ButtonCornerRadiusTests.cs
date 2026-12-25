@@ -80,6 +80,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(4, 8, 12, 16, 4, 8, 12, 16)]
 		[InlineData(-8, 12, 0, -1, 0, 12, 0, 0)]
+		[InlineData(-1, -2, -3, -4, -1, -1, -1, -1)]
 		public void RadioButtonTemplateUsesEachCorner(int topLeft, int topRight, int bottomLeft, int bottomRight,
 			int expectedTopLeft, int expectedTopRight, int expectedBottomLeft, int expectedBottomRight)
 		{
@@ -93,6 +94,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var shape = Assert.IsType<RoundRectangle>(root.StrokeShape);
 
 			Assert.Equal(new CornerRadius(expectedTopLeft, expectedTopRight, expectedBottomLeft, expectedBottomRight), shape.CornerRadius);
+		}
+
+		[Fact]
+		public void RadioButtonTemplateKeepsLegacyShapeWhenRadiusIsUnset()
+		{
+			var radioButton = new RadioButton { ControlTemplate = RadioButton.DefaultTemplate };
+			var root = Assert.IsType<Border>(((IControlTemplated)radioButton).TemplateRoot);
+
+			Assert.Equal(PlatformDefault, Assert.IsType<RoundRectangle>(root.StrokeShape).CornerRadius);
+
+			radioButton.CornerRadius = 0;
+			Assert.Equal(new CornerRadius(0), Assert.IsType<RoundRectangle>(root.StrokeShape).CornerRadius);
+
+			radioButton.ClearValue(RadioButton.CornerRadiusProperty);
+			Assert.Equal(PlatformDefault, Assert.IsType<RoundRectangle>(root.StrokeShape).CornerRadius);
 		}
 	}
 }
