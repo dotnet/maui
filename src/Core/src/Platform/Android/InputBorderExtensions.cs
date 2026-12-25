@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Platform
 					previous?.Dispose();
 			}
 
-			var stroke = border.GetStroke() ?? new SolidPaint(GetDefaultStrokeColor(platformView));
+			var stroke = border.GetDrawableStroke() ?? new SolidPaint(GetDefaultStrokeColor(platformView));
 
 			current.SetBackground(view.Background.IsNullOrEmpty() ? new SolidPaint(Colors.Transparent) : view.Background);
 			current.SetBorderShape(new InputBorderShape(border.GetEffectiveCornerRadius(0)));

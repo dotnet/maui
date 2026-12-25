@@ -98,7 +98,7 @@ namespace Microsoft.Maui.Platform
 				: 0d;
 
 			var thickness = border.GetEffectiveStrokeThickness();
-			var stroke = border.GetStroke() ?? new SolidPaint(UIColor.OpaqueSeparator.ToColor() ?? Colors.LightGray);
+			var stroke = border.GetDrawableStroke() ?? new SolidPaint(UIColor.OpaqueSeparator.ToColor() ?? Colors.LightGray);
 
 			// MauiCALayer only keeps a weak reference to its shape, so the state keeps it alive.
 			state.Shape = new InputBorderShape(border.GetEffectiveCornerRadius(defaultCornerRadius));

@@ -158,6 +158,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.IsType<LinearGradientPaint>(((IInputBorder)entry).Stroke);
 		}
 
+		[Fact]
+		public void SingleStopStrokeDrawsUsingItsColor()
+		{
+			var entry = new Entry
+			{
+				Stroke = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Colors.Red, 0.5f) })
+			};
+
+			var paint = Assert.IsType<SolidPaint>(((IInputBorder)entry).GetDrawableStroke());
+			Assert.Equal(Colors.Red, paint.Color);
+		}
+
+		[Fact]
+		public void GradientStrokeOmitsUnresolvedStopsWithoutChangingTheBrush()
+		{
+			var unresolved = new GradientStop(null, 0.5f);
+			var end = new Point(1, 0);
+			var brush = new LinearGradientBrush(new GradientStopCollection
+			{
+				new GradientStop(Colors.Red, 0),
+				unresolved,
+				new GradientStop(Colors.Blue, 1),
+			})
+			{
+				EndPoint = end,
+			};
+			IInputBorder entry = new Entry { Stroke = brush };
+
+			var paint = Assert.IsType<LinearGradientPaint>(entry.GetDrawableStroke());
+			Assert.Equal(end, paint.EndPoint);
+			Assert.Collection(paint.GradientStops,
+				stop => Assert.Equal(Colors.Red, stop.Color),
+				stop => Assert.Equal(Colors.Blue, stop.Color));
+
+			unresolved.Color = Colors.Green;
+			var resolvedPaint = Assert.IsType<LinearGradientPaint>(entry.GetDrawableStroke());
+			Assert.Equal(Colors.Green, resolvedPaint.GradientStops[1].Color);
+		}
+
 		[Theory]
 		[MemberData(nameof(Controls))]
 		public void ClearingValuesRestoresUnset(string control)
