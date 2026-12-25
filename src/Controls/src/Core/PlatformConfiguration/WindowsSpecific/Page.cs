@@ -20,9 +20,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <summary>
 		/// Backing store for the attached property that controls the placement of the toolbar.
 		/// </summary>
-		[BindableProperty<ToolbarPlacement>]
 		public static readonly BindableProperty ToolbarPlacementProperty =
-			BindableProperty<ToolbarPlacement>.CreateCompatible("ToolbarPlacement", typeof(FormsElement), ToolbarPlacement.Default);
+			BindableProperty.CreateAttached("ToolbarPlacement", typeof(ToolbarPlacement),
+				typeof(FormsElement), ToolbarPlacement.Default);
 
 		/// <summary>
 		/// Returns a value that controls the placement of the toolbar.
@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>A value that controls the placement of the toolbar.</returns>
 		public static ToolbarPlacement GetToolbarPlacement(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty);
+			return (ToolbarPlacement)element.GetValue(ToolbarPlacementProperty);
 		}
 
 		/// <summary>
@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="toolbarPlacement">The new toolbar placement.</param>
 		public static void SetToolbarPlacement(BindableObject element, ToolbarPlacement toolbarPlacement)
 		{
-			element.SetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty, toolbarPlacement);
+			element.SetValue(ToolbarPlacementProperty, toolbarPlacement);
 		}
 
 		/// <summary>
@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>A value that controls the placement of the toolbar.</returns>
 		public static ToolbarPlacement GetToolbarPlacement(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return config.Element.GetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty);
+			return (ToolbarPlacement)config.Element.GetValue(ToolbarPlacementProperty);
 		}
 
 		/// <summary>
@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetToolbarPlacement(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, ToolbarPlacement value)
 		{
-			config.Element.SetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty, value);
+			config.Element.SetValue(ToolbarPlacementProperty, value);
 			return config;
 		}
 
@@ -74,9 +74,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <summary>
 		/// Indicates whether toolbar items automatically move to the overflow menu when space is limited.
 		/// </summary>
-		[BindableProperty<bool>]
 		public static readonly BindableProperty ToolbarDynamicOverflowEnabledProperty =
-			BindableProperty<bool>.CreateCompatible("ToolbarDynamicOverflowEnabled", typeof(FormsElement), true);
+			BindableProperty.CreateAttached("ToolbarDynamicOverflowEnabled", typeof(bool),
+				typeof(FormsElement), BooleanBoxes.TrueBox);
 
 		/// <summary>
 		/// Gets a value that indicates whether toolbar items automatically move to the overflow menu when space is limited.
@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if toolbar items automatically move to the overflow menu when space is limited; otherwise, <see langword="false"/>.</returns>
 		public static bool GetToolbarDynamicOverflowEnabled(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)ToolbarDynamicOverflowEnabledProperty);
+			return (bool)element.GetValue(ToolbarDynamicOverflowEnabledProperty);
 		}
 
 		/// <summary>
@@ -95,7 +95,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value">A value that indicates whether toolbar items automatically move to the overflow menu when space is limited</param>
 		public static void SetToolbarDynamicOverflowEnabled(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)ToolbarDynamicOverflowEnabledProperty, value);
+			element.SetValue(ToolbarDynamicOverflowEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>
@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if toolbar items automatically move to the overflow menu when space is limited; otherwise, <see langword="false"/>.</returns>
 		public static bool GetToolbarDynamicOverflowEnabled(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return config.Element.GetValue((BindableProperty<bool>)ToolbarDynamicOverflowEnabledProperty);
+			return (bool)config.Element.GetValue(ToolbarDynamicOverflowEnabledProperty);
 		}
 
 		/// <summary>
@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetToolbarDynamicOverflowEnabled(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, bool value)
 		{
-			config.Element.SetValue((BindableProperty<bool>)ToolbarDynamicOverflowEnabledProperty, value);
+			config.Element.SetValue(ToolbarDynamicOverflowEnabledProperty, BooleanBoxes.Box(value));
 			return config;
 		}
 

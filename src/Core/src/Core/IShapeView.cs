@@ -22,15 +22,4 @@ namespace Microsoft.Maui
 		/// </summary>
 		Paint? Fill { get; }
 	}
-
-	/// <summary>
-	/// A shape view whose fill can be a plain color, read without creating a <see cref="Paint"/>.
-	/// </summary>
-	internal interface IShapeViewWithSolidFill : IShapeView
-	{
-		/// <summary>
-		/// Gets the color that fills the shape, or <see langword="null"/> when <see cref="IShapeView.Fill"/> has to be used.
-		/// </summary>
-		Color? SolidFillColor { get; }
-	}
 }

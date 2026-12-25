@@ -1,10 +1,8 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
 namespace Microsoft.Maui.Controls
@@ -85,7 +83,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture information used by the converter.
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -99,14 +98,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
+
 		/// <summary>
 		/// Gets or sets the property path to bind to on the source object.
 		/// </summary>
-		/// <remarks>
-		/// An attached property is written as <c>(Grid.Row)</c> or as a segment such as <c>Item.(Grid.Row)</c>.
-		/// String paths in code support unprefixed owner types in the <c>Microsoft.Maui.Controls</c> namespace.
-		/// Use a XAML namespace prefix in XAML to reference an owner from another namespace.
-		/// </remarks>
 		public string Path
 		{
 			get { return _path; }
@@ -155,9 +151,6 @@ namespace Microsoft.Maui.Controls
 
 		internal Type DataType { get; set; }
 
-		/// <summary>Owner types of attached properties in <see cref="Path"/>, keyed by their XAML name (e.g. <c>local:MyLayout</c>).</summary>
-		internal IReadOnlyDictionary<string, Type> AttachedPropertyOwnerTypes { get; set; }
-
 		internal override void Apply(bool fromTarget)
 		{
 			base.Apply(fromTarget);
@@ -173,7 +166,7 @@ namespace Microsoft.Maui.Controls
 			object src = _source;
 			var isApplied = IsApplied;
 
-			var bindingContext = src ?? context;
+			var bindingContext = src ?? Context ?? context;
 			base.Apply(bindingContext, bindObj, targetProperty, fromBindingContextChanged, specificity);
 
 			if (src != null && isApplied && fromBindingContextChanged)
@@ -182,24 +175,10 @@ namespace Microsoft.Maui.Controls
 			if (Source is RelativeBindingSource relativeBindingSource)
 			{
 				var relativeSourceTarget = RelativeSourceTargetOverride ?? bindObj as Element;
-				if (relativeSourceTarget is null && bindObj is Behavior behavior)
-				{
-					// A behavior is not in the element tree: Self is the behavior, and the other modes resolve from
-					// the element it is attached to, or to null until it is attached to exactly one element.
-					relativeSourceTarget = behavior.AssociatedElement;
-					if (relativeBindingSource.Mode == RelativeBindingSourceMode.Self || relativeSourceTarget is null)
-					{
-						if (_expression == null)
-							_expression = new BindingExpression(this, SelfPath);
-						_expression.Apply(relativeBindingSource.Mode == RelativeBindingSourceMode.Self ? behavior : null, bindObj, targetProperty, specificity);
-						return;
-					}
-				}
-
 				if (relativeSourceTarget is not Element)
 				{
 					var message = bindObj is not null
-						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is neither an Element nor a Behavior. Use Source={{x:Reference}} or set its BindingContext explicitly."
+						? $"Cannot apply relative binding to {bindObj.GetType().FullName} because it is not a superclass of Element."
 						: "Cannot apply relative binding when the target object is null.";
 
 					throw new InvalidOperationException(message);
@@ -215,27 +194,18 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity, bool ancestryAlreadyUpdated = false)
+#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
+		async void ApplyRelativeSourceBinding(RelativeBindingSource relativeSource, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
+#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
 		{
-			Task pending;
 			try
 			{
-				if (ancestryAlreadyUpdated)
-				{
-					_expression.Apply(null, targetObject, targetProperty, specificity);
-					return;
-				}
-
-				pending = relativeSource.Apply(_expression, relativeSourceTarget, targetObject, targetProperty, specificity);
+				await relativeSource.Apply(_expression, relativeSourceTarget, targetObject, targetProperty, specificity);
 			}
 			catch (Exception ex)
 			{
-				RelativeBindingSource.ReportFailure(ex, this, relativeSource, targetObject, targetProperty);
-				return;
+				BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
 			}
-
-			if (pending is not null)
-				RelativeBindingSource.ReportFailure(pending, this, relativeSource, targetObject, targetProperty);
 		}
 
 		internal override BindingBase Clone()
@@ -250,7 +220,6 @@ namespace Microsoft.Maui.Controls
 				UpdateSourceEventName = UpdateSourceEventName,
 				TargetNullValue = TargetNullValue,
 				FallbackValue = FallbackValue,
-				AttachedPropertyOwnerTypes = AttachedPropertyOwnerTypes,
 			};
 
 			if (VisualDiagnostics.IsEnabled && VisualDiagnostics.GetSourceInfo(this) is SourceInfo info)
