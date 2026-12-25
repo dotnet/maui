@@ -78,7 +78,9 @@ namespace Microsoft.Maui.Layouts
 					// because IView.Measure subtracts the margins before calling the handler.
 					var content = FlexLayout.GetFlexFrame(child);
 					var margin = child.Margin;
-					child.Measure(content.Width + margin.HorizontalThickness, content.Height + margin.VerticalThickness);
+					child.Measure(
+						Math.Max(0, content.Width) + margin.HorizontalThickness,
+						Math.Max(0, content.Height) + margin.VerticalThickness);
 				}
 
 				var frame = GetItemBounds(child);

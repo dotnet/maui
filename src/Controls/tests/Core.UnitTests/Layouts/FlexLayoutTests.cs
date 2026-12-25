@@ -86,6 +86,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			}
 		}
 
+		[Theory]
+		[InlineData(FlexDirection.Row)]
+		[InlineData(FlexDirection.Column)]
+		public void ParentClampsNestedFlexLayoutMeasureWhenMarginsExceedCrossAxis(FlexDirection direction)
+		{
+			var parent = new FlexLayout { Direction = direction };
+			var root = new Grid { parent };
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Margin = direction == FlexDirection.Row ? new Thickness(0, 15) : new Thickness(15, 0),
+				Handler = handler
+			};
+			FlexLayout.SetGrow(nested, 1);
+			parent.Add(nested);
+
+			((IFlexLayout)parent).CrossPlatformMeasure(20, 20);
+
+			if (direction == FlexDirection.Row)
+				handler.Received(1).GetDesiredSize(20, 0);
+			else
+				handler.Received(1).GetDesiredSize(0, 20);
+		}
+
 		[Fact]
 		public void LegacyLayoutUsesBasisSetDuringMeasure()
 		{
