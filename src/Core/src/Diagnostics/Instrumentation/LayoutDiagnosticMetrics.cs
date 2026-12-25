@@ -29,18 +29,6 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 	/// </summary>
 	internal Histogram<int>? ArrangeHistogram { get; private set; }
 
-	/// <summary>
-	/// Gets a value indicating whether any measure metric is currently being listened to.
-	/// </summary>
-	internal bool IsMeasureEnabled =>
-		MeasureCounter?.Enabled == true || MeasureHistogram?.Enabled == true;
-
-	/// <summary>
-	/// Gets a value indicating whether any arrange metric is currently being listened to.
-	/// </summary>
-	internal bool IsArrangeEnabled =>
-		ArrangeCounter?.Enabled == true || ArrangeHistogram?.Enabled == true;
-
 	/// <inheritdoc/>
 	public void Create(Meter meter)
 	{
@@ -62,7 +50,11 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 
 		if (duration is not null)
 		{
+#if NET9_0_OR_GREATER
 			MeasureHistogram?.Record((int)duration.Value.TotalNanoseconds, tagList);
+#else
+			MeasureHistogram?.Record((int)(duration.Value.TotalMilliseconds * 1_000_000), tagList);
+#endif
 		}
 	}
 
@@ -77,7 +69,11 @@ internal class LayoutDiagnosticMetrics : IDiagnosticMetrics
 
 		if (duration is not null)
 		{
+#if NET9_0_OR_GREATER
 			ArrangeHistogram?.Record((int)duration.Value.TotalNanoseconds, tagList);
+#else
+			ArrangeHistogram?.Record((int)(duration.Value.TotalMilliseconds * 1_000_000), tagList);
+#endif
 		}
 	}
 }

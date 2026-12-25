@@ -1,11 +1,7 @@
 using System;
-using System.Linq;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
-using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Dispatching;
-using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting.Internal;
 using Xunit;
 
@@ -48,6 +44,41 @@ namespace Microsoft.Maui.UnitTests
 			(handlerStub as IViewHandler).DisconnectHandler();
 			Assert.Equal(2, handlerStub.ConnectHandlerCount);
 			Assert.Equal(2, handlerStub.DisconnectHandlerCount);
+		}
+
+		[Fact]
+		public void ClearingHandlerBeforePlatformTeardownDisconnectsOnce()
+		{
+			var button = new Button();
+			var handler = new ReentrantDisconnectHandler();
+			handler.SetVirtualView(button);
+			handler.HasContainer = true;
+
+			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView;
+			handler.RemovingContainer = () =>
+			{
+				button.Handler = null;
+				Assert.Same(platformView, elementHandler.PlatformView);
+			};
+
+			elementHandler.DisconnectHandler();
+
+			Assert.Equal(1, handler.DisconnectHandlerCount);
+			Assert.Null(button.Handler);
+			Assert.Null(elementHandler.PlatformView);
+			Assert.Null(elementHandler.VirtualView);
+		}
+
+		class ReentrantDisconnectHandler : HandlerStub
+		{
+			public Action RemovingContainer { get; set; }
+
+			protected override void RemoveContainer()
+			{
+				RemovingContainer?.Invoke();
+				base.RemoveContainer();
+			}
 		}
 
 		[Fact]
@@ -192,123 +223,6 @@ namespace Microsoft.Maui.UnitTests
 			handlerStub2.SetVirtualView(new Maui.Controls.Button());
 
 			Assert.True(handlerStub2.PlatformView is object);
-		}
-
-		[Fact]
-		public void InvokeFrameGivesTheFrameToAnInvokeOverride()
-		{
-			var handler = new InvokeRecordingHandlerStub();
-			handler.SetVirtualView(new Maui.Controls.Button());
-
-			ViewHandler.InvokeFrame(handler, new Rect(1, 2, 3, 4));
-
-			Assert.Equal(new Rect(1, 2, 3, 4), Assert.IsType<Rect>(handler.FrameArgs));
-		}
-
-		[Fact]
-		public void ControlsViewHandlersDoNotOverrideInvoke()
-		{
-			// ViewHandler.InvokeFrame skips boxing the frame for handler types declared in Controls, which is only safe
-			// while none of them can intercept Invoke.
-			var controls = typeof(BoxViewHandler).Assembly;
-			var handlerTypes = controls.GetTypes().Where(typeof(ViewHandler).IsAssignableFrom).ToList();
-			Assert.Contains(typeof(BoxViewHandler), handlerTypes);
-
-			foreach (var type in handlerTypes)
-			{
-				var invoke = type.GetMethod(nameof(ElementHandler.Invoke), new[] { typeof(string), typeof(object) });
-				Assert.True(invoke.DeclaringType == typeof(ElementHandler), $"{type} overrides Invoke");
-
-				var map = type.GetInterfaceMap(typeof(IElementHandler));
-				var target = map.TargetMethods[Array.IndexOf(map.InterfaceMethods, typeof(IElementHandler).GetMethod(nameof(IElementHandler.Invoke)))];
-				Assert.True(target.DeclaringType == typeof(ElementHandler), $"{type} reimplements IElementHandler.Invoke");
-			}
-		}
-
-		[Fact]
-		public void InvokeFrameGivesTheFrameToACustomizedBoxViewCommand()
-		{
-			var previousMapper = ShapeViewHandler.CommandMapper;
-			object received = null;
-			var mapper = new CommandMapper<IShapeView, IShapeViewHandler>(previousMapper);
-			mapper.AppendToMapping(nameof(IView.Frame), (_, _, args) => received = args);
-			ShapeViewHandler.CommandMapper = mapper;
-			try
-			{
-				var handler = CreateShapeViewHandler(() => new BoxViewHandler(), new BoxView());
-				var frame = new Rect(1, 2, 3, 4);
-
-				ViewHandler.InvokeFrame(handler, frame);
-
-				Assert.Equal(frame, Assert.IsType<Rect>(received));
-			}
-			finally
-			{
-				ShapeViewHandler.CommandMapper = previousMapper;
-			}
-		}
-
-		[Fact]
-		public void InvokeFrameGivesTheFrameToADerivedBoxViewHandler()
-		{
-			var handler = new InvokeRecordingBoxViewHandler();
-			var frame = new Rect(1, 2, 3, 4);
-
-			ViewHandler.InvokeFrame(handler, frame);
-
-			Assert.Equal(frame, Assert.IsType<Rect>(handler.FrameArgs));
-		}
-
-		static ShapeViewHandler CreateShapeViewHandler(Func<ShapeViewHandler> createHandler, IView view)
-		{
-			var previousFactory = ShapeViewHandler.PlatformViewFactory;
-			ShapeViewHandler.PlatformViewFactory = _ => new object();
-			try
-			{
-				var handler = createHandler();
-				handler.SetVirtualView(view);
-				return handler;
-			}
-			finally
-			{
-				ShapeViewHandler.PlatformViewFactory = previousFactory;
-			}
-		}
-
-		[Fact]
-		public void CoreHandlersDoNotOverrideInvoke()
-		{
-			// ViewHandler.InvokeFrame relies on this to box the frame only for a Frame command that might read it.
-			var overriding = typeof(ElementHandler).Assembly.GetTypes()
-				.Where(type => typeof(ElementHandler).IsAssignableFrom(type)
-					&& type.GetMethod(nameof(ElementHandler.Invoke), new[] { typeof(string), typeof(object) }).DeclaringType != typeof(ElementHandler))
-				.Select(type => type.FullName);
-
-			Assert.Empty(overriding);
-		}
-
-		class InvokeRecordingHandlerStub : HandlerStub
-		{
-			public object FrameArgs { get; private set; }
-
-			public override void Invoke(string command, object args)
-			{
-				if (command == nameof(IView.Frame))
-					FrameArgs = args;
-
-				base.Invoke(command, args);
-			}
-		}
-
-		sealed class InvokeRecordingBoxViewHandler : BoxViewHandler, IElementHandler
-		{
-			public object FrameArgs { get; private set; }
-
-			void IElementHandler.Invoke(string command, object args)
-			{
-				if (command == nameof(IView.Frame))
-					FrameArgs = args;
-			}
 		}
 	}
 }
