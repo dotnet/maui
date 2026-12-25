@@ -131,6 +131,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
+		[Fact]
+		public Task AutoSizedRoundedPickerKeepsRoomForTextWithAnInputBorder() => InvokeOnMainThreadAsync(() =>
+		{
+			var picker = new BorderedPickerStub
+			{
+				Items = ["Selected item"],
+				SelectedIndex = 0,
+				Width = double.NaN,
+				Height = double.NaN,
+			};
+			var handler = CreateHandler(picker);
+			var native = handler.PlatformView;
+			Assert.Equal(UITextBorderStyle.RoundedRect, native.BorderStyle);
+			var nativeSize = handler.GetDesiredSize(250, double.PositiveInfinity);
+
+			picker.CornerRadius = 8;
+			picker.StrokeThickness = 6;
+			handler.UpdateValue(nameof(IInputBorder.CornerRadius));
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			Assert.Equal(UITextBorderStyle.None, native.BorderStyle);
+
+			var desired = handler.GetDesiredSize(250, double.PositiveInfinity);
+			handler.PlatformArrange(new Rect(0, 0, desired.Width, desired.Height));
+			native.LayoutIfNeeded();
+			var textRect = native.TextRect(native.Bounds);
+			Assert.Equal("Selected item", native.Text);
+			Assert.True(desired.Height >= nativeSize.Height);
+			Assert.True(textRect.Height >= native.Font.LineHeight - 1);
+		});
+
+		sealed class BorderedPickerStub : PickerStub, IPicker
+		{
+			public CornerRadius? CornerRadius { get; set; }
+
+			public double? StrokeThickness { get; set; }
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

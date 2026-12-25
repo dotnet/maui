@@ -144,6 +144,7 @@ override Microsoft.Maui.Platform.MauiTextField.PlaceholderRect(CoreGraphics.CGRe
 override Microsoft.Maui.Platform.MauiTextField.TextRect(CoreGraphics.CGRect forBounds) -> CoreGraphics.CGRect
 override Microsoft.Maui.Platform.NoCaretField.EditingRect(CoreGraphics.CGRect forBounds) -> CoreGraphics.CGRect
 override Microsoft.Maui.Platform.NoCaretField.PlaceholderRect(CoreGraphics.CGRect forBounds) -> CoreGraphics.CGRect
+override Microsoft.Maui.Platform.NoCaretField.SizeThatFits(CoreGraphics.CGSize size) -> CoreGraphics.CGSize
 override Microsoft.Maui.Platform.NoCaretField.TextRect(CoreGraphics.CGRect forBounds) -> CoreGraphics.CGRect
 static Microsoft.Maui.Handlers.DatePickerHandler.MapCornerRadius(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
 static Microsoft.Maui.Handlers.DatePickerHandler.MapStroke(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
