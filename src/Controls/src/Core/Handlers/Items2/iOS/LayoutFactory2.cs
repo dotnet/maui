@@ -609,6 +609,13 @@ internal static class LayoutFactory2
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
 		bool _hasUpdateItems;
+		bool _hasAnchor;
+		nint _anchorSection;
+		nint _anchorItem;
+		CGPoint _anchorOrigin;
+		CGPoint _anchorOffset;
+		bool _keepAnchor;
+		CGPoint _anchorTargetOffset;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -653,11 +660,169 @@ internal static class LayoutFactory2
 			base.PrepareForCollectionViewUpdates(updateItems);
 
 			_hasUpdateItems = updateItems.Length > 0;
+
+			_hasAnchor = false;
+
+			if (_itemsLayout is GridItemsLayout { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset })
+			{
+				TrackVisibleAnchor(updateItems);
+			}
+		}
+
+		void TrackVisibleAnchor(UICollectionViewUpdateItem[] updateItems)
+		{
+			var collectionView = CollectionView;
+
+			if (collectionView is null)
+			{
+				return;
+			}
+
+			var keepAnchor = _keepAnchor;
+			_keepAnchor = false;
+
+			var scrollOffset = collectionView.ContentOffset;
+			var start = Items.MauiCollectionView.GetStartContentOffset(collectionView);
+
+			if (scrollOffset.X <= start.X && scrollOffset.Y <= start.Y)
+			{
+				return;
+			}
+
+			NSIndexPath? first = null;
+
+			if (keepAnchor
+				&& Math.Abs(scrollOffset.X - _anchorTargetOffset.X) < 1
+				&& Math.Abs(scrollOffset.Y - _anchorTargetOffset.Y) < 1
+				&& _anchorSection < collectionView.NumberOfSections()
+				&& _anchorItem < collectionView.NumberOfItemsInSection(_anchorSection))
+			{
+				first = NSIndexPath.FromItemSection(_anchorItem, _anchorSection);
+			}
+			else
+			{
+				foreach (var path in collectionView.IndexPathsForVisibleItems)
+				{
+					if (first is null || path.Section < first.Section || (path.Section == first.Section && path.Item < first.Item))
+					{
+						first = path;
+					}
+				}
+			}
+
+			if (first is null)
+			{
+				return;
+			}
+
+			var section = first.Section;
+			var item = first.Item;
+			var removed = 0;
+			var insertedAt = new List<nint>();
+
+			foreach (var update in updateItems)
+			{
+				if (update.UpdateAction == UICollectionUpdateAction.Insert && update.IndexPathAfterUpdate is { } after)
+				{
+					if (after.Section == section)
+					{
+						insertedAt.Add(after.Item);
+					}
+				}
+				else if (update.UpdateAction == UICollectionUpdateAction.Delete && update.IndexPathBeforeUpdate is { } before)
+				{
+					if (before.Section == section)
+					{
+						if (before.Item == item)
+						{
+							return;
+						}
+
+						if (before.Item < item)
+						{
+							removed++;
+						}
+					}
+				}
+				else if (update.UpdateAction != UICollectionUpdateAction.None)
+				{
+					return;
+				}
+			}
+
+			insertedAt.Sort();
+
+			var newItem = item - removed;
+
+			foreach (var position in insertedAt)
+			{
+				if (position <= newItem)
+				{
+					newItem++;
+				}
+			}
+
+			if (newItem == item)
+			{
+				return;
+			}
+
+			var attributes = LayoutAttributesForItem(first);
+
+			if (attributes is null)
+			{
+				return;
+			}
+
+			_hasAnchor = true;
+			_anchorSection = section;
+			_anchorItem = newItem;
+			_anchorOrigin = attributes.Frame.Location;
+			_anchorOffset = scrollOffset;
+		}
+
+		void RestoreVisibleAnchor()
+		{
+			var hasAnchor = _hasAnchor;
+			_hasAnchor = false;
+
+			var collectionView = CollectionView;
+
+			if (!hasAnchor || collectionView is null
+				|| LayoutAttributesForItem(NSIndexPath.FromItemSection(_anchorItem, _anchorSection)) is not { } attributes)
+			{
+				return;
+			}
+
+			var inset = collectionView.AdjustedContentInset;
+			var start = Items.MauiCollectionView.GetStartContentOffset(collectionView);
+			var target = collectionView.ContentOffset;
+
+			if (Configuration.ScrollDirection == UICollectionViewScrollDirection.Vertical)
+			{
+				var end = (nfloat)Math.Max(start.Y, CollectionViewContentSize.Height - collectionView.Bounds.Height + inset.Bottom);
+				target.Y = (nfloat)Math.Clamp(_anchorOffset.Y + attributes.Frame.Y - _anchorOrigin.Y, start.Y, end);
+			}
+			else
+			{
+				var end = (nfloat)Math.Max(start.X, CollectionViewContentSize.Width - collectionView.Bounds.Width + inset.Right);
+				target.X = (nfloat)Math.Clamp(_anchorOffset.X + attributes.Frame.X - _anchorOrigin.X, start.X, end);
+			}
+
+			if (target != collectionView.ContentOffset)
+			{
+				collectionView.SetContentOffset(target, false);
+			}
+
+			_anchorTargetOffset = collectionView.ContentOffset;
+			_keepAnchor = true;
 		}
 
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
+
+			RestoreVisibleAnchor();
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{

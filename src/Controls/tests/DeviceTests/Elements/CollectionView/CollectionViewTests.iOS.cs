@@ -2816,5 +2816,71 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(exception);
 			});
 		}
+
+		[Theory]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 4)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 4)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 4)]
+		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+			}));
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(span, orientation),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { WidthRequest = 30, HeightRequest = 30 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platformView = handler.Controller.CollectionView;
+				await AssertEventually(() => platformView.VisibleCells.Length > 0);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => platformView.IndexPathsForVisibleItems.Any(path => path.Item == 40));
+				await Task.Delay(200);
+
+				var anchor = platformView.IndexPathsForVisibleItems.OrderBy(path => path.Item).First();
+				var anchorItem = (int)anchor.Item;
+
+				CGPoint RelativeOrigin(nint item)
+				{
+					var frame = platformView.CollectionViewLayout.LayoutAttributesForItem(NSIndexPath.FromItemSection(item, 0)).Frame;
+					return new CGPoint(frame.X - platformView.ContentOffset.X, frame.Y - platformView.ContentOffset.Y);
+				}
+
+				var before = RelativeOrigin(anchor.Item);
+
+				for (int i = 0; i < inserted; i++)
+				{
+					items.Insert(0, -1 - i);
+					await Task.Delay(100);
+				}
+
+				await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted);
+				await Task.Delay(300);
+
+				var after = RelativeOrigin(anchorItem + inserted);
+
+				if (orientation == ItemsLayoutOrientation.Vertical)
+					Assert.Equal(before.Y, after.Y, 1);
+				else
+					Assert.Equal(before.X, after.X, 1);
+			});
+		}
 	}
 }

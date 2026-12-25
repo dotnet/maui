@@ -39,6 +39,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		EmptyViewAdapter _emptyViewAdapter;
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
+		bool _hasGridAnchor;
+		int _gridAnchorPosition;
+		int _gridAnchorOffset;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -65,7 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CreateAdapter = getAdapter ?? throw new ArgumentNullException(nameof(getAdapter));
 
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
-			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
+			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate, KeepGridAnchor);
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}
@@ -1205,6 +1208,75 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
 				}
 			}
+		}
+
+		void KeepGridAnchor(int positionStart, int itemCountChange)
+		{
+			if (ItemsView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset
+				|| GetLayoutManager() is not GridLayoutManager gridLayoutManager)
+			{
+				return;
+			}
+
+			var vertical = gridLayoutManager.Orientation == LinearLayoutManager.Vertical;
+
+			if (_hasGridAnchor)
+			{
+				var currentView = gridLayoutManager.FindViewByPosition(_gridAnchorPosition);
+				var currentOffset = currentView is null ? int.MinValue : GetGridAnchorOffset(gridLayoutManager, currentView, vertical);
+
+				if (Math.Abs(currentOffset - _gridAnchorOffset) > 1)
+				{
+					_hasGridAnchor = false;
+				}
+			}
+
+			if (!_hasGridAnchor)
+			{
+				if (ComputeVerticalScrollOffset() == 0 && ComputeHorizontalScrollOffset() == 0)
+				{
+					return;
+				}
+
+				var anchorPosition = gridLayoutManager.FindFirstVisibleItemPosition();
+				var anchorView = anchorPosition >= 0 ? gridLayoutManager.FindViewByPosition(anchorPosition) : null;
+
+				if (anchorView is null)
+				{
+					return;
+				}
+
+				_gridAnchorPosition = anchorPosition;
+				_gridAnchorOffset = GetGridAnchorOffset(gridLayoutManager, anchorView, vertical);
+				_hasGridAnchor = true;
+			}
+
+			if (itemCountChange > 0)
+			{
+				if (positionStart <= _gridAnchorPosition)
+				{
+					_gridAnchorPosition += itemCountChange;
+				}
+			}
+			else if (positionStart <= _gridAnchorPosition)
+			{
+				if (_gridAnchorPosition < positionStart - itemCountChange)
+				{
+					_hasGridAnchor = false;
+					return;
+				}
+
+				_gridAnchorPosition += itemCountChange;
+			}
+
+			gridLayoutManager.ScrollToPositionWithOffset(_gridAnchorPosition, _gridAnchorOffset);
+		}
+
+		int GetGridAnchorOffset(GridLayoutManager gridLayoutManager, AView anchorView, bool vertical)
+		{
+			return vertical
+				? gridLayoutManager.GetDecoratedTop(anchorView) - PaddingTop
+				: gridLayoutManager.GetDecoratedLeft(anchorView) - PaddingLeft;
 		}
 
 		bool HasDataItems()

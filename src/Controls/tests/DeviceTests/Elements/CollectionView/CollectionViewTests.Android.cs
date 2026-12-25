@@ -13891,5 +13891,65 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.Handler = null;
 			});
 		}
+
+		[Theory]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 1)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 1)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 4)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 1)]
+		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				ItemsSource = items,
+				ItemsLayout = new GridItemsLayout(span, orientation),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { WidthRequest = 30, HeightRequest = 30 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => recyclerView.ChildCount > 0);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => recyclerView.FindViewHolderForAdapterPosition(40) is not null);
+				await Task.Delay(200);
+
+				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
+				var anchorPosition = layoutManager.FindFirstVisibleItemPosition();
+
+				int RelativeOffset(int position)
+				{
+					var view = layoutManager.FindViewByPosition(position);
+					return orientation == ItemsLayoutOrientation.Vertical
+						? layoutManager.GetDecoratedTop(view)
+						: layoutManager.GetDecoratedLeft(view);
+				}
+
+				var before = RelativeOffset(anchorPosition);
+
+				for (int i = 0; i < inserted; i++)
+				{
+					items.Insert(0, -1 - i);
+					await Task.Delay(100);
+				}
+
+				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 100 + inserted);
+				await Task.Delay(300);
+
+				Assert.Equal(before, RelativeOffset(anchorPosition + inserted));
+			});
+		}
 	}
 }
