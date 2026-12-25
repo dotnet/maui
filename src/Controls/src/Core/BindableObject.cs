@@ -211,9 +211,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
-		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
+		// equality, but each style application owns its own clone and must be notified when swapped (#16569).
+		// The input stroke also needs to move its observer when replaced by a different, equal brush.
 		static bool IsSameValue(BindableProperty property, object value, object original)
 			=> ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
+				|| (property is BindableProperty<Brush> && ReferenceEquals(property, InputBorderElement.StrokeProperty))
 				? ReferenceEquals(value, original)
 				: Equals(value, original);
 

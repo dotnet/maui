@@ -559,6 +559,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingStrokeWithAnEqualBrushMovesTheHandlerObserver()
+		{
+			var calls = 0;
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			mapper.ModifyMapping(nameof(IInputBorder.Stroke), (_, _, _) => calls++);
+			var original = new SolidColorBrush(Colors.Red);
+			var replacement = new SolidColorBrush(Colors.Red);
+			var entry = new Entry { Stroke = original };
+			var handler = new PlatformlessEntryHandler(mapper);
+			handler.SetVirtualView(entry);
+
+			entry.Stroke = replacement;
+			Assert.Same(replacement, entry.Stroke);
+			calls = 0;
+
+			original.Color = Colors.Yellow;
+			Assert.Equal(0, calls);
+			replacement.Color = Colors.Blue;
+			Assert.Equal(1, calls);
+		}
+
+		[Fact]
 		public void EditingAnExistingGradientStopUpdatesTheHandlerUntilTheStrokeIsCleared()
 		{
 			var calls = 0;
