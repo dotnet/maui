@@ -104,6 +104,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingCompensatedTextWithSpansDoesNotCarryOverBaselineOffset(bool resize)
+		{
+			var label = new Label { Text = "Plain text", LineHeight = 2, MaxLines = 1 };
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = handler.PlatformView;
+				handler.PlatformArrange(new Rect(0, 0, 240, 100));
+				platformLabel.LayoutIfNeeded();
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.FormattedText = new FormattedString { Spans = { new Span { Text = "Formatted text" } } };
+				Assert.Equal("Formatted text", platformLabel.AttributedText.Value);
+
+				if (resize)
+				{
+					handler.PlatformArrange(new Rect(0, 0, 200, 100));
+					platformLabel.LayoutIfNeeded();
+					Assert.Equal(200, platformLabel.Bounds.Width);
+				}
+				else
+				{
+					label.Padding = new Thickness(20, 0);
+				}
+
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.Text = "Plain text again";
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+			});
+		}
+
 		[Fact(DisplayName = "Using TailTruncation LineBreakMode changes MaxLines")]
 		public async Task UsingTailTruncationSetMaxLines()
 		{
