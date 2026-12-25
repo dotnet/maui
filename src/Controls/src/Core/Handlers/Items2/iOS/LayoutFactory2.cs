@@ -690,6 +690,7 @@ internal static class LayoutFactory2
 			}
 
 			NSIndexPath? first = null;
+			var reusedAnchor = false;
 
 			if (keepAnchor
 				&& Math.Abs(scrollOffset.X - _anchorTargetOffset.X) < 1
@@ -698,6 +699,7 @@ internal static class LayoutFactory2
 				&& _anchorItem < collectionView.NumberOfItemsInSection(_anchorSection))
 			{
 				first = NSIndexPath.FromItemSection(_anchorItem, _anchorSection);
+				reusedAnchor = true;
 			}
 			else
 			{
@@ -798,6 +800,7 @@ internal static class LayoutFactory2
 
 			if (newItem == item && !insertedInEarlierSection)
 			{
+				_keepAnchor = reusedAnchor;
 				return;
 			}
 

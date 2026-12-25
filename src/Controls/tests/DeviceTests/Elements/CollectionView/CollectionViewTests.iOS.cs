@@ -2822,6 +2822,7 @@ namespace Microsoft.Maui.DeviceTests
 			PrependItems,
 			ReplaceLayoutThenPrepend,
 			PrependGroup,
+			AppendBetweenPrepends
 		}
 
 		[Theory]
@@ -2831,6 +2832,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, true, GridAnchorUpdate.PrependItems)]
 		[InlineData(2, ItemsLayoutOrientation.Vertical, 3, false, GridAnchorUpdate.ReplaceLayoutThenPrepend)]
 		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, true, GridAnchorUpdate.PrependGroup)]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 2, false, GridAnchorUpdate.AppendBetweenPrepends)]
 		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool grouped, GridAnchorUpdate update)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -2886,6 +2888,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var before = RelativeOrigin(anchor.Item, visibleSection);
 				var prependGroup = update == GridAnchorUpdate.PrependGroup;
+				var appendBetweenPrepends = update == GridAnchorUpdate.AppendBetweenPrepends;
 
 				if (prependGroup)
 				{
@@ -2896,11 +2899,17 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					for (int i = 0; i < inserted; i++)
 					{
+						if (appendBetweenPrepends && i == 1)
+						{
+							items.Add(100);
+							await Task.Delay(100);
+						}
+
 						items.Insert(0, -1 - i);
 						await Task.Delay(100);
 					}
 
-					await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted);
+					await AssertEventually(() => platformView.NumberOfItemsInSection(0) == 100 + inserted + (appendBetweenPrepends ? 1 : 0));
 				}
 
 				await Task.Delay(300);
