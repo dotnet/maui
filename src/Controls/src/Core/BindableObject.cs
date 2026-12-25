@@ -982,8 +982,18 @@ namespace Microsoft.Maui.Controls
 		static IBinding GetActiveBinding(BindablePropertyContext context, IBinding binding)
 		{
 			var activeBinding = context.Bindings.GetValue();
-			return ReferenceEquals(activeBinding, binding) ||
-				(activeBinding is SourcedBindingSlim sourced && ReferenceEquals(sourced.Binding, binding))
+			if (ReferenceEquals(activeBinding, binding))
+				return activeBinding;
+
+			var innerBinding = activeBinding;
+			if (activeBinding is BindingSlimAdapter adapter)
+			{
+				innerBinding = adapter.Binding;
+				if (ReferenceEquals(innerBinding, binding))
+					return activeBinding;
+			}
+
+			return innerBinding is SourcedBindingSlim sourced && ReferenceEquals(sourced.Binding, binding)
 				? activeBinding : null;
 		}
 
