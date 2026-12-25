@@ -153,6 +153,15 @@ internal class PathParser
 			return whenNotNullResult;
 		}
 
+		if (expressionResult.Value.Count > 0 && expressionResult.Value[expressionResult.Value.Count - 1] is not Cast
+			&& whenNotNullResult.Value.Count > 0
+			&& whenNotNullResult.Value[0] is ConditionalAccess access
+			&& _context.SemanticModel.GetTypeInfo(conditionalAccess.Expression).Type is INamedTypeSymbol
+				{ OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+		{
+			whenNotNullResult.Value[0] = access with { UnwrapsNullableValue = true };
+		}
+
 		expressionResult.Value.AddRange(whenNotNullResult.Value);
 
 		return Result<List<IPathPart>>.Success(expressionResult.Value);

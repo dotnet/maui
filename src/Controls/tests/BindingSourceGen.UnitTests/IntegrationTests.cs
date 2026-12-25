@@ -1181,6 +1181,51 @@ public class IntegrationTests
 	}
 
 	[Theory]
+	[InlineData("State? State { get; set; }", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State;", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State { get; set; }", "s.State?.Nested.Value as string", "p0.Nested.Value = value;", true)]
+	[InlineData("State? State { get; }", "s.State?.Child.Value as string", "p0.Child.Value = value;", false)]
+	public void GenerateTerminalCastWithNullableStructReceiver(string member, string expression, string assignment, bool copyBack)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public {{member}}
+			}
+
+			public struct State
+			{
+				public object? Value { get; set; }
+				public NestedState Nested;
+				public Child Child { get; set; }
+			}
+
+			public struct NestedState
+			{
+				public object? Value { get; set; }
+			}
+
+			public class Child
+			{
+				public object? Value { get; set; }
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("if (source.State is {} p0)", generated, StringComparison.Ordinal);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (copyBack)
+			Assert.True(generated.IndexOf("source.State = p0;", StringComparison.Ordinal) > generated.IndexOf(assignment, StringComparison.Ordinal));
+		else
+			Assert.DoesNotContain("source.State = p0;", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("static (MySourceClass s) => (((s.A as X)?.B as Y)?.C as Z)?.D")]
 	[InlineData("static (MySourceClass s) => ((Z?)((Y?)((X?)s.A)?.B)?.C)?.D")]
 	public void GenerateBindingWithNullableReferenceTypesCasts(string bindingLambda)

@@ -291,7 +291,8 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path.Take(setterPathLength), sourceVariableName, assignedValueExpression);
+			var setter = Setter.From(binding.Path.Take(setterPathLength), sourceVariableName, assignedValueExpression,
+				copyBackNullableReceivers: setterPathLength < binding.Path.Length);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");

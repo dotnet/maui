@@ -92,13 +92,15 @@ public sealed record EnumIndex(string? FullyQualifiedEnumValue, object ConstantV
 	public override string ToString() => ConstantValue.ToString()!;
 }
 
-public sealed record ConditionalAccess(IPathPart Part) : IPathPart
+public sealed record ConditionalAccess(IPathPart Part, bool UnwrapsNullableValue = false) : IPathPart
 {
 	public string? PropertyName => Part.PropertyName;
 
 	public bool Equals(IPathPart other)
 	{
-		return other is ConditionalAccess conditionalAccess && Part.Equals(conditionalAccess.Part);
+		return other is ConditionalAccess conditionalAccess
+			&& Part.Equals(conditionalAccess.Part)
+			&& UnwrapsNullableValue == conditionalAccess.UnwrapsNullableValue;
 	}
 }
 

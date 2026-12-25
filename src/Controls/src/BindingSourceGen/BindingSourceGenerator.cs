@@ -369,7 +369,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			{
 				if (receiver is IFieldReferenceOperation { Field.IsReadOnly: true }
 					or IPropertyReferenceOperation { Property.SetMethod: null or { IsInitOnly: true } }
-					|| receiver is IPropertyReferenceOperation { Property.IsIndexer: true } indexer && !indexer.Property.IsSetterAccessible())
+					|| receiver is IPropertyReferenceOperation property
+						&& (property.Property.IsIndexer
+							|| property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+						&& !property.Property.IsSetterAccessible())
 					return false;
 			}
 

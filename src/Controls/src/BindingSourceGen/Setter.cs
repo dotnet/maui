@@ -10,7 +10,8 @@ public sealed record Setter(
 	public static Setter From(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName = "source",
-		string assignedValueExpression = "value")
+		string assignedValueExpression = "value",
+		bool copyBackNullableReceivers = false)
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
@@ -41,51 +42,38 @@ public sealed record Setter(
 				// the current `is T` expression makes sure that the value is not null
 				// so if a conditional access to a member/indexer follows, we can skip the next null check
 				skipNextConditionalAccess = true;
+				continue;
 			}
-			else if (part is ConditionalAccess { Part: var innerPart })
+
+			if (part is ConditionalAccess { Part: var innerPart })
 			{
 				if (!skipConditionalAccess)
 				{
 					AddPatternMatchingExpression("{}");
 				}
 
-				if (isLastPart)
-				{
-					assignmentPart = innerPart;
-					break;
-				}
-
-				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart);
-
-				// A value-type member/indexer result accessed mid-path through a possibly-null receiver
-				// is an rvalue, so a following inline member/index assignment would fail with CS1612
-				// ("cannot modify the return value ... because it is not a variable"). Capture it into a
-				// local first. If the next part is itself a conditional access, it introduces its own
-				// local, so no extra capture is needed.
-				if (parts[i + 1] is not ConditionalAccess
-					&& NeedsValueTypeCapture(innerPart))
-				{
-					AddPatternMatchingExpression("{}");
-					copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, innerPart, accessAccumulator));
-				}
+				part = innerPart;
 			}
-			else if (!isLastPart
-				&& parts[i + 1] is not ConditionalAccess
-				&& NeedsValueTypeCapture(part))
+
+			if (isLastPart)
 			{
-				var copyBackTarget = accessAccumulator;
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+				assignmentPart = part;
+				break;
+			}
+
+			var copyBackTarget = accessAccumulator;
+			accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
+
+			var nextPart = parts[i + 1];
+			var unwrapsMutatedReceiver = copyBackNullableReceivers
+				&& nextPart is ConditionalAccess { UnwrapsNullableValue: true }
+				&& MutatesReceiver(parts, i + 1);
+			if (unwrapsMutatedReceiver || (nextPart is not ConditionalAccess && NeedsValueTypeCapture(part)))
+			{
 				AddPatternMatchingExpression("{}");
 				copyBackStatements.Add(BuildAssignmentStatement(copyBackTarget, part, accessAccumulator));
+				skipNextConditionalAccess = unwrapsMutatedReceiver;
 			}
-			else if (!isLastPart)
-			{
-				// For non-last parts, extend the expression using the getter path
-				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, part);
-			}
-			// For the last part, we don't extend the expression here
-			// The assignment is handled by BuildAssignmentStatement
 		}
 
 		return new Setter(
@@ -102,6 +90,19 @@ public sealed record Setter(
 			IndexAccess { IsValueType: true, IsArrayElement: false } => true,
 			_ => false,
 		};
+
+		// Crossing into a reference updates that object, not the struct that contains the reference.
+		static bool MutatesReceiver(IReadOnlyList<IPathPart> parts, int start)
+		{
+			for (int i = start; i < parts.Count - 1; i++)
+			{
+				var part = parts[i] is ConditionalAccess access ? access.Part : parts[i];
+				if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
+					return false;
+			}
+
+			return true;
+		}
 	}
 
 	public static string BuildAssignmentStatement(string accessAccumulator, IPathPart? lastPart, string assignedValueExpression = "value") =>
