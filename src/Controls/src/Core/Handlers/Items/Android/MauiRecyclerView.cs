@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		bool _hasGridAnchor;
+		bool _gridAnchorLayoutPending;
 		int _gridAnchorPosition;
 		int _gridAnchorOffset;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
@@ -777,6 +778,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
+			_gridAnchorLayoutPending = false;
 			base.OnLayout(changed, l, t, r, b);
 			ClipBounds = new ARect(0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
@@ -1220,7 +1222,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var vertical = gridLayoutManager.Orientation == LinearLayoutManager.Vertical;
 
-			if (_hasGridAnchor)
+			// Before layout, the cached position includes updates that the attached views do not reflect yet.
+			if (_hasGridAnchor && !_gridAnchorLayoutPending)
 			{
 				var currentView = gridLayoutManager.FindViewByPosition(_gridAnchorPosition);
 
@@ -1268,6 +1271,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_gridAnchorPosition += itemCountChange;
 			}
 
+			_gridAnchorLayoutPending = true;
 			gridLayoutManager.ScrollToPositionWithOffset(_gridAnchorPosition, _gridAnchorOffset);
 		}
 

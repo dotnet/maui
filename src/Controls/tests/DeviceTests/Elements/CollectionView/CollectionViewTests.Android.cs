@@ -13893,11 +13893,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(2, ItemsLayoutOrientation.Vertical, 1)]
-		[InlineData(3, ItemsLayoutOrientation.Vertical, 1)]
-		[InlineData(3, ItemsLayoutOrientation.Vertical, 4)]
-		[InlineData(2, ItemsLayoutOrientation.Horizontal, 1)]
-		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted)
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 1, false)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 1, false)]
+		[InlineData(3, ItemsLayoutOrientation.Vertical, 4, false)]
+		[InlineData(2, ItemsLayoutOrientation.Horizontal, 1, false)]
+		[InlineData(2, ItemsLayoutOrientation.Vertical, 3, true)]
+		public async Task GridKeepScrollOffsetKeepsVisibleItemsWhenInsertingAtTop(int span, ItemsLayoutOrientation orientation, int inserted, bool synchronous)
 		{
 			SetupBuilder();
 
@@ -13929,7 +13930,8 @@ namespace Microsoft.Maui.DeviceTests
 				for (int i = 0; i < inserted; i++)
 				{
 					items.Insert(0, -1 - i);
-					await Task.Delay(100);
+					if (!synchronous)
+						await Task.Delay(100);
 				}
 
 				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 100 + inserted);
