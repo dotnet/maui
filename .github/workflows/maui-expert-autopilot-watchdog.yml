@@ -113,14 +113,14 @@ jobs:
                 if (!match) continue;
                 const { data: fix } = await github.rest.pulls.get({ ...repo, pull_number: Number(match[1]) });
                 if (!fix.merged || !fix.merge_commit_sha) continue;
-                // The loop merges the base into a branch it can update before reviewing. Resume once for that; after
-                // that, only when the branch has the fix, so a branch that can't be updated doesn't loop.
+                // Resume once per merged fix: the loop merges the base into a branch it can update, and test runs build
+                // the PR merged into the current base (Invoke-RunTests.ps1), so a branch it can't update still gets the
+                // fix. After that, only when the branch has the fix, so a PR that still fails doesn't loop.
                 const marker = `<!-- maui-autopilot-resumed: ${fix.number} -->`;
-                const updatable = pr.head.repo?.full_name === pr.base.repo.full_name || pr.maintainer_can_modify;
                 const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
                   ...repo, basehead: `${fix.merge_commit_sha}...${pr.head.sha}` });
                 const hasFix = ['ahead', 'identical'].includes(comparison.status);
-                if (!hasFix && !(updatable && !comments.some(c => isBot(c.user) && c.body?.includes(marker)))) continue;
+                if (!hasFix && comments.some(c => isBot(c.user) && c.body?.includes(marker))) continue;
                 await hideOld(pr.number).catch(() => {});
                 await github.rest.issues.createComment({ ...repo, issue_number: pr.number,
                   body: `## MAUI Autopilot \u2014 Resuming\n\n#${fix.number} merged; the loop continues.\n\n<!-- maui-expert-autopilot-status -->\n${marker}` });

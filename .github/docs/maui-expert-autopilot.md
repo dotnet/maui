@@ -112,8 +112,9 @@ the fix round; it waits 15 minutes and continues.
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work.
   When Autopilot opens a fix PR, or finds an existing open or merged one, it labels the blocked PR
   `s/autopilot-waiting-for-unblock-pr` and links the fix. When that PR merges, the watchdog (on the merge, and every
-  30 minutes) resumes the loop, which first merges the base into a PR branch it can update. A branch it can't update
-  resumes only once it contains the fix.
+  30 minutes) resumes the loop once, which first merges the base into a PR branch it can update. A branch it can't
+  update resumes too, because test runs build the PR merged into the current base; after that one resume, it resumes
+  again only once it contains the fix. A resumed loop reruns the tests instead of reusing results from before the fix.
   When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
