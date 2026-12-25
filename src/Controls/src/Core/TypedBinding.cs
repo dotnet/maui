@@ -88,6 +88,7 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		internal abstract void ApplyToResolvedSource(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity);
+		internal abstract void ApplyCoercedValue(object source, object owner, object sourceValue);
 		internal abstract void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource);
 	}
 
@@ -190,6 +191,35 @@ namespace Microsoft.Maui.Controls.Internals
 			object source;
 			if (_weakSource.TryGetTarget(out source) && source != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
+		}
+
+		internal override void ApplyCoercedValue(object source, object owner, object sourceValue)
+		{
+			if (HasSource(source) && _weakTarget.TryGetTarget(out var target))
+				ApplyCore(source, target, _targetProperty, true, _specificity, owner, sourceValue);
+		}
+
+		bool HasSource(object source)
+			=> _weakSource.TryGetTarget(out var currentSource) && ReferenceEquals(currentSource, source);
+
+		object GetCoercionOwner(object source, out bool throughStruct)
+		{
+			throughStruct = false;
+			if (_handlers != null)
+			{
+				for (int i = _handlers.Length - 1; i >= 0; i--)
+				{
+					var owner = _handlers[i]?.PartGetter((TSource)source);
+					// A boxed struct is a copy. Use the reference that owns the copy-back storage.
+					if (owner == null || !owner.GetType().IsValueType)
+						return owner;
+
+					throughStruct = true;
+				}
+			}
+
+			// A direct binding can have no path handlers.
+			return source;
 		}
 
 		// Applies the binding to a new source or target.
@@ -324,7 +354,7 @@ namespace Microsoft.Maui.Controls.Internals
 		// ApplyCore is as slim as it should be:
 		// Setting  100000 values						: 17ms.
 		// ApplyCore  100000 (w/o INPC, w/o unnapply)	: 20ms.
-		internal void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
+		internal void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, object expectedOwner = null, object expectedSourceValue = null)
 		{
 			var isTSource = sourceObject is TSource;
 			if (!isTSource && sourceObject is not null)
@@ -357,8 +387,8 @@ namespace Microsoft.Maui.Controls.Internals
 			// Subscribe on every Apply so that intermediate objects that changed are re-subscribed.
 			// Subscribe() is idempotent: it diffs old vs new subscription targets and only
 			// updates what changed, so calling this repeatedly is safe.
-			var owner = sourceObject;
-			if (isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
+			var owner = expectedOwner ?? sourceObject;
+			if (expectedOwner == null && isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
 			{
 				// The last handler resolves the object that owns the bound property.
 				owner = Subscribe((TSource)sourceObject, sourceObject);
@@ -366,6 +396,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (needsGetter)
 			{
+				BindableObject.BindingWriteBack writeBack = default;
+				var coercionOwner = owner;
 				// Use cached default value
 				object value;
 				if (FallbackValue != null)
@@ -388,9 +420,17 @@ namespace Microsoft.Maui.Controls.Internals
 				{
 					try
 					{
+						bool canWriteBack = mode == BindingMode.TwoWay && property.CoerceValue != null && _setter != null;
+						if (canWriteBack)
+							coercionOwner = GetCoercionOwner(sourceObject, out _);
 						(var retval, bool success) = _getter((TSource)sourceObject);
 						if (success) //if the getter failed, return the FallbackValue
-							value = GetSourceValue(retval, property.ReturnType);
+						{
+							object sourceValue = retval;
+							value = GetSourceValue(sourceValue, property.ReturnType);
+							if (canWriteBack && coercionOwner != null)
+								writeBack = new(this, sourceObject, coercionOwner, sourceValue: sourceValue);
+						}
 					}
 					catch (Exception ex) when (ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
 					{
@@ -410,17 +450,17 @@ namespace Microsoft.Maui.Controls.Internals
 					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
-				var flags = BindableObject.SetValuePrivateFlags.Converted;
-				if (target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(owner))
-					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
-
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
+				bool sourceChanged = target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(coercionOwner);
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
 				return;
 			}
 
 			var needsSetter = (mode == BindingMode.TwoWay && fromTarget) || mode == BindingMode.OneWayToSource;
 			if (needsSetter && _setter != null && isTSource)
 			{
+				if (expectedOwner != null && !IsCoercionPathCurrent())
+					return;
+
 				var value = GetTargetValue(target.GetValue(property), typeof(TProperty));
 
 				// The converter returned Binding.DoNothing: don't update the source
@@ -438,8 +478,13 @@ namespace Microsoft.Maui.Controls.Internals
 					(_handlers is { Length: > 1 } || Source is RelativeBindingSource);
 				try
 				{
+					if (expectedOwner != null &&
+						(!IsCoercionPathCurrent() ||
+							!HasSource(sourceObject) || !ReferenceEquals(target.GetContext(property)?.Bindings.GetValue(), this)))
+						return;
+
 					if (trackOwner)
-						BeginSourceWriteback(owner);
+						BeginSourceWriteback(owner?.GetType().IsValueType == true ? GetCoercionOwner(sourceObject, out _) : owner);
 					try
 					{
 						_setter((TSource)sourceObject, (TProperty)value);
@@ -459,6 +504,28 @@ namespace Microsoft.Maui.Controls.Internals
 				catch (Exception ex)
 				{
 					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+				}
+			}
+
+			bool IsCoercionPathCurrent()
+			{
+				try
+				{
+					if (!ReferenceEquals(GetCoercionOwner(sourceObject, out var throughStruct), expectedOwner))
+						return false;
+
+					if (!throughStruct)
+						return true;
+
+					// The same reference can now hold a struct with a different bound value.
+					var (currentValue, success) = _getter((TSource)sourceObject);
+					return success && EqualityComparer<TProperty>.Default.Equals(
+						currentValue, expectedSourceValue == null ? default : (TProperty)expectedSourceValue);
+				}
+				catch (Exception ex) when (ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
+				{
+					// The path no longer resolves to the owner that supplied the value.
+					return false;
 				}
 			}
 		}
