@@ -7,7 +7,7 @@ using HeaderPairType = System.String;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.WebView2;
 using HeaderPairType = System.String;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 using HeaderPairType = System.String;
 #endif
@@ -67,6 +67,8 @@ namespace Microsoft.Maui.Handlers
 		internal const string InvokeDotNetTokenHeaderName = "X-Maui-Invoke-Token";
 		internal const string InvokeDotNetTokenHeaderValue = "HybridWebView";
 		internal const string InvokeDotNetBodyHeaderName = "X-Maui-Request-Body";
+		internal const string InvokeDotNetBodyEncodingHeaderName = "X-Maui-Request-Body-Encoding";
+		internal const string InvokeDotNetBodyUriEncoding = "uri";
 
 
 		public static IPropertyMapper<IHybridWebView, IHybridWebViewHandler> Mapper = new PropertyMapper<IHybridWebView, IHybridWebViewHandler>(ViewHandler.ViewMapper)
@@ -109,7 +111,11 @@ namespace Microsoft.Maui.Handlers
 			{
 				throw new ArgumentException("The raw message cannot be null or empty.", nameof(rawMessage));
 			}
+#if !NETSTANDARD2_0
 			var indexOfPipe = rawMessage.IndexOf('|', StringComparison.Ordinal);
+#else
+			var indexOfPipe = rawMessage.IndexOf("|", StringComparison.Ordinal);
+#endif
 			if (indexOfPipe == -1)
 			{
 				throw new ArgumentException($"The raw message must contain a pipe character ('|').", nameof(rawMessage));
@@ -123,7 +129,11 @@ namespace Microsoft.Maui.Handlers
 				case "__InvokeJavaScriptFailed":
 				case "__InvokeJavaScriptCompleted":
 					{
+#if !NETSTANDARD2_0
 						var indexOfPipeInContent = messageContent.IndexOf('|', StringComparison.Ordinal);
+#else
+						var indexOfPipeInContent = messageContent.IndexOf("|", StringComparison.Ordinal);
+#endif
 						if (indexOfPipeInContent == -1)
 						{
 							throw new ArgumentException($"The '{messageType}' message content must contain a pipe character ('|').", nameof(rawMessage));
@@ -424,6 +434,11 @@ namespace Microsoft.Maui.Handlers
 			string.Equals(header.Name, expected.Name, StringComparison.OrdinalIgnoreCase) &&
 			string.Equals(header.Value, expected.Value, StringComparison.OrdinalIgnoreCase);
 
+		private static bool IsExpectedReferer(string? name, string? value) =>
+			string.Equals(name, "Referer", StringComparison.OrdinalIgnoreCase) &&
+			Uri.TryCreate(value, UriKind.Absolute, out var refererUri) &&
+			AppOriginUri.IsBaseOf(refererUri);
+
 		internal static bool HasExpectedHeaders(IEnumerable<KeyValuePair<HeaderPairType, HeaderPairType>>? headers)
 		{
 			if (headers is null)
@@ -451,7 +466,7 @@ namespace Microsoft.Maui.Handlers
 				// Is this from a local script
 				var urlValue = value?.TrimEnd('/');
 				hasExpectedOrigin = hasExpectedOrigin || IsExpectedHeader((name, urlValue), ("Origin", expectedOrigin));
-				hasExpectedReferer = hasExpectedReferer || IsExpectedHeader((name, urlValue), ("Referer", expectedOrigin));
+				hasExpectedReferer = hasExpectedReferer || IsExpectedReferer(name, value);
 
 				if (hasExpectedToken && (hasExpectedOrigin || hasExpectedReferer))
 					return true;
@@ -460,6 +475,8 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
+#if !NETSTANDARD
 		internal static readonly FileExtensionContentTypeProvider ContentTypeProvider = new();
+#endif
 	}
 }

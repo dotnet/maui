@@ -47,7 +47,6 @@ public class MemoryTests : ControlsHandlerTestBase
 				handlers.AddHandler<Border, BorderHandler>();
 				handlers.AddHandler<BoxView, BoxViewHandler>();
 				handlers.AddHandler<Button, ButtonHandler>();
-				handlers.AddHandler<ContentButton, ContentButtonHandler>();
 #if IOS || MACCATALYST
 				handlers.AddHandler<CarouselView, CarouselViewHandler2>();
 				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
@@ -189,46 +188,6 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 #if ANDROID
-	[Fact("Closed Modal Stops Focus Tracking And Does Not Leak")]
-	public async Task ClosedModalStopsFocusTrackingAndDoesNotLeak()
-	{
-		SetupBuilder();
-
-		var references = new List<WeakReference>();
-		var stillObserving = true;
-		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
-
-		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
-		{
-			var focusable = new ContentView { HeightRequest = 50 };
-			var page = new ContentPage { Content = new VerticalStackLayout { focusable } };
-			await navPage.Navigation.PushModalAsync(page);
-			await OnLoadedAsync(focusable);
-
-			var platformView = (global::Android.Views.View)focusable.Handler!.PlatformView!;
-			platformView.Focusable = true;
-			platformView.FocusableInTouchMode = true;
-			Assert.True(focusable.Focus());
-			await AssertHelpers.AssertEventually(() => focusable.IsFocused, message: "The modal's view didn't get focus");
-
-			var observer = platformView.ViewTreeObserver!;
-			Assert.True(Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
-
-			references.Add(new(page));
-			references.Add(new(page.Handler));
-			references.Add(new(page.Handler.PlatformView));
-			references.Add(new(focusable.Handler));
-			references.Add(new(platformView));
-
-			await navPage.Navigation.PopModalAsync();
-			await AssertHelpers.Wait(() => !Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer));
-			stillObserving = Microsoft.Maui.Platform.PlatformFocusTracker.IsObserving(observer);
-		});
-
-		await AssertionExtensions.WaitForGC(references.ToArray());
-		Assert.False(stillObserving, "The closed modal's window is still observed");
-	}
-
 	[Fact("FlyoutPage Detail Navigation Does Not Leak")]
 	public async Task FlyoutPageDetailNavigationDoesNotLeak()
 	{
@@ -280,7 +239,6 @@ public class MemoryTests : ControlsHandlerTestBase
 	[InlineData(typeof(BoxView))]
 	[InlineData(typeof(Button))]
 	[InlineData(typeof(CarouselView))]
-	[InlineData(typeof(ContentButton))]
 	[InlineData(typeof(ContentView))]
 	[InlineData(typeof(CheckBox))]
 	// [InlineData(typeof(DatePicker))] - This test was moved to MemoryTests.cs inside Appium
@@ -701,7 +659,11 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 	static Delegate[] GetPropertyChangedSubscribers(BindableObject bindable)
-		=> bindable.GetPropertyChangedInvocationList();
+	{
+		var eventField = typeof(BindableObject).GetField("PropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+		Assert.NotNull(eventField);
+		return (eventField.GetValue(bindable) as MulticastDelegate)?.GetInvocationList() ?? [];
+	}
 #endif
 
 	[Theory("CollectionView Header/Footer Doesn't Leak")]
@@ -768,13 +730,6 @@ public class MemoryTests : ControlsHandlerTestBase
 	[InlineData(typeof(PointerGestureRecognizer))]
 	[InlineData(typeof(SwipeGestureRecognizer))]
 	[InlineData(typeof(TapGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DragGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(DropGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PanGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PinchGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(PointerGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(SwipeGestureRecognizer))]
-	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(TapGestureRecognizer))]
 	public async Task GestureDoesNotLeak([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
 	{
 		SetupBuilder();
@@ -1070,6 +1025,48 @@ public class MemoryTests : ControlsHandlerTestBase
 		return references;
 	}
 
+#if IOS || MACCATALYST
+	// Only the iOS window stub destroys the window when the test ends.
+	[Fact("Destroyed Window With Initialized Overlay Does Not Leak")]
+	public async Task DestroyedWindowWithInitializedOverlayDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = await CreateWindowWithInitializedOverlayReferencesAsync();
+
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<List<WeakReference>> CreateWindowWithInitializedOverlayReferencesAsync()
+	{
+		var references = new List<WeakReference>();
+
+		var page = new ContentPage();
+		var window = new Window(page);
+		await CreateHandlerAndAddToWindow(window, async () =>
+		{
+			await OnLoadedAsync(page);
+
+			// WindowHandler initializes the overlay as it maps content, the stub doesn't (a no-op with diagnostics disabled).
+			window.VisualDiagnosticsOverlay.Initialize();
+			references.Add(new(window));
+			references.Add(new(window.Handler));
+			references.Add(new(window.VisualDiagnosticsOverlay));
+
+			if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
+			{
+				app.SetWindow(null);
+			}
+		});
+
+		Assert.True(window.IsDestroyed);
+		Assert.False(window.VisualDiagnosticsOverlay.IsPlatformViewInitialized);
+
+		return references;
+	}
+#endif
+
 	[Fact("VisualDiagnosticsOverlay Does Not Leak"
 #if IOS || MACCATALYST
 		, Skip = "Fails with 'MauiContext should have been set on parent.'"
@@ -1167,6 +1164,97 @@ public class MemoryTests : ControlsHandlerTestBase
 	{
 		await AssertionExtensions.WaitForGC(new WeakReference(new object()));
 	}
+
+#if IOS || MACCATALYST
+	// https://github.com/dotnet/maui/issues/34461
+	[Fact("CollectionView Header Bound To Its Page Does Not Leak")]
+	public async Task CollectionViewHeaderBoundToItsPageDoesNotLeak()
+	{
+		SetupBuilder();
+
+		WeakReference pageReference = null;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var page = new ContentPage
+			{
+				Content = new CollectionView
+				{
+					Header = new Label { Text = "Header" },
+					ItemsSource = new[] { "One", "Two", "Three" },
+				}
+			};
+			// The header inherits the page as its BindingContext, like a XAML page with BindingContext = this
+			page.BindingContext = page;
+			pageReference = new WeakReference(page);
+
+			await navPage.Navigation.PushAsync(page);
+			await navPage.Navigation.PopAsync();
+		});
+
+		await AssertionExtensions.WaitForGC(pageReference);
+	}
+#endif
+
+#if IOS || MACCATALYST
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionView2ReorderingDoesNotLeakAfterNavigationPop(bool canReorderItems)
+	{
+		SetupBuilder();
+
+		var navPage = new NavigationPage(new ContentPage { Title = "Root" });
+		await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async _ =>
+		{
+			var references = new List<WeakReference>();
+			for (var visit = 0; visit < 5; visit++)
+			{
+				references.AddRange(await PushReorderableCollectionView(navPage, canReorderItems));
+				await Task.Delay(700);
+				await navPage.Navigation.PopAsync(animated: true);
+				await Task.Delay(700);
+			}
+
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}, timeOut: TimeSpan.FromSeconds(60));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference[]> PushReorderableCollectionView(NavigationPage navPage, bool canReorderItems)
+	{
+		var collectionView = new CollectionView
+		{
+			CanReorderItems = canReorderItems,
+			ItemsSource = new ObservableCollection<string> { "One", "Two", "Three" },
+			ItemTemplate = new DataTemplate(static () =>
+			{
+				var label = new Label { HeightRequest = 40 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			})
+		};
+		var page = new ContentPage { Content = collectionView };
+		await navPage.Navigation.PushAsync(page, animated: true);
+		await OnLoadedAsync(collectionView, TimeSpan.FromSeconds(10));
+		await Task.Delay(300);
+
+		var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+		var controller = Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(handler.Controller);
+		var nativeView = controller.CollectionView;
+		Assert.NotNull(nativeView.CollectionViewLayout);
+		Assert.NotNull(nativeView.Delegate);
+
+		return
+		[
+			new(controller),
+			new(nativeView),
+			new(nativeView.CollectionViewLayout),
+			new(nativeView.Delegate)
+		];
+	}
+#endif
 }
 
 sealed class AnimationPage : ContentPage

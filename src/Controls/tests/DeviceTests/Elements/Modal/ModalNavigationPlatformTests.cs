@@ -7,6 +7,7 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
@@ -220,6 +221,50 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platform.Popped[0].Animated);
 			});
 		}
+
+#if WINDOWS
+		[Fact]
+		public async Task DeferredCustomPlatformPopDisconnectsUnloadedModalHandler()
+		{
+			var factory = new RecordingModalNavigationPlatformFactory();
+			SetupBuilder(factory);
+
+			var windowPage = new ContentPage { Content = new Label { Text = "Root" } };
+			var modalPage = new ContentPage();
+			var window = new Window(windowPage);
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var platform = factory.Latest;
+				await windowPage.Navigation.PushModalAsync(modalPage);
+				Assert.Same(modalPage, Assert.Single(PlatformModalStack(window)));
+
+				// Give the modal a handler without loading it into the native visual tree.
+				var modalHandler = modalPage.ToHandler(handler.MauiContext);
+				try
+				{
+					Assert.Same(modalHandler, modalPage.Handler);
+					Assert.True(modalHandler.IsConnected());
+					Assert.False(modalPage.IsLoaded);
+					Assert.Equal(HandlerDisconnectPolicy.Automatic, HandlerProperties.GetDisconnectPolicy(modalPage));
+
+					platform.IsReadyValue = false;
+					await windowPage.Navigation.PopModalAsync();
+
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Same(modalPage, Assert.Single(PlatformModalStack(window)));
+					Assert.Empty(platform.Popped);
+					Assert.Null(modalPage.Handler);
+					Assert.False(modalHandler.IsConnected());
+				}
+				finally
+				{
+					if (modalHandler.IsConnected())
+						modalHandler.DisconnectHandler();
+				}
+			});
+		}
+#endif
 
 		[Fact]
 		public async Task TeardownWithPresentedModalsOnlyDisposes()

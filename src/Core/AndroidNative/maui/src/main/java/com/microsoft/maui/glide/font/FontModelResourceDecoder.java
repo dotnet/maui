@@ -3,6 +3,7 @@ package com.microsoft.maui.glide.font;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 
 import androidx.annotation.NonNull;
@@ -35,18 +36,6 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
     @Nullable
     @Override
     public Resource<Bitmap> decode(@NonNull FontModel model, int width, int height, @NonNull Options options) {
-        Bitmap bmp = drawGlyph(model);
-
-        if (logger.isVerboseLoggable) logger.v(model.toString());
-
-        return new BitmapResource(bmp, bitmapPool);
-    }
-
-    /**
-     * Draws the glyph of the model into a new bitmap that is just large enough to hold it.
-     */
-    @NonNull
-    public static Bitmap drawGlyph(@NonNull FontModel model) {
         Paint paint = new Paint();
         paint.setTextSize(model.getTextSize());
         paint.setAntiAlias(true);
@@ -60,14 +49,22 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
         }
 
         int paintWidth = (int)(paint.measureText(model.getGlyph()) + .5f);
-        float baseline = (int)(-paint.ascent() + .5f);
+        int baseline = (int)(-paint.ascent() + .5f);
         int paintHeight = (int)(baseline + paint.descent() + .5f);
 
-        Bitmap bmp = Bitmap.createBitmap(paintWidth, paintHeight, Bitmap.Config.ARGB_8888);
+        Rect bounds = new Rect();
+        paint.getTextBounds(model.getGlyph(), 0, model.getGlyph().length(), bounds);
+        // Include vertical overhang without changing the existing horizontal sizing.
+        int top = Math.min(-baseline, bounds.top);
+        int bottom = Math.max(paintHeight - baseline, bounds.bottom);
+
+        Bitmap bmp = bitmapPool.get(paintWidth, bottom - top, Bitmap.Config.ARGB_8888);
 
         Canvas canvas = new Canvas(bmp);
-        canvas.drawText(model.getGlyph(), 0, baseline, paint);
+        canvas.drawText(model.getGlyph(), 0, -top, paint);
 
-        return bmp;
+        if (logger.isVerboseLoggable) logger.v(model.toString());
+
+        return new BitmapResource(bmp, bitmapPool);
     }
 }
