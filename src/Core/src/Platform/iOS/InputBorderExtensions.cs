@@ -87,7 +87,8 @@ namespace Microsoft.Maui.Platform
 			{
 				state.Layer = new MauiCALayer
 				{
-					Name = ViewExtensions.BackgroundLayerName
+					Name = ViewExtensions.BackgroundLayerName,
+					NeedsDisplayOnBoundsChange = true
 				};
 
 				platformView.InsertBackgroundLayer(state.Layer, 0);

@@ -42,6 +42,27 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(nativeHeight, handler.GetDesiredSize(300, 300).Height);
 		});
 
+		[Fact]
+		public Task ResizingEntryRedrawsItsInputBorder() => InvokeOnMainThreadAsync(() =>
+		{
+			var entry = new EntryStub { StrokeThickness = 2 };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var native = handler.PlatformView;
+			handler.PlatformArrange(new Rect(0, 0, 100, 40));
+			var layer = Assert.IsType<MauiCALayer>(native.Layer.Sublayers?.SingleOrDefault(
+				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
+			layer.DisplayIfNeeded();
+			var originalContents = layer.Contents;
+			Assert.NotNull(originalContents);
+
+			handler.PlatformArrange(new Rect(0, 0, 200, 40));
+			layer.DisplayIfNeeded();
+
+			Assert.Equal(200, (double)layer.Bounds.Width);
+			Assert.NotNull(layer.Contents);
+			Assert.NotEqual(originalContents, layer.Contents);
+		});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
