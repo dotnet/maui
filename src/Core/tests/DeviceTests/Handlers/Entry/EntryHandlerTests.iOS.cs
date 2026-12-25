@@ -76,26 +76,36 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(pixels[last + 2] > pixels[last]);
 		});
 
-		[Fact]
-		public Task RoundedInputBackgroundSortsGradientStopsWithTheirColors() => InvokeOnMainThreadAsync(() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RoundedInputBorderSortsGradientStopsWithTheirColors(bool stroke) => InvokeOnMainThreadAsync(() =>
 		{
-			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(1, Colors.Blue), new(0.5f, Colors.Lime)]);
-			Assert.True(pixels[GradientPixelIndex(5)] > 200);
-			Assert.True(pixels[GradientPixelIndex(50) + 1] > 200);
-			Assert.True(pixels[GradientPixelIndex(95) + 2] > 200);
+			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(1, Colors.Blue), new(0.5f, Colors.Lime)], stroke);
+			var y = stroke ? 3 : GradientHeight / 2;
+			Assert.True(pixels[GradientPixelIndex(5, y)] > 200);
+			Assert.True(pixels[GradientPixelIndex(50, y) + 1] > 200);
+			Assert.True(pixels[GradientPixelIndex(95, y) + 2] > 200);
 		});
 
 		const int GradientWidth = 100, GradientHeight = 40, GradientBytesPerPixel = 4;
 
-		static int GradientPixelIndex(int x) => (GradientHeight / 2 * GradientWidth + x) * GradientBytesPerPixel;
+		static int GradientPixelIndex(int x, int y = GradientHeight / 2) => (y * GradientWidth + x) * GradientBytesPerPixel;
 
-		byte[] DrawRoundedInputGradient(PaintGradientStop[] stops)
+		byte[] DrawRoundedInputGradient(PaintGradientStop[] stops, bool stroke = false)
 		{
-			var entry = new EntryStub
+			var entry = new EntryStub { CornerRadius = 8 };
+			var gradient = new LinearGradientPaint(stops, new Point(0, 0), new Point(1, 0));
+			if (stroke)
 			{
-				CornerRadius = 8,
-				Background = new LinearGradientPaint(stops, new Point(0, 0), new Point(1, 0))
-			};
+				entry.Stroke = gradient;
+				entry.StrokeThickness = 6;
+			}
+			else
+			{
+				entry.Background = gradient;
+			}
+
 			var handler = CreateHandler<EntryHandler>(entry);
 			handler.PlatformArrange(new Rect(0, 0, GradientWidth, GradientHeight));
 			var layer = Assert.IsType<MauiCALayer>(handler.PlatformView.Layer.Sublayers?.SingleOrDefault(
