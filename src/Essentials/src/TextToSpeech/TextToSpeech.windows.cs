@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 using Windows.Media.SpeechSynthesis;
@@ -67,7 +68,7 @@ namespace Microsoft.Maui.Media
 			}
 		}
 
-		static string GetSpeakParametersSSMLProsody(string text, SpeechOptions options)
+		internal static string GetSpeakParametersSSMLProsody(string text, SpeechOptions options)
 		{
 			var volume = "default";
 			var pitch = "default";
@@ -87,11 +88,25 @@ namespace Microsoft.Maui.Media
 			if (options?.Rate.HasValue ?? false)
 				rate = ProsodyRate(options.Rate.Value);
 
-			// SSML generation
+			const string synthesisNamespace = "http://www.w3.org/2001/10/synthesis";
 			var ssml = new StringBuilder();
-			ssml.AppendLine($"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{locale}'>");
-			ssml.AppendLine($"<prosody pitch='{pitch}' rate='{rate}' volume='{volume}'>{text}</prosody> ");
-			ssml.AppendLine($"</speak>");
+			using (var writer = XmlWriter.Create(ssml, new XmlWriterSettings
+			{
+				OmitXmlDeclaration = true,
+				NewLineHandling = NewLineHandling.Entitize
+			}))
+			{
+				writer.WriteStartElement("speak", synthesisNamespace);
+				writer.WriteAttributeString("version", "1.0");
+				writer.WriteAttributeString("xml", "lang", null, locale);
+				writer.WriteStartElement("prosody", synthesisNamespace);
+				writer.WriteAttributeString("pitch", pitch);
+				writer.WriteAttributeString("rate", rate);
+				writer.WriteAttributeString("volume", volume);
+				writer.WriteString(text);
+				writer.WriteEndElement();
+				writer.WriteEndElement();
+			}
 
 			return ssml.ToString();
 		}

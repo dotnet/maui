@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -10,7 +11,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WApp = Microsoft.UI.Xaml.Application;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
-using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 
 namespace Microsoft.Maui.Controls.Handlers
 {
@@ -22,8 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers
 					[nameof(ShellItem.Title)] = MapTitle,
 					[nameof(ShellItem.CurrentItem)] = MapCurrentItem,
 					[nameof(Element.AutomationId)] = MapAutomationId,
-					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
-					[Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode
+					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible
 				};
 
 		public static CommandMapper<ShellItem, ShellItemHandler> CommandMapper =
@@ -36,11 +35,9 @@ namespace Microsoft.Maui.Controls.Handlers
 		IShellAppearanceElement? _shellAppearanceElement;
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
+		ItemsSourceView? _overflowItemsSourceView;
+		long _overflowItemsSourceCallbackToken;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
-		TabBarDisplayModeExtensions.PaneSnapshot? _paneBeforeOptIn;
-		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
-		(WGrid Pane, Color? Selected, Color? Unselected, Color? Indicator, Color? Disabled)? _sidebarForeground;
-		(WGrid Pane, Color? Color)? _sidebarBackground;
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
 		{
@@ -98,9 +95,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (mauiNavView is not null)
 			{
-				mauiNavView.SizeChanged += OnTabBarSizeChanged;
 				mauiNavView.SelectionChanged += OnNavigationTabChanged;
-				mauiNavView.ItemInvoked += OnNavigationItemInvoked;
 				mauiNavView.OnApplyTemplateFinished += OnNavigationViewApplyTemplateFinished;
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
 			}
@@ -117,11 +112,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (platformView is MauiNavigationView mnv)
 			{
-				_paneBeforeOptIn = null;
-				RestoreSidebarAppearance();
-				mnv.SizeChanged -= OnTabBarSizeChanged;
 				mnv.SelectionChanged -= OnNavigationTabChanged;
-				mnv.ItemInvoked -= OnNavigationItemInvoked;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
 				if (mnv.AutoSuggestBox is { } autoSuggestBox)
 				{
@@ -205,7 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			UpdateSearchHandler();
 		}
 
-		private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+		private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
 			MapMenuItems();
 		}
@@ -268,39 +259,10 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 		}
 
-		void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
-		{
-			if (((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } currentSection } shellItem ||
-				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem })
-			{
-				return;
-			}
-
-			var selectedItem = sender.SelectedItem;
-			// WinUI invokes the header before moving selection away from its active child.
-			var reselectedHeader = ReferenceEquals(invokedItem.Data, currentSection) &&
-				selectedItem is NavigationViewItemViewModel { Data: ShellContent selectedContent } selectedChild &&
-				ReferenceEquals(selectedContent, currentSection.CurrentItem) &&
-				invokedItem.MenuItemsSource?.Contains(selectedChild) == true;
-
-			if (reselectedHeader ||
-				(ReferenceEquals(invokedItem, selectedItem) &&
-					(ReferenceEquals(invokedItem.Data, currentSection) ||
-						ReferenceEquals(invokedItem.Data, currentSection.CurrentItem))))
-			{
-				shellItem.SendTabReselectedAsync(currentSection).FireAndForget(this);
-			}
-		}
-
 		void OnNavigationViewApplyTemplateFinished(object? sender, EventArgs e)
 		{
-			if (sender is MauiNavigationView mauiNavView && ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView))
-			{
+			if (sender is MauiNavigationView mauiNavView)
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
-				if (_paneBeforeOptIn is not null && _shellAppearanceElement is { } appearance &&
-					mauiNavView.PaneContentGrid is { } pane && _sidebarAppearanceBeforeOptIn?.IsFor(pane) != true)
-					ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
-			}
 		}
 
 		void TrackOverflowMenuItems(ItemsRepeater? overflowMenuItemsHost)
@@ -312,6 +274,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared -= OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing -= OnOverflowMenuItemClearing;
+				_overflowMenuItemsHost.UnregisterPropertyChangedCallback(ItemsRepeater.ItemsSourceProperty, _overflowItemsSourceCallbackToken);
 			}
 
 			_overflowMenuItemsHost = overflowMenuItemsHost;
@@ -320,6 +283,47 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared += OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing += OnOverflowMenuItemClearing;
+				_overflowItemsSourceCallbackToken = _overflowMenuItemsHost.RegisterPropertyChangedCallback(
+					ItemsRepeater.ItemsSourceProperty, OnOverflowItemsSourceChanged);
+			}
+
+			TrackOverflowItemsSource(_overflowMenuItemsHost?.ItemsSourceView);
+		}
+
+		void OnOverflowItemsSourceChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is ItemsRepeater host && host == _overflowMenuItemsHost)
+				TrackOverflowItemsSource(host.ItemsSourceView);
+		}
+
+		void TrackOverflowItemsSource(ItemsSourceView? sourceView)
+		{
+			if (_overflowItemsSourceView == sourceView)
+				return;
+
+			if (_overflowItemsSourceView is not null)
+				_overflowItemsSourceView.CollectionChanged -= OnOverflowItemsCollectionChanged;
+
+			_overflowItemsSourceView = sourceView;
+			if (sourceView is not null)
+			{
+				sourceView.CollectionChanged += OnOverflowItemsCollectionChanged;
+				RestoreOverflowButtonVisibility();
+			}
+		}
+
+		void OnOverflowItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) =>
+			RestoreOverflowButtonVisibility();
+
+		void RestoreOverflowButtonVisibility()
+		{
+			// Older WinUI versions hide More when overflow empties, but don't restore it when items return.
+			// Remove once the WinUI dependency includes https://github.com/microsoft/microsoft-ui-xaml/pull/12243.
+			if (_overflowItemsSourceView is { Count: > 0 } &&
+				PlatformView is NavigationView { PaneDisplayMode: NavigationViewPaneDisplayMode.Top } navigationView &&
+				navigationView.TemplateSettings is { OverflowButtonVisibility: UI.Xaml.Visibility.Collapsed } settings)
+			{
+				settings.SetValue(NavigationViewTemplateSettings.OverflowButtonVisibilityProperty, UI.Xaml.Visibility.Visible);
 			}
 		}
 
@@ -928,91 +932,32 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void UpdateTabBarVisibility(IShellItemController item)
 		{
-			if (((IElementHandler)this).PlatformView is not MauiNavigationView mauiNavView ||
-				((IElementHandler)this).VirtualView is not ShellItem shellItem ||
-				!ReferenceEquals(shellItem, item))
+			if (PlatformView is not MauiNavigationView mauiNavView)
 			{
 				return;
 			}
 
-			var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
-			bool showTabs = item.ShowTabs;
-			var displayedMode = showTabs ? mode : TabBarDisplayMode.Default;
-			bool visible = showTabs || _currentSearchHandler is not null;
-			var previousMode = mauiNavView.PaneDisplayMode;
-			var targetMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(displayedMode, mauiNavView.ActualWidth, visible);
-			if (targetMode != NavigationViewPaneDisplayMode.Left && _sidebarAppearanceBeforeOptIn is not null)
+			var paneDisplayMode = GetNavigationViewPaneDisplayMode(item);
+
+			if (mauiNavView.PaneDisplayMode != paneDisplayMode)
 			{
-				RestoreSidebarAppearance();
-				if (!StillApplying())
-					return;
+				mauiNavView.PaneDisplayMode = paneDisplayMode;
 			}
 
-			if (displayedMode != TabBarDisplayMode.Default)
-				_paneBeforeOptIn ??= new(mauiNavView);
-
-			// Changing the pin can synchronously invoke callbacks that remap the presentation.
-			mauiNavView.PinPaneDisplayModeTo = targetMode;
-			if (!StillApplyingPinnedMode())
-				return;
-
-			if (displayedMode != TabBarDisplayMode.Default)
-			{
-				_paneBeforeOptIn?.HideToggle();
-				if (!StillApplyingPinnedMode())
-					return;
-				bool open = targetMode == NavigationViewPaneDisplayMode.Left;
-				if (mauiNavView.IsPaneOpen != open)
-					mauiNavView.IsPaneOpen = open;
-			}
-			else if (showTabs && _paneBeforeOptIn is { } pane)
-			{
-				pane.RestoreToggle();
-				if (!StillApplyingPinnedMode() || !ReferenceEquals(_paneBeforeOptIn, pane))
-					return;
-				pane.RestoreOpen();
-				if (StillApplyingPinnedMode() && ReferenceEquals(_paneBeforeOptIn, pane))
-					_paneBeforeOptIn = null;
-			}
-
-			if ((previousMode != targetMode ||
-				(targetMode == NavigationViewPaneDisplayMode.Left && (_sidebarBackground is null || _sidebarForeground is null))) &&
-				_shellAppearanceElement is { } appearance && StillApplyingPinnedMode())
-				ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
-
-			bool StillApplyingPinnedMode() => mauiNavView.PinPaneDisplayModeTo == targetMode && StillApplying();
-
-			bool StillApplying() =>
-				ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) &&
-				ReferenceEquals(((IElementHandler)this).VirtualView, shellItem) &&
-				Shell.GetEffectiveTabBarDisplayMode(shellItem) == mode &&
-				item.ShowTabs == showTabs &&
-				(showTabs || _currentSearchHandler is not null) == visible;
+			mauiNavView.PinPaneDisplayModeTo = paneDisplayMode;
 		}
-
-		void RestoreSidebarAppearance()
-		{
-			var snapshot = _sidebarAppearanceBeforeOptIn;
-			_sidebarForeground = null;
-			_sidebarBackground = null;
-			if (snapshot?.Restore() == true && ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-				_sidebarAppearanceBeforeOptIn = null;
-		}
-
-		void OnTabBarSizeChanged(object sender, SizeChangedEventArgs e)
-		{
-			if (((IElementHandler)this).VirtualView is ShellItem item &&
-				Shell.GetEffectiveTabBarDisplayMode(item) == TabBarDisplayMode.Automatic)
-				UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
-		}
-
-		internal static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem item) =>
-			handler.UpdateTabBarVisibility(item);
 
 		public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem item)
 		{
-			handler.UpdateValue(Shell.TabBarDisplayModeProperty.PropertyName);
+			handler.UpdateTabBarVisibility(item);
 			handler.UpdateValue(nameof(Element.AutomationId));
+		}
+
+		NavigationViewPaneDisplayMode GetNavigationViewPaneDisplayMode(IShellItemController shellItemController)
+		{
+			return shellItemController.ShowTabs || _currentSearchHandler is not null ?
+				NavigationViewPaneDisplayMode.Top :
+				NavigationViewPaneDisplayMode.LeftMinimal;
 		}
 
 		public static void MapTitle(ShellItemHandler handler, ShellItem item)
@@ -1027,11 +972,6 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
 		{
-			// Shell reports a null appearance once its last appearance value is cleared. Apply an empty
-			// appearance so the tabs return to their defaults and adaptive sidebar overrides are restored.
-			if (appearance is null && _shellAppearanceElement is not null)
-				appearance = new ShellAppearance();
-
 			if (appearance is IShellAppearanceElement a)
 			{
 				_shellAppearanceElement = a;
@@ -1050,78 +990,21 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_shellAppearanceElement is null)
 				return;
 
-			if (((IElementHandler)this).PlatformView is not MauiNavigationView mauiNavView)
+			if (PlatformView is not MauiNavigationView mauiNavView)
 				return;
 
-			ApplyAppearance(mauiNavView, appearance, sidebarOnly: false);
-		}
+			var backgroundColor = _shellAppearanceElement.EffectiveTabBarBackgroundColor?.AsPaint();
+			var foregroundColor = _shellAppearanceElement.EffectiveTabBarForegroundColor?.AsPaint();
+			var unselectedColor = _shellAppearanceElement.EffectiveTabBarUnselectedColor?.AsPaint();
+			var titleColor = _shellAppearanceElement.EffectiveTabBarTitleColor?.AsPaint();
+			var disabledColor = _shellAppearanceElement.EffectiveTabBarDisabledColor?.AsPaint();
 
-		void ApplyAppearance(MauiNavigationView mauiNavView, IShellAppearanceElement appearance, bool sidebarOnly)
-		{
-			var handler = (IElementHandler)this;
-			var item = handler.VirtualView;
-			var currentAppearance = _shellAppearanceElement;
-			var backgroundColor = appearance.EffectiveTabBarBackgroundColor?.AsPaint();
-			var selected = appearance.EffectiveTabBarTitleColor ?? appearance.EffectiveTabBarForegroundColor;
-			var unselected = appearance.EffectiveTabBarUnselectedColor;
-			var indicator = appearance.EffectiveTabBarForegroundColor ?? appearance.EffectiveTabBarTitleColor;
-			var disabled = appearance.EffectiveTabBarDisabledColor;
-			var selectedColor = selected?.AsPaint();
-			var unselectedColor = unselected?.AsPaint();
-			var indicatorColor = indicator?.AsPaint();
-			var disabledColor = disabled?.AsPaint();
-
-			if (!sidebarOnly)
-			{
-				mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
-				if (!StillApplying())
-					return;
-				mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
-				if (!StillApplying())
-					return;
-				mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(selectedColor, disabledColor);
-				if (!StillApplying())
-					return;
-				mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
-				if (!StillApplying())
-					return;
-				mauiNavView.UpdateTopNavigationViewItemSelectedColor(indicatorColor);
-				if (!StillApplying())
-					return;
-				mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
-				if (!StillApplying())
-					return;
-			}
-			if (_paneBeforeOptIn is not null && mauiNavView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left &&
-				mauiNavView.PaneContentGrid is { } pane)
-			{
-				if (_sidebarAppearanceBeforeOptIn?.IsFor(pane) != true)
-					_sidebarAppearanceBeforeOptIn = new(pane);
-				var snapshot = _sidebarAppearanceBeforeOptIn;
-				var background = (pane, appearance.EffectiveTabBarBackgroundColor);
-				if (_sidebarBackground != background)
-				{
-					_sidebarBackground = background;
-					mauiNavView.UpdateTabSidebarBackground(backgroundColor, snapshot);
-					if (!StillApplying() ||
-						!ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-						return;
-				}
-				var foreground = (pane, selected, unselected, indicator, disabled);
-				if (_sidebarForeground != foreground)
-				{
-					_sidebarForeground = foreground;
-					mauiNavView.UpdateTabSidebarForeground(selectedColor, unselectedColor, indicatorColor, disabledColor, appearance: snapshot);
-				}
-			}
-			else
-			{
-				_sidebarForeground = null;
-				_sidebarBackground = null;
-			}
-
-			bool StillApplying() => item is not null && ReferenceEquals(handler.VirtualView, item) &&
-				ReferenceEquals(handler.PlatformView, mauiNavView) && ReferenceEquals(_shellAppearanceElement, currentAppearance);
+			mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
+			mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
+			mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(titleColor ?? foregroundColor, disabledColor);
+			mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
+			mauiNavView.UpdateTopNavigationViewItemSelectedColor(foregroundColor ?? titleColor);
+			mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
 		}
 
 		void OnApplyTemplateFinished(object? sender, EventArgs e)
