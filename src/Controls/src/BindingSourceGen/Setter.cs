@@ -25,6 +25,7 @@ public sealed record Setter(
 		}
 
 		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
+		var assignmentPart = parts.Count > 0 ? parts[parts.Count - 1] : null;
 
 		for (int i = 0; i < parts.Count; i++)
 		{
@@ -48,6 +49,12 @@ public sealed record Setter(
 					AddPatternMatchingExpression("{}");
 				}
 
+				if (isLastPart)
+				{
+					assignmentPart = innerPart;
+					break;
+				}
+
 				var copyBackTarget = accessAccumulator;
 				accessAccumulator = AccessExpressionBuilder.ExtendExpression(accessAccumulator, innerPart);
 
@@ -56,8 +63,7 @@ public sealed record Setter(
 				// ("cannot modify the return value ... because it is not a variable"). Capture it into a
 				// local first. If the next part is itself a conditional access, it introduces its own
 				// local, so no extra capture is needed.
-				if (!isLastPart
-					&& parts[i + 1] is not ConditionalAccess
+				if (parts[i + 1] is not ConditionalAccess
 					&& NeedsValueTypeCapture(innerPart))
 				{
 					AddPatternMatchingExpression("{}");
@@ -84,7 +90,7 @@ public sealed record Setter(
 
 		return new Setter(
 			patternMatchingExpressions.ToArray(),
-			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
+			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, assignmentPart, assignedValueExpression),
 			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
 
 		// Whether the value produced by this part is an rvalue that has to be captured into a local

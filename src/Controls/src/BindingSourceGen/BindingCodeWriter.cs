@@ -426,7 +426,7 @@ public static class BindingCodeWriter
 			for (int i = 0; i < binding.Path.Length; i++)
 			{
 				var part = binding.Path[i];
-				if (part is not MemberAccess { HasInaccessibleAccessor: true } member)
+				if ((part is ConditionalAccess conditional ? conditional.Part : part) is not MemberAccess { HasInaccessibleAccessor: true } member)
 					continue;
 
 				AppendBlankLine();
