@@ -13902,20 +13902,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 
 			var items = new ObservableCollection<int>(Enumerable.Range(0, 100));
-			var collectionView = new CollectionView
-			{
-				WidthRequest = 300,
-				HeightRequest = 300,
-				ItemsSource = items,
-				ItemsLayout = new GridItemsLayout(span, orientation),
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
-				ItemTemplate = new DataTemplate(() =>
-				{
-					var label = new Label { WidthRequest = 30, HeightRequest = 30 };
-					label.SetBinding(Label.TextProperty, ".");
-					return label;
-				})
-			};
+			var collectionView = CreateKeepScrollOffsetGrid(items, span, orientation);
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
@@ -13951,5 +13938,51 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(before, RelativeOffset(anchorPosition + inserted));
 			});
 		}
+
+		[Fact]
+		public async Task GridKeepScrollOffsetRecapturesRecycledAnchor()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 200));
+			var collectionView = CreateKeepScrollOffsetGrid(items, 2, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
+				await AssertEventually(() => recyclerView.ChildCount > 0);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 40);
+
+				items.Insert(0, -1);
+				await AssertEventually(() => !recyclerView.IsLayoutRequested && recyclerView.FindViewHolderForAdapterPosition(41) is not null);
+
+				recyclerView.ScrollBy(0, recyclerView.Height * 2);
+				Assert.Null(layoutManager.FindViewByPosition(41));
+				var anchor = layoutManager.FindFirstVisibleItemPosition();
+				var top = layoutManager.GetDecoratedTop(layoutManager.FindViewByPosition(anchor));
+
+				items.Insert(0, -2);
+				await AssertEventually(() => recyclerView.FindViewHolderForAdapterPosition(anchor + 1) is { ItemView: var view }
+					&& layoutManager.GetDecoratedTop(view) == top);
+			});
+		}
+
+		static CollectionView CreateKeepScrollOffsetGrid(ObservableCollection<int> items, int span, ItemsLayoutOrientation orientation) => new()
+		{
+			WidthRequest = 300,
+			HeightRequest = 300,
+			ItemsSource = items,
+			ItemsLayout = new GridItemsLayout(span, orientation),
+			ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+			ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label { WidthRequest = 30, HeightRequest = 30 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			})
+		};
 	}
 }

@@ -1223,9 +1223,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_hasGridAnchor)
 			{
 				var currentView = gridLayoutManager.FindViewByPosition(_gridAnchorPosition);
-				var currentOffset = currentView is null ? int.MinValue : GetGridAnchorOffset(gridLayoutManager, currentView, vertical);
 
-				if (Math.Abs(currentOffset - _gridAnchorOffset) > 1)
+				if (currentView is null || Math.Abs((long)GetGridAnchorOffset(gridLayoutManager, currentView, vertical) - _gridAnchorOffset) > 1)
 				{
 					_hasGridAnchor = false;
 				}
