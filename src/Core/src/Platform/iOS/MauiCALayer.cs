@@ -99,7 +99,11 @@ namespace Microsoft.Maui.Platform
 		public override void LayoutSublayers()
 		{
 			base.LayoutSublayers();
+			UpdateDrawingBounds();
+		}
 
+		void UpdateDrawingBounds()
+		{
 			// If the super layer's frame is zero, indicating an off-screen rendering scenario, 
 			// the bounds are intentionally kept at zero to avoid incorrect initial drawing 
 			// caused by bounds matching the screen size.
@@ -116,6 +120,10 @@ namespace Microsoft.Maui.Platform
 		public override void DrawInContext(CGContext ctx)
 		{
 			base.DrawInContext(ctx);
+
+			// Bounds can invalidate display without a preceding layout pass.
+			if (NeedsDisplayOnBoundsChange)
+				UpdateDrawingBounds();
 
 			var requiresUnclippedStroke = RequiresUnclippedStroke();
 			var clipPath = requiresUnclippedStroke ? GetBorderClipPath() : GetClipPath();
