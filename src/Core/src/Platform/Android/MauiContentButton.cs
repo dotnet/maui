@@ -10,7 +10,9 @@ using AndroidX.Core.View;
 using Google.Android.Material.Card;
 using Google.Android.Material.Shape;
 using Microsoft.Maui.Graphics;
+using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
+using APath = Android.Graphics.Path;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Platform
@@ -33,6 +35,9 @@ namespace Microsoft.Maui.Platform
 		ShapeAppearanceModel? _mappedShapeAppearanceModel;
 		PixelCornerRadii _mappedShapeRadius;
 		bool _mappedShapeUsesDefault;
+		APath? _contentClipPath;
+		(int Width, int Height, PixelCornerRadii Radii) _contentClipKey;
+		float[]? _contentClipRadii;
 		int _defaultStrokeWidth;
 		float _defaultRadius;
 		bool _isInsetListenerSet;
@@ -378,6 +383,41 @@ namespace Microsoft.Maui.Platform
 			_mappedShapeAppearanceModel = ShapeAppearanceModel;
 			_mappedShapeRadius = radius;
 			_mappedShapeUsesDefault = useDefaultShape;
+			Invalidate();
+		}
+
+		protected override void DispatchDraw(ACanvas canvas)
+		{
+			// MaterialCardView only clips to its outline for round-rect shapes.
+			if (_content is null || _mappedShapeUsesDefault || _mappedShapeRadius.IsUniform ||
+				!Equals(ShapeAppearanceModel, _mappedShapeAppearanceModel))
+			{
+				base.DispatchDraw(canvas);
+				return;
+			}
+
+			var key = (Width, Height, _mappedShapeRadius);
+			var path = _contentClipPath ??= new APath();
+			if (_contentClipKey != key)
+			{
+				if (_contentClipRadii is null || _contentClipKey.Radii != _mappedShapeRadius)
+					_contentClipRadii = _mappedShapeRadius.ToGradientRadii();
+
+				path.Rewind();
+				path.AddRoundRect(0, 0, key.Width, key.Height, _contentClipRadii, APath.Direction.Cw!);
+				_contentClipKey = key;
+			}
+
+			var saveCount = canvas.Save();
+			try
+			{
+				canvas.ClipPath(path);
+				base.DispatchDraw(canvas);
+			}
+			finally
+			{
+				canvas.RestoreToCount(saveCount);
+			}
 		}
 
 		internal void UpdateRippleColor(Color? rippleColor)
@@ -597,6 +637,8 @@ namespace Microsoft.Maui.Platform
 				_initialShapeAppearanceModel = null;
 				_defaultShapeAppearanceModel = null;
 				_mappedShapeAppearanceModel = null;
+				_contentClipPath?.Dispose();
+				_contentClipPath = null;
 			}
 
 			base.Dispose(disposing);
