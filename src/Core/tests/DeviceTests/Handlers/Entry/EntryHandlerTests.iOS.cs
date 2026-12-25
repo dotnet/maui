@@ -19,6 +19,29 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Fact]
+		public Task ThickInputBorderLeavesRoomForEntryText() => InvokeOnMainThreadAsync(() =>
+		{
+			const double thickness = 24;
+			var entry = new EntryStub { Text = "Test", Width = double.NaN, Height = double.NaN };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var nativeHeight = handler.GetDesiredSize(300, 300).Height;
+
+			entry.StrokeThickness = thickness;
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+
+			var desired = handler.GetDesiredSize(300, 300);
+			handler.PlatformArrange(new Rect(0, 0, desired.Width, desired.Height));
+			var native = handler.PlatformView;
+			var editingRect = native.EditingRect(native.Bounds);
+			Assert.True(desired.Height > nativeHeight);
+			Assert.True(editingRect.Height >= native.Font.LineHeight - 1);
+
+			entry.StrokeThickness = null;
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			Assert.Equal(nativeHeight, handler.GetDesiredSize(300, 300).Height);
+		});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
