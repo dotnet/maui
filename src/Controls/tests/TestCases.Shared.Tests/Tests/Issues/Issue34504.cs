@@ -27,7 +27,7 @@ public class Issue34504 : _IssuesUITest
 		Assert.That(labelRect.Height, Is.GreaterThan(40), "SpanLabel must be tall enough to indicate multi-line text before tapping the second line.");
 
 		// Tap near the bottom of the label to hit the second wrapped line of a span.
-		App.TapCoordinates(labelRect.X + labelRect.Width / 2, labelRect.Y + labelRect.Height * 0.75f);
+		App.TapElementCoordinates(labelRect.X + labelRect.Width / 2, labelRect.Y + labelRect.Height * 0.75f);
 
 		Assert.That(App.WaitForElement("StatusLabel").GetText(), Is.EqualTo("Success"));
 	}

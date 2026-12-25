@@ -64,8 +64,8 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		{
 			var driver = app.Driver ?? throw new InvalidOperationException("The Appium driver is null; cannot perform taps.");
 
-			app.TapCoordinates(point1.X, point1.Y);
-			app.TapCoordinates(point2.X, point2.Y);
+			app.TapElementCoordinates(point1.X, point1.Y);
+			app.TapElementCoordinates(point2.X, point2.Y);
 		}
 
 		static void AssertCorrectTapLocation(string tapData, float expectedX, float expectedY, string which)

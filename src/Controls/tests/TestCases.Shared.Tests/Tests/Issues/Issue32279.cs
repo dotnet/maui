@@ -22,7 +22,7 @@ public class Issue32279 : _IssuesUITest
 		var anchor = App.WaitForElement(TapAnchorNoBackground).GetRect();
 
 		// Tap below the label, inside the ContentView surface
-		App.TapCoordinates(anchor.CenterX(), anchor.Y + anchor.Height + 50);
+		App.TapElementCoordinates(anchor.CenterX(), anchor.Y + anchor.Height + 50);
 
 		var result = App.FindElement(ResultLabelNoBackground).GetText();
 
@@ -36,7 +36,7 @@ public class Issue32279 : _IssuesUITest
 		var anchor = App.WaitForElement(TapAnchorWithBackground).GetRect();
 
 		// Tap below the label, inside the ContentView surface
-		App.TapCoordinates(anchor.CenterX(), anchor.Y + anchor.Height + 50);
+		App.TapElementCoordinates(anchor.CenterX(), anchor.Y + anchor.Height + 50);
 
 		var result = App.FindElement(ResultLabelWithBackground).GetText();
 

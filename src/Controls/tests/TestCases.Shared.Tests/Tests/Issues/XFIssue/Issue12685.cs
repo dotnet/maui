@@ -22,7 +22,7 @@ public class Issue12685 : _IssuesUITest
 		var testLabel = App.WaitForFirstElement(StatusLabelId);
 		Assert.That(testLabel.ReadText(), Is.EqualTo(ResetStatus));
 		var labelRect = App.WaitForFirstElement(StatusLabelId).GetRect(); // Path element not able get via AutomationId so getting the rect of the label calculated points to tap on the path
-		App.TapCoordinates(labelRect.X + 3, labelRect.Y - 10);
+		App.TapElementCoordinates(labelRect.X + 3, labelRect.Y - 10);
 		App.WaitForElement(StatusLabelId);
 		Assert.That(testLabel.ReadText(), Is.EqualTo(ClickedStatus));
 	}
