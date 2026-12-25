@@ -356,8 +356,10 @@ on:
             stage = 'fix'; source = 'threads';
           } else {
             const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+            // After a base fix resumed the loop (watchdog), older results lack the fix: rerun.
+            const rs = comments.filter(c => /<!-- maui-autopilot-resumed: /.test(c.body || '')).pop()?.created_at || '';
             const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' &&
-              (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
+              (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`) && c.created_at > rs).pop();
             if (!tests) {
               stage = 'tests';
             } else {
