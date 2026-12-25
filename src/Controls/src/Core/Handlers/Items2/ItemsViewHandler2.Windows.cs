@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WScrollPresenter = Microsoft.UI.Xaml.Controls.Primitives.ScrollPresenter;
@@ -28,8 +29,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// </summary>
 public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WItemsView> where TItemsView : ItemsView
 {
-	internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
-
 	/// <summary>
 	/// Alignment ratio that positions the item at the start (top/left) of the viewport.
 	/// </summary>
@@ -48,7 +47,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
-	bool _preserveViewportOnSourceUpdate;
+	IElementFactory? _nativeItemTemplate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -65,13 +64,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	bool _headerDisplayed;
 
 	ScrollViewer? _scrollViewer;
-	(int Index, object Row, double Ratio, int Attempts)? _pendingHorizontalAlignment;
-	const int HorizontalAlignmentAttempts = 3;
-	int _headerScrollRequest;
-	PointerEventHandler? _cancelHeaderAlignmentOnPointer;
-	bool _isGroupHeaderScrolling;
-	bool _isScrollInProgress;
-	bool _isRaisingViewChanged;
 
 	int _lastRemainingItemsThresholdIndex = -1;
 
@@ -84,6 +76,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	SnapPointsAlignment _snapPointsAlignment;
 	bool _isSnapping; // guard against re-entrant snap from our own ChangeView
 	int _pendingScrollToIndex = -1;
+	int _itemsUpdateScrollGeneration;
 	RoutedEventHandler? _pendingLoadedHandler;
 	protected TItemsView ItemsView => VirtualView;
 	protected TItemsView Element => VirtualView;
@@ -239,7 +232,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void ConnectHandler(WItemsView platformView)
 	{
-		platformView.PreviewKeyDown += OnHeaderScrollPreviewKeyDown;
 		base.ConnectHandler(platformView);
 
 		if (Layout is not null)
@@ -260,8 +252,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
-		platformView.PreviewKeyDown -= OnHeaderScrollPreviewKeyDown;
-		CancelHeaderAlignment();
 		// Phase 1: Unsubscribe ALL events first to prevent callbacks during cleanup
 		if (platformView is MauiItemsView mauiItemsView)
 		{
@@ -275,7 +265,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			_scrollViewer.ViewChanged -= ScrollViewChanged;
 			_scrollViewer.ViewChanging -= OnScrollViewerViewChanging;
-			RemoveHeaderAlignmentHandlers(_scrollViewer);
 			_scrollViewer = null;
 		}
 
@@ -323,6 +312,14 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		_itemFactory?.CleanUp();
 		_itemFactory = null;
+		_nativeItemTemplate = null;
+
+		if (platformView is MauiItemsView supplementaryHost)
+		{
+			supplementaryHost.SetEmptyView(null, null);
+			supplementaryHost.SetHeader(null);
+			supplementaryHost.SetFooter(null);
+		}
 
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
@@ -353,7 +350,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		base.DisconnectHandler(platformView);
 	}
 
-	CollectionViewSource CreateCollectionViewSource(GroupedItemTemplateCollection2? previousUntemplatedRows)
+	CollectionViewSource CreateCollectionViewSource()
 	{
 		var itemsSource = Element.ItemsSource;
 		var itemTemplate = Element.ItemTemplate;
@@ -394,20 +391,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// but ItemsView cannot render them, resulting in an empty list.
 		if (itemsSource is not null &&
 			ItemsView is GroupableItemsView groupable && groupable.IsGrouped &&
-			(previousUntemplatedRows?.CanReuseOuterSnapshot(itemsSource) == true || IsItemsSourceGrouped(itemsSource)))
+			IsItemsSourceGrouped(itemsSource))
 		{
-			HasUntemplatedGroupedRows = true;
 			return new CollectionViewSource
 			{
-				Source = new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element,
-					observeChanges: groupable.IsItemTapEnabled, previousUntemplatedRows: previousUntemplatedRows),
+				Source = FlattenGroupedItemsSource(itemsSource),
 				IsSourceGrouped = false
 			};
 		}
 
 		return new CollectionViewSource
 		{
-			Source = itemsSource,
+			Source = itemsSource is null or IList ? itemsSource : new ListProxy(itemsSource, dispatcher: Element.Dispatcher),
 			IsSourceGrouped = false
 		};
 	}
@@ -436,42 +431,13 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			ToList();
 	}
 
-	internal GroupedItemTemplateCollection2? GroupedRows =>
-		_collectionViewSource?.Source as GroupedItemTemplateCollection2;
-
-	internal bool HasUntemplatedGroupedRows { get; private set; }
-
-	private protected bool IsPreservingViewportOnSourceUpdate => _preserveViewportOnSourceUpdate;
-
-	internal void UpdateItemsSourcePreservingViewport()
-	{
-		_preserveViewportOnSourceUpdate = true;
-		try
-		{
-			UpdateValue(nameof(Controls.ItemsView.ItemsSource));
-		}
-		finally
-		{
-			_preserveViewportOnSourceUpdate = false;
-		}
-	}
 
 	protected virtual void UpdateItemsSource()
 	{
-		// Consume the request before rebuilding so a reentrant source change still resets the viewport.
-		var preserveViewport = _preserveViewportOnSourceUpdate;
-		_preserveViewportOnSourceUpdate = false;
-		CancelHeaderAlignment();
-		if (PlatformView is not { } platformView)
+		if (PlatformView is null)
 		{
 			return;
 		}
-
-		var scrollViewer = preserveViewport ? _scrollViewer : null;
-		var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
-		var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
-
-		var previousUntemplatedRows = preserveViewport && HasUntemplatedGroupedRows ? GroupedRows : null;
 
 		// Save reference before cleanup nulls the field
 		var oldCollectionViewSource = _collectionViewSource;
@@ -480,10 +446,10 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		CleanUpCollectionViewSource();
 
 		// Create the new CollectionViewSource
-		_collectionViewSource = CreateCollectionViewSource(previousUntemplatedRows);
+		_collectionViewSource = CreateCollectionViewSource();
 		_itemsSource = _collectionViewSource?.Source as IList;
 
-		if (_collectionViewSource?.Source is INotifyCollectionChanged incc and not GroupedItemTemplateCollection2 { ObservesChanges: false })
+		if (_collectionViewSource?.Source is INotifyCollectionChanged incc)
 		{
 			_itemsChanged ??= ItemsChanged;
 			_itemsChangedProxy = new WeakNotifyCollectionChangedProxy(incc, _itemsChanged);
@@ -492,13 +458,21 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Set up the new ItemTemplate
 		if (VirtualView.ItemTemplate is not null)
 		{
+			var platformTemplate = PlatformView.ItemTemplate;
+			if (platformTemplate is not (ItemFactory or DefaultItemFactory))
+			{
+				_nativeItemTemplate = platformTemplate;
+			}
+
 			_itemFactory = new ItemFactory(Element);
 			PlatformView.ItemTemplate = _itemFactory;
 		}
 		else if (PlatformView.ItemTemplate is ItemFactory)
 		{
-			// Preserve WinUI's default ItemContainer template when no MAUI template is set.
-			PlatformView.ItemTemplate = null;
+			// Without a native template to restore, leave it unset only before the repeater exists.
+			PlatformView.ItemTemplate = _nativeItemTemplate ?? (PlatformView is MauiItemsView { ItemsRepeaterControl: null }
+				? null
+				: new DefaultItemFactory(Element));
 		}
 
 		// A CollectionViewSource with no Source does not provide a usable WinUI view.
@@ -513,6 +487,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// PerformReorder to skip the MoveItemAndSyncSource fast path for grouped lists.
 			mauiItemsViewFlat.FlatTemplateCollection =
 				_collectionViewSource?.Source as ObservableItemTemplateCollection2;
+			mauiItemsViewFlat.GroupedTemplateCollection =
+				_collectionViewSource?.Source as GroupedItemTemplateCollection2;
 		}
 
 		// Now safely null the old Source — PlatformView no longer references it,
@@ -522,33 +498,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			oldCollectionViewSource.Source = null;
 		}
 
-		if (!preserveViewport)
-		{
-			_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
-			_previousHorizontalOffset = 0;
-			_previousVerticalOffset = 0;
-		}
+		_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
+		_previousHorizontalOffset = 0;
+		_previousVerticalOffset = 0;
 
-		var source = _collectionViewSource;
 		UpdateEmptyViewVisibility();
-
-		if (scrollViewer is not null && (horizontalOffset != 0 || verticalOffset != 0) &&
-			ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
-		{
-			// Restore against the replacement projection's extent, not the old layout.
-			platformView.UpdateLayout();
-			if (ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
-				scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, disableAnimation: true);
-		}
 	}
 
 	void CleanUpCollectionViewSource()
 	{
-		HasUntemplatedGroupedRows = false;
-
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;
+			mauiItemsViewClean.GroupedTemplateCollection = null;
 		}
 
 		// Clean up the recycle pool in the old ItemFactory to release pooled elements
@@ -576,14 +538,34 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// CV2 uses ItemContainer + ElementWrapper, not ItemContentControl.
-			// Check both types to handle CV1 and CV2 handlers correctly.
-			foreach (var itemContainer in PlatformView.GetChildren<ItemContainer>())
+			var itemsView = PlatformView;
+			DependencyObject? itemsHost = itemsView is MauiItemsView mauiItemsView
+				? mauiItemsView.ItemsRepeaterControl
+				: itemsView;
+
+			if (itemsHost is not null)
 			{
-				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+				foreach (var itemContainer in itemsHost.GetChildren<ItemContainer>())
 				{
-					mauiView.DisconnectHandlers();
-					VirtualView.RemoveLogicalChild(mauiView);
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
+						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
+					{
+						// An unloaded items view (e.g. a cached Shell page whose ItemsSource is
+						// reset in OnAppearing) reuses these realized wrappers when it loads again,
+						// so keep their views recreatable there (#40414). While loaded, fully
+						// release them so measurement cannot recreate retired content (#40655).
+						if (wrapper.IsLoaded)
+						{
+							wrapper.ReleaseContent();
+						}
+						else
+						{
+							wrapper.DetachContent();
+						}
+
+						mauiView.DisconnectHandlers();
+						VirtualView.RemoveLogicalChild(mauiView);
+					}
 				}
 			}
 
@@ -598,9 +580,20 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		}
 	}
 
+	static bool IsOwnedByItemsView(ItemContainer container, WItemsView itemsView)
+	{
+		// A custom template can host another ItemsView alongside its own repeater.
+		for (var parent = VisualTreeHelper.GetParent(container); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is WItemsView owner)
+				return ReferenceEquals(owner, itemsView);
+		}
+
+		return false;
+	}
+
 	void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
 	{
-		CancelHeaderAlignment();
 		// Skip if handler is disconnected
 		if (PlatformView is null || VirtualView is null)
 		{
@@ -634,6 +627,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -675,8 +673,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
+
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
@@ -685,13 +694,13 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// Use dispatcher to ensure the scroll happens after layout is fully complete
 			VirtualView.Dispatcher.Dispatch(() =>
 			{
-				if (PlatformView is null || !PlatformView.IsLoaded)
+				if (PlatformView is null || !PlatformView.IsLoaded || generation != _itemsUpdateScrollGeneration)
 				{
 					return;
 				}
 
 				// Keeps the first item in the list displayed when new items are added.
-				BringItemIntoView(PlatformView, 0, new BringIntoViewOptions()
+				PlatformView.StartBringItemIntoView(0, new BringIntoViewOptions()
 				{
 					AnimationDesired = false,
 					VerticalAlignmentRatio = AlignToStart,
@@ -712,6 +721,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
 					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
@@ -723,7 +737,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 					if (scrollIndex >= 0)
 					{
-						BringItemIntoView(PlatformView, scrollIndex, new BringIntoViewOptions()
+						PlatformView.StartBringItemIntoView(scrollIndex, new BringIntoViewOptions()
 						{
 							AnimationDesired = false,
 							VerticalAlignmentRatio = AlignToEnd,
@@ -768,7 +782,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	protected void UpdateItemsLayout()
 	{
-		CancelHeaderAlignment();
 		FindScrollViewer();
 
 		// Unsubscribe from the old layout's property changes and subscribe to the new layout
@@ -941,17 +954,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			_scrollViewer.ViewChanged -= ScrollViewChanged;
 			_scrollViewer.ViewChanging -= OnScrollViewerViewChanging;
-			RemoveHeaderAlignmentHandlers(_scrollViewer);
 		}
 
-		CancelHeaderAlignment();
-		_isScrollInProgress = false;
 		_scrollViewer = scrollViewer;
 		_scrollViewer.ViewChanged += ScrollViewChanged;
 		_scrollViewer.ViewChanging += OnScrollViewerViewChanging;
-		_cancelHeaderAlignmentOnPointer ??= (_, _) => CancelHeaderAlignment();
-		scrollViewer.AddHandler(UIElement.PointerPressedEvent, _cancelHeaderAlignmentOnPointer, true);
-		scrollViewer.AddHandler(UIElement.PointerWheelChangedEvent, _cancelHeaderAlignmentOnPointer, true);
 
 		UpdateVerticalScrollBarVisibility();
 		UpdateHorizontalScrollBarVisibility();
@@ -1034,12 +1041,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	/// </summary>
 	void OnScrollViewerViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
 	{
-		if (_scrollViewer is null || !ReferenceEquals(sender, _scrollViewer))
-			return;
-
-		_isScrollInProgress = true;
-		if (PlatformView is null ||
-			_snapPointsType == SnapPointsType.None || _isSnapping || _isGroupHeaderScrolling)
+		if (_scrollViewer is null || PlatformView is null ||
+			_snapPointsType == SnapPointsType.None || _isSnapping)
 		{
 			return;
 		}
@@ -1272,6 +1275,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
+		var oldEmptyView = _emptyView;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1285,6 +1289,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				View view => ItemsViewExtensions.RealizeEmptyView(view, MauiContext!, ref _mauiEmptyView),
 				_ => ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, null, MauiContext!, ref _mauiEmptyView, ItemsView)
 			};
+
+		if (_mauiEmptyView is not null && _emptyView is not null)
+		{
+			_emptyView = ElementWrapper.CreateViewHost(_mauiEmptyView, _emptyView, isSupplementary: true, previousHost: oldEmptyView);
+		}
 
 		// Remove old logical child before adding the new one to prevent leak
 		if (oldMauiEmptyView is not null && _emptyViewDisplayed)
@@ -1370,12 +1379,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.HeaderVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetHeader(null);
 				}
 
 				if (_mauiHeader is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiHeader);
 				}
+				_mauiHeader = null;
+				_header = null;
 				_headerDisplayed = false;
 			}
 			return;
@@ -1383,6 +1395,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiHeader via ref
 		var oldMauiHeader = _mauiHeader;
+		var oldHeader = _header;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1413,6 +1426,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiHeader is not null && _header is not null)
+		{
+			_header = ElementWrapper.CreateViewHost(_mauiHeader, _header, isSupplementary: true, previousHost: oldHeader);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiHeader, _header);
@@ -1455,12 +1473,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.FooterVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetFooter(null);
 				}
 
 				if (_mauiFooter is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiFooter);
 				}
+				_mauiFooter = null;
+				_footer = null;
 				_footerDisplayed = false;
 			}
 			return;
@@ -1468,6 +1489,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiFooter via ref
 		var oldMauiFooter = _mauiFooter;
+		var oldFooter = _footer;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)
@@ -1498,6 +1520,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiFooter is not null && _footer is not null)
+		{
+			_footer = ElementWrapper.CreateViewHost(_mauiFooter, _footer, isSupplementary: true, previousHost: oldFooter);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiFooter, _footer);
@@ -1568,114 +1595,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void ScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
 	{
-		if (_scrollViewer is null || !ReferenceEquals(sender, _scrollViewer))
+		if (_scrollViewer is null)
 			return;
-
-		// Other ViewChanged listeners run after this one, until the dispatcher next runs.
-		if (!_isRaisingViewChanged && _scrollViewer.DispatcherQueue.TryEnqueue(() => _isRaisingViewChanged = false))
-			_isRaisingViewChanged = true;
 
 		// Reset the snapping guard when the scroll animation (including our ChangeView)
 		// fully settles. This prevents re-entrant snap during our own snap animation.
 		if (!e.IsIntermediate)
-		{
 			_isSnapping = false;
-			_isScrollInProgress = false;
-			_isGroupHeaderScrolling = false;
-			FinishHorizontalHeaderAlignment(_scrollViewer);
-		}
 
 		HandleScroll(_scrollViewer);
-	}
-
-	void RemoveHeaderAlignmentHandlers(ScrollViewer scrollViewer)
-	{
-		if (_cancelHeaderAlignmentOnPointer is { } handler)
-		{
-			scrollViewer.RemoveHandler(UIElement.PointerPressedEvent, handler);
-			scrollViewer.RemoveHandler(UIElement.PointerWheelChangedEvent, handler);
-		}
-	}
-
-	void CancelHeaderAlignment()
-	{
-		_pendingHorizontalAlignment = null;
-		_isGroupHeaderScrolling = false;
-		_headerScrollRequest++;
-	}
-
-	void OnHeaderScrollPreviewKeyDown(object sender, KeyRoutedEventArgs e)
-		=> CancelHeaderAlignmentForNavigationKey(e.Key);
-
-	internal void CancelHeaderAlignmentForNavigationKey(global::Windows.System.VirtualKey key)
-	{
-		if (key is global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or
-			global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down or
-			global::Windows.System.VirtualKey.PageUp or global::Windows.System.VirtualKey.PageDown or
-			global::Windows.System.VirtualKey.Home or global::Windows.System.VirtualKey.End or
-			global::Windows.System.VirtualKey.Tab)
-		{
-			CancelHeaderAlignment();
-		}
-	}
-
-	void FinishHorizontalHeaderAlignment(ScrollViewer scrollViewer)
-	{
-		if (_pendingHorizontalAlignment is not { } target)
-			return;
-
-		_pendingHorizontalAlignment = null;
-		QueueHorizontalHeaderAlignment(scrollViewer, target, _headerScrollRequest);
-	}
-
-	void QueueHorizontalHeaderAlignment(ScrollViewer scrollViewer, (int Index, object Row, double Ratio, int Attempts) target, int request)
-	{
-		// StackLayout can revise its estimated positions while the destination is being realized, including after
-		// an alignment. Align against the final layout, without animation, until it holds or attempts run out.
-		if (!scrollViewer.DispatcherQueue.TryEnqueue(() =>
-		{
-			if (request != _headerScrollRequest || _scrollViewer != scrollViewer)
-				return;
-
-			scrollViewer.UpdateLayout();
-			if (request != _headerScrollRequest ||
-				_collectionViewSource?.View is not { } view || target.Index >= view.Count ||
-				!ReferenceEquals(view[target.Index], target.Row) ||
-				base.PlatformView is not MauiItemsView { ItemsRepeaterControl: { } repeater } ||
-				repeater.TryGetElement(target.Index) is not FrameworkElement { IsLoaded: true } element ||
-				scrollViewer.Content is not UIElement content)
-				return;
-
-			double offset = GetHorizontalAlignmentOffset(scrollViewer, content, element, target.Ratio);
-			if (Math.Abs(offset - scrollViewer.HorizontalOffset) > 0.5)
-			{
-				_isGroupHeaderScrolling = true;
-				if (target.Attempts > 1)
-					_pendingHorizontalAlignment = (target.Index, target.Row, target.Ratio, target.Attempts - 1);
-				if (!scrollViewer.ChangeView(offset, null, null, disableAnimation: true) && request == _headerScrollRequest)
-				{
-					_isGroupHeaderScrolling = false;
-					_pendingHorizontalAlignment = null;
-				}
-			}
-		}))
-		{
-			Debug.WriteLine("Unable to schedule horizontal group header alignment.");
-		}
-	}
-
-	static double GetHorizontalAlignmentOffset(ScrollViewer scrollViewer, UIElement content, FrameworkElement element, double ratio)
-	{
-		var origin = element.TransformToVisual(content).TransformPoint(default);
-		return Math.Clamp(origin.X - ratio * (scrollViewer.ViewportWidth - element.ActualWidth), 0, scrollViewer.ScrollableWidth);
-	}
-
-	static double GetHeaderScrollOffset(ScrollViewer scrollViewer, UIElement content, FrameworkElement header, bool horizontal)
-	{
-		var origin = header.TransformToVisual(content).TransformPoint(default);
-		return horizontal
-			? Math.Clamp(origin.X, 0, scrollViewer.ScrollableWidth)
-			: Math.Clamp(origin.Y, 0, scrollViewer.ScrollableHeight);
 	}
 
 	void HandleScroll(ScrollViewer scrollViewer)
@@ -1852,7 +1780,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	void ScrollToRequested(object? sender, ScrollToRequestEventArgs args)
 	{
-		CancelHeaderAlignment();
 		// Use base.PlatformView to avoid InvalidOperationException
 		if (base.PlatformView is not WItemsView platformView)
 		{
@@ -1887,9 +1814,10 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		var itemCount = _collectionViewSource?.View?.Count ?? 0;
 		if (index < 0 || index >= itemCount)
 		{
-			Debug.WriteLine("Unable to resolve the requested item scroll target.");
 			return;
 		}
+
+		CancelPendingItemsUpdateScroll();
 
 		double offset = double.NaN;
 		switch (args.ScrollToPosition)
@@ -1907,7 +1835,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		if (platformView.IsLoaded)
 		{
-			QueueHorizontalItemAlignment(platformView, index, offset);
 			PerformScrollTo(platformView, index, offset, args.IsAnimated);
 		}
 		else
@@ -1924,67 +1851,28 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	}
 
-	// Scrolls to the first or last item the view shows, for StructuredItemsView.ScrollToStart and ScrollToEnd: from the view's
-	// own list, which an items source that can be read only once doesn't give again, and whose groups needn't be lists.
-	internal bool ScrollToEdgeItem(bool end, bool animate)
+	// ItemsUpdatingScrollMode scrolls are deferred until after layout, so they would otherwise run
+	// after a ScrollTo issued in the same turn as the collection change and override it. Other
+	// handlers apply the mode synchronously, letting the later explicit ScrollTo win.
+	void CancelPendingItemsUpdateScroll()
 	{
-		if (_collectionViewSource?.View is not { } view)
+		if (_scrollUpdatePending)
 		{
-			return true;
-		}
-
-		var count = view.Count;
-		for (var step = 0; step < count; step++)
-		{
-			var index = end ? count - 1 - step : step;
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } and not ItemTemplateContext2 { IsFooter: true })
+			_scrollUpdatePending = false;
+			if (PlatformView is not null)
 			{
-				// A position in no group is an index into the view's own list, group headers and footers included.
-				var position = end ? ScrollToPosition.End : ScrollToPosition.Start;
-				ScrollToRequested(this, new ScrollToRequestEventArgs(index, -1, position, animate));
-				break;
+				PlatformView.LayoutUpdated -= OnLayoutUpdated;
 			}
 		}
 
-		return true;
-	}
-
-	// The bring-into-view target is positioned from StackLayout's estimates, which can change as items of
-	// differing sizes are realized on the way to it, so realign once that scroll completes.
-	void QueueHorizontalItemAlignment(WItemsView platformView, int index, double ratio)
-	{
-		if (double.IsNaN(ratio) || !IsLayoutHorizontal ||
-			_scrollViewer is not { Content: UIElement content } scrollViewer ||
-			_collectionViewSource?.View is not { } view || index >= view.Count || view[index] is not { } row)
-			return;
-
-		// Without a scroll there is no completion to align on.
-		if (platformView is MauiItemsView { ItemsRepeaterControl: { } repeater } &&
-			repeater.TryGetElement(index) is FrameworkElement { IsLoaded: true, ActualWidth: > 0 } element &&
-			Math.Abs(GetHorizontalAlignmentOffset(scrollViewer, content, element, ratio) - scrollViewer.HorizontalOffset) <= 0.5)
-			return;
-
-		_pendingHorizontalAlignment = (index, row, ratio, HorizontalAlignmentAttempts);
+		_itemsUpdateScrollGeneration++;
+		_pendingScrollToIndex = -1;
+		_isScrollingForItemsUpdate = false;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)
 	{
-		// While ViewChanged is being raised, the layout has not positioned the realized items yet, and
-		// bringing one into view scrolls to the wrong place. A newer request or user input supersedes this one.
-		if (_isRaisingViewChanged)
-		{
-			var request = _headerScrollRequest;
-			if (platformView.DispatcherQueue.TryEnqueue(() =>
-			{
-				if (request == _headerScrollRequest && ReferenceEquals(base.PlatformView, platformView))
-					PerformScrollTo(platformView, index, offset, animated);
-			}))
-			{
-				return;
-			}
-		}
-
-		BringItemIntoView(platformView, index, new BringIntoViewOptions()
+		platformView.StartBringItemIntoView(index, new BringIntoViewOptions()
 		{
 			AnimationDesired = animated,
 			VerticalAlignmentRatio = offset,
@@ -1992,51 +1880,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		});
 	}
 
-	static void BringItemIntoView(WItemsView platformView, int index, BringIntoViewOptions options)
-	{
-		if (platformView is MauiItemsView mauiItemsView)
-			mauiItemsView.BringItemIntoView(index, options);
-		else
-			platformView.StartBringItemIntoView(index, options);
-	}
-
-	private protected bool TryScrollToProjectedGroupHeader(int? groupIndex, object? group, bool animate)
-	{
-		if (base.PlatformView is not WItemsView { IsLoaded: true } platformView ||
-			_collectionViewSource is not { Source: GroupedItemTemplateCollection2 projection, View: { } view })
-			return false;
-
-		int index = projection.FindGroupHeaderIndex(groupIndex, group);
-		if (index < 0 || index >= view.Count || view[index] is not ItemTemplateContext2 { IsHeader: true } header)
-			return false;
-
-		CancelHeaderAlignment();
-		if (_scrollViewer is { Content: UIElement content } scrollViewer)
-		{
-			bool horizontal = IsLayoutHorizontal;
-			if (!_isScrollInProgress &&
-				platformView is MauiItemsView { ItemsRepeaterControl: { } repeater } &&
-				repeater.TryGetElement(index) is FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } realizedHeader &&
-				Math.Abs(GetHeaderScrollOffset(scrollViewer, content, realizedHeader, horizontal) -
-					(horizontal ? scrollViewer.HorizontalOffset : scrollViewer.VerticalOffset)) <= 0.5)
-				return true;
-
-			_isGroupHeaderScrolling = true;
-			if (horizontal)
-				_pendingHorizontalAlignment = (index, header, AlignToStart, HorizontalAlignmentAttempts);
-		}
-		PerformScrollTo(platformView, index, AlignToStart, animate);
-		return true;
-	}
-
 	/// <summary>
 	/// Finds the flat index in the flattened grouped collection for the specified group and item index.
 	/// </summary>
 	int FindGroupedItemIndex(int groupIndex, int itemIndex)
 	{
-		if (_collectionViewSource?.Source is GroupedItemTemplateCollection2 projection)
-			return projection.FindItemIndex(groupIndex, itemIndex, null, null);
-
 		if (_collectionViewSource is null)
 		{
 			return -1;
@@ -2149,9 +1997,6 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	/// </summary>
 	int FindGroupedItemByElement(object? item, object group)
 	{
-		if (_collectionViewSource?.Source is GroupedItemTemplateCollection2 projection)
-			return projection.FindItemIndex(null, null, group, item);
-
 		if (_collectionViewSource is null)
 		{
 			return -1;

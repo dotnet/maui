@@ -1,11 +1,15 @@
 #nullable enable
+using System.Collections.Generic;
 using System.Threading.Tasks;
+using Android.Views;
 using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
 using Xunit;
 using AContext = Android.Content.Context;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using SoftInput = Android.Views.SoftInput;
+using WindowManagerLayoutParams = Android.Views.WindowManagerLayoutParams;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -94,6 +98,34 @@ namespace Microsoft.Maui.DeviceTests
 				// for the remainder of the animation
 				listener.OnApplyWindowInsets(exempt, insets);
 				Assert.Equal(1, exempt.HandledCount);
+
+				listener.OnEnd(animation);
+			});
+		}
+
+		[Theory]
+		[InlineData(SoftInput.AdjustResize, true)]
+		[InlineData(SoftInput.AdjustPan, false)]
+		[InlineData(SoftInput.AdjustNothing, false)]
+		[InlineData(SoftInput.AdjustUnspecified, false)]
+		public async Task ResizeWindowAppliesImeInsetsWhenTheAnimationStarts(SoftInput adjustMode, bool appliesDuringAnimation)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var listener = new MauiWindowInsetListener();
+				var view = new InsetRecordingView(MauiContext.Context!)
+				{
+					LayoutParameters = new WindowManagerLayoutParams { SoftInputMode = adjustMode }
+				};
+				var insets = CreateInsets();
+				var animation = CreateImeAnimation();
+
+				listener.OnApplyWindowInsets(view, insets);
+				Assert.Equal(1, view.HandledCount);
+
+				listener.OnPrepare(animation);
+				listener.OnApplyWindowInsets(view, insets);
+				Assert.Equal(appliesDuringAnimation ? 2 : 1, view.HandledCount);
 
 				listener.OnEnd(animation);
 			});
@@ -304,6 +336,54 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+		[Theory]
+		[InlineData(SoftInput.AdjustResize, 600, 300, 300)]
+		[InlineData(SoftInput.AdjustResize, 300, 600, FrozenBottomPadding)]
+		[InlineData(SoftInput.AdjustNothing, 600, 300, 300)]
+		[InlineData(SoftInput.AdjustPan, 600, 300, FrozenBottomPadding)]
+		public async Task BottomPaddingDuringImeAnimationDependsOnSoftInputMode(SoftInput softInputMode, int previousImeBottom, int imeBottom, int expectedBottomPadding)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var window = MauiContext.Context!.GetActivity()!.Window!;
+				var originalSoftInputMode = window.Attributes!.SoftInputMode;
+				var listener = new MauiWindowInsetListener();
+				var view = new ContentViewGroup(MauiContext.Context!)
+				{
+					CrossPlatformLayout = new Microsoft.Maui.Controls.Grid { SafeAreaEdges = SafeAreaEdges.All }
+				};
+				view.SetPadding(0, 0, 0, FrozenBottomPadding);
+				var animation = CreateImeAnimation();
+				IList<WindowInsetsAnimationCompat> running = new List<WindowInsetsAnimationCompat> { animation };
+
+				WindowInsetsCompat ImeInsets(int bottom) =>
+					new WindowInsetsCompat.Builder()
+						.SetInsets(WindowInsetsCompat.Type.SystemBars(), AInsets.Of(0, 60, 0, 30))!
+						.SetInsets(WindowInsetsCompat.Type.Ime(), AInsets.Of(0, 0, 0, bottom))!
+						.Build()!;
+
+				try
+				{
+					window.SetSoftInputMode(softInputMode);
+					listener.OnPrepare(animation);
+					listener.OnApplyWindowInsets(view, ImeInsets(previousImeBottom));
+					listener.OnProgress(ImeInsets(previousImeBottom), running);
+					view.SetPadding(0, 0, 0, FrozenBottomPadding);
+
+					listener.OnProgress(ImeInsets(imeBottom), running);
+
+					Assert.Equal(expectedBottomPadding, view.PaddingBottom);
+				}
+				finally
+				{
+					listener.OnEnd(animation);
+					window.SetSoftInputMode(originalSoftInputMode);
+				}
+			});
+		}
+
+		const int FrozenBottomPadding = 800;
 
 		[Fact]
 		public async Task EmptyInsetsReachTrackedViewsOnly()

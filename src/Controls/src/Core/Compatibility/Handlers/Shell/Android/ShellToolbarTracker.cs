@@ -30,7 +30,6 @@ using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 using LP = Android.Views.ViewGroup.LayoutParams;
 using Paint = Android.Graphics.Paint;
-using R = Android.Resource;
 
 #pragma warning disable IDE0031 // Use null propagation
 namespace Microsoft.Maui.Controls.Platform.Compatibility
@@ -57,6 +56,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool _disposed;
 		DrawerLayout _drawerLayout;
 		ActionBarDrawerToggle _drawerToggle;
+		Task _drawerToggleInitializationTask;
 		FlyoutBehavior _flyoutBehavior = FlyoutBehavior.Flyout;
 		Page _page;
 		SearchHandler _searchHandler;
@@ -237,12 +237,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			base.Dispose(disposing);
 		}
 
-		internal static Func<Context, IShellContext, IShellSearchView> SearchViewFactory { get; set; }
-
 		protected virtual IShellSearchView GetSearchView(Context context)
 		{
-			var factory = SearchViewFactory ?? throw new InvalidOperationException("A SearchHandler must be created before its search view.");
-			return factory(context, ShellContext);
+			return new ShellSearchView(context, ShellContext);
 		}
 
 		protected async virtual void OnNavigateBack()
@@ -301,9 +298,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					shellToolbar.ApplyChanges();
 
-					// The page can become current without any properties on the shared toolbar changing.
-					if (_toolbar is Toolbar toolbar)
-						ApplyToolbarChanges(shellToolbar, toolbar);
+					// The destination may have missed shared state changes before its page was assigned.
+					if (Page == newPage && newPage == _shell?.GetCurrentShellPage() &&
+						_toolbar is Toolbar destination)
+						ApplyToolbarChanges(shellToolbar, destination);
 				}
 			}
 		}
@@ -313,9 +311,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_disposed || Page == null)
 				return;
 
-			if (_shell?.Toolbar is ShellToolbar &&
+			if (_shell?.Toolbar is ShellToolbar shellToolbar &&
 				Page == _shell?.GetCurrentShellPage())
 			{
+				// Retained toolbars can miss state changes without a shared toolbar notification on return.
+				if (_toolbar is Toolbar destination)
+					ApplyToolbarChanges(shellToolbar, destination);
+
 				UpdateLeftBarButtonItem();
 				UpdateTitleView();
 			}
@@ -402,9 +404,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnSearchHandlerPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
-			// Reading the bindable properties would root SearchHandler's static constructor.
-			if (e.PropertyName == nameof(SearchHandler.SearchBoxVisibility) ||
-				e.PropertyName == nameof(SearchHandler.IsSearchEnabled))
+			if (e.PropertyName == SearchHandler.SearchBoxVisibilityProperty.PropertyName ||
+				e.PropertyName == SearchHandler.IsSearchEnabledProperty.PropertyName)
 			{
 				UpdateToolbarItems();
 			}
@@ -437,20 +438,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_drawerToggle == null)
 			{
-				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, R.String.Ok)
+				_drawerToggle = new ActionBarDrawerToggle(context.GetActivity(), drawerLayout, toolbar, Resource.String.nav_app_bar_open_drawer_description, Resource.String.maui_flyout_close_drawer_description)
 				{
 					ToolbarNavigationClickListener = this,
 				};
-				if (!_disposed)
-				{
-					_drawerToggle.DrawerSlideAnimationEnabled = false;
-					drawerLayout.AddDrawerListener(_drawerToggle);
-				}
+				_drawerToggleInitializationTask = InitializeDrawerToggleAsync(context, drawerLayout);
 			}
 
-			if (_disposed ||
-				registrationGeneration != _navigationRegistrationGeneration ||
-				!ReferenceEquals(Page, page))
+			if (_drawerToggleInitializationTask is not null)
+				await _drawerToggleInitializationTask;
+
+			// Fragment or page might have changed while we were awaiting initialization.
+			if (!IsNavigationRequestCurrent())
 			{
 				return;
 			}
@@ -481,12 +480,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 				else
 				{
-					customIcon = (await image.GetPlatformImageAsync(MauiContext))?.Value;
+					try
+					{
+						customIcon = (await image.GetPlatformImageAsync(MauiContext))?.Value;
+					}
+					catch (OperationCanceledException) when (!IsNavigationRequestCurrent())
+					{
+						return;
+					}
+					catch (Exception exc)
+					{
+						MauiLogger<Shell>.Log(LogLevel.Warning, exc, "Failed to load the Shell navigation icon");
+						customIcon = null;
+					}
 
-					// Fragment might have been disposed while we were waiting for the image drawable
-					if (_disposed ||
-						registrationGeneration != _navigationRegistrationGeneration ||
-						!ReferenceEquals(Page, page))
+					if (!IsNavigationRequestCurrent())
 					{
 						return;
 					}
@@ -591,10 +599,29 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateToolbarIconAccessibilityText(toolbar, _shell);
 			_toolbar?.Handler?.UpdateValue(nameof(Toolbar.IconColor));
 			RegisterNavigationButton(
-				toolbar,
-				page,
-				command != null || CanNavigateBack,
-				registrationGeneration);
+			toolbar,
+			page,
+			command != null || CanNavigateBack,
+			registrationGeneration);
+
+			bool IsNavigationRequestCurrent() =>
+			!_disposed &&
+			registrationGeneration == _navigationRegistrationGeneration &&
+			ReferenceEquals(Page, page);
+		}
+
+		async Task InitializeDrawerToggleAsync(Context context, DrawerLayout drawerLayout)
+		{
+			// TODO: Obsolete and Remove `UpdateDrawerArrowFromFlyoutIcon`
+			// Its original purpose was to set the icon from the FlyoutIcon which is now handled by GetFlyoutIcon below.
+			// See: https://github.com/xamarin/Xamarin.Forms/pull/6762
+			await UpdateDrawerArrowFromFlyoutIcon(context, _drawerToggle);
+
+			if (_disposed)
+				return;
+
+			_drawerToggle.DrawerSlideAnimationEnabled = false;
+			drawerLayout.AddDrawerListener(_drawerToggle);
 		}
 
 		void RegisterNavigationButton(
@@ -707,6 +734,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return Task.CompletedTask;
 		}
 
+		protected virtual Task UpdateDrawerArrowFromFlyoutIcon(Context context, ActionBarDrawerToggle actionBarDrawerToggle)
+		{
+			return Task.CompletedTask;
+		}
+
 		protected virtual void UpdateMenuItemIcon(Context context, IMenuItem menuItem, ToolbarItem toolBarItem)
 		{
 			toolBarItem.IconImageSource.LoadImage(MauiContext, finished =>
@@ -715,9 +747,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (baseDrawable != null)
 				{
 					using (var constant = baseDrawable.GetConstantState())
-					using (var newDrawable = constant.NewDrawable())
-					using (var iconDrawable = newDrawable.Mutate())
+					using (var newDrawable = constant?.NewDrawable())
+					using (var mutatedDrawable = newDrawable?.Mutate())
 					{
+						var iconDrawable = mutatedDrawable ?? baseDrawable;
 						iconDrawable.SetColorFilter(TintColor.ToPlatform(Colors.White), FilterMode.SrcAtop);
 						menuItem.SetIcon(iconDrawable);
 					}
@@ -777,6 +810,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void UpdateTitleView(Context context, AToolbar toolbar, View titleView)
 		{
+			if (titleView == null && _toolbar is Toolbar { TitleView: null })
+				return;
+
 			if (_toolbar != null && _shell?.GetCurrentShellPage() == Page)
 				_toolbar.Handler?.UpdateValue(nameof(Toolbar.TitleView));
 		}

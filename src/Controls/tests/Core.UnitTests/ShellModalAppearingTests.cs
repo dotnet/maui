@@ -74,6 +74,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PushedPageDisappearsWhenSwitchingShellItemsToModal()
+		{
+			var shell = new TestShell(
+				CreateShellItem<FlyoutItem>(shellItemRoute: "one"),
+				CreateShellItem<FlyoutItem>(shellItemRoute: "two"));
+			var detailPage = shell.RegisterPage("detail");
+			var modalPage = new ModalPage31584();
+			shell.RegisterPage("modal", modalPage);
+
+			await shell.GoToAsync("detail");
+			Assert.Same(detailPage, shell.CurrentPage);
+
+			int detailDisappearingCount = 0;
+			detailPage.Disappearing += (_, _) => detailDisappearingCount++;
+
+			await shell.GoToAsync("//two/modal");
+
+			Assert.Equal(1, detailDisappearingCount);
+			Assert.Equal(1, modalPage.AppearingCount);
+			Assert.Equal(0, modalPage.DisappearingCount);
+			Assert.Same(modalPage, shell.CurrentPage);
+		}
+
+		[Fact]
 		public async Task ModalPageLifecycleCorrectWithNormalModalPush()
 		{
 			// Verify that normal modal push/pop still works correctly after the fix
