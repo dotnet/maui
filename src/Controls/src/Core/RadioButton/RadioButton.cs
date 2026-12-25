@@ -827,7 +827,7 @@ namespace Microsoft.Maui.Controls
 			{
 				return new RoundRectangle
 				{
-					CornerRadius = (CornerRadius)value,
+					CornerRadius = ((CornerRadius)value).WithPlatformDefault(0),
 				};
 			}
 
