@@ -1867,6 +1867,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		}
 
 		[Fact]
+		public void FlexLayoutWithNestedFlexLayoutCanBeRemovedAndReadded()
+		{
+			var label = new FixedSizeLabel(20, 10);
+			IFlexLayout nested = new FlexLayout { label };
+			IFlexLayout outer = new FlexLayout { new FixedSizeLabel(50, 40), nested };
+			var grid = new Grid { outer };
+
+			_ = outer.CrossPlatformMeasure(300, 200);
+			var nestedFrame = outer.GetFlexFrame(nested);
+			var labelFrame = nested.GetFlexFrame(label);
+
+			grid.Remove(outer);
+			grid.Add(outer);
+			_ = outer.CrossPlatformMeasure(300, 200);
+
+			Assert.Equal(nestedFrame, outer.GetFlexFrame(nested));
+			Assert.Equal(labelFrame, nested.GetFlexFrame(label));
+		}
+
+		[Fact]
 		public void NestedPositionIsRelativeByDefault()
 		{
 			var outer = SetUpNestedPositionTest(out var last);
