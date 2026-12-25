@@ -63,6 +63,36 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.NotEqual(originalContents, layer.Contents);
 		});
 
+		[Fact]
+		public Task RoundedInputBackgroundPreservesImplicitGradientStops() => InvokeOnMainThreadAsync(() =>
+		{
+			const int width = 100, height = 40, bytesPerPixel = 4;
+			var entry = new EntryStub
+			{
+				CornerRadius = 8,
+				Background = new LinearGradientPaint([new(0, Colors.Red), new(0, Colors.Blue)],
+					new Point(0, 0), new Point(1, 0))
+			};
+			var handler = CreateHandler<EntryHandler>(entry);
+			handler.PlatformArrange(new Rect(0, 0, width, height));
+			var layer = Assert.IsType<MauiCALayer>(handler.PlatformView.Layer.Sublayers?.SingleOrDefault(
+				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
+			var pixels = new byte[width * height * bytesPerPixel];
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using var bitmap = new CGBitmapContext(pixels, width, height, 8, width * bytesPerPixel,
+				colorSpace, CGImageAlphaInfo.PremultipliedLast);
+			layer.LayoutSublayers();
+			layer.DrawInContext(bitmap);
+
+			var first = (height / 2 * width + 5) * bytesPerPixel;
+			var middle = (height / 2 * width + 25) * bytesPerPixel;
+			var last = (height / 2 * width + 75) * bytesPerPixel;
+			Assert.True(pixels[first] > pixels[first + 2]);
+			Assert.InRange(pixels[middle], (byte)80, (byte)180);
+			Assert.InRange(pixels[middle + 2], (byte)80, (byte)180);
+			Assert.True(pixels[last + 2] > pixels[last]);
+		});
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

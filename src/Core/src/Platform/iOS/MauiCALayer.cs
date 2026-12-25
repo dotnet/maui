@@ -456,16 +456,25 @@ namespace Microsoft.Maui.Platform
 				{
 					CGColor[] colors = new CGColor[gradientPaint.GradientStops.Length];
 					nfloat[] locations = new nfloat[gradientPaint.GradientStops.Length];
+					bool hasExplicitLocations = false;
 
 					for (int index = 0; index < gradientPaint.GradientStops.Length; index++)
 					{
 						Graphics.Color color = gradientPaint.GradientStops[index].Color;
 						var uiColor = new UIColor(new nfloat(color.Red), new nfloat(color.Green), new nfloat(color.Blue), new nfloat(color.Alpha));
 						colors[index] = uiColor.CGColor;
-						locations[index] = new nfloat(gradientPaint.GradientStops[index].Offset);
+						var offset = gradientPaint.GradientStops[index].Offset;
+						locations[index] = new nfloat(offset);
+						hasExplicitLocations |= offset != 0;
 					}
 
-					CGGradient gradient = new CGGradient(rgb, colors, locations);
+					if (!hasExplicitLocations)
+					{
+						for (int index = 1; index < locations.Length; index++)
+							locations[index] = PaintExtensions.GetImplicitGradientStopLocation(index, locations.Length);
+					}
+
+					using var gradient = new CGGradient(rgb, colors, locations);
 
 					if (gradientPaint is LinearGradientPaint linearGradientPaint)
 					{
