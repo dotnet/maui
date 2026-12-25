@@ -21,7 +21,11 @@ namespace Microsoft.Maui.Platform
 			var textAttr = platformLabel.AttributedText?.WithCharacterSpacing(textStyle.CharacterSpacing);
 
 			if (textAttr != null)
+			{
 				platformLabel.AttributedText = textAttr;
+				if (platformLabel is MauiLabel { LineHeightMultiple: > 1 } mauiLabel)
+					mauiLabel.UpdateLineHeightBaselineOffset(mauiLabel.LineHeightMultiple);
+			}
 		}
 
 		public static void UpdateFont(this UILabel platformLabel, ITextStyle textStyle, IFontManager fontManager) =>

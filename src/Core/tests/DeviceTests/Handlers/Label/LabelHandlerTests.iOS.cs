@@ -272,6 +272,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		[Category(TestCategory.TextFormatting)]
+		public async Task ChangingCharacterSpacingAtFixedWidthUpdatesLineHeightBaselineOffset()
+		{
+			var label = new LabelStub { Text = "MMMMM MMMMM", LineHeight = 2 };
+			var handler = await CreateHandlerAsync(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = (MauiLabel)handler.PlatformView;
+				platformLabel.Lines = 0;
+				platformLabel.LineBreakMode = UILineBreakMode.WordWrap;
+				handler.PlatformArrange(new Rect(0, 0, 240, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+
+				label.CharacterSpacing = 30;
+				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.CharacterSpacing = 0;
+				handler.UpdateValue(nameof(ILabel.CharacterSpacing));
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.Equal((double)platformLabel.Font.LineHeight / 2, GetBaselineOffset(platformLabel), 2);
+			});
+		}
+
 		[Theory(DisplayName = "HorizontalTextAlignment adjusts for FlowDirection")]
 		[InlineData(TextAlignment.Start, FlowDirection.LeftToRight, UITextAlignment.Left)]
 		[InlineData(TextAlignment.End, FlowDirection.LeftToRight, UITextAlignment.Right)]
