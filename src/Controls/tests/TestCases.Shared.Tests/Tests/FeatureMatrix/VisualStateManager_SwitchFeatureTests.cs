@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using OpenQA.Selenium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -61,15 +62,8 @@ public class VisualStateManager_SwitchFeatureTests : _GalleryUITest
 		App.WaitForElement("SwitchReset");
 		App.Tap("SwitchReset");
 		WaitForWindowsSwitchState("State: Normal");
-		App.WaitForElement("VSMSwitch");
-		App.Tap("VSMSwitch");
-		WaitForWindowsSwitchState("State: On");
-		var stateText = App.FindElement("SwitchState").GetText();
-		Assert.That(stateText, Is.EqualTo("State: On"));
-		App.Tap("VSMSwitch");
-		WaitForWindowsSwitchState("State: Off");
-		stateText = App.FindElement("SwitchState").GetText();
-		Assert.That(stateText, Is.EqualTo("State: Off"));
+		ToggleAndVerifySwitchState("State: On");
+		ToggleAndVerifySwitchState("State: Off");
 	}
 
 	void WaitForWindowsSwitchState(string expected)
@@ -84,15 +78,23 @@ public class VisualStateManager_SwitchFeatureTests : _GalleryUITest
 	{
 		App.WaitForElement("SwitchReset");
 		App.Tap("SwitchReset");
-		App.WaitForElement("VSMSwitch");
-		App.Tap("VSMSwitch");
-		App.WaitForElement("VSMSwitch");
-		App.Tap("VSMSwitch");
-		var stateText = App.FindElement("SwitchState").GetText();
-		Assert.That(stateText, Is.EqualTo("State: Off"));
-		App.Tap("VSMSwitch");
-		stateText = App.FindElement("SwitchState").GetText();
-		Assert.That(stateText, Is.EqualTo("State: On"));
+		WaitForWindowsSwitchState("State: Normal");
+		ToggleAndVerifySwitchState("State: On");
+		ToggleAndVerifySwitchState("State: Off");
+		ToggleAndVerifySwitchState("State: On");
+	}
+
+	void ToggleAndVerifySwitchState(string expected)
+	{
+		var toggle = App.WaitForElement("VSMSwitch");
+#if WINDOWS
+		// These cases verify VSM transitions, not pointer hit testing on a scaled switch.
+		toggle.SendKeys(Keys.Space);
+		WaitForWindowsSwitchState(expected);
+#else
+		toggle.Tap();
+		Assert.That(App.FindElement("SwitchState").GetText(), Is.EqualTo(expected));
+#endif
 	}
 
 	[Test, Order(7)]
