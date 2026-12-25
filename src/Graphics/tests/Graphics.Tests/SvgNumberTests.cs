@@ -16,4 +16,22 @@ public class SvgNumberTests
 		Assert.Equal(new PointF(x, y), path.FirstPoint);
 		Assert.Equal(new PointF(endX, endY), path.LastPoint);
 	}
+
+	[Theory]
+	[InlineData("+1 2 M3 4")]
+	[InlineData("X +1 2 M3 4")]
+	public void SkipsOperandsWithoutAnActiveCommand(string definition)
+	{
+		var path = PathBuilder.Build(definition);
+		Assert.Equal(new[] { PathOperation.Move }, path.SegmentTypes);
+		Assert.Equal(new PointF(3, 4), path.LastPoint);
+	}
+
+	[Fact]
+	public void SkipsOperandsAfterClose()
+	{
+		var path = PathBuilder.Build("M1 2 L2 3 Z +5 +6 M3 4");
+		Assert.Equal(new[] { PathOperation.Move, PathOperation.Line, PathOperation.Close, PathOperation.Move }, path.SegmentTypes);
+		Assert.Equal(new PointF(3, 4), path.LastPoint);
+	}
 }

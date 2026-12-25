@@ -202,10 +202,14 @@ namespace Microsoft.Maui.Graphics
 
 					if (IsCommand(firstLetter))
 						HandleCommand(topCommand);
-					else
+					else if (_lastCommand is not ('~' or 'Z' or 'z'))
 					{
 						_commandStack.Push(topCommand);
 						HandleCommand(_lastCommand.ToString());
+					}
+					else
+					{
+						System.Diagnostics.Debug.WriteLine("Ignoring a path operand without an active command: " + topCommand);
 					}
 				}
 
@@ -463,6 +467,7 @@ namespace Microsoft.Maui.Graphics
 			else
 			{
 				System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
+				command = '~';
 			}
 
 			if (!IsCubicCommand(command) && !IsQuadCommand(command))
