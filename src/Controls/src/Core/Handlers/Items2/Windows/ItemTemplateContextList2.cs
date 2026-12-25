@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// Used for non-observable list sources.
 /// References the owner weakly, including contexts created after initial enumeration.
 /// </summary>
-internal class ItemTemplateContextList2 : IReadOnlyList<ItemTemplateContext2>
+internal partial class ItemTemplateContextList2 : IReadOnlyList<ItemTemplateContext2>
 {
 	readonly IList _itemsSource;
 	readonly DataTemplate _itemTemplate;
@@ -64,7 +64,7 @@ internal class ItemTemplateContextList2 : IReadOnlyList<ItemTemplateContext2>
 	}
 
 #nullable disable
-	internal class ItemTemplateContextListEnumerator2 : IEnumerator<ItemTemplateContext2>
+	internal partial class ItemTemplateContextListEnumerator2 : IEnumerator<ItemTemplateContext2>
 	{
 		public ItemTemplateContext2 Current { get; private set; }
 		object IEnumerator.Current => Current;

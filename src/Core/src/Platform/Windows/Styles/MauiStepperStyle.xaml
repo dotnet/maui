@@ -4,6 +4,7 @@
 	xmlns:uwp="using:Microsoft.Maui.Platform">
 
     <Style TargetType="uwp:MauiStepper">
+        <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate>
