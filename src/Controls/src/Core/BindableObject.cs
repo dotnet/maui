@@ -865,8 +865,9 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				// A coerced source value can only be written back through the binding that supplied it.
-				if (binding != null && !currentlyApplying && (!fromBinding || ReferenceEquals(binding, writeBack.Binding)))
+				// A coerced value can only be written back through its original binding and before a newer update.
+				if (binding != null && !currentlyApplying &&
+					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) && !HasQueuedBindingUpdate(context.DelayedSetters, specificity))))
 				{
 					var previousApplying = _applying;
 					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
@@ -901,6 +902,18 @@ namespace Microsoft.Maui.Controls
 				}
 #endif
 			}
+		}
+
+		static bool HasQueuedBindingUpdate(Queue<SetValueArgs> delayedSetters, SetterSpecificity specificity)
+		{
+			if (delayedSetters != null)
+			{
+				foreach (var setter in delayedSetters)
+					if (setter.FromBinding && setter.Specificity == specificity)
+						return true;
+			}
+
+			return false;
 		}
 
 		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)

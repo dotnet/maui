@@ -147,17 +147,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var item = new NumericItem { Value = 0.25 };
 			var source = new NumericSource { Item = item };
 			var slider = new Slider { BindingContext = source };
-			slider.SetBinding(Slider.ValueProperty, bindingKind switch
-			{
-				"Reflection" => new Binding("Item.Value", BindingMode.TwoWay),
-				"Typed" => new TypedBinding<NumericSource, double>(
-					source => (source.Item.Value, true),
-					(source, value) => source.Item.Value = value,
-					[new(source => source, nameof(NumericSource.Item)), new(source => source.Item, nameof(NumericItem.Value))])
-					{ Mode = BindingMode.TwoWay },
-				"Lambda" => Binding.Create(static (NumericSource source) => source.Item.Value, BindingMode.TwoWay),
-				_ => throw new ArgumentOutOfRangeException(nameof(bindingKind))
-			});
+			slider.SetBinding(Slider.ValueProperty, CreateNumericBinding(bindingKind));
 
 			item.Value = 2;
 			Assert.Equal(1d, slider.Value);
@@ -174,6 +164,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0d, slider.Value);
 			Assert.Equal(0.75, replacement.Value);
 		}
+
+		[Theory]
+		[InlineData("Reflection", 0.5, 0.5)]
+		[InlineData("Typed", 0.5, 0.5)]
+		[InlineData("Lambda", 0.5, 0.5)]
+		[InlineData("Reflection", -1, 0)]
+		[InlineData("Typed", -1, 0)]
+		[InlineData("Lambda", -1, 0)]
+		public void CoercedSliderValueDoesNotOverwriteNewerSourceUpdate(string bindingKind, double newerValue, double expected)
+		{
+			var item = new NumericItem { Value = 0.25 };
+			var slider = new Slider { BindingContext = new NumericSource { Item = item } };
+			slider.SetBinding(Slider.ValueProperty, CreateNumericBinding(bindingKind));
+			slider.PropertyChanging += UpdateSource;
+			var wroteStaleValue = false;
+			item.PropertyChanged += (_, _) => wroteStaleValue |= item.Value == 1;
+
+			item.Value = 2;
+
+			Assert.False(wroteStaleValue);
+			Assert.Equal(expected, item.Value);
+			Assert.Equal(expected, slider.Value);
+
+			void UpdateSource(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				slider.PropertyChanging -= UpdateSource;
+				item.Value = newerValue;
+			}
+		}
+
+		static BindingBase CreateNumericBinding(string kind) => kind switch
+		{
+			"Reflection" => new Binding("Item.Value", BindingMode.TwoWay),
+			"Typed" => new TypedBinding<NumericSource, double>(
+				source => (source.Item.Value, true),
+				(source, value) => source.Item.Value = value,
+				[new(source => source, nameof(NumericSource.Item)), new(source => source.Item, nameof(NumericItem.Value))])
+			{ Mode = BindingMode.TwoWay },
+			"Lambda" => Binding.Create(static (NumericSource source) => source.Item.Value, BindingMode.TwoWay),
+			_ => throw new ArgumentOutOfRangeException(nameof(kind))
+		};
 
 		internal sealed class NumericSource
 		{
