@@ -123,19 +123,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void QueuedCoercionWritesBackOnlyToItsOriginalSource(bool replaceSource)
+		[InlineData(BindingKind.Reflection, TargetKind.Coerced, false)]
+		[InlineData(BindingKind.Reflection, TargetKind.Coerced, true)]
+		[InlineData(BindingKind.TypedHandlers, TargetKind.Coerced, false)]
+		[InlineData(BindingKind.TypedHandlers, TargetKind.TypedCoerced, false)]
+		[InlineData(BindingKind.SlimWithSource, TargetKind.TypedCoerced, false)]
+		public void QueuedCoercionWritesBackOnlyToItsOriginalSource(BindingKind kind, TargetKind targetKind, bool replaceSource)
 		{
 			var model = new Model();
 			var replacement = new Model();
 			replacement.UpdateAmount(1);
-			var target = new CoercedTarget { BindingContext = model };
-			target.SetBinding(CoercedTarget.ValueProperty, CreateBinding(BindingKind.Reflection, model));
+			var (target, property) = CreateTarget(targetKind);
+			target.BindingContext = model;
+			target.SetBinding(property, CreateBinding(kind, model));
 			var targetChanges = 0;
 			target.PropertyChanged += (_, e) =>
 			{
-				if (e.PropertyName != CoercedTarget.ValueProperty.PropertyName)
+				if (e.PropertyName != property.PropertyName)
 					return;
 
 				if (++targetChanges == 1)
@@ -149,10 +153,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			model.UpdateAmount(5);
 
 			Assert.Equal(1, targetChanges);
-			Assert.Equal(1d, (double)target.GetValue(CoercedTarget.ValueProperty));
+			Assert.Equal(1d, (double)target.GetValue(property));
 			Assert.Equal(replaceSource ? 7d : 1d, model.Amount);
 			Assert.Equal(replaceSource ? new[] { 1d } : new[] { 1d, 1d }, model.Writes);
 			Assert.Empty(replacement.Writes);
+		}
+
+		[Fact]
+		public void RejectedMinimumDateIsNotRetriedAfterTheMaximumChanges()
+		{
+			var start = new DateTime(2026, 1, 1);
+			var picker = new DatePicker { MaximumDate = start.AddDays(5), Date = start.AddDays(3) };
+			var model = new DateModel { Minimum = start };
+			picker.SetBinding(DatePicker.MinimumDateProperty, new Binding(nameof(DateModel.Minimum), BindingMode.TwoWay, source: model));
+			var accepted = start.AddDays(2);
+			var rejected = start.AddDays(6);
+			picker.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DatePicker.MinimumDate) && picker.MinimumDate == accepted)
+				{
+					model.Minimum = rejected;
+					picker.MaximumDate = rejected;
+				}
+			};
+
+			model.Minimum = accepted;
+
+			Assert.Equal(accepted, picker.MinimumDate);
+			Assert.Equal(start.AddDays(3), picker.Date);
+			Assert.Equal(rejected, model.Minimum);
+		}
+
+		[Theory]
+		[InlineData(BindingKind.Reflection)]
+		[InlineData(BindingKind.TypedHandlers)]
+		[InlineData(BindingKind.SlimWithSource)]
+		public void DeferredRefreshDoesNotApplyAReplacementBinding(BindingKind kind)
+		{
+			var model = new Model();
+			var replacement = new Model();
+			var slider = new Slider { Maximum = 1, BindingContext = model };
+			slider.SetBinding(Slider.ValueProperty, CreateBinding(kind, model));
+			slider.ValueChanged += (_, _) =>
+			{
+				model.UpdateAmount(7);
+				slider.RemoveBinding(Slider.ValueProperty);
+				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Model.Amount), BindingMode.OneWayToSource, source: replacement));
+			};
+
+			model.UpdateAmount(5);
+
+			Assert.Equal(1d, slider.Value);
+			Assert.Equal(7d, model.Amount);
+			Assert.Equal(new[] { 1d }, replacement.Writes);
 		}
 
 		[Theory]
@@ -254,6 +307,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class NullableModel
 		{
 			public double? Amount { get; set; }
+		}
+
+		sealed class DateModel : INotifyPropertyChanged
+		{
+			DateTime? _minimum;
+
+			public DateTime? Minimum
+			{
+				get => _minimum;
+				set
+				{
+					if (_minimum == value)
+						return;
+					_minimum = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Minimum)));
+				}
+			}
+
+			public event PropertyChangedEventHandler? PropertyChanged;
 		}
 
 		sealed class CoercedTarget : BindableObject

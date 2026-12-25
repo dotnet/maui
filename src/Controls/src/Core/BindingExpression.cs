@@ -246,7 +246,8 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				if (!isSubstitute && mode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+				var coercibleBinding = !isSubstitute && mode == BindingMode.TwoWay && property.CoercesValues ? Binding : null;
+				if (coercibleBinding is not null && target.GetContext(property) is { } context &&
 					target.BeginCoercibleBindingWrite(context, out var original))
 				{
 					// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
@@ -259,7 +260,7 @@ namespace Microsoft.Maui.Controls
 						target.EndCoercibleBindingWrite(context, Binding, specificity, original, value);
 				}
 				else
-					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted, specificity, refreshOnQueue: coercibleBinding);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{

@@ -434,7 +434,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			if (!isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues && target.GetContext(property) is { } context &&
+			var coercibleBinding = !isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues ? this : null;
+			if (coercibleBinding is not null && target.GetContext(property) is { } context &&
 				target.BeginCoercibleBindingWrite(context, out var original))
 			{
 				// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
@@ -448,7 +449,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 			}
 
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted, specificity, refreshOnQueue: coercibleBinding);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -1061,7 +1062,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			if (CachedMode == BindingMode.TwoWay && property.CoercesTypedValues && target.GetContext(property) is BindableObject.BindablePropertyContext<TProperty> context &&
+			var coercibleBinding = CachedMode == BindingMode.TwoWay && property.CoercesTypedValues ? this : null;
+			if (coercibleBinding is not null && target.GetContext(property) is BindableObject.BindablePropertyContext<TProperty> context &&
 				target.BeginCoercibleBindingWrite(context, out var original))
 			{
 				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
@@ -1071,7 +1073,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 			}
 
-			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity, refreshOnQueue: coercibleBinding);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
