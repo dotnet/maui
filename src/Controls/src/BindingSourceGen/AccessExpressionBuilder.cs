@@ -24,7 +24,7 @@ public static class AccessExpressionBuilder
 	private static string FormatIndex(object index) =>
 		index switch
 		{
-			EnumIndex enumIndex => enumIndex.FullyQualifiedEnumValue,
+			EnumIndex { FullyQualifiedEnumValue: string enumValue } => enumValue,
 			string stringIndex => SyntaxFactory.Literal(stringIndex).Text,
 			char charIndex => SyntaxFactory.Literal(charIndex).Text,
 			bool boolIndex => boolIndex ? "true" : "false",

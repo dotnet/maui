@@ -991,6 +991,241 @@ public class IntegrationTests
 	}
 
 	[Theory]
+	[InlineData("(string)s.Any", "source.Any = value;", false, null)]
+	[InlineData("s.Any as string", "source.Any = value;", true, "OneWayToSource")]
+	[InlineData("(int)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s[0]", "source[0] = value;", false, "OneWayToSource")]
+	[InlineData("(string)s.Values[0]", "source.Values[0] = value;", true, "TwoWay")]
+	[InlineData("(string)s.Text", "source.Text = value;", true, "TwoWay")]
+	[InlineData("(string)(object)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s.PrivateSetter", "SetUnsafeProperty_PrivateSetter(source, value);", false, "TwoWay")]
+	[InlineData("(string)s.ReadOnly", null, false, "TwoWay")]
+	[InlineData("(object)s.Text", null, true, "OneWayToSource")]
+	[InlineData("(double)s.Number", null, true, "TwoWay")]
+	public void GenerateBindingWithTerminalCast(string expression, string? assignment, bool useCreate, string? mode)
+	{
+		var getter = $"static (Model s) => {expression}";
+		var modeArgument = mode is null ? "" : $", mode: BindingMode.{mode}";
+		var invocation = useCreate
+			? $"Binding.Create({getter}{modeArgument})"
+			: $"new Entry().SetBinding(Entry.TextProperty, {getter}{modeArgument})";
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			{{invocation}};
+
+			public class Model
+			{
+				public object? Any { get; set; }
+				public object?[] Values { get; } = new object?[1];
+				public string Text { get; set; } = "";
+				public int Number { get; set; }
+				public object PrivateSetter { get; private set; } = "";
+				public object ReadOnly => "";
+				public object? this[int index]
+				{
+					get => Values[index];
+					set => Values[index] = value;
+				}
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		if (assignment is null)
+		{
+			Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			var setter = generated.Split("setter = static (source, value) =>")[1].Split("};")[0];
+			Assert.Contains(assignment, setter, StringComparison.Ordinal);
+			Assert.DoesNotContain(" is ", setter, StringComparison.Ordinal);
+		}
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
+	[InlineData("enable", "s.Child?.Value as string", "if (source.Child is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("disable", "(string)s.Value", "if (source is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("enable", "(Model)s.Child.Child", null, "SetUnsafeProperty_Child(source.Child, value);")]
+	[InlineData("enable", "(int?)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	[InlineData("enable", "(int)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	public void GenerateTerminalCastWithPrivateSetter(string nullableContext, string expression, string? guard, string assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			#nullable {{nullableContext}}
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public Model Child { get; private set; } = null!;
+				public object Value { get; private set; } = "";
+				public int? Count { get; private set; } = 1;
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (guard is not null)
+			Assert.Contains(guard, generated, StringComparison.Ordinal);
+		if (expression.EndsWith(".Count", StringComparison.Ordinal))
+			Assert.Contains("SetUnsafeProperty_Count(global::Model source, int? value);", generated, StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	[Theory]
+	[InlineData("(string)s[0]", null)]
+	[InlineData("(string)s[Slot.Current]", "source[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[Slot.Current]", "source.Overloads[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[(Slot)(-1)]", "source.Overloads[(global::Slot)(-1)] = value;")]
+	[InlineData("(int)s.ReadonlyState.Nested.Value", null)]
+	[InlineData("(int)s.MutableState.Nested.Value", "source.MutableState.Nested.Value = value;")]
+	[InlineData("(string)s.ReadonlyState.Referenced.Value", "source.ReadonlyState.Referenced.Value = value;")]
+	public void GenerateTerminalCastWithIndexerOrStructReceiver(string expression, string? assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.OneWay);
+
+			public enum Slot { Current = 0 }
+
+			public class Model
+			{
+				public readonly State ReadonlyState;
+				public State MutableState;
+				public WritableIndexers Overloads { get; } = new();
+				public object this[int index] { get => ""; private set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public class WritableIndexers
+			{
+				public object this[int index] { get => ""; set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public struct State
+			{
+				public NestedState Nested;
+				public ReferencedState Referenced;
+			}
+
+			public struct NestedState
+			{
+				public object Value { get; set; }
+			}
+
+			public class ReferencedState
+			{
+				public object Value { get; set; } = "";
+			}
+			""");
+
+		Assert.Contains(assignment ?? "Cannot set value on the source object.", SourceGenHelpers.GetGeneratedBindingSource(result), StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	[Theory]
+	[InlineData("(string)m[Key.Current]")]
+	[InlineData("m.Labels[Key.Current]")]
+	[InlineData("m.Items[Key.Current].Name")]
+	public void GenerateBindingWithPrivateEnumIndex(string expression)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+			using System.Collections.Generic;
+
+			PageBindings.Create();
+
+			public static class PageBindings
+			{
+				private enum Key { Current = 1 }
+
+				public static BindingBase Create() =>
+					Binding.Create(static (Model m) => {{expression}}, mode: BindingMode.OneWay);
+			}
+
+			public class Model
+			{
+				public Dictionary<object, string> Labels { get; } = new();
+				public Dictionary<object, Item> Items { get; } = new();
+				public object this[object index] { get => ""; set { } }
+			}
+
+			public class Item
+			{
+				public string Name { get; set; } = "";
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("source.Items[1]", generated, StringComparison.Ordinal);
+	}
+
+	private static void AssertBindingCompiles(CodeGeneratorResult result)
+	{
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
+	[InlineData("State? State { get; set; }", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State;", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State { get; set; }", "s.State?.Nested.Value as string", "p0.Nested.Value = value;", true)]
+	[InlineData("State? State { get; }", "s.State?.Child.Value as string", "p0.Child.Value = value;", false)]
+	public void GenerateTerminalCastWithNullableStructReceiver(string member, string expression, string assignment, bool copyBack)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public {{member}}
+			}
+
+			public struct State
+			{
+				public object? Value { get; set; }
+				public NestedState Nested;
+				public Child Child { get; set; }
+			}
+
+			public struct NestedState
+			{
+				public object? Value { get; set; }
+			}
+
+			public class Child
+			{
+				public object? Value { get; set; }
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("if (source.State is {} p0)", generated, StringComparison.Ordinal);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (copyBack)
+			Assert.True(generated.IndexOf("source.State = p0;", StringComparison.Ordinal) > generated.IndexOf(assignment, StringComparison.Ordinal));
+		else
+			Assert.DoesNotContain("source.State = p0;", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData("static (MySourceClass s) => (((s.A as X)?.B as Y)?.C as Z)?.D")]
 	[InlineData("static (MySourceClass s) => ((Z?)((Y?)((X?)s.A)?.B)?.C)?.D")]
 	public void GenerateBindingWithNullableReferenceTypesCasts(string bindingLambda)
