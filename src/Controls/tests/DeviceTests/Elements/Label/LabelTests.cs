@@ -27,6 +27,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<Layout, LayoutHandler>();
+					handlers.AddHandler<IContentView, ContentViewHandler>();
 				});
 			});
 		}
