@@ -55,18 +55,21 @@ namespace Microsoft.Maui.Handlers
 
 		static UISemanticContentAttribute GetParentSemanticContentAttribute(IProgress progress)
 		{
-			var parentView = (progress as IView)?.Parent as IView;
-			if (parentView is null)
+			var parent = (progress as IView)?.Parent;
+			while (parent is IView parentView)
 			{
-				return UISemanticContentAttribute.Unspecified;
+				switch (parentView.FlowDirection)
+				{
+					case FlowDirection.LeftToRight:
+						return UISemanticContentAttribute.ForceLeftToRight;
+					case FlowDirection.RightToLeft:
+						return UISemanticContentAttribute.ForceRightToLeft;
+				}
+
+				parent = parentView.Parent;
 			}
 
-			return parentView.FlowDirection switch
-			{
-				FlowDirection.LeftToRight => UISemanticContentAttribute.ForceLeftToRight,
-				FlowDirection.RightToLeft => UISemanticContentAttribute.ForceRightToLeft,
-				_ => UISemanticContentAttribute.Unspecified,
-			};
+			return UISemanticContentAttribute.Unspecified;
 		}
 	}
 }

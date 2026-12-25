@@ -4,8 +4,13 @@ namespace Microsoft.Maui.ApplicationModel
 {
 	static class ExceptionUtils
 	{
+#if (NETSTANDARD || !PLATFORM) || NET6_0_OR_GREATER
 		internal static NotImplementedInReferenceAssemblyException NotSupportedOrImplementedException =>
 			new NotImplementedInReferenceAssemblyException();
+#else
+		internal static FeatureNotSupportedException NotSupportedOrImplementedException =>
+			new FeatureNotSupportedException($"This API is not supported on {DeviceInfo.Platform}");
+#endif
 
 	}
 
