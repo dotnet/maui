@@ -41,6 +41,15 @@ namespace Microsoft.Maui.ApplicationModel
 			guid = extras?.GetString(guidExtra);
 			requestCode = extras?.GetInt(requestCodeExtra, -1) ?? -1;
 
+			// without an intent to launch (for example, the activity was started without extras),
+			// StartActivityForResult would throw, so cancel any pending task and close
+			if (!launched && actualIntent is null)
+			{
+				GetIntermediateTask(guid, true)?.TaskCompletionSource.TrySetCanceled();
+				Finish();
+				return;
+			}
+
 			if (GetIntermediateTask(guid) is IntermediateTask task)
 			{
 				task.OnCreate?.Invoke(actualIntent!);
