@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -8,6 +9,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -17,6 +19,58 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PendingImageBackgroundDoesNotReplaceAnInputBorder(bool enableBorder) => InvokeOnMainThreadAsync(async () =>
+		{
+			var entry = new EntryStub();
+			var handler = CreateHandler<EntryHandler>(entry);
+			var native = handler.PlatformView;
+			var provider = new PendingEntryImageService();
+			var imageLoad = native.UpdateInputBackgroundImageSourceAsync(new CustomImageSourceStub(Colors.Red), provider);
+			Assert.False(imageLoad.IsCompleted);
+
+			if (enableBorder)
+			{
+				entry.StrokeThickness = 2;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			}
+
+			var border = GetBackgroundLayer();
+			if (enableBorder)
+				Assert.IsType<MauiCALayer>(border);
+			else
+				Assert.Null(border);
+
+			using var image = await new CustomImageCacheStub().Get(Colors.Red);
+			provider.Result.SetResult(new ImageSourceServiceResult(image));
+			await imageLoad;
+
+			if (enableBorder)
+				Assert.Same(border, GetBackgroundLayer());
+			else
+				Assert.NotNull(GetBackgroundLayer()?.Contents);
+
+			CoreAnimation.CALayer GetBackgroundLayer() =>
+				native.Layer.Sublayers?.SingleOrDefault(layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName);
+		});
+
+		sealed class PendingEntryImageService : IImageSourceServiceProvider, IImageSourceService
+		{
+			public TaskCompletionSource<IImageSourceServiceResult<UIImage>> Result { get; } =
+				new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public IServiceProvider HostServiceProvider => this;
+
+			public IImageSourceService GetImageSourceService(Type imageSource) => this;
+
+			public object GetService(Type serviceType) => serviceType == typeof(IImageSourceService) ? this : null;
+
+			public Task<IImageSourceServiceResult<UIImage>> GetImageAsync(IImageSource imageSource, float scale, CancellationToken cancellationToken) =>
+				Result.Task;
+		}
+
 		[Fact(DisplayName = "Horizontal TextAlignment Initializes Correctly")]
 		public async Task HorizontalTextAlignmentInitializesCorrectly()
 		{
