@@ -145,7 +145,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			// A custom IInputBorder draws the background itself, clipped to the border.
-			if (platformView.UpdateInputBorder(editor))
+			if (platformView.UpdateInputBorder(editor, ColorExtensions.BackgroundColor))
 				return;
 
 			if (editor.Background is ImageSourcePaint image)

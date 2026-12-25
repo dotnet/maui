@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Platform
 		/// <see langword="false"/> when no border member is set, in which case the caller applies the background
 		/// the usual way. Any MAUI border layer has been removed and the native border style restored by then.
 		/// </returns>
-		internal static bool UpdateInputBorder(this UIView platformView, IView view)
+		internal static bool UpdateInputBorder(this UIView platformView, IView view, UIColor? defaultBackground = null)
 		{
 			States.TryGetValue(platformView, out var state);
 
@@ -105,7 +105,11 @@ namespace Microsoft.Maui.Platform
 
 			platformView.BackgroundColor = UIColor.Clear;
 
-			state.Layer.SetBackground(view.Background.IsNullOrEmpty() ? new SolidPaint(Colors.Transparent) : view.Background);
+			var background = view.Background;
+			if (background.IsNullOrEmpty())
+				state.Layer.SetSolidBackgroundColor(defaultBackground ?? UIColor.Clear);
+			else
+				state.Layer.SetBackground(background);
 			state.Layer.SetBorderBrush(stroke);
 			state.Layer.SetBorderWidth(thickness);
 			state.Layer.SetBorderShape(state.Shape);
