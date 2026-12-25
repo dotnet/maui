@@ -61,6 +61,15 @@ namespace Microsoft.Maui.Controls
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
+		internal void ApplyCoercedValue(object source, object owner)
+		{
+			if (HasSource(source) && _weakTarget.TryGetTarget(out var target))
+				ApplyCore(source, target, _targetProperty, true, _specificity, owner);
+		}
+
+		bool HasSource(object source)
+			=> _weakSource != null && _weakSource.TryGetTarget(out var currentSource) && ReferenceEquals(currentSource, source);
+
 		/// <summary>
 		///     Applies the binding expression to a new source or target.
 		/// </summary>
@@ -122,7 +131,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		///     Applies the binding expression to a previously set source or target.
 		/// </summary>
-		void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
+		void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, object expectedOwner = null)
 		{
 			BindingMode mode = Binding.GetRealizedMode(_targetProperty);
 			if ((mode == BindingMode.OneWay || mode == BindingMode.OneTime) && fromTarget)
@@ -184,14 +193,21 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				var flags = BindableObject.SetValuePrivateFlags.Converted;
-				if (target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current))
-					flags |= BindableObject.SetValuePrivateFlags.BindingSourceChanged;
+				// Diagnose a missing TwoWay setter without attempting a write-back.
+				if (mode == BindingMode.TwoWay && current != null && !part.IsSelf && part.LastGetter != null && part.LastSetter == null)
+					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity);
+				var writeBack = mode == BindingMode.TwoWay && property.CoerceValue != null && current != null && part.LastSetter != null
+					? new BindableObject.BindingWriteBack(Binding, sourceObject, current, this)
+					: default;
+				bool sourceChanged = target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current);
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
+				if (expectedOwner != null && !ReferenceEquals(current, expectedOwner))
+					return;
+
 				object value = Binding.GetTargetValue(target.GetValue(property), part.SetterType);
 
 				// The converter returned Binding.DoNothing: don't update the source
@@ -219,6 +235,9 @@ namespace Microsoft.Maui.Controls
 				{
 					args = new[] { value };
 				}
+
+				if (expectedOwner != null && (!HasSource(sourceObject) || !ReferenceEquals(target.GetContext(property)?.Bindings.GetValue(), Binding)))
+					return;
 
 				if ((_parts.Count <= 2 && Binding is not Binding { Source: RelativeBindingSource }) ||
 					!target.IsApplyingBindingWriteback(property) || property.CoerceValue == null)

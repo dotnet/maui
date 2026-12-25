@@ -58,29 +58,19 @@ internal class PathParser
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(memberAccess.GetLocation()));
 		}
 
-		var isReferenceType = typeInfo.IsReferenceType;
-		var accessorKind = symbol.ToAccessorKind();
-		var memberType = typeInfo.CreateTypeDescription(_enabledNullable);
-		var containgType = symbol.ContainingType.CreateTypeDescription(_enabledNullable);
-
-		// For properties, we need to check both getter and setter accessibility
-		// because the same path is used for both reading and writing.
-		// Track which accessors are inaccessible so UnsafeAccessors can be generated as needed.
-		bool isGetterAccessible = symbol.IsGetterAccessible();
-		bool isSetterAccessible = symbol.IsSetterAccessible();
-
-		IPathPart part = new MemberAccess(
-			MemberName: member,
-			IsValueType: !isReferenceType,
-			ContainingType: containgType,
-			MemberType: memberType,
-			Kind: accessorKind,
-			IsGetterAccessible: isGetterAccessible,
-			IsSetterAccessible: isSetterAccessible);
-
-		result.Value.Add(part);
+		result.Value.Add(CreateMemberAccess(member, typeInfo, symbol));
 		return Result<List<IPathPart>>.Success(result.Value);
 	}
+
+	private MemberAccess CreateMemberAccess(string name, ITypeSymbol type, ISymbol symbol) =>
+		new(
+			MemberName: name,
+			IsValueType: !type.IsReferenceType,
+			ContainingType: symbol.ContainingType.CreateTypeDescription(_enabledNullable),
+			MemberType: type.CreateTypeDescription(_enabledNullable),
+			Kind: symbol.ToAccessorKind(),
+			IsGetterAccessible: symbol.IsGetterAccessible(),
+			IsSetterAccessible: symbol.IsSetterAccessible());
 
 	private bool TryHandleSpecialCases(string memberName, ITypeSymbol expressionType, out IPathPart? pathPart)
 	{
@@ -163,6 +153,15 @@ internal class PathParser
 			return whenNotNullResult;
 		}
 
+		if (expressionResult.Value.Count > 0 && expressionResult.Value[expressionResult.Value.Count - 1] is not Cast
+			&& whenNotNullResult.Value.Count > 0
+			&& whenNotNullResult.Value[0] is ConditionalAccess access
+			&& _context.SemanticModel.GetTypeInfo(conditionalAccess.Expression).Type is INamedTypeSymbol
+				{ OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+		{
+			whenNotNullResult.Value[0] = access with { UnwrapsNullableValue = true };
+		}
+
 		expressionResult.Value.AddRange(whenNotNullResult.Value);
 
 		return Result<List<IPathPart>>.Success(expressionResult.Value);
@@ -172,11 +171,12 @@ internal class PathParser
 	{
 		var member = memberBinding.Name.Identifier.Text;
 		var typeInfo = _context.SemanticModel.GetTypeInfo(memberBinding).Type;
-		var isReferenceType = typeInfo?.IsReferenceType ?? false;
-		IPathPart part = new MemberAccess(member, !isReferenceType);
-		part = new ConditionalAccess(part);
+		var symbol = _context.SemanticModel.GetSymbolInfo(memberBinding).Symbol;
+		var part = typeInfo is not null && symbol?.IsGetterAccessible() == true
+			? CreateMemberAccess(member, typeInfo, symbol)
+			: new MemberAccess(member, IsValueType: typeInfo?.IsReferenceType != true);
 
-		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+		return Result<List<IPathPart>>.Success(new List<IPathPart>([new ConditionalAccess(part)]));
 	}
 
 	private Result<List<IPathPart>> HandleElementBindingExpression(ElementBindingExpressionSyntax elementBinding)
@@ -263,11 +263,37 @@ internal class PathParser
 			return Result<List<IPathPart>>.Failure(DiagnosticsFactory.UnableToResolvePath(indexExpression.GetLocation()));
 		}
 
+		var enumType = elementAccessSymbol is IPropertySymbol { Parameters.Length: 1 } property
+			&& property.Parameters[0].Type.TypeKind == TypeKind.Enum
+			? property.Parameters[0].Type
+			: _context.SemanticModel.GetTypeInfo(indexExpression).Type;
+		if (enumType?.TypeKind == TypeKind.Enum)
+		{
+			var compilation = _context.SemanticModel.Compilation;
+			var literal = SymbolDisplay.FormatPrimitive(indexValue, quoteStrings: false, useHexadecimalNumbers: false);
+			var enumExpression = compilation.IsSymbolAccessibleWithin(enumType, compilation.Assembly)
+				&& !IsWithinFileLocalType(enumType)
+				? $"({enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})"
+				: null;
+			indexValue = new EnumIndex(enumExpression, indexValue);
+		}
+
 		var name = elementAccessSymbol.GetIndexerName();
 		var isReferenceType = typeSymbol?.IsReferenceType ?? false;
 		var isArrayElement = receiverType is IArrayTypeSymbol;
 		IPathPart part = new IndexAccess(name, indexValue, !isReferenceType, IsArrayElement: isArrayElement);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+
+		static bool IsWithinFileLocalType(ITypeSymbol type)
+		{
+			for (var current = type as INamedTypeSymbol; current is not null; current = current.ContainingType)
+			{
+				if (current.IsFileLocal || current.TypeArguments.Any(IsWithinFileLocalType))
+					return true;
+			}
+
+			return false;
+		}
 	}
 }

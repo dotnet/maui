@@ -69,20 +69,6 @@ namespace Microsoft.Maui.Layouts
 					continue;
 				}
 
-				// The flex engine computes nested frames without invoking the child's measure
-				// callback. Measure the nested layout at its allocated size so its handler
-				// can refresh the native layout even when its bounds have not changed.
-				if (child is IFlexLayout)
-				{
-					// GetItemBounds can already include margins. Start with the content frame
-					// because IView.Measure subtracts the margins before calling the handler.
-					var content = FlexLayout.GetFlexFrame(child);
-					var margin = child.Margin;
-					child.Measure(
-						Math.Max(0, content.Width) + margin.HorizontalThickness,
-						Math.Max(0, content.Height) + margin.VerticalThickness);
-				}
-
 				var frame = GetItemBounds(child);
 				bool centered = false;
 				if (unboundedCrossAxis)

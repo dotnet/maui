@@ -136,6 +136,12 @@ namespace Microsoft.Maui
 			if (!Screenshot.Default.IsCaptureSupported)
 				return Task.FromResult<IScreenshotResult?>(null);
 
+#if WINDOWS
+			// RenderTargetBitmap cannot capture the WebView2 surface inside its wrapper.
+			// Pass the initialized control to the WebView2 capture path in Essentials.
+			if (platformView is Platform.WrapperView { Child: Microsoft.UI.Xaml.Controls.WebView2 { CoreWebView2: not null } webView })
+				return CaptureAsync(webView);
+#endif
 			return CaptureAsync(platformView);
 #else
 			// Prefer the container view (clip/shadow/border) like the #if PLATFORM path's

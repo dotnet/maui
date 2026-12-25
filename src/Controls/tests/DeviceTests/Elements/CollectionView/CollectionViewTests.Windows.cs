@@ -2983,6 +2983,106 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView2 reset does not scroll its parent (issue #42361)")]
+		public async Task CollectionView2ResetDoesNotScrollParentWhenAllItemsFit()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(index => $"Item {index}"));
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				SelectionMode = SelectionMode.Single,
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 40 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var reset = new Button { Text = "Reset", Margin = new Thickness(0, 100, 0, 0) };
+			reset.Clicked += (_, _) =>
+			{
+				items.Clear();
+				for (var index = 0; index < 100; index++)
+					items.Add($"Reset item {index}");
+			};
+			var grid = new Grid
+			{
+				RowDefinitions = new RowDefinitionCollection(new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star))
+			};
+			grid.Add(new VerticalStackLayout { Children = { reset } });
+			grid.Add(collectionView, row: 1);
+			var scrollView = new ScrollView { Content = grid, WidthRequest = 300, HeightRequest = 300 };
+
+			await CreateHandlerAndAddToWindow<ScrollViewHandler>(scrollView, async handler =>
+			{
+				var parent = handler.PlatformView;
+				var native = Assert.IsType<CollectionViewHandler2>(collectionView.Handler).PlatformView;
+				await AssertEventually(() => native.IsLoaded &&
+					native.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>() is { ViewportHeight: > 0 } &&
+					parent.ScrollableHeight > 1000,
+					timeout: 5000, message: "The populated CollectionView must overflow the outer ScrollView.");
+				var inner = native.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotSame(parent, inner);
+				Assert.Equal(0, inner.ScrollableHeight);
+				Assert.True(collectionView.Y >= 100, "The first item must be below the parent's initial scroll position.");
+
+				async Task SettleLayoutAsync()
+				{
+					// ItemsChanged waits for LayoutUpdated, then dispatches StartBringItemIntoView.
+					// Drain that work at low priority and allow subsequent native view changes to complete.
+					for (var pass = 0; pass < 3; pass++)
+					{
+						parent.UpdateLayout();
+						native.UpdateLayout();
+						var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						Assert.True(parent.DispatcherQueue.TryEnqueue(UI.Dispatching.DispatcherQueuePriority.Low,
+							() => drained.SetResult()));
+						await drained.Task.WaitAsync(TimeSpan.FromSeconds(2));
+						await Task.Delay(100);
+					}
+				}
+
+				await SettleLayoutAsync();
+				parent.ChangeView(null, 0, null, true);
+				await SettleLayoutAsync();
+				Assert.Equal(0, parent.VerticalOffset);
+				var baseline = parent.VerticalOffset;
+				var largestOffsetChange = 0d;
+				void OnViewChanged(object sender, UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
+					=> largestOffsetChange = Math.Max(largestOffsetChange, Math.Abs(parent.VerticalOffset - baseline));
+
+				parent.ViewChanged += OnViewChanged;
+				try
+				{
+					((IButtonController)reset).SendClicked();
+					await AssertEventually(() => collectionView.LogicalChildrenInternal.OfType<Label>().Any(label =>
+						label.Text == "Reset item 0" &&
+						label.Handler?.PlatformView is FrameworkElement { IsLoaded: true, ActualHeight: > 0 }),
+						timeout: 5000, message: "The repopulated item template was not laid out.");
+					await SettleLayoutAsync();
+
+					Assert.Equal(100, items.Count);
+					Assert.True(parent.ScrollableHeight > 1000);
+					Assert.Equal(0, inner.ScrollableHeight);
+					Assert.Equal(baseline, parent.VerticalOffset, precision: 1);
+					Assert.True(largestOffsetChange < 0.5,
+						$"Resetting the CollectionView moved the outer ScrollViewer by {largestOffsetChange}.");
+				}
+				finally
+				{
+					parent.ViewChanged -= OnViewChanged;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]

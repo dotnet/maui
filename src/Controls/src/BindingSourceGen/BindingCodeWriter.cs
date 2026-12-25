@@ -137,6 +137,10 @@ public static class BindingCodeWriter
 			AppendLine('{');
 			Indent();
 
+			var setterPathLength = binding.Path.Length;
+			while (setterPathLength > 0 && binding.Path[setterPathLength - 1] is Cast)
+				setterPathLength--;
+
 			// Initialize setter
 			AppendLines($$"""
 				global::System.Action<{{binding.SourceType}}, {{binding.PropertyType}}>? setter = null;
@@ -150,7 +154,7 @@ public static class BindingCodeWriter
 			Append("setter = ");
 			if (binding.SetterOptions.IsWritable)
 			{
-				AppendSetterLambda(binding);
+				AppendSetterLambda(binding, setterPathLength);
 			}
 			else
 			{
@@ -200,7 +204,7 @@ public static class BindingCodeWriter
 				throw new ArgumentOutOfRangeException(nameof(binding.MethodType));
 			}
 
-			AppendUnsafeAccessors(binding);
+			AppendUnsafeAccessors(binding, setterPathLength);
 
 			Unindent();
 			AppendLine('}');
@@ -260,7 +264,7 @@ public static class BindingCodeWriter
 			AppendLine($"[global::System.Runtime.CompilerServices.InterceptsLocationAttribute({location.Version}, @\"{location.Data}\")]");
 		}
 
-		private void AppendSetterLambda(BindingInvocationDescription binding, string sourceVariableName = "source", string valueVariableName = "value")
+		private void AppendSetterLambda(BindingInvocationDescription binding, int setterPathLength, string sourceVariableName = "source", string valueVariableName = "value")
 		{
 			AppendLine($"static ({sourceVariableName}, {valueVariableName}) =>");
 			AppendLine('{');
@@ -287,7 +291,8 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression);
+			var setter = Setter.From(binding.Path.Take(setterPathLength), sourceVariableName, assignedValueExpression,
+				copyBackNullableReceivers: setterPathLength < binding.Path.Length);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");
@@ -346,17 +351,12 @@ public static class BindingCodeWriter
 			foreach (var part in binding.Path)
 			{
 				var previousExpression = nextExpression;
-				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
-				forceConditonalAccessToNextPart = part is Cast;
+				var innerPart = part is ConditionalAccess conditional ? conditional.Part : part;
 
 				// Make binding react for PropertyChanged events on indexer itself
-				if (part is IndexAccess indexAccess)
+				if (innerPart is IndexAccess indexAccess)
 				{
 					AppendLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
-				}
-				else if (part is ConditionalAccess conditionalAccess && conditionalAccess.Part is IndexAccess innerIndexAccess)
-				{
-					AppendLine($"new(static source => {previousExpression}, \"{innerIndexAccess.DefaultMemberName}\"),");
 				}
 
 				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
@@ -364,6 +364,13 @@ public static class BindingCodeWriter
 				{
 					AppendLine($"new(static source => {previousExpression}, {SyntaxFactory.Literal(propertyName).Text}),");
 				}
+
+				// The original getter can use inaccessible enum keys, but generated code cannot walk through them.
+				if (IndexAccess.HasUnnameableEnumKey(part))
+					break;
+
+				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
+				forceConditonalAccessToNextPart = part is Cast;
 			}
 			Unindent();
 
@@ -417,13 +424,17 @@ public static class BindingCodeWriter
 			Append('}');
 		}
 
-		private void AppendUnsafeAccessors(BindingInvocationDescription binding)
+		private void AppendUnsafeAccessors(BindingInvocationDescription binding, int setterPathLength)
 		{
-			// Append unsafe accessors as local methods for members with inaccessible accessors
-			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
-
-			foreach (var member in membersWithInaccessibleAccessors)
+			for (int i = 0; i < binding.Path.Length; i++)
 			{
+				var part = binding.Path[i];
+				if (IndexAccess.HasUnnameableEnumKey(part))
+					break;
+
+				if ((part is ConditionalAccess conditional ? conditional.Part : part) is not MemberAccess { HasInaccessibleAccessor: true } member)
+					continue;
+
 				AppendBlankLine();
 
 				// Members with inaccessible accessors must have MemberType and ContainingType populated
@@ -439,7 +450,7 @@ public static class BindingCodeWriter
 				}
 				else if (member.Kind == AccessorKind.Property)
 				{
-					bool isLastPart = member.Equals(binding.Path.Last());
+					bool isLastPart = i == binding.Path.Length - 1;
 					bool needsGetterForLastPart = binding.RequiresAllUnsafeGetters;
 
 					if (!member.IsGetterAccessible && (!isLastPart || needsGetterForLastPart))
@@ -449,10 +460,10 @@ public static class BindingCodeWriter
 						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
 					}
 
-					if (!member.IsSetterAccessible && isLastPart && binding.SetterOptions.IsWritable)
+					if (!member.IsSetterAccessible && binding.SetterOptions.IsWritable
+						&& i == setterPathLength - 1)
 					{
-						// We only need the unsafe setter if the item is the very last part of the path
-						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.ToString(), member.ContainingType.GlobalName);
 					}
 				}
 				else
