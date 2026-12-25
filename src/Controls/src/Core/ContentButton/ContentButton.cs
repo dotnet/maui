@@ -38,9 +38,9 @@ namespace Microsoft.Maui.Controls
 				propertyChanged: OnBorderWidthChanged);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
-		[BindableProperty<int>]
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty<int>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), BorderElement.DefaultCornerRadius);
+			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), new CornerRadius(BorderElement.DefaultCornerRadius));
 
 		static readonly BindablePropertyKey IsPressedPropertyKey =
 			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ContentButton), false);
@@ -87,10 +87,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the corner radius in device-independent units. The default uses the native radius.</summary>
-		public int CornerRadius
+		/// <value>
+		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
+		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
+		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
+		/// A negative corner uses the platform default for that corner.
+		/// </value>
+		public CornerRadius CornerRadius
 		{
-			get => GetValue((BindableProperty<int>)CornerRadiusProperty);
-			set => SetValue((BindableProperty<int>)CornerRadiusProperty, value);
+			get => GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty);
+			set => SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value);
 		}
 
 		/// <summary>Gets whether the button is pressed.</summary>
@@ -150,7 +156,7 @@ namespace Microsoft.Maui.Controls
 		void IButton.Released() => ButtonElement.ElementReleased(this, this);
 		Color IButtonStroke.StrokeColor => BorderColor!;
 		double IButtonStroke.StrokeThickness => BorderWidth;
-		int IButtonStroke.CornerRadius => CornerRadius;
+		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
 		Size ICrossPlatformLayout.CrossPlatformMeasure(double widthConstraint, double heightConstraint) =>
 			ContentButtonLayout.Measure(this, widthConstraint, heightConstraint);
 		Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds) => ContentButtonLayout.Arrange(this, bounds);

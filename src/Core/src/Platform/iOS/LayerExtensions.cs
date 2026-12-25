@@ -1,4 +1,5 @@
-﻿using CoreAnimation;
+﻿using System;
+using CoreAnimation;
 using ObjCRuntime;
 using UIKit;
 
@@ -27,6 +28,18 @@ namespace Microsoft.Maui.Platform
 
 				(backgroundLayer as IAutoSizableCALayer)?.AutoSizeToSuperLayer();
 			}
+		}
+
+		/// <summary>Whether the view hosts a gradient background layer created by MAUI.</summary>
+		internal static bool HasGradientBackgroundLayer(this UIView control)
+		{
+			var layer = control.Layer;
+			if (layer is null)
+				return false;
+
+			var sublayers = layer.Sublayers;
+			return sublayers is not null &&
+				Array.Exists(sublayers, static subLayer => subLayer is StaticCAGradientLayer && subLayer.Name == ViewExtensions.BackgroundLayerName);
 		}
 
 		public static void RemoveBackgroundLayer(this UIView control)

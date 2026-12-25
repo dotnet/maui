@@ -35,7 +35,6 @@ Microsoft.Maui.Controls.ContentButton.Command.set -> void
 Microsoft.Maui.Controls.ContentButton.CommandParameter.get -> object?
 Microsoft.Maui.Controls.ContentButton.CommandParameter.set -> void
 Microsoft.Maui.Controls.ContentButton.ContentButton() -> void
-Microsoft.Maui.Controls.ContentButton.CornerRadius.get -> int
 Microsoft.Maui.Controls.ContentButton.CornerRadius.set -> void
 Microsoft.Maui.Controls.ContentButton.IsPressed.get -> bool
 Microsoft.Maui.Controls.ContentButton.On<T>() -> Microsoft.Maui.Controls.IPlatformElementConfiguration<T, Microsoft.Maui.Controls.ContentButton!>!
@@ -702,3 +701,10 @@ Microsoft.Maui.Controls.GraphicsView.MirrorContentForRtl.set -> void
 *REMOVED*override Microsoft.Maui.Controls.MultiPage<T>.OnBackButtonPressed() -> bool
 *REMOVED*override Microsoft.Maui.Controls.NavigationPage.OnBackButtonPressed() -> bool
 *REMOVED*override Microsoft.Maui.Controls.Shell.OnBackButtonPressed() -> bool
+Microsoft.Maui.Controls.ContentButton.CornerRadius.get -> Microsoft.Maui.CornerRadius
+Microsoft.Maui.Controls.Button.CornerRadius.get -> Microsoft.Maui.CornerRadius
+*REMOVED*Microsoft.Maui.Controls.Button.CornerRadius.get -> int
+Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> Microsoft.Maui.CornerRadius
+*REMOVED*Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> int
+Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> Microsoft.Maui.CornerRadius
+*REMOVED*Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> int
