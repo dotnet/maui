@@ -219,6 +219,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public static void MapItemsLayout(CollectionViewHandler2 handler, StructuredItemsView itemsView)
 		{
 			handler.UpdateItemsLayoutSubscription(itemsView.ItemsLayout);
+			MapItemsUpdatingScrollMode(handler, itemsView);
 			handler.UpdateLayout();
 		}
 
