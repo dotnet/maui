@@ -29,6 +29,7 @@ internal struct CompiledBindingMarkup
 		ReferencedBindingContextType = null;
 		IsParentContextBinding = false;
 		IsSourceSelfPath = false;
+		ParentContextPath = null;
 		InlinedValues = null;
 		InferredAttachedPropertySource = false;
 	}
@@ -97,6 +98,8 @@ internal struct CompiledBindingMarkup
 	public bool IsSourceSelfPath { get; set; }
 
 	internal bool InferredAttachedPropertySource { get; set; }
+
+	public string? ParentContextPath { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -601,6 +604,58 @@ internal struct CompiledBindingMarkup
 			: sourceType;
 		if (!isTemplateBinding && !TryGetBindBack(bindBackSourceType, out bindBack))
 			return false;
+
+		var path = ParentContextPath ?? _path;
+		if (SetPropertyHelpers.TryGetExplicitBinding(path, bindBack, bindBackSourceType, _context.RootType, _context.Compilation,
+			out var explicitBinding, out var analysis, out var error, IsParentContextBinding ? null : ReferencedBindingContextType,
+			parentContextOwnerType: IsParentContextBinding ? sourceType : null,
+			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty, isBindingPath: true))
+		{
+			if (error is not null || analysis.HasLocalCaptures)
+			{
+				ReportedBindBackError = true;
+				_context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, GetLocation(_node),
+					error ?? "Compiled Binding paths cannot capture page members. Use a C# XAML expression instead."));
+				return false;
+			}
+			var explicitMethodName = $"CreateTypedBindingFrom_{_bindingExtension.ValueAccessor}";
+			var extensionType = isTemplateBinding ? "TemplateBindingExtension" : "BindingExtension";
+			var node = _node;
+			var inlined = InlinedValues is not null;
+			var setProperties = new[] { "Mode", "Converter", "ConverterParameter", "ConverterCulture", "StringFormat", "Source", "FallbackValue", "TargetNullValue" }
+				.Where(property => node.HasProperty(property) && !(isTemplateBinding && (property == "ConverterCulture"
+					// Inlined template bindings don't pass these values (see GetUsedInlinedParameters).
+					|| (inlined && property is "Source" or "FallbackValue" or "TargetNullValue"))))
+				.ToList();
+			if (IsParentContextBinding && node.HasProperty("UpdateSourceEventName"))
+				setProperties.Add("UpdateSourceEventName");
+			string explicitParameters, explicitArguments;
+			if (InlinedValues is { } explicitInlinedValues)
+			{
+				var used = InlinedParameters.Where(parameter => setProperties.Contains(parameter.Name)).ToList();
+				explicitParameters = string.Join(", ", used.Select(p => $"{p.Type} {p.Parameter}"));
+				explicitArguments = string.Join(", ", used.Select(p => explicitInlinedValues[p.Name]));
+			}
+			else
+			{
+				explicitParameters = $"global::Microsoft.Maui.Controls.Xaml.{extensionType} extension";
+				explicitArguments = _bindingExtension.ValueAccessor;
+			}
+			var statements = new StringBuilder($"static global::Microsoft.Maui.Controls.BindingBase {explicitMethodName}({explicitParameters}) {{ var binding = {explicitBinding};");
+			foreach (var property in setProperties)
+				if (property != "Mode")
+					statements.Append($" binding.{property} = {Access(property)};");
+			if (isTemplateBinding)
+				statements.Append(" binding.Source = global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent;");
+			if (setProperties.Contains("Mode"))
+				statements.Append(bindBack is null
+					? $" binding.Mode = {Access("Mode")} == global::Microsoft.Maui.Controls.BindingMode.Default ? global::Microsoft.Maui.Controls.BindingMode.OneWay : {Access("Mode")};"
+					: $" binding.Mode = {Access("Mode")};");
+			statements.Append(" return binding; }");
+			_context.AddLocalMethod(statements.ToString());
+			newBindingExpression = $"{explicitMethodName}({explicitArguments})";
+			return true;
+		}
 
 		if (!TryParsePath(
 			ref sourceType,

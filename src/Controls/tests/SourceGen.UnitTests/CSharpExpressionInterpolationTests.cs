@@ -42,6 +42,7 @@ public class CSharpExpressionInterpolationTests
 	// Format specifiers must be preserved (the ':' is NOT a ternary).
 	[InlineData("{$'{Price:C2}'}", "$\"{Price:C2}\"")]
 	[InlineData("{$'{Quantity}x at {Price:C2}'}", "$\"{Quantity}x at {Price:C2}\"")]
+	[InlineData("""{$'{Price,8:0.0" USD"}'}""", "$\"{Price,8:0.0\\\" USD\\\"}\"")]
 	// Null-coalescing inside a hole must not be mistaken for a ternary.
 	[InlineData("{$'{Name ?? 'Unknown'}'}", "$\"{Name ?? \"Unknown\"}\"")]
 	// Null-conditional inside a hole must not be mistaken for a ternary.

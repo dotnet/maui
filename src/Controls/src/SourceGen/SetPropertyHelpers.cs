@@ -1284,8 +1284,21 @@ static class SetPropertyHelpers
 		// Try to get x:DataType from the element tree
 		if (!XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 		{
+			if (IsExplicitAsyncBinding(expression.Code, context.RootType, compilation: context.Compilation))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression.Code),
+					"Explicit asynchronous bindings require x:DataType."));
+				return true;
+			}
 			// No x:DataType - expression is a local 'this' reference, let SetValue handle it
 			return false;
+		}
+
+		if (IsExplicitAsyncBinding(expression.Code, context.RootType, dataTypeSymbol, context.Compilation))
+		{
+			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, expression.BindBack, dataTypeSymbol, context, vn);
+			return true;
 		}
 
 		// Analyze the expression for mixed local+binding scenarios
@@ -1387,6 +1400,12 @@ static class SetPropertyHelpers
 	/// </summary>
 	internal static void SetExpressionBindingForUC(IndentedTextWriter writer, string targetAccessor, string bpFieldFqn, string expression, ITypeSymbol dataTypeSymbol, INamedTypeSymbol rootType, Compilation compilation, string? bindBack = null)
 	{
+		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, rootType, compilation, out var explicitBinding, out var explicitAnalysis, out var error))
+		{
+			if (error is null)
+				WriteExplicitExpressionBinding(writer, targetAccessor, bpFieldFqn, explicitBinding, explicitAnalysis);
+			return;
+		}
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
 		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
@@ -1395,9 +1414,11 @@ static class SetPropertyHelpers
 		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
-		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
+		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, rootType, compilation)
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context: null, compilation);
 		ITypeSymbol? setterType = null;
-		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod))
+		if (expressionType is null && bindBack is not null && TryGetBindBackMethod(dataTypeSymbol, bindBack, rootType, compilation, out var bindBackMethod, parameterCount: 1))
 			setterType = bindBackMethod!.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, rootType, null, compilation);
 		if (!inferGetterType)
@@ -1612,6 +1633,16 @@ static class SetPropertyHelpers
 			? bpFieldSymbol.ToFQDisplayString()
 			: $"{parentVar.Type.ToFQDisplayString()}.{explicitPropertyName ?? $"{localName}Property"}";
 
+		if (TryGetExplicitBinding(expression, bindBack, dataTypeSymbol, context.RootType, context.Compilation, out var explicitBinding, out var explicitAnalysis, out var error))
+		{
+			if (error is not null)
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression), error));
+			else
+				WriteExplicitExpressionBinding(writer, parentVar.ValueAccessor, bpName, explicitBinding, explicitAnalysis);
+			return;
+		}
+
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
 		// Transform quotes with semantic context - char literals stay as char only if target expects char
@@ -1626,8 +1657,13 @@ static class SetPropertyHelpers
 		// TypedBinding<TSource, TProperty> should use the expression type (e.g., decimal for Price),
 		// NOT the target BindableProperty type (e.g., string for Entry.TextProperty).
 		// The binding infrastructure handles type conversion at runtime.
-		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context);
+		var expressionType = expressionTypeOverride ?? ResolveExpressionType(transformedExpression, dataTypeSymbol, context)
+			?? CSharpExpressionHelpers.ResolveAsyncExpressionType(analysis, dataTypeSymbol, context.RootType, context.Compilation)
+			?? ResolveAsyncMemberExpressionType(analysis, dataTypeSymbol, context, context.Compilation);
 		var memberType = expressionType;
+		if (bindBack is not null && bindBackMethod?.Parameters.Length != 1
+			&& TryGetBindBackMethod(dataTypeSymbol, bindBack, context.RootType as INamedTypeSymbol, context.Compilation, out var legacySetter, parameterCount: 1))
+			bindBackMethod = legacySetter;
 		var setterType = bindBackMethod?.Parameters[0].Type;
 		var inferGetterType = expressionType is null && ShouldInferBindBackGetterType(setterType, analysis, dataTypeSymbol, context.RootType as INamedTypeSymbol, context, context.Compilation);
 		if (!inferGetterType)
@@ -1855,6 +1891,282 @@ static class SetPropertyHelpers
 		{
 			var sourceVariable = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.GetSpecialType(SpecialType.System_Object));
 			writer.WriteLine($"{parentVar.ValueAccessor}.SetBinding({bpName}, {SlimBinding.Sourced(bindingVariable, sourceExpression, sourceVariable)});");
+		}
+	}
+
+	internal static bool IsExplicitAsyncBinding(string expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
+		=> HasAwaitOperand(ParseBindingExpression(expression), rootType, dataType, compilation);
+
+	internal static bool HasAwaitOperand(ExpressionSyntax expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
+	{
+		foreach (var node in expression.DescendantNodesAndSelf(static node => node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax))
+		{
+			if (node is not AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression)
+				continue;
+
+			// "await.Name" is a string path, not an await of a member access with a missing receiver.
+			if (awaitExpression.Expression.GetFirstToken(includeZeroWidth: true).IsMissing)
+				continue;
+
+			// "await!" can be postfix null suppression on an identifier, not an await of logical negation.
+			if (awaitExpression.Expression is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } negation
+				&& negation.Operand.GetFirstToken(includeZeroWidth: true).IsMissing
+				&& (MemberResolver.HasMember(rootType, "await", compilation: compilation)
+					|| MemberResolver.HasMember(dataType, "await", compilation: compilation)))
+				continue;
+
+			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
+			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken))
+				continue;
+			// A legacy call or binary operation on a member named await can also parse as an await.
+			var operandStart = awaitExpression.Expression.GetFirstToken();
+			if (compilation is not null && (operandStart.Kind() switch
+				{
+					SyntaxKind.OpenParenToken => (rootType is not null && ExpressionAnalyzer.HasMethod(rootType, "await"))
+						|| (dataType is not null && ExpressionAnalyzer.HasMethod(dataType, "await")),
+					SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AmpersandToken or SyntaxKind.AsteriskToken or SyntaxKind.ExclamationToken
+						=> MemberResolver.HasMember(rootType, "await", compilation: compilation)
+							|| MemberResolver.HasMember(dataType, "await", compilation: compilation),
+					_ => false,
+				}))
+			{
+				var legacy = CSharpExpressionHelpers.TransformQuotesWithSemantics(awaitExpression.ToString(), compilation, dataType, rootType);
+				var legacySyntax = SyntaxFactory.ParseExpression(legacy);
+				if (!legacySyntax.ContainsDiagnostics)
+				{
+					var legacySource = "__source";
+					while (legacySyntax.DescendantTokens().Any(token => token.ValueText == legacySource))
+						legacySource += "_";
+					var left = (legacySyntax as BinaryExpressionSyntax)?.Left;
+					if (left is PostfixUnaryExpressionSyntax suppress && suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+						left = suppress.Operand;
+					if (left is IdentifierNameSyntax { Identifier.ValueText: "await" })
+					{
+						var receiver = MemberResolver.HasMember(dataType, "await", compilation: compilation) ? legacySource : "this";
+						legacy = legacySyntax.ReplaceNode(left, SyntaxFactory.ParseExpression($"{receiver}.@await").WithTriviaFrom(left)).ToFullString();
+					}
+					var analysis = ExpressionAnalyzer.Analyze(legacy, sourceParameterName: legacySource, dataType: dataType, rootType: rootType, compilation: compilation);
+					if (CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType ?? compilation.GetSpecialType(SpecialType.System_Object),
+						rootType, compilation, isAsync: false, out _, validateProbe: true) is not null)
+						continue;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	internal static ExpressionSyntax ParseBindingExpression(string expression)
+		=> (SyntaxFactory.ParseExpression("async () => " + expression) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody
+			?? SyntaxFactory.ParseExpression(expression);
+
+	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
+		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
+		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null, bool isSelfPath = false,
+		bool isBindingPath = false)
+	{
+		binding = "";
+		error = null;
+		analysis = default;
+		var syntax = ParseBindingExpression(expression);
+		var isAsync = HasAwaitOperand(syntax, isBindingPath ? null : rootType, dataType, compilation);
+		IMethodSymbol? legacySetter = null, tokenSetter = null;
+		if (bindBack is not null)
+		{
+			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out legacySetter, parameterCount: 1);
+			TryGetBindBackMethod(dataType, bindBack, rootType as INamedTypeSymbol, compilation, out tokenSetter, parameterCount: 2);
+		}
+		if (!isAsync && (tokenSetter is null || compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+			?.InstanceConstructors.Any(static constructor => constructor.Parameters.Length == 4
+				&& constructor.Parameters[0].Name == "getter" && constructor.Parameters[3].Name == "asyncSetter") != true))
+			return false;
+		if (isAsync && AsyncBindingExpression.FindUntrackedPattern(syntax) is { } pattern)
+		{
+			var kind = pattern switch
+			{
+				ListPatternSyntax => "list",
+				PositionalPatternClauseSyntax => "positional",
+				_ => "property",
+			};
+			error = $"Explicit asynchronous bindings cannot observe members read by a {kind} pattern. Read the members directly instead.";
+			return true;
+		}
+
+		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
+		var getterDataType = dataType;
+		var getterContextOwnerType = parentContextOwnerType;
+		if (!isAsync && referencedBindingContextType is not null
+			&& code.AsSpan().TrimStart().StartsWith("BindingContext.".AsSpan(), StringComparison.Ordinal)
+			&& TryResolveChainMember(dataType, "BindingContext", null, compilation, out var referencedContextType, out _, out _)
+			&& referencedContextType.SpecialType == SpecialType.System_Object)
+		{
+			getterContextOwnerType = dataType;
+			getterDataType = referencedBindingContextType;
+		}
+		var callerTokens = ParseBindingExpression(code).DescendantTokens();
+		var sourceParameter = "__source";
+		while (callerTokens.Any(token => token.ValueText == sourceParameter))
+			sourceParameter += "_";
+		var rootParameter = "__root";
+		while (callerTokens.Any(token => token.ValueText == rootParameter))
+			rootParameter += "_";
+		analysis = isSelfPath
+			? new ExpressionAnalysisResult([], [], sourceParameter, sourceParameterName: sourceParameter, rootParameterName: rootParameter)
+			: ExpressionAnalyzer.Analyze(code, sourceParameter, getterDataType, rootType, compilation,
+				hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
+		if (isAsync && referencedBindingContextType is not null
+			&& TryGetOwnerExpression($"{sourceParameter}.BindingContext", dataType, context: null, compilation, out _, out var contextType, sourceParameter)
+			&& contextType?.SpecialType == SpecialType.System_Object)
+		{
+			var transformed = ParseBindingExpression(analysis.TransformedExpression);
+			var contextReads = transformed.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Where(member =>
+				member is { Expression: IdentifierNameSyntax source, Name.Identifier.ValueText: "BindingContext" } && source.Identifier.ValueText == sourceParameter);
+			var typeName = referencedBindingContextType.ToFQDisplayString();
+			transformed = transformed.ReplaceNodes(contextReads, (member, _) => SyntaxFactory.ParseExpression(
+				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
+			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable, sourceParameter, rootParameter);
+		}
+		var contextParameter = "__context";
+		if (isAsync)
+		{
+			var tokens = ParseBindingExpression(analysis.TransformedExpression).DescendantTokens();
+			while (tokens.Any(token => token.ValueText == contextParameter))
+				contextParameter += "_";
+		}
+		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, getterDataType, rootType, compilation, isAsync, out var rewritten, contextParameter: isAsync ? contextParameter : null);
+		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
+		var interpolation = bindBack is not null && HasInterpolationResult(ParseBindingExpression(analysis.TransformedExpression));
+		if (isAsync && bindBack is not null && (resultType is null || interpolation))
+		{
+			var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
+				passToken: false, getter: analysis, getterIsAsync: true);
+			if (contextualSetter is not { Parameters.Length: 1 } && tokenSetter is not null)
+				contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation,
+					passToken: true, getter: analysis, getterIsAsync: true);
+			if (contextualSetter?.Parameters[0].Type is { } expectedType
+				&& (resultType is null || HasContextualInterpolationConversion(expectedType, compilation)))
+				resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewritten, expectedType, contextParameter);
+		}
+		if (!isAsync && bindBack is not null && contextualSetterType is not null)
+		{
+			if (resultType is null || interpolation)
+			{
+				if (legacySetter is not null && CSharpExpressionHelpers.ResolveBindingSetter(
+					bindBack, dataType, null, rootType, compilation, passToken: false, getter: analysis) is not null)
+					return false;
+				var contextualSetter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack, dataType, null, rootType, compilation, passToken: true, getter: analysis);
+				contextualSetterType = contextualSetter?.Parameters[0].Type ?? contextualSetterType;
+			}
+			if (resultType is null || (interpolation && HasContextualInterpolationConversion(contextualSetterType, compilation)))
+				resultType = contextualSetterType;
+			rewritten = GetBindBackGetterExpression(rewritten, resultType, compilation);
+		}
+		if (resultType is null)
+		{
+			error = "The explicit binding expression could not be resolved. Await a Task or ValueTask.";
+			return true;
+		}
+
+		var setter = bindBack is null ? null : CSharpExpressionHelpers.ResolveBindingSetter(
+			bindBack, dataType, resultType, rootType, compilation, passToken: false);
+		// The old eligibility check required a one-parameter method, but its emitted call could select
+		// a different overload with omitted optional parameters.
+		if (!isAsync && legacySetter is not null && setter is not null)
+			return false;
+		if (setter is not { Parameters.Length: 1 } && tokenSetter is not null)
+			setter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack!, dataType, resultType, rootType, compilation, passToken: true);
+		if (bindBack is not null && setter is null)
+		{
+			error = "No BindBack overload accepts the binding value.";
+			return true;
+		}
+
+		var blockGetter = isAsync && rewritten.StartsWith("{", StringComparison.Ordinal);
+		CSharpSyntaxNode ParseGetter() => blockGetter
+			? ((ParenthesizedLambdaExpressionSyntax)SyntaxFactory.ParseExpression("async () => " + rewritten)).Body
+			: ParseBindingExpression(rewritten);
+		if (analysis.Captures.Any(static capture => capture.EvaluateInGetter))
+		{
+			var expressionSyntax = ParseGetter();
+			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+				.Where(identifier => identifier.Identifier.ValueText == rootParameter
+					&& !(identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier));
+			rewritten = expressionSyntax.ReplaceNodes(references, static (identifier, _) =>
+				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
+		}
+		var sourceTypeName = (parentContextOwnerType ?? dataType).ToFQDisplayString();
+		var getter = isAsync
+			? $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}"
+			: $"getter: {sourceParameter} => ({rewritten}, true)";
+		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, getterDataType, null, compilation, sourceParameter);
+		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
+		if (getterContextOwnerType is not null)
+		{
+			var dataTypeName = getterDataType.ToFQDisplayString();
+			var resultTypeName = resultType.ToFQDisplayString();
+			var tokens = ParseGetter().DescendantTokens();
+			var ownerParameter = "__owner";
+			while (tokens.Any(token => token.ValueText == ownerParameter))
+				ownerParameter += "_";
+			var read = "__read";
+			while (tokens.Any(token => token.ValueText == read))
+				read += "_";
+			getter = isAsync
+				? $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
+					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} {sourceParameter}) return null!; " +
+					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() " +
+					(blockGetter ? $"{rewritten} }}" : $"=> {rewritten}; }}")
+				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} {sourceParameter} ? ({rewritten}, true) : (default!, false)";
+			if (!isAsync)
+			{
+				listeners = [$"__listeners.Listen(__owner, \"BindingContext\");",
+					$"if (__owner.BindingContext is {dataTypeName} {sourceParameter}) {{ {string.Join(" ", listeners)} }}"];
+			}
+			listenerCount++;
+		}
+		var subscriber = listeners.Count == 0 ? "null"
+			: $"static ({sourceTypeName} {(getterContextOwnerType is null ? sourceParameter : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
+		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {listenerCount}, subscriber: {subscriber}";
+		if (setter is not null)
+		{
+			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
+			var returnsTask = IsTaskReturnType(setter.ReturnType, compilation);
+			binding += parentContextOwnerType is not null
+				? $", asyncSetter: (__owner, __value, ct) => {{ if (__owner.BindingContext is {dataType.ToFQDisplayString()} __source) " +
+					(returnsTask ? $"return {call};" : $"{call};") + " return global::System.Threading.Tasks.Task.CompletedTask; }"
+				: !returnsTask
+				? $", asyncSetter: (__source, __value, ct) => {{ {call}; return global::System.Threading.Tasks.Task.CompletedTask; }}"
+				: $", asyncSetter: (__source, __value, ct) => {call}";
+		}
+		else if (!isAsync)
+		{
+			binding += ", asyncSetter: null";
+		}
+		binding += ")";
+		if (bindBack is null)
+			binding += " { Mode = global::Microsoft.Maui.Controls.BindingMode.OneWay }";
+		else if (getterContextOwnerType is not null
+			&& compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+				?.GetMembers("UsesSourceBindingContext").Length > 0)
+			binding += " { UsesSourceBindingContext = true }";
+		return true;
+	}
+
+	static void WriteExplicitExpressionBinding(IndentedTextWriter writer, string target, string property, string binding, ExpressionAnalysisResult analysis)
+	{
+		var captures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
+		if (captures.Count > 0)
+		{
+			writer.WriteLine("{");
+			writer.Indent++;
+			foreach (var capture in captures)
+				writer.WriteLine($"var {capture.CaptureVariable} = this.{capture.InvocationExpression};");
+		}
+		writer.WriteLine($"{target}.SetBinding({property}, {binding});");
+		if (captures.Count > 0)
+		{
+			writer.Indent--;
+			writer.WriteLine("}");
 		}
 	}
 
@@ -2789,16 +3101,15 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)
+	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, string source = "__source")
 	{
-		const string source = "__source";
 		var statements = new List<string>();
 		var parts = 0;
 		foreach (var handler in handlers)
 		{
 			var notificationName = handler.PropertyName;
 			if (handler.IndexerAccess != null
-				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner))
+				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner, source))
 			{
 				var indexer = GetExpressionIndexer(indexerOwner!, handler.IndexerAccess, context, compilation);
 				if (indexer != null)
@@ -2814,7 +3125,7 @@ static class SetPropertyHelpers
 
 			// An owner whose type can't be resolved, such as a member of a dynamic object, is read as the handler of the
 			// legacy constructor read it, and observed.
-			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType))
+			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType, source))
 			{
 				expression = handler.ParentExpression;
 				ownerType = null;
@@ -2890,18 +3201,18 @@ static class SetPropertyHelpers
 	/// Whether <paramref name="sourceType"/> has a method that can be a BindBack target: an accessible, non-generic
 	/// instance method with exactly one parameter, like a <see cref="System.Action{T}"/> taking the target value.
 	/// </summary>
-	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	internal static bool TryGetBindBackMethod(ITypeSymbol sourceType, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod, int? parameterCount = null)
 	{
 		for (ITypeSymbol? type = sourceType; type is not null; type = type.BaseType)
 		{
-			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod))
+			if (TryGetDeclaredBindBackMethod(type, methodName, accessFrom, compilation, out bindBackMethod, parameterCount))
 				return true;
 		}
 
 		if (sourceType.TypeKind == TypeKind.Interface)
 		{
 			foreach (var iface in sourceType.AllInterfaces)
-				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod))
+				if (TryGetDeclaredBindBackMethod(iface, methodName, accessFrom, compilation, out bindBackMethod, parameterCount))
 					return true;
 		}
 
@@ -2909,12 +3220,17 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod)
+	static bool TryGetDeclaredBindBackMethod(ITypeSymbol type, string methodName, INamedTypeSymbol? accessFrom, Compilation compilation, out IMethodSymbol? bindBackMethod, int? parameterCount)
 	{
 		foreach (var member in type.GetMembers(methodName))
 		{
-			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false, Parameters.Length: 1 } method
+			if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, IsGenericMethod: false } method
+				&& method.Parameters.Length is 1 or 2
+				&& (parameterCount is null || method.Parameters.Length == parameterCount)
 				&& method.Parameters[0].RefKind == RefKind.None
+				&& (method.Parameters.Length == 1 || (method.Parameters[1].RefKind == RefKind.None
+					&& method.Parameters[1].Type.ToFQDisplayString() == "global::System.Threading.CancellationToken"))
+				&& (method.Parameters.Length == 1 || method.ReturnsVoid || IsTaskReturnType(method.ReturnType, compilation))
 				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
 			{
 				bindBackMethod = method;
@@ -2925,6 +3241,10 @@ static class SetPropertyHelpers
 		bindBackMethod = null;
 		return false;
 	}
+
+	static bool IsTaskReturnType(ITypeSymbol returnType, Compilation compilation)
+		=> compilation.GetTypeByMetadataName("System.Threading.Tasks.Task") is { } taskType
+			&& returnType.InheritsFrom(taskType, context: null);
 
 	static bool IsNullableValueType(ITypeSymbol type)
 		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
@@ -2955,6 +3275,88 @@ static class SetPropertyHelpers
 		}
 
 		return currentType;
+	}
+
+	static ITypeSymbol? ResolveAsyncMemberExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation)
+	{
+		var expression = analysis.TransformedExpression;
+		// Avoid parsing simple paths again when they do not have a type.
+		if (!expression.TrimStart().StartsWith("(", StringComparison.Ordinal) && !expression.Contains("?"))
+			return null;
+
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		if (syntax.ContainsDiagnostics)
+			return null;
+
+		// The semantic probe cannot see observable properties emitted by sibling generators.
+		var outer = Unwrap(syntax, preserveParentheses: true);
+		var unwrapped = Unwrap(outer);
+		if (unwrapped is not ConditionalExpressionSyntax && !unwrapped.IsKind(SyntaxKind.CoalesceExpression) && outer is not ParenthesizedExpressionSyntax)
+			return null;
+
+		var type = ResolveMemberExpression(unwrapped);
+		return CSharpExpressionHelpers.GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+
+		static ExpressionSyntax Unwrap(ExpressionSyntax expression, bool preserveParentheses = false)
+		{
+			while (true)
+			{
+				switch (expression)
+				{
+					case ParenthesizedExpressionSyntax parenthesized when !preserveParentheses:
+						expression = parenthesized.Expression;
+						break;
+					case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+						expression = postfix.Operand;
+						break;
+					default:
+						return expression;
+				}
+			}
+		}
+
+		ITypeSymbol? ResolveMemberExpression(ExpressionSyntax expression, bool isOperand = false)
+		{
+			expression = Unwrap(expression);
+			if (expression is ConditionalExpressionSyntax conditional)
+			{
+				var trueArm = Unwrap(conditional.WhenTrue);
+				var falseArm = Unwrap(conditional.WhenFalse);
+				var whenTrue = ResolveMemberExpression(trueArm, isOperand: true);
+				var whenFalse = ResolveMemberExpression(falseArm, isOperand: true);
+				if (trueArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.DefaultLiteralExpression))
+					return whenTrue;
+				if (trueArm.IsKind(SyntaxKind.NullLiteralExpression) && whenFalse is { IsReferenceType: true })
+					return whenFalse;
+				if (falseArm.IsKind(SyntaxKind.NullLiteralExpression) && whenTrue is { IsReferenceType: true })
+					return whenTrue;
+
+				// Don't guess at implicit conversions or a target type for unlike arms.
+				return SymbolEqualityComparer.Default.Equals(whenTrue, whenFalse) ? whenTrue : null;
+			}
+
+			if (expression is BinaryExpressionSyntax coalesce && coalesce.IsKind(SyntaxKind.CoalesceExpression))
+			{
+				var left = ResolveMemberExpression(coalesce.Left, isOperand: true);
+				var right = ResolveMemberExpression(coalesce.Right, isOperand: true);
+				return left is { IsReferenceType: true } && SymbolEqualityComparer.Default.Equals(left, right) ? left : null;
+			}
+
+			const string sourcePrefix = "__source.";
+			var chain = expression.ToString();
+			if (!chain.StartsWith(sourcePrefix, StringComparison.Ordinal))
+				return null;
+
+			var memberType = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
+			// Walking the chain doesn't account for lifting a value type through conditional access.
+			if (memberType is not { IsValueType: true } || IsNullableValueType(memberType)
+				|| expression is not ConditionalAccessExpressionSyntax)
+				return memberType;
+
+			return isOperand ? null : compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(memberType);
+		}
 	}
 
 	static bool TryGetMemberChainParts(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, out string[] parts, bool preserveConditionalAccess = false)

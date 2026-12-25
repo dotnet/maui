@@ -73,6 +73,8 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 
 	public string AssemblyName { get; }
 
+	public string? SiblingGeneratedSource { get; init; }
+
 	public XamlHotReloadHostFixture? ApplicationHost => _applicationHost;
 
 	public string PageClass { get; }
@@ -282,6 +284,8 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 		if (includeGeneratedSources)
 		{
 			ArgumentNullException.ThrowIfNull(generatedVersion);
+			if (SiblingGeneratedSource is not null)
+				trees.Add(ParseSource(SiblingGeneratedSource, "SiblingGenerated.cs"));
 			var sourceCompilation = compilation.AddSyntaxTrees(trees);
 
 			foreach (var source in generatedVersion.CodeBehindSources)

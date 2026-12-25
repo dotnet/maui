@@ -7,6 +7,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
@@ -114,7 +115,6 @@ namespace Microsoft.Maui.Controls.Internals
 		private protected bool _hasDefaultValue;
 		bool _skipConvert; // true when TProperty matches property.ReturnType
 		private protected TypedBindingSubscriptions _subscriptions;
-
 		// Changes when the binding is applied to a source or unapplied. User code that runs while the binding is applied can
 		// apply it to another source or unapply it, which supersedes the running apply.
 		private protected int _version;
@@ -257,9 +257,10 @@ namespace Microsoft.Maui.Controls.Internals
 #endif
 			_weakTarget.SetTarget(target);
 			_weakSource.SetTarget(source);
-			_version++;
-
-			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
+			var version = ++_version;
+			CancelPendingValue();
+			if (version == _version)
+				ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
 		}
 
 		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
@@ -291,7 +292,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_removingTarget is not null && ReferenceEquals(_targetProperty, _removingProperty) && _weakTarget.TryGetTarget(out var current) && ReferenceEquals(current, _removingTarget))
 				return;
 
-			_version++;
+			var version = ++_version;
 
 			// The binding is removed or replaced: user code that runs until then, in event accessors or diagnostic handlers,
 			// doesn't apply it to its target again. It can apply it to another target or property, which the removal then
@@ -308,8 +309,11 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				// As BindingExpression.Unapply does: a relative-source binding's ParentSet/BindingContextChanged handlers on
 				// the ancestor chain would otherwise outlive the binding. They are removed before user code in event accessors
-				// runs, which can apply the binding to another target.
+				// or cancellation callbacks runs, which can apply the binding to another target.
 				ClearAncestryChangeSubscriptions();
+				CancelPendingValue();
+				if (version != _version)
+					return;
 
 				var exception = _subscriptions?.Clear();
 
@@ -334,7 +338,7 @@ namespace Microsoft.Maui.Controls.Internals
 					if (RuntimeFeature.EnableMauiDiagnostics)
 						BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while removing a property change handler: {exception.Message}");
 				}
-				else if (!fromBindingContextChanged)
+				else if (!fromBindingContextChanged && version == _version)
 					_subscriptions?.Release();
 			}
 			finally
@@ -347,6 +351,10 @@ namespace Microsoft.Maui.Controls.Internals
 		// Reads the source and updates the target, or reads the target and updates the source. Only the parts that read and
 		// write the source are in TypedBinding<TSource, TProperty>, which calls the methods below for the rest.
 		internal abstract void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity, bool skipWalk = false);
+
+		internal virtual bool IsAsync => false;
+
+		internal virtual void CancelPendingValue() { }
 
 		// The part of an apply before the path is read. Returns the mode of the binding, or BindingMode.Default when the apply
 		// stops. pathException is the exception that an event accessor threw while the path of a previous source was released.
@@ -413,7 +421,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
 		// fallback or default value.
-		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
+		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool suppressBindingWriteBack = false)
 		{
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
@@ -434,7 +442,11 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			var coercibleBinding = !isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues ? this : null;
+			var flags = BindableObject.SetValuePrivateFlags.Converted;
+			if (suppressBindingWriteBack)
+				flags |= BindableObject.SetValuePrivateFlags.SuppressBindingWriteBack;
+
+			var coercibleBinding = !suppressBindingWriteBack && !isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues ? this : null;
 			if (coercibleBinding is not null && target.GetContext(property) is { } context &&
 				target.BeginCoercibleBindingWrite(context, out var original))
 			{
@@ -442,14 +454,14 @@ namespace Microsoft.Maui.Controls.Internals
 				if (!target.ValidateValue(property, value))
 					return;
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags | BindableObject.SetValuePrivateFlags.Validated, specificity);
 				// User code in a coercion callback can apply the binding again.
 				if (version == _version && refresh == _refresh)
 					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
 				return;
 			}
 
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted, specificity, refreshOnQueue: coercibleBinding);
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity, refreshOnQueue: coercibleBinding);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -539,8 +551,10 @@ namespace Microsoft.Maui.Controls.Internals
 					// for now, until someone in the chain gets a new
 					// non-null parent.
 					_weakSource.SetTarget(null);
-					_version++;
-					ApplyCore(null, target, _targetProperty, false, _specificity);
+					var version = ++_version;
+					CancelPendingValue();
+					if (version == _version)
+						ApplyCore(null, target, _targetProperty, false, _specificity);
 					break;
 				case RelativeSourceAncestryChain.ParentChange.Extended:
 					ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
@@ -793,6 +807,49 @@ namespace Microsoft.Maui.Controls.Internals
 		readonly Action<TSource, TProperty> _setter;
 		readonly Tuple<Func<TSource, object>, string>[] _handlers;
 		readonly TypedBindingSubscriber<TSource> _subscriber;
+		readonly Func<TSource, CancellationToken, Task<TProperty>> _asyncGetter;
+		readonly Func<TSource, AsyncBindingContext, CancellationToken, Task<TProperty>> _contextGetter;
+		readonly Func<TSource, TProperty, CancellationToken, Task> _asyncSetter;
+		readonly int _asyncListenerCount;
+		AsyncBindingOperation<TProperty> _pendingValue;
+		AsyncBindingOperation<TProperty> _pendingSetter;
+		AsyncBindingContext.OwnerCleanup _contextCleanup;
+		int _write;
+
+		/// <summary>Creates an asynchronous binding whose getter tracks dependencies across awaits.</summary>
+		/// <param name="asyncGetter">Evaluates the entire expression with a fresh context and cancellation token.</param>
+		/// <param name="listenerCount">The initial capacity for observed dependencies.</param>
+		/// <param name="subscriber">Reports synchronously observed source dependencies, or null.</param>
+		/// <param name="asyncSetter">Writes a target edit. A newer edit, source replacement, or removal cancels the previous write.</param>
+		public TypedBinding(Func<TSource, AsyncBindingContext, CancellationToken, Task<TProperty>> asyncGetter, int listenerCount, TypedBindingSubscriber<TSource> subscriber, Func<TSource, TProperty, CancellationToken, Task> asyncSetter = null)
+			: this(static _ => (default, false), null, listenerCount, subscriber)
+		{
+			_contextGetter = asyncGetter ?? throw new ArgumentNullException(nameof(asyncGetter));
+			_asyncSetter = asyncSetter;
+			_asyncListenerCount = listenerCount;
+		}
+
+		/// <summary>Creates a synchronous binding with a cancellation-aware asynchronous source update.</summary>
+		/// <param name="getter">Reads the source value.</param>
+		/// <param name="listenerCount">The number of synchronously observed source dependencies.</param>
+		/// <param name="subscriber">Reports the observed objects and properties, or null.</param>
+		/// <param name="asyncSetter">Writes a target edit. A newer edit, source replacement, or removal cancels the previous write.</param>
+		public TypedBinding(Func<TSource, (TProperty value, bool success)> getter, int listenerCount, TypedBindingSubscriber<TSource> subscriber, Func<TSource, TProperty, CancellationToken, Task> asyncSetter)
+			: this(getter, null, listenerCount, subscriber)
+		{
+			_asyncSetter = asyncSetter ?? throw new ArgumentNullException(nameof(asyncSetter));
+		}
+
+		/// <summary>Creates a one-way binding to an asynchronous leaf value.</summary>
+		/// <param name="asyncGetter">Starts the operation. Cancellation is requested when its value is superseded or the binding is removed.</param>
+		/// <param name="listenerCount">The maximum number of observed objects in the source path.</param>
+		/// <param name="subscriber">Reports the observed objects and properties.</param>
+		public TypedBinding(Func<TSource, CancellationToken, Task<TProperty>> asyncGetter, int listenerCount, TypedBindingSubscriber<TSource> subscriber)
+			: this(static _ => (default, false), null, listenerCount, subscriber)
+		{
+			_asyncGetter = asyncGetter ?? throw new ArgumentNullException(nameof(asyncGetter));
+			Mode = BindingMode.OneWay;
+		}
 
 		// Created with the handlers constructor without handlers: nothing describes the path that the getter reads.
 		readonly bool _undescribedPath;
@@ -869,9 +926,42 @@ namespace Microsoft.Maui.Controls.Internals
 			_handlers = other._handlers;
 			_subscriber = other._subscriber;
 			_undescribedPath = other._undescribedPath;
+			_asyncGetter = other._asyncGetter;
+			_contextGetter = other._contextGetter;
+			_asyncSetter = other._asyncSetter;
+			_asyncListenerCount = other._asyncListenerCount;
+			UsesSourceBindingContext = other.UsesSourceBindingContext;
 		}
 
+		/// <summary>Indicates that generated write-back targets the explicit source's current binding context.</summary>
+		public bool UsesSourceBindingContext { get; init; }
+
 		private protected override Type SourceType => typeof(TSource);
+
+		internal override bool IsAsync => _asyncGetter != null || _contextGetter != null;
+
+		internal override BindingMode GetDefaultBindingMode(BindableProperty property)
+			=> IsAsync && _asyncSetter == null ? BindingMode.OneWay : base.GetDefaultBindingMode(property);
+
+		internal override void CancelPendingValue()
+		{
+			_write++;
+			var setter = _pendingSetter;
+			ClearPendingSetter();
+			CancelPendingGetter();
+			if (setter?.Stop() is { } exception && RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while stopping an asynchronous setter: {exception.Message}");
+		}
+
+		void CancelPendingGetter()
+		{
+			var pending = _pendingValue;
+			_pendingValue = null;
+			if (_contextCleanup is { } cleanup)
+				cleanup.Getter = null;
+			if (pending?.Stop() is { } exception && RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while stopping an asynchronous binding: {exception.Message}");
+		}
 
 		internal override BindingBase Clone()
 		{
@@ -921,12 +1011,23 @@ namespace Microsoft.Maui.Controls.Internals
 				isTSource = false;
 			}
 
+			var asyncValue = IsAsync;
 			var mode = BeginApply(sourceObject, isTSource, property, fromTarget, version, out var pathException);
 			if (mode == BindingMode.Default)
 				return;
 
+			if (asyncValue && _asyncSetter == null && mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
+				throw new InvalidOperationException("Asynchronous bindings without a setter support only OneWay and OneTime modes.");
+
 			var needsGetter = (mode == BindingMode.TwoWay && !fromTarget) || mode == BindingMode.OneWay || mode == BindingMode.OneTime;
 			var refresh = needsGetter ? ++_refresh : _refresh;
+			if (needsGetter)
+			{
+				// INPC raised by a pending setter refreshes the getter without cancelling that write.
+				CancelPendingGetter();
+				if (version != _version || refresh != _refresh)
+					return;
+			}
 
 			// Walk the path on every Apply so that intermediate objects that changed are re-subscribed.
 			// The walk is idempotent: a position keeps its subscription while it reports the same object,
@@ -958,7 +1059,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (needsGetter)
 			{
 				// A BindableProperty<TProperty> target with nothing to convert or format takes the value unboxed.
-				if (isTSource && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
+				// Async getters need the object path to start work; async setters need its target-update guard.
+				if (isTSource && !asyncValue && _asyncSetter == null && Converter == null && FallbackValue == null && TargetNullValue == null && StringFormat == null
 					&& property is BindableProperty<TProperty> typedProperty)
 				{
 					ApplyTyped(source, sourceObject, target, typedProperty, specificity, version, refresh, pathException);
@@ -968,6 +1070,18 @@ namespace Microsoft.Maui.Controls.Internals
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
 				bool isSubstitute = true;
+
+				if (asyncValue)
+				{
+					var write = _write;
+					UpdateTarget(value, true, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
+					// A reentrant edit can invalidate this delivery before the first getter starts. Still
+					// establish its dependencies, unless a newer getter has already taken ownership.
+					if (isTSource && version == _version
+						&& (refresh == _refresh || (_contextGetter != null && _pendingValue == null && write != _write)))
+						StartPendingValue(source, sourceObject, target, property, specificity, version, refresh, mode == BindingMode.OneTime);
+					return;
+				}
 
 				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
 				// The getter usually reads the same path, so only its exception is reported and thrown.
@@ -1007,7 +1121,7 @@ namespace Microsoft.Maui.Controls.Internals
 					}
 				}
 
-				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
 				return;
 			}
 
@@ -1015,7 +1129,7 @@ namespace Microsoft.Maui.Controls.Internals
 				ReportPathException(pathException, sourceObject, target, property);
 
 			var needsSetter = (mode == BindingMode.TwoWay && fromTarget) || mode == BindingMode.OneWayToSource;
-			if (needsSetter && _setter != null && isTSource)
+			if (needsSetter && (_setter != null || _asyncSetter != null) && isTSource)
 				UpdateSource(source, sourceObject, target, property, version);
 		}
 
@@ -1076,10 +1190,103 @@ namespace Microsoft.Maui.Controls.Internals
 			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity, refreshOnQueue: coercibleBinding);
 		}
 
+		void StartPendingValue(TSource source, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool oneTime)
+		{
+			// Resolve on the applying thread, before starting work on a pool thread.
+			var dispatcher = target.Dispatcher;
+			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
+			var weakTarget = new WeakReference<BindableObject>(target);
+			var weakSource = new WeakReference<object>(sourceObject);
+			var pending = new AsyncBindingOperation<TProperty>(dispatcher, (operation, result, error) =>
+			{
+				if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
+					|| binding._version != version || binding._refresh != refresh
+					|| !weakTarget.TryGetTarget(out var currentTarget))
+					return;
+
+				weakSource.TryGetTarget(out var currentSource);
+				var value = binding.FallbackValue ?? (binding._hasDefaultValue ? binding._cachedDefaultValue : binding.CacheDefaultValue(currentTarget, property, typeof(TProperty)));
+				bool isSubstitute = true;
+				if (error == null)
+				{
+					try
+					{
+						value = binding.GetSourceValue(result, property.ReturnType, out isSubstitute);
+					}
+					catch (Exception ex)
+					{
+						error = ex;
+					}
+				}
+				if (error != null && RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
+				binding.UpdateTarget(value, isSubstitute, null, currentSource, currentTarget, property, specificity, version, refresh, suppressBindingWriteBack: binding._asyncSetter != null);
+			});
+			_pendingValue = pending;
+			if (_contextGetter != null)
+			{
+				pending.Context = new AsyncBindingContext(_asyncListenerCount, () => DispatchContextChange(null), error => DispatchContextChange(error), !oneTime);
+				if (!oneTime)
+					(_contextCleanup ??= new()).Getter = pending.Context;
+			}
+
+			void DispatchContextChange(Exception error)
+			{
+				dispatcher.DispatchIfRequired(() =>
+				{
+					if (!weakBinding.TryGetTarget(out var binding) || !weakTarget.TryGetTarget(out var currentTarget))
+						return;
+					weakSource.TryGetTarget(out var currentSource);
+					if (error != null)
+					{
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown while observing an asynchronous binding: {error.Message}");
+					}
+					else if (!pending.IsStopped && binding._version == version
+						&& ReferenceEquals(binding._pendingValue, pending) && currentSource != null)
+						binding.ApplyCore(currentSource, currentTarget, property, false, specificity);
+				});
+			}
+			Task<TProperty> task = null;
+			try
+			{
+				if (_contextGetter != null)
+					task = _contextGetter(source, pending.Context, pending.Token);
+				else if (_asyncGetter != null)
+					task = _asyncGetter(source, pending.Token);
+			}
+			catch (Exception ex) when (IsPathException(ex))
+			{
+				pending.Complete();
+				return;
+			}
+			catch (Exception ex)
+			{
+				pending.Fail(ex);
+				return;
+			}
+
+			try
+			{
+				pending.Observe(task);
+			}
+			catch (Exception ex)
+			{
+				if (!pending.IsStopped)
+					pending.Fail(ex);
+				else if (RuntimeFeature.EnableMauiDiagnostics)
+					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while starting an asynchronous binding: {ex.Message}");
+			}
+		}
+
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void UpdateSource(TSource source, object sourceObject, BindableObject target, BindableProperty property, int version)
 		{
+			var write = ++_write;
+			if (_asyncSetter != null && !SupersedePendingWrite(sourceObject, target, property, version, write))
+				return;
+
 			TProperty sourceValue;
 			if (Converter == null && property is BindableProperty<TProperty> typedProperty)
 			{
@@ -1100,6 +1307,15 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 
 				sourceValue = (TProperty)value;
+			}
+
+			if (write != _write)
+				return;
+
+			if (_asyncSetter != null)
+			{
+				StartPendingSetter(source, sourceValue, sourceObject, target, property, version, write);
+				return;
 			}
 
 			try
@@ -1190,6 +1406,97 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			return !described;
+		}
+
+		void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+			=> ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property);
+
+		bool SupersedePendingWrite(object sourceObject, BindableObject target, BindableProperty property, int version, int write)
+		{
+			var previous = _pendingSetter;
+			ClearPendingSetter();
+			if (previous?.Stop() is { } cancellationError)
+				ReportSetterException(cancellationError, sourceObject, target, property);
+			if (version != _version || write != _write)
+				return false;
+
+			++_refresh;
+			// Invalidate the previous result without detaching dependencies that can report source changes during the write.
+			if (_pendingValue?.Context == null)
+				CancelPendingGetter();
+			return version == _version && write == _write;
+		}
+
+		void ClearPendingSetter()
+		{
+			_pendingSetter = null;
+			if (_contextCleanup is { } cleanup)
+				cleanup.Setter = null;
+		}
+
+		void StartPendingSetter(TSource source, TProperty value, object sourceObject, BindableObject target, BindableProperty property, int version, int write)
+		{
+			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
+			var weakTarget = new WeakReference<BindableObject>(target);
+			var weakSource = new WeakReference<object>(sourceObject);
+			var dispatcher = target.Dispatcher;
+			var pending = new AsyncBindingOperation<TProperty>(dispatcher, (operation, _, error) =>
+			{
+				if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
+					|| binding._version != version || binding._write != write || !ReferenceEquals(binding._pendingSetter, operation)
+					|| !weakTarget.TryGetTarget(out var currentTarget))
+					return;
+				binding.ClearPendingSetter();
+				weakSource.TryGetTarget(out var currentSource);
+				if (operation.Context?.Stop() is { } detachError)
+					binding.ReportSetterException(detachError, currentSource, currentTarget, property);
+				if (binding._version != version || binding._write != write)
+					return;
+				if (error != null)
+					binding.ReportSetterException(error, currentSource, currentTarget, property);
+				else if (currentSource != null && binding.GetRealizedMode(property) == BindingMode.TwoWay)
+					binding.Apply();
+			});
+			_pendingSetter = pending;
+			if (UsesSourceBindingContext && sourceObject is BindableObject owner)
+			{
+				var projectedSource = new WeakReference<object>(owner.BindingContext);
+				pending.Context = new AsyncBindingContext(1, () =>
+				{
+					if (weakSource.TryGetTarget(out var currentSource) && currentSource is BindableObject currentOwner
+						&& projectedSource.TryGetTarget(out var previous)
+						&& ReferenceEquals(currentOwner.BindingContext, previous))
+						return;
+
+					dispatcher.DispatchIfRequired(() =>
+					{
+						if (!weakBinding.TryGetTarget(out var binding) || !weakTarget.TryGetTarget(out var currentTarget)
+							|| !ReferenceEquals(binding._pendingSetter, pending))
+							return;
+						binding.ClearPendingSetter();
+						binding._write++;
+						if (pending.Stop() is { } error)
+							binding.ReportSetterException(error, currentSource, currentTarget, property);
+					});
+				}, error =>
+				{
+					if (weakBinding.TryGetTarget(out var binding) && weakTarget.TryGetTarget(out var currentTarget))
+					{
+						weakSource.TryGetTarget(out var currentSource);
+						binding.ReportSetterException(error, currentSource, currentTarget, property);
+					}
+				}, observe: true);
+				(_contextCleanup ??= new()).Setter = pending.Context;
+				pending.Context.Listen(owner, nameof(BindableObject.BindingContext));
+			}
+			try
+			{
+				pending.Observe(_asyncSetter(source, value, pending.Token) ?? Task.CompletedTask);
+			}
+			catch (Exception ex)
+			{
+				pending.Fail(ex);
+			}
 		}
 
 		// A handler is at the position of its index, also when it is null. The walk reaches the position of the first
