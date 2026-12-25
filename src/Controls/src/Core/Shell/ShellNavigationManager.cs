@@ -49,6 +49,13 @@ namespace Microsoft.Maui.Controls
 			ShellNavigationParameters shellNavigationParameters,
 			ShellNavigationRequest navigationRequest)
 		{
+			// The pages and the navigation state of a shell in a window belong to the UI thread
+			if (_shell is { Window: not null, Dispatcher: { IsDispatchRequired: true } dispatcher })
+			{
+				await dispatcher.DispatchAsync(() => GoToAsync(shellNavigationParameters, navigationRequest));
+				return;
+			}
+
 			// check for any pending navigations that need to complete
 			while (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 				await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
