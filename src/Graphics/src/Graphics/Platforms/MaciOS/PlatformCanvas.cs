@@ -20,7 +20,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private bool _antialias = true;
 		private CGContext _context;
-		private CGAffineTransform _baseTransform = CGAffineTransform.MakeIdentity();
 		private readonly Func<CGColorSpace> _getColorspace;
 
 		private Color _fontColor = Colors.Black;
@@ -63,7 +62,6 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.SetStrokeColorSpace(colorspace);
 				}
 				ResetState();
-				CaptureBaseTransform();
 			}
 		}
 
@@ -1120,6 +1118,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
 				attributes.Font = ctFont;
 
+			if (verticalAlignment == VerticalAlignment.Center)
+			{
+				iy += -(float)(ctFont.DescentMetric / 2);
+			}
+			else if (verticalAlignment == VerticalAlignment.Bottom)
+			{
+				iy += -(float)(ctFont.DescentMetric);
+			}
 
 			// Set the horizontal alignment
 			var paragraphSettings = new CTParagraphStyleSettings();
@@ -1324,25 +1330,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
 			_context.ConcatCTM(transform.AsCGAffineTransform());
-		}
-
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			// CoreGraphics only supports concatenating, so apply the difference from the current CTM.
-			var current = _context.GetCTM();
-			var determinant = (double)(current.A * current.D - current.B * current.C);
-			if (determinant == 0)
-			{
-				throw new InvalidOperationException("The current transform is not invertible, so it cannot be replaced.");
-			}
-
-			var target = CGAffineTransform.Multiply(transform.AsCGAffineTransform(), _baseTransform);
-			_context.ConcatCTM(CGAffineTransform.Multiply(target, current.Invert()));
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			_baseTransform = _context?.GetCTM() ?? CGAffineTransform.MakeIdentity();
 		}
 
 		public override void SaveState()
