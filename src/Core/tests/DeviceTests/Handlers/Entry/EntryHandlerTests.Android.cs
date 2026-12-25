@@ -444,6 +444,29 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task InputBorderDrawsWithAnInitiallyInvalidRadialGradientRadius() => InvokeOnMainThreadAsync(() =>
+		{
+			PaintGradientStop[] stops = [new(0, Colors.Red), new(1, Colors.Blue)];
+			var center = new Point(0.5, 0);
+			var entry = new EntryStub { Stroke = new RadialGradientPaint(stops, center, 0), StrokeThickness = 4 };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var native = handler.PlatformView;
+			native.Layout(0, 0, 120, 60);
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(120, 60, global::Android.Graphics.Bitmap.Config.Argb8888!);
+			using var canvas = new global::Android.Graphics.Canvas(bitmap);
+
+			native.Draw(canvas);
+			Assert.Equal(AColor.Blue.ToArgb(), bitmap.GetPixel(60, 1));
+
+			entry.Stroke = new RadialGradientPaint(stops, center, 0.5);
+			handler.UpdateValue(nameof(IInputBorder.Stroke));
+			bitmap.EraseColor(AColor.Transparent);
+			native.Draw(canvas);
+			var gradientStroke = new AColor(bitmap.GetPixel(60, 1));
+			Assert.True(gradientStroke.R > gradientStroke.B);
+		});
+
+		[Fact]
 		public async Task InputBorderKeepsTextClearOfTheStrokeAndRestoresPadding()
 		{
 			var entry = new EntryStub { Text = "Bordered text" };
