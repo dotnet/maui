@@ -380,15 +380,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			view.Parent = parent;
 			var brush = new SolidColorBrush(Colors.Transparent);
 			brush.SetDynamicResource(SolidColorBrush.ColorProperty, "BorderColor");
-
-			view.SetValue(StrokeProperty, brush);
-
 			parent.Resources["BorderColor"] = Colors.Red;
+			view.SetValue(StrokeProperty, brush);
 			Assert.Equal(Colors.Red, brush.Color);
+
+			parent.Resources["BorderColor"] = Colors.Blue;
+			Assert.Equal(Colors.Blue, brush.Color);
 
 			view.SetValue(StrokeProperty, null);
-			parent.Resources["BorderColor"] = Colors.Blue;
-			Assert.Equal(Colors.Red, brush.Color);
+			parent.Resources["BorderColor"] = Colors.Green;
+			Assert.Equal(Colors.Blue, brush.Color);
 		}
 
 		[Fact]

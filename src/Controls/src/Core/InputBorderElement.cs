@@ -113,8 +113,8 @@ namespace Microsoft.Maui.Controls
 			_owner.TrackWeakEventProxy(_proxy);
 			_proxy.Subscribe(stroke, _strokeChanged);
 
-			_owner.RefreshResourcesOnBrushAttachment();
 			_owner.AddResourceScopeChangedListener(stroke.ParentResourcesChangedHandler);
+			_owner.RefreshResourcesOnBrushAttachment();
 		}
 
 		public void Detach()
