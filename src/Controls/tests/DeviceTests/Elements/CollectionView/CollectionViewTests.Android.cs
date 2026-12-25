@@ -14010,6 +14010,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task GridKeepScrollOffsetRemapsPendingAnchorOnMove()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<int>(Enumerable.Range(0, 200));
+			var collectionView = CreateKeepScrollOffsetGrid(items, 2, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var layoutManager = (GridLayoutManager)recyclerView.GetLayoutManager();
+				await AssertEventually(() => recyclerView.ChildCount > 0);
+
+				collectionView.ScrollTo(40, position: ScrollToPosition.Start, animate: false);
+				await AssertEventually(() => layoutManager.FindFirstVisibleItemPosition() == 40);
+				var top = layoutManager.GetDecoratedTop(layoutManager.FindViewByPosition(40));
+
+				items.Insert(0, -1);
+				items.Insert(0, -2);
+				items.Move(0, 100);
+
+				await AssertEventually(() => !recyclerView.IsLayoutRequested
+					&& layoutManager.FindViewByPosition(41) is { } anchor
+					&& layoutManager.GetDecoratedTop(anchor) == top);
+			});
+		}
+
+		[Fact]
 		public async Task GridKeepScrollOffsetShowsNewColumnAtHorizontalRtlStart()
 		{
 			SetupBuilder();

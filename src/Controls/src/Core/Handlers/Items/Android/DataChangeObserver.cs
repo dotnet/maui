@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		IntPtr _adapter;
 		readonly Action<bool> _onDataChange;
 		readonly Action<int, int> _onItemCountChange;
+		readonly Action<int, int, int> _onItemMove;
 
 		public bool Observing { get; private set; }
 
@@ -19,9 +20,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_onDataChange = onDataChange;
 		}
 
-		public DataChangeObserver(Action<bool> onDataChange, Action<int, int> onItemCountChange) : this(onDataChange)
+		public DataChangeObserver(Action<bool> onDataChange, Action<int, int> onItemCountChange, Action<int, int, int> onItemMove) : this(onDataChange)
 		{
 			_onItemCountChange = onItemCountChange;
+			_onItemMove = onItemMove;
 		}
 
 		public void Start(Adapter adapter)
@@ -83,6 +85,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount)
 		{
 			base.OnItemRangeMoved(fromPosition, toPosition, itemCount);
+			_onItemMove?.Invoke(fromPosition, toPosition, itemCount);
 			_onDataChange?.Invoke(false);
 		}
 

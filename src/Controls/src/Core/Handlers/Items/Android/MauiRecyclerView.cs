@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CreateAdapter = getAdapter ?? throw new ArgumentNullException(nameof(getAdapter));
 
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
-			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate, KeepGridAnchor);
+			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate, KeepGridAnchor, RemapPendingGridAnchor);
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}
@@ -1290,6 +1290,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_gridAnchorPosition += itemCountChange;
 			QueueGridAnchor(gridLayoutManager, _gridAnchorPosition, _gridAnchorOffset);
+		}
+
+		void RemapPendingGridAnchor(int fromPosition, int toPosition, int itemCount)
+		{
+			if (!_hasGridAnchor || !_gridAnchorLayoutPending || fromPosition == toPosition
+				|| ItemsView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset
+				|| GetLayoutManager() is not GridLayoutManager layoutManager)
+			{
+				return;
+			}
+
+			var position = _gridAnchorPosition;
+			if (position >= fromPosition && position < fromPosition + itemCount)
+			{
+				position = toPosition + (position - fromPosition);
+			}
+			else
+			{
+				if (position >= fromPosition + itemCount)
+					position -= itemCount;
+				if (position >= toPosition)
+					position += itemCount;
+			}
+
+			if (position != _gridAnchorPosition)
+			{
+				_gridAnchorPosition = position;
+				QueueGridAnchor(layoutManager, position, _gridAnchorOffset);
+			}
 		}
 
 		void QueueGridAnchor(GridLayoutManager gridLayoutManager, int position, int offset)
