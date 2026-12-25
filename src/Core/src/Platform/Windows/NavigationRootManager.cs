@@ -237,6 +237,20 @@ namespace Microsoft.Maui.Platform
 		void UpdateWindowTitleForeground()
 		{
 			VisualStateManager.GoToState(_rootView, _isWindowActive ? "WindowActivated" : "WindowDeactivated", false);
+
+			// The root theme event can run before WinUI refreshes the container's theme resource.
+			if (!_rootView.DispatcherQueue.TryEnqueue(SyncWindowTitleForeground))
+			{
+				System.Diagnostics.Debug.WriteLine("Could not queue the window title foreground refresh.");
+			}
+		}
+
+		void SyncWindowTitleForeground()
+		{
+			if (!_disconnected)
+			{
+				_rootView.SyncWindowTitleForeground();
+			}
 		}
 	}
 }
