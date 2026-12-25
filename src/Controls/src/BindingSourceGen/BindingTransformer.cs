@@ -22,16 +22,13 @@ public class ReferenceTypesConditionalAccessTransformer : IBindingInvocationTran
 			var sourceIsReferenceType = newPath.Count == 0 && !BindingInvocationDescription.SourceType.IsValueType;
 			var previousPartIsReferenceType = newPath.Count > 0 && PreviousPartIsReferenceType(newPath.Last());
 
-			if (pathPart is not MemberAccess && pathPart is not IndexAccess && pathPart is not MethodCall && pathPart is not AttachedPropertyAccess)
+			if (pathPart is not MemberAccess && pathPart is not IndexAccess)
 			{
 				newPath.Add(pathPart);
 			}
 			else if (sourceIsReferenceType || previousPartIsReferenceType)
 			{
-				newPath.Add(new ConditionalAccess(pathPart)
-				{
-					DeferSyntheticIndexCheck = pathPart is IndexAccess { UserDefinedConversionType: not null },
-				});
+				newPath.Add(new ConditionalAccess(pathPart));
 			}
 			else
 			{
@@ -46,8 +43,6 @@ public class ReferenceTypesConditionalAccessTransformer : IBindingInvocationTran
 			{
 				MemberAccess memberAccess => !memberAccess.IsValueType,
 				IndexAccess indexAccess => !indexAccess.IsValueType,
-				MethodCall method => !method.ResultType.IsValueType,
-				AttachedPropertyAccess attached => !attached.PropertyType.IsValueType,
 				ConditionalAccess { Part: var inner } => PreviousPartIsReferenceType(inner),
 				_ => false,
 			};
