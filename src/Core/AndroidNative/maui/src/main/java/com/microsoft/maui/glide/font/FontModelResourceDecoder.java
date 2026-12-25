@@ -35,18 +35,6 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
     @Nullable
     @Override
     public Resource<Bitmap> decode(@NonNull FontModel model, int width, int height, @NonNull Options options) {
-        Bitmap bmp = drawGlyph(model);
-
-        if (logger.isVerboseLoggable) logger.v(model.toString());
-
-        return new BitmapResource(bmp, bitmapPool);
-    }
-
-    /**
-     * Draws the glyph of the model into a new bitmap that is just large enough to hold it.
-     */
-    @NonNull
-    public static Bitmap drawGlyph(@NonNull FontModel model) {
         Paint paint = new Paint();
         paint.setTextSize(model.getTextSize());
         paint.setAntiAlias(true);
@@ -63,11 +51,14 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
         float baseline = (int)(-paint.ascent() + .5f);
         int paintHeight = (int)(baseline + paint.descent() + .5f);
 
-        Bitmap bmp = Bitmap.createBitmap(paintWidth, paintHeight, Bitmap.Config.ARGB_8888);
+
+        Bitmap bmp = bitmapPool.get(paintWidth, paintHeight, Bitmap.Config.ARGB_8888);
 
         Canvas canvas = new Canvas(bmp);
         canvas.drawText(model.getGlyph(), 0, baseline, paint);
 
-        return bmp;
+        if (logger.isVerboseLoggable) logger.v(model.toString());
+
+        return new BitmapResource(bmp, bitmapPool);
     }
 }

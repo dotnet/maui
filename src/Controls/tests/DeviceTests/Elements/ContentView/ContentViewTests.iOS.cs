@@ -1,9 +1,12 @@
 ﻿using System.Threading.Tasks;
+using CoreGraphics;
+using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
-using Foundation;
 using UIKit;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -190,6 +193,130 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Equal(100, updatedSize.Width);
 			Assert.Equal(300, updatedSize.Height);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task CollapsedOverlayContentRespectsInputTransparency(bool inputTransparent, bool withClip)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Button, ButtonHandler>();
+				handlers.AddHandler<ContentView, ContentViewHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var bottomButton = new Button { Text = "Bottom" };
+				var topButton = new Button { Text = "Top", HeightRequest = 100 };
+				var overlayContent = new Grid
+				{
+					InputTransparent = inputTransparent,
+					CascadeInputTransparent = false,
+					Children = { new Grid { Children = { new ScrollView { Content = topButton } } } }
+				};
+				var overlay = new ContentView { Content = overlayContent };
+				var frame = new Rect(0, 0, 200, 200);
+				if (withClip)
+				{
+					overlay.Clip = new RectangleGeometry { Rect = frame };
+				}
+
+				var root = new Grid
+				{
+					Children =
+					{
+						new ContentView { Content = new Grid { Children = { bottomButton } } },
+						overlay
+					}
+				};
+				var handler = CreateHandler<LayoutHandler>(root);
+				var platformRoot = handler.PlatformView;
+
+				void Layout()
+				{
+					handler.VirtualView.Measure(frame.Width, frame.Height);
+					handler.VirtualView.Arrange(frame);
+					platformRoot.LayoutIfNeeded();
+				}
+
+				Layout();
+				var platformTopButton = Assert.IsType<ButtonHandler>(topButton.Handler).PlatformView;
+				var platformBottomButton = Assert.IsType<ButtonHandler>(bottomButton.Handler).PlatformView;
+				var point = new CGPoint(100, 50);
+				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
+
+				overlayContent.IsVisible = false;
+				Layout();
+				var overlayHandler = Assert.IsType<ContentViewHandler>(overlay.Handler);
+				var platformOverlay = overlayHandler.PlatformView;
+				if (withClip)
+				{
+					Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+				}
+				Assert.Same(inputTransparent ? platformBottomButton : platformOverlay, platformRoot.HitTest(point, null));
+
+				overlayContent.InputTransparent = !inputTransparent;
+				Assert.Same(inputTransparent ? platformOverlay : platformBottomButton, platformRoot.HitTest(point, null));
+				overlayContent.InputTransparent = inputTransparent;
+
+				using var tap = new UITapGestureRecognizer(static () => { });
+				platformOverlay.AddGestureRecognizer(tap);
+				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
+				platformOverlay.RemoveGestureRecognizer(tap);
+
+				if (withClip)
+				{
+					var wrapper = Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+					overlayContent.InputTransparent = true;
+					wrapper.AddGestureRecognizer(tap);
+					Assert.Same(wrapper, platformRoot.HitTest(point, null));
+					wrapper.RemoveGestureRecognizer(tap);
+					overlayContent.InputTransparent = inputTransparent;
+				}
+
+				overlayContent.IsVisible = true;
+				Layout();
+				Assert.Same(platformTopButton, platformRoot.HitTest(point, null));
+
+				overlayContent.Children.Clear();
+				overlayContent.InputTransparent = true;
+				Layout();
+				Assert.Same(platformOverlay, platformRoot.HitTest(point, null));
+
+				if (withClip)
+				{
+					overlayContent.InputTransparent = true;
+					overlayContent.IsVisible = false;
+					Layout();
+					Assert.Same(platformBottomButton, platformRoot.HitTest(point, null));
+
+					var wrapper = Assert.IsType<WrapperView>(overlayHandler.ContainerView);
+					var originalRetention = RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled;
+					RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled = true;
+					try
+					{
+						overlay.Clip = null;
+						Layout();
+						Assert.Same(wrapper, overlayHandler.ContainerView);
+						Assert.Null(wrapper.Clip);
+						Assert.Same(platformBottomButton, platformRoot.HitTest(point, null));
+
+						wrapper.AddGestureRecognizer(tap);
+						Assert.Same(wrapper, platformRoot.HitTest(point, null));
+						wrapper.RemoveGestureRecognizer(tap);
+					}
+					finally
+					{
+						RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled = originalRetention;
+					}
+				}
+			});
 		}
 
 		[Fact]
