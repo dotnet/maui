@@ -555,6 +555,27 @@ namespace Microsoft.Maui.Controls
 
 		bool IsHorizontalMainAxis => Direction is FlexDirection.Row or FlexDirection.RowReverse;
 
+		internal override Rect ComputeArrangeFrame(Rect bounds)
+		{
+			if (Parent is not FlexLayout parent ||
+				parent._layoutManager is not FlexLayoutManager ||
+				_root is not { Position: Flex.Position.Relative, Shrink: > 0 } item ||
+				item.Parent != parent._root)
+			{
+				return base.ComputeArrangeFrame(bounds);
+			}
+
+			// A handler can report the explicit request even when flex assigned a smaller slot.
+			// Limit the size used for alignment without losing the measured size for a later arrange.
+			var desiredSize = ((IView)this).DesiredSize;
+			if (parent.IsHorizontalMainAxis)
+				desiredSize.Width = Math.Min(desiredSize.Width, Math.Max(bounds.Width, Margin.HorizontalThickness));
+			else
+				desiredSize.Height = Math.Min(desiredSize.Height, Math.Max(bounds.Height, Margin.VerticalThickness));
+
+			return this.ComputeFrame(bounds, desiredSize);
+		}
+
 		void AddFlexItem(int index, IView child)
 		{
 			if (_root == null)

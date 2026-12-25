@@ -2197,10 +2197,12 @@ namespace Microsoft.Maui.Controls
 			if (Parent is Layout layout)
 				layout.AdjustLargeTitleScrollBounds(this, ref bounds);
 #endif
-			Frame = this.ComputeFrame(bounds);
+			Frame = ComputeArrangeFrame(bounds);
 			Handler?.PlatformArrange(Frame);
 			return Frame.Size;
 		}
+
+		internal virtual Rect ComputeArrangeFrame(Rect bounds) => this.ComputeFrame(bounds);
 
 		/// <summary>
 		/// Updates the bounds of the element during the layout cycle.
