@@ -76,6 +76,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingFooterAfterUnpublishedListAppendRebuildsAdapter()
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 40).ToList();
+			var collectionView = new CollectionView
+			{
+				Footer = "Loading",
+				ItemsSource = items,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(40));
+
+				using var removals = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					items.Add(40);
+					collectionView.Footer = null;
+
+					Assert.Empty(removals.Removals);
+					var updatedAdapter = recyclerView.GetAdapter();
+					Assert.NotSame(adapter, updatedAdapter);
+					Assert.Equal(41, updatedAdapter.ItemCount);
+					Assert.NotEqual(ItemViewType.Footer, updatedAdapter.GetItemViewType(40));
+				}
+				finally
+				{
+					if (ReferenceEquals(adapter, recyclerView.GetAdapter()))
+						adapter.UnregisterAdapterDataObserver(removals);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ClearingFooterBeforeObservableEnumerableAppendIsPublishedRebuildsAdapter()
 		{
 			SetupBuilder();

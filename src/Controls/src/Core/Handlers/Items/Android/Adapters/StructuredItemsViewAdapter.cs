@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		where TItemsViewSource : IItemsViewSource
 	{
 		Size? _size;
+		readonly int? _unobservedListItemCount;
 
 		// I'm storing this here because in the children I'm using a weakreference and
 		// I don't want this action to get GC'd
@@ -34,6 +35,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			UpdateHasHeader();
 			UpdateHasFooter();
+
+			if (itemsView.ItemsSource is IList list and not INotifyCollectionChanged)
+				_unobservedListItemCount = list.Count;
 		}
 
 		protected override void ItemsViewPropertyChanged(object sender, PropertyChangedEventArgs property)
@@ -102,6 +106,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Observable non-list sources are read live and may have changed before notifying the adapter.
 			if (ItemsView.ItemsSource is INotifyCollectionChanged and not IList)
+				return false;
+
+			// A live non-observable list can change without publishing new row positions.
+			if (_unobservedListItemCount is int publishedCount && ItemsView.ItemsSource is IList list && list.Count != publishedCount)
 				return false;
 
 			// A SimpleViewHolder is created with the footer content and cannot bind a new footer.
