@@ -24,6 +24,23 @@ namespace Microsoft.Maui.DeviceTests
 		const string UnsetStrokeKey = "TextControlBorderBrushDisabled";
 
 		[Fact]
+		public Task InputBorderGradientSkipsUnresolvedStops() => InvokeOnMainThreadAsync(() =>
+		{
+			var entry = new EntryStub
+			{
+				Stroke = new LinearGradientPaint(
+					[new(0, Colors.Red), new(0.5f, null), new(1, Colors.Blue)],
+					new Point(0, 0), new Point(1, 0))
+			};
+			var native = CreateHandler<EntryHandler>(entry).PlatformView;
+
+			var brush = Assert.IsType<LinearGradientBrush>(native.Resources[NativeStrokeKey]);
+			Assert.Collection(brush.GradientStops,
+				stop => Assert.Equal(Colors.Red.ToWindowsColor(), stop.Color),
+				stop => Assert.Equal(Colors.Blue.ToWindowsColor(), stop.Color));
+		});
+
+		[Fact]
 		public Task InputBorderPreservesAndRestoresNativeResourcesAndRadius() => InvokeOnMainThreadAsync(() =>
 		{
 			var entry = new EntryStub();
@@ -63,7 +80,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class NativeBorderEntryHandler : EntryHandler
 		{
-			public SolidColorBrush OriginalBrush { get; } = new(Colors.Blue.ToPlatform());
+			public SolidColorBrush OriginalBrush { get; } = new(Colors.Blue.ToWindowsColor());
 
 			protected override TextBox CreatePlatformView()
 			{

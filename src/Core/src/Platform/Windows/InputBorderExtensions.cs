@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Platform
 			if (keys is null)
 				return;
 
-			var brush = border.GetStroke()?.ToPlatform();
+			var brush = border.GetDrawableStroke()?.ToPlatform();
 			var state = GetState(platformView, brush is not null);
 
 			if (state is null)
