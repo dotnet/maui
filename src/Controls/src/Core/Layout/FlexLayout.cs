@@ -502,21 +502,79 @@ namespace Microsoft.Maui.Controls
 		// And we need to disable the public API analyzer briefly, because it doesn't understand hiding.
 		new public Graphics.Size CrossPlatformMeasure(double widthConstraint, double heightConstraint)
 		{
-			if (_root == null)
+			if (_root is null)
+			{
 				return Graphics.Size.Zero;
+			}
 
 			var layoutManager = _layoutManager ??= CreateLayoutManager();
 
+			Graphics.Size result;
 			InMeasureMode = true;
-			var result = layoutManager.Measure(widthConstraint, heightConstraint);
-			InMeasureMode = false;
+			try
+			{
+				result = layoutManager.Measure(widthConstraint, heightConstraint);
+			}
+			finally
+			{
+				InMeasureMode = false;
+			}
+
+			MeasureNestedFlexLayouts();
 
 			return result;
+		}
+
+		void MeasureNestedFlexLayouts()
+		{
+			if (_root is not { } root)
+			{
+				return;
+			}
+
+			var itemBounds = (IFlexLayoutItemBounds)this;
+			for (int i = 0; i < Count; i++)
+			{
+				var child = this[i];
+				if (child is not FlexLayout nested || nested._root?.Parent != root || !nested.IsVisible)
+				{
+					continue;
+				}
+
+				// The engine lays out the nested item's children but does not measure the view
+				// itself. Use the same bounds as Arrange once flex sizing is done.
+				var bounds = itemBounds.GetFlexItemBounds(child);
+				var margin = child.Margin;
+				child.Measure(
+					Math.Max(bounds.Width, margin.HorizontalThickness),
+					Math.Max(bounds.Height, margin.VerticalThickness));
+			}
 		}
 
 		internal bool InMeasureMode { get; set; }
 
 		bool IsHorizontalMainAxis => Direction is FlexDirection.Row or FlexDirection.RowReverse;
+
+		internal override Rect ComputeArrangeFrame(Rect bounds)
+		{
+			if (Parent is not FlexLayout parent ||
+				parent._layoutManager is not FlexLayoutManager ||
+				_root is not { Position: Flex.Position.Relative, Shrink: > 0 } item ||
+				item.Parent != parent._root)
+			{
+				return base.ComputeArrangeFrame(bounds);
+			}
+
+			// A handler can report the explicit request even when flex assigned a smaller slot.
+			// Limit the size used for alignment without losing the measured size for a later arrange.
+			var desiredSize = ((IView)this).DesiredSize;
+			if (parent.IsHorizontalMainAxis)
+				desiredSize.Width = Math.Min(desiredSize.Width, Math.Max(bounds.Width, Margin.HorizontalThickness));
+			else
+				desiredSize.Height = Math.Min(desiredSize.Height, Math.Max(bounds.Height, Margin.VerticalThickness));
+
+			return this.ComputeFrame(bounds, desiredSize);
+		}
 
 		void AddFlexItem(int index, IView child)
 		{
@@ -694,7 +752,9 @@ namespace Microsoft.Maui.Controls
 
 		Graphics.Rect IFlexLayoutItemBounds.GetFlexItemBounds(IView view)
 		{
-			if (_root?.UseExplicitContentSize != true)
+			bool isNestedFlexLayout = view is FlexLayout;
+			// Nested layouts have no self-sizing callback to include margins in the frame.
+			if (_root is null || (!_root.UseExplicitContentSize && !isNestedFlexLayout))
 			{
 				return ((IFlexLayout)this).GetFlexFrame(view);
 			}
@@ -708,27 +768,34 @@ namespace Microsoft.Maui.Controls
 			// Through the interface, so a subclass that re-implements GetFlexFrame is still honored
 			var bounds = ((IFlexLayout)this).GetFlexFrame(view);
 
-			// An absolutely positioned item is placed without its margins
-			if (item.Position == Flex.Position.Absolute)
+			bool isAbsolute = item.Position == Flex.Position.Absolute;
+			if (isAbsolute && !isNestedFlexLayout)
 			{
 				return bounds;
 			}
 
-			// A content-sized engine frame starts after the leading margin.
-			// IView.Arrange expects bounds that include the margins.
-			bool useMainAxisContentSize = item.UsesContentSizeOnWrappingMainAxis;
+			// Measure and arrange use the same margin-inclusive bounds. An in-flow content-sized frame
+			// already starts after the leading margin, while an absolute frame does not.
+			// A wrapped item's automatic cross size comes from the full line size instead.
+			// Use the mode that produced the frame: unbounded main-axis layout disables wrapping temporarily.
+			bool isInFlowNestedFlexLayout = isNestedFlexLayout && !isAbsolute;
+			bool useMainAxisContentSize = isInFlowNestedFlexLayout || item.UsesContentSizeOnWrappingMainAxis;
+			bool useCrossAxisContentSize = isInFlowNestedFlexLayout && !_root.LaidOutWithWrap;
 			bool mainAxisIsHorizontal = IsHorizontalMainAxis;
-			if (!float.IsNaN(item.Width) || (useMainAxisContentSize && mainAxisIsHorizontal))
+			bool widthIsContentSize = !float.IsNaN(item.Width) || (mainAxisIsHorizontal ? useMainAxisContentSize : useCrossAxisContentSize);
+			bool heightIsContentSize = !float.IsNaN(item.Height) || (mainAxisIsHorizontal ? useCrossAxisContentSize : useMainAxisContentSize);
+			if (!isAbsolute)
 			{
-				bounds.X -= item.MarginLeft;
-				bounds.Width += item.MarginLeft + item.MarginRight;
+				if (widthIsContentSize || isInFlowNestedFlexLayout)
+					bounds.X -= item.MarginLeft;
+				if (heightIsContentSize || isInFlowNestedFlexLayout)
+					bounds.Y -= item.MarginTop;
 			}
 
-			if (!float.IsNaN(item.Height) || (useMainAxisContentSize && !mainAxisIsHorizontal))
-			{
-				bounds.Y -= item.MarginTop;
+			if (widthIsContentSize)
+				bounds.Width += item.MarginLeft + item.MarginRight;
+			if (heightIsContentSize)
 				bounds.Height += item.MarginTop + item.MarginBottom;
-			}
 
 			return bounds;
 		}

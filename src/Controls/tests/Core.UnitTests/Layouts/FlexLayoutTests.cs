@@ -1435,8 +1435,295 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			_ = flexLayout.CrossPlatformMeasure(200, 200);
 			flexLayout.CrossPlatformArrange(new Rect(0, 0, 200, 200));
 
-			// A nested FlexLayout is not measured by its parent, so only check its position
 			Assert.Equal(new Point(20, 10), nested.Frame.Location);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitAbsoluteNestedFlexLayoutWithLeadingMarginsKeepsItsOrigin(bool useExplicitContentSizing)
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Position = FlexPosition.Absolute,
+				WidthRequest = 80,
+				HeightRequest = 40,
+				Margin = new Thickness(20, 10, 0, 0),
+				Handler = handler
+			};
+			if (useExplicitContentSizing)
+			{
+				AttachWithExplicitContentSizing(root, outer);
+				AttachWithExplicitContentSizing(outer, nested);
+			}
+			else
+			{
+				root.Add(outer);
+				outer.Add(nested);
+			}
+
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(_ => nested.CrossPlatformMeasure(80, 40));
+
+			var measured = outer.CrossPlatformMeasure(double.PositiveInfinity, 200);
+			outer.CrossPlatformArrange(new Rect(Point.Zero, measured));
+
+			Assert.Equal(new Rect(20, 10, 80, 40), nested.Frame);
+			Assert.Equal(new Size(100, 50), measured);
+			handler.Received(1).GetDesiredSize(80, 40);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void ExplicitNestedFlexLayoutArrangesAtItsMeasuredSize(bool useStartOptions, bool useMargins)
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			if (useMargins)
+				AttachWithExplicitContentSizing(root, outer);
+			else
+				root.Add(outer);
+
+			outer.Add(new FixedSizeLabel(60, 40));
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { WidthRequest = 80, HeightRequest = 40, Handler = handler };
+			if (useStartOptions)
+			{
+				nested.HorizontalOptions = LayoutOptions.Start;
+				nested.VerticalOptions = LayoutOptions.Start;
+			}
+
+			if (useMargins)
+			{
+				nested.Margin = new Thickness(10, 5);
+				AttachWithExplicitContentSizing(outer, nested);
+			}
+			else
+			{
+				outer.Add(nested);
+			}
+
+			handler.GetDesiredSize(80, 40).Returns(_ => nested.CrossPlatformMeasure(80, 40));
+
+			outer.CrossPlatformMeasure(240, 80);
+			((IFlexLayout)outer).CrossPlatformArrange(new Rect(0, 0, 240, 80));
+
+			Assert.Equal(useMargins ? new Size(100, 50) : new Size(80, 40), ((IView)nested).DesiredSize);
+			Assert.Equal(useMargins ? new Rect(70, 5, 80, 40) : new Rect(60, 0, 80, 40), nested.Frame);
+		}
+
+		[Fact]
+		public void ExplicitNestedFlexLayoutWithLeadingMarginFitsLegacySlot()
+		{
+			var outer = new FlexLayout { IsClippedToBounds = true };
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				WidthRequest = 80,
+				HeightRequest = 40,
+				Margin = new Thickness(20, 10, 0, 0),
+				Handler = handler
+			};
+			outer.Add(nested);
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(_ => nested.CrossPlatformMeasure(80, 40));
+
+			outer.CrossPlatformMeasure(100, 50);
+			((IFlexLayout)outer).CrossPlatformArrange(new Rect(0, 0, 100, 50));
+
+			Assert.Equal(new Rect(20, 10, 80, 40), nested.Frame);
+			handler.Received(1).GetDesiredSize(80, 40);
+		}
+
+		[Fact]
+		public void BasisSizedNestedFlexLayoutWithLeadingMarginFitsItsSlot()
+		{
+			var outer = new FlexLayout();
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				HorizontalOptions = LayoutOptions.Start,
+				IsClippedToBounds = true,
+				Margin = new Thickness(10, 0, 0, 0),
+				Handler = handler
+			};
+			nested.Add(new FixedSizeLabel(90, 40));
+			FlexLayout.SetBasis(nested, new FlexBasis(100));
+			outer.Add(nested);
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => nested.CrossPlatformMeasure(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+
+			outer.CrossPlatformMeasure(120, 40);
+			((IFlexLayout)outer).CrossPlatformArrange(new Rect(0, 0, 120, 40));
+
+			Assert.Equal(new Rect(10, 0, 90, 40), nested.Frame);
+			handler.Received(1).GetDesiredSize(90, 40);
+		}
+
+		[Fact]
+		public void GrowingAndStretchingNestedFlexLayoutWithMarginsFitsItsSlot()
+		{
+			var outer = new FlexLayout();
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				IsClippedToBounds = true,
+				Margin = new Thickness(10, 5, 0, 0),
+				Handler = handler
+			};
+			nested.Add(new FixedSizeLabel(90, 45));
+			FlexLayout.SetGrow(nested, 1);
+			outer.Add(nested);
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => nested.CrossPlatformMeasure(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+
+			outer.CrossPlatformMeasure(100, 50);
+			((IFlexLayout)outer).CrossPlatformArrange(new Rect(0, 0, 100, 50));
+
+			Assert.Equal(new Rect(10, 5, 90, 45), nested.Frame);
+			handler.Received(1).GetDesiredSize(90, 45);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WrappingNestedFlexLayoutWithLeadingCrossAxisMarginFitsItsLine(bool isColumn)
+		{
+			var outer = new FlexLayout
+			{
+				Direction = isColumn ? FlexDirection.Column : FlexDirection.Row,
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				IsClippedToBounds = true
+			};
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Margin = isColumn ? new Thickness(10, 0, 0, 0) : new Thickness(0, 10, 0, 0),
+				Handler = handler
+			};
+			FlexLayout.SetBasis(nested, new FlexBasis(60));
+			outer.Add(nested);
+			outer.Add(isColumn
+				? new FixedSizeLabel(50, 40) { WidthRequest = 50, HeightRequest = 40 }
+				: new FixedSizeLabel(40, 50) { WidthRequest = 40, HeightRequest = 50 });
+
+			var available = isColumn ? new Size(50, 120) : new Size(120, 50);
+			var measured = outer.CrossPlatformMeasure(
+				isColumn ? double.PositiveInfinity : available.Width,
+				isColumn ? available.Height : double.PositiveInfinity);
+			outer.CrossPlatformArrange(new Rect(Point.Zero, available));
+
+			Assert.Equal(isColumn ? new Rect(10, 0, 40, 60) : new Rect(0, 10, 60, 40), nested.Frame);
+			Assert.Equal(isColumn ? new Size(50, 100) : new Size(100, 50), measured);
+			handler.Received(1).GetDesiredSize(isColumn ? 40 : 60, isColumn ? 60 : 40);
+		}
+
+		[Fact]
+		public void WrappingNestedFlexLayoutMeasuresWithFullCrossAxisSpaceWhenMainAxisIsUnbounded()
+		{
+			var outer = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				IsClippedToBounds = true
+			};
+			new Grid().Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { Margin = new Thickness(0, 10, 0, 0), Handler = handler };
+			FlexLayout.SetBasis(nested, new FlexBasis(60));
+			outer.Add(nested);
+			outer.Add(new FixedSizeLabel(40, 50) { WidthRequest = 40, HeightRequest = 50 });
+
+			outer.CrossPlatformMeasure(double.PositiveInfinity, 50);
+			outer.CrossPlatformArrange(new Rect(0, 0, 120, 50));
+
+			handler.Received(1).GetDesiredSize(60, 40);
+			Assert.Equal(new Rect(0, 10, 60, 40), nested.Frame);
+		}
+
+		[Fact]
+		public void ShrinkingNestedFlexLayoutArrangesWithinItsSlot()
+		{
+			var outer = new FlexLayout();
+			new Grid().Add(outer);
+
+			var fixedItem = new FixedSizeLabel(100, 40) { WidthRequest = 100 };
+			FlexLayout.SetShrink(fixedItem, 0);
+			outer.Add(fixedItem);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { WidthRequest = 80, HeightRequest = 40, Handler = handler };
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(new Size(80, 40));
+			outer.Add(nested);
+
+			outer.CrossPlatformMeasure(140, 40);
+			outer.CrossPlatformArrange(new Rect(0, 0, 140, 40));
+
+			handler.Received(1).GetDesiredSize(40, 40);
+			Assert.Equal(new Rect(100, 0, 40, 40), nested.Frame);
+
+			outer.CrossPlatformArrange(new Rect(0, 0, 180, 40));
+			Assert.Equal(new Rect(100, 0, 80, 40), nested.Frame);
+		}
+
+		[Fact]
+		public void GrowingNestedFlexLayoutIsMeasuredAgainAtItsUnchangedSlot()
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			root.Add(outer);
+			outer.Add(new FixedSizeLabel(60, 40));
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { Handler = handler };
+			FlexLayout.SetGrow(nested, 1);
+			outer.Add(nested);
+			handler.GetDesiredSize(180, 40).Returns(_ => nested.CrossPlatformMeasure(180, 40));
+
+			outer.CrossPlatformMeasure(240, 40);
+			nested.Add(new FixedSizeLabel(50, 20));
+			outer.CrossPlatformMeasure(240, 40);
+
+			handler.Received(2).GetDesiredSize(180, 40);
+			Assert.Equal(50, ((IView)nested).DesiredSize.Width);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void UnsizedAbsoluteNestedFlexLayoutIsMeasuredOnlyWhenVisible(bool isVisible)
+		{
+			var root = new Grid();
+			var outer = new FlexLayout();
+			root.Add(outer);
+
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout { IsVisible = isVisible, Handler = handler };
+			outer.Add(nested);
+			nested.Position = FlexPosition.Absolute;
+
+			outer.CrossPlatformMeasure(240, 40);
+
+			if (isVisible)
+				handler.Received(1).GetDesiredSize(0, 0);
+			else
+				handler.DidNotReceive().GetDesiredSize(Arg.Any<double>(), Arg.Any<double>());
 		}
 
 		[Fact]
