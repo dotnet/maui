@@ -19,6 +19,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_titleBarContent != value)
 			{
 				_titleBarContent = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -40,6 +41,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				{
 					TitleBarContent = null;
 				}
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -53,7 +55,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_isSearchBarChecked != value)
 			{
 				_isSearchBarChecked = value;
-
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -67,6 +69,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_isHorizontalStackLayoutChecked != value)
 			{
 				_isHorizontalStackLayoutChecked = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -80,6 +83,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_isGridWithProgressBarChecked != value)
 			{
 				_isGridWithProgressBarChecked = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -172,6 +176,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_foregroundColor != value)
 			{
 				_foregroundColor = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -184,6 +189,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_icon != value)
 			{
 				_icon = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -192,7 +198,14 @@ public class TitleBarViewModel : INotifyPropertyChanged
 	public Color Color
 	{
 		get => _color;
-		set { _color = value; }
+		set
+		{
+			if (_color != value)
+			{
+				_color = value;
+				OnPropertyChanged();
+			}
+		}
 	}
 
 	private bool _isRedChecked = false;
@@ -206,6 +219,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				_isRedChecked = value;
 				if (value && ShowBackgroundColor) // Check if ShowBackgroundColor is true
 					Color = Colors.Red;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -221,6 +235,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				_isOrangeChecked = value;
 				if (value && ShowBackgroundColor)
 					Color = Colors.Orange;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -234,6 +249,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_isVisible != value)
 			{
 				_isVisible = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -247,6 +263,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_flowDirection != value)
 			{
 				_flowDirection = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -268,6 +285,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 					Margin = new Thickness(10, 0),
 					VerticalOptions = LayoutOptions.Center
 				} : null;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -281,6 +299,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_leadingContent != value)
 			{
 				_leadingContent = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -293,6 +312,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			if (_trailingContent != value)
 			{
 				_trailingContent = value;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -312,7 +332,9 @@ public class TitleBarViewModel : INotifyPropertyChanged
 					CornerRadius = 5,
 					Margin = new Thickness(10, 0),
 					HeightRequest = 60,
+					WidthRequest = 60,
 				} : null;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -358,6 +380,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				_showForegroundColor = value;
 				ForegroundColor = _showForegroundColor ? Colors.Black : Colors.Black;
 				IsWhiteForegroundChecked = false;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -373,6 +396,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				_isWhiteForegroundChecked = value;
 				if (value && ShowForegroundColor)
 					ForegroundColor = Colors.White;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -387,6 +411,7 @@ public class TitleBarViewModel : INotifyPropertyChanged
 			{
 				_showIcon = value;
 				Icon = _showIcon ? ImageSource.FromFile("green.png") : null;
+				OnPropertyChanged();
 			}
 		}
 	}
@@ -403,8 +428,37 @@ public class TitleBarViewModel : INotifyPropertyChanged
 				Color = _showBackgroundColor ? Color.FromArgb("#6600ff") : Color.FromArgb("#6600ff");
 				IsOrangeChecked = false;
 				IsRedChecked = false;
+				OnPropertyChanged();
 			}
 		}
+	}
+
+	public void ResetToDefaults()
+	{
+		ShowLeadingContent = false;
+		ShowTrailingContent = false;
+		ShowTitle = false;
+		ShowSubtitle = false;
+		ShowForegroundColor = false;
+		ShowIcon = false;
+		ShowBackgroundColor = false;
+		IsTitleBarContentVisible = false;
+		IsSearchBarChecked = false;
+		IsHorizontalStackLayoutChecked = false;
+		IsGridWithProgressBarChecked = false;
+		IsWhiteForegroundChecked = false;
+		IsRedChecked = false;
+		IsOrangeChecked = false;
+		IsVisible = true;
+		FlowDirection = FlowDirection.LeftToRight;
+		TitleBarContent = null;
+		Title = null;
+		Subtitle = null;
+		TrailingContent = null;
+		LeadingContent = null;
+		ForegroundColor = Colors.Black;
+		Icon = null;
+		Color = Color.FromArgb("#6600ff");
 	}
 
 	public event PropertyChangedEventHandler PropertyChanged;
