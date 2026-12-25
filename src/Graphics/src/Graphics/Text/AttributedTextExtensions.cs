@@ -73,7 +73,11 @@ namespace Microsoft.Maui.Graphics.Text
 					var paragraph = new AttributedText(line, runs);
 					paragraphs.Add(paragraph);
 
-					start += length + 1;
+					start += length;
+					if (start < attributedText.Text.Length && attributedText.Text[start] == '\r')
+						start++;
+					if (start < attributedText.Text.Length && attributedText.Text[start] == '\n')
+						start++;
 				}
 			}
 
@@ -97,58 +101,33 @@ namespace Microsoft.Maui.Graphics.Text
 
 			var end = start + length;
 			var index = startIndexForSearch;
+			var firstPendingIndex = text.Runs.Count;
 
 			do
 			{
 				var run = text.Runs[index];
 
-				// If the run is after the end index, then we can go ahead and return
-				if (end < run.Start)
-					return index;
+				// A run at or beyond the exclusive end belongs to a later paragraph.
+				if (end <= run.Start)
+					break;
 
 				if (run.Intersects(start, length))
 				{
-					if (start == run.Start)
-					{
-						var paragraphStart = run.Start - start;
-						var paragraphLength = Math.Min(run.Length, length);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
+					var runEnd = run.GetEnd();
+					var overlapStart = Math.Max(run.Start, start);
+					var overlapLength = Math.Min(runEnd, end) - overlapStart;
+					if (overlapLength > 0)
+						runs.Add(new AttributedTextRun(overlapStart - start, overlapLength, run.Attributes));
 
-						// If the length of the run is the same as the paragraph, then we know
-						// that the next run (if any) will apply to to the next paragraph.
-						if (run.Length == length)
-							return index + 1;
-
-						// If the run is longer than the line, then we know that the attributes from this run
-						// will also apply to the next paragraph.
-						if (run.Length > length)
-							return index;
-
-						// If the run length is less than the length of the line, then the next run may apply
-						// to this line, so continue
-					}
-					else if (end == run.GetEnd())
-					{
-						var paragraphStart = Math.Max(run.Start - start, 0);
-						var paragraphLength = Math.Min(run.Length, end - paragraphStart);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
-
-						// Since the run and the line have the same end, we know that the next run (if any) will
-						// apply to to the next paragraph.
-						return index + 1;
-					}
-					else
-					{
-						var paragraphStart = Math.Max(run.Start - start, 0);
-						var paragraphLength = Math.Min(run.Length, length - paragraphStart);
-						runs.Add(new AttributedTextRun(paragraphStart, paragraphLength, run.Attributes));
-					}
+					// Retain the first spanning run without skipping later overlaps.
+					if (runEnd > end && index < firstPendingIndex)
+						firstPendingIndex = index;
 				}
 
 				index++;
 			} while (index < text.Runs.Count);
 
-			return index;
+			return Math.Min(index, firstPendingIndex);
 		}
 
 		public static IList<AttributedTextBlock> CreateBlocks(this IAttributedText text)
@@ -156,15 +135,20 @@ namespace Microsoft.Maui.Graphics.Text
 			if (text?.Text == null)
 				return null;
 
+			var runs = text.Runs;
+			if (runs?.Count > 1 && HasOverlappingRuns(runs))
+				return CreateOverlappingBlocks(text.Text, runs);
+
 			var blocks = new List<AttributedTextBlock>();
 
 			var start = 0;
 			var end = text.Text.Length;
 
-			if (text.Runs?.Count > 0)
+			if (runs?.Count > 0)
 			{
-				foreach (var run in text.Runs)
+				for (var i = 0; i < runs.Count; i++)
 				{
+					var run = runs[i];
 					if (start < run.Start)
 					{
 						var noAttrLength = run.Start - start;
@@ -192,6 +176,78 @@ namespace Microsoft.Maui.Graphics.Text
 				var value = text.Text.Substring(start);
 				blocks.Add(new AttributedTextBlock(value, null));
 			}
+
+			return blocks;
+		}
+
+		private static bool HasOverlappingRuns(IReadOnlyList<IAttributedTextRun> runs)
+		{
+			var end = 0;
+			for (var i = 0; i < runs.Count; i++)
+			{
+				var run = runs[i];
+				if (run.Length <= 0)
+					continue;
+				if (run.Start < end)
+					return true;
+				end = run.GetEnd();
+			}
+
+			return false;
+		}
+
+		private static IList<AttributedTextBlock> CreateOverlappingBlocks(string text, IReadOnlyList<IAttributedTextRun> runs)
+		{
+			var boundaries = new List<(int Position, int RunIndex, bool IsStart)>();
+			for (var i = 0; i < runs.Count; i++)
+			{
+				var run = runs[i];
+				if (run.Length <= 0)
+					continue;
+				boundaries.Add((run.Start, i, true));
+				boundaries.Add((run.GetEnd(), i, false));
+			}
+			boundaries.Sort(static (first, second) => first.Position.CompareTo(second.Position));
+
+			var blocks = new List<AttributedTextBlock>();
+			// Preserve run order so later values win for the same attribute.
+			var active = new SortedSet<int>();
+			var start = 0;
+			foreach (var boundary in boundaries)
+			{
+				if (boundary.Position > start)
+				{
+					ITextAttributes attributes = null;
+					TextAttributes combined = null;
+					foreach (var index in active)
+					{
+						var next = runs[index].Attributes;
+						if (next == null)
+							continue;
+
+						if (attributes == null)
+							attributes = next;
+						else if (combined == null)
+							combined = new TextAttributes(attributes, next);
+						else
+						{
+							foreach (var entry in next)
+								combined[entry.Key] = entry.Value;
+						}
+					}
+
+					blocks.Add(new AttributedTextBlock(text.Substring(start, boundary.Position - start), combined ?? attributes));
+					start = boundary.Position;
+				}
+
+				if (boundary.IsStart)
+					active.Add(boundary.RunIndex);
+				else
+					active.Remove(boundary.RunIndex);
+			}
+
+			if (start < text.Length)
+				blocks.Add(new AttributedTextBlock(text.Substring(start), null));
 
 			return blocks;
 		}
