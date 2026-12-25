@@ -18,13 +18,18 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/shellitem_coordinator"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no">
+
+    <!-- Neither container is a TalkBack item: the navigation layout reports itself as a ScrollView,
+         so TalkBack would read an important child here as one item holding the whole page (#36304). -->
 
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/shellitem_viewpager"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:overScrollMode="never" />
+        android:overScrollMode="never"
+        android:importantForAccessibility="no" />
 
     <!-- BottomNavigationView is created programmatically (not from XML) using the
          3-arg constructor (context, null, defStyleAttr) to match Material Components

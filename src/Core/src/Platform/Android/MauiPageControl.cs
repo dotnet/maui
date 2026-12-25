@@ -1,13 +1,13 @@
 ﻿using System;
 using Android.Content;
 using Android.Graphics.Drawables;
-using Android.OS;
 using Android.Views;
 using Android.Views.Accessibility;
 using Android.Widget;
 using Microsoft.Maui.Graphics;
-using AConfiguration = Android.Content.Res.Configuration;
+using AColor = Android.Graphics.Color;
 using AShapeDrawable = Android.Graphics.Drawables.ShapeDrawable;
+using AShapes = Android.Graphics.Drawables.Shapes;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 
@@ -23,10 +23,7 @@ namespace Microsoft.Maui.Platform
 		IIndicatorView? _indicatorView;
 
 		bool _isTemplateIndicator;
-		int _accessibleCount = -1;
-		int _accessiblePosition = -1;
-		LocaleList? _accessibleLocales;
-
+		
 		static readonly IndicatorAccessibilityDelegate _accessibilityDelegate = new();
 
 		public MauiPageControl(Context? context) : base(context)
@@ -36,7 +33,6 @@ namespace Microsoft.Maui.Platform
 		public void SetIndicatorView(IIndicatorView? indicatorView)
 		{
 			_indicatorView = indicatorView;
-			_accessibleCount = -1;
 			if (indicatorView == null)
 			{
 				RemoveViews(0);
@@ -61,20 +57,7 @@ namespace Microsoft.Maui.Platform
 
 		public void UpdatePosition()
 		{
-			if (_indicatorView == null || _isTemplateIndicator)
-				return;
-
-			var visibleCount = _indicatorView.GetMaximumVisible();
-			UpdatePosition(GetIndexFromPosition(visibleCount), visibleCount);
-		}
-
-		void UpdatePosition(int index, int visibleCount)
-		{
-			if (visibleCount > 0)
-				_accessibleLocales ??= Context?.Resources?.Configuration?.Locales;
-
-			bool countChanged = _accessibleCount != visibleCount;
-			int previousIndex = _accessiblePosition;
+			var index = GetIndexFromPosition();
 			var count = ChildCount;
 			for (int i = 0; i < count; i++)
 			{
@@ -85,38 +68,9 @@ namespace Microsoft.Maui.Platform
 				if (drawableToUse != view.Drawable)
 					view.SetImageDrawable(drawableToUse);
 
-				if (countChanged || (index != previousIndex && (i == index || i == previousIndex)))
-					UpdateIndicatorAccessibility(view, i, index, visibleCount);
+				// Update accessibility information
+				UpdateIndicatorAccessibility(view, i, index);
 			}
-
-			_accessibleCount = visibleCount;
-			_accessiblePosition = index;
-		}
-
-		protected override void OnConfigurationChanged(AConfiguration? newConfig)
-		{
-			base.OnConfigurationChanged(newConfig);
-			RefreshAccessibilityForLocaleChange();
-		}
-
-		protected override void OnAttachedToWindow()
-		{
-			base.OnAttachedToWindow();
-			RefreshAccessibilityForLocaleChange();
-		}
-
-		void RefreshAccessibilityForLocaleChange()
-		{
-			if (_accessibleLocales == null)
-				return;
-
-			var locales = Context?.Resources?.Configuration?.Locales;
-			if (_accessibleLocales.Equals(locales))
-				return;
-
-			_accessibleLocales = locales;
-			_accessibleCount = -1;
-			UpdatePosition();
 		}
 
 		public void UpdateIndicatorCount()
@@ -124,11 +78,10 @@ namespace Microsoft.Maui.Platform
 			if (_indicatorView == null || Context == null || _isTemplateIndicator)
 				return;
 
-			var count = _indicatorView.GetMaximumVisible();
-			var index = GetIndexFromPosition(count);
+			var index = GetIndexFromPosition();
 
-			RemoveViews(count);
-			UpdatePosition(index, count);
+			var count = _indicatorView.GetMaximumVisible();
+
 			var childCount = ChildCount;
 
 			for (int i = childCount; i < count; i++)
@@ -155,10 +108,12 @@ namespace Microsoft.Maui.Platform
 				}));
 
 				// Set up accessibility after click listener so Clickable state is set correctly
-				SetupIndicatorAccessibility(imageView, i, index, count);
+				SetupIndicatorAccessibility(imageView, i, index);
 
 				AddView(imageView);
 			}
+
+			RemoveViews(count);
 		}
 
 		void UpdateIndicatorTemplate(ILayout? layout)
@@ -166,7 +121,7 @@ namespace Microsoft.Maui.Platform
 			if (layout == null || _indicatorView?.Handler?.MauiContext == null)
 				return;
 
-			AView? handler = layout.ToPlatformForHandler(_indicatorView.Handler.MauiContext);
+			AView? handler = layout.ToPlatform(_indicatorView.Handler.MauiContext);
 			_isTemplateIndicator = true;
 
 			RemoveAllViews();
@@ -175,38 +130,26 @@ namespace Microsoft.Maui.Platform
 
 		void UpdateShapes()
 		{
-			if (_indicatorView == null)
+			if (_currentPageShape != null || _indicatorView == null)
 				return;
 
-			var indicatorColor = (_indicatorView.IndicatorColor as SolidPaint)?.Color;
-			var selectedColor = (_indicatorView.SelectedIndicatorColor as SolidPaint)?.Color;
-			if (indicatorColor == null && selectedColor == null)
-				return;
+			var indicatorColor = _indicatorView.IndicatorColor;
 
-			var isCircle = _indicatorView.IsCircleShape();
-			_pageShape = GetShape(indicatorColor, isCircle);
-			_currentPageShape = GetShape(selectedColor, isCircle);
-		}
-
-		internal void UpdateIndicatorColor(bool selected)
-		{
-			// A custom shape can change between updates, and templates keep their reset path.
-			if (_indicatorView is not IIndicatorViewShapeHint { IsCircle: bool isCircle } ||
-				_isTemplateIndicator || (_indicatorView as ITemplatedIndicatorView)?.IndicatorsLayoutOverride != null)
+			if (indicatorColor is SolidPaint indicatorPaint)
 			{
-				ResetIndicators();
-				return;
+				if (indicatorPaint.Color is Color c)
+					_pageShape = GetShape(c.ToPlatform());
+
 			}
-
-			if (selected)
-				_currentPageShape = GetShape((_indicatorView.SelectedIndicatorColor as SolidPaint)?.Color, isCircle);
-			else
-				_pageShape = GetShape((_indicatorView.IndicatorColor as SolidPaint)?.Color, isCircle);
-
-			UpdatePosition();
+			var indicatorPositionColor = _indicatorView.SelectedIndicatorColor;
+			if (indicatorPositionColor is SolidPaint indicatorPositionPaint)
+			{
+				if (indicatorPositionPaint.Color is Color c)
+					_currentPageShape = GetShape(c.ToPlatform());
+			}
 		}
 
-		void SetupIndicatorAccessibility(ImageView imageView, int position, int selectedPosition, int totalItems)
+		void SetupIndicatorAccessibility(ImageView imageView, int position, int selectedPosition)
 		{
 			if (_indicatorView is null)
 			{
@@ -214,42 +157,72 @@ namespace Microsoft.Maui.Platform
 			}
 
 			imageView.ImportantForAccessibility = ImportantForAccessibility.Yes;
-
+			
 			// Set accessibility delegate to prevent "button" announcement
 			imageView.SetAccessibilityDelegate(_accessibilityDelegate);
-
+			
 			// Set the accessibility content description
-			UpdateIndicatorAccessibility(imageView, position, selectedPosition, totalItems);
+			UpdateIndicatorAccessibility(imageView, position, selectedPosition);
 		}
 
-		void UpdateIndicatorAccessibility(ImageView imageView, int position, int selectedPosition, int totalItems)
+		void UpdateIndicatorAccessibility(ImageView imageView, int position, int selectedPosition)
 		{
-			if (_indicatorView is null || Context is not { } context)
+			if (_indicatorView is null || Context is null)
 			{
 				return;
 			}
 
+			var itemNumber = position + 1;
+			var totalItems = _indicatorView.GetMaximumVisible();
 			var isSelected = position == selectedPosition;
-			var descriptionId = isSelected
-				? Resource.String.indicator_item_accessible_description_selected
-				: Resource.String.indicator_item_accessible_description;
-			PlatformInterop.UpdateIndicatorAccessibility(imageView, context, descriptionId, position + 1, totalItems, isSelected);
+
+			// Use localized string resources for TalkBack announcements
+			var contentDescription = isSelected
+				? Context.GetString(Resource.String.indicator_item_accessible_description_selected, new Java.Lang.Integer(itemNumber), new Java.Lang.Integer(totalItems))
+				: Context.GetString(Resource.String.indicator_item_accessible_description, new Java.Lang.Integer(itemNumber), new Java.Lang.Integer(totalItems));
+
+			imageView.ContentDescription = contentDescription;
+
+			// Prevent "double tap to activate" announcement for the already-selected indicator
+			imageView.Clickable = !isSelected;
+
+			// Force TalkBack to announce the updated description for the selected item
+			if (isSelected && imageView.IsAccessibilityFocused)
+			{
+				// Send accessibility event to make TalkBack re-announce the updated content
+				imageView.SendAccessibilityEvent(EventTypes.ViewAccessibilityFocused);
+			}
 		}
 
-		AShapeDrawable? GetShape(Color? color, bool isCircle)
+		AShapeDrawable? GetShape(AColor color)
 		{
-			if (color == null || _indicatorView == null || Context is not { } context)
+			if (_indicatorView == null || Context == null)
 				return null;
 
-			var indicatorSize = (int)context.ToPixels(_indicatorView.IndicatorSize);
-			return PlatformInterop.CreateIndicatorDrawable(isCircle, indicatorSize, color.ToPlatform().ToArgb());
+			AShapeDrawable shape;
+
+			if (_indicatorView.IsCircleShape())
+				shape = new AShapeDrawable(new AShapes.OvalShape());
+			else
+				shape = new AShapeDrawable(new AShapes.RectShape());
+
+			var indicatorSize = _indicatorView.IndicatorSize;
+
+			shape.SetIntrinsicHeight((int)Context.ToPixels(indicatorSize));
+			shape.SetIntrinsicWidth((int)Context.ToPixels(indicatorSize));
+
+			shape.Paint?.Color = color;
+#pragma warning restore CA1416
+
+			return shape;
 		}
 
-		int GetIndexFromPosition(int maxVisible)
+		int GetIndexFromPosition()
 		{
 			if (_indicatorView == null)
 				return 0;
 
+			var maxVisible = _indicatorView.GetMaximumVisible();
 			var position = _indicatorView.Position;
 			return Math.Max(0, position >= maxVisible ? maxVisible - 1 : position);
 		}
@@ -299,7 +272,7 @@ namespace Microsoft.Maui.Platform
 				{
 					return;
 				}
-
+	
 				base.OnInitializeAccessibilityNodeInfo(host, info);
 
 				// Set class name to avoid "button" announcement

@@ -7,7 +7,6 @@ using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.Maui.Controls.Xaml;
 using static Microsoft.Maui.Controls.SourceGen.GeneratorHelpers;
-using static Microsoft.Maui.Controls.SourceGen.LocationHelpers;
 
 namespace Microsoft.Maui.Controls.SourceGen.TypeConverters;
 
@@ -30,17 +29,23 @@ class FontSizeConverter : ISGTypeConverter
 				f => string.Equals(f.Name, value, StringComparison.OrdinalIgnoreCase));
 			if (detectedEnumValue is not null)
 			{
-				if (xmlLineInfo.LineNumber > 0)
-				{
-					var location = LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, xmlLineInfo, value);
-					context.ReportDiagnostic(Diagnostic.Create(Descriptors.ObsoleteFontSize, location, $"NamedSize.{detectedEnumValue.Name}"));
-				}
-
 				var type = parentVar?.Type ?? context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Label")!;
 				var deviceType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Device")!;
 				var namedSizeType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.NamedSize")!;
-				var getNamedSizeExpr = $"{deviceType.ToFQDisplayString()}.GetNamedSize(({namedSizeType.ToFQDisplayString()}){detectedEnumValue.ConstantValue}, typeof({type.ToFQDisplayString()}))";
-				return $"\n#pragma warning disable CS0612 // Type or member is obsolete\n{getNamedSizeExpr}\n#pragma warning restore CS0612 // Type or member is obsolete\n";
+				var expression = $"{deviceType.ToFQDisplayString()}.GetNamedSize(({namedSizeType.ToFQDisplayString()}){detectedEnumValue.ConstantValue}, typeof({type.ToFQDisplayString()}))";
+				var line = xmlLineInfo.LineNumber;
+				var column = xmlLineInfo.LinePosition;
+				// Enhanced #line rejects coordinates beyond the C# compiler's supported range.
+				const int maxLine = 0xfeefed;
+				const int maxColumn = 0x10000;
+				if (line is > 0 and <= maxLine && column is > 0 and <= maxColumn && expression.Length <= maxColumn
+					&& context.ProjectItem is { EnableLineInfo: true } item)
+				{
+					// Spans starting before the offset map to the XAML position, not to columns in the generated call.
+					return FormattableString.Invariant($"\n#line ({line},{column})-({line},{column}) {expression.Length} \"{item.AdditionalText.Path}\"\n{expression}\n#line default\n");
+				}
+
+				return expression;
 			}
 		}
 

@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using Android.Content;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
+using Java.Nio;
 using Microsoft.Maui.ApplicationModel;
 
 namespace Microsoft.Maui.Media
@@ -260,6 +262,15 @@ namespace Microsoft.Maui.Media
 			var f = ToCompressFormat(format);
 			bmp.Compress(f, quality, destination);
 			return Task.CompletedTask;
+		}
+
+		Task<byte[]> PlatformToPixelBufferAsync()
+		{
+			var byteBuffer = ByteBuffer.AllocateDirect(bmp.ByteCount);
+			bmp.CopyPixelsToBuffer(byteBuffer);
+			byte[] byt = new byte[bmp.ByteCount];
+			Marshal.Copy(byteBuffer.GetDirectBufferAddress(), byt, 0, bmp.ByteCount);
+			return Task.FromResult(byt);
 		}
 
 		static Bitmap.CompressFormat ToCompressFormat(ScreenshotFormat format) =>

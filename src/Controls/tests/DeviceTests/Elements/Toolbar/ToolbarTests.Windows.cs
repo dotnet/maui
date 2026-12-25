@@ -22,19 +22,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
-		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
-		{
-			var commands = GetPlatformToolbar(handler)?.CommandBar?.SecondaryCommands;
-			return split
-				? commands is [AppBarButton first, AppBarSeparator, AppBarButton second] &&
-					first.Label == firstTitle && second.Label == secondTitle
-				: commands is [AppBarButton firstAction, AppBarButton secondAction] &&
-					firstAction.Label == firstTitle && secondAction.Label == secondTitle;
-		}
-
-		object[] GetNativeOverflowIdentity(IElementHandler handler) =>
-			GetPlatformToolbar(handler).CommandBar.SecondaryCommands.Cast<object>().ToArray();
-
 		const string TestPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC";
 
 		[Theory]
@@ -116,6 +103,59 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertionExtensions.AssertEventually(() => obsolete.IsDisposed);
 				Assert.Same(expected, nativeToolbar.TitleIconImageSource);
 				Assert.False(current.IsDisposed);
+			});
+		}
+
+		[Fact(DisplayName = "Replaced ToolbarItem Commands Do Not Leak")]
+		public async Task ReplacedToolbarItemCommandsDoNotLeak()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			var replacedCommands = new List<WeakReference>();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				var commandBar = CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar;
+
+				for (int i = 0; i < 3; i++)
+				{
+					replacedCommands.Add(new WeakReference(((AppBarButton)commandBar.PrimaryCommands[0]).Command));
+					toolbar.ToolbarItems = new[] { item };
+				}
+			});
+
+			// The long-lived ToolbarItem must not keep the commands of rebuilt toolbar buttons alive
+			await AssertionExtensions.WaitForGC(replacedCommands.ToArray());
+			GC.KeepAlive(item);
+		}
+
+		[Fact(DisplayName = "ToolbarItem IsEnabled Updates Button After GC")]
+		public async Task ToolbarItemIsEnabledUpdatesButtonAfterGC()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
+			var item = new ToolbarItem { Text = "Item" };
+			AppBarButton button = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
+				button = (AppBarButton)CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar.PrimaryCommands[0];
+				Assert.True(button.IsEnabled);
+			});
+
+			for (int i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				item.IsEnabled = false;
+				Assert.False(button.IsEnabled);
+				item.IsEnabled = true;
+				Assert.True(button.IsEnabled);
 			});
 		}
 

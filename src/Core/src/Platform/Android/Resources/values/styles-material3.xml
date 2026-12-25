@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <resources>
+    <style name="Maui.Material3.DayNight" parent="Theme.Material3.DayNight" />
+
     <!-- Material 3 Base Theme (Automatically switches between light/dark) -->
-    <style name="Maui.Material3.Theme.Base" parent="Theme.Material3.DayNight">
+    <style name="Maui.Material3.Theme.Base" parent="Maui.Material3.DayNight">
         <!-- For .NET 9 we opt out of edge to edge enforcement by default -->
         <item name="maui_edgetoedge_optout">true</item>
         <item name="maui_splash">false</item>
