@@ -44,10 +44,12 @@ public static class XamlIncrementalHotReloadHandler
 	}
 
 	/// <summary>
-	/// Called by the .NET hot-reload infrastructure <em>before</em> metadata is applied.
+	/// Called by the .NET hot-reload infrastructure to clear cached metadata before notifying the application.
 	/// </summary>
 	public static void ClearCache(Type[]? updatedTypes)
 	{
+		XamlParser.InvalidateXmlns();
+		RuntimeXamlReflectionCache.Clear();
 	}
 
 	/// <summary>

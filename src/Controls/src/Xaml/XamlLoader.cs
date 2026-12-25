@@ -69,12 +69,9 @@ namespace Microsoft.Maui.Controls.Xaml
 		{
 			rootAssembly ??= view.GetType().Assembly;
 
-			if (XamlParser.s_xmlnsPrefixes == null)
-				XamlParser.GatherXmlnsDefinitionAndXmlnsPrefixAttributes();
-
 			var nsmgr = new XmlNamespaceManager(new NameTable());
 			nsmgr.AddNamespace("", XamlParser.DefaultImplicitUri);
-			foreach (var xmlnsPrefix in XamlParser.s_xmlnsPrefixes)
+			foreach (var xmlnsPrefix in XamlParser.GetXmlnsPrefixes())
 				nsmgr.AddNamespace(xmlnsPrefix.Prefix, xmlnsPrefix.XmlNamespace);
 			using (var textReader = new StringReader(xaml))
 			using (var reader = XmlReader.Create(textReader,
