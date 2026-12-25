@@ -1468,11 +1468,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
 				.Returns(_ => nested.CrossPlatformMeasure(80, 40));
 
-			var measured = outer.CrossPlatformMeasure(200, 200);
-			outer.CrossPlatformArrange(new Rect(0, 0, 200, 200));
+			var measured = outer.CrossPlatformMeasure(double.PositiveInfinity, 200);
+			outer.CrossPlatformArrange(new Rect(Point.Zero, measured));
 
 			Assert.Equal(new Rect(20, 10, 80, 40), nested.Frame);
-			Assert.Equal(new Size(80, 40), measured);
+			Assert.Equal(new Size(100, 50), measured);
 			handler.Received(1).GetDesiredSize(80, 40);
 		}
 

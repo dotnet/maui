@@ -769,13 +769,12 @@ namespace Microsoft.Maui.Controls
 			var bounds = ((IFlexLayout)this).GetFlexFrame(view);
 
 			bool isAbsolute = item.Position == Flex.Position.Absolute;
-			// Keep the absolute frame's contribution to the parent's measured size unchanged.
-			if (isAbsolute && (InMeasureMode || !isNestedFlexLayout))
+			if (isAbsolute && !isNestedFlexLayout)
 			{
 				return bounds;
 			}
 
-			// IView.Arrange expects margin-inclusive bounds. An in-flow content-sized frame
+			// Measure and arrange use the same margin-inclusive bounds. An in-flow content-sized frame
 			// already starts after the leading margin, while an absolute frame does not.
 			// A wrapped item's automatic cross size comes from the full line size instead.
 			// Use the mode that produced the frame: unbounded main-axis layout disables wrapping temporarily.
