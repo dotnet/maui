@@ -414,6 +414,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, calls);
 		}
 
+		[Fact]
+		public void EditingAnExistingGradientStopUpdatesTheHandlerUntilTheStrokeIsCleared()
+		{
+			var calls = 0;
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			mapper.ModifyMapping(nameof(IInputBorder.Stroke), (_, _, _) => calls++);
+			var stop = new GradientStop(Colors.Red, 0);
+			var entry = new Entry
+			{
+				Stroke = new LinearGradientBrush(new GradientStopCollection { stop, new GradientStop(Colors.Blue, 1) })
+			};
+			var handler = new PlatformlessEntryHandler(mapper);
+			handler.SetVirtualView(entry);
+			calls = 0;
+
+			stop.Color = Colors.Green;
+			Assert.Equal(1, calls);
+			stop.Offset = 0.25f;
+			Assert.Equal(2, calls);
+
+			entry.Stroke = null;
+			calls = 0;
+			stop.Offset = 0.5f;
+			Assert.Equal(0, calls);
+		}
+
 		sealed class PlatformlessEntryHandler(IPropertyMapper mapper) : EntryHandler(mapper)
 		{
 			protected override object CreatePlatformView() => new object();

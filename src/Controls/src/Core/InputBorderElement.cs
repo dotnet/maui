@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Controls
 			BindableObject.SetInheritedBindingContext(stroke, _owner.BindingContext);
 			_owner.BindingContextChanged += _bindingContextChanged;
 
-			_proxy ??= new(observeGradientInvalidation: false);
+			_proxy ??= new();
 			_owner.TrackWeakEventProxy(_proxy);
 			_proxy.Subscribe(stroke, _strokeChanged);
 
