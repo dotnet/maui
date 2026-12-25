@@ -82,11 +82,18 @@ namespace Microsoft.Maui.Platform
 					previous?.Dispose();
 			}
 
-			var stroke = border.GetDrawableStroke() ?? new SolidPaint(GetDefaultStrokeColor(platformView));
+			var stroke = border.GetDrawableStroke();
+			if (stroke is RadialGradientPaint radial)
+			{
+				var radius = (float)radial.Radius;
+				// A collapsed clamped gradient is its end color; Android requires a positive radius.
+				if (!float.IsFinite(radius) || radius <= 0)
+					stroke = new SolidPaint(radial.EndColor);
+			}
 
 			current.SetBackground(view.Background.IsNullOrEmpty() ? new SolidPaint(Colors.Transparent) : view.Background);
 			current.SetBorderShape(new InputBorderShape(border.GetEffectiveCornerRadius(0)));
-			current.SetBorderBrush(stroke);
+			current.SetBorderBrush(stroke ?? new SolidPaint(GetDefaultStrokeColor(platformView)));
 			var thickness = border.GetEffectiveStrokeThickness();
 			current.SetBorderWidth(thickness);
 
