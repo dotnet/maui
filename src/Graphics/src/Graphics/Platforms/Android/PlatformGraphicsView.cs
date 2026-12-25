@@ -8,12 +8,6 @@ using ALayoutDirection = Android.Views.LayoutDirection;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
-	// Only framework drawables that never use blend modes or replace the canvas transform can opt in.
-	internal interface IDirectDrawable : IDrawable
-	{
-		bool CanDrawDirectly { get; }
-	}
-
 	public class PlatformGraphicsView : View
 	{
 		private int _width, _height;
@@ -26,14 +20,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		float _logicalHeight;
 		float _adjustedScaleX;
 		float _adjustedScaleY;
-		bool _mirrorContentForRtl;
-
-		// Recording lets a late blend mode composite only with the drawable's earlier draws, but costs a new
-		// Android Picture and its recording canvas on every draw. Once a recorded draw of a drawable type used
-		// no blend mode, later draws of that type go straight to the Android canvas. If such a draw does use a
-		// blend mode, that frame draws it as normal blending, and the view records and redraws from then on.
-		Type _unblendedDrawableType;
-		bool _alwaysRecord;
 
 		public PlatformGraphicsView(Context context, IAttributeSet attrs, IDrawable drawable = null) : base(context, attrs)
 		{
@@ -78,37 +64,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		/// <summary>
-		/// Gets or sets whether the drawn content is mirrored horizontally when the view
-		/// uses a right-to-left layout direction. Defaults to <c>false</c>, so text and
-		/// other content are drawn in their normal orientation.
-		/// </summary>
-		public bool MirrorContentForRtl
-		{
-			get => _mirrorContentForRtl;
-			set
-			{
-				if (_mirrorContentForRtl == value)
-					return;
-
-				_mirrorContentForRtl = value;
-				Invalidate();
-			}
-		}
+		internal virtual bool ShouldMirrorDrawing => true;
 
 		public override void Draw(Canvas androidCanvas)
 		{
-			if (_drawable is not { } drawable)
+			if (_drawable == null)
 				return;
 
-			if (_mirrorContentForRtl && LayoutDirection == ALayoutDirection.Rtl)
+			if (ShouldMirrorDrawing && LayoutDirection == ALayoutDirection.Rtl)
 			{
 				int save = androidCanvas.Save();
 				androidCanvas.Translate(Width, 0);
 				androidCanvas.Scale(-1, 1);
 				try
 				{
-					DrawContent(androidCanvas, drawable);
+					DrawContent(androidCanvas);
 				}
 				finally
 				{
@@ -117,75 +87,38 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			else
 			{
-				DrawContent(androidCanvas, drawable);
+				DrawContent(androidCanvas);
 			}
 		}
 
-		void DrawContent(Canvas androidCanvas, IDrawable drawable)
+		void DrawContent(Canvas androidCanvas)
 		{
 			var dirtyRect = new RectF(0, 0, _width, _height);
 
 			// Save the canvas state and clip to view bounds to prevent drawing outside
-			int save = androidCanvas.Save();
+			androidCanvas.Save();
 			androidCanvas.ClipRect(0, 0, _width, _height);
 
-			bool direct = drawable is IDirectDrawable { CanDrawDirectly: true };
-			bool unrecorded = !direct && !_alwaysRecord && drawable.GetType() == _unblendedDrawableType;
-			bool usedBlendModes = false;
-			try
+			_canvas.Canvas = androidCanvas;
+			if (_backgroundColor != null)
 			{
-				if (direct)
-					_canvas.BeginDirectDraw(androidCanvas);
-				else if (unrecorded)
-					_canvas.BeginUnrecordedDraw(androidCanvas);
-				else
-					_canvas.BeginDraw(androidCanvas, _width, _height);
-				if (_backgroundColor != null)
-				{
-					_canvas.FillColor = _backgroundColor;
-					_canvas.FillRectangle(dirtyRect);
-					_canvas.FillColor = Colors.White;
-				}
-
-				_scalingCanvas.ResetState();
-				// Use adjusted scale factors that map rounded logical dp dimensions
-				// back to exact pixel dimensions, avoiding both fractional dp values
-				// and sub-pixel gaps at view edges.
-				_scalingCanvas.Scale(_adjustedScaleX, _adjustedScaleY);
-				_canvas.CaptureBaseTransform();
-				_scalingCanvas.CaptureBaseTransform();
-				dirtyRect.Width = _logicalWidth;
-				dirtyRect.Height = _logicalHeight;
-				drawable.Draw(_scalingCanvas, dirtyRect);
-			}
-			finally
-			{
-				try
-				{
-					usedBlendModes = _canvas.EndDraw();
-				}
-				finally
-				{
-					androidCanvas.RestoreToCount(save);
-				}
+				_canvas.FillColor = _backgroundColor;
+				_canvas.FillRectangle(dirtyRect);
+				_canvas.FillColor = Colors.White;
 			}
 
-			if (direct)
-				return;
+			_scalingCanvas.ResetState();
+			// Use adjusted scale factors that map rounded logical dp dimensions
+			// back to exact pixel dimensions, avoiding both fractional dp values
+			// and sub-pixel gaps at view edges.
+			_canvas.DisplayTransformScale = (_adjustedScaleX, _adjustedScaleY);
+			_scalingCanvas.Scale(_adjustedScaleX, _adjustedScaleY);
+			dirtyRect.Width = _logicalWidth;
+			dirtyRect.Height = _logicalHeight;
+			_drawable.Draw(_scalingCanvas, dirtyRect);
 
-			if (!usedBlendModes)
-			{
-				_unblendedDrawableType = drawable.GetType();
-			}
-			else
-			{
-				_unblendedDrawableType = null;
-				if (unrecorded)
-				{
-					_alwaysRecord = true;
-					Invalidate();
-				}
-			}
+			androidCanvas.Restore();
+			_canvas.Canvas = null;
 		}
 
 		protected override void OnSizeChanged(int width, int height, int oldWidth, int oldHeight)
