@@ -485,6 +485,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(binding.InheritedBindingContext);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PoppingPageReleasesTheBindingSourceOfASharedStroke(bool entryOwnsContext)
+		{
+			var navigation = new TestNavigationPage(true, new ContentPage());
+			var window = new TestWindow(navigation);
+			var brush = new SolidColorBrush(Colors.Red);
+			brush.SetBinding(BindableObject.BindingContextProperty, "Theme");
+			navigation.Resources["Stroke"] = brush;
+			var borderSource = new { Theme = new object() };
+			var entrySource = new { Theme = new object() };
+			var border = new Border { BindingContext = borderSource };
+			var entry = new Entry { BindingContext = entrySource };
+			var layout = new VerticalStackLayout { Children = { entry, border } };
+			var page = new ContentPage { Content = layout };
+			var binding = brush.GetContext(BindableObject.BindingContextProperty);
+			await navigation.PushAsync(page);
+			Assert.Same(window, entry.Window);
+			Assert.Same(window, border.Window);
+
+			if (entryOwnsContext)
+			{
+				border.Stroke = brush;
+				entry.Stroke = brush;
+			}
+			else
+			{
+				entry.Stroke = brush;
+				border.Stroke = brush;
+			}
+			Assert.Same(entryOwnsContext ? entrySource : borderSource, binding.InheritedBindingContext);
+
+			Assert.Same(page, await navigation.PopAsync());
+			Assert.Null(entry.Window);
+			Assert.Null(border.Window);
+			Assert.Null(binding.InheritedBindingContext);
+			Assert.Null(brush.BindingContext);
+
+			await navigation.PushAsync(page);
+			entry.Stroke = null;
+			Assert.Same(borderSource, binding.InheritedBindingContext);
+			Assert.Same(borderSource.Theme, brush.BindingContext);
+		}
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static WeakReference RemoveEntryWithStroke(VerticalStackLayout page, Brush brush)
 		{
