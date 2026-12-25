@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -110,7 +111,7 @@ namespace Microsoft.Maui.Platform
 			if (background.IsNullOrEmpty())
 				state.Layer.SetSolidBackgroundColor(defaultBackground ?? UIColor.Clear);
 			else
-				state.Layer.SetBackground(background);
+				state.Layer.SetBackground(OrderBackgroundGradientStops(background));
 			state.Layer.SetBorderBrush(stroke);
 			state.Layer.SetBorderWidth(thickness);
 			state.Layer.SetBorderShape(state.Shape);
@@ -142,6 +143,28 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return true;
+		}
+
+		static Paint OrderBackgroundGradientStops(Paint background)
+		{
+			if (background is not GradientPaint { GradientStops: { Length: > 1 } stops })
+				return background;
+
+			for (int i = 1; i < stops.Length; i++)
+			{
+				if (stops[i - 1].Offset.CompareTo(stops[i].Offset) <= 0)
+					continue;
+
+				var ordered = stops.OrderBy(static stop => stop.Offset).ToArray();
+				return background switch
+				{
+					LinearGradientPaint linear => new LinearGradientPaint(ordered, linear.StartPoint, linear.EndPoint),
+					RadialGradientPaint radial => new RadialGradientPaint(ordered, radial.Center, radial.Radius),
+					_ => background
+				};
+			}
+
+			return background;
 		}
 
 		static void RemoveInputBorder(this UIView platformView, InputBorderState state)
