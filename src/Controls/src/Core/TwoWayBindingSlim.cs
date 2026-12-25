@@ -166,11 +166,11 @@ namespace Microsoft.Maui.Controls.Internals
 
 		void UpdateTarget(TSource source, int version)
 		{
-			if (_target is not { } target || _context is not { } context || DefersRead(context))
+			if (_target is not { } target || _context is not { } context || DefersRead(target, context, this))
 				return;
 
 			if (TryRead(_getter, source, target, context, out var value))
-				WriteTarget(target, context, value, version);
+				WriteTarget(target, context, value, version, fromSource: true);
 			else if (version == _version)
 				WriteTarget(target, context, GetDefaultValue(target, context), version);
 		}
@@ -182,13 +182,15 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		// User code in the getter or a default value creator can apply or unapply the binding, which then holds a newer value.
-		void WriteTarget(BindableObject target, BindableObject.BindablePropertyContext<TProperty> context, TProperty value, int version)
+		void WriteTarget(BindableObject target, BindableObject.BindablePropertyContext<TProperty> context, TProperty value, int version, bool fromSource = false)
 		{
 			if (version != _version)
 				return;
 
 			_writing = value;
 			_isWriting = true;
+			TProperty original = default!;
+			bool checkCoercion = fromSource && _isChecked && ((BindableProperty<TProperty>)context.Property).CoercesTypedValues && target.BeginCoercibleBindingWrite(context, out original);
 			try
 			{
 				Write(target, context, value, _specificity, _isChecked);
@@ -198,6 +200,10 @@ namespace Microsoft.Maui.Controls.Internals
 				_isWriting = false;
 				_writing = default;
 			}
+
+			// User code in a coercion callback can apply or unapply the binding.
+			if (checkCoercion && version == _version)
+				target.EndCoercibleBindingWrite(context, this, _specificity, original, value);
 		}
 
 		// Whether the target holds the value that the binding is writing to it.

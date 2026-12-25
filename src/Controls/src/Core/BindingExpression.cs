@@ -220,11 +220,12 @@ namespace Microsoft.Maui.Controls
 					throw;
 				}
 
+				bool isSubstitute = true;
 				if (found || part.IsSelf)
 				{
 					try
 					{
-						value = Binding.GetSourceValue(value, property.ReturnType);
+						value = Binding.GetSourceValue(value, property.ReturnType, out isSubstitute);
 					}
 					catch (Exception ex) when (ReportException(ex, ConverterExceptionErrorMessage, current, target, property))
 					{
@@ -245,7 +246,21 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				var coercibleBinding = !isSubstitute && mode == BindingMode.TwoWay && property.CoercesValues ? Binding : null;
+				if (coercibleBinding is not null && target.GetContext(property) is { } context &&
+					target.BeginCoercibleBindingWrite(context, out var original))
+				{
+					// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
+					if (!target.ValidateValue(property, value))
+						return;
+
+					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+					// User code in a coercion callback can change the source of the binding.
+					if (_weakSource?.TryGetTarget(out var source) == true && ReferenceEquals(source, sourceObject))
+						target.EndCoercibleBindingWrite(context, Binding, specificity, original, value);
+				}
+				else
+					target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted, specificity, refreshOnQueue: coercibleBinding);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{

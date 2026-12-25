@@ -108,6 +108,7 @@ namespace Microsoft.Maui.Controls.Internals
 		BindableProperty _targetProperty;
 		RelativeSourceAncestryChain _ancestryChain;
 		BindingMode _cachedMode;
+		private protected BindingMode CachedMode => _cachedMode;
 		Type _lastReportedSourceType;
 		private protected object _cachedDefaultValue; // cached default value
 		private protected bool _hasDefaultValue;
@@ -261,12 +262,12 @@ namespace Microsoft.Maui.Controls.Internals
 			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
 		}
 
-		internal override object GetSourceValue(object value, Type targetPropertyType)
+		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
 			if (Converter != null)
 				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			return base.GetSourceValue(value, targetPropertyType);
+			return base.GetSourceValue(value, targetPropertyType, out isSubstitute);
 		}
 
 		internal override object GetTargetValue(object value, Type sourcePropertyType)
@@ -412,7 +413,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
 		// fallback or default value.
-		private protected void UpdateTarget(object value, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
+		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh)
 		{
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
@@ -433,7 +434,22 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+			var coercibleBinding = !isSubstitute && _cachedMode == BindingMode.TwoWay && property.CoercesValues ? this : null;
+			if (coercibleBinding is not null && target.GetContext(property) is { } context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				// Validated here, so that a value that validation rejects isn't mistaken for a coerced one.
+				if (!target.ValidateValue(property, value))
+					return;
+
+				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
+
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Converted, specificity, refreshOnQueue: coercibleBinding);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -951,6 +967,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 				// Use cached default value
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
+				bool isSubstitute = true;
 
 				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
 				// The getter usually reads the same path, so only its exception is reported and thrown.
@@ -979,7 +996,7 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						try
 						{
-							value = GetSourceValue(retval, property.ReturnType);
+							value = GetSourceValue(retval, property.ReturnType, out isSubstitute);
 						}
 						catch (Exception ex) when (SwallowCompiledBindingExceptions
 							|| ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
@@ -990,7 +1007,7 @@ namespace Microsoft.Maui.Controls.Internals
 					}
 				}
 
-				UpdateTarget(value, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh);
 				return;
 			}
 
@@ -1030,7 +1047,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 			if (!success)
 			{
-				UpdateTarget(defaultValue, pathException, sourceObject, target, property, specificity, version, refresh);
+				UpdateTarget(defaultValue, true, pathException, sourceObject, target, property, specificity, version, refresh);
 				return;
 			}
 
@@ -1045,7 +1062,18 @@ namespace Microsoft.Maui.Controls.Internals
 			if (version != _version || refresh != _refresh)
 				return;
 
-			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+			var coercibleBinding = CachedMode == BindingMode.TwoWay && property.CoercesTypedValues ? this : null;
+			if (coercibleBinding is not null && target.GetContext(property) is BindableObject.BindablePropertyContext<TProperty> context &&
+				target.BeginCoercibleBindingWrite(context, out var original))
+			{
+				target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity);
+				// User code in a coercion callback can apply the binding again.
+				if (version == _version && refresh == _refresh)
+					target.EndCoercibleBindingWrite(context, this, specificity, original, value);
+				return;
+			}
+
+			target.SetValueTyped(property, value, SetValueFlags.ClearDynamicResource, specificity, refreshOnQueue: coercibleBinding);
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
