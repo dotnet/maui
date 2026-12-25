@@ -1,6 +1,8 @@
 ﻿using System.Collections.Generic;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
@@ -9,6 +11,134 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class LabelTests
 	{
+		[Fact]
+		public async Task ChangingWrappingAtFixedWidthUpdatesLineHeightBaselineOffset()
+		{
+			var label = new Label
+			{
+				Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.",
+				LineHeight = 2,
+				MaxLines = 1,
+				LineBreakMode = LineBreakMode.WordWrap
+			};
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = handler.PlatformView;
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.MaxLines = -1;
+				Assert.Equal(0, platformLabel.Lines);
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.MaxLines = 1;
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.MaxLines = -1;
+				label.LineBreakMode = LineBreakMode.NoWrap;
+				Assert.Equal(1, platformLabel.Lines);
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.LineBreakMode = LineBreakMode.WordWrap;
+				Assert.Equal(0, platformLabel.Lines);
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+				Assert.Equal(120, platformLabel.Bounds.Width);
+			});
+		}
+
+		[Fact]
+		public async Task ChangingHorizontalPaddingAtFixedWidthUpdatesLineHeightBaselineOffset()
+		{
+			var label = new Label
+			{
+				Text = "Lorem ipsum dolor sit amet",
+				LineHeight = 2,
+				LineBreakMode = LineBreakMode.WordWrap
+			};
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = handler.PlatformView;
+				handler.PlatformArrange(new Rect(0, 0, 240, 200));
+				platformLabel.LayoutIfNeeded();
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.Padding = new Thickness(85, 0);
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.Padding = new Thickness(0);
+				Assert.Equal(240, platformLabel.Bounds.Width);
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+				Assert.Equal(2, label.LineHeight);
+			});
+		}
+
+		[Fact]
+		public async Task ChangingWrappingDoesNotCompensateFormattedSpans()
+		{
+			var label = new Label
+			{
+				FormattedText = new FormattedString
+				{
+					Spans = { new Span { Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit." } }
+				},
+				LineHeight = 2,
+				MaxLines = 1
+			};
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = handler.PlatformView;
+				handler.PlatformArrange(new Rect(0, 0, 120, 200));
+				platformLabel.LayoutIfNeeded();
+
+				label.MaxLines = -1;
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingCompensatedTextWithSpansDoesNotCarryOverBaselineOffset(bool resize)
+		{
+			var label = new Label { Text = "Plain text", LineHeight = 2, MaxLines = 1 };
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformLabel = handler.PlatformView;
+				handler.PlatformArrange(new Rect(0, 0, 240, 100));
+				platformLabel.LayoutIfNeeded();
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.FormattedText = new FormattedString { Spans = { new Span { Text = "Formatted text" } } };
+				Assert.Equal("Formatted text", platformLabel.AttributedText.Value);
+
+				if (resize)
+				{
+					handler.PlatformArrange(new Rect(0, 0, 200, 100));
+					platformLabel.LayoutIfNeeded();
+					Assert.Equal(200, platformLabel.Bounds.Width);
+				}
+				else
+				{
+					label.Padding = new Thickness(20, 0);
+				}
+
+				Assert.Null(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+
+				label.Text = "Plain text again";
+				Assert.NotNull(platformLabel.AttributedText.GetAttribute(UIStringAttributeKey.BaselineOffset, 0, out _));
+			});
+		}
 
 		[Fact(DisplayName = "Using TailTruncation LineBreakMode changes MaxLines")]
 		public async Task UsingTailTruncationSetMaxLines()

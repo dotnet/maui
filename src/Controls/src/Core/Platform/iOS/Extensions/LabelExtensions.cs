@@ -2,6 +2,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -36,7 +37,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 				default:
 					if (label.FormattedText != null)
+					{
+						if (platformLabel is MauiLabel mauiLabel && label.HasFormattedTextSpans)
+							mauiLabel.LineHeightMultiple = 0;
+
 						platformLabel.AttributedText = label.ToNSAttributedString();
+					}
 					else
 					{
 						if (platformLabel.AttributedText is not null)

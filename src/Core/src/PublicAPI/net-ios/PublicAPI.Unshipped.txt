@@ -10,3 +10,4 @@ override Microsoft.Maui.Platform.WrapperView.WillRemoveSubview(UIKit.UIView! uiv
 override Microsoft.Maui.Platform.MauiRefreshView.MovedToWindow() -> void
 override Microsoft.Maui.Platform.MauiRefreshView.LayoutSubviews() -> void
 override Microsoft.Maui.Platform.MauiTextField.CanBecomeFirstResponder.get -> bool
+override Microsoft.Maui.Platform.MauiLabel.LayoutSubviews() -> void
