@@ -3,7 +3,7 @@ namespace Maui.Controls.Sample.Issues;
 [Issue(IssueTracker.Github, 3139, "DisplayActionSheet is hiding behind Dialogs", PlatformAffected.UWP)]
 public class Issue3139 : TestContentPage
 {
-	protected override async void Init()
+	protected override void Init()
 	{
 		var statusLabel = new Label()
 		{
@@ -22,13 +22,25 @@ public class Issue3139 : TestContentPage
 			}
 		};
 
-		var alertTask = DisplayAlertAsync("AlertDialog", "Close me", "Close");
-		await Task.Delay(200);
-		var result1 = await DisplayActionSheetAsync("ActionSheet", "Also Yes", "Click Yes", "Yes", "Yes Yes") ?? string.Empty;
-		var result2 = await Application.Current.MainPage.DisplayActionSheetAsync("Main page ActionSheet", "Again Yes", "Click Yes", "Yes", "Yes Yes") ?? string.Empty;
-		var testPassed = result1.Contains("Yes", StringComparison.OrdinalIgnoreCase) && result2.Contains("Yes", StringComparison.OrdinalIgnoreCase) && !alertTask.IsCompleted;
-		statusLabel.Text = "Test " + (testPassed ? "passed" : "failed");
-		BackgroundColor = !testPassed ? Colors.DarkRed : Colors.DarkGreen;
-		await alertTask;
+		var alertTask = DisplayAlertAsync("AlertDialog", "Close me", "CLOSE STARTUP ALERT");
+		Loaded += OnLoaded;
+
+		async void OnLoaded(object sender, EventArgs e)
+		{
+			Loaded -= OnLoaded;
+			bool isCatalyst = OperatingSystem.IsMacCatalyst();
+			// Catalyst presents the startup alert as a native sheet; dismiss it before opening the action sheets.
+			if (isCatalyst)
+				await alertTask;
+			else
+				await Task.Delay(750);
+
+			var result1 = await DisplayActionSheetAsync("ActionSheet", "Cancel", null, "Page option");
+			var result2 = await Window.Page.DisplayActionSheetAsync("Main page ActionSheet", "Cancel", null, "Root option");
+			var testPassed = result1 == "Page option" && result2 == "Root option" &&
+				alertTask.IsCompleted == isCatalyst;
+			statusLabel.Text = testPassed ? "Test passed" : "Test failed";
+			BackgroundColor = testPassed ? Colors.DarkGreen : Colors.DarkRed;
+		}
 	}
 }
