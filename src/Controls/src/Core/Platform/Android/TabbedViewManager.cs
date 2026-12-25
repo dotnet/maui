@@ -77,75 +77,7 @@ internal class TabbedViewManager
     ColorStateList _currentBarTextColorStateList;
     bool _tabItemStyleLoaded;
     TabLayoutMediator _tabLayoutMediator;
-    IDisposable _pendingTabAttachment;
-    TabbedNavigationSidebar _sidebar;
-    (ITabbedViewSource Element, Color Color)? _sidebarBackgroundColorReplay;
-    ITabbedViewSource _sidebarForegroundReplay;
-    HashSet<int> _deferredTabIconUpdates;
-    Dictionary<TabLayout.Tab, object> _topTabIconRequests;
-    bool _bottomMenuNeedsRefresh;
-    AView _navigationLayout;
-    bool _tabsVisible;
-
-    internal bool IsSidebarVisible => _sidebar?.IsAttached == true;
-    internal void UpdateSidebarTabVisible(int index, bool visible) => _sidebar?.UpdateVisible(index, visible);
-
-    TabBarDisplayMode DisplayMode => Element?.Owner switch
-    {
-        TabbedPage page => page.TabBarDisplayMode,
-        ShellItem item => Shell.GetEffectiveTabBarDisplayMode(item),
-        _ => TabBarDisplayMode.Default
-    };
-
-    internal void UpdateTabBarDisplayMode()
-    {
-        if (_tabsVisible)
-            SetTabLayout(replayDisplayModeMapping: false);
-    }
-
-    void OnNavigationLayoutChanged(object sender, AView.LayoutChangeEventArgs e)
-    {
-        if (_tabsVisible && DisplayMode == TabBarDisplayMode.Automatic &&
-            e.Right - e.Left != e.OldRight - e.OldLeft &&
-            IsSidebarWidth(e.Right - e.Left) != IsSidebarVisible)
-            Element?.Owner?.Handler?.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
-    }
-
-    // Android's medium window size class begins at 600 density-independent pixels.
-    bool IsSidebarWidth(int width) => width >= _context.Context.ToPixels(600);
-
-    void SelectSidebarTab(int index)
-    {
-        var element = Element;
-        if (element is null)
-            return;
-
-        if (index == element.CurrentTabIndex)
-        {
-            OnTabReselected?.Invoke(index);
-            return;
-        }
-
-        element.CurrentTab = element.Tabs[index];
-        if (!ReferenceEquals(Element, element))
-            return;
-        if (_managesViewPager)
-            ScrollToCurrentTab();
-        if (element.CurrentTabIndex == index)
-            OnTabSelected?.Invoke(index);
-    }
-
-    internal void UpdateSidebarAppearance(bool updateBackground = true)
-    {
-        _sidebar?.UpdateForeground(
-            IsBottomTabPlacement ? _bottomNavigationView?.ItemTextColor : _tabLayout?.TabTextColors,
-            IsBottomTabPlacement ? _bottomNavigationView?.ItemIconTintList : _tabLayout?.TabIconTint);
-        if (updateBackground)
-            UpdateSidebarBackground();
-    }
-
-    void UpdateSidebarBackground() =>
-        _sidebar?.UpdateBackground(IsBottomTabPlacement ? _bottomNavigationView?.Background : _tabLayout?.Background);
+    IDisposable _pendingFragment;
 
     /// <summary>
     /// Callback invoked when a tab is selected. The consumer (Shell, TabbedPageManager) 
@@ -174,8 +106,6 @@ internal class TabbedViewManager
     /// to implement scroll-to-top or refresh behavior (matching legacy Shell OnTabReselected).
     /// </summary>
     public Action<int> OnTabReselected { get; set; }
-
-    internal Func<bool> ShouldReselectMoreTab { get; set; }
 
     /// <summary>
     /// Delegate for creating a custom "More" bottom sheet when 5+ tabs overflow.
@@ -296,6 +226,8 @@ internal class TabbedViewManager
     protected FragmentManager FragmentManager => _fragmentManager ??= _context.GetFragmentManager();
     public bool IsBottomTabPlacement => Element?.TabBarPlacement == TabBarPlacement.Bottom;
 
+    internal Action OnTopTabsAttached { get; init; }
+
     public Color BarItemColor => Element?.UnselectedTabColor;
 
     public Color BarSelectedItemColor => Element?.SelectedTabColor;
@@ -306,13 +238,6 @@ internal class TabbedViewManager
         {
             Element.TabsChanged -= OnTabsCollectionChanged;
             RemoveTabs();
-            if (_navigationLayout is not null)
-            {
-                _navigationLayout.LayoutChange -= OnNavigationLayoutChanged;
-                _navigationLayout = null;
-            }
-            _sidebar?.Dispose();
-            _sidebar = null;
             _context.GetNavigationRootManager().RootViewChanged -= RootViewChanged;
 
             if (_currentBarBackground is GradientBrush currentGradientBrush)
@@ -358,9 +283,6 @@ internal class TabbedViewManager
             }
         }
 
-        _deferredTabIconUpdates = null;
-        _topTabIconRequests?.Clear();
-        _bottomMenuNeedsRefresh = false;
         Element = tabbedView;
 
         if (Element is not null)
@@ -421,9 +343,7 @@ internal class TabbedViewManager
                 _previousTabIndex = Element.CurrentTabIndex;
             }
 
-            // ShellItemHandler forwards changes after updating its pager adapter.
-            if (Element.Owner is not ShellItem)
-                Element.TabsChanged += OnTabsCollectionChanged;
+            Element.TabsChanged += OnTabsCollectionChanged;
 
             if (_managesViewPager)
             {
@@ -437,10 +357,8 @@ internal class TabbedViewManager
 
     public void RemoveTabs()
     {
-        _tabsVisible = false;
-        _sidebar?.Detach();
-        _pendingTabAttachment?.Dispose();
-        _pendingTabAttachment = null;
+        _pendingFragment?.Dispose();
+        _pendingFragment = null;
 
         if (_tabLayoutFragment is not null)
         {
@@ -458,15 +376,16 @@ internal class TabbedViewManager
 
                 if (_context?.Context is Context c)
                 {
-                    // This fragment has been retired even if the next layout uses a different container.
-                    fragmentManager.RunOrWaitForResume(c, fm =>
-                    {
-                        fm
-                            .BeginTransaction()
-                            .Remove(fragment)
-                            .SetReorderingAllowed(true)
-                            .Commit();
-                    });
+                    _pendingFragment =
+                        fragmentManager
+                            .RunOrWaitForResume(c, fm =>
+                            {
+                                fm
+                                    .BeginTransaction()
+                                    .Remove(fragment)
+                                    .SetReorderingAllowed(true)
+                                    .Commit();
+                            });
                 }
             }
 
@@ -483,11 +402,10 @@ internal class TabbedViewManager
         }
     }
 
-    public void SetTabLayout() => SetTabLayout(replayDisplayModeMapping: true);
-
-    void SetTabLayout(bool replayDisplayModeMapping)
+    public void SetTabLayout()
     {
-        _tabsVisible = true;
+        _pendingFragment?.Dispose();
+        _pendingFragment = null;
 
         int id;
         var rootManager = _context.GetNavigationRootManager();
@@ -498,123 +416,6 @@ internal class TabbedViewManager
         {
             rootManager.RootViewChanged += RootViewChanged;
             return;
-        }
-
-        var navigationLayout = rootManager.RootView.FindViewById(Resource.Id.navigation_layout);
-        if (!ReferenceEquals(_navigationLayout, navigationLayout))
-        {
-            if (_navigationLayout is not null)
-                _navigationLayout.LayoutChange -= OnNavigationLayoutChanged;
-            _navigationLayout = navigationLayout;
-            if (_navigationLayout is not null)
-                _navigationLayout.LayoutChange += OnNavigationLayoutChanged;
-        }
-
-        var mode = DisplayMode;
-        bool useSidebar = mode == TabBarDisplayMode.Sidebar ||
-            (mode == TabBarDisplayMode.Automatic && IsSidebarWidth(_navigationLayout?.Width ?? 0));
-        if (useSidebar)
-        {
-            if (_sidebar?.IsAttached != true)
-            {
-                RemoveTabs();
-                _tabsVisible = true;
-                SetContentBottomMargin(0);
-                var sidebar = _sidebar ??= new TabbedNavigationSidebar(_context, () => Element, SelectSidebarTab);
-                DeferPendingTabIcons();
-                var sidebarElement = Element;
-                var owner = sidebarElement?.Owner;
-                var handler = owner?.Handler;
-                bool deferReplay = owner is TabbedPage && handler is { PlatformView: null };
-                sidebar.Attach(rootManager.RootView, deferReplay ? () => ReplaySidebarMappings(true) : null);
-                UpdateSidebarAppearance();
-                if (!deferReplay)
-                    ReplaySidebarMappings(replayDisplayModeMapping);
-
-                void ReplaySidebarMappings(bool replayMode)
-                {
-                    if (sidebarElement is null || handler?.PlatformView is null)
-                        return;
-
-                    if (owner is TabbedPage)
-                    {
-                        ReplayAppearance(nameof(TabbedPage.BarBackgroundColor), preserveTabBackground: true);
-                        ReplayAppearance(nameof(TabbedPage.BarBackground));
-                        ReplayAppearance(nameof(TabbedPage.BarTextColor), preserveTabForeground: true);
-                        ReplayAppearance(nameof(TabbedPage.SelectedTabColor), preserveTabForeground: true);
-                        ReplayAppearance(nameof(TabbedPage.UnselectedTabColor), preserveTabForeground: true);
-                    }
-                    if (replayMode)
-                        ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
-
-                    void ReplayAppearance(string property, bool preserveTabBackground = false, bool preserveTabForeground = false)
-                    {
-                        if (ReferenceEquals(sidebar, _sidebar) && sidebar.IsAttached &&
-                            ReferenceEquals(sidebarElement, Element) && ReferenceEquals(handler, owner?.Handler) &&
-                            handler.PlatformView is not null)
-                        {
-                            if (!preserveTabBackground && !preserveTabForeground)
-                            {
-                                handler.UpdateValue(property);
-                                return;
-                            }
-
-                            // Replay app mappings for the new sidebar without repainting the retained tab bar.
-                            var previousBackgroundReplay = _sidebarBackgroundColorReplay;
-                            var previousForegroundReplay = _sidebarForegroundReplay;
-                            if (preserveTabBackground)
-                                _sidebarBackgroundColorReplay = (sidebarElement, sidebarElement.BarBackgroundColor);
-                            if (preserveTabForeground)
-                                _sidebarForegroundReplay = sidebarElement;
-                            try
-                            {
-                                handler.UpdateValue(property);
-                            }
-                            finally
-                            {
-                                _sidebarBackgroundColorReplay = previousBackgroundReplay;
-                                _sidebarForegroundReplay = previousForegroundReplay;
-                            }
-                        }
-                    }
-                }
-            }
-            return;
-        }
-
-        var elementBeforeDetach = Element;
-        _sidebar?.Detach();
-        if (!ReferenceEquals(Element, elementBeforeDetach) || !_tabsVisible || IsSidebarVisible)
-            return;
-
-        _pendingTabAttachment?.Dispose();
-        _pendingTabAttachment = null;
-
-        if (_bottomMenuNeedsRefresh && Element is { } bottomElement)
-        {
-            _bottomMenuNeedsRefresh = false;
-            _deferredTabIconUpdates = null;
-            SetupBottomNavigationView();
-            if (!ReferenceEquals(Element, bottomElement) || !_tabsVisible || IsSidebarVisible)
-                return;
-        }
-
-        if (_deferredTabIconUpdates is { } deferred && Element is { } element)
-        {
-            _deferredTabIconUpdates = null;
-            foreach (int index in deferred)
-            {
-                UpdateTabIcon(index);
-                if (!ReferenceEquals(Element, element))
-                    return;
-                if (!_tabsVisible || IsSidebarVisible)
-                {
-                    if (_deferredTabIconUpdates is { } pending)
-                        deferred.UnionWith(pending);
-                    _deferredTabIconUpdates = deferred;
-                    return;
-                }
-            }
         }
 
         if (IsBottomTabPlacement)
@@ -644,7 +445,7 @@ internal class TabbedViewManager
 
         if (_context?.Context is Context c)
         {
-            _pendingTabAttachment =
+            _pendingFragment =
                 rootManager
                     .FragmentManager
                     .RunOrWaitForResume(c, fm =>
@@ -681,7 +482,7 @@ internal class TabbedViewManager
 
                         if (!IsBottomTabPlacement)
                         {
-                            transaction.RunOnCommit(new Java.Lang.Runnable(UpdateSystemChrome));
+                            transaction.RunOnCommit(new Java.Lang.Runnable(OnTopTabsAttached ?? UpdateSystemChrome));
                         }
 
                         transaction.Commit();
@@ -702,14 +503,6 @@ internal class TabbedViewManager
 
     protected virtual void OnTabsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
-        var element = Element;
-        if (element is null)
-            return;
-
-        _sidebar?.Refresh(e);
-        if (!ReferenceEquals(Element, element))
-            return;
-
         if (IsBottomTabPlacement)
         {
             BottomNavigationView bottomNavigationView = _bottomNavigationView;
@@ -719,12 +512,8 @@ internal class TabbedViewManager
                 NotifyDataSetChanged();
             }
 
-            if (!ReferenceEquals(Element, element))
-                return;
-
             if (Element.Tabs.Count == 0)
             {
-                _bottomMenuNeedsRefresh = false;
                 bottomNavigationView.Menu.Clear();
                 _bottomNavigationView?.SetOnItemSelectedListener(null);
                 _bottomNavigationView?.SetOnItemReselectedListener(null);
@@ -737,7 +526,6 @@ internal class TabbedViewManager
         else
         {
             TabLayout tabs = _tabLayout;
-            _topTabIconRequests?.Clear();
 
             if (_managesViewPager)
             {
@@ -759,17 +547,7 @@ internal class TabbedViewManager
                     _tabLayoutMediator.Attach();
                 }
 
-                if (IsSidebarVisible)
-                {
-                    var deferred = _deferredTabIconUpdates ??= new();
-                    int count = element.Tabs.Count;
-                    for (int i = 0; i < count; i++)
-                        deferred.Add(i);
-                }
-                else
-                {
-                    UpdateTabIcons();
-                }
+                UpdateTabIcons();
 #pragma warning disable CS0618 // Type or member is obsolete
                 tabs.RemoveOnTabSelectedListener(_listeners);
                 tabs.AddOnTabSelectedListener(_listeners);
@@ -807,7 +585,6 @@ internal class TabbedViewManager
     /// </summary>
     public void SetSelectedTab(int index)
     {
-        _sidebar?.SetSelectedTab(index);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is not null && index >= 0)
@@ -830,13 +607,13 @@ internal class TabbedViewManager
     }
 
     /// <summary>
-    /// Refreshes tab items from the <see cref="ITabbedViewSource.Tabs"/> collection.
+    /// Triggers a full refresh of tab items from the <see cref="ITabbedViewSource.Tabs"/> collection.
     /// Use only for structural changes (add/remove tabs). For individual property changes,
     /// use <see cref="UpdateTabTitle"/>, <see cref="UpdateTabIcon"/>, or <see cref="UpdateTabEnabled"/>.
     /// </summary>
-    public void RefreshTabs(NotifyCollectionChangedEventArgs change = null)
+    public void RefreshTabs()
     {
-        OnTabsCollectionChanged(null, change ?? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        OnTabsCollectionChanged(null, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
     /// <summary>
@@ -850,7 +627,6 @@ internal class TabbedViewManager
             return;
         }
 
-        _sidebar?.UpdateTitle(index, title);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is null)
@@ -881,24 +657,12 @@ internal class TabbedViewManager
     /// </summary>
     public void UpdateTabIcon(int index)
     {
-        var element = Element;
-        if (element is null || index < 0)
+        if (Element is null || index < 0 || index >= Element.Tabs.Count)
         {
             return;
         }
 
-        var tabs = element.Tabs;
-        if (index >= tabs.Count)
-            return;
-
-        if (_sidebar is { IsAttached: true } sidebar)
-        {
-            (_deferredTabIconUpdates ??= new()).Add(index);
-            sidebar.UpdateIcon(index);
-            return;
-        }
-
-        var tab = tabs[index];
+        var tab = Element.Tabs[index];
 
         if (IsBottomTabPlacement)
         {
@@ -938,7 +702,6 @@ internal class TabbedViewManager
             return;
         }
 
-        _sidebar?.UpdateEnabled(index, enabled);
         if (IsBottomTabPlacement)
         {
             if (_bottomNavigationView is null)
@@ -972,7 +735,6 @@ internal class TabbedViewManager
 
     internal void ScrollToCurrentTab()
     {
-        _sidebar?.SetSelectedTab(Element?.CurrentTabIndex ?? -1);
         if (!_managesViewPager || Element?.CurrentTab is null)
         {
             return;
@@ -1025,37 +787,31 @@ internal class TabbedViewManager
 
     internal virtual void SetupBottomNavigationView()
     {
-        if (_bottomNavigationView is not { } bottomNavigationView || Element is not { } element)
+        if (_bottomNavigationView is null)
         {
             return;
         }
 
-        if (IsSidebarVisible)
-        {
-            _bottomMenuNeedsRefresh = true;
-            return;
-        }
+        var menu = _bottomNavigationView.Menu;
 
-        var menu = bottomNavigationView.Menu;
-
-        var tabs = element.Tabs;
+        var tabs = Element.Tabs;
         if (tabs is null || tabs.Count == 0)
         {
             menu.Clear();
-            bottomNavigationView.SetOnItemSelectedListener(null);
-            bottomNavigationView.SetOnItemReselectedListener(null);
+            _bottomNavigationView.SetOnItemSelectedListener(null);
+            _bottomNavigationView.SetOnItemReselectedListener(null);
             return;
         }
 
         // Hide bottom navigation if only one tab — but only for Shell.
         // TabbedPage has historically shown the tab bar even with a single tab.
-        if (tabs.Count == 1 && element.Owner is not TabbedPage)
+        if (tabs.Count == 1 && Element?.Owner is not TabbedPage)
         {
-            bottomNavigationView.Visibility = ViewStates.Gone;
+            _bottomNavigationView.Visibility = ViewStates.Gone;
             return;
         }
 
-        bottomNavigationView.Visibility = ViewStates.Visible;
+        _bottomNavigationView.Visibility = ViewStates.Visible;
 
         // Use BottomNavigationViewUtils.SetupMenu which does incremental in-place updates
         // (reuses existing IMenuItem objects at unchanged positions, preserving identity).
@@ -1063,48 +819,30 @@ internal class TabbedViewManager
         // menu.Clear() which destroys all IMenuItem references on every tab add/remove.
         var items = CreateTabList();
 
-        var currentIndex = element.CurrentTabIndex;
+        var currentIndex = Element.CurrentTabIndex;
         BottomNavigationViewUtils.SetupMenu(
             menu,
-            bottomNavigationView.MaxItemCount,
+            _bottomNavigationView.MaxItemCount,
             items,
             currentIndex,
-            bottomNavigationView,
+            _bottomNavigationView,
             _context,
-            onIconLoaded: menuItem =>
-            {
-                if (IsCurrentBottomMenu())
-                    SetupBottomNavigationViewIconColor(menuItem.ItemId, menuItem);
-            },
-            shouldContinue: IsCurrentBottomMenu);
+            onIconLoaded: menuItem => SetupBottomNavigationViewIconColor(menuItem.ItemId, menuItem));
 
-        if (!IsCurrentBottomMenu())
+        _bottomNavigationView.SetShiftMode(false, false);
+
+        if (Element.CurrentTab is null && tabs.Count > 0)
         {
-            if (ReferenceEquals(Element, element) && IsSidebarVisible)
-                _bottomMenuNeedsRefresh = true;
-            return;
+            Element.CurrentTab = tabs[0];
         }
-
-        bottomNavigationView.SetShiftMode(false, false);
-
-        if (element.CurrentTab is null && tabs.Count > 0)
-        {
-            element.CurrentTab = tabs[0];
-        }
-
-        if (!IsCurrentBottomMenu())
-            return;
 
         UpdateItemIconColor();
 
         // Set listener AFTER menu population and initial selection.
         // Adding items to an empty BNV auto-selects item 0, firing OnNavigationItemSelected
         // before we establish the correct selection — poisoning Shell's CurrentItem.
-        bottomNavigationView.SetOnItemSelectedListener(_listeners);
-        bottomNavigationView.SetOnItemReselectedListener(_listeners);
-
-        bool IsCurrentBottomMenu() => ReferenceEquals(Element, element) &&
-            ReferenceEquals(_bottomNavigationView, bottomNavigationView) && !IsSidebarVisible;
+        _bottomNavigationView.SetOnItemSelectedListener(_listeners);
+        _bottomNavigationView.SetOnItemReselectedListener(_listeners);
     }
 
     async void LoadBottomNavIconAsync(IMenuItem menuItem, ITab tab)
@@ -1135,24 +873,15 @@ internal class TabbedViewManager
     internal virtual void UpdateTabIcons()
     {
         TabLayout tabs = _tabLayout;
-        var element = Element;
 
-        if (tabs is null || element is null || tabs.TabCount != element.Tabs.Count)
+        if (tabs.TabCount != Element.Tabs.Count)
         {
             return;
         }
 
-        for (var i = 0; ReferenceEquals(Element, element) && ReferenceEquals(_tabLayout, tabs) && i < element.Tabs.Count; i++)
+        for (var i = 0; i < Element.Tabs.Count; i++)
         {
-            if (IsSidebarVisible)
-            {
-                var deferred = _deferredTabIconUpdates ??= new();
-                for (int j = i, count = element.Tabs.Count; j < count; j++)
-                    deferred.Add(j);
-                return;
-            }
-
-            ITab child = element.Tabs[i];
+            ITab child = Element.Tabs[i];
             TabLayout.Tab tab = tabs.GetTabAt(i);
             SetTabIconImageSource(child, tab);
         }
@@ -1170,69 +899,17 @@ internal class TabbedViewManager
 
     void SetTabIconImageSource(ITab tabItem, TabLayout.Tab tab)
     {
-        if (tabItem.Icon is not ImageSource icon)
-        {
-            _topTabIconRequests?.Remove(tab);
-            return;
-        }
-
-        var request = new object();
-        (_topTabIconRequests ??= new())[tab] = request;
-        icon.LoadImage(
+        var icon = tabItem.Icon as ImageSource;
+        icon?.LoadImage(
             _context,
             result =>
             {
-                if (_topTabIconRequests.TryGetValue(tab, out var pending) && ReferenceEquals(pending, request))
-                {
-                    _topTabIconRequests.Remove(tab);
-                    int index = tab.Position;
-                    if (index >= 0 && _tabLayout?.GetTabAt(index) == tab)
-                        SetTabIconImageSource(tabItem, tab, result?.Value);
-                }
+                SetTabIconImageSource(tabItem, tab, result?.Value);
             });
-    }
-
-    void DeferPendingTabIcons()
-    {
-        if (Element is not { } element)
-            return;
-
-        if (IsBottomTabPlacement)
-        {
-            if (_bottomNavigationView is not { } bottomTabs)
-                return;
-
-            var menu = bottomTabs.Menu;
-            int tabCount = element.Tabs.Count;
-            for (int i = 0, count = menu.Size(); i < count; i++)
-            {
-                var item = menu.GetItem(i);
-                int index = item.ItemId;
-                if (index != BottomNavigationViewUtils.MoreTabId && (uint)index < (uint)tabCount &&
-                    BottomNavigationViewUtils.InvalidatePendingMenuIcon(item))
-                    (_deferredTabIconUpdates ??= new()).Add(index);
-            }
-        }
-        else if (_topTabIconRequests is { Count: > 0 } requests)
-        {
-            foreach (var tab in requests.Keys)
-            {
-                if (tab.Position >= 0)
-                    (_deferredTabIconUpdates ??= new()).Add(tab.Position);
-            }
-            requests.Clear();
-        }
     }
 
     public virtual void UpdateBarBackgroundColor()
     {
-        bool preserveTabBackground = false;
-        if (_sidebarBackgroundColorReplay is { } replay && ReferenceEquals(replay.Element, Element))
-        {
-            _sidebarBackgroundColorReplay = null;
-            preserveTabBackground = IsSidebarVisible && Equals(replay.Color, Element.BarBackgroundColor);
-        }
-
         if (Element.BarBackground is Brush)
         {
             return;
@@ -1240,7 +917,7 @@ internal class TabbedViewManager
 
         if (IsBottomTabPlacement)
         {
-            if (!preserveTabBackground && _bottomNavigationView is not null)
+            if (_bottomNavigationView is not null)
             {
                 if (Element.BarBackgroundColor is null)
                 {
@@ -1259,7 +936,7 @@ internal class TabbedViewManager
                 }
             }
         }
-        else if (!preserveTabBackground)
+        else
         {
             Color tintColor = Element.BarBackgroundColor;
 
@@ -1279,7 +956,6 @@ internal class TabbedViewManager
             }
         }
 
-        UpdateSidebarBackground();
         UpdateSystemChrome();
     }
 
@@ -1348,7 +1024,6 @@ internal class TabbedViewManager
             }
         }
 
-        UpdateSidebarBackground();
         UpdateSystemChrome();
     }
 
@@ -1523,14 +1198,16 @@ internal class TabbedViewManager
 
     void OnMoreSheetDismissedInternal(BottomSheetDialog dialog)
     {
-        if (Element is not { CurrentTabIndex: var index } || index < 0)
-        {
-            return;
-        }
+        CheckCurrentTabMenuItem();
+    }
+
+    void CheckCurrentTabMenuItem()
+    {
+        var index = Element.CurrentTabIndex;
 
         var menu = _bottomNavigationView?.Menu;
 
-        if (menu is null)
+        if (menu is null || index < 0)
         {
             return;
         }
@@ -1547,18 +1224,9 @@ internal class TabbedViewManager
 
     void OnMoreItemSelectedInternal(int selectedIndex, BottomSheetDialog dialog)
     {
-        if (selectedIndex >= 0 && Element.Tabs.Count > selectedIndex)
+        if (selectedIndex >= 0 && _bottomNavigationView.SelectedItemId != selectedIndex && Element.Tabs.Count > selectedIndex)
         {
-            if (OnTabReselected is { } reselect &&
-                selectedIndex == Element.CurrentTabIndex &&
-                ShouldReselectMoreTab?.Invoke() == true)
-            {
-                reselect(selectedIndex);
-            }
-            else if (_bottomNavigationView.SelectedItemId != selectedIndex)
-            {
-                Element.CurrentTab = Element.Tabs[selectedIndex];
-            }
+            Element.CurrentTab = Element.Tabs[selectedIndex];
         }
 
         OnMoreItemSelected?.Invoke(selectedIndex, dialog);
@@ -1610,7 +1278,7 @@ internal class TabbedViewManager
         Color barTextColor = Element.BarTextColor;
         Color barSelectedItemColor = BarSelectedItemColor;
 
-        if ((_tabItemStyleLoaded || (IsSidebarVisible && ReferenceEquals(_sidebarForegroundReplay, Element))) &&
+        if (_tabItemStyleLoaded &&
             _currentBarItemColor == barItemColor &&
             _currentBarTextColor == barTextColor &&
             _currentBarSelectedItemColor == barSelectedItemColor)
@@ -1619,9 +1287,9 @@ internal class TabbedViewManager
         }
 
         _tabItemStyleLoaded = true;
-        _currentBarItemColor = barItemColor;
-        _currentBarTextColor = barTextColor;
-        _currentBarSelectedItemColor = barSelectedItemColor;
+        _currentBarItemColor = BarItemColor;
+        _currentBarTextColor = Element.BarTextColor;
+        _currentBarSelectedItemColor = BarSelectedItemColor;
 
         UpdateBarTextColor();
         UpdateItemIconColor();
@@ -1630,7 +1298,6 @@ internal class TabbedViewManager
     internal void UpdateTabItemStyle()
     {
         UpdateStyleForTabItem();
-        UpdateSidebarAppearance(updateBackground: false);
     }
 
     void UpdateBarTextColor()
@@ -1825,7 +1492,6 @@ internal class TabbedViewManager
             }
 
             _manager._previousTabIndex = position;
-            _manager._sidebar?.SetSelectedTab(position);
             _manager.OnPageSelected?.Invoke(position);
         }
 
@@ -1866,11 +1532,13 @@ internal class TabbedViewManager
 
                     _manager.Element.CurrentTab = _manager.Element.Tabs[item.ItemId];
 
-                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel()),
-                    // CurrentTabIndex stays at the previous value. Return false so Android
-                    // reverts the BottomNavigationView highlight to the original tab.
-                    if (_manager.Element.CurrentTabIndex == previousIndex)
+                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel())
+                    // or redirected to another tab while it was being applied, keep the
+                    // BottomNavigationView highlight on the current tab. Returning false
+                    // stops Android from checking the tapped item.
+                    if (_manager.Element.CurrentTabIndex != item.ItemId)
                     {
+                        _manager.CheckCurrentTabMenuItem();
                         return false;
                     }
 

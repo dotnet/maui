@@ -4,7 +4,7 @@ using PlatformView = MapKit.MKOverlayRenderer;
 using PlatformView = Java.Lang.Object;
 #elif WINDOWS
 using PlatformView = System.Object;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0 && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 using Microsoft.Maui.Handlers;
