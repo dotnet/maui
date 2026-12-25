@@ -194,7 +194,7 @@ namespace Microsoft.Maui.Graphics
 				return stops[0].Color;
 			}
 
-			var before = float.MaxValue;
+			var before = float.MinValue;
 			var beforeIndex = -1;
 			var after = float.MaxValue;
 			var afterIndex = -1;
@@ -210,8 +210,8 @@ namespace Microsoft.Maui.Graphics
 
 				if (currentOffset < offset)
 				{
-					var dx = offset - currentOffset;
-					if (dx < before)
+					// The last stop at a shared offset is on the right side of the transition.
+					if (currentOffset > before || (currentOffset == before && beforeIndex != -1))
 					{
 						before = currentOffset;
 						beforeIndex = i;
@@ -219,8 +219,7 @@ namespace Microsoft.Maui.Graphics
 				}
 				else if (currentOffset > offset)
 				{
-					var dx = currentOffset - offset;
-					if (dx < after)
+					if (currentOffset < after)
 					{
 						after = currentOffset;
 						afterIndex = i;

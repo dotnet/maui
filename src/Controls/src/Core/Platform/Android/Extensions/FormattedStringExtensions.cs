@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Text;
 using Android.Content;
 using Android.Graphics;
 using Android.Text;
@@ -39,138 +40,72 @@ namespace Microsoft.Maui.Controls.Platform
 			if (formattedString == null)
 				return new SpannableString(string.Empty);
 
-			BuildPlatformFormattedText(formattedString, fontManager, context, defaultCharacterSpacing, defaultFont, defaultColor, defaultTextTransform, defaultTextDecorations);
-			return PlatformFormattedText.Build();
-		}
-
-		/// <summary>
-		/// Sets the formatted text of the label on the TextView. The text and spans are built on the Java side,
-		/// so no .NET peers are created for them.
-		/// </summary>
-		internal static void UpdateFormattedText(this TextView textView, Label label)
-		{
-			BuildPlatformFormattedText(
-				label.FormattedText,
-				label.RequireFontManager(),
-				label.Handler?.MauiContext?.Context,
-				label.CharacterSpacing,
-				label.ToFont(),
-				label.TextColor,
-				label.TextTransform,
-				label.TextDecorations);
-			PlatformFormattedText.SetText(textView);
-		}
-
-		static void BuildPlatformFormattedText(
-			FormattedString formattedString,
-			IFontManager fontManager,
-			Context? context,
-			double defaultCharacterSpacing,
-			Font? defaultFont,
-			Graphics.Color? defaultColor,
-			TextTransform defaultTextTransform,
-			TextDecorations defaultTextDecorations)
-		{
 			var defaultFontSize = defaultFont?.Size ?? fontManager.DefaultFontSize;
-			var fontContext = context ?? AAplication.Context;
-			PlatformFormattedText.Begin(context, fontContext, (float)defaultFontSize);
 
-			var spans = formattedString.Spans;
-			for (int i = 0; i < spans.Count; i++)
+			var builder = new StringBuilder();
+
+			for (int i = 0; i < formattedString.Spans.Count; i++)
 			{
-				Span span = spans[i];
+				Span span = formattedString.Spans[i];
+
+				var transform = span.TextTransform != TextTransform.Default ? span.TextTransform : defaultTextTransform;
+
+				var text = TextTransformUtilities.GetTransformedText(span.Text, transform);
+				if (text == null)
+					continue;
+
+				builder.Append(text);
+			}
+
+			var spannable = new SpannableString(builder.ToString());
+
+			var c = 0;
+			for (int i = 0; i < formattedString.Spans.Count; i++)
+			{
+				Span span = formattedString.Spans[i];
 				var text = span.Text;
 				if (text == null)
 					continue;
 
-				int flags = 0;
+				int start = c;
+				int end = start + text.Length;
+				c = end;
 
+				// TextColor
 				var textColor = span.TextColor ?? defaultColor;
-				int foregroundColor = 0;
 				if (textColor is not null)
-				{
-					flags |= PlatformFormattedText.ForegroundColor;
-					foregroundColor = textColor.ToPlatform().ToArgb();
-				}
+					spannable.SetSpan(new ForegroundColorSpan(textColor.ToPlatform()), start, end, SpanTypes.InclusiveExclusive);
 
-				var spanBackgroundColor = span.BackgroundColor;
-				int backgroundColor = 0;
-				if (spanBackgroundColor is not null)
-				{
-					flags |= PlatformFormattedText.BackgroundColor;
-					backgroundColor = spanBackgroundColor.ToPlatform().ToArgb();
-				}
+				// BackgroundColor
+				if (span.BackgroundColor is not null)
+					spannable.SetSpan(new BackgroundColorSpan(span.BackgroundColor.ToPlatform()), start, end, SpanTypes.InclusiveExclusive);
 
-				var lineHeight = span.LineHeight;
-				if (lineHeight >= 0)
-					flags |= PlatformFormattedText.LineHeight;
+				// LineHeight
+				if (span.LineHeight >= 0)
+					spannable.SetSpan(new PlatformLineHeightSpan(context, (float)span.LineHeight, (float)defaultFontSize), start, end, SpanTypes.InclusiveExclusive);
 
+				// CharacterSpacing with validation
 				var characterSpacing = span.IsSet(Span.CharacterSpacingProperty)
 					? span.CharacterSpacing
 					: defaultCharacterSpacing;
 				characterSpacing = Math.Max(0, characterSpacing);
+				spannable.SetSpan(new PlatformFontSpan(characterSpacing.ToEm()), start, end, SpanTypes.InclusiveInclusive);
 
 				var font = span.GetEffectiveFont(defaultFontSize, defaultFont);
-				Typeface? typeface = null;
-				float fontSize = 0;
 				if (!font.IsDefault)
-				{
-					flags |= PlatformFormattedText.Font;
-					typeface = font.ToTypeface(fontManager);
-					fontSize = (float)fontManager.GetFontSize(font).Value;
-				}
+					spannable.SetSpan(new PlatformFontSpan(context ?? AAplication.Context, font.ToTypeface(fontManager), font.AutoScalingEnabled, (float)fontManager.GetFontSize(font).Value), start, end, SpanTypes.InclusiveInclusive);
 
+				// TextDecorations
 				var textDecorations = span.IsSet(Span.TextDecorationsProperty)
 					? span.TextDecorations
 					: defaultTextDecorations;
-				if ((textDecorations & TextDecorations.Strikethrough) != 0)
-					flags |= PlatformFormattedText.Strikethrough;
-
-				int decorationColor = 0;
-				float decorationThicknessPixels = -1f;
-				if ((textDecorations & TextDecorations.Underline) != 0)
-				{
-					// A decoration color or thickness draws the underline in its own color / thickness (API 29+; below that the span
-					// falls back to the standard text-colored underline). Android has no public API for a strikethrough color or
-					// thickness, so strikethrough stays as it is.
-					var spanDecorationColor = span.TextDecorationColor;
-					var decorationThickness = span.TextDecorationThickness;
-					if (spanDecorationColor is not null || decorationThickness > 0)
-					{
-						flags |= PlatformFormattedText.CustomUnderline;
-						if (spanDecorationColor is not null)
-						{
-							flags |= PlatformFormattedText.UnderlineColor;
-							decorationColor = spanDecorationColor.ToPlatform().ToArgb();
-						}
-						if (decorationThickness > 0)
-							decorationThicknessPixels = (float)(decorationThickness * fontContext.GetDisplayDensity());
-					}
-					else
-					{
-						flags |= PlatformFormattedText.Underline;
-					}
-				}
-
-				PlatformFormattedText.AppendSpan(
-					GetTransformedSpanText(span, defaultTextTransform),
-					flags,
-					foregroundColor,
-					backgroundColor,
-					(float)lineHeight,
-					characterSpacing.ToEm(),
-					typeface,
-					font.AutoScalingEnabled,
-					fontSize,
-					decorationColor,
-					decorationThicknessPixels);
+				if (textDecorations.HasFlag(TextDecorations.Strikethrough))
+					spannable.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.InclusiveInclusive);
+				if (textDecorations.HasFlag(TextDecorations.Underline))
+					spannable.SetSpan(new UnderlineSpan(), start, end, SpanTypes.InclusiveInclusive);
 			}
-		}
 
-		static string GetTransformedSpanText(Span span, TextTransform defaultTransform)
-		{
-			var transform = span.TextTransform;
-			return TextTransformUtilities.GetTransformedText(span.Text, transform != TextTransform.Default ? transform : defaultTransform);
+			return spannable;
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
