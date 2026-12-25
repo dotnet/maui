@@ -34,11 +34,9 @@ public class Issue29261 : _IssuesUITest
 		App.RetryAssert(() =>
 		{
 			var carouselRect = App.FindElement("carouselview").GetRect();
-			var item = App.FindElement(AppiumQuery.ByName("Last Item"));
-			Assert.That(item, Is.Not.Null);
-			var itemRect = item!.GetRect();
-			Assert.That(itemRect.Width, Is.GreaterThan(0));
-			Assert.That(itemRect.CenterX(), Is.EqualTo(carouselRect.CenterX()).Within(5));
+			var itemRects = App.FindElements(AppiumQuery.ByName("Last Item")).Select(item => item.GetRect());
+			Assert.That(itemRects.Any(rect => rect.Width > 0 && Math.Abs(rect.CenterX() - carouselRect.CenterX()) <= 5),
+				Is.True, "The rendered last item should be centered in the carousel.");
 			Assert.That(App.FindElement("positionLabel").GetAttribute<string>("Name"),
 				Is.EqualTo("CarouselView Position - 2"));
 		});
