@@ -7,16 +7,8 @@ namespace Microsoft.Maui.Controls
 	{
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static BindingMode GetRealizedMode(this BindingBase self, BindableProperty property)
-			=> GetRealizedMode(self.Mode, property);
-
-		/// <summary>The mode in which a binding of any type updates <paramref name="property"/>.</summary>
-		public static BindingMode GetRealizedMode(this IBinding self, BindableProperty property)
-			=> GetRealizedMode(self.Mode, property);
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static BindingMode GetRealizedMode(BindingMode requestedMode, BindableProperty property)
 		{
-			var mode = requestedMode != BindingMode.Default ? requestedMode : property.DefaultBindingMode;
+			var mode = self.Mode != BindingMode.Default ? self.Mode : property.DefaultBindingMode;
 
 			if (mode == BindingMode.TwoWay && property.IsReadOnly)
 				return BindingMode.OneWayToSource;
