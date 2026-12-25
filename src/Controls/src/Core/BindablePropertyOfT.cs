@@ -282,7 +282,8 @@ namespace Microsoft.Maui.Controls
 		void RejectTypedValue(BindableProperty property)
 		{
 			MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
-			MarkValueRejected(property);
+			if (GetContext(property) is { } context)
+				context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
 		}
 
 		// Typed counterparts of the object BeginCoercibleBindingWrite and EndCoercibleBindingWrite, which don't box the values.
@@ -435,7 +436,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (changed)
+			{
+				context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
 				OnBindablePropertySet(property, original, newValue);
+			}
 			else if (_tracksPropertySets)
 				OnBindablePropertySetCompleted(property, false);
 		}
@@ -492,7 +496,10 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (!IsSameValue(property, original, projected))
+			{
+				context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
 				OnBindablePropertySet(property, original, projected);
+			}
 			else if (_tracksPropertySets)
 				OnBindablePropertySetCompleted(property, false);
 		}
@@ -600,6 +607,8 @@ namespace Microsoft.Maui.Controls
 			else if (specificity == SetterSpecificity.FromHandler && originalSpecificity == SetterSpecificity.ManualValueSetter)
 				context.Remove(SetterSpecificity.ManualValueSetter);
 			context.SetValue(specificity, value);
+			if (!sameValue)
+				context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
 			// Now the highest value: object reads return the caller's box, as an object-storing property would. Not for
 			// bool, whose boxes are shared, nor for other structs (see KeepsBoxes).
 			if ((typeof(T).IsPrimitive || typeof(T).IsEnum) && typeof(T) != typeof(bool) && box is not null)
