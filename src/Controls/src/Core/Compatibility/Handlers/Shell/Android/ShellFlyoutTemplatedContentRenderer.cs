@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		FrameLayout _headerFrameLayout;
 		ViewGroup _rootView;
 		Drawable _defaultBackgroundColor;
+		Application _themeChangedSource;
 		ImageView _bgImage;
 		AppBarLayout _appBar;
 		AView _flyoutContentView;
@@ -100,20 +101,23 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					// Only apply bottom padding if the view's bottom actually extends into
 					// the bottom safe area zone. If the view is fully above the safe area
 					// boundary, there is no overlap and no padding is needed.
-					if (bottomInset > 0 && v.Height > 0 && v.Display is { } display)
+					if (bottomInset > 0 && v.Height > 0)
 					{
 						var location = new int[2];
 						v.GetLocationOnScreen(location);
 						var viewBottom = location[1] + v.Height;
 
-						using var realMetrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-						display.GetRealMetrics(realMetrics);
-#pragma warning restore CA1422
+						var windowManager = v.Context?.GetSystemService(Context.WindowService) as IWindowManager;
+						if (windowManager?.DefaultDisplay is not null)
+						{
+							var realMetrics = new global::Android.Util.DisplayMetrics();
+							windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
+							var screenHeight = realMetrics.HeightPixels;
 
-						// View does not reach the bottom safe area zone — no bottom padding needed
-						if (viewBottom <= realMetrics.HeightPixels - bottomInset)
-							bottomInset = 0;
+							// View does not reach the bottom safe area zone — no bottom padding needed
+							if (viewBottom <= screenHeight - bottomInset)
+								bottomInset = 0;
+						}
 					}
 
 					v.SetPadding(leftInset, topInset, rightInset, bottomInset);
@@ -161,6 +165,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateFlyoutHeaderBehavior();
 
 			_shellContext.Shell.PropertyChanged += OnShellPropertyChanged;
+
+			_themeChangedSource = Application.Current;
+			_themeChangedSource?.RequestedThemeChanged += OnRequestedThemeChanged;
 
 			UpdateFlyoutBackground();
 
@@ -587,6 +594,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
+		void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
+		{
+			// The theme change can arrive after this renderer or its drawable has been disposed.
+			if (!_disposed && RuntimeFeature.IsMaterial3Enabled && _defaultBackgroundColor is ColorDrawable defaultBackground && defaultBackground.IsAlive())
+			{
+				defaultBackground.Color = GetMaterial3BackgroundColor();
+			}
+		}
+
+		AColor GetMaterial3BackgroundColor() =>
+			new AColor(ContextExtensions.GetThemeAttrColor(_shellContext.AndroidContext, Resource.Attribute.colorSurface));
+
 		public virtual void UpdateFlyoutBackground()
 		{
 			var brush = _shellContext.Shell.FlyoutBackground;
@@ -597,8 +616,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					if (RuntimeFeature.IsMaterial3Enabled)
 					{
-						var colorSurface = ContextExtensions.GetThemeAttrColor(_shellContext.AndroidContext, Resource.Attribute.colorSurface);
-						_defaultBackgroundColor = new ColorDrawable(new AColor(colorSurface));
+						_defaultBackgroundColor = new ColorDrawable(GetMaterial3BackgroundColor());
 					}
 					else
 					{
@@ -732,6 +750,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_shellContext?.Shell != null)
 				_shellContext.Shell.PropertyChanged -= OnShellPropertyChanged;
+
+			// Unsubscribe from the application we subscribed to; Application.Current may have changed since.
+			_themeChangedSource?.RequestedThemeChanged -= OnRequestedThemeChanged;
+			_themeChangedSource = null;
 
 			_flyoutHeader?.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
 
