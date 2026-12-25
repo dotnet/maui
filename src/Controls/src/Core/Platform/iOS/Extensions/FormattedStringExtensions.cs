@@ -40,7 +40,8 @@ namespace Microsoft.Maui.Controls.Platform
 				label.TextTransform,
 				label.LineBreakMode,
 				label.CharacterSpacing,
-				flowDirection);
+				flowDirection,
+				label.TextDecorations);
 		}
 
 		public static NSAttributedString ToNSAttributedString(
@@ -63,7 +64,8 @@ namespace Microsoft.Maui.Controls.Platform
 			TextTransform defaultTextTransform,
 			LineBreakMode lineBreakMode,
 			double defaultCharacterSpacing = 0d,
-			FlowDirection defaultFlowDirection = FlowDirection.MatchParent)
+			FlowDirection defaultFlowDirection = FlowDirection.MatchParent,
+			TextDecorations defaultTextDecorations = TextDecorations.None)
 		{
 			if (formattedString == null)
 			{
@@ -80,7 +82,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				attributed.Append(span.ToNSAttributedString(fontManager, defaultLineHeight, defaultHorizontalAlignment,
-					defaultFont, defaultColor, defaultTextTransform, lineBreakMode, defaultCharacterSpacing, defaultFlowDirection));
+					defaultFont, defaultColor, defaultTextTransform, lineBreakMode, defaultCharacterSpacing, defaultFlowDirection, defaultTextDecorations));
 			}
 
 			return attributed;
@@ -106,7 +108,8 @@ namespace Microsoft.Maui.Controls.Platform
 			TextTransform defaultTextTransform,
 			LineBreakMode lineBreakMode,
 			double defaultCharacterSpacing = 0d,
-			FlowDirection defaultFlowDirection = FlowDirection.MatchParent)
+			FlowDirection defaultFlowDirection = FlowDirection.MatchParent,
+			TextDecorations defaultTextDecorations = TextDecorations.None)
 		{
 			var defaultFontSize = defaultFont?.Size ?? fontManager.DefaultFontSize;
 
@@ -164,14 +167,11 @@ namespace Microsoft.Maui.Controls.Platform
 			};
 
 			var font = span.GetEffectiveFont(defaultFontSize, defaultFont);
-			var hasUnderline = false;
-			var hasStrikethrough = false;
-			if (span.IsSet(Span.TextDecorationsProperty))
-			{
-				var textDecorations = span.TextDecorations;
-				hasUnderline = (textDecorations & TextDecorations.Underline) != 0;
-				hasStrikethrough = (textDecorations & TextDecorations.Strikethrough) != 0;
-			}
+			var textDecorations = span.IsSet(Span.TextDecorationsProperty)
+				? span.TextDecorations
+				: defaultTextDecorations;
+			var hasUnderline = (textDecorations & TextDecorations.Underline) != 0;
+			var hasStrikethrough = (textDecorations & TextDecorations.Strikethrough) != 0;
 
 			var platformFont = font.IsDefault ? null : font.ToUIFont(fontManager);
 

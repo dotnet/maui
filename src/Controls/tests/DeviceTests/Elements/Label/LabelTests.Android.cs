@@ -265,6 +265,35 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(1, multiplier);
 		}
 
+		[Fact(DisplayName = "Changing Label TextDecorations Updates FormattedText Spans")]
+		public async Task ChangingLabelTextDecorationsUpdatesFormattedTextSpans()
+		{
+			var formattedText = new FormattedString();
+			formattedText.Spans.Add(new Span { Text = "First span, " });
+			formattedText.Spans.Add(new Span { Text = "second span" });
+
+			var label = new Label
+			{
+				FormattedText = formattedText
+			};
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			var (underlineSpans, textLength) = await InvokeOnMainThreadAsync(() =>
+			{
+				label.TextDecorations = TextDecorations.Underline;
+				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+
+				var textView = GetPlatformLabel(handler);
+				var spanned = (ISpanned)textView.TextFormatted;
+				var spans = spanned.GetSpans(0, spanned.Length(), Java.Lang.Class.FromType(typeof(global::Android.Text.Style.UnderlineSpan)));
+				var covered = spans.Sum(s => spanned.GetSpanEnd(s) - spanned.GetSpanStart(s));
+				return (covered, spanned.Length());
+			});
+
+			Assert.Equal(textLength, underlineSpans);
+		}
+
 		TextView GetPlatformLabel(LabelHandler labelHandler) =>
 			labelHandler.PlatformView;
 
