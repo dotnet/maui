@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.CompilerServices;
 using Android.Content;
@@ -322,37 +321,6 @@ namespace Microsoft.Maui.Platform
 				return 0;
 
 			return context.Resources.GetDrawableId(context.PackageName, name);
-		}
-
-		static class ImagePackageNames
-		{
-			// A Context can belong to a different package (CreatePackageContext). Cache by
-			// identity without keeping activities or other short-lived contexts alive.
-			internal static readonly ConditionalWeakTable<Context, string?> Cache = new();
-		}
-
-		static class ImageDrawableIds
-		{
-			// Resource identifiers are fixed when the app is built, so a lookup (getIdentifier is slow, and the name is
-			// normalized into new strings) only needs to run once per name. Misses aren't cached: a resource can appear
-			// later, for example in a dynamic feature split, and names that aren't resources can be unique.
-			internal const int MaxCount = 512;
-			internal static readonly ConcurrentDictionary<(string PackageName, string Name), int> Cache = new();
-		}
-
-		internal static int GetImageDrawableId(this Context context, string name)
-		{
-			if (context.Resources is not { } resources ||
-				ImagePackageNames.Cache.GetValue(context, static context => context.PackageName) is not { } packageName)
-				return 0;
-
-			if (ImageDrawableIds.Cache.TryGetValue((packageName, name), out var id))
-				return id;
-
-			id = resources.GetDrawableId(packageName, name);
-			if (id != 0 && ImageDrawableIds.Cache.Count < ImageDrawableIds.MaxCount)
-				ImageDrawableIds.Cache.TryAdd((packageName, name), id);
-			return id;
 		}
 
 		public static int GetDrawableId(this Resources resources, string packageName, string name)
