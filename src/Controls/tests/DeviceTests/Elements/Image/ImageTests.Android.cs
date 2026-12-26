@@ -31,8 +31,8 @@ namespace Microsoft.Maui.DeviceTests
 				var platformImage1 = await image1.GetPlatformImageAsync(MauiContext);
 				var platformImage2 = await image2.GetPlatformImageAsync(MauiContext);
 
-				var bitmapDrawable1 = Assert.IsType<BitmapDrawable>(platformImage1.Value);
-				var bitmapDrawable2 = Assert.IsType<BitmapDrawable>(platformImage2.Value);
+				var bitmapDrawable1 = Assert.IsType<BitmapDrawable>(platformImage1.Value.UnwrapDrawable());
+				var bitmapDrawable2 = Assert.IsType<BitmapDrawable>(platformImage2.Value.UnwrapDrawable());
 
 				// If Glide is using caching for images loaded from streams, then the second image will
 				// match the first image (because the second image load attempt will return the cached image)
