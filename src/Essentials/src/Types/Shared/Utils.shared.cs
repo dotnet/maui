@@ -35,12 +35,53 @@ namespace Microsoft.Maui.ApplicationModel
 			return cancelTokenSrc;
 		}
 
-		internal static async Task<T> WithTimeout<T>(Task<T> task, TimeSpan timeSpan)
+		internal static Task<T> WithTimeout<T>(Task<T> task, TimeSpan timeSpan) =>
+			WithTimeout(task, timeSpan, CancellationToken.None);
+
+		internal static async Task<T> WithTimeout<T>(Task<T> task, TimeSpan timeSpan, CancellationToken cancellationToken)
 		{
-			var retTask = await Task.WhenAny(task, Task.Delay(timeSpan))
+#if NET6_0_OR_GREATER
+			if (timeSpan < Timeout.InfiniteTimeSpan || timeSpan.TotalMilliseconds > uint.MaxValue - 1)
+				throw new ArgumentOutOfRangeException(nameof(timeSpan));
+
+			try
+			{
+				await task.WaitAsync(timeSpan, cancellationToken).ConfigureAwait(false);
+			}
+			catch (TimeoutException ex) when (task.IsFaulted && task.Exception.InnerExceptions.Contains(ex))
+			{
+				return task.Result;
+			}
+			catch (TimeoutException)
+			{
+				return default(T);
+			}
+			catch (OperationCanceledException) when (task.IsCanceled && !cancellationToken.IsCancellationRequested)
+			{
+				return task.Result;
+			}
+			catch (Exception ex) when (task.IsFaulted && task.Exception.InnerExceptions.Contains(ex))
+			{
+				return task.Result;
+			}
+
+			return task.Result;
+#else
+			using var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			var delayTask = Task.Delay(timeSpan, delayCancellation.Token);
+			var completedTask = await Task.WhenAny(task, delayTask)
 				.ConfigureAwait(false);
 
-			return retTask is Task<T> ? task.Result : default(T);
+			if (completedTask == task)
+			{
+				delayCancellation.Cancel();
+				return task.Result;
+			}
+
+			cancellationToken.ThrowIfCancellationRequested();
+
+			return default(T);
+#endif
 		}
 	}
 }
