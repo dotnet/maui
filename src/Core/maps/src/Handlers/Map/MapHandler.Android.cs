@@ -574,7 +574,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			AddPins((IList)VirtualView.Pins);
 		}
 
-		internal void UpdateVisibleRegion(LatLng pos)
+		internal void UpdateVisibleRegion()
 		{
 			var map = Map;
 			if (map == null ||
@@ -582,13 +582,19 @@ namespace Microsoft.Maui.Maps.Handlers
 				((IElementHandler)this).PlatformView is not MapView platformView)
 				return;
 
-			Projection projection = map.Projection;
+			using var cameraPosition = map.CameraPosition;
+			using var pos = cameraPosition.Target;
+			using var projection = map.Projection;
 			int width = platformView.Width;
 			int height = platformView.Height;
-			LatLng ul = projection.FromScreenLocation(new global::Android.Graphics.Point(0, 0));
-			LatLng ur = projection.FromScreenLocation(new global::Android.Graphics.Point(width, 0));
-			LatLng ll = projection.FromScreenLocation(new global::Android.Graphics.Point(0, height));
-			LatLng lr = projection.FromScreenLocation(new global::Android.Graphics.Point(width, height));
+			using var point = new global::Android.Graphics.Point(0, 0);
+			using var ul = projection.FromScreenLocation(point);
+			point.Set(width, 0);
+			using var ur = projection.FromScreenLocation(point);
+			point.Set(0, height);
+			using var ll = projection.FromScreenLocation(point);
+			point.Set(width, height);
+			using var lr = projection.FromScreenLocation(point);
 			double dlat = Math.Max(Math.Abs(ul.Latitude - lr.Latitude), Math.Abs(ur.Latitude - ll.Latitude));
 			double dlong = Math.Max(Math.Abs(ul.Longitude - lr.Longitude), Math.Abs(ur.Longitude - ll.Longitude));
 			virtualView.VisibleRegion = new MapSpan(new Devices.Sensors.Location(pos.Latitude, pos.Longitude), dlat, dlong);
@@ -614,7 +620,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				_init = false;
 			}
 
-			UpdateVisibleRegion(Map.CameraPosition.Target);
+			UpdateVisibleRegion();
 		}
 
 		void MoveToRegion(MapSpan span, bool animate)
@@ -1445,7 +1451,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			if (_googleMap == null)
 				return;
 
-			_handler?.UpdateVisibleRegion(_googleMap.CameraPosition.Target);
+			_handler?.UpdateVisibleRegion();
 		}
 
 		void GoogleMap.IOnCameraIdleListener.OnCameraIdle()
