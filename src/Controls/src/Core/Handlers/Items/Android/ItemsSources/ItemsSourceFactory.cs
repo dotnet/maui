@@ -1,5 +1,4 @@
 ﻿#nullable disable
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -9,8 +8,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class ItemsSourceFactory
 	{
-		public static IItemsViewSource Create(IEnumerable itemsSource, BindableObject container, ICollectionChangedNotifier notifier,
-			Func<bool> isComputingLayout = null)
+		public static IItemsViewSource Create(IEnumerable itemsSource, BindableObject container, ICollectionChangedNotifier notifier)
 		{
 			if (itemsSource == null)
 			{
@@ -20,7 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (itemsSource)
 			{
 				case IList list when itemsSource is INotifyCollectionChanged:
-					return new ObservableItemsSource(new MarshalingObservableCollection(list, isComputingLayout), container, notifier, disposeItemsSource: true);
+					return new ObservableItemsSource(new MarshalingObservableCollection(list), container, notifier, disposeItemsSource: true);
 				case IEnumerable _ when itemsSource is INotifyCollectionChanged:
 					return new ObservableItemsSource(itemsSource, container, notifier);
 				case IList list:
@@ -42,7 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return Create(itemsView.ItemsSource, itemsView, adapter);
 		}
 
-		public static IGroupableItemsViewSource Create(GroupableItemsView itemsView, RecyclerView.Adapter adapter, Func<bool> isComputingLayout)
+		public static IGroupableItemsViewSource Create(GroupableItemsView itemsView, RecyclerView.Adapter adapter)
 		{
 			var source = itemsView.ItemsSource;
 
@@ -51,7 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return new ObservableGroupedSource(itemsView, new AdapterNotifier(adapter));
 			}
 
-			return new UngroupedItemsSource(Create(source, itemsView, new AdapterNotifier(adapter), isComputingLayout));
+			return new UngroupedItemsSource(Create(itemsView.ItemsSource, itemsView, adapter));
 		}
 	}
 }
