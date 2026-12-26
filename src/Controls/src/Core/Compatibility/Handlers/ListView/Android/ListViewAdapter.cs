@@ -761,11 +761,24 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
 			bline = null;
+			var makeBline = isSeparatorVisible || isHeader && isSeparatorVisible && !nextCellIsHeader;
 			if (cellIsBeingReused && layout.ChildCount > 1)
 			{
+				if (makeBline)
+				{
+					// The recycled row already has the separator this method created. UpdateSeparatorColor
+					// resets its background, so reuse it instead of replacing it with a new Java view.
+					bline = layout.GetChildAt(1);
+
+					// Replacing the separator used to request a layout of the row, which makes ListView
+					// re-measure the recycled row for its new cell. Keep requesting it.
+					layout.RequestLayout();
+					return;
+				}
+
 				layout.RemoveViewAt(1);
 			}
-			var makeBline = isSeparatorVisible || isHeader && isSeparatorVisible && !nextCellIsHeader;
+
 			if (makeBline)
 			{
 				bline = new AView(_context) { LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 1) };
