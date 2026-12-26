@@ -146,6 +146,12 @@
     "87919f9c-abb8-48e5-bae7-eb1b4140f6a8"
   ],
   "symbols": {
+    "mauiPackageVersion": {
+      "type": "generated",
+      "generator": "constant",
+      "replaces": "MAUI_PACKAGE_VERSION",
+      "parameters": { "value": "MAUI_PACKAGE_VERSION_VALUE" }
+    },
     "applicationId": {
       "type": "parameter",
       "description": "Overrides the $(ApplicationId) in the project",
