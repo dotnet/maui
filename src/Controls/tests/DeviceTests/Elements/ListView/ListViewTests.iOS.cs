@@ -1,0 +1,132 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
+using Xunit;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	[Category(TestCategory.Compatibility)]
+	public class ListViewTests : ControlsHandlerTestBase
+	{
+		void SetupBuilder()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+#pragma warning disable CS0618 // Type or member is obsolete
+					handlers.AddHandler<ListView, ListViewRenderer>();
+					handlers.AddHandler<ViewCell, ViewCellRenderer>();
+#pragma warning restore CS0618 // Type or member is obsolete
+					handlers.AddHandler<Label, LabelHandler>();
+					handlers.AddHandler<Layout, LayoutHandler>();
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(ListViewCachingStrategy.RetainElement)]
+		[InlineData(ListViewCachingStrategy.RecycleElement)]
+		public async Task RealizingCellsDoesNotCreateChildrenStoresForLeafViews(ListViewCachingStrategy cachingStrategy)
+		{
+			SetupBuilder();
+
+			var leaves = new List<Label>();
+#pragma warning disable CS0618 // Type or member is obsolete
+			var listView = new ListView(cachingStrategy)
+			{
+				ItemsSource = Enumerable.Range(0, 5).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					leaves.Add(label);
+					return new ViewCell { View = new VerticalStackLayout { label } };
+				}),
+			};
+#pragma warning restore CS0618 // Type or member is obsolete
+
+			await CreateHandlerAndAddToWindow<ListViewRenderer>(listView, handler =>
+			{
+				var tableView = handler.Control;
+				tableView.ReloadData();
+				tableView.LayoutIfNeeded();
+
+				Assert.NotEmpty(tableView.VisibleCells);
+				Assert.NotEmpty(leaves);
+
+				// Reading an element's logical children through IElementController creates its children
+				// store, so a walk over every element of every realized cell would show up here.
+				foreach (var leaf in leaves)
+					Assert.Same(Element.EmptyChildren, leaf.LogicalChildrenInternal);
+			});
+		}
+
+		[Fact]
+		public async Task RecycledCellsKeepTheirReuseIdentifiersAndAreReused()
+		{
+			SetupBuilder();
+
+			var evenTemplate = new DataTemplate(() => CreateCell());
+			var oddTemplate = new DataTemplate(() => CreateCell());
+#pragma warning disable CS0618 // Type or member is obsolete
+			var listView = new ListView(ListViewCachingStrategy.RecycleElement)
+			{
+				ItemsSource = Enumerable.Range(0, 6).ToArray(),
+				ItemTemplate = new FuncTemplateSelector(item => (int)item % 2 == 0 ? evenTemplate : oddTemplate),
+			};
+#pragma warning restore CS0618 // Type or member is obsolete
+
+			await CreateHandlerAndAddToWindow<ListViewRenderer>(listView, handler =>
+			{
+				var tableView = handler.Control;
+				tableView.ReloadData();
+				tableView.LayoutIfNeeded();
+
+				var cells = tableView.VisibleCells;
+				Assert.Equal(6, cells.Length);
+				var reuseIdentifiers = cells.Select(c => c.ReuseIdentifier.ToString()).ToArray();
+
+				// Each template keeps the ContextActionsCell.Key + template id identifier
+				var even = reuseIdentifiers[0];
+				var odd = reuseIdentifiers[1];
+				Assert.StartsWith(ContextActionsCell.Key, even, System.StringComparison.Ordinal);
+				Assert.StartsWith(ContextActionsCell.Key, odd, System.StringComparison.Ordinal);
+				Assert.NotEqual(even, odd);
+				for (int i = 0; i < reuseIdentifiers.Length; i++)
+					Assert.Equal(i % 2 == 0 ? even : odd, reuseIdentifiers[i]);
+
+				tableView.ReloadData();
+				tableView.LayoutIfNeeded();
+
+				// Reloading dequeues the existing cells rather than creating new ones
+				var reloaded = tableView.VisibleCells;
+				Assert.Equal(cells.Length, reloaded.Length);
+				Assert.All(reloaded, c => Assert.Contains(c, cells));
+				Assert.Equal(reuseIdentifiers, reloaded.Select(c => c.ReuseIdentifier.ToString()).ToArray());
+			});
+
+#pragma warning disable CS0618 // Type or member is obsolete
+			static ViewCell CreateCell()
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, ".");
+				return new ViewCell { View = label };
+			}
+#pragma warning restore CS0618 // Type or member is obsolete
+		}
+
+		class FuncTemplateSelector : DataTemplateSelector
+		{
+			readonly System.Func<object, DataTemplate> _select;
+
+			public FuncTemplateSelector(System.Func<object, DataTemplate> select) => _select = select;
+
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => _select(item);
+		}
+	}
+}
