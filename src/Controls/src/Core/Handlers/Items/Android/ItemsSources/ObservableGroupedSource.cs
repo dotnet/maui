@@ -600,36 +600,43 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcher = _groupableItemsView.Dispatcher;
 			if (dispatcher.IsDispatchRequired || Volatile.Read(ref _queuedOuterChanges) != 0)
 			{
-				// The indices in this notification describe this version of the outer list.
-				Interlocked.Increment(ref _queuedOuterChanges);
-				var dispatched = false;
-				try
-				{
-					var groups = new ArrayList(_liveGroupSource);
-					dispatched = dispatcher.Dispatch(() =>
-					{
-						try
-						{
-							CollectionChanged(args, groups);
-						}
-						finally
-						{
-							Interlocked.Decrement(ref _queuedOuterChanges);
-						}
-
-						OnGroupTrackingChanged();
-					});
-				}
-				finally
-				{
-					if (!dispatched)
-						Interlocked.Decrement(ref _queuedOuterChanges);
-				}
+				DispatchCollectionChanged(dispatcher, args);
 			}
 			else
 			{
 				CollectionChanged(args, _dispatchedGroupSource is null ? null : new ArrayList(_liveGroupSource));
 				OnGroupTrackingChanged();
+			}
+		}
+
+		// Kept separate from CollectionChanged: the closure below captures args, and the compiler
+		// allocates it on entry to the method that declares it, even on the synchronous path.
+		void DispatchCollectionChanged(Microsoft.Maui.Dispatching.IDispatcher dispatcher, NotifyCollectionChangedEventArgs args)
+		{
+			// The indices in this notification describe this version of the outer list.
+			Interlocked.Increment(ref _queuedOuterChanges);
+			var dispatched = false;
+			try
+			{
+				var groups = new ArrayList(_liveGroupSource);
+				dispatched = dispatcher.Dispatch(() =>
+				{
+					try
+					{
+						CollectionChanged(args, groups);
+					}
+					finally
+					{
+						Interlocked.Decrement(ref _queuedOuterChanges);
+					}
+
+					OnGroupTrackingChanged();
+				});
+			}
+			finally
+			{
+				if (!dispatched)
+					Interlocked.Decrement(ref _queuedOuterChanges);
 			}
 		}
 
