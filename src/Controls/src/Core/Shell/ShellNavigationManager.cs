@@ -329,15 +329,20 @@ namespace Microsoft.Maui.Controls
 			// we don't want to fire Navigated until shell is attached to an actual window
 			if (_shell.Window == null || _shell.CurrentPage == null)
 			{
-				_shell.PropertyChanged += WaitForWindowToSet;
-				var shellContent = _shell?.CurrentItem?.CurrentItem?.CurrentItem;
+				// A selection without ShellContent needs a new state when content becomes available.
+				// Do not replay the incomplete state before the next navigation can process it.
+				var shellContent = _shell.CurrentContent;
+				if (shellContent is null)
+					return;
 
-				shellContent?.ChildAdded += WaitForWindowToSet;
+				_shell.PropertyChanged += WaitForWindowToSet;
+
+				shellContent.ChildAdded += WaitForWindowToSet;
 
 				_waitingForWindow = new ActionDisposable(() =>
 				{
 					_shell.PropertyChanged -= WaitForWindowToSet;
-					shellContent?.ChildAdded -= WaitForWindowToSet;
+					shellContent.ChildAdded -= WaitForWindowToSet;
 				});
 
 				void WaitForWindowToSet(object sender, EventArgs e)

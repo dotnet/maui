@@ -1172,8 +1172,8 @@ namespace Microsoft.Maui.Controls
 				SetValueFromRenderer(CurrentStatePropertyKey, result);
 
 				// Fire NavigatingFrom after state is updated so CurrentPage is the destination.
-				// _previousPage was captured in SendNavigating before navigation started.
-				if (_previousPage is not null)
+				// A programmatic selection can temporarily leave Shell without a destination page.
+				if (_previousPage is not null && CurrentPage is { } destinationPage)
 				{
 					NavigationType navigationType = NavigationType.Replace;
 
@@ -1201,7 +1201,7 @@ namespace Microsoft.Maui.Controls
 							break;
 					}
 
-					_previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, navigationType));
+					_previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(destinationPage, navigationType));
 				}
 
 				_navigationManager.HandleNavigated(new ShellNavigatedEventArgs(oldState, CurrentState, source));
@@ -2020,18 +2020,21 @@ namespace Microsoft.Maui.Controls
 			Navigating?.Invoke(this, args);
 			OnNavigating(args);
 
-			if (!args.Cancelled)
-			{
-				// Capture the current page now; SendNavigatingFrom will be called in
-				// UpdateCurrentState after the shell state is updated, ensuring CurrentPage
-				// correctly reflects the destination page at that point.
-				_previousPage = CurrentPage;
-			}
+			PrepareCurrentPageForNavigation(CurrentPage, !args.Cancelled);
+		}
+
+		void PrepareCurrentPageForNavigation(Page currentPage, bool capturePreviousPage)
+		{
+			if (currentPage is null)
+				return;
+
+			if (capturePreviousPage)
+				_previousPage = currentPage;
 
 			// Unsubscribe Loaded handler if navigating away before page loads to prevent memory leaks.
-			if (CurrentPage != null && !CurrentPage.IsLoadedFired)
+			if (!currentPage.IsLoadedFired)
 			{
-				CurrentPage.Loaded -= OnCurrentPageLoaded;
+				currentPage.Loaded -= OnCurrentPageLoaded;
 			}
 		}
 
@@ -2097,7 +2100,16 @@ namespace Microsoft.Maui.Controls
 
 			var shellSection = shellItem.CurrentItem;
 			if (shellSection?.CurrentItem is not { } shellContent)
+			{
+				if (!shell._navigationManager.AccumulateNavigatedEvents)
+				{
+					// A manual assignment can already have removed the renderer's CurrentItem value.
+					var oldSection = (oldValue as ShellItem)?.CurrentItem as IShellSectionController;
+					shell.PrepareCurrentPageForNavigation(oldSection?.PresentedPage, capturePreviousPage: true);
+				}
+
 				return;
+			}
 
 			var stack = shellSection.Stack;
 			shell._navigationManager.ProposeNavigationOutsideGotoAsync(ShellNavigationSource.ShellItemChanged, shellItem, shellSection, shellContent, stack, false, true);

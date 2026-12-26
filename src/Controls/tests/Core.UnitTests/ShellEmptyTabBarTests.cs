@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -25,6 +26,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				bar.Items.Add(tab);
 			tab.IsVisible = true;
 			Assert.Same(tab, bar.CurrentItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SwitchingToTabBarWithoutVisibleTabsTracksOutgoingPage(bool revealTab)
+		{
+			var page = new ContentPage();
+			var original = new TabBar
+			{
+				Items = { new Tab { Items = { new ShellContent { Content = page } } } }
+			};
+			var destination = new ContentPage();
+			var tab = new Tab
+			{
+				IsVisible = false,
+				Items = { new ShellContent { Content = destination } }
+			};
+			var bar = new TabBar { Items = { tab } };
+			var shell = new Shell { Items = { original, bar } };
+			_ = new TestWindow(shell);
+			shell.SendAppearing();
+			Assert.Same(page, shell.CurrentPage);
+
+			int propertyChanges = 0;
+			shell.CurrentPagePropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
+					propertyChanges++;
+			};
+			Shell.SetTabBarIsVisible(page, false);
+			Assert.Equal(1, propertyChanges);
+
+			var navigatingFrom = new List<Page>();
+			var navigatedFrom = new List<Page>();
+			page.NavigatingFrom += (_, args) => navigatingFrom.Add(args.DestinationPage);
+			page.NavigatedFrom += (_, args) => navigatedFrom.Add(args.DestinationPage);
+
+			shell.CurrentItem = bar;
+			Assert.Null(shell.CurrentPage);
+			Assert.Empty(navigatingFrom);
+			Assert.Empty(navigatedFrom);
+
+			if (revealTab)
+			{
+				tab.IsVisible = true;
+				Assert.Same(destination, Assert.Single(navigatingFrom));
+				Assert.Same(destination, Assert.Single(navigatedFrom));
+				Shell.SetTabBarIsVisible(page, true);
+				Assert.Equal(1, propertyChanges);
+				Shell.SetTabBarIsVisible(page, false);
+			}
+
+			shell.CurrentItem = original;
+			Shell.SetTabBarIsVisible(page, true);
+			Assert.Equal(2, propertyChanges);
 		}
 	}
 }
