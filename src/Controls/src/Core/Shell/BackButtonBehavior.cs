@@ -26,7 +26,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty =
-			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay);
+			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay,
+				coerceValue: CoerceIsEnabled);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
 		public static readonly BindableProperty IsVisibleProperty =
@@ -96,11 +97,7 @@ namespace Microsoft.Maui.Controls
 		public bool IsEnabled
 		{
 			get { return (bool)GetValue(IsEnabledProperty); }
-			set
-			{
-				_userDefinedIsEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && _commandEnabled);
-			}
+			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -131,18 +128,17 @@ namespace Microsoft.Maui.Controls
 			set { SetValue(AccessibilityLabelProperty, value); }
 		}
 
-		bool IsEnabledCore
+		static object CoerceIsEnabled(BindableObject bindable, object value)
 		{
-			set
-			{
-				_commandEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && value);
-			}
+			var behavior = (BackButtonBehavior)bindable;
+			behavior._userDefinedIsEnabled = (bool)value;
+			return BooleanBoxes.Box(behavior._userDefinedIsEnabled && behavior._commandEnabled);
 		}
 
 		void ICommandElement.CanExecuteChanged(object sender, EventArgs e)
 		{
-			IsEnabledCore = CommandElement.GetCanExecute(this);
+			_commandEnabled = CommandElement.GetCanExecute(this);
+			this.RefreshPropertyValue(IsEnabledProperty, _userDefinedIsEnabled);
 		}
 
 		WeakCommandSubscription ICommandElement.CleanupTracker { get; set; }
