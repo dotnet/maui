@@ -60,12 +60,7 @@ namespace Microsoft.Maui.Platform
 			mauiDrawable.SetBackground(radioButton.Background);
 			mauiDrawable.SetBorderBrush(new SolidPaint { Color = radioButton.StrokeColor });
 			mauiDrawable.SetBorderWidth(Math.Max(0, radioButton.StrokeThickness));
-			var cornerRadius = radioButton.CornerRadius;
-			mauiDrawable.SetCornerRadius(new CornerRadius(
-				Math.Max(0, cornerRadius.TopLeft),
-				Math.Max(0, cornerRadius.TopRight),
-				Math.Max(0, cornerRadius.BottomLeft),
-				Math.Max(0, cornerRadius.BottomRight)));
+			mauiDrawable.SetCornerRadius(Math.Max(0, radioButton.CornerRadius));
 		}
 	}
 }

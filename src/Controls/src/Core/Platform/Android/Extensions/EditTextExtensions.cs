@@ -19,8 +19,10 @@ namespace Microsoft.Maui.Controls.Platform
 			editText.ImeOptions = imeOptions;
 		}
 
-		internal static string GetTransformedText(EditText editText, string text, ITextElement textElement)
+		internal static (string oldText, string newText) GetTexts(EditText editText, string text, ITextElement textElement)
 		{
+			var oldText = editText.Text ?? string.Empty;
+
 			var inputType = editText.InputType;
 
 			// A read-only EditText has no InputType flags (TYPE_NULL), so check what sets the password ones too:
@@ -32,80 +34,75 @@ namespace Microsoft.Maui.Controls.Platform
 				(inputType.HasFlag(InputTypes.ClassNumber) &&
 					inputType.HasFlag(InputTypes.NumberVariationPassword));
 
-			return textElement.UpdateFormsText(text,
+			var newText = textElement.UpdateFormsText(text,
 				isPasswordEnabled ? TextTransform.None : textElement.TextTransform);
+
+			return (oldText, newText);
 		}
 
-		public static void UpdateText(this EditText editText, InputView inputView)
-		{
-			var newText = GetTransformedText(editText, inputView.Text, inputView);
-			if (editText.SetTextIfChanged(newText))
-				MoveSelectionToEnd(editText, newText);
-		}
+		public static void UpdateText(this EditText editText, InputView inputView) =>
+			UpdateText(editText, inputView.Text, inputView);
 
-		internal static void UpdateText(this EditText editText, SearchHandler searchHandler)
+		internal static void UpdateText(this EditText editText, SearchHandler searchHandler) =>
+			UpdateText(editText, searchHandler.Query, searchHandler);
+
+		static void UpdateText(EditText editText, string text, ITextElement textElement)
 		{
-			var query = searchHandler.Query;
-			// Snapshot native text before calling the overridable Shell text transformation.
-			var oldText = editText.Text ?? string.Empty;
-			var newText = GetTransformedText(editText, query, searchHandler);
+			(var oldText, var newText) = GetTexts(editText, text, textElement);
+
 			if (oldText != newText)
 			{
 				editText.Text = newText;
-				MoveSelectionToEnd(editText, newText);
+
+				// When updating from xplat->plat, we set the selection (cursor) to the end of the text
+				if (newText.Length <= editText.Text.Length)
+					editText.SetSelection(newText.Length);
+				else
+					editText.SetSelection(editText.Text.Length);
 			}
 		}
 
-		static void MoveSelectionToEnd(EditText editText, string newText) =>
-			// Native filters and text callbacks can shorten the text before we move the caret.
-			editText.SetSelection(Math.Min(newText.Length, editText.Length()));
+		internal static void UpdateTextFromPlatform(this EditText editText, InputView inputView) =>
+			UpdateTextFromPlatform(editText, inputView.Text, inputView);
 
-		internal static void UpdateTextFromPlatform(this EditText editText, InputView inputView)
-		{
-			var newText = GetTransformedText(editText, inputView.Text, inputView);
-			if (!PlatformInterop.TextMatches(editText, newText))
-				ReplaceTextPreservingSelection(editText, newText);
-		}
+		internal static void UpdateTextFromPlatform(this EditText editText, SearchHandler searchHandler) =>
+			UpdateTextFromPlatform(editText, searchHandler.Query, searchHandler);
 
-		internal static void UpdateTextFromPlatform(this EditText editText, SearchHandler searchHandler)
+		static void UpdateTextFromPlatform(EditText editText, string text, ITextElement textElement)
 		{
-			var query = searchHandler.Query;
-			var oldText = editText.Text ?? string.Empty;
-			var newText = GetTransformedText(editText, query, searchHandler);
+			(var oldText, var newText) = GetTexts(editText, text, textElement);
+
 			if (oldText != newText)
-				ReplaceTextPreservingSelection(editText, newText);
-		}
-
-		static void ReplaceTextPreservingSelection(EditText editText, string newText)
-		{
-			// Use Editable.Replace() instead of SetTextKeepState() to avoid re-entering setText()
-			// inside afterTextChanged.
-			// SetTextKeepState() causes EmojiTextWatcher to crash with stale span positions
-			// when a StringFormat binding updates the text programmatically.
-			// https://github.com/dotnet/maui/issues/25728
-			var editable = editText.EditableText;
-
-			if (editable is not null)
 			{
-				// Preserve cursor position across the replace (matches SetTextKeepState behavior)
-				int selStart = editText.SelectionStart;
-				int selEnd = editText.SelectionEnd;
+				// Use Editable.Replace() instead of SetTextKeepState() to avoid re-entering setText()
+				// inside afterTextChanged.
+				// SetTextKeepState() causes EmojiTextWatcher to crash with stale span positions
+				// when a StringFormat binding updates the text programmatically.
+				// https://github.com/dotnet/maui/issues/25728
+				var editable = editText.EditableText;
 
-				editable.Replace(0, editable.Length(), newText);
-
-				// Clamp selection to new text length before restoring
-				int len = editText.Length();
-				selStart = Math.Min(selStart, len);
-				selEnd = Math.Min(selEnd, len);
-
-				if (selStart >= 0 && selEnd >= selStart)
+				if (editable is not null)
 				{
-					editText.SetSelection(selStart, selEnd);
+					// Preserve cursor position across the replace (matches SetTextKeepState behavior)
+					int selStart = editText.SelectionStart;
+					int selEnd = editText.SelectionEnd;
+
+					editable.Replace(0, editable.Length(), newText);
+
+					// Clamp selection to new text length before restoring
+					int len = editText.Text?.Length ?? 0;
+					selStart = Math.Min(selStart, len);
+					selEnd = Math.Min(selEnd, len);
+
+					if (selStart >= 0 && selEnd >= selStart)
+					{
+						editText.SetSelection(selStart, selEnd);
+					}
 				}
-			}
-			else
-			{
-				editText.SetTextKeepState(newText);
+				else
+				{
+					editText.SetTextKeepState(newText);
+				}
 			}
 		}
 	}

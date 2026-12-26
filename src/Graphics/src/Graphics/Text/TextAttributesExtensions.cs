@@ -76,7 +76,7 @@ namespace Microsoft.Maui.Graphics.Text
 			var value = attributes.GetAttribute(type);
 			if (value != null)
 			{
-				if (float.TryParse(value, out var floatValue))
+				if (float.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var floatValue))
 					return floatValue;
 			}
 

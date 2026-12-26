@@ -6,7 +6,6 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Handlers;
 
 using Microsoft.Maui.Graphics;
 
@@ -16,197 +15,108 @@ namespace Microsoft.Maui.Controls
 	/// A button <see cref="View" /> that reacts to touch events.
 	/// </summary>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler<ButtonHandler>]
-	public partial class Button : View, IFontElement, ITextElement, ITextAlignment, IBorderElement, IButtonController, IElementConfiguration<Button>, IPaddingElement, IImageController, IViewController, IButtonElement, ICommandElement, IImageElement, IButton, ITextButton, IImageButton
+	public partial class Button : View, IFontElement, ITextElement, IBorderElement, IButtonController, IElementConfiguration<Button>, IPaddingElement, IImageController, IViewController, IButtonElement, ICommandElement, IImageElement, IButton, ITextButton, IImageButton
 	{
 		const double DefaultSpacing = 10;
 
 		/// <summary>
 		/// The backing store for the <see cref="Command" /> bindable property.
 		/// </summary>
-		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = ButtonElement.CommandProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="CommandParameter" /> bindable property.
 		/// </summary>
-		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty = ButtonElement.CommandParameterProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="ContentLayout" /> bindable property.
 		/// </summary>
-		[BindableProperty<ButtonContentLayout>]
-		public static readonly BindableProperty ContentLayoutProperty = BindableProperty<ButtonContentLayout>.CreateCompatible(
-			nameof(ContentLayout), typeof(Button), new ButtonContentLayout(ButtonContentLayout.ImagePosition.Left, DefaultSpacing),
+		public static readonly BindableProperty ContentLayoutProperty = BindableProperty.Create(
+			nameof(ContentLayout), typeof(ButtonContentLayout), typeof(Button), new ButtonContentLayout(ButtonContentLayout.ImagePosition.Left, DefaultSpacing),
 			propertyChanged: (bindable, oldVal, newVal) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>
 		/// The backing store for the <see cref="Text" /> bindable property.
 		/// </summary>
-		[BindableProperty<string>]
-		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(
-			nameof(Text), typeof(Button), null,
+		public static readonly BindableProperty TextProperty = BindableProperty.Create(
+			nameof(Text), typeof(string), typeof(Button), null,
 			propertyChanged: (bindable, oldVal, newVal) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
 
 		/// <summary>
 		/// The backing store for the <see cref="TextColor" /> bindable property.
 		/// </summary>
-		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="CharacterSpacing" /> bindable property.
 		/// </summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="FontFamily" /> bindable property.
 		/// </summary>
-		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="FontSize" /> bindable property.
 		/// </summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="TextTransform" /> bindable property.
 		/// </summary>
-		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="FontAttributes" /> bindable property.
 		/// </summary>
-		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="FontAutoScalingEnabled" /> bindable property.
 		/// </summary>
-		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="BorderWidth"/> bindable property.
 		/// </summary>
-		[BindableProperty<double>]
-		public static readonly BindableProperty BorderWidthProperty = BindableProperty<double>.CreateCompatible(nameof(BorderWidth), typeof(Button), -1d);
+		public static readonly BindableProperty BorderWidthProperty = BindableProperty.Create(nameof(BorderWidth), typeof(double), typeof(Button), -1d);
 
 		/// <summary>
 		/// The backing store for the <see cref="BorderColor" /> bindable property.
 		/// </summary>
-		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="CornerRadius"/> bindable property.
 		/// </summary>
-		[BindableProperty<CornerRadius>]
-		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(Button), defaultValue: new CornerRadius(BorderElement.DefaultCornerRadius));
+		public static readonly BindableProperty CornerRadiusProperty = BindableProperty.Create(nameof(CornerRadius), typeof(int), typeof(Button), defaultValue: BorderElement.DefaultCornerRadius);
 
 		/// <summary>
 		/// The backing store for the <see cref="ImageSource" /> bindable property.
 		/// </summary>
-		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ImageSourceProperty = ImageElement.ImageSourceProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="Padding" /> bindable property.
 		/// </summary>
-		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="LineBreakMode"/> bindable property.
 		/// </summary>
-		[BindableProperty<LineBreakMode>]
-		public static readonly BindableProperty LineBreakModeProperty = BindableProperty<LineBreakMode>.CreateCompatible(
-			nameof(LineBreakMode), typeof(Button), LineBreakMode.NoWrap,
+		public static readonly BindableProperty LineBreakModeProperty = BindableProperty.Create(
+			nameof(LineBreakMode), typeof(LineBreakMode), typeof(Button), LineBreakMode.NoWrap,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
-
-		/// <summary>Identifies the <see cref="HorizontalTextAlignment"/> bindable property.</summary>
-		[BindableProperty<TextAlignment>]
-		public static readonly BindableProperty HorizontalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(
-			nameof(HorizontalTextAlignment), typeof(Button), TextAlignment.Center,
-			validateValue: (bindable, value) => value is TextAlignment.Justify || ValidateTextAlignment(bindable, value),
-			propertyChanged: (bindable, oldValue, newValue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
-
-		/// <summary>Identifies the <see cref="VerticalTextAlignment"/> bindable property.</summary>
-		[BindableProperty<TextAlignment>]
-		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(
-			nameof(VerticalTextAlignment), typeof(Button), TextAlignment.Center,
-			validateValue: ValidateTextAlignment,
-			propertyChanged: (bindable, oldValue, newValue) => ((Button)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged));
-
-		/// <summary>
-		/// Gets or sets the horizontal alignment of the title and its image within the padded button.
-		/// This is a bindable property.
-		/// </summary>
-		/// <remarks>
-		/// Supports Start, Center, End, and Justify on Android, iOS, Mac Catalyst, and Windows. Justify
-		/// distributes words across wrapped lines; Android requires API 26 or later for justification.
-		/// Start and End follow the effective
-		/// flow direction. The reported default is Center, but native rendering is preserved until
-		/// the property is explicitly set. Clearing the value restores native alignment.
-		/// Image-only buttons retain their existing alignment.
-		/// </remarks>
-		public TextAlignment HorizontalTextAlignment
-		{
-			get => GetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty);
-			set => SetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty, value);
-		}
-
-		/// <summary>
-		/// Gets or sets the vertical alignment of the title and its image within the padded button.
-		/// This is a bindable property.
-		/// </summary>
-		/// <remarks>
-		/// Supports Start (top), Center, and End (bottom) on Android, iOS, Mac Catalyst, and Windows. The reported default
-		/// is Center, but native rendering is preserved until the property is explicitly set.
-		/// Clearing the value restores native alignment. Image-only buttons retain their existing alignment.
-		/// </remarks>
-		public TextAlignment VerticalTextAlignment
-		{
-			get => GetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty);
-			set => SetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty, value);
-		}
-
-		static bool ValidateTextAlignment(BindableObject bindable, TextAlignment value) =>
-			value is TextAlignment.Start or TextAlignment.Center or TextAlignment.End;
-
-		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)
-		{
-			base.OnBindablePropertySetCompleted(property, changed);
-
-			// Setting or clearing Center changes explicit alignment even when the value is unchanged.
-			if (!changed && (property == HorizontalTextAlignmentProperty || property == VerticalTextAlignmentProperty))
-			{
-				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
-				Handler?.UpdateValue(property.PropertyName);
-			}
-#if IOS || MACCATALYST
-			else if (!changed && property == ContentLayoutProperty &&
-				Handler is ButtonHandler { PlatformView: { } platformButton } &&
-				_configuredImageLayoutRequested != ShouldMapConfiguredImageLayout(platformButton))
-			{
-				Handler.UpdateValue(nameof(ContentLayout));
-				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
-			}
-#endif
-		}
 
 		/// <summary>
 		/// Gets or sets the padding for the button. This is a bindable property.
 		/// </summary>
 		public Thickness Padding
 		{
-			get { return GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty); }
-			set { SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value); }
+			get { return (Thickness)GetValue(PaddingElement.PaddingProperty); }
+			set { SetValue(PaddingElement.PaddingProperty, value); }
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => new Thickness(double.NaN);
@@ -217,8 +127,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public LineBreakMode LineBreakMode
 		{
-			get { return GetValue((BindableProperty<LineBreakMode>)LineBreakModeProperty); }
-			set { SetValue((BindableProperty<LineBreakMode>)LineBreakModeProperty, value); }
+			get { return (LineBreakMode)GetValue(LineBreakModeProperty); }
+			set { SetValue(LineBreakModeProperty, value); }
 		}
 
 		void IPaddingElement.OnPaddingPropertyChanged(Thickness oldValue, Thickness newValue)
@@ -226,12 +136,11 @@ namespace Microsoft.Maui.Controls
 			InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
 
-		internal static readonly BindablePropertyKey IsPressedPropertyKey = BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(Button), default(bool));
+		internal static readonly BindablePropertyKey IsPressedPropertyKey = BindableProperty.CreateReadOnly(nameof(IsPressed), typeof(bool), typeof(Button), default(bool));
 
 		/// <summary>
 		/// The backing store for the <see cref="IsPressed"/> bindable property.
 		/// </summary>
-		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<Button>> _platformConfigurationRegistry;
@@ -242,23 +151,17 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This property has no effect if <see cref="IBorderElement.BorderWidth" /> is set to 0. On Android this property will not have an effect unless <see cref="VisualElement.BackgroundColor" /> is set to a non-default color.</remarks>
 		public Color BorderColor
 		{
-			get { return GetValue((BindableProperty<Color>)BorderElement.BorderColorProperty); }
-			set { SetValue((BindableProperty<Color>)BorderElement.BorderColorProperty, value); }
+			get { return (Color)GetValue(BorderElement.BorderColorProperty); }
+			set { SetValue(BorderElement.BorderColorProperty, value); }
 		}
 
 		/// <summary>
 		/// Gets or sets the corner radius for the button, in device-independent units. This is a bindable property.
 		/// </summary>
-		/// <value>
-		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
-		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
-		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
-		/// A negative corner uses the platform default for that corner.
-		/// </value>
-		public CornerRadius CornerRadius
+		public int CornerRadius
 		{
-			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
-			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
+			get { return (int)GetValue(CornerRadiusProperty); }
+			set { SetValue(CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -267,8 +170,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Set this value to a non-zero value in order to have a visible border.</remarks>
 		public double BorderWidth
 		{
-			get { return GetValue((BindableProperty<double>)BorderWidthProperty); }
-			set { SetValue((BindableProperty<double>)BorderWidthProperty, value); }
+			get { return (double)GetValue(BorderWidthProperty); }
+			set { SetValue(BorderWidthProperty, value); }
 		}
 
 		/// <summary>
@@ -277,8 +180,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ButtonContentLayout ContentLayout
 		{
-			get { return GetValue((BindableProperty<ButtonContentLayout>)ContentLayoutProperty); }
-			set { SetValue((BindableProperty<ButtonContentLayout>)ContentLayoutProperty, value); }
+			get { return (ButtonContentLayout)GetValue(ContentLayoutProperty); }
+			set { SetValue(ContentLayoutProperty, value); }
 		}
 
 		/// <summary>
@@ -287,8 +190,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>This property is used to associate a command with an instance of a button. This property is most often set in the MVVM pattern to bind callbacks back into the ViewModel. <see cref="VisualElement.IsEnabled" /> is controlled by the <see cref="Command.CanExecute(object)"/> if set.</remarks>
 		public ICommand Command
 		{
-			get { return GetValue((BindableProperty<ICommand>)CommandProperty); }
-			set { SetValue((BindableProperty<ICommand>)CommandProperty, value); }
+			get { return (ICommand)GetValue(CommandProperty); }
+			set { SetValue(CommandProperty, value); }
 		}
 
 		/// <summary>
@@ -307,8 +210,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For more options have a look at <see cref="ImageButton"/>.</remarks>
 		public ImageSource ImageSource
 		{
-			get { return GetValue((BindableProperty<ImageSource>)ImageSourceProperty); }
-			set { SetValue((BindableProperty<ImageSource>)ImageSourceProperty, value); }
+			get { return (ImageSource)GetValue(ImageSourceProperty); }
+			set { SetValue(ImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -318,8 +221,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Changing the text of a button will trigger a layout cycle.</remarks>
 		public string Text
 		{
-			get { return GetValue((BindableProperty<string>)TextProperty); }
-			set { SetValue((BindableProperty<string>)TextProperty, value); }
+			get { return (string)GetValue(TextProperty); }
+			set { SetValue(TextProperty, value); }
 		}
 
 		/// <summary>
@@ -327,8 +230,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Color TextColor
 		{
-			get { return GetValue((BindableProperty<Color>)TextElement.TextColorProperty); }
-			set { SetValue((BindableProperty<Color>)TextElement.TextColorProperty, value); }
+			get { return (Color)GetValue(TextElement.TextColorProperty); }
+			set { SetValue(TextElement.TextColorProperty, value); }
 		}
 
 		/// <summary>
@@ -337,8 +240,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public double CharacterSpacing
 		{
-			get { return GetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty); }
-			set { SetValue((BindableProperty<double>)TextElement.CharacterSpacingProperty, value); }
+			get { return (double)GetValue(TextElement.CharacterSpacingProperty); }
+			set { SetValue(TextElement.CharacterSpacingProperty, value); }
 		}
 
 		/// <summary>
@@ -351,10 +254,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets whether or not the button is currently pressed.
 		/// </summary>
-		public bool IsPressed => GetValue((BindableProperty<bool>)IsPressedProperty);
+		public bool IsPressed => (bool)GetValue(IsPressedProperty);
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		void IButtonElement.SetIsPressed(bool isPressed) => SetValueTyped<bool>(IsPressedPropertyKey, isPressed);
+		void IButtonElement.SetIsPressed(bool isPressed) => SetValue(IsPressedPropertyKey, isPressed);
 
 		/// <summary>
 		/// Internal method to trigger the <see cref="Pressed"/> event.
@@ -385,8 +288,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FontAttributes FontAttributes
 		{
-			get { return GetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty); }
-			set { SetValue((BindableProperty<FontAttributes>)FontElement.FontAttributesProperty, value); }
+			get { return (FontAttributes)GetValue(FontAttributesProperty); }
+			set { SetValue(FontAttributesProperty, value); }
 		}
 
 		/// <summary>
@@ -394,8 +297,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string FontFamily
 		{
-			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
-			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
+			get { return (string)GetValue(FontFamilyProperty); }
+			set { SetValue(FontFamilyProperty, value); }
 		}
 
 		/// <summary>
@@ -404,8 +307,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return GetValue((BindableProperty<double>)FontElement.FontSizeProperty); }
-			set { SetValue((BindableProperty<double>)FontElement.FontSizeProperty, value); }
+			get { return (double)GetValue(FontSizeProperty); }
+			set { SetValue(FontSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -415,8 +318,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Typically this should always be enabled for accessibility reasons.</remarks>
 		public bool FontAutoScalingEnabled
 		{
-			get => GetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty);
-			set => SetValue((BindableProperty<bool>)FontElement.FontAutoScalingEnabledProperty, value);
+			get => (bool)GetValue(FontAutoScalingEnabledProperty);
+			set => SetValue(FontAutoScalingEnabledProperty, value);
 		}
 
 		/// <summary>
@@ -425,8 +328,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public TextTransform TextTransform
 		{
-			get => GetValue((BindableProperty<TextTransform>)TextTransformProperty);
-			set => SetValue((BindableProperty<TextTransform>)TextTransformProperty, value);
+			get => (TextTransform)GetValue(TextTransformProperty);
+			set => SetValue(TextTransformProperty, value);
 		}
 
 		/// <summary>
@@ -474,7 +377,7 @@ namespace Microsoft.Maui.Controls
 		{
 			ImageSource image = ImageSource;
 			if (image != null)
-				Controls.ImageSource.SetInheritedBindingContextCoalesced(image, BindingContext);
+				SetInheritedBindingContext(image, BindingContext);
 
 			base.OnBindingContextChanged();
 		}
@@ -507,9 +410,7 @@ namespace Microsoft.Maui.Controls
 
 		void IImageElement.RaiseImageSourcePropertyChanged() => OnPropertyChanged(ImageSourceProperty.PropertyName);
 
-		int IBorderElement.CornerRadius => (int)CornerRadius.TopLeft;
-
-		int IBorderElement.CornerRadiusDefaultValue => (int)((CornerRadius)CornerRadiusProperty.DefaultValue).TopLeft;
+		int IBorderElement.CornerRadiusDefaultValue => (int)CornerRadiusProperty.DefaultValue;
 
 		Color IBorderElement.BorderColorDefaultValue => (Color)BorderColorProperty.DefaultValue;
 
@@ -580,8 +481,6 @@ namespace Microsoft.Maui.Controls
 				Handler?.UpdateValue(nameof(IImage.Source));
 		}
 
-		IMenuFlyout IButton.Menu => FlyoutBase.GetMenu(this);
-
 		void IButton.Clicked()
 		{
 			(this as IButtonController).SendClicked();
@@ -615,11 +514,11 @@ namespace Microsoft.Maui.Controls
 
 		bool IImageSourcePart.IsAnimationPlaying => false;
 
-		double IButtonStroke.StrokeThickness => GetValue((BindableProperty<double>)BorderWidthProperty);
+		double IButtonStroke.StrokeThickness => (double)GetValue(BorderWidthProperty);
 
-		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
+		Color IButtonStroke.StrokeColor => (Color)GetValue(BorderColorProperty);
 
-		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
+		int IButtonStroke.CornerRadius => (int)GetValue(CornerRadiusProperty);
 
 		/// <summary>
 		/// Represents the layout of the button content whenever an image is shown.

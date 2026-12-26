@@ -57,7 +57,17 @@ stages:
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
             Write-Host "##vso[task.setvariable variable=ANDROID_NDK_ROOT]$ndk"
-          displayName: Provision Android NDK for template integration tests
+
+            # The DotNetPrevious template tests target an older API level than the provisioned default.
+            $platform = 'android-36'
+            if (!(Test-Path -LiteralPath (Join-Path $env:ANDROID_SDK_ROOT "platforms/$platform/android.jar") -PathType Leaf)) {
+              & "${{ parameters.mauiSourcePath }}/eng/scripts/Install-AndroidSdkPackage.ps1" -Package "platforms;$platform"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          displayName: Provision Android NDK and previous .NET platform for template integration tests
+          env:
+            # This branch's MAUI CLI targets .NET 10, but the preview .NET SDK on PATH here only has .NET 11.
+            DOTNET_ROLL_FORWARD: Major
 
       - pwsh: |
           . "${{ parameters.mauiSourcePath }}/.github/scripts/shared/XunitMtp.ps1"
