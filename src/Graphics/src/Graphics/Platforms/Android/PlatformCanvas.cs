@@ -11,6 +11,9 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public class PlatformCanvas : AbstractCanvas<PlatformCanvasState>, IBlurrableCanvas, IScaledPathCanvas
 	{
+		const int MaxTextLayouts = 16;
+		const int MaxCachedTextLength = 256;
+
 		private Canvas _canvas;
 		private PlatformBlendRenderer _blendRenderer;
 		private PlatformBlendRenderer _reusableBlendRenderer;
@@ -28,6 +31,10 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Path _scratchPath;
 		private global::Android.Graphics.Paint _imagePaint;
 		private readonly PlatformCanvasStateService _stateService;
+		(string Text, int Width, Layout.Alignment Alignment, StaticLayout Layout)[] _textLayouts;
+		TextPaint _textLayoutPaint;
+		int _textLayoutCount;
+		float _textLayoutSize;
 
 		// Subclasses can override how paths are drawn, and can reach the states and their Java paints through
 		// CurrentState, so only PlatformCanvas itself reuses states and lets ScalingCanvas pass it unscaled paths.
@@ -74,8 +81,66 @@ namespace Microsoft.Maui.Graphics.Platform
 			_scratchPath = null;
 			_imagePaint?.Dispose();
 			_imagePaint = null;
+			ClearTextLayouts();
+			_textLayoutPaint?.Dispose();
+			_textLayoutPaint = null;
 			_stateService.Dispose();
 			base.Dispose();
+		}
+
+		void ClearTextLayouts()
+		{
+			while (_textLayoutCount > 0)
+			{
+				ref var entry = ref _textLayouts[--_textLayoutCount];
+				entry.Layout.Dispose();
+				entry = default;
+			}
+		}
+
+		StaticLayout GetTextLayout(string text, int width, Layout.Alignment alignment, out bool ownedByCaller)
+		{
+			var paint = CurrentState.FontPaint;
+			if (_isSubclass || text.Length > MaxCachedTextLength || !OperatingSystem.IsAndroidVersionAtLeast(28))
+			{
+				ownedByCaller = true;
+				return TextLayoutUtils.CreateLayout(text, paint, width, alignment);
+			}
+
+			ownedByCaller = false;
+
+			// The layouts share a paint. Check size separately because Android can round it
+			// when comparing measurement paints, even when the line metrics differ.
+			var layoutPaint = _textLayoutPaint ??= new TextPaint();
+			float size = paint.TextSize;
+			if (_textLayoutCount > 0 && (_textLayoutSize != size || !layoutPaint.EqualsForTextMeasurement(paint)))
+				ClearTextLayouts();
+			layoutPaint.Set(paint);
+			_textLayoutSize = size;
+
+			var layouts = _textLayouts ??= new (string, int, Layout.Alignment, StaticLayout)[MaxTextLayouts];
+			for (int i = _textLayoutCount - 1; i >= 0; i--)
+			{
+				var entry = layouts[i];
+				if (entry.Width != width || entry.Alignment != alignment || entry.Text != text)
+					continue;
+
+				if (i != _textLayoutCount - 1)
+				{
+					Array.Copy(layouts, i + 1, layouts, i, _textLayoutCount - i - 1);
+					layouts[_textLayoutCount - 1] = entry;
+				}
+				return entry.Layout;
+			}
+
+			var layout = TextLayoutUtils.CreateLayout(text, layoutPaint, width, alignment);
+			if (_textLayoutCount == MaxTextLayouts)
+			{
+				layouts[0].Layout.Dispose();
+				Array.Copy(layouts, 1, layouts, 0, --_textLayoutCount);
+			}
+			layouts[_textLayoutCount++] = (text, width, alignment, layout);
+			return layout;
 		}
 
 		private protected override void ReleaseState(PlatformCanvasState state)
@@ -710,8 +775,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			SaveCanvasState();
 			float top = y - CurrentState.ScaledFontSize;
 			ChangeCanvasState(canvas => canvas.Translate(x, top));
-			using var layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, 512, Layout.Alignment.AlignNormal);
-			DrawLayout(layout);
+			var layout = GetTextLayout(value, 512, Layout.Alignment.AlignNormal, out bool ownedByCaller);
+			using (ownedByCaller ? layout : null)
+				DrawLayout(layout);
 			RestoreCanvasState();
 		}
 
@@ -741,7 +807,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				alignment = Layout.Alignment.AlignOpposite;
 			}
 
-			using var layout = TextLayoutUtils.CreateLayout(value, CurrentState.FontPaint, (int)width, alignment);
+			var layout = GetTextLayout(value, (int)width, alignment, out bool ownedByCaller);
+			using var temporaryLayout = ownedByCaller ? layout : null;
 			var offset = layout.GetOffsetsToDrawText(x, y, width, height, horizAlignment, vertAlignment);
 			ChangeCanvasState(canvas => canvas.Translate(offset.Width, offset.Height));
 			DrawLayout(layout);

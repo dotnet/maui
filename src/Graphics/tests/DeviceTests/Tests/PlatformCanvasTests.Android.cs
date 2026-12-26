@@ -60,6 +60,81 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void RepeatedDrawStringReusesTextLayouts()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		using var bitmap = Bitmap.CreateBitmap(100, 48, Bitmap.Config.Argb8888);
+		using var nativeCanvas = new Canvas(bitmap);
+		using var uncached = new StateExposingCanvas { Canvas = nativeCanvas, FontSize = 18 };
+		using var cached = new PlatformCanvas { Canvas = nativeCanvas, FontSize = 18 };
+
+		var uncachedBytes = Measure(uncached);
+		var cachedBytes = Measure(cached);
+		Assert.InRange(cachedBytes, 0, uncachedBytes / 2 - 1);
+
+		static long Measure(PlatformCanvas canvas)
+		{
+			for (int i = 0; i < 12; i++)
+				Draw(canvas);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				Draw(canvas);
+			return GC.GetAllocatedBytesForCurrentThread() - before;
+		}
+
+		static void Draw(PlatformCanvas canvas)
+		{
+			canvas.DrawString("100", 3, 20, HorizontalAlignment.Left);
+			canvas.DrawString("200", 3, 24, 90, 20, HorizontalAlignment.Right, VerticalAlignment.Center);
+		}
+	}
+
+	[Fact]
+	public void CachedTextLayoutUsesCurrentFontColorSizeAndWidth()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		const int size = 160;
+		using var bitmap = Bitmap.CreateBitmap(size, size, Bitmap.Config.Argb8888);
+		using var nativeCanvas = new Canvas(bitmap);
+		using var uncached = new StateExposingCanvas();
+		using var cached = new PlatformCanvas();
+
+		Compare(14, Colors.Red, 75);
+		Compare(14, Colors.Blue, 75);
+		Compare(14, Colors.Blue, 55);
+		Compare(23, Colors.Blue, 75);
+		Compare(14, Colors.Red, 75);
+		Compare(12.01f, Colors.Red, 75);
+		Compare(12.99f, Colors.Red, 75);
+
+		void Compare(float fontSize, Color color, float width)
+		{
+			var expected = Render(uncached, fontSize, color, width);
+			Assert.Contains(expected, pixel => pixel != Transparent);
+			Assert.Equal(expected, Render(cached, fontSize, color, width));
+		}
+
+		int[] Render(PlatformCanvas canvas, float fontSize, Color color, float width)
+		{
+			bitmap.EraseColor(global::Android.Graphics.Color.Transparent);
+			canvas.Canvas = nativeCanvas;
+			canvas.FontSize = fontSize;
+			canvas.FontColor = color;
+			canvas.DrawString("Text\nעברית", 6, 8, width, 90, HorizontalAlignment.Right, VerticalAlignment.Center);
+			canvas.Canvas = null;
+
+			var pixels = new int[size * size];
+			bitmap.GetPixels(pixels, 0, size, 0, 0, size, size);
+			return pixels;
+		}
+	}
+
+	[Fact]
 	public void ReusedGradientPaintReflectsChangedStopsAndBounds()
 	{
 		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
