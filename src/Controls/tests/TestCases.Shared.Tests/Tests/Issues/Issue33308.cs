@@ -19,9 +19,7 @@ public class Issue33308 : _IssuesUITest
 	{
 		App.WaitForElement("CardsCarousel");
 
-		// Mac Catalyst scrolls the carousel with wheel input, not a mouse drag.
-		var strategy = Device == TestDevice.Mac ? ScrollStrategy.Auto : ScrollStrategy.Gesture;
-		App.ScrollDown("CardsCarousel", strategy, 0.99, swipeSpeed: 500, withInertia: true);
+		App.ScrollDown("CardsCarousel", ScrollStrategy.Gesture, 0.99, swipeSpeed: 500, withInertia: true);
 
 		App.WaitForElement("Card 2");
 
