@@ -534,6 +534,31 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void ReattachingCanvasClearsCapturedBaseTransform()
+	{
+		using var firstBitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var first = new Canvas(firstBitmap);
+		using var secondBitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var second = new Canvas(secondBitmap);
+		using var canvas = new PlatformCanvas { Canvas = first };
+
+		canvas.Translate(8, 0);
+		canvas.CaptureBaseTransform();
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(0, 0, 4, 4);
+		Assert.Equal(Red, firstBitmap.GetPixel(9, 1));
+
+		second.Translate(3, 2);
+		canvas.Canvas = second;
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(0, 0, 4, 4);
+		Assert.Equal(Blue, secondBitmap.GetPixel(4, 3));
+		Assert.Equal(Transparent, secondBitmap.GetPixel(12, 3));
+	}
+
+	[Fact]
 	public void ReusedStatesStartFromTheirPrototype()
 	{
 		using var bitmap = Bitmap.CreateBitmap(6, 2, Bitmap.Config.Argb8888);

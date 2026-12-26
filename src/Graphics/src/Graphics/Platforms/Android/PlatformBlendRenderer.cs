@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		/// </summary>
 		internal bool IsUnrecorded => _unrecorded;
 
+		internal bool HasStateChanges => _hasStateChanges;
+
 		/// <summary>
 		/// Notes that the drawable asked for a non-normal blend mode that this draw renders as normal blending.
 		/// </summary>
