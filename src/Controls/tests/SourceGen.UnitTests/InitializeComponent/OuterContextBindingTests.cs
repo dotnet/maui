@@ -73,7 +73,39 @@ public class Model : INotifyPropertyChanged
 	public string FormatCount(int value) => value.ToString();
 	public string? Identity(string? value) => value;
 	public void SetName(string? value) => Name = value;
+	public System.Threading.Tasks.Task<string?> NameTask => System.Threading.Tasks.Task.FromResult(Name);
+	public bool SetterTokenCanBeCanceled { get; private set; }
+	public System.Threading.CancellationToken SetterToken { get; private set; }
+	public System.Threading.Tasks.Task? PendingWrite { get; set; }
+	public System.Threading.Tasks.Task Save(string? value, System.Threading.CancellationToken token)
+	{
+		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		SetterToken = token;
+		if (PendingWrite is not null)
+			return PendingWrite;
+		Name = value;
+		return System.Threading.Tasks.Task.CompletedTask;
+	}
+	public async System.Threading.Tasks.Task<string?> SaveResult(string? value, System.Threading.CancellationToken token)
+	{
+		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		SetterToken = token;
+		if (PendingWrite is not null)
+		{
+			await PendingWrite;
+			return value;
+		}
+		Name = value;
+		return value;
+	}
 	public void RecordValue(object? value) => RecordedValue = value;
+	public System.Threading.Tasks.Task RecordModel(Model value, System.Threading.CancellationToken token)
+	{
+		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		SetterToken = token;
+		RecordedValue = value;
+		return System.Threading.Tasks.Task.CompletedTask;
+	}
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 public class Group : INotifyPropertyChanged
@@ -333,6 +365,51 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		var row = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
 		row.BindingContext = Activator.CreateInstance(assembly.GetType("Test.Item")!);
 		Assert.Equal("outer", row.Text);
+	}
+
+	[Theory]
+	[InlineData("Name", "Save")]
+	[InlineData("await NameTask", "Save")]
+	[InlineData("await NameTask", "SaveResult")]
+	public void ParentContextProjectsAsyncGetterAndCancellationAwareBindBack(string path, string bindBack)
+	{
+		var page = CreatePage(Page($$"""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Item">
+      <Entry Text="{Binding Path={{path}}, Source={ParentContext}, BindBack={{bindBack}}, Mode=TwoWay, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var first = Activator.CreateInstance(modelType)!;
+		var second = Activator.CreateInstance(modelType)!;
+		var name = modelType.GetProperty("Name")!;
+		name.SetValue(first, "first");
+		name.SetValue(second, "second");
+		var collection = Assert.IsType<CollectionView>(page.Content);
+		page.BindingContext = first;
+		var entry = Assert.IsType<Entry>(collection.ItemTemplate.CreateContent());
+		Assert.Equal("first", entry.Text);
+		var completion = new System.Threading.Tasks.TaskCompletionSource();
+		modelType.GetProperty("PendingWrite")!.SetValue(first, completion.Task);
+		entry.Text = "pending";
+		Assert.Equal("pending", entry.Text);
+		var pendingToken = Assert.IsType<System.Threading.CancellationToken>(modelType.GetProperty("SetterToken")!.GetValue(first));
+		Assert.True(pendingToken.CanBeCanceled);
+		name.SetValue(first, "refresh");
+		Assert.False(pendingToken.IsCancellationRequested);
+		page.BindingContext = null;
+		Assert.True(pendingToken.IsCancellationRequested);
+		completion.SetResult();
+		Assert.Equal("missing", entry.Text);
+		page.BindingContext = second;
+		Assert.Equal("second", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", name.GetValue(second));
+		Assert.Equal("refresh", name.GetValue(first));
+		Assert.True(Assert.IsType<bool>(modelType.GetProperty("SetterTokenCanBeCanceled")!.GetValue(second)));
 	}
 
 	[Fact]
@@ -737,6 +814,25 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 
 		button.CommandParameter = item;
 		Assert.Same(item, modelType.GetProperty("RecordedValue")!.GetValue(outer));
+		Assert.Same(outer, collection.BindingContext);
+	}
+
+	[Fact]
+	public void ParentContextSelfBindingCanUseCancellationAwareBindBack()
+	{
+		var page = CreatePage(Page(Body.Replace(
+			"{Binding .}", "{Binding ., Source={ParentContext}, BindBack=RecordModel, Mode=TwoWay}", StringComparison.Ordinal)));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		var item = Activator.CreateInstance(modelType)!;
+		page.BindingContext = outer;
+		var collection = Assert.IsType<CollectionView>(page.Content);
+		var button = Assert.IsType<Button>(collection.ItemTemplate.CreateContent());
+		Assert.Same(outer, button.CommandParameter);
+
+		button.CommandParameter = item;
+		Assert.Same(item, modelType.GetProperty("RecordedValue")!.GetValue(outer));
+		Assert.True((bool)modelType.GetProperty("SetterTokenCanBeCanceled")!.GetValue(outer)!);
 		Assert.Same(outer, collection.BindingContext);
 	}
 
