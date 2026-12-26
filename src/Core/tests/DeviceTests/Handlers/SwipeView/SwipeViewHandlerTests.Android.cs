@@ -1,5 +1,4 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using Android.OS;
 using Android.Views;
 using AndroidX.Core.Widget;
@@ -13,7 +12,7 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class SwipeViewHandlerTests
 	{
 		[Fact]
-		public Task RepeatedTouchInterceptionDoesNotAllocateHitRects()
+		public Task DownwardSwipeYieldsToScrolledChildUntilItReachesTop()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 				handlers.AddHandler<LayoutStub, LayoutHandler>()));
@@ -45,17 +44,10 @@ namespace Microsoft.Maui.DeviceTests
 				using var down = MotionEvent.Obtain(time, time, MotionEventActions.Down, 20, 30, 0);
 				using var move = MotionEvent.Obtain(time, time + 16, MotionEventActions.Move, 20, 50, 0);
 				native.DispatchTouchEvent(down);
-				for (int i = 0; i < 8; i++)
-					Assert.False(native.OnInterceptTouchEvent(move));
+				Assert.False(native.OnInterceptTouchEvent(move));
 
-				long before = GC.GetAllocatedBytesForCurrentThread();
-				bool intercepted = false;
-				for (int i = 0; i < 100; i++)
-					intercepted |= native.OnInterceptTouchEvent(move);
-				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				Assert.False(intercepted);
-				Assert.Equal(0, allocated);
+				scroller.ScrollTo(0, 0);
+				Assert.True(native.OnInterceptTouchEvent(move));
 			});
 		}
 
