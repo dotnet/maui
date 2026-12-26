@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.CompilerServices;
-using Android.Graphics;
 using Android.Views;
 using Google.Android.Material.AppBar;
 
@@ -52,7 +51,7 @@ namespace Microsoft.Maui.Platform
             // so their ScrollViews also attach. Only the on-screen page's ScrollView should
             // claim the lift target. GetGlobalVisibleRect returns false if the view is
             // entirely outside the clipped viewport (e.g. a pre-loaded carousel page).
-            if (IsOnScreen(view))
+            if (PlatformInterop.IsViewGloballyVisible(view))
             {
                 SetAppBarLiftTarget(view, state, appBar);
             }
@@ -133,7 +132,7 @@ namespace Microsoft.Maui.Platform
                 return;
             }
 
-            bool isOnScreen = IsOnScreen(view);
+            bool isOnScreen = PlatformInterop.IsViewGloballyVisible(view);
             bool ownsTarget = state.LiftOnScrollAppBar is not null;
 
             if (isOnScreen && !ownsTarget)
@@ -146,14 +145,6 @@ namespace Microsoft.Maui.Platform
                 // detect when the carousel swipes back to this page.
                 ClearAppBarLiftTargetCore(view, state);
             }
-        }
-
-        static bool IsOnScreen(View view)
-        {
-            // Keep the Java peer call-scoped so GC bridge processing cannot invalidate
-            // a cached JNI reference between visibility checks.
-            using var visibleRect = new Rect();
-            return view.GetGlobalVisibleRect(visibleRect);
         }
 
         static void StartListeningForParentScrollChanges(View view, AppBarLiftState state)
