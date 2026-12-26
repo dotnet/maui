@@ -9,8 +9,7 @@ namespace Microsoft.Maui.Controls
 	public class UrlWebViewSource : WebViewSource
 	{
 		/// <summary>Bindable property for <see cref="Url"/>.</summary>
-		[BindableProperty<string>]
-		public static readonly BindableProperty UrlProperty = BindableProperty<string>.CreateCompatible(nameof(Url), typeof(UrlWebViewSource), default(string),
+		public static readonly BindableProperty UrlProperty = BindableProperty.Create(nameof(Url), typeof(string), typeof(UrlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>
@@ -18,8 +17,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string Url
 		{
-			get { return GetValue((BindableProperty<string>)UrlProperty); }
-			set { SetValue((BindableProperty<string>)UrlProperty, value); }
+			get { return (string)GetValue(UrlProperty); }
+			set { SetValue(UrlProperty, value); }
 		}
 
 		/// <inheritdoc/>
