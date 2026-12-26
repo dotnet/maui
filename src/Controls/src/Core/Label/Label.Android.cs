@@ -202,9 +202,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var spannableString = virtualView.ToSpannableString();
-
-			platformView.RecalculateSpanPositions(virtualView, spannableString, new Size(args.Right - args.Left, args.Bottom - args.Top));
+			platformView.RecalculateSpanPositions(virtualView, new Size(args.Right - args.Left, args.Bottom - args.Top));
 		}
 	}
 }

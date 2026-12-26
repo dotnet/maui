@@ -7,6 +7,7 @@ using Android.Text.Style;
 using Android.Util;
 using Android.Widget;
 using Microsoft.Maui.Controls.Internals;
+using ALayout = Android.Text.Layout;
 using AAplication = Android.App.Application;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -173,6 +174,40 @@ namespace Microsoft.Maui.Controls.Platform
 			return TextTransformUtilities.GetTransformedText(span.Text, transform != TextTransform.Default ? transform : defaultTransform);
 		}
 
+		internal static void RecalculateSpanPositions(this TextView textView, Label element, Graphics.Size finalSize)
+		{
+			var spans = element.FormattedText.Spans;
+			var layout = textView.Layout;
+			if (finalSize.Width <= 0 || finalSize.Height <= 0 || layout is null)
+				return;
+
+			var lastLayoutLine = layout.LineCount - 1;
+			if (lastLayoutLine < 0)
+				return;
+
+			var layoutEndOffset = layout.GetLineEnd(lastLayoutLine);
+			var padding = element.Padding;
+			var context = textView.Context;
+			var padLeft = (int)context.ToPixels(padding.Left);
+			var padTop = (int)context.ToPixels(padding.Top);
+			var transform = element.TextTransform;
+
+			// A Span can occur more than once; clear stale regions before assigning any visible occurrence.
+			for (var i = 0; i < spans.Count; i++)
+				((ISpatialElement)spans[i]).Region = default;
+
+			// The native builder appends the same transformed UTF-16 text for each span.
+			var offset = 0;
+			for (var i = 0; i < spans.Count && offset < layoutEndOffset; i++)
+			{
+				var span = spans[i];
+				var end = offset + GetTransformedSpanText(span, transform).Length;
+				if (end > offset)
+					((ISpatialElement)span).Region = GetSpanRegion(layout, offset, end, lastLayoutLine, layoutEndOffset, padLeft, padTop);
+				offset = end;
+			}
+		}
+
 #pragma warning disable CS0618 // Type or member is obsolete
 		public static void RecalculateSpanPositions(this TextView textView, Label element, SpannableString spannableString, SizeRequest finalSize)
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -239,54 +274,41 @@ namespace Microsoft.Maui.Controls.Platform
 				if (spanStartOffset >= layoutEndOffset)
 					continue;
 
-				var spanStartLine = layout.GetLineForOffset(spanStartOffset);
-				var spanEndLine = layout.GetLineForOffset(System.Math.Min(spanEndOffset, layoutEndOffset - 1));
-
-				// OEM guard: some Layout subclasses don't cap GetLineForOffset at lineCount-1.
-				// Not dead code — see https://github.com/dotnet/maui/issues/35755
-				spanEndLine = System.Math.Min(spanEndLine, lastLayoutLine);
-
-				// Go through all lines that are affected by the span and calculate a rectangle for each
-				List<Graphics.Rect> spanRectangles = new List<Graphics.Rect>();
-				for (var curLine = spanStartLine; curLine <= spanEndLine; curLine++)
-				{
-					global::Android.Graphics.Rect bounds = new global::Android.Graphics.Rect();
-					layout.GetLineBounds(curLine, bounds);
-
-					var lineHeight = bounds.Height();
-					var lineStartOffset = layout.GetLineStart(curLine);
-
-					// Retrieve the offset of the last visible character on the current line.
-					// The method `GetLineVisibleEnd(curLine)` returns the position right after the last visible character on the line.
-					// To get the exact offset of the last visible character, subtract 1 from this position.
-					var lineVisibleEndOffset = layout.GetLineVisibleEnd(curLine) - 1;
-
-					var startOffset = (curLine == spanStartLine) ? spanStartOffset : lineStartOffset;
-					var spanStartX = (int)layout.GetPrimaryHorizontal(startOffset);
-
-					var endOffset = (curLine == spanEndLine) ? spanEndOffset : lineVisibleEndOffset;
-					var validEndOffset = System.Math.Min(endOffset, layout.GetLineEnd(curLine));
-					var spanEndX = (int)layout.GetSecondaryHorizontal(validEndOffset);
-
-					var spanWidth = spanEndX - spanStartX;
-					var spanLeftX = spanStartX;
-
-					// If rtl is used, startX would be bigger than endX
-					if (spanStartX > spanEndX)
-					{
-						spanWidth = spanStartX - spanEndX;
-						spanLeftX = spanEndX;
-					}
-
-					if (spanWidth > 1)
-					{
-						var rectangle = new Graphics.Rect(spanLeftX + padLeft, bounds.Top + padTop, spanWidth, lineHeight);
-						spanRectangles.Add(rectangle);
-					}
-				}
-
-				((ISpatialElement)span).Region = Region.FromRectangles(spanRectangles).Inflate(10);
+				((ISpatialElement)span).Region =
+					GetSpanRegion(layout, spanStartOffset, spanEndOffset, lastLayoutLine, layoutEndOffset, padLeft, padTop);
 			}
+		}
+
+		static Region GetSpanRegion(ALayout layout, int spanStartOffset, int spanEndOffset, int lastLayoutLine, int layoutEndOffset, int padLeft, int padTop)
+		{
+			var spanStartLine = layout.GetLineForOffset(spanStartOffset);
+			var spanEndLine = layout.GetLineForOffset(Math.Min(spanEndOffset, layoutEndOffset - 1));
+
+			// Some OEM Layout subclasses don't cap GetLineForOffset at lineCount - 1 (#35755).
+			spanEndLine = Math.Min(spanEndLine, lastLayoutLine);
+
+			var spanRectangles = new List<Graphics.Rect>();
+			for (var curLine = spanStartLine; curLine <= spanEndLine; curLine++)
+			{
+				var startOffset = curLine == spanStartLine ? spanStartOffset : layout.GetLineStart(curLine);
+				var spanStartX = (int)layout.GetPrimaryHorizontal(startOffset);
+
+				// GetLineVisibleEnd is exclusive; use the offset of the last visible character.
+				var endOffset = curLine == spanEndLine ? spanEndOffset : layout.GetLineVisibleEnd(curLine) - 1;
+				var validEndOffset = Math.Min(endOffset, layout.GetLineEnd(curLine));
+				var spanEndX = (int)layout.GetSecondaryHorizontal(validEndOffset);
+
+				var spanWidth = Math.Abs(spanEndX - spanStartX);
+				if (spanWidth > 1)
+				{
+					var lineTop = layout.GetLineTop(curLine);
+					var lineHeight = layout.GetLineTop(curLine + 1) - lineTop;
+					var spanLeftX = Math.Min(spanStartX, spanEndX);
+					spanRectangles.Add(new Graphics.Rect(spanLeftX + padLeft, lineTop + padTop, spanWidth, lineHeight));
+				}
+			}
+
+			return Region.FromRectangles(spanRectangles).Inflate(10);
 		}
 	}
 }

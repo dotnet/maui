@@ -106,6 +106,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SpanRegionIsClearedWhenSpanTextBecomesEmpty()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var tappable = new Span { Text = "link", GestureRecognizers = { new TapGestureRecognizer() } };
+				var label = new Label
+				{
+					TextTransform = TextTransform.Uppercase,
+					FormattedText = new FormattedString { Spans = { new Span { Text = "Prefix \U0001F4A1 " }, tappable } },
+				};
+				var textView = CreateHandler<LabelHandler>(label).PlatformView;
+
+				LayoutText();
+				var linkOffset = textView.Text!.IndexOf("LINK", StringComparison.Ordinal);
+				Assert.True(linkOffset >= 0);
+				var layout = textView.Layout!;
+				var point = new Point(layout.GetPrimaryHorizontal(linkOffset + 2), (layout.GetLineTop(0) + layout.GetLineTop(1)) / 2.0);
+				Assert.True(((ISpatialElement)tappable).Region.Deflate().Contains(point));
+
+				tappable.Text = string.Empty;
+				LayoutText();
+				Assert.DoesNotContain(tappable, label.GetChildElements(point));
+
+				void LayoutText()
+				{
+					const int width = 400;
+					textView.RequestLayout();
+					textView.Measure(global::Android.Views.View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						global::Android.Views.View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+					textView.Layout(0, 0, width, textView.MeasuredHeight);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NativeLayoutTextGuardPreservesExternalMeasureSubscribers()
 		{
 			await InvokeOnMainThreadAsync(() =>
