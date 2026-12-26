@@ -80,26 +80,25 @@ namespace Microsoft.Maui.Graphics
 		internal static bool IsValid(this GradientPaint? gradientPaint) =>
 			gradientPaint?.GradientStops?.Length > 0;
 
-		// Sort directly into the output arrays. Equal offsets retain their source order.
-		static void PopulateGradientData(PaintGradientStop[] stops, GradientData data, float? alphaOverride)
+		internal static GradientData GetGradientData(this GradientPaint gradientPaint, float? alphaOverride)
 		{
-			var colors = data.Colors;
-			var offsets = data.Offsets;
-			for (int i = 0; i < stops.Length; i++)
+			var orderStops = gradientPaint.GradientStops;
+
+			var data = new GradientData(orderStops.Length);
+
+			int count = 0;
+			foreach (var orderStop in orderStops.OrderBy(s => s.Offset))
 			{
-				var stop = stops[i];
-				var color = stop.Color ?? Colors.Transparent;
-				var offset = stop.Offset;
-				var j = i;
-				while (j > 0 && offsets[j - 1] > offset)
-				{
-					colors[j] = colors[j - 1];
-					offsets[j] = offsets[j - 1];
-					j--;
-				}
-				colors[j] = (alphaOverride is float alpha ? color.ToPlatformWithAlpha(alpha) : color.ToPlatform()).ToArgb();
-				offsets[j] = offset;
+				var color = orderStop.Color ?? Colors.Transparent;
+				if (alphaOverride.HasValue)
+					color = color.WithAlpha(alphaOverride.Value);
+
+				data.Colors[count] = color.ToPlatform().ToArgb();
+				data.Offsets[count] = orderStop.Offset;
+				count++;
 			}
+
+			return data;
 		}
 
 		internal static LinearGradientData GetGradientData(this LinearGradientPaint linearGradientPaint, float? alphaOverride)
@@ -112,9 +111,8 @@ namespace Microsoft.Maui.Graphics
 			var x2 = (float)p2.X;
 			var y2 = (float)p2.Y;
 
-			var stops = linearGradientPaint.GradientStops;
-			var linearData = new LinearGradientData(new int[stops.Length], new float[stops.Length], x1, y1, x2, y2);
-			PopulateGradientData(stops, linearData, alphaOverride);
+			var data = ((GradientPaint)linearGradientPaint).GetGradientData(alphaOverride);
+			var linearData = new LinearGradientData(data, x1, y1, x2, y2);
 
 			return linearData;
 		}
@@ -127,9 +125,8 @@ namespace Microsoft.Maui.Graphics
 
 			float radius = (float)radialGradientPaint.Radius;
 
-			var stops = radialGradientPaint.GradientStops;
-			var radialData = new RadialGradientData(new int[stops.Length], new float[stops.Length], centerX, centerY, radius);
-			PopulateGradientData(stops, radialData, alphaOverride);
+			var data = ((GradientPaint)radialGradientPaint).GetGradientData(alphaOverride);
+			var radialData = new RadialGradientData(data.Colors, data.Offsets, centerX, centerY, radius);
 
 			return radialData;
 		}
@@ -177,7 +174,7 @@ namespace Microsoft.Maui.Graphics
 			else if (paint is LinearGradientPaint linearGradientBrush)
 			{
 				var data = linearGradientBrush.GetGradientData(null);
-				var angle = linearGradientBrush.GetNearestOrientationAngle();
+				var angle = data.GetGradientNearestAngle();
 				gradientDrawable.SetGradientType(GradientType.LinearGradient);
 				gradientDrawable.SetGradientOrientation(angle);
 				if (OperatingSystem.IsAndroidVersionAtLeast(29))
@@ -198,22 +195,22 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
-		internal static int GetNearestOrientationAngle(this LinearGradientPaint paint)
+		private static double GetGradientNearestAngle(this LinearGradientData data)
 		{
 			const double Rad2Deg = 180.0 / Math.PI;
 
-			float xDiff = (float)paint.EndPoint.X - (float)paint.StartPoint.X;
-			float yDiff = (float)paint.EndPoint.Y - (float)paint.StartPoint.Y;
+			float xDiff = data.X2 - data.X1;
+			float yDiff = data.Y2 - data.Y1;
 
 			double angle = Math.Atan2(yDiff, xDiff) * Rad2Deg;
 
 			if (angle < 0)
 				angle += 360;
 
-			return angle % 45 == 0 ? (int)angle : 0;
+			return angle;
 		}
 
-		internal static void SetGradientOrientation(this GradientDrawable drawable, int angle)
+		internal static void SetGradientOrientation(this GradientDrawable drawable, double angle)
 		{
 			AOrientation? orientation = AOrientation.LeftRight;
 

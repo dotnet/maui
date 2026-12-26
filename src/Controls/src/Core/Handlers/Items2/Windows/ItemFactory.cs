@@ -1,25 +1,27 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
 /// Element factory that creates, recycles, and manages <see cref="ItemContainer"/> elements
-/// for the WinUI ItemsView/ItemsRepeater, using a template-keyed recycle pool.
+/// for the WinUI ItemsView/ItemsRepeater, using a recycle pool keyed by template and role.
 /// </summary>
 internal partial class ItemFactory(ItemsView view) : IElementFactory
 {
 	// WinUI retains this factory through COM; it must not own the MAUI view.
 	readonly WeakReference<ItemsView> _view = new(view);
 	// Keep recycled views alive only while their owner is alive, not while WinUI retains the factory.
-	readonly ConditionalWeakTable<ItemsView, Dictionary<DataTemplate, List<ItemContainer>>> _recyclePools = new();
+	readonly ConditionalWeakTable<ItemsView, Dictionary<(DataTemplate Template, bool IsHeaderOrFooter), List<ItemContainer>>> _recyclePools = new();
 
 	/// <summary>
 	/// A minimal ControlTemplate for ItemContainer that contains no selection visuals
@@ -30,15 +32,9 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	static Microsoft.UI.Xaml.Controls.ControlTemplate NonSelectableItemContainerTemplate =>
 		(Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Application.Current.Resources["NonSelectableItemContainerTemplate"];
 
-	/// <summary>
-	/// Caches the default ItemContainer template so it can be restored
-	/// when a header/footer container is recycled for a regular item.
-	/// </summary>
-	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
-	[BindableProperty<DataTemplate>]
 	internal static readonly BindableProperty OriginTemplateProperty =
-		BindableProperty<DataTemplate?>.CreateCompatible(
-			"OriginTemplate", typeof(ItemFactory), null);
+		BindableProperty.CreateAttached(
+			"OriginTemplate", typeof(DataTemplate), typeof(ItemFactory), null);
 
 	/// <summary>
 	/// Creates or retrieves a recycled <see cref="ItemContainer"/> for the given data context.
@@ -68,8 +64,9 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 			ItemContainer? container = null;
 			ElementWrapper? wrapper = null;
+			bool isHeaderOrFooter = templateContext.IsHeader || templateContext.IsFooter;
 
-			if (recyclePool.TryGetValue(template, out var itemContainers))
+			if (recyclePool.TryGetValue((template, isHeaderOrFooter), out var itemContainers))
 			{
 				if (itemContainers.Count > 0)
 				{
@@ -88,7 +85,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				var viewContent = template.CreateContent() as View;
 				if (itemsView.Handler?.MauiContext is not null && viewContent is not null)
 				{
-					wrapper = new ElementWrapper(itemsView.Handler.MauiContext);
+					wrapper = new ElementWrapper(itemsView.Handler.MauiContext) { IsHeaderOrFooter = isHeaderOrFooter };
 					wrapper.HorizontalAlignment = viewContent.HorizontalOptions.Alignment switch
 					{
 						LayoutAlignment.Start => HorizontalAlignment.Left,
@@ -109,7 +106,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 					if (wrapper.VirtualView is View virtualView)
 					{
-						virtualView.SetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty, template);
+						virtualView.SetValue(OriginTemplateProperty, template);
 					}
 				}
 			}
@@ -121,17 +118,14 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				// For regular data items a null entry must stay null so the cell renders
 				// blank — matching CV1 behaviour and avoiding the parent viewmodel leaking
 				// into the cell when the source contains null elements.
-				view.BindingContext = (templateContext.IsHeader || templateContext.IsFooter)
+				view.BindingContext = isHeaderOrFooter
 					? (templateContext.Item ?? itemsView.BindingContext)
 					: templateContext.Item;
 				wrapper.UpdateAccessibilityView();
 				itemsView.AddLogicalChild(view);
 
-				// Sync the CommonStates VSM group to match actual selection state on every
-				// rebind (new or recycled container). GoToState(Normal) only transitions
-				// within the CommonStates VisualStateGroup and cannot affect states in other
-				// groups, so it will not clobber app-defined custom states. This matches the
-				// Selected : Normal contract that Android and iOS both honour.
+				// Keep the selection flag in sync with the visual state on every bind.
+				// The handler uses the flag to detect when an item must leave Selected.
 				if (view is VisualElement visualElement &&
 					itemsView is SelectableItemsView selectableItemsView)
 				{
@@ -140,10 +134,23 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 							? object.Equals(selectableItemsView.SelectedItem, templateContext.Item)
 							: selectableItemsView.SelectedItems.Contains(templateContext.Item));
 
-					VisualStateManager.GoToState(visualElement,
-						isSelected
+					if (visualElement.IsItemSelected != isSelected)
+					{
+						visualElement.IsItemSelected = isSelected;
+
+						if (!isSelected && !visualElement.IsEnabled)
+						{
+							ResetDisabledSelection(visualElement);
+						}
+					}
+					else
+					{
+						// A new or recycled template can need its CommonStates reset even
+						// when the flag already matches the item.
+						VisualStateManager.GoToState(visualElement, isSelected
 							? VisualStateManager.CommonStates.Selected
 							: VisualStateManager.CommonStates.Normal);
+					}
 				}
 
 			}
@@ -159,10 +166,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			// the ItemContainer's ControlTemplate to one that has no checkbox
 			// or selection visuals. This is stable across all selection modes
 			// and visual state transitions.
-			// Must be set every time to handle recycled containers correctly.
 			if (wrapper is not null)
 			{
-				var isHeaderOrFooter = templateContext.IsHeader || templateContext.IsFooter;
 				container.IsTabStop = true;
 
 				if (wrapper.VirtualView is View semanticView)
@@ -190,30 +195,18 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 					}
 				}
 
-				// Refresh the flag from the current context for both new and recycled wrappers.
-				// The pool is keyed by DataTemplate, so a recycled container can be reused for
-				// different purposes (header vs. item) if they share the same template. Without
-				// refreshing, the wrapper keeps its original role, causing incorrect template or
-				// selectability behavior.
-				wrapper.IsHeaderOrFooter = isHeaderOrFooter;
-				wrapper.UpdateSupplementaryAccessibility(container, itemsView is SelectableItemsView { IsItemTapEnabled: true });
 				if (isHeaderOrFooter)
 				{
-					// Cache the default template once for later restoration
-					_defaultItemContainerTemplate ??= container.Template;
 					container.Template = NonSelectableItemContainerTemplate;
 				}
 				else
 				{
-					// Restore the default template for regular items (recycled from header/footer)
-					if (_defaultItemContainerTemplate is not null && container.Template == NonSelectableItemContainerTemplate)
-					{
-						container.Template = _defaultItemContainerTemplate;
-					}
-
 					// When in multi-select mode, push content right so it doesn't
 					// overlap the WinUI ItemContainer checkbox.
-					if (itemsView is SelectableItemsView selectable && selectable.SelectionMode == SelectionMode.Multiple)
+					bool isMultiSelect = itemsView.Handler?.PlatformView is WItemsView platformView
+						? platformView.SelectionMode == ItemsViewSelectionMode.Multiple
+						: itemsView is SelectableItemsView { SelectionMode: SelectionMode.Multiple };
+					if (isMultiSelect)
 					{
 						wrapper.Margin = CollectionViewHandler2.MultiSelectContentMargin;
 					}
@@ -230,7 +223,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	}
 
 	/// <summary>
-	/// Returns an element to the recycle pool, keyed by its original <see cref="DataTemplate"/>.
+	/// Returns an element to the recycle pool under its original template and role.
 	/// </summary>
 	public void RecycleElement(ElementFactoryRecycleArgs args)
 	{
@@ -262,26 +255,60 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			wrapper.UnwireContentSizeObserver();
 		}
 
-		DataTemplate? template = wrapperView?.GetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty);
+		DataTemplate? template = wrapperView?.GetValue(OriginTemplateProperty) as DataTemplate;
 		if (!_view.TryGetTarget(out var itemsView))
 		{
 			return;
 		}
 
 		var recyclePool = _recyclePools.GetOrCreateValue(itemsView);
-		if (template != null && item is not null)
+		if (template != null && item is not null && wrapper is not null)
 		{
-			if (recyclePool.TryGetValue(template, out var itemContainers))
+			var key = (template, wrapper.IsHeaderOrFooter);
+			if (recyclePool.TryGetValue(key, out var itemContainers))
 			{
 				itemContainers.Add(item);
 			}
 			else
 			{
-				recyclePool[template] = new List<ItemContainer> { item };
+				recyclePool[key] = new List<ItemContainer> { item };
 			}
 		}
 
 		itemsView.RemoveLogicalChild(wrapperView);
+	}
+
+	static void ResetDisabledSelection(VisualElement element)
+	{
+		if (!element.HasVisualStateGroups())
+			return;
+
+		// Disabled can be active in another group without replacing Selected.
+		var groups = VisualStateManager.GetVisualStateGroups(element);
+		var hasDisabledState = false;
+		var isDisabledStateActive = false;
+		var hasStaleSelection = false;
+		for (var i = 0; i < groups.Count; i++)
+		{
+			var group = groups[i];
+			var currentState = group.CurrentState?.Name;
+			isDisabledStateActive |= currentState == VisualStateManager.CommonStates.Disabled;
+			for (var j = 0; j < group.States.Count; j++)
+			{
+				var name = group.States[j].Name;
+				hasStaleSelection |= currentState == VisualStateManager.CommonStates.Selected &&
+					name == VisualStateManager.CommonStates.Normal;
+				hasDisabledState |= name == VisualStateManager.CommonStates.Disabled;
+			}
+		}
+
+		if ((hasStaleSelection || !hasDisabledState) &&
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Normal) &&
+			isDisabledStateActive)
+		{
+			// Leaving Selected can clear a setter shared with the already-active Disabled state.
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Disabled, force: true);
+		}
 	}
 
 	/// <summary>
@@ -352,10 +379,7 @@ internal partial class ElementWrapper : ContentControl
 	// Stored so RecycleElement can unsubscribe without a flag — mirrors iOS prepareForReuse.
 	SizeChangedEventHandler? _contentSizeChangedHandler;
 	FrameworkElement? _observedContent;
-	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
-	ItemActivationOverride _supplementaryAccessibilityOverride;
-	ItemActivationOverride _contentAccessibilityOverride;
-	bool _isSupplementaryContentExposed;
+	WAccessibilityView? _defaultAccessibilityView;
 	bool _semanticsRefreshAttached;
 
 	/// <summary>
@@ -428,42 +452,122 @@ internal partial class ElementWrapper : ContentControl
 			}
 
 			var platformView = VirtualView.ToPlatform(_context);
-			Content = platformView;
+			_defaultAccessibilityView = WAutomationProperties.GetAccessibilityView(platformView);
+			Content = CreateViewHost(VirtualView, platformView, isSupplementary: IsHeaderOrFooter);
 			UpdateAccessibilityView();
+		}
+	}
+
+	internal static FrameworkElement CreateViewHost(IView view, FrameworkElement platformView, bool isSupplementary = false, FrameworkElement? previousHost = null)
+	{
+		// Item templates need MAUI Arrange to populate a root ContentView's Frame before gesture callbacks read it.
+		// Supplementary views already receive their MAUI margin through the native host.
+		bool arrangeContentView = !isSupplementary && view is ContentView;
+		if ((!arrangeContentView && view is ICrossPlatformLayout) ||
+			view.Handler is not IViewHandler handler ||
+			!ReferenceEquals(handler.ContainerView ?? handler.PlatformView, platformView))
+		{
+			return platformView;
+		}
+
+		// Parent may not be available until the supplementary host enters the visual tree.
+		if (previousHost is ItemContentPanel previousPanel && ReferenceEquals(previousPanel.Child, platformView))
+		{
+			return previousPanel;
+		}
+
+		if (platformView.Parent is ItemContentPanel existingHost)
+		{
+			return existingHost;
+		}
+
+		var host = new ItemContentPanel(platformView, arrangeContentView ? view : null);
+		if ((isSupplementary || arrangeContentView) && handler.PlatformView is FrameworkElement nativeView)
+		{
+			// Collapse the host as well so neither native nor MAUI layout adds a margin.
+			host.SetBinding(VisibilityProperty, new WBinding
+			{
+				Source = nativeView,
+				Path = new PropertyPath(nameof(FrameworkElement.Visibility)),
+			});
+		}
+
+		return host;
+	}
+
+	internal static void ReleaseViewHost(FrameworkElement? host)
+	{
+		if (host is ItemContentPanel panel)
+		{
+			panel.ReleaseChild();
 		}
 	}
 
 	internal void UpdateAccessibilityView()
 	{
-		if (Content is not FrameworkElement platformView || VirtualView is not Element element)
+		var platformView = Content is ItemContentPanel contentPanel
+			? contentPanel.Child
+			: Content as FrameworkElement;
+		if (platformView is null || VirtualView is not Element element)
 		{
 			return;
 		}
 
 		var semantics = VirtualView.Semantics;
-		// The element mapper owns explicit accessibility. Only override duplicate semantics.
-		var hideDuplicateSemantics = AutomationProperties.GetIsInAccessibleTree(element) is null &&
-			!_isSupplementaryContentExposed &&
-			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
-			!string.IsNullOrWhiteSpace(semantics?.Hint));
+		var accessibilityView = !string.IsNullOrWhiteSpace(semantics?.Description) ||
+			!string.IsNullOrWhiteSpace(semantics?.Hint)
+				? WAccessibilityView.Raw
+				: _defaultAccessibilityView;
 
-		_contentAccessibilityOverride.Update(platformView,
-			WAutomationProperties.AccessibilityViewProperty, hideDuplicateSemantics, WAccessibilityView.Raw);
+		platformView.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		if (Content is ItemContentPanel && platformView is WrapperView { Child: FrameworkElement child })
+		{
+			child.SetAutomationPropertiesAccessibilityView(element, accessibilityView);
+		}
 	}
 
-	internal void UpdateSupplementaryAccessibility(ItemContainer container, bool itemTapEnabled)
+	// Use native layout so margins and alignment on the host are not applied again to its child.
+	sealed partial class ItemContentPanel : WGrid
 	{
-		var exposeContent = IsHeaderOrFooter && itemTapEnabled;
-		if (_isSupplementaryContentExposed == exposeContent)
-			return;
+		readonly UIElementCollection _children;
+		readonly IView? _arrangedView;
 
-		_isSupplementaryContentExposed = exposeContent;
-		// WinUI advertises Invoke on the native container. Expose the supplementary content
-		// instead of the container in the accessibility tree, leaving its children operable.
-		_supplementaryAccessibilityOverride.Update(container,
-			WAutomationProperties.AccessibilityViewProperty, exposeContent, WAccessibilityView.Raw);
+		internal ItemContentPanel(FrameworkElement platformView, IView? arrangedView = null)
+		{
+			_arrangedView = arrangedView;
+#pragma warning disable RS0030 // Cache the Children collection for this WinUI Grid.
+			_children = Children;
+#pragma warning restore RS0030 // Do not use banned APIs
+			_children.Add(platformView);
+		}
 
-		UpdateAccessibilityView();
+		protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size availableSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Measure(availableSize.Width, availableSize.Height).ToPlatform();
+			}
+
+			return base.MeasureOverride(availableSize);
+		}
+
+		protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size finalSize)
+		{
+			if (_arrangedView is not null)
+			{
+				return _arrangedView.Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, finalSize.Width, finalSize.Height)).ToPlatform();
+			}
+
+			return base.ArrangeOverride(finalSize);
+		}
+
+		internal FrameworkElement? Child => _children.Count > 0 ? _children[0] as FrameworkElement : null;
+
+		internal void ReleaseChild()
+		{
+			_children.Clear();
+			ClearValue(VisibilityProperty);
+		}
 	}
 
 	void OnLoadedCreatePlatformView(object sender, RoutedEventArgs e)
@@ -573,17 +677,10 @@ internal partial class ElementWrapper : ContentControl
 				? new global::Windows.Foundation.Size(cachedSize.Width, finalSize.Height)
 				: new global::Windows.Foundation.Size(finalSize.Width, cachedSize.Height);
 			base.ArrangeOverride(arrangeSize);
-			// Arrange runs for every realized item; reuse the clip geometry instead of allocating one each time.
-			var clipRect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height);
-			_uniformSizeClip ??= new Microsoft.UI.Xaml.Media.RectangleGeometry();
-			if (_uniformSizeClip.Rect != clipRect)
+			Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
 			{
-				_uniformSizeClip.Rect = clipRect;
-			}
-			if (!ReferenceEquals(Clip, _uniformSizeClip))
-			{
-				Clip = _uniformSizeClip;
-			}
+				Rect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height)
+			};
 			return arrangeSize;
 		}
 		// Clear any clip from a previously cached state (recycled container scenario)

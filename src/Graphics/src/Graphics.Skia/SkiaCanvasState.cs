@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// </summary>
 		public SkiaCanvasState()
 		{
+			StrokeDashOffset = 0;
 		}
 
 		/// <summary>
@@ -175,18 +176,22 @@ namespace Microsoft.Maui.Graphics.Skia
 					var scaledPattern = new float[pattern.Length];
 					for (var i = 0; i < pattern.Length; i++)
 						scaledPattern[i] = pattern[i] * scaledStrokeSize;
-					StrokePaint.PathEffect = SKPathEffect.CreateDash(scaledPattern, 0);
+					StrokePaint.PathEffect = SKPathEffect.CreateDash(scaledPattern, strokeDashOffset * scaledStrokeSize);
 				}
 				else
 				{
-					StrokePaint.PathEffect = SKPathEffect.CreateDash(pattern, 0);
+					StrokePaint.PathEffect = SKPathEffect.CreateDash(pattern, strokeDashOffset);
 				}
 			}
 		}
 
 		public bool AntiAlias
 		{
-			set => StrokePaint.IsAntialias = value;
+			set
+			{
+				StrokePaint.IsAntialias = value;
+				FillPaint.IsAntialias = value;
+			}
 		}
 
 		public bool IsBlurred => _isBlurred;
