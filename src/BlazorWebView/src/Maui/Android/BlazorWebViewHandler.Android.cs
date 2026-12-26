@@ -14,7 +14,6 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using static global::Android.Views.ViewGroup;
 using AWebView = global::Android.Webkit.WebView;
-using Path = System.IO.Path;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
@@ -178,7 +177,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			else
 			{
 				// No WebViewManager was ever created (e.g. handler connected/disconnected before
-				// StartWebViewCoreIfPossible ran) -- nothing to await, so tear down immediately.
+				// StartWebViewCore ran) -- nothing to await, so tear down immediately.
 				DestroyPlatformView(platformView, webViewClient, webChromeClient);
 			}
 		}
@@ -220,42 +219,31 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			DestroyPlatformView(platformView, webViewClient, webChromeClient);
 		}
 
-		private bool RequiredStartupPropertiesSet =>
-			//_webview != null &&
-			HostPage != null &&
-			Services != null;
-
-		private void StartWebViewCoreIfPossible()
+		private void StartWebViewCore(IServiceProvider services, BlazorWebViewHostPage hostPage)
 		{
-			if (!RequiredStartupPropertiesSet ||
-				_webviewManager != null)
-			{
-				return;
-			}
 			if (PlatformView == null)
 			{
 				throw new InvalidOperationException($"Can't start {nameof(BlazorWebView)} without native web view instance.");
 			}
 
-			// We assume the host page is always in the root of the content directory, because it's
-			// unclear there's any other use case. We can add more options later if so.
-			var contentRootDir = Path.GetDirectoryName(HostPage!) ?? string.Empty;
-			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, HostPage!);
+			var contentRootDir = hostPage.ContentRoot;
+			var hostPageRelativePath = hostPage.HostPath;
 
 			Logger.CreatingFileProvider(contentRootDir, hostPageRelativePath);
 
-			var fileProvider = VirtualView.CreateFileProvider(contentRootDir);
+			var fileProvider = CreateStartupFileProvider(hostPage);
 
 			_webviewManager = new AndroidWebKitWebViewManager(
 				PlatformView,
-				Services!,
-				new MauiDispatcher(Services!.GetRequiredService<IDispatcher>()),
+				services,
+				new MauiDispatcher(services.GetRequiredService<IDispatcher>()),
 				fileProvider,
 				VirtualView.JSComponents,
 				contentRootDir,
 				hostPageRelativePath,
 				Logger);
 
+			hostPage.AddRootComponents(_webviewManager);
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			VirtualView.BlazorWebViewInitializing(new BlazorWebViewInitializingEventArgs());

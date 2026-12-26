@@ -1028,6 +1028,7 @@ static class SetPropertyHelpers
 		{
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
+				PreserveXamlTypeDependency(property, valueNode, context);
 				var valueString = valueNode.ConvertTo(property, writer, context, parentVar);
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {valueString};");
 			}
@@ -1035,10 +1036,40 @@ static class SetPropertyHelpers
 		else if (node is ElementNode elementNode)
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
+				PreserveXamlTypeDependency(property, elementNode, context);
 				var localVar = getNodeValue(elementNode, context.Compilation.ObjectType);
 				string intermediateCast = HasDoubleImplicitConversion(localVar.Type, property.Type, context, out var conv) ? "(" + conv!.ReturnType.ToFQDisplayString() + ")" : string.Empty;
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = ({property.Type.ToFQDisplayString()}){intermediateCast}{localVar.ValueAccessor};");
 			}
+	}
+
+	static void PreserveXamlTypeDependency(IPropertySymbol property, INode node, SourceGenContext context)
+	{
+		const string attributeName = "global::Microsoft.AspNetCore.Components.WebView.Maui.XamlTypeDependencyAttribute";
+		var attribute = property.GetAttributes()
+			.FirstOrDefault(attribute => attribute.AttributeClass?.ToFQDisplayString() == attributeName);
+		if (attribute is null
+			|| attribute.ConstructorArguments.Length != 1
+			|| attribute.ConstructorArguments[0].Value is not int memberTypes)
+		{
+			return;
+		}
+
+		if (node is ElementNode elementNode
+			&& elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
+			&& SymbolEqualityComparer.Default.Equals(
+				extensionType,
+				context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension"))
+			&& context.Types.TryGetValue(node, out var type))
+		{
+			context.AddTypeDependency(type, memberTypes);
+		}
+		else if (node is ValueNode valueNode
+			&& valueNode.Value is string typeName
+			&& TypeConverters.TypeTypeConverter.ResolveType(typeName, valueNode, context) is { } resolvedType)
+		{
+			context.AddTypeDependency(resolvedType, memberTypes);
+		}
 	}
 
 	static IPropertySymbol? GetInstanceProperty(ITypeSymbol targetType, string name, SourceGenContext context)

@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
@@ -71,7 +73,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 #if PLATFORM
 			handler.HostPage = webView.HostPage;
-			handler.StartWebViewCoreIfPossible();
+			handler.StartWebViewCoreOrRenderAppType();
 #endif
 		}
 
@@ -84,11 +86,81 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 #if PLATFORM
 			handler.RootComponents = webView.RootComponents;
-			handler.StartWebViewCoreIfPossible();
+			handler.StartWebViewCoreOrRenderAppType();
 #endif
 		}
 
+		internal bool IsWebViewStarted
+		{
+			get
+			{
 #if PLATFORM
+				return _webviewManager is not null;
+#else
+				return false;
+#endif
+			}
+		}
+
+#if PLATFORM
+		private BlazorWebViewHostPageProvider? _hostPageProvider;
+
+		private static Uri HostOrigin =>
+#if IOS || MACCATALYST
+			AppOriginUri;
+#else
+			new($"https://{BlazorWebView.AppHostAddress}/");
+#endif
+
+		// Mappers call this several times while connecting. The provider starts the latest request once.
+		private void StartWebViewCoreOrRenderAppType()
+		{
+			if (IsWebViewStarted || PlatformView is null || CurrentHostPageRequest() is not { } request)
+				return;
+
+			_hostPageProvider ??= request.Services.GetService<BlazorWebViewHostPageProvider>() ?? new();
+			_hostPageProvider.Request(request, TryStartWebViewCore);
+		}
+
+		[UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Source-generated XAML and SetAppType preserve the host type. Runtime XAML and dynamic assignments must preserve it as documented.")]
+		[UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Source-generated XAML and SetAppType preserve the host type. Runtime XAML and dynamic assignments must preserve it as documented.")]
+		private BlazorWebViewHostPageRequest? CurrentHostPageRequest()
+		{
+			if (Services is not { } services || VirtualView is not { } view)
+				return null;
+
+			if (view is BlazorWebView { AppType: { } appType } blazorWebView)
+			{
+				// Wait for RootComponents so the host's own roots can be validated against them.
+				return RootComponents is null
+					? null
+					: new(null, appType, blazorWebView.AppRootElementId, view.StartPath, HostOrigin, services);
+			}
+
+			return HostPage is null ? null : new(HostPage, null, null, view.StartPath, HostOrigin, services);
+		}
+
+		private bool TryStartWebViewCore(BlazorWebViewHostPageRequest request, BlazorWebViewHostPage hostPage)
+		{
+			// The handler may have disconnected or started while an AppType rendered.
+			if (IsWebViewStarted || PlatformView is null || VirtualView?.Handler != this)
+				return false;
+
+			// Inputs may change without a remap. Start only with the page they currently describe.
+			if (CurrentHostPageRequest() != request)
+			{
+				StartWebViewCoreOrRenderAppType();
+				return false;
+			}
+
+			hostPage.ValidateRootComponents(RootComponents);
+			StartWebViewCore(request.Services, hostPage);
+			return true;
+		}
+
+		private IFileProvider CreateStartupFileProvider(BlazorWebViewHostPage hostPage) =>
+			hostPage.WrapFileProvider(VirtualView.CreateFileProvider(hostPage.ContentRoot));
+
 		private string? HostPage { get; set; }
 
 		internal void UrlLoading(UrlLoadingEventArgs args) =>
@@ -101,6 +173,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void DisconnectRootComponents()
 		{
+			_hostPageProvider?.Reset();
 			if (_rootComponents != null)
 			{
 				_rootComponents.CollectionChanged -= OnRootComponentsCollectionChanged;
@@ -113,6 +186,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			get => _rootComponents;
 			set
 			{
+				if (ReferenceEquals(_rootComponents, value))
+					return;
+
 				if (_rootComponents != null)
 				{
 					// Remove any previously-known root components and unhook events
@@ -141,25 +217,31 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private void OnRootComponentsCollectionChanged(object? sender, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs eventArgs)
 		{
 			// If we haven't initialized yet, this is a no-op
-			if (_webviewManager != null)
+			if (_webviewManager is { } manager)
 			{
 				var logger = Services!.GetService<ILogger<BlazorWebViewHandler>>()
 					?? NullLogger<BlazorWebViewHandler>.Instance;
 
 				// Dispatch because this is going to be async, and we want to catch any errors
-				var dispatchTask = _webviewManager.Dispatcher.InvokeAsync(async () =>
+				var dispatchTask = manager.Dispatcher.InvokeAsync(async () =>
 				{
-					var newItems = eventArgs.NewItems!.Cast<RootComponent>();
-					var oldItems = eventArgs.OldItems!.Cast<RootComponent>();
+					if (!ReferenceEquals(_webviewManager, manager))
+						return;
+
+					// Add has no OldItems and Remove has no NewItems.
+					var newItems = (eventArgs.NewItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
+					var oldItems = (eventArgs.OldItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 
 					foreach (var item in newItems.Except(oldItems))
 					{
-						await item.AddToWebViewManagerAsync(_webviewManager);
+						await item.AddToWebViewManagerAsync(manager);
 					}
 
 					foreach (var item in oldItems.Except(newItems))
 					{
-						await item.RemoveFromWebViewManagerAsync(_webviewManager);
+						// A rejected duplicate of a page-owned root must not remove the page's registration.
+						if (_hostPageProvider?.StartedPage?.OwnsSelector(item.Selector) != true)
+							await item.RemoveFromWebViewManagerAsync(manager);
 					}
 				});
 				_ = dispatchTask.ObserveExceptionsAsync(logger);

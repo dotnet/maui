@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Maui;
@@ -8,6 +10,17 @@ using Microsoft.Maui.Controls;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
 {
+	[AttributeUsage(AttributeTargets.Property)]
+	internal sealed class XamlTypeDependencyAttribute : Attribute
+	{
+		public XamlTypeDependencyAttribute(DynamicallyAccessedMemberTypes memberTypes)
+		{
+			MemberTypes = memberTypes;
+		}
+
+		public DynamicallyAccessedMemberTypes MemberTypes { get; }
+	}
+
 	/// <summary>
 	/// A <see cref="View"/> that can render Blazor content.
 	/// </summary>
@@ -49,6 +62,85 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <para>This is an app relative path to the file such as <c>wwwroot\index.html</c></para>
 		/// </summary>
 		public string? HostPage { get; set; }
+
+		private Type? _appType;
+		private string? _appRootElementId;
+
+		/// <summary>
+		/// Gets or sets the type of a root component that renders the entire host HTML document (the
+		/// hybrid equivalent of a Blazor Web App's <c>App.razor</c>).
+		/// <para>
+		/// When set, the component is statically rendered to produce the host page, so a physical
+		/// <see cref="HostPage"/> file (such as <c>wwwroot/index.html</c>) is not used. Interactive
+		/// components declared inside it with a render mode (for example
+		/// <c>&lt;Routes @rendermode="InteractiveAuto" /&gt;</c> or
+		/// <c>&lt;HeadOutlet @rendermode="InteractiveAuto" /&gt;</c>) are automatically attached to the
+		/// live document, so an explicit <see cref="RootComponents"/> entry is not required either.
+		/// Interactive boundaries that render table structure, such as rows, must instead enclose
+		/// the table; boundaries for cell content can be placed inside a table cell.
+		/// </para>
+		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
+		/// <para>
+		/// Trimming/NativeAOT: source-generated XAML preserves all members when this property is assigned
+		/// a statically specified <c>{x:Type}</c>. In C#, use <see cref="SetAppType{TApp}"/> for a statically
+		/// known type. For direct C# assignments, runtime XAML, or a dynamically computed type,
+		/// preserve its members explicitly, for example with <c>[DynamicDependency]</c> or a trimming descriptor.
+		/// </para>
+		/// </summary>
+		[XamlTypeDependency(DynamicallyAccessedMemberTypes.All)]
+		public Type? AppType
+		{
+			get => _appType;
+			set
+			{
+				if (_appType == value)
+				{
+					return;
+				}
+
+				if (Handler is BlazorWebViewHandler { IsWebViewStarted: true })
+				{
+					throw new InvalidOperationException($"Cannot change {nameof(AppType)} while the BlazorWebView is running.");
+				}
+
+				_appType = value;
+				Handler?.UpdateValue(nameof(HostPage));
+			}
+		}
+
+		/// <summary>Sets the host document component type and preserves its members for trimming.</summary>
+		/// <typeparam name="TApp">The Razor component that renders the host document.</typeparam>
+		public void SetAppType<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TApp>()
+			where TApp : IComponent
+			=> AppType = typeof(TApp);
+
+		/// <summary>
+		/// Gets or sets the HTML id of the first interactive mount in the host document, excluding
+		/// <see cref="HeadOutlet"/>. For example, set this to <c>app</c> to retain existing <c>#app</c> CSS.
+		/// The default is <see langword="null"/>, which emits no id.
+		/// </summary>
+		/// <remarks>The id must be unique in the document. Set this before the WebView starts.</remarks>
+		public string? AppRootElementId
+		{
+			get => _appRootElementId;
+			set
+			{
+				if (_appRootElementId == value)
+					return;
+
+				if (value is not null && (value.Length == 0 || value.AsSpan().IndexOfAny(" \t\r\n\f\0") >= 0))
+					throw new ArgumentException("The HTML id must be nonempty and cannot contain ASCII whitespace or null characters.", nameof(value));
+
+				if (Handler is BlazorWebViewHandler { IsWebViewStarted: true })
+					throw new InvalidOperationException($"Cannot change {nameof(AppRootElementId)} while the BlazorWebView is running.");
+
+				_appRootElementId = value;
+				if (AppType is not null)
+				{
+					Handler?.UpdateValue(nameof(HostPage));
+				}
+			}
+		}
 
 		/// <summary>
 		/// Bindable property for <see cref="StartPath"/>.
@@ -134,11 +226,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 #elif MACCATALYST
 		[System.Runtime.Versioning.SupportedOSPlatform(MacCatalystSupportedOSPlatformVersion)]
 #endif
-		public virtual IFileProvider CreateFileProvider(string contentRootDir)
-		{
-			// Call into the platform-specific code to get that platform's asset file provider
-			return GetBlazorWebViewHandler().CreateFileProvider(contentRootDir);
-		}
+		public virtual IFileProvider CreateFileProvider(string contentRootDir) =>
+			GetBlazorWebViewHandler().CreateFileProvider(contentRootDir);
 
 		/// <summary>
 		/// Calls the specified <paramref name="workItem"/> asynchronously and passes in the scoped services available to Razor components.
