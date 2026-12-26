@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Android.App;
 using Android.Views;
+using Google.Android.Material.TimePicker;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -34,6 +36,81 @@ namespace Microsoft.Maui.DeviceTests
 		public void IsCustom24HourFormatDetectsCorrectly(string format, bool expected)
 		{
 			Assert.Equal(expected, TimePickerHandler.IsCustom24HourFormat(format));
+		}
+
+		[Fact]
+		public async Task Material2Opens24HourDialogForSingleHourSpecifier()
+		{
+			var timePicker = new TimePickerStub { Format = "H:mm", Time = new TimeSpan(19, 5, 0) };
+
+			await AttachAndRun<DialogTrackingTimePickerHandler>(timePicker, handler =>
+			{
+				try
+				{
+					timePicker.IsOpen = true;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+
+					var dialog = Assert.IsType<TimePickerDialog>(handler.Dialog);
+					Assert.True(dialog.IsShowing);
+					var decorView = Assert.IsAssignableFrom<ViewGroup>(dialog.Window?.DecorView);
+					var nativePicker = Assert.Single(decorView.GetChildrenOfType<global::Android.Widget.TimePicker>());
+					Assert.True(nativePicker.Is24HourView());
+					Assert.Equal(19, nativePicker.Hour);
+					Assert.Equal(5, nativePicker.Minute);
+				}
+				finally
+				{
+					timePicker.IsOpen = false;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+					handler.Dialog?.Dismiss();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("H:mm", true)]
+		[InlineData("HH:mm:ss", true)]
+		[InlineData("hh:mm tt", false)]
+		public async Task Material3OpensClockDialogWithExpectedHourMode(string format, bool use24HourClock)
+		{
+			var timePicker = new TimePickerStub { Format = format, Time = new TimeSpan(19, 5, 0) };
+
+			await AttachAndRun<TimePickerHandler2>(timePicker, handler =>
+			{
+				var fragmentManager = handler.PlatformView.Context.GetFragmentManager();
+				Assert.NotNull(fragmentManager);
+
+				try
+				{
+					timePicker.IsOpen = true;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+					fragmentManager.ExecutePendingTransactions();
+
+					var picker = Assert.IsType<MaterialTimePicker>(handler._dialog);
+					Assert.True(picker.Dialog?.IsShowing == true);
+					Assert.Equal(MaterialTimePicker.InputModeClock, picker.InputMode);
+					Assert.Equal(19, picker.Hour);
+					Assert.Equal(5, picker.Minute);
+
+					var periodToggle = picker.View?.FindViewById<View>(Resource.Id.material_clock_period_toggle);
+					Assert.NotNull(periodToggle);
+					Assert.Equal(!use24HourClock, periodToggle.Visibility == ViewStates.Visible);
+				}
+				finally
+				{
+					timePicker.IsOpen = false;
+					handler.UpdateValue(nameof(ITimePicker.IsOpen));
+					fragmentManager.ExecutePendingTransactions();
+				}
+			});
+		}
+
+		sealed class DialogTrackingTimePickerHandler : TimePickerHandler
+		{
+			public TimePickerDialog Dialog { get; private set; }
+
+			protected override TimePickerDialog CreateTimePickerDialog(int hour, int minute) =>
+				Dialog = base.CreateTimePickerDialog(hour, minute);
 		}
 
 		[Fact(DisplayName = "CharacterSpacing Initializes Correctly")]
