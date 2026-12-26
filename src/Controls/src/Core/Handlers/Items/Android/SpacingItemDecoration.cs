@@ -99,10 +99,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var spanSizeLookup = gridLayoutManager.GetSpanSizeLookup();
 				int spanCount = gridLayoutManager.SpanCount;
 				isInFirstRowCol = IsInFirstSpanGroup(spanSizeLookup, position, spanCount);
-				isInLastRowCol = IsInLastSpanGroup(spanSizeLookup, view, position, itemCount, spanCount);
 
-				int spanIndex = GetSpanIndex(spanSizeLookup, view, position, spanCount);
-				int spanSize = GetSpanSize(spanSizeLookup, view, position);
+				// Read the spans already assigned by the grid without creating a LayoutParams peer.
+				long spans = PlatformInterop.GetGridLayoutSpans(view);
+				int spanIndex = (int)(spans >> 32);
+				int spanSize = unchecked((int)spans);
+				if (spanIndex == GridLayoutManager.LayoutParams.InvalidSpanId)
+				{
+					spanIndex = spanSizeLookup.GetSpanIndex(position, spanCount);
+					spanSize = spanSizeLookup.GetSpanSize(position);
+				}
+				else if (spanSize <= 0)
+				{
+					spanSize = spanSizeLookup.GetSpanSize(position);
+				}
+
+				isInLastRowCol = IsInLastSpanGroup(spanSizeLookup, position, itemCount, spanCount, spanIndex + spanSize);
 
 				// Distribute cross-axis spacing without adding insets at the grid's outer edges.
 				if (_orientation == ItemsLayoutOrientation.Vertical)
@@ -174,15 +186,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		static bool IsInLastSpanGroup(GridLayoutManager.SpanSizeLookup spanSizeLookup, AView view, int position, int itemCount, int spanCount)
+		static bool IsInLastSpanGroup(GridLayoutManager.SpanSizeLookup spanSizeLookup, int position, int itemCount, int spanCount, int span)
 		{
 			// Every item occupies at least one span, so the last row holds at most spanCount items.
 			if (itemCount - 1 - position >= spanCount)
 			{
 				return false;
 			}
-
-			int span = GetSpanIndex(spanSizeLookup, view, position, spanCount) + GetSpanSize(spanSizeLookup, view, position);
 
 			for (int i = position + 1; i < itemCount; i++)
 			{
@@ -198,32 +208,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return true;
-		}
-
-		static int GetSpanSize(GridLayoutManager.SpanSizeLookup spanSizeLookup, AView view, int position)
-		{
-			// Avoid scanning the grouped adapter when native spans have already been assigned.
-			if (view.LayoutParameters is GridLayoutManager.LayoutParams layoutParams
-				&& layoutParams.SpanIndex != GridLayoutManager.LayoutParams.InvalidSpanId
-				&& layoutParams.SpanSize > 0)
-			{
-				return layoutParams.SpanSize;
-			}
-
-			return spanSizeLookup.GetSpanSize(position);
-		}
-
-		static int GetSpanIndex(GridLayoutManager.SpanSizeLookup spanSizeLookup, AView view, int position, int spanCount)
-		{
-			// GridLayoutManager assigns spans to the whole row before measuring its children, so the
-			// LayoutParams already hold the answer; fall back to the lookup for anything not yet assigned.
-			if (view.LayoutParameters is GridLayoutManager.LayoutParams layoutParams
-				&& layoutParams.SpanIndex != GridLayoutManager.LayoutParams.InvalidSpanId)
-			{
-				return layoutParams.SpanIndex;
-			}
-
-			return spanSizeLookup.GetSpanIndex(position, spanCount);
 		}
 	}
 }
