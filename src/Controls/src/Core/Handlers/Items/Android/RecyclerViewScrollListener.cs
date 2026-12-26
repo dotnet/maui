@@ -53,28 +53,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Mark that first layout has been processed - all future scrolls should fire events
 			_hasCompletedFirstLayout = true;
 
-			// Derived listeners can override GetVisibleItemsIndex, so keep calling it for them.
-			if (GetType() == typeof(RecyclerViewScrollListener<TItemsView, TItemsViewSource>)
-				&& _itemsView.RemainingItemsThreshold == -1 && !_itemsView.HasScrolledObservers)
-			{
-				_pendingRemainingItemsThresholdReached = false;
-				return;
-			}
-
 			var (First, Center, Last) = GetVisibleItemsIndex(recyclerView);
-			if (_itemsView.HasScrolledObservers)
+			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
-				_itemsView.SendScrolled(new ItemsViewScrolledEventArgs
-				{
-					HorizontalDelta = recyclerView.FromPixels(dx),
-					VerticalDelta = recyclerView.FromPixels(dy),
-					HorizontalOffset = recyclerView.FromPixels(_horizontalOffset),
-					VerticalOffset = recyclerView.FromPixels(_verticalOffset),
-					FirstVisibleItemIndex = First,
-					CenterItemIndex = Center,
-					LastVisibleItemIndex = Last
-				});
-			}
+				HorizontalDelta = recyclerView.FromPixels(dx),
+				VerticalDelta = recyclerView.FromPixels(dy),
+				HorizontalOffset = recyclerView.FromPixels(_horizontalOffset),
+				VerticalOffset = recyclerView.FromPixels(_verticalOffset),
+				FirstVisibleItemIndex = First,
+				CenterItemIndex = Center,
+				LastVisibleItemIndex = Last
+			};
+
+			_itemsView.SendScrolled(itemsViewScrolledEventArgs);
 
 			_pendingRemainingItemsThresholdReached = false;
 

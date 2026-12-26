@@ -13,15 +13,13 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 #pragma warning disable CS0618 // Type or member is obsolete
 	public partial class TemplatedView : Compatibility.Layout, ILayout, ILayoutController, IPaddingElement, IView, IVisualTreeElement, IInputTransparentContainerElement, IControlTemplated, IContentView, IClippedToBoundsElement
-#pragma warning restore CS0618 // Type or member is obsolete
 	{
+#pragma warning restore CS0618
 		/// <summary>Bindable property for <see cref="ControlTemplate"/>.</summary>
-		[BindableProperty<ControlTemplate>]
-		public static readonly BindableProperty ControlTemplateProperty = BindableProperty<ControlTemplate>.CreateCompatible(nameof(ControlTemplate), typeof(TemplatedView), null,
+		public static readonly BindableProperty ControlTemplateProperty = BindableProperty.Create(nameof(ControlTemplate), typeof(ControlTemplate), typeof(TemplatedView), null,
 			propertyChanged: TemplateUtilities.OnControlTemplateChanged);
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
-		[BindableProperty<bool>]
 		public new static readonly BindableProperty IsClippedToBoundsProperty =
 			ClippedToBoundsElement.IsClippedToBoundsProperty;
 
@@ -31,8 +29,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public new bool IsClippedToBounds
 		{
-			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
-			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
+			get => (bool)GetValue(IsClippedToBoundsProperty);
+			set => SetValue(IsClippedToBoundsProperty, value);
 		}
 
 		/// <summary>
@@ -41,12 +39,11 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ControlTemplate ControlTemplate
 		{
-			get { return GetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty); }
-			set { SetValue((BindableProperty<ControlTemplate>)ControlTemplateProperty, value); }
+			get { return (ControlTemplate)GetValue(ControlTemplateProperty); }
+			set { SetValue(ControlTemplateProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
-		[BindableProperty<bool>]
 		public new static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>
@@ -60,34 +57,33 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public new bool CascadeInputTransparent
 		{
-			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
-			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
+			get => (bool)GetValue(CascadeInputTransparentProperty);
+			set => SetValue(CascadeInputTransparentProperty, value);
 		}
 
 		/// <summary>
 		/// The backing store for the <see cref="Padding" /> bindable property.
 		/// </summary>
-		[BindableProperty<Thickness>]
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <inheritdoc cref="IPaddingElement.Padding"/>
 		public new Thickness Padding
 		{
-			get => GetValue((BindableProperty<Thickness>)PaddingProperty);
-			set => SetValue((BindableProperty<Thickness>)PaddingProperty, value);
+			get => (Thickness)GetValue(PaddingProperty);
+			set => SetValue(PaddingProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default;
 
 		void IPaddingElement.OnPaddingPropertyChanged(Thickness oldValue, Thickness newValue) => InvalidateMeasure();
 
-		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
 
-		IReadOnlyList<Element> IControlTemplated.InternalChildren => LiveLogicalChildrenInternal;
+		IReadOnlyList<Element> IControlTemplated.InternalChildren => LogicalChildrenInternal;
 
 		bool IControlTemplated.RemoveAt(int index)
 		{
-			return RemoveLogicalChild(LogicalChildrenInternal[index], index);
+			return RemoveLogicalChild(LogicalChildrenInternalBackingStore[index], index);
 		}
 
 		Element IControlTemplated.TemplateRoot { get; set; }
@@ -113,7 +109,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void SetChildInheritedBindingContext(Element child, object context)
 		{
-			if (ControlTemplate is null)
+			if (!TemplateUtilities.HasControlTemplate(this))
 			{
 				base.SetChildInheritedBindingContext(child, context);
 			}
