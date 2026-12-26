@@ -651,7 +651,8 @@ namespace Microsoft.Maui.Platform
 		{
 			try
 			{
-				canvas?.ClipRect(canvas?.ClipBounds!);
+				if (canvas is not null)
+					PlatformInterop.ClipToCurrentBounds(canvas);
 
 				base.Draw(canvas!);
 			}
