@@ -39,6 +39,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool UsesAdapterClickPolicy { get; init; }
+		// The selectable adapter that tracks this holder, or SharedTracking once more than one adapter has.
+		internal object TrackingAdapter { get; set; }
+		internal static readonly object SharedTracking = new();
 		internal bool HasBoundItem { get; set; }
 		internal bool CanSeedDeferredSnapshot { get; set; }
 		internal object BoundItem { get; set; }
