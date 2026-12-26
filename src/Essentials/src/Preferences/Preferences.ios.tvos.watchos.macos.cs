@@ -140,7 +140,27 @@ namespace Microsoft.Maui.Storage
 				if (!HasValue(userDefaults, key))
 					return defaultValue;
 
-				// IPreferences.Get<T> also accepts a supported value boxed as object or Nullable<T>.
+				// Nullable defaults read the stored value only when the default has a value, as before.
+				// The JIT elides (T)(object) round-trips between identical types, so these don't box.
+				if (type == typeof(int?))
+					return (T)(object)(((int?)(object)defaultValue).HasValue ? (int)(nint)userDefaults.IntForKey(key) : (int?)null);
+				if (type == typeof(bool?))
+					return (T)(object)(((bool?)(object)defaultValue).HasValue ? userDefaults.BoolForKey(key) : (bool?)null);
+				if (type == typeof(long?))
+					return (T)(object)(((long?)(object)defaultValue).HasValue ? Convert.ToInt64(userDefaults.StringForKey(key), CultureInfo.InvariantCulture) : (long?)null);
+				if (type == typeof(double?))
+					return (T)(object)(((double?)(object)defaultValue).HasValue ? userDefaults.DoubleForKey(key) : (double?)null);
+				if (type == typeof(float?))
+					return (T)(object)(((float?)(object)defaultValue).HasValue ? userDefaults.FloatForKey(key) : (float?)null);
+				if (type == typeof(DateTime?))
+					return (T)(object)(((DateTime?)(object)defaultValue).HasValue ? DateTime.FromBinary(Convert.ToInt64(userDefaults.StringForKey(key), CultureInfo.InvariantCulture)) : (DateTime?)null);
+				if (type == typeof(DateTimeOffset?))
+				{
+					DateTimeOffset? result = ((DateTimeOffset?)(object)defaultValue).HasValue && DateTimeOffset.TryParse(userDefaults.StringForKey(key), out var parsed) ? parsed : null;
+					return (T)(object)result;
+				}
+
+				// Reference-typed T (e.g. object) receives a supported value boxed in the default; the result must be boxed.
 				object boxedValue = defaultValue switch
 				{
 					int => (int)(nint)userDefaults.IntForKey(key),

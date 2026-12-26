@@ -51,6 +51,13 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 				Assert.Equal(42, Assert.IsType<int>(preferences.Get<object>(key, 0, sharedName)));
 				Assert.Equal(42, preferences.Get<int?>(key, 0, sharedName));
+				Assert.Null(preferences.Get<int?>(key, null, sharedName));
+
+				preferences.Set(key, 4.5, sharedName);
+				Assert.Equal(4.5, preferences.Get<double?>(key, 0, sharedName));
+
+				preferences.Set(key, testDateTime, sharedName);
+				Assert.Equal(testDateTime, preferences.Get<DateTime?>(key, DateTime.MinValue, sharedName));
 			}
 			finally
 			{
