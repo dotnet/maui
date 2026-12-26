@@ -94,7 +94,8 @@ namespace Microsoft.Maui.Graphics
 
 		public string ToParsableString()
 		{
-			return string.Create(CultureInfo.InvariantCulture, $"{_top},{_left},{_bottom},{_right}");
+			return _top.ToString(CultureInfo.InvariantCulture) + "," + _left.ToString(CultureInfo.InvariantCulture) + "," + _bottom.ToString(CultureInfo.InvariantCulture) + "," +
+				   _right.ToString(CultureInfo.InvariantCulture);
 		}
 
 		public override string ToString()
@@ -104,20 +105,20 @@ namespace Microsoft.Maui.Graphics
 
 		public static InsetsF Parse(string value)
 		{
-			const NumberStyles style = NumberStyles.Float | NumberStyles.AllowThousands;
-			var span = value.AsSpan();
-			Span<Range> values = stackalloc Range[5];
-			if (span.Split(values, ',') >= 4
-				&& float.TryParse(span[values[0]], style, CultureInfo.InvariantCulture, out float top)
-				&& float.TryParse(span[values[1]], style, CultureInfo.InvariantCulture, out float left)
-				&& float.TryParse(span[values[2]], style, CultureInfo.InvariantCulture, out float bottom)
-				&& float.TryParse(span[values[3]], style, CultureInfo.InvariantCulture, out float right))
+			try
 			{
+				var values = value.Split(',');
+				float top = float.Parse(values[0], CultureInfo.InvariantCulture);
+				float left = float.Parse(values[1], CultureInfo.InvariantCulture);
+				float bottom = float.Parse(values[2], CultureInfo.InvariantCulture);
+				float right = float.Parse(values[3], CultureInfo.InvariantCulture);
 				return new InsetsF(top, left, bottom, right);
 			}
-
-			System.Diagnostics.Debug.WriteLine($"Unable to parse '{value}' as InsetsF.");
-			return new InsetsF(0, 0, 0, 0);
+			catch (Exception exc)
+			{
+				System.Diagnostics.Debug.WriteLine(exc);
+				return new InsetsF(0, 0, 0, 0);
+			}
 		}
 	}
 }
