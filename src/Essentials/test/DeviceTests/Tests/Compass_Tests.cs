@@ -1,4 +1,8 @@
 using System.Threading.Tasks;
+#if ANDROID
+using System;
+using Android.Hardware;
+#endif
 using Microsoft.Maui.Devices.Sensors;
 using Xunit;
 
@@ -14,6 +18,33 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		{
 			Assert.Equal(HardwareSupport.HasCompass, Compass.IsSupported);
 		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(0f, 0f, 9.81f, 0f, 30f, -15f)]
+		[InlineData(0f, 0f, 9.81f, 0f, -30f, -15f)]
+		[InlineData(3f, -4f, 8f, -17f, 35f, -12f)]
+		[InlineData(0f, 0f, 0.5f, 10f, 30f, -15f)]
+		[InlineData(0f, 0f, 9.81f, 0f, 0.001f, -20f)]
+		public void ManagedAzimuthMatchesAndroid(float ax, float ay, float az, float mx, float my, float mz)
+		{
+			float[] accelerometer = [ax, ay, az];
+			float[] magnetometer = [mx, my, mz];
+			var rotation = new float[9];
+			var expectedValid = SensorManager.GetRotationMatrix(rotation, null, accelerometer, magnetometer);
+
+			var valid = SensorListener.TryGetAzimuth(accelerometer, magnetometer, out var azimuth);
+
+			Assert.Equal(expectedValid, valid);
+			if (valid)
+			{
+				var orientation = new float[3];
+				SensorManager.GetOrientation(rotation, orientation);
+				var difference = MathF.IEEERemainder(azimuth - orientation[0], 2 * MathF.PI);
+				Assert.InRange(difference, -0.00001f, 0.00001f);
+			}
+		}
+#endif
 
 		[Theory]
 		[InlineData(SensorSpeed.Fastest)]

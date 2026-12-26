@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Android.App;
 using Android.Content;
 using Android.Hardware;
@@ -26,7 +27,7 @@ namespace Microsoft.Maui.Devices.Sensors
 		void PlatformStart(SensorSpeed sensorSpeed, bool applyLowPassFilter)
 		{
 			var delay = sensorSpeed.ToPlatform();
-			listener = new SensorListener(Accelerometer.Name, MagneticField.Name, delay, applyLowPassFilter, RaiseReadingChanged);
+			listener = new SensorListener(applyLowPassFilter, RaiseReadingChanged);
 			SensorManager.RegisterListener(listener, Accelerometer, delay);
 			SensorManager.RegisterListener(listener, MagneticField, delay);
 		}
@@ -45,24 +46,19 @@ namespace Microsoft.Maui.Devices.Sensors
 
 	class SensorListener : Java.Lang.Object, ISensorEventListener, IDisposable
 	{
-		LowPassFilter filter = new LowPassFilter();
-		float[] lastAccelerometer = new float[3];
-		float[] lastMagnetometer = new float[3];
+		readonly LowPassFilter filter = new LowPassFilter();
+		readonly float[] lastAccelerometer = new float[3];
+		readonly float[] lastMagnetometer = new float[3];
 		bool lastAccelerometerSet;
 		bool lastMagnetometerSet;
-		float[] r = new float[9];
-		float[] orientation = new float[3];
+		float lastAzimuth;
 
-		string magnetometer;
-		string accelerometer;
-		bool applyLowPassFilter;
+		readonly bool applyLowPassFilter;
 
-		Action<CompassData> callback;
+		readonly Action<CompassData> callback;
 
-		internal SensorListener(string accelerometer, string magnetometer, SensorDelay delay, bool applyLowPassFilter, Action<CompassData> callback)
+		internal SensorListener(bool applyLowPassFilter, Action<CompassData> callback)
 		{
-			this.magnetometer = magnetometer;
-			this.accelerometer = accelerometer;
 			this.applyLowPassFilter = applyLowPassFilter;
 			this.callback = callback;
 		}
@@ -73,38 +69,58 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent e)
 		{
-			if (e.Sensor.Name == accelerometer && !lastAccelerometerSet)
+			switch (e.Sensor.Type)
 			{
-				e.Values.CopyTo(lastAccelerometer, 0);
-				lastAccelerometerSet = true;
-			}
-			else if (e.Sensor.Name == magnetometer && !lastMagnetometerSet)
-			{
-				e.Values.CopyTo(lastMagnetometer, 0);
-				lastMagnetometerSet = true;
+				case SensorType.Accelerometer when !lastAccelerometerSet:
+					e.Values.CopyTo(lastAccelerometer, 0);
+					lastAccelerometerSet = true;
+					break;
+				case SensorType.MagneticField when !lastMagnetometerSet:
+					e.Values.CopyTo(lastMagnetometer, 0);
+					lastMagnetometerSet = true;
+					break;
 			}
 
 			if (lastAccelerometerSet && lastMagnetometerSet)
 			{
-				SensorManager.GetRotationMatrix(r, null, lastAccelerometer, lastMagnetometer);
-				SensorManager.GetOrientation(r, orientation);
+				// Android leaves its rotation matrix unchanged when the sample pair is invalid.
+				if (TryGetAzimuth(lastAccelerometer, lastMagnetometer, out var azimuth))
+					lastAzimuth = azimuth;
 
-				if (orientation.Length <= 0)
-					return;
-
-				var azimuthInRadians = orientation[0];
+				var azimuthInRadians = lastAzimuth;
 				if (applyLowPassFilter)
 				{
 					filter.Add(azimuthInRadians);
 					azimuthInRadians = filter.Average();
 				}
-				var azimuthInDegress = (Java.Lang.Math.ToDegrees(azimuthInRadians) + 360.0) % 360.0;
+				var azimuthInDegrees = (azimuthInRadians * (180.0 / Math.PI) + 360.0) % 360.0;
 
-				var data = new CompassData(azimuthInDegress);
+				var data = new CompassData(azimuthInDegrees);
 				callback?.Invoke(data);
 				lastMagnetometerSet = false;
 				lastAccelerometerSet = false;
 			}
+		}
+
+		internal static bool TryGetAzimuth(ReadOnlySpan<float> accelerometer, ReadOnlySpan<float> magnetometer, out float azimuth)
+		{
+			const float standardGravity = 9.81f;
+			var gravity = new Vector3(accelerometer[0], accelerometer[1], accelerometer[2]);
+			var magneticField = new Vector3(magnetometer[0], magnetometer[1], magnetometer[2]);
+			var east = Vector3.Cross(magneticField, gravity);
+			var gravitySquared = gravity.LengthSquared();
+			var eastLength = east.Length();
+			azimuth = 0;
+
+			// Match SensorManager.GetRotationMatrix's free-fall and magnetic-pole checks.
+			if (gravitySquared < 0.01f * standardGravity * standardGravity || eastLength < 0.1f)
+				return false;
+
+			east /= eastLength;
+			var up = gravity / MathF.Sqrt(gravitySquared);
+			var north = Vector3.Cross(up, east);
+			azimuth = (float)Math.Atan2(east.Y, north.Y);
+			return true;
 		}
 	}
 }
