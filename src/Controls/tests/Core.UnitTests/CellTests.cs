@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -7,6 +10,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class CellTests : BaseTestFixture
 	{
+		readonly ITestOutputHelper _output;
+
+		public CellTests(ITestOutputHelper output) => _output = output;
+
 		internal class TestCell : Cell
 		{
 			public bool OnAppearingSent { get; set; }
@@ -155,6 +162,154 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(1, changing);
 			Assert.Equal(1, changed);
+		}
+
+		[Theory]
+		[InlineData(100)]
+		[InlineData(1000)]
+		[InlineData(10000)]
+		public void AttachingAndDetachingCellsDoesNotCopyParentInvocationList(int count)
+		{
+			MeasureCellParenting(count);
+			var (attach, notify, detach) = MeasureCellParenting(count);
+
+			_output.WriteLine($"Cells: {count}; attach: {attach.Bytes} B, {attach.Milliseconds:F3} ms; RowHeight: {notify.Bytes} B, {notify.Milliseconds:F3} ms; detach: {detach.Bytes} B, {detach.Milliseconds:F3} ms");
+			Assert.True(attach.Bytes + detach.Bytes <= 1024L * count,
+				$"{count} cells allocated {attach.Bytes + detach.Bytes} bytes when attaching and detaching.");
+		}
+
+		[Fact]
+		public void RowHeightNotificationsPreserveSubscriptionOrderWhenCellMovesDuringRaise()
+		{
+			var parent = new ListView { RowHeight = 20 };
+			var newParent = new TableView { RowHeight = 30 };
+			var cell = new TextCell();
+			var calls = new List<string>();
+			for (var i = 0; i < 16; i++)
+				_ = new TextCell { Parent = parent };
+
+			parent.PropertyChanging += (sender, args) =>
+			{
+				if (args.PropertyName != nameof(ListView.RowHeight))
+					return;
+
+				Assert.Same(parent, sender);
+				calls.Add($"before {parent.RowHeight}");
+				if (ReferenceEquals(cell.Parent, parent))
+				{
+					cell.Parent = newParent;
+					newParent.RowHeight = 35;
+				}
+			};
+			cell.Parent = parent;
+			cell.PropertyChanging += (sender, args) =>
+			{
+				if (args.PropertyName == nameof(Cell.RenderHeight))
+				{
+					Assert.Same(cell, sender);
+					calls.Add($"changing {cell.RenderHeight}");
+				}
+			};
+			cell.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Cell.RenderHeight))
+					calls.Add($"changed {cell.RenderHeight}");
+			};
+			parent.PropertyChanging += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ListView.RowHeight))
+					calls.Add("after");
+			};
+
+			parent.RowHeight = 40;
+			Assert.Equal(new[] { "before 20", "changing 30", "changed 35", "changing 35", "after" }, calls);
+
+			calls.Clear();
+			parent.RowHeight = 60;
+			newParent.RowHeight = 50;
+			Assert.Equal(new[] { "before 40", "after", "changing 35", "changed 50" }, calls);
+		}
+
+		[Fact]
+		public void DetachedCellIsNotRetainedByParentWithManyCells()
+		{
+			var parent = new ListView();
+			for (var i = 0; i < 16; i++)
+				_ = new TextCell { Parent = parent };
+
+			var detached = AttachNotifyAndDetachCell(parent);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.False(detached.IsAlive);
+			GC.KeepAlive(parent);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachNotifyAndDetachCell(ListView parent)
+		{
+			var cell = new TextCell { Parent = parent };
+			int changing = 0;
+			cell.PropertyChanging += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Cell.RenderHeight))
+					changing++;
+			};
+			parent.RowHeight = 40;
+			Assert.Equal(1, changing);
+			cell.Parent = null;
+			return new WeakReference(cell);
+		}
+
+		[Fact]
+		public void ReparentedCellDoesNotRetainItsOldParent()
+		{
+			var cell = new TextCell();
+			var oldParent = AttachAndMoveCell(cell, new TableView());
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+			Assert.False(oldParent.IsAlive);
+			GC.KeepAlive(cell);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachAndMoveCell(Cell cell, TableView newParent)
+		{
+			var oldParent = new ListView();
+			cell.Parent = oldParent;
+			cell.Parent = newParent;
+			Assert.Same(newParent, cell.Parent);
+			return new WeakReference(oldParent);
+		}
+
+		static ((long Bytes, double Milliseconds) Attach, (long Bytes, double Milliseconds) Notify, (long Bytes, double Milliseconds) Detach) MeasureCellParenting(int count)
+		{
+			var parent = new ListView();
+			var cells = new Cell[count];
+			for (var i = 0; i < cells.Length; i++)
+				cells[i] = new TextCell();
+
+			var attach = Measure(() =>
+			{
+				foreach (var cell in cells)
+					cell.Parent = parent;
+			});
+			var notify = Measure(() => parent.RowHeight = 48);
+			var detach = Measure(() =>
+			{
+				foreach (var cell in cells)
+					cell.Parent = null;
+			});
+			return (attach, notify, detach);
+
+			static (long, double) Measure(Action action)
+			{
+				var start = Stopwatch.GetTimestamp();
+				var bytes = GC.GetAllocatedBytesForCurrentThread();
+				action();
+				return (GC.GetAllocatedBytesForCurrentThread() - bytes, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+			}
 		}
 
 		[Fact]

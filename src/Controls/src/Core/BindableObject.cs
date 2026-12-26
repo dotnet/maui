@@ -84,7 +84,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value is changing.
 		/// </summary>
-		public event PropertyChangingEventHandler PropertyChanging;
+		public event PropertyChangingEventHandler PropertyChanging
+		{
+			add => _propertyChanging.Add(value);
+			remove => _propertyChanging.Remove(value);
+		}
+
+		ScalableEventHandler<PropertyChangingEventHandler> _propertyChanging;
 
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
@@ -560,7 +566,27 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that is changing.</param>
 		protected virtual void OnPropertyChanging([CallerMemberName] string propertyName = null)
-			=> PropertyChanging?.Invoke(this, ChangingEventArgsFor(propertyName));
+		{
+			switch (_propertyChanging.Handlers)
+			{
+				case PropertyChangingEventHandler handler:
+					handler(this, ChangingEventArgsFor(propertyName));
+					break;
+				case List<PropertyChangingEventHandler> list:
+					var snapshot = ScalableEventHandler.RentSnapshot(list, out var count);
+					try
+					{
+						var args = ChangingEventArgsFor(propertyName);
+						for (var i = 0; i < count; i++)
+							snapshot[i](this, args);
+					}
+					finally
+					{
+						ScalableEventHandler.ReturnSnapshot(snapshot, count);
+					}
+					break;
+			}
+		}
 
 		// The BindableProperty currently being notified, if any. OnPropertyChanged/OnPropertyChanging take a name
 		// rather than a property, and they are public API that dozens of controls override, so the property cannot

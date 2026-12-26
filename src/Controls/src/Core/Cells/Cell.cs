@@ -28,6 +28,8 @@ namespace Microsoft.Maui.Controls
 		ObservableCollection<MenuItem> _contextActions;
 		List<MenuItem> _currentContextActions;
 		readonly Lazy<ElementConfiguration> _elementConfiguration;
+		PropertyChangedEventHandler _parentPropertyChangedHandler;
+		PropertyChangingEventHandler _parentPropertyChangingHandler;
 
 		double _height = -1;
 
@@ -215,10 +217,10 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnParentSet()
 		{
-			if (RealParent != null)
+			if (RealParent is Element parent)
 			{
-				RealParent.PropertyChanged += OnParentPropertyChanged;
-				RealParent.PropertyChanging += OnParentPropertyChanging;
+				parent.PropertyChanged += _parentPropertyChangedHandler ??= OnParentPropertyChanged;
+				parent.PropertyChanging += _parentPropertyChangingHandler ??= OnParentPropertyChanging;
 			}
 
 			base.OnParentSet();
@@ -230,10 +232,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (propertyName == "Parent")
 			{
-				if (RealParent != null)
+				if (RealParent is Element parent)
 				{
-					RealParent.PropertyChanged -= OnParentPropertyChanged;
-					RealParent.PropertyChanging -= OnParentPropertyChanging;
+					parent.PropertyChanged -= _parentPropertyChangedHandler;
+					parent.PropertyChanging -= _parentPropertyChangingHandler;
 				}
 
 				PropertyPropagationController.PropagatePropertyChanged(null);
