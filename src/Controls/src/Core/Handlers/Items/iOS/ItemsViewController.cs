@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		UIView _emptyUIView;
 		VisualElement _emptyViewFormsElement;
 		Dictionary<object, TemplatedCell> _measurementCells = new Dictionary<object, TemplatedCell>();
-		List<string> _cellReuseIds = new List<string>();
+		readonly CellReuseIdCache _cellReuseIds = new();
 		List<WeakReference<TemplatedCell>> _realizedTemplatedCells = new List<WeakReference<TemplatedCell>>();
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override UICollectionViewCell GetCell(UICollectionView collectionView, NSIndexPath indexPath)
 		{
-			var cell = collectionView.DequeueReusableCell(DetermineCellReuseId(indexPath), indexPath) as UICollectionViewCell;
+			var cell = collectionView.DequeueReusableCell(GetNativeCellReuseId(indexPath), indexPath) as UICollectionViewCell;
 
 			switch (cell)
 			{
@@ -667,24 +667,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				var dataTemplate = ItemsView.ItemTemplate.SelectDataTemplate(item, ItemsView);
 
-				var cellOrientation = ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Vertical ? "v" : "h";
 				(Type cellType, var cellTypeReuseId) = DetermineTemplatedCellType();
 
-				var reuseId = $"_{cellTypeReuseId}_{cellOrientation}_{dataTemplate.Id}";
-
-				if (!_cellReuseIds.Contains(reuseId))
-				{
-					CollectionView.RegisterClassForCell(cellType, new NSString(reuseId));
-					_cellReuseIds.Add(reuseId);
-				}
-
-				return reuseId;
+				return _cellReuseIds.GetOrRegisterTemplatedReuseId(
+					CollectionView,
+					cellType,
+					cellTypeReuseId,
+					ItemsViewLayout.ScrollDirection != UICollectionViewScrollDirection.Vertical,
+					dataTemplate.Id,
+					static (typeReuseId, isHorizontal, templateId) =>
+						$"_{typeReuseId}_{(isHorizontal ? "h" : "v")}_{templateId}");
 			}
 
-			return ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+			return _cellReuseIds.GetManagedReuseId(ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Horizontal
 				? HorizontalDefaultCell.ReuseId
-				: VerticalDefaultCell.ReuseId;
+				: VerticalDefaultCell.ReuseId);
 		}
+
+		internal NSString GetNativeCellReuseId(NSIndexPath indexPath)
+			=> _cellReuseIds.GetNativeReuseId(DetermineCellReuseId(indexPath));
 
 		private protected virtual (Type CellType, string CellTypeReuseId) DetermineTemplatedCellType()
 		{

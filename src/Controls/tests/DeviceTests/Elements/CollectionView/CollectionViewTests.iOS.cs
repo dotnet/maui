@@ -2420,6 +2420,97 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ResolvingCellReuseIdsDoesNotAllocate(bool useItems2, bool useTemplate)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test also covers the legacy handler.
+					if (useItems2)
+						handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					else
+						handlers.AddHandler<CollectionView, CollectionViewHandler>();
+#pragma warning restore CS0618
+				});
+			});
+
+			var evenTemplate = new DataTemplate(() => new Label());
+			var oddTemplate = new DataTemplate(() => new Label());
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 20).Select(i => new ReuseIdItem(i)).ToList(),
+				ItemTemplate = useTemplate ? new EvenOddTemplateSelector(evenTemplate, oddTemplate) : null,
+			};
+
+			if (useItems2)
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+					AssertReuseIds(
+						handler.Controller.GetNativeCellReuseId,
+						useTemplate ? $"{TemplatedCell2.ReuseId}.Vertical.{evenTemplate.Id}" : VerticalDefaultCell2.ReuseId,
+						useTemplate ? $"{TemplatedCell2.ReuseId}.Vertical.{oddTemplate.Id}" : VerticalDefaultCell2.ReuseId));
+			}
+			else
+			{
+#pragma warning disable CS0618 // Type or member is obsolete
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+					AssertReuseIds(
+						handler.Controller.GetNativeCellReuseId,
+						useTemplate ? $"_maui_v_{evenTemplate.Id}" : VerticalDefaultCell.ReuseId,
+						useTemplate ? $"_maui_v_{oddTemplate.Id}" : VerticalDefaultCell.ReuseId));
+#pragma warning restore CS0618
+			}
+
+			static void AssertReuseIds(Func<NSIndexPath, NSString> resolve, string expectedEven, string expectedOdd)
+			{
+				var indexPaths = Enumerable.Range(0, 4).Select(i => NSIndexPath.FromItemSection(i, 0)).ToArray();
+				var reuseIds = indexPaths.Select(resolve).ToArray();
+
+				Assert.Equal(expectedEven, reuseIds[0].ToString());
+				Assert.Equal(expectedOdd, reuseIds[1].ToString());
+				Assert.Same(reuseIds[0], reuseIds[2]);
+				Assert.Same(reuseIds[1], reuseIds[3]);
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+				{
+					foreach (var indexPath in indexPaths)
+						resolve(indexPath);
+				}
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+				Assert.Same(reuseIds[0], resolve(indexPaths[0]));
+				GC.KeepAlive(indexPaths);
+			}
+		}
+
+		class EvenOddTemplateSelector : DataTemplateSelector
+		{
+			readonly DataTemplate _even;
+			readonly DataTemplate _odd;
+
+			public EvenOddTemplateSelector(DataTemplate even, DataTemplate odd)
+			{
+				_even = even;
+				_odd = odd;
+			}
+
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
+				((ReuseIdItem)item).Index % 2 == 0 ? _even : _odd;
+		}
+
+		sealed record ReuseIdItem(int Index);
+
 		[Fact]
 		public Task UpdatingInactiveDefaultItemCellAccessibilityDoesNotAllocate() =>
 			InvokeOnMainThreadAsync(() =>

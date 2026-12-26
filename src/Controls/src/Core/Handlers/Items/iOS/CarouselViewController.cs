@@ -81,7 +81,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (_carouselViewLoopManager is not null)
 				{
-					var cellAndCorrectedIndex = _carouselViewLoopManager.GetCellAndCorrectIndex(collectionView, indexPath, DetermineCellReuseId(indexPath));
+					var cellAndCorrectedIndex = _carouselViewLoopManager.GetCellAndCorrectIndex(collectionView, indexPath, GetNativeCellReuseId(indexPath));
 					cell = cellAndCorrectedIndex.cell;
 					var correctedIndexPath = NSIndexPath.FromRowSection(cellAndCorrectedIndex.correctedIndex, 0);
 
@@ -827,7 +827,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			GC.SuppressFinalize(this);
 		}
 
-		public (UICollectionViewCell cell, int correctedIndex) GetCellAndCorrectIndex(UICollectionView collectionView, NSIndexPath indexPath, string reuseId)
+		public (UICollectionViewCell cell, int correctedIndex) GetCellAndCorrectIndex(UICollectionView collectionView, NSIndexPath indexPath, NSString reuseId)
 		{
 			var cell = collectionView.DequeueReusableCell(reuseId, indexPath) as UICollectionViewCell;
 			var correctedIndex = GetCorrectedIndexFromIndexPath(indexPath);
