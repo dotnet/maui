@@ -63,5 +63,23 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(new Version(1, 0), AppInfo.Version);
 #endif
 		}
+
+		[Fact]
+		public void Repeated_AppInfo_Reads_Are_Stable()
+		{
+			var packageName = AppInfo.PackageName;
+			var name = AppInfo.Name;
+			var firstVersion = AppInfo.Version;
+
+			Assert.Equal(packageName, AppInfo.PackageName);
+			Assert.Equal(name, AppInfo.Name);
+			Assert.Equal(firstVersion, AppInfo.Version);
+#if WINDOWS
+			var publisherName = AppInfoImplementation.PublisherName;
+			Assert.Equal(publisherName, AppInfoImplementation.PublisherName);
+			if (AppInfo.PackagingModel == AppPackagingModel.Unpackaged)
+				Assert.NotSame(firstVersion, AppInfo.Version);
+#endif
+		}
 	}
 }
