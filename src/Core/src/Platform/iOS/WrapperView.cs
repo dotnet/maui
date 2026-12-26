@@ -309,18 +309,7 @@ namespace Microsoft.Maui.Platform
 			return subviews[0].Layer;
 		}
 
-		CALayer? GetBackgroundLayer()
-		{
-			var sublayers = Layer?.Sublayers;
-			if (sublayers is null)
-				return null;
-
-			foreach (var subLayer in sublayers)
-				if (subLayer.Name == ViewExtensions.BackgroundLayerName)
-					return subLayer;
-
-			return null;
-		}
+		CALayer? GetBackgroundLayer() => Layer?.FindBackgroundSublayer();
 
 		void IPlatformMeasureInvalidationController.InvalidateAncestorsMeasuresWhenMovedToWindow()
 		{
