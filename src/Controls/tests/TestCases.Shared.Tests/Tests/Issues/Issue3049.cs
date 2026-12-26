@@ -33,7 +33,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement("Click outside ActionSheet instead");
 
 			// Tap outside ActionSheet to dismiss it
-			App.TapCoordinates(skipLabelRect.CenterX(), skipLabelRect.CenterY());
+			App.TapElementCoordinates(skipLabelRect.CenterX(), skipLabelRect.CenterY());
 
 			App.WaitForElement(Button2Id);
 			App.Tap(Button2Id);

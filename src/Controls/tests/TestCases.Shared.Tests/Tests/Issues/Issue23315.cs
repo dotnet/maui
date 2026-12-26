@@ -17,8 +17,17 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			// and tries to load only `test.html`, so the navigation fails and the label
 			// never reports the expected title.
 			var statusLabel = App.WaitForElement("StatusLabel", timeout: TimeSpan.FromSeconds(10));
+			WaitForWindowsNavigation();
 			var text = statusLabel.GetText();
 			Assert.That(text, Is.EqualTo("Success"), $"Expected to load the file from the subdirectory, but got '{text}' instead.");
+		}
+
+		void WaitForWindowsNavigation()
+		{
+#if WINDOWS
+			Assert.That(App.WaitForTextEqualToElement("StatusLabel", "Success", timeout: TimeSpan.FromSeconds(10)), Is.True,
+				"The nested-file navigation did not report success.");
+#endif
 		}
 	}
 }

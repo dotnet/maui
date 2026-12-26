@@ -65,7 +65,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 						"The inserted box must be arranged over the button's center before the tap.");
 				}
 
-				App.TapCoordinates(x, y);
+				App.TapElementCoordinates(x, y);
 			}
 		}
 	}

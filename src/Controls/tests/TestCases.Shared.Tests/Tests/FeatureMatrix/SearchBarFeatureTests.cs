@@ -381,12 +381,14 @@ public class SearchBarFeatureTests : _GalleryUITest
         {
             App.WaitForElement("Options");
             App.Tap("Options");
+            App.WaitForElement("TextEntry");
+            App.ClearText("TextEntry");
             App.WaitForElement("IsReadOnlyTrueButton");
             App.Tap("IsReadOnlyTrueButton");
             App.WaitForElement("Apply");
             App.Tap("Apply");
             App.WaitForElementTillPageNavigationSettled("SearchBar");
-            App.ClearText("SearchBar");
+            Assert.That(GetSearchBarText(), Is.EqualTo(string.Empty));
             App.EnterText("SearchBar", "ReadOnly");
             var text = GetSearchBarText();
             Assert.That(text, Is.EqualTo(string.Empty));
@@ -602,6 +604,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "SearchText");
+		WaitForWindowsText("TextBox", "SEARCHTEXT");
 		var text = GetSearchBarText();
 		Assert.That(text, Is.EqualTo("SEARCHTEXT"));
 	}
@@ -707,6 +710,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "Hello");
+		WaitForWindowsText("NewTextChangedLabel", "Hello");
 		var newText = App.WaitForElement("NewTextChangedLabel").GetText();
 		Assert.That(newText, Is.EqualTo("Hello"));
 	}
@@ -724,7 +728,15 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "SearchText");
+		WaitForWindowsText("TextBox", "searchtext");
 		var text = GetSearchBarText();
 		Assert.That(text, Is.EqualTo("searchtext"));
+	}
+
+	void WaitForWindowsText(string automationId, string expected)
+	{
+#if WINDOWS
+		Assert.That(App.WaitForTextEqualToElement(automationId, expected), Is.True);
+#endif
 	}
 }

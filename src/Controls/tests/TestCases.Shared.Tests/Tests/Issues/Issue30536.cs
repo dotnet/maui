@@ -20,10 +20,10 @@ public class Issue30536 : _IssuesUITest
 		{
 			App.WaitForElement("MinimizeSecondWindowButton");
 			App.Tap("MinimizeSecondWindowButton");
+			Assert.That(App.WaitForTextEqualToElement("MinimizeSecondWindowButton", "Second window minimized"), Is.True);
 			App.WaitForElement("BorderButton");
 			App.Tap("BorderButton");
-			var pointerEnterCount = App.FindElement("PointerEnterCountLabel");
-			Assert.That(pointerEnterCount.GetText(), Is.EqualTo("Pointer Enter Count: 1"));
+			Assert.That(App.WaitForTextEqualToElement("PointerEnterCountLabel", "Pointer Enter Count: 1"), Is.True);
 
 			var pointerExitCount = App.FindElement("PointerExitCountLabel");
 			Assert.That(pointerExitCount.GetText(), Is.EqualTo("Pointer Exit Count: 0"));

@@ -98,6 +98,11 @@ namespace UITest.Appium
 
 		CommandResponse TapElement(AppiumElement element)
 		{
+			if (_appiumApp.UsesWinCore)
+				return TapWinCoreElement(_appiumApp, element);
+
+			WaitForStablePosition(_appiumApp, element);
+
 			try
 			{
 				element.Click();
@@ -121,11 +126,57 @@ namespace UITest.Appium
 				// with content in it; if the content is just a TextBlock, we'll end up here)
 
 				// All is not lost; we can figure out the location of the element in in the application window and Tap in that spot
-				PointF p = ElementToClickablePoint(element);
-				TapCoordinates(p.X, p.Y);
-				return CommandResponse.SuccessEmptyResponse;
+				PointF p = AppiumMouseActions.ElementToClickablePoint(element);
+				return TapCoordinates(p.X, p.Y);
 			}
 		}
+
+		internal static CommandResponse TapWinCoreElement(AppiumApp app, AppiumElement element)
+		{
+			WaitForStablePosition(app, element);
+			// WinCore's element click focuses an ancestor first, causing extra focus transitions.
+			var (pointer, button) = CreateSinglePointer(app);
+			var sequence = new ActionSequence(pointer, 0);
+			sequence.AddAction(pointer.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(5)));
+			sequence.AddAction(pointer.CreatePointerDown(button));
+			// WinUI publishes focus changes asynchronously, before the release invokes a button.
+			sequence.AddAction(pointer.CreatePause(TimeSpan.FromMilliseconds(50)));
+			sequence.AddAction(pointer.CreatePointerUp(button));
+			app.Driver.PerformActions([sequence]);
+			return CommandResponse.SuccessEmptyResponse;
+		}
+
+		internal static void WaitForStablePosition(AppiumApp app, AppiumElement element)
+		{
+			if (!app.UsesWinCore)
+				return;
+
+			// WinCore sends physical clicks, so targets moving during navigation can be missed.
+			var timeout = Stopwatch.StartNew();
+			var stable = Stopwatch.StartNew();
+			var position = element.Location;
+			while (timeout.Elapsed < TimeSpan.FromSeconds(5))
+			{
+				Thread.Sleep(100);
+				var current = element.Location;
+				if (current != position)
+				{
+					position = current;
+					stable.Restart();
+				}
+				else if (stable.Elapsed >= TimeSpan.FromMilliseconds(300))
+				{
+					return;
+				}
+			}
+
+			throw new TimeoutException("The Windows element did not stop moving before the tap.");
+		}
+
+		internal static (OpenQA.Selenium.Appium.Interactions.PointerInputDevice Device, PointerButton Button) CreateSinglePointer(AppiumApp app) =>
+			app.UsesWinCore
+				? (new(PointerKind.Mouse), PointerButton.LeftMouse)
+				: (new(PointerKind.Touch), PointerButton.TouchContact);
 
 		internal static CommandResponse TapIOSCenter(AppiumApp app, AppiumElement element)
 		{
@@ -139,13 +190,14 @@ namespace UITest.Appium
 			return CommandResponse.SuccessEmptyResponse;
 		}
 
-		CommandResponse TapCoordinates(float x, float y)
+		CommandResponse TapCoordinates(float x, float y, bool screenRelative = false)
 		{
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var origin = GetViewportOrigin(screenRelative);
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var sequence = new ActionSequence(touchDevice, 0);
-			sequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(5)));
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x - origin.X, (int)y - origin.Y, TimeSpan.FromMilliseconds(5)));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
+			sequence.AddAction(touchDevice.CreatePointerUp(button));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { sequence });
 
 			return CommandResponse.SuccessEmptyResponse;
@@ -160,12 +212,11 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
-			// Currently only pen and touch pointer input source types are supported, but this works fine
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(5)));
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
 			sequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(250)));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { sequence });
 
@@ -203,15 +254,17 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			WaitForStablePosition(_appiumApp, element);
+
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(5)));
 
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
+			sequence.AddAction(touchDevice.CreatePointerUp(button));
 			sequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(250)));
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
+			sequence.AddAction(touchDevice.CreatePointerUp(button));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { sequence });
 
 			return CommandResponse.SuccessEmptyResponse;
@@ -219,15 +272,15 @@ namespace UITest.Appium
 
 		CommandResponse DoubleTapCoordinates(float x, float y)
 		{
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(5)));
 
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
+			sequence.AddAction(touchDevice.CreatePointerUp(button));
 			sequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(250)));
-			sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			sequence.AddAction(touchDevice.CreatePointerDown(button));
+			sequence.AddAction(touchDevice.CreatePointerUp(button));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { sequence });
 
 			return CommandResponse.SuccessEmptyResponse;
@@ -242,13 +295,20 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			if (_appiumApp.UsesWinCore)
+			{
+				WaitForStablePosition(_appiumApp, element);
+				var center = ElementToClickablePoint(element);
+				return TouchAndHoldCoordinates(center.X, center.Y);
+			}
+
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var longPress = new ActionSequence(touchDevice, 0);
 
 			longPress.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(0)));
-			longPress.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			longPress.AddAction(touchDevice.CreatePointerDown(button));
 			longPress.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(2000)));
-			longPress.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			longPress.AddAction(touchDevice.CreatePointerUp(button));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { longPress });
 
 			return CommandResponse.SuccessEmptyResponse;
@@ -267,13 +327,19 @@ namespace UITest.Appium
 
 		CommandResponse TouchAndHoldCoordinates(float x, float y)
 		{
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			if (_appiumApp.UsesWinCore)
+			{
+				WindowsTouchInput.TouchAndHold(_appiumApp.Driver, x, y);
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var touchAndHoldCoordinates = new ActionSequence(touchDevice, 0);
 
 			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(0)));
-			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerDown(button));
 			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(2000)));
-			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			touchAndHoldCoordinates.AddAction(touchDevice.CreatePointerUp(button));
 			_appiumApp.Driver.PerformActions(new List<ActionSequence> { touchAndHoldCoordinates });
 
 			return CommandResponse.SuccessEmptyResponse;
@@ -286,14 +352,20 @@ namespace UITest.Appium
 
 			if (sourceAppiumElement != null && destinationAppiumElement != null)
 			{
-				OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+				if (_appiumApp.UsesWinCore)
+				{
+					WaitForStablePosition(_appiumApp, sourceAppiumElement);
+					WaitForStablePosition(_appiumApp, destinationAppiumElement);
+				}
+
+				var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 				var sequence = new ActionSequence(touchDevice, 0);
 				sequence.AddAction(touchDevice.CreatePointerMove(sourceAppiumElement, 0, 0, TimeSpan.FromMilliseconds(5)));
-				sequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+				sequence.AddAction(touchDevice.CreatePointerDown(button));
 				sequence.AddAction(touchDevice.CreatePause(TimeSpan.FromSeconds(1))); // Have to pause so the device doesn't think we are scrolling
 				sequence.AddAction(touchDevice.CreatePointerMove(destinationAppiumElement, 0, 0, TimeSpan.FromSeconds(1)));
 				sequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(250))); // Let the target process drag-over before releasing
-				sequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+				sequence.AddAction(touchDevice.CreatePointerUp(button));
 				_appiumApp.Driver.PerformActions(new List<ActionSequence> { sequence });
 
 				return CommandResponse.SuccessEmptyResponse;
@@ -330,7 +402,7 @@ namespace UITest.Appium
 				{
 					IUIElement found = _appiumApp.FindElement(toElementId);
 
-					if (found != null)
+					if (found != null && (!_appiumApp.UsesWinCore || found.IsDisplayed()))
 					{
 						// Success!
 						return CommandResponse.SuccessEmptyResponse;
@@ -348,7 +420,14 @@ namespace UITest.Appium
 					throw new TimeoutException($"Timed out scrolling to {toElementId}");
 				}
 
-				OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+				if (_appiumApp.UsesWinCore)
+				{
+					var origin = new WheelInputDevice.ScrollOrigin { Viewport = true, XOffset = x, YOffset = (int)startY };
+					AppiumScrollActions.ScrollWinCoreWheel(_appiumApp.Driver, origin, 0, (int)(startY - endY));
+					continue;
+				}
+
+				OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new(PointerKind.Touch);
 				var scrollSequence = new ActionSequence(touchDevice, 0);
 				scrollSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, x, (int)startY, TimeSpan.Zero));
 				scrollSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
@@ -363,7 +442,8 @@ namespace UITest.Appium
 			if (parameters.TryGetValue("x", out var x) &&
 				parameters.TryGetValue("y", out var y))
 			{
-				return TapCoordinates(Convert.ToSingle(x), Convert.ToSingle(y));
+				bool screenRelative = parameters.TryGetValue("screenRelative", out var value) && (bool)value;
+				return TapCoordinates(Convert.ToSingle(x), Convert.ToSingle(y), screenRelative);
 			}
 
 			return CommandResponse.FailedEmptyResponse;
@@ -390,12 +470,13 @@ namespace UITest.Appium
 
 			if (fromX is not null && fromY is not null && toX is not null && toY is not null)
 			{
+				bool viewportRelative = parameters.TryGetValue("viewportRelative", out var value) && (bool)value;
 				DragCoordinates(
-					_appiumApp.Driver,
 					Convert.ToDouble(fromX),
 					Convert.ToDouble(fromY),
 					Convert.ToDouble(toX),
-					Convert.ToDouble(toY));
+					Convert.ToDouble(toY),
+					viewportRelative);
 
 				return CommandResponse.SuccessEmptyResponse;
 			}
@@ -419,23 +500,25 @@ namespace UITest.Appium
 
 		static PointF ElementToClickablePoint(AppiumElement element)
 		{
-			string cpString = element.GetAttribute("ClickablePoint");
-			string[] parts = cpString.Split(',');
-			float x = float.Parse(parts[0]);
-			float y = float.Parse(parts[1]);
-
-			return new PointF(x, y);
+			var location = element.Location;
+			var size = element.Size;
+			return new PointF(location.X + size.Width / 2f, location.Y + size.Height / 2f);
 		}
 
-		static void DragCoordinates(AppiumDriver driver, double fromX, double fromY, double toX, double toY)
+		// Only explicitly screen-relative input needs the WinCore window origin.
+		Point GetViewportOrigin(bool screenRelative) =>
+			screenRelative && _appiumApp.UsesWinCore ? _appiumApp.Driver.Manage().Window.Position : Point.Empty;
+
+		void DragCoordinates(double fromX, double fromY, double toX, double toY, bool viewportRelative)
 		{
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var origin = GetViewportOrigin(screenRelative: !viewportRelative);
+			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var dragSequence = new ActionSequence(touchDevice, 0);
-			dragSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)fromX, (int)fromY, TimeSpan.Zero));
-			dragSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
-			dragSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)toX, (int)toY, TimeSpan.FromMilliseconds(250)));
-			dragSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
-			driver.PerformActions([dragSequence]);
+			dragSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)fromX - origin.X, (int)fromY - origin.Y, TimeSpan.Zero));
+			dragSequence.AddAction(touchDevice.CreatePointerDown(button));
+			dragSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)toX - origin.X, (int)toY - origin.Y, TimeSpan.FromMilliseconds(250)));
+			dragSequence.AddAction(touchDevice.CreatePointerUp(button));
+			_appiumApp.Driver.PerformActions([dragSequence]);
 		}
 	}
 }
