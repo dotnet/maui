@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Windows.ApplicationModel;
 
@@ -96,20 +97,19 @@ namespace Microsoft.Maui.ApplicationModel
 
 	static class AppInfoUtils
 	{
-		static readonly Lazy<bool> _isPackagedAppLazy = new Lazy<bool>(() =>
-		{
-			try
-			{
-				if (Package.Current != null)
-					return true;
-			}
-			catch
-			{
-				// no-op
-			}
+		const int ErrorInsufficientBuffer = 122;
 
-			return false;
-		});
+		static readonly Lazy<bool> _isPackagedAppLazy = new Lazy<bool>(HasPackageIdentity);
+
+		internal static bool HasPackageIdentity()
+		{
+			// A zero-length buffer is insufficient only when the process has a package identity.
+			uint length = 0;
+			return GetCurrentPackageFullName(ref length, IntPtr.Zero) == ErrorInsufficientBuffer;
+		}
+
+		[DllImport("kernel32.dll", ExactSpelling = true)]
+		static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
 
 		/// <summary>
 		/// Gets if this app is a packaged app.

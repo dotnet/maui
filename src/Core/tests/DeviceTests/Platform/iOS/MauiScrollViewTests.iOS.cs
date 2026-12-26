@@ -102,7 +102,9 @@ namespace Microsoft.Maui.DeviceTests
 			InvokeOnMainThreadAsync(() =>
 			{
 				var rawInsets = new UIEdgeInsets(0, 44, 34, 44);
-				using var scrollView = CreateScrollView(new SafeAreaLayoutStub(), null, 0);
+				// The native scroll view intentionally holds the layout weakly.
+				var layout = new SafeAreaLayoutStub();
+				using var scrollView = CreateScrollView(layout, null, 0);
 				scrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Automatic;
 				scrollView.SafeAreaInsetsValue = rawInsets;
 				scrollView.SystemInset = nativeInsetsCoverAllEdges ? rawInsets : new UIEdgeInsets(0, 0, 34, 0);
@@ -116,6 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectedManualHorizontalInset, scrollView.SafeAreaBakedIntoContent.HorizontalThickness);
 				Assert.Equal(expectedContentWidth, (double)scrollView.ContentSize.Width);
 				Assert.Equal(expectedOffset, (double)scrollView.ContentOffset.X);
+				GC.KeepAlive(layout);
 			});
 
 		[Theory]
