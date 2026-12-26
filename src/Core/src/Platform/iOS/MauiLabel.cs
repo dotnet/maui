@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Platform
 		UIControlContentVerticalAlignment _verticalAlignment = UIControlContentVerticalAlignment.Center;
 
 		public UIEdgeInsets TextInsets { get; set; }
+		internal double LineHeightMultiple { get; set; }
+		internal nfloat BaselineOffsetWidth { get; set; }
 		internal UIControlContentVerticalAlignment VerticalAlignment
 		{
 			get => _verticalAlignment;
@@ -31,6 +33,18 @@ namespace Microsoft.Maui.Platform
 
 		public MauiLabel()
 		{
+		}
+
+		public override void LayoutSubviews()
+		{
+			base.LayoutSubviews();
+
+			var width = Bounds.Width;
+			if (width != BaselineOffsetWidth && LineHeightMultiple > 1)
+			{
+				BaselineOffsetWidth = width;
+				this.UpdateLineHeightBaselineOffset(LineHeightMultiple);
+			}
 		}
 
 		public override void DrawText(RectangleF rect)
