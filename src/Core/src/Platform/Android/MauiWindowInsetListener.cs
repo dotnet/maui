@@ -60,6 +60,15 @@ namespace Microsoft.Maui.Platform
 		// Cleared when an animation ends or a new one starts.
 		readonly HashSet<AView> _viewsAttachedDuringImeAnimation = [];
 
+		// Display geometry shared by every view applying insets in the same dispatch.
+		// A dispatch runs synchronously in one main-looper message, so the cache is cleared
+		// on the next turn and never outlives a possible display or configuration change.
+		Context? _dispatchScreenContext;
+		(int Width, int Height)? _dispatchScreenSize;
+		int[]? _dispatchViewLocation;
+		global::Android.OS.Handler? _mainHandler;
+		Java.Lang.Runnable? _clearDispatchGeometry;
+
 		// Static tracking for views that have local inset listeners.
 		// This registry allows child views to find their appropriate listener without
 		// relying on a global activity-level listener.
@@ -500,12 +509,43 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
+		internal (int Width, int Height)? GetDispatchScreenSize(Context context)
+		{
+			if (!ReferenceEquals(_dispatchScreenContext, context))
+			{
+				_dispatchScreenSize = SafeAreaExtensions.GetRealScreenSize(context);
+				_dispatchScreenContext = context;
+				_mainHandler ??= new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!);
+				_clearDispatchGeometry ??= new Java.Lang.Runnable(ClearDispatchGeometry);
+				_mainHandler.Post(_clearDispatchGeometry);
+			}
+
+			return _dispatchScreenSize;
+		}
+
+		internal int[] GetDispatchViewLocationBuffer() => _dispatchViewLocation ??= new int[2];
+
+		void ClearDispatchGeometry()
+		{
+			_dispatchScreenContext = null;
+			_dispatchScreenSize = null;
+		}
+
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
 				ResetAllViews();
 				_viewsAttachedDuringImeAnimation.Clear();
+				if (_clearDispatchGeometry is not null)
+				{
+					_mainHandler?.RemoveCallbacks(_clearDispatchGeometry);
+					_clearDispatchGeometry.Dispose();
+					_clearDispatchGeometry = null;
+				}
+				_mainHandler?.Dispose();
+				_mainHandler = null;
+				ClearDispatchGeometry();
 			}
 			base.Dispose(disposing);
 		}

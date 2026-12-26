@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Android.Content;
 using Android.Util;
 using Android.Views;
+using Android.Widget;
 using AndroidX.Core.View;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Platform;
@@ -61,6 +62,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		const int ImeBottom = 800;
+
+		[Fact]
+		public async Task SettledDispatchSharesScreenSizeOnlyWithinTheCurrentLooperTurn()
+		{
+			using var context = new WindowServiceCountingContext(MauiProgram.DefaultContext);
+			using var listener = new MauiWindowInsetListener();
+			using var parent = new FrameLayout(context);
+			using var first = new PositionedView(context, 0);
+			using var second = new PositionedView(context, 0);
+			using var systemBars = AInsets.Of(0, TopInset, 0, 40);
+			using var builder = new WindowInsetsCompat.Builder();
+			using var insets = builder.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars).Build();
+			var initialReads = 0;
+
+			void Apply(AView view)
+			{
+				using var remaining = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(insets, new SafeAreaLayoutStub(), context, view);
+				Assert.Equal(TopInset, view.PaddingTop);
+			}
+
+			try
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					listener.RegisterView(parent);
+					parent.AddView(first);
+					parent.AddView(second);
+					var (width, height) = GetScreenSize(context);
+					first.Layout(0, 0, width, height);
+					second.Layout(0, 0, width, height);
+					Assert.Same(listener, MauiWindowInsetListener.FindListenerForView(first));
+
+					initialReads = context.WindowServiceReads;
+					Apply(first);
+					Apply(second);
+					Assert.Equal(initialReads + 1, context.WindowServiceReads);
+				});
+
+				// The next main-looper turn is a new dispatch and must re-read the display.
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Apply(first);
+					Assert.Equal(initialReads + 2, context.WindowServiceReads);
+				});
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					MauiWindowInsetListener.UnregisterView(parent);
+					listener.ResetAllViews();
+					parent.RemoveAllViews();
+				});
+			}
+		}
 
 		[Fact]
 		public async Task ImeProgressSharesScreenSizeOnlyWithinTheCurrentFrame()

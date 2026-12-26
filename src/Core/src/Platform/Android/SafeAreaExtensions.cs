@@ -92,8 +92,11 @@ internal static class SafeAreaExtensions
 			var systemBarsType = WindowInsetsCompat.Type.SystemBars();
 			var displayCutoutType = WindowInsetsCompat.Type.DisplayCutout();
 			var imeType = WindowInsetsCompat.Type.Ime();
+			// Returned wrappers may be shared (e.g. Insets.NONE), so they are not disposed here.
 			var systemBarsInsets = windowInsets.GetInsets(systemBarsType);
 			var displayCutoutInsets = windowInsets.GetInsets(displayCutoutType);
+			var hasSystemBars = systemBarsInsets is not null;
+			var hasDisplayCutout = displayCutoutInsets is not null;
 			var systemBars = SafeAreaPadding.FromInsets(systemBarsInsets);
 			var displayCutout = SafeAreaPadding.FromInsets(displayCutoutInsets);
 			var keyboardBottom = windowInsets.GetInsets(imeType)?.Bottom ?? 0;
@@ -157,7 +160,7 @@ internal static class SafeAreaExtensions
 				}
 
 				// Get view's position on screen
-				var viewLocation = new int[2];
+				var viewLocation = globalWindowInsetsListener?.GetDispatchViewLocationBuffer() ?? new int[2];
 				view.GetLocationOnScreen(viewLocation);
 				var viewLeft = viewLocation[0];
 				var viewTop = viewLocation[1];
@@ -167,9 +170,12 @@ internal static class SafeAreaExtensions
 				// Get actual screen dimensions (including system UI)
 				// This must be done BEFORE margin adjustment so we can detect
 				// off-screen animation state from raw position values.
-				if (GetRealScreenSize(context) is { } screenSize)
+				var screenSize = globalWindowInsetsListener is not null
+					? globalWindowInsetsListener.GetDispatchScreenSize(context)
+					: GetRealScreenSize(context);
+				if (screenSize is { } realScreenSize)
 				{
-					var (screenWidth, screenHeight) = screenSize;
+					var (screenWidth, screenHeight) = realScreenSize;
 
 					// Detect if view is off-screen BEFORE margin adjustment clamps negative positions
 					// to zero via Math.Max, destroying the animation signal.
@@ -284,34 +290,31 @@ internal static class SafeAreaExtensions
 
 				// Calculate what's left after consumption
 				// For system bars and display cutout, only consume what we're using
-				if (systemBarsInsets is not null)
+				if (hasSystemBars)
 				{
 					var newSystemBarsLeft = left > 0 ? 0 : systemBars.Left;
 					var newSystemBarsTop = top > 0 ? 0 : systemBars.Top;
 					var newSystemBarsRight = right > 0 ? 0 : systemBars.Right;
 					var newSystemBarsBottom = (bottom > 0 || isKeyboardShowing) ? 0 : systemBars.Bottom;
 
-					builder.SetInsets(systemBarsType,
-						AndroidX.Core.Graphics.Insets.Of(newSystemBarsLeft, newSystemBarsTop, newSystemBarsRight, newSystemBarsBottom));
+					SetInsets(builder, systemBarsType, newSystemBarsLeft, newSystemBarsTop, newSystemBarsRight, newSystemBarsBottom);
 				}
 
-				if (displayCutoutInsets is not null)
+				if (hasDisplayCutout)
 				{
 					var newCutoutLeft = left > 0 ? 0 : displayCutout.Left;
 					var newCutoutTop = top > 0 ? 0 : displayCutout.Top;
 					var newCutoutRight = right > 0 ? 0 : displayCutout.Right;
 					var newCutoutBottom = (bottom > 0 || isKeyboardShowing) ? 0 : displayCutout.Bottom;
 
-					builder.SetInsets(displayCutoutType,
-						AndroidX.Core.Graphics.Insets.Of(newCutoutLeft, newCutoutTop, newCutoutRight, newCutoutBottom));
+					SetInsets(builder, displayCutoutType, newCutoutLeft, newCutoutTop, newCutoutRight, newCutoutBottom);
 				}
 
 				// For keyboard (IME), only consume if we're handling it
 				if (isKeyboardShowing)
 				{
 					var newImeBottom = (bottom > 0 && bottom >= keyboardBottom) ? 0 : keyboardBottom;
-					builder.SetInsets(imeType,
-						AndroidX.Core.Graphics.Insets.Of(0, 0, 0, newImeBottom));
+					SetInsets(builder, imeType, 0, 0, 0, newImeBottom);
 				}
 
 				newWindowInsets = builder.Build();
@@ -337,7 +340,28 @@ internal static class SafeAreaExtensions
 		return newWindowInsets;
 	}
 
-	static (int Width, int Height)? GetRealScreenSize(Context context)
+	// Insets.Of returns the shared Insets.NONE for all-zero values. Keep one peer for it rather
+	// than surfacing a wrapper per view, and never dispose it (it may be shared with other code).
+	static AndroidX.Core.Graphics.Insets? s_noInsets;
+
+	static void SetInsets(WindowInsetsCompat.Builder builder, int type, int left, int top, int right, int bottom)
+	{
+		if (left == 0 && top == 0 && right == 0 && bottom == 0)
+		{
+			if (s_noInsets is null || s_noInsets.Handle == IntPtr.Zero)
+			{
+				s_noInsets = AndroidX.Core.Graphics.Insets.None;
+			}
+
+			builder.SetInsets(type, s_noInsets);
+			return;
+		}
+
+		using var insets = AndroidX.Core.Graphics.Insets.Of(left, top, right, bottom);
+		builder.SetInsets(type, insets);
+	}
+
+	internal static (int Width, int Height)? GetRealScreenSize(Context context)
 	{
 		if (context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>()?.DefaultDisplay is not { } display)
 			return null;
