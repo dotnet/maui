@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -272,7 +273,33 @@ namespace Microsoft.Maui.Controls
 
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
 		{
-			PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, ((IVisualTreeElement)this).GetVisualChildren());
+			// Equivalent to propagating over GetVisualChildren(), which snapshots the children before this
+			// cell is updated, but uses a pooled buffer instead of allocating a list on every parent change.
+			var logicalChildren = LogicalChildrenInternal;
+			var contextActions = _contextActions;
+			var logicalCount = logicalChildren.Count;
+			var count = logicalCount + (contextActions?.Count ?? 0);
+			if (count == 0)
+			{
+				PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, Array.Empty<Maui.IVisualTreeElement>(), 0);
+				return;
+			}
+
+			var snapshot = ArrayPool<Maui.IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (var i = 0; i < logicalCount; i++)
+					snapshot[i] = logicalChildren[i];
+
+				for (var i = logicalCount; i < count; i++)
+					snapshot[i] = contextActions[i - logicalCount];
+
+				PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, snapshot, count);
+			}
+			finally
+			{
+				ArrayPool<Maui.IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
 		}
 
 		void OnContextActionsChanged(object sender, NotifyCollectionChangedEventArgs e)

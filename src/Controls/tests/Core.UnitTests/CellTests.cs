@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -176,6 +177,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_output.WriteLine($"Cells: {count}; attach: {attach.Bytes} B, {attach.Milliseconds:F3} ms; RowHeight: {notify.Bytes} B, {notify.Milliseconds:F3} ms; detach: {detach.Bytes} B, {detach.Milliseconds:F3} ms");
 			Assert.True(attach.Bytes + detach.Bytes <= 1024L * count,
 				$"{count} cells allocated {attach.Bytes + detach.Bytes} bytes when attaching and detaching.");
+		}
+
+		[Fact]
+		public void ParentChangesPropagateToViewAndContextActions()
+		{
+			var label = new Label();
+			var cell = new ViewCell { View = label };
+			cell.ContextActions.Add(new MenuItem { Text = "Delete" });
+			var parent = new ListView { FlowDirection = FlowDirection.RightToLeft };
+
+			cell.Parent = parent;
+			Assert.Equal(FlowDirection.RightToLeft, ((IFlowDirectionController)label).EffectiveFlowDirection.ToFlowDirection());
+
+			parent.FlowDirection = FlowDirection.LeftToRight;
+			Assert.Equal(FlowDirection.LeftToRight, ((IFlowDirectionController)label).EffectiveFlowDirection.ToFlowDirection());
+
+			cell.Parent = new TableView { FlowDirection = FlowDirection.RightToLeft };
+			Assert.Equal(FlowDirection.RightToLeft, ((IFlowDirectionController)label).EffectiveFlowDirection.ToFlowDirection());
+		}
+
+		[Fact]
+		public void PropagatingParentChangesDoesNotAllocateVisualChildrenList()
+		{
+			IPropertyPropagationController cell = new TextCell { Parent = new ListView() };
+			cell.PropagatePropertyChanged(null);
+
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			for (var i = 0; i < 100; i++)
+				cell.PropagatePropertyChanged(null);
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
 		}
 
 		[Fact]
