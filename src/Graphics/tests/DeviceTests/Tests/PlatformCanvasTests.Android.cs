@@ -89,6 +89,8 @@ public class PlatformCanvasTests
 		{
 			canvas.DrawString("100", 3, 20, HorizontalAlignment.Left);
 			canvas.DrawString("200", 3, 24, 90, 20, HorizontalAlignment.Right, VerticalAlignment.Center);
+			canvas.DrawString("300", 50, 40, HorizontalAlignment.Center);
+			canvas.DrawString("400", 97, 40, HorizontalAlignment.Right);
 		}
 	}
 
@@ -111,21 +113,26 @@ public class PlatformCanvasTests
 		Compare(14, Colors.Red, 75);
 		Compare(12.01f, Colors.Red, 75);
 		Compare(12.99f, Colors.Red, 75);
+		Compare(14, Colors.Red, 75, Font.DefaultBold);
+		Compare(14, Colors.Red, 75);
 
-		void Compare(float fontSize, Color color, float width)
+		void Compare(float fontSize, Color color, float width, IFont font = null)
 		{
-			var expected = Render(uncached, fontSize, color, width);
+			var expected = Render(uncached, fontSize, color, width, font);
 			Assert.Contains(expected, pixel => pixel != Transparent);
-			Assert.Equal(expected, Render(cached, fontSize, color, width));
+			Assert.Equal(expected, Render(cached, fontSize, color, width, font));
 		}
 
-		int[] Render(PlatformCanvas canvas, float fontSize, Color color, float width)
+		int[] Render(PlatformCanvas canvas, float fontSize, Color color, float width, IFont font)
 		{
 			bitmap.EraseColor(global::Android.Graphics.Color.Transparent);
 			canvas.Canvas = nativeCanvas;
+			canvas.Font = font ?? Font.Default;
 			canvas.FontSize = fontSize;
 			canvas.FontColor = color;
 			canvas.DrawString("Text\nעברית", 6, 8, width, 90, HorizontalAlignment.Right, VerticalAlignment.Center);
+			canvas.DrawString("Centered", 80, 125, HorizontalAlignment.Center);
+			canvas.DrawString("Right", 154, 150, HorizontalAlignment.Right);
 			canvas.Canvas = null;
 
 			var pixels = new int[size * size];

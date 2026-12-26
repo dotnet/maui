@@ -35,6 +35,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		TextPaint _textLayoutPaint;
 		int _textLayoutCount;
 		float _textLayoutSize;
+		(string Text, int? FontWeight, FontStyleType FontStyle, float FontSize, float Width)[] _textWidths;
+		int _textWidthCount;
+		global::Android.OS.LocaleList _textWidthLocales;
 
 		// Subclasses can override how paths are drawn, and can reach the states and their Java paints through
 		// CurrentState, so only PlatformCanvas itself reuses states and lets ScalingCanvas pass it unscaled paths.
@@ -82,6 +85,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			_imagePaint?.Dispose();
 			_imagePaint = null;
 			ClearTextLayouts();
+			_textWidths = null;
+			_textWidthCount = 0;
+			_textWidthLocales = null;
 			_textLayoutPaint?.Dispose();
 			_textLayoutPaint = null;
 			_stateService.Dispose();
@@ -141,6 +147,51 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 			layouts[_textLayoutCount++] = (text, width, alignment, layout);
 			return layout;
+		}
+
+		// Point-aligned strings measure their unwrapped width with a separate layout; remember the
+		// recent results so redrawing the same centered or right-aligned labels does not rebuild it.
+		float GetPointAlignedStringWidth(string text)
+		{
+			var font = CurrentState.Font;
+			float fontSize = CurrentState.ScaledFontSize;
+			// Named fonts may resolve to configuration-specific resources.
+			if (_isSubclass || text.Length > MaxCachedTextLength || !OperatingSystem.IsAndroidVersionAtLeast(28) ||
+				(font is not null && (font is not Microsoft.Maui.Graphics.Font || !string.IsNullOrEmpty(font.Name))))
+				return GetStringSize(text, font, fontSize).Width;
+
+			// The measuring paint resets to Android's current locale list.
+			var locales = global::Android.OS.LocaleList.AdjustedDefault;
+			var widths = _textWidths ??= new (string, int?, FontStyleType, float, float)[MaxTextLayouts];
+			if (!ReferenceEquals(locales, _textWidthLocales))
+			{
+				Array.Clear(widths, 0, _textWidthCount);
+				_textWidthCount = 0;
+				_textWidthLocales = locales;
+			}
+
+			int? weight = font?.Weight;
+			var style = font?.StyleType ?? default;
+			for (int i = _textWidthCount - 1; i >= 0; i--)
+			{
+				var entry = widths[i];
+				if (entry.FontSize != fontSize || entry.Text != text ||
+					entry.FontWeight != weight || entry.FontStyle != style)
+					continue;
+
+				if (i != _textWidthCount - 1)
+				{
+					Array.Copy(widths, i + 1, widths, i, _textWidthCount - i - 1);
+					widths[_textWidthCount - 1] = entry;
+				}
+				return entry.Width;
+			}
+
+			float width = GetStringSize(text, font, fontSize).Width;
+			if (_textWidthCount == MaxTextLayouts)
+				Array.Copy(widths, 1, widths, 0, --_textWidthCount);
+			widths[_textWidthCount++] = (text, weight, style, fontSize, width);
+			return width;
 		}
 
 		private protected override void ReleaseState(PlatformCanvasState state)
@@ -745,33 +796,19 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void DrawString(string value, float x, float y, HorizontalAlignment horizAlignment)
 		{
-			if (horizAlignment == HorizontalAlignment.Left)
-				DrawString(value, x, y);
-			else if (horizAlignment == HorizontalAlignment.Right)
-			{
-				SizeF vSize = GetStringSize(
-					value,
-					CurrentState.Font,
-					CurrentState.ScaledFontSize);
-				x -= vSize.Width;
-				DrawString(value, x, y);
-			}
-			else
-			{
-				SizeF vSize = GetStringSize(
-					value,
-					CurrentState.Font,
-					CurrentState.ScaledFontSize);
-				x -= vSize.Width / 2f;
-				DrawString(value, x, y);
-			}
+			if (value is null)
+				return;
+
+			if (horizAlignment == HorizontalAlignment.Right)
+				x -= GetPointAlignedStringWidth(value);
+			else if (horizAlignment != HorizontalAlignment.Left)
+				x -= GetPointAlignedStringWidth(value) / 2f;
+
+			DrawString(value, x, y);
 		}
 
 		private void DrawString(string value, float x, float y)
 		{
-			if (value == null)
-				return;
-
 			SaveCanvasState();
 			float top = y - CurrentState.ScaledFontSize;
 			ChangeCanvasState(canvas => canvas.Translate(x, top));
@@ -916,10 +953,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal override void PlatformCaptureBaseTransform()
 		{
-			if (_blendRenderer is not null)
-			{
-				_blendRenderer.GetMatrix(_baseMatrix ??= new Matrix());
-			}
+			_blendRenderer?.GetMatrix(_baseMatrix ??= new Matrix());
 
 			_baseScaleX = CurrentState.ScaleX;
 			_baseScaleY = CurrentState.ScaleY;
