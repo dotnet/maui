@@ -1048,6 +1048,12 @@ namespace Microsoft.Maui.Graphics
 										}
 									}
 
+									if (_operations[segmentIndex + 1] == PathOperation.Arc)
+									{
+										_arcAngles.RemoveRange(arcIndex, 2);
+										_arcClockwise.RemoveAt(arcClockwiseIndex);
+									}
+
 									_operations.RemoveAt(segmentIndex + 1);
 								}
 							}
