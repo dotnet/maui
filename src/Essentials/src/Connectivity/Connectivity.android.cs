@@ -265,46 +265,9 @@ namespace Microsoft.Maui.Networking
 		{
 			get
 			{
-				Permissions.EnsureDeclared<Permissions.NetworkState>();
-
-				var manager = ConnectivityManager;
-#pragma warning disable CA1422 // Validate platform compatibility
-				var networks = manager.GetAllNetworks();
-#pragma warning restore CA1422 // Validate platform compatibility
-				foreach (var network in networks)
-				{
-					NetworkCapabilities capabilities = null;
-					try
-					{
-						capabilities = manager.GetNetworkCapabilities(network);
-					}
-					catch (Exception ex)
-					{
-						Debug.WriteLine("Failed to get network capabilities for profile: {0}", ex);
-					}
-
-					var p = ProcessNetworkCapabilities(capabilities);
-					if (p.HasValue)
-					{
-						yield return p.Value;
-					}
-				}
-
-				static ConnectionProfile? ProcessNetworkCapabilities(NetworkCapabilities capabilities)
-				{
-					if (capabilities == null)
-					{
-						return null;
-					}
-
-					// Only include networks that declare internet capability
-					if (!capabilities.HasCapability(NetCapability.Internet))
-					{
-						return null;
-					}
-
-					return GetConnectionTypeFromCapabilities(capabilities);
-				}
+				var profiles = new List<ConnectionProfile>();
+				GetNetworkAccess(profiles);
+				return profiles;
 			}
 		}
 
