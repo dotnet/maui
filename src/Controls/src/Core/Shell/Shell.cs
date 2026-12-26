@@ -2096,7 +2096,9 @@ namespace Microsoft.Maui.Controls
 				shell.Items.Add(shellItem);
 
 			var shellSection = shellItem.CurrentItem;
-			var shellContent = shellSection.CurrentItem;
+			if (shellSection?.CurrentItem is not { } shellContent)
+				return;
+
 			var stack = shellSection.Stack;
 			shell._navigationManager.ProposeNavigationOutsideGotoAsync(ShellNavigationSource.ShellItemChanged, shellItem, shellSection, shellContent, stack, false, true);
 		}
