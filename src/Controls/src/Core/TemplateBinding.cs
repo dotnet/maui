@@ -107,12 +107,12 @@ namespace Microsoft.Maui.Controls
 			return clone;
 		}
 
-		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
+		internal override object GetSourceValue(object value, Type targetPropertyType)
 		{
 			if (Converter != null)
 				value = Converter.Convert(value, targetPropertyType, ConverterParameter, CultureInfo.CurrentUICulture);
 
-			return base.GetSourceValue(value, targetPropertyType, out isSubstitute);
+			return base.GetSourceValue(value, targetPropertyType);
 		}
 
 		internal override object GetTargetValue(object value, Type sourcePropertyType)
