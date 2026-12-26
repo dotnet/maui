@@ -288,6 +288,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (wasPending && Element is { } shell && shell.CurrentItem == newItem && _pendingShellItem is null)
 			{
+				// A DI-created page can have been released while its section handler stayed bound.
+				if (shell.CurrentPage is null && newItem.CurrentItem is { CurrentItem: not null } section)
+					section.Handler?.UpdateValue(nameof(ShellSection.CurrentItem));
+
 				if (_pendingShellItem is null && shell.CurrentItem == newItem && Content is NavigationView navigationView)
 					navigationView.IsEnabled = true;
 			}

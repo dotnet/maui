@@ -359,6 +359,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToRetainedTabBarRecreatesServicePage()
+		{
+			SetupBuilder(builder => builder.Services.AddTransient<ContentPage>());
+			var content = new ShellContent { ContentTemplate = new DataTemplate(typeof(ContentPage)) };
+			var original = new TabBar { Items = { new Tab { Items = { content } } } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var originalPage = Assert.IsType<ContentPage>(shell.CurrentPage);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				Assert.Null(((IShellContentController)content).Page);
+
+				shell.CurrentItem = original;
+
+				var replacement = Assert.IsType<ContentPage>(shell.CurrentPage);
+				Assert.NotSame(originalPage, replacement);
+				await AssertEventually(() => replacement.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+			});
+		}
+
+		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{
 			SetupBuilder();
