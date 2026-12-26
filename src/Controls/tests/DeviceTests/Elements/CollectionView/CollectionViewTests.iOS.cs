@@ -1275,6 +1275,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ScrolledOnlyLooksUpCachedCellPathsWhenCenterHitTestMisses(bool centerHitsItem)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CachedCellCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 8).ToArray(), Enumerable.Range(8, 20).ToArray() },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Item" }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<CollectionViewWithCachedCell>(handler.Controller.CollectionView);
+				using var first = NSIndexPath.FromItemSection(4, 0);
+				using var fallback = NSIndexPath.FromItemSection(0, 1);
+				using var center = NSIndexPath.FromItemSection(2, 1);
+				await AssertEventually(() => native.NumberOfSections() == 2 && native.CellForItem(first) is not null, timeout: 5000);
+				var frame = native.CollectionViewLayout.LayoutAttributesForItem(first).Frame;
+				native.SetContentOffset(new CGPoint(native.ContentOffset.X, frame.Y + frame.Height / 2), false);
+				await AssertEventually(() => native.CellForItem(fallback) is { } cell && cell.Frame.IntersectsWith(native.Bounds), timeout: 5000);
+				native.FindItemAtPoint = _ => centerHitsItem ? center : null;
+				ItemsViewScrolledEventArgs scrolled = null;
+				EventHandler<ItemsViewScrolledEventArgs> observe = (_, e) => scrolled = e;
+				collectionView.Scrolled += observe;
+				try
+				{
+					var previousLookups = native.CellPathLookups;
+					native.Delegate.Scrolled(native);
+
+					Assert.NotNull(scrolled);
+					Assert.Equal(centerHitsItem ? 10 : 8, scrolled.CenterItemIndex);
+					if (centerHitsItem)
+						Assert.Equal(previousLookups, native.CellPathLookups);
+					else
+					{
+						Assert.NotEqual(scrolled.FirstVisibleItemIndex, scrolled.CenterItemIndex);
+						Assert.True(native.CellPathLookups > previousLookups);
+					}
+				}
+				finally
+				{
+					collectionView.Scrolled -= observe;
+					native.FindItemAtPoint = null;
+				}
+			});
+		}
+
 		class CachedCellCollectionViewHandler : CollectionViewHandler2
 		{
 			public CachedCellCollectionViewHandler()
@@ -1294,13 +1351,21 @@ namespace Microsoft.Maui.DeviceTests
 		class CollectionViewWithCachedCell(UICollectionViewLayout layout) : MauiCollectionView(CGRect.Empty, layout)
 		{
 			public (UICollectionViewCell Cell, NSIndexPath IndexPath)? CachedItem { get; set; }
+			public Func<CGPoint, NSIndexPath> FindItemAtPoint { get; set; }
+			public int CellPathLookups { get; private set; }
 
 			public override UICollectionViewCell[] VisibleCells => CachedItem is { } item ? [.. base.VisibleCells, item.Cell] : base.VisibleCells;
 
 			public override NSIndexPath[] IndexPathsForVisibleItems => CachedItem is { } item ? [.. base.IndexPathsForVisibleItems, item.IndexPath] : base.IndexPathsForVisibleItems;
 
-			public override NSIndexPath IndexPathForCell(UICollectionViewCell cell) =>
-				CachedItem is { } item && cell == item.Cell ? item.IndexPath : base.IndexPathForCell(cell);
+			public override NSIndexPath IndexPathForCell(UICollectionViewCell cell)
+			{
+				CellPathLookups++;
+				return CachedItem is { } item && cell == item.Cell ? item.IndexPath : base.IndexPathForCell(cell);
+			}
+
+			public override NSIndexPath IndexPathForItemAtPoint(CGPoint point) =>
+				FindItemAtPoint is { } findItem ? findItem(point) : base.IndexPathForItemAtPoint(point);
 		}
 
 		class VisibleItemsCountingDelegator : ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>
