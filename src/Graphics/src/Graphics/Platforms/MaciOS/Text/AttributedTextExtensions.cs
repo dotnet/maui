@@ -23,11 +23,29 @@ namespace Microsoft.Maui.Graphics.Platform
 				var defaultAttributes = GetDefaultAttributes(contextFont, contextFontSize, contextFontColor);
 				var attributedString = new NSMutableAttributedString(target.Text, defaultAttributes);
 
-				if (target.Runs != null)
+				var runs = target.Runs;
+				if (runs != null)
 				{
-					foreach (var run in target.Runs)
+					if (Text.AttributedTextExtensions.NeedsAttributeRangeComposition(runs))
 					{
-						HandleRun(attributedString, run, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+						var start = 0;
+						var length = target.Text.Length;
+						while (start < length)
+						{
+							var end = Text.AttributedTextExtensions.GetAttributeRangeEnd(runs, start, length, out var attributes);
+							if (attributes != null)
+								AddAttributes(attributedString, attributes, start, end - start, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+
+							start = end;
+						}
+					}
+					else
+					{
+						for (var i = 0; i < runs.Count; i++)
+						{
+							var run = runs[i];
+							AddAttributes(attributedString, run.Attributes, run.Start, run.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+						}
 					}
 				}
 
@@ -35,17 +53,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			return null;
-		}
-
-		private static void HandleRun(
-			NSMutableAttributedString attributedString,
-			IAttributedTextRun section,
-			IFont contextFont = null,
-			float contextFontSize = 12f,
-			string contextFontColor = null,
-			bool coreTextCompatible = false)
-		{
-			AddAttributes(attributedString, section.Attributes, section.Start, section.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
 		}
 
 		private static CTStringAttributes GetDefaultAttributes(
