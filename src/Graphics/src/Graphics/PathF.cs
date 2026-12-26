@@ -1539,8 +1539,8 @@ namespace Microsoft.Maui.Graphics
 		/// <param name="yCornerRadius">Vertical corner radius.</param>
 		public void AppendRoundedRectangle(RectF rect, float xCornerRadius, float yCornerRadius)
 		{
-			xCornerRadius = Math.Min(xCornerRadius, rect.Width / 2);
-			yCornerRadius = Math.Min(yCornerRadius, rect.Height / 2);
+			xCornerRadius = Math.Min(xCornerRadius, Math.Abs(rect.Width) / 2);
+			yCornerRadius = Math.Min(yCornerRadius, Math.Abs(rect.Height) / 2);
 
 			float minX = Math.Min(rect.X, rect.X + rect.Width);
 			float minY = Math.Min(rect.Y, rect.Y + rect.Height);
@@ -1582,6 +1582,7 @@ namespace Microsoft.Maui.Graphics
 				new PointF(minX, maxY - yCornerRadius));
 
 			LineTo(new PointF(minX, minY + yCornerRadius));
+			Close();
 		}
 
 		/// <summary>
