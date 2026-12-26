@@ -30,6 +30,7 @@ using AAnimation = Android.Views.Animations.Animation;
 using AColorDrawable = Android.Graphics.Drawables.ColorDrawable;
 using AFragment = AndroidX.Fragment.App.Fragment;
 using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
+using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -266,6 +267,95 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
+
+		[Theory]
+		[InlineData(1)]
+		[InlineData(2)]
+		public async Task TabFocusSkipsShellPageContainers(int buttonCount)
+		{
+			SetupBuilder();
+
+			var layout = new VerticalStackLayout();
+			var buttons = Enumerable.Range(1, buttonCount).Select(i => new Button { Text = $"Button {i}" }).ToArray();
+			foreach (var button in buttons)
+				layout.Children.Add(button);
+
+			var page = new ContentPage
+			{
+				Content = new ScrollView { Content = layout }
+			};
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Disabled;
+				shell.Items.Add(page);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				foreach (var button in buttons)
+				{
+					await OnLoadedAsync(button);
+					await OnFrameSetToNotEmpty(button);
+				}
+				var firstView = Assert.IsAssignableFrom<AView>(buttons[0].Handler.PlatformView);
+
+				Assert.True(firstView.RequestFocusFromTouch());
+				if (buttonCount == 1)
+				{
+					// When there is no next target, focus stays on the current button.
+					Assert.Equal(firstView, firstView.FocusSearch(FocusSearchDirection.Forward) ?? firstView);
+					Assert.Equal(firstView, firstView.FocusSearch(FocusSearchDirection.Backward) ?? firstView);
+					return;
+				}
+
+				var lastView = Assert.IsAssignableFrom<AView>(buttons[^1].Handler.PlatformView);
+				Assert.Equal(lastView, firstView.FocusSearch(FocusSearchDirection.Forward));
+				Assert.Equal(lastView, firstView.FocusSearch(FocusSearchDirection.Backward));
+
+				Assert.True(lastView.RequestFocus());
+				Assert.Equal(firstView, lastView.FocusSearch(FocusSearchDirection.Forward));
+				var focusables = firstView.RootView.GetFocusables(FocusSearchDirection.Forward);
+				Assert.DoesNotContain(focusables, v => v is RecyclerView && v.Parent is ViewPager2);
+			});
+		}
+
+		[Fact]
+		public async Task TabFocusPreservesPagerFallbackAndReachesToolbarAction()
+		{
+			SetupBuilder();
+
+			var label = new Label { Text = "Only a label" };
+			var save = new ToolbarItem { Text = "Save", Order = ToolbarItemOrder.Primary };
+			var page = new ContentPage
+			{
+				Content = label,
+				ToolbarItems = { save }
+			};
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Disabled;
+				shell.Items.Add(page);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(label);
+				await OnFrameSetToNotEmpty(label);
+
+				var labelView = Assert.IsAssignableFrom<AView>(label.Handler.PlatformView);
+				var pager = Assert.IsAssignableFrom<RecyclerView>(labelView.GetParentOfType<RecyclerView>());
+				Assert.IsAssignableFrom<ViewPager2>(pager.Parent);
+				ATextView saveView = null;
+				await AssertEventually(() =>
+					(saveView = GetShellToolbar(shell.Handler)?.GetChildrenOfType<ATextView>()
+						.FirstOrDefault(item => item.Text == save.Text)) is { IsShown: true });
+
+				Assert.True(pager.RequestFocusFromTouch());
+				Assert.True(pager.IsFocused);
+				Assert.Same(saveView, pager.FocusSearch(FocusSearchDirection.Forward));
+				Assert.Same(pager, saveView.FocusSearch(FocusSearchDirection.Backward));
+			});
+		}
 
 		[Theory]
 		[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft, false, false)]
