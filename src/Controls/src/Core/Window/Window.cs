@@ -536,6 +536,10 @@ namespace Microsoft.Maui.Controls
 
 			IsCreated = true;
 			IsDestroyed = false;
+			if (_menuBarTracker.Target is null)
+				_menuBarTracker.Target = Page;
+
+			(Page as Shell)?.SetCurrentPageTracking(true);
 
 			Created?.Invoke(this, EventArgs.Empty);
 			OnCreated();
@@ -586,6 +590,8 @@ namespace Microsoft.Maui.Controls
 				VisualDiagnosticsOverlay.Deinitialize();
 
 			AlertManager.Unsubscribe();
+			_menuBarTracker.Target = null;
+			(Page as Shell)?.SetCurrentPageTracking(false);
 			Application?.RemoveWindow(this);
 
 			var mauiContext = Handler?.MauiContext as MauiContext;
@@ -740,6 +746,7 @@ namespace Microsoft.Maui.Controls
 			{
 				oldPage.ResetRootPageLoad();
 				_menuBarTracker.Target = null;
+				(oldPage as Shell)?.SetCurrentPageTracking(false);
 				_visualChildren.Remove(oldPage);
 				RemoveLogicalChild(oldPage);
 				oldPage.HandlerChanged -= OnPageHandlerChanged;
@@ -774,6 +781,7 @@ namespace Microsoft.Maui.Controls
 			if (newPage is Shell newShell)
 			{
 				newShell.PropertyChanged += ShellPropertyChanged;
+				newShell.SetCurrentPageTracking(!IsDestroyed);
 			}
 
 			if (oldPage?.IsLoaded == true)

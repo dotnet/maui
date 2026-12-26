@@ -224,5 +224,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.MenuBarTests
 			subPage1.MenuBarItems.Add(menubarItem2);
 			Assert.True(changed);
 		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void RetargetingDuringShellNavigationTracksOnlyTheReplacementPage(bool retargetWhileNavigating)
+		{
+			var tracker = new MenuBarTracker();
+			var outgoingPage = new ContentPage();
+			var oldTabBar = new TabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = outgoingPage } }
+			};
+			var oldShell = new Shell { Items = { oldTabBar } };
+			_ = new Window(oldShell);
+			var replacementPage = new ContentPage();
+			var replacementShell = new Shell { Items = { new ShellContent { Content = replacementPage } } };
+			if (retargetWhileNavigating)
+				oldShell.Navigating += (_, _) => tracker.Target = replacementShell;
+			else
+				oldShell.Navigated += (_, _) => tracker.Target = replacementShell;
+
+			tracker.Target = oldShell;
+			Assert.True(((IShellItemController)oldTabBar).ProposeSection(oldTabBar.Items[1]));
+			Assert.Same(replacementShell, tracker.Target);
+
+			var changes = 0;
+			tracker.CollectionChanged += (_, _) => changes++;
+
+			outgoingPage.MenuBarItems.Add(new MenuBarItem());
+			Assert.Equal(0, changes);
+			var replacementItem = new MenuBarItem();
+			replacementPage.MenuBarItems.Add(replacementItem);
+			Assert.Equal(1, changes);
+			Assert.Same(replacementItem, Assert.Single(tracker.ToolbarItems));
+		}
 	}
 }
