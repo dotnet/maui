@@ -25,6 +25,17 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		}
 
 		[Fact]
+		public void EnsureDeclaredSucceedsRepeatedlyAndKeepsThrowingForUndeclaredPermissions()
+		{
+			for (int i = 0; i < 3; i++)
+			{
+				Permissions.EnsureDeclared<Permissions.NetworkState>();
+				Permissions.EnsureDeclared<Permissions.Vibrate>();
+				Assert.Throws<PermissionException>(() => Permissions.EnsureDeclared<UndeclaredPermission>());
+			}
+		}
+
+		[Fact]
 		public async Task RequestAsync_FromBackgroundThread_ThrowsPermissionException()
 		{
 			var initialPendingRequestCount = GetPendingRequestCount();
@@ -66,6 +77,12 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 			public override Task<PermissionStatus> CheckStatusAsync() =>
 				Task.FromResult(PermissionStatus.Denied);
+		}
+
+		public class UndeclaredPermission : Permissions.BasePlatformPermission
+		{
+			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
+				[("Microsoft.Maui.Essentials.DeviceTests.UndeclaredPermission", false)];
 		}
 	}
 
