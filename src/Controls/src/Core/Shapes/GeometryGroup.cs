@@ -13,11 +13,9 @@ namespace Microsoft.Maui.Controls.Shapes
 	public class GeometryGroup : Geometry
 	{
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
-		[BindableProperty<GeometryCollection>]
 		public static readonly BindableProperty ChildrenProperty =
-			BindableProperty<GeometryCollection>.CreateCompatible(nameof(Children), typeof(GeometryGroup), null,
-				propertyChanged: OnChildrenChanged,
-				defaultValueCreator: static bindable => (bindable as GeometryGroup)?.CreateDefaultChildren());
+			BindableProperty.Create(nameof(Children), typeof(GeometryCollection), typeof(GeometryGroup), null,
+				propertyChanged: OnChildrenChanged);
 
 		static void OnChildrenChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -25,32 +23,24 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
-		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
-			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(GeometryGroup), FillRule.EvenOdd);
+			BindableProperty.Create(nameof(FillRule), typeof(FillRule), typeof(GeometryGroup), FillRule.EvenOdd);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="GeometryGroup"/> class.
 		/// </summary>
-		public GeometryGroup() : this(createChildren: true)
+		public GeometryGroup()
 		{
+			Children = new GeometryCollection();
 		}
-
-		private protected GeometryGroup(bool createChildren)
-		{
-			if (createChildren)
-				Children = new GeometryCollection();
-		}
-
-		private protected virtual GeometryCollection CreateDefaultChildren() => null;
 
 		/// <summary>
 		/// Gets or sets the collection of <see cref="Geometry"/> objects that make up this group. This is a bindable property.
 		/// </summary>
 		public GeometryCollection Children
 		{
-			set { SetValue((BindableProperty<GeometryCollection>)ChildrenProperty, value); }
-			get { return GetValue((BindableProperty<GeometryCollection>)ChildrenProperty); }
+			set { SetValue(ChildrenProperty, value); }
+			get { return (GeometryCollection)GetValue(ChildrenProperty); }
 		}
 
 		/// <summary>
@@ -58,8 +48,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public FillRule FillRule
 		{
-			set { SetValue((BindableProperty<FillRule>)FillRuleProperty, value); }
-			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
+			set { SetValue(FillRuleProperty, value); }
+			get { return (FillRule)GetValue(FillRuleProperty); }
 		}
 
 		public event EventHandler InvalidateGeometryRequested;
@@ -68,7 +58,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		NotifyCollectionChangedEventHandler _childrenCollectionChanged;
 		PropertyChangedEventHandler _childrenPropertyChanged;
 
-		private protected void UpdateChildren(GeometryCollection oldCollection, GeometryCollection newCollection)
+		void UpdateChildren(GeometryCollection oldCollection, GeometryCollection newCollection)
 		{
 			if (oldCollection != null)
 			{

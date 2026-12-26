@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls
 		GradientBrush _currentBarBackgroundBrush;
 		NavigationType? _deferredNavigationType;
 		Page _deferredCurrentPage;
+		CoreGraphics.CGSize? _coveredSize;
 
 		/// <summary>
 		/// Cleans up iOS-specific subscriptions and resources when the handler disconnects.
@@ -27,6 +28,21 @@ namespace Microsoft.Maui.Controls
 			_currentBarBackgroundBrush = null;
 			_deferredNavigationType = null;
 			_deferredCurrentPage = null;
+			_coveredSize = null;
+		}
+
+		void CaptureCoveredNavigationSize()
+		{
+			_coveredSize = (Handler as NavigationViewHandler)?.NavigationController?.ViewIfLoaded?.Bounds.Size;
+		}
+
+		void RefreshLargeTitleBarAfterReappearing()
+		{
+			var coveredSize = _coveredSize;
+			_coveredSize = null;
+			var controller = (Handler as NavigationViewHandler)?.NavigationController;
+			if (controller is not null)
+				controller.RefreshLargeTitleBarAfterCoveredResize(coveredSize);
 		}
 
 		/// <summary>
