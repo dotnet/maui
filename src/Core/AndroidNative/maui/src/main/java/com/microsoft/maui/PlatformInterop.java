@@ -94,6 +94,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class PlatformInterop {
 
@@ -1311,6 +1312,27 @@ public class PlatformInterop {
      */
     public static void setClipBounds(@NonNull View view, int left, int top, int right, int bottom) {
         view.setClipBounds(new Rect(left, top, right, bottom));
+    }
+
+    private static class VisibleRectCache {
+        static final AtomicReference<Rect> spare = new AtomicReference<>();
+    }
+
+    /**
+     * Checks clipped visibility without passing a Rect across JNI. Borrow the scratch Rect
+     * so a concurrent or reentrant visibility check cannot overwrite it.
+     */
+    public static boolean isViewGloballyVisible(@NonNull View view) {
+        Rect rect = VisibleRectCache.spare.getAndSet(null);
+        if (rect == null) {
+            rect = new Rect();
+        }
+
+        try {
+            return view.getGlobalVisibleRect(rect);
+        } finally {
+            VisibleRectCache.spare.compareAndSet(null, rect);
+        }
     }
 
     /**
