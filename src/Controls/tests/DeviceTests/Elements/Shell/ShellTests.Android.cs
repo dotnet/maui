@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using Android.Content.Res;
 using Android.Views;
 using Android.Views.Animations;
-using AndroidX.AppCompat.View.Menu;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -31,6 +30,7 @@ using AAnimation = Android.Views.Animations.Animation;
 using AColorDrawable = Android.Graphics.Drawables.ColorDrawable;
 using AFragment = AndroidX.Fragment.App.Fragment;
 using AFragmentManager = AndroidX.Fragment.App.FragmentManager;
+using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -345,9 +345,9 @@ namespace Microsoft.Maui.DeviceTests
 				var labelView = Assert.IsAssignableFrom<AView>(label.Handler.PlatformView);
 				var pager = Assert.IsAssignableFrom<RecyclerView>(labelView.GetParentOfType<RecyclerView>());
 				Assert.IsAssignableFrom<ViewPager2>(pager.Parent);
-				ActionMenuItemView saveView = null;
+				ATextView saveView = null;
 				await AssertEventually(() =>
-					(saveView = GetShellToolbar(shell.Handler)?.GetChildrenOfType<ActionMenuItemView>()
+					(saveView = GetShellToolbar(shell.Handler)?.GetChildrenOfType<ATextView>()
 						.FirstOrDefault(item => item.Text == save.Text)) is { IsShown: true });
 
 				Assert.True(pager.RequestFocusFromTouch());
