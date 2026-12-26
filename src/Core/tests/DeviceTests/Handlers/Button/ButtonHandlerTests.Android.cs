@@ -3,6 +3,7 @@ using Android.Graphics.Drawables;
 using Android.Text;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.Widget;
+using Google.Android.Material.Button;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -161,6 +162,46 @@ namespace Microsoft.Maui.DeviceTests
 
 				var expectedColor = Color.FromArgb(colorHex);
 				await handler.PlatformView.AssertContainsColor(expectedColor, MauiContext);
+			});
+		}
+
+		[Fact]
+		public async Task ClearingBackgroundRestoresThemeColorAndReusesItOnRemap()
+		{
+			var button = new ButtonStub
+			{
+				Background = new LinearGradientPaintStub(Colors.Red, Colors.Blue),
+				CornerRadius = 12,
+			};
+			var handler = await CreateHandlerAsync(button);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformView = handler.PlatformView;
+				using var reference = new MaterialButton(platformView.Context!);
+				var expectedColor = reference.BackgroundTintList?.GetColorForState([global::Android.Resource.Attribute.StateEnabled], AColor.Black)
+					?? AColor.Black.ToArgb();
+
+				button.Background = null;
+				handler.UpdateValue(nameof(IView.Background));
+
+				Assert.True(platformView.TryGetMauiBackground(out _, out _, out var fill, out _, out _));
+				Assert.Equal(expectedColor, fill.Color?.DefaultColor);
+
+				handler.UpdateValue(nameof(IView.Background));
+
+				Assert.True(platformView.TryGetMauiBackground(out _, out _, out var remappedFill, out _, out _));
+				Assert.Same(fill, remappedFill);
+
+				button.CornerRadius = new CornerRadius(4, 8, 12, 16);
+				handler.UpdateValue(nameof(IButtonStroke.CornerRadius));
+				Assert.NotNull(fill.GetCornerRadii());
+
+				button.CornerRadius = 12;
+				handler.UpdateValue(nameof(IView.Background));
+
+				Assert.True(platformView.TryGetMauiBackground(out _, out _, out var uniformFill, out _, out _));
+				Assert.Null(uniformFill.GetCornerRadii());
 			});
 		}
 

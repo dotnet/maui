@@ -130,6 +130,14 @@ static class MauiRippleDrawableExtensions
 			return;
 		}
 
+		var defaultColor = background is null ? getEmptyBackgroundColor?.Invoke(platformView) : null;
+		var (width, radius) = stroke.GetStrokeMetrics(platformView, false);
+		if (defaultColor is int color && radius.IsUniform &&
+			PlatformInterop.UpdateMauiRippleSolidBackground(platformView, MauiBackgroundDrawableId, MauiStrokeDrawableId, color, radius.TopLeft, width))
+		{
+			return;
+		}
+
 		// Get the current background
 		var recreateRipple = false;
 		if (!platformView.TryGetMauiBackground(out var rippleDrawable, out var layerDrawable, out _, out var strokeDrawable, out _))
@@ -146,37 +154,20 @@ static class MauiRippleDrawableExtensions
 			recreateRipple = true;
 		}
 
-		var (width, radius) = stroke.GetStrokeMetrics(platformView.Context!, false);
-
 		// The previous background may have had transparency or a gradient which cannot
 		// be un-set, so we need an entirely new drawable.
 		var backgroundDrawable = new GradientDrawable();
 		radius.ApplyTo(backgroundDrawable);
 		backgroundDrawable.SetStroke(width, AColor.Transparent);
 
-		if (background is null)
+		if (defaultColor is int fillColor)
 		{
-			// The new background is null/empty.
-
-			var defaultColor = getEmptyBackgroundColor?.Invoke(platformView);
-			if (defaultColor is null)
-			{
-				// There does not need to be any background so do nothing.
-			}
-			else
-			{
-				// We need to revert back to the "default background".
-
-				// This might be expensive, but only occurs when the background is changed from a non-null
-				// value to null while the app is running.
-
-				backgroundDrawable.SetColor(defaultColor.Value);
-			}
+			backgroundDrawable.SetColor(fillColor);
 		}
 		else
 		{
 			// Apply the background to the drawable
-			background.ApplyTo(backgroundDrawable, platformView.Width, platformView.Height);
+			background?.ApplyTo(backgroundDrawable, platformView.Width, platformView.Height);
 		}
 
 		if (!recreateRipple)

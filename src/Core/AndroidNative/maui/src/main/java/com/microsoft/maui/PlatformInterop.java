@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
@@ -74,12 +75,15 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.resources.MaterialResources;
 import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.google.android.material.theme.overlay.MaterialThemeOverlay;
 
 import com.microsoft.maui.glide.MauiCustomTarget;
 import com.microsoft.maui.glide.MauiCustomViewTarget;
@@ -164,6 +168,30 @@ public class PlatformInterop {
         } else {
             Paint.FontMetricsInt fontMetrics = textView.getPaint().getFontMetricsInt();
             textView.setLineSpacing((fontMetrics.descent - fontMetrics.ascent) * (lineHeight - 1), 1);
+        }
+    }
+
+    private static final int[] MATERIAL_BUTTON_OVERLAYS = {com.google.android.material.R.attr.materialSizeOverlay};
+    private static final int[] ENABLED_STATE = {android.R.attr.state_enabled};
+
+    public static @ColorInt int getMaterialButtonDefaultBackgroundColor(@NonNull View view) {
+        // Resolve the same style and overlays as MaterialButton's context-only constructor.
+        int styleAttr = com.google.android.material.R.attr.materialButtonStyle;
+        int defaultStyle = com.google.android.material.R.style.Widget_MaterialComponents_Button;
+        Context context = MaterialThemeOverlay.wrap(view.getContext(), null, styleAttr, defaultStyle, MATERIAL_BUTTON_OVERLAYS);
+        TypedArray attributes = context.obtainStyledAttributes(null, com.google.android.material.R.styleable.MaterialButton, styleAttr, defaultStyle);
+        try {
+            ColorStateList tint;
+            if (attributes.hasValue(com.google.android.material.R.styleable.MaterialButton_android_background)) {
+                // An overridden background uses AppCompat's tint instead of MaterialButtonHelper's tint.
+                tint = new MaterialButton(view.getContext()).getBackgroundTintList();
+            } else {
+                tint = MaterialResources.getColorStateList(context, attributes,
+                        com.google.android.material.R.styleable.MaterialButton_backgroundTint);
+            }
+            return tint == null ? Color.BLACK : tint.getColorForState(ENABLED_STATE, Color.BLACK);
+        } finally {
+            attributes.recycle();
         }
     }
 
@@ -338,6 +366,7 @@ public class PlatformInterop {
         private final int color;
         private int cornerRadius;
         private int strokeWidth;
+        private boolean hasPerCornerRadii;
 
         SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
             this.color = color;
@@ -351,12 +380,19 @@ public class PlatformInterop {
         void setGeometry(int cornerRadius, int strokeWidth) {
             this.cornerRadius = cornerRadius;
             this.strokeWidth = strokeWidth;
+            hasPerCornerRadii = false;
             setCornerRadius(cornerRadius);
             setStroke(strokeWidth, Color.TRANSPARENT);
         }
 
+        @Override
+        public void setCornerRadii(@Nullable float[] radii) {
+            super.setCornerRadii(radii);
+            hasPerCornerRadii = radii != null;
+        }
+
         boolean matches(int color, int cornerRadius, int strokeWidth) {
-            return this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
+            return !hasPerCornerRadii && this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
         }
     }
 

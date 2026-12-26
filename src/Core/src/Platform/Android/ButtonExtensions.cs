@@ -3,8 +3,6 @@ using Android.Graphics.Drawables;
 using Android.Widget;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Graphics;
-using AColor = Android.Graphics.Color;
-using R = Android.Resource;
 
 namespace Microsoft.Maui.Platform
 {
@@ -92,18 +90,7 @@ namespace Microsoft.Maui.Platform
 			platformView.UpdateMauiRippleDrawableBackground(
 				background,
 				button,
-				static view =>
-				{
-					// Copy the tints from a temporary button.
-					// TODO: optimize this to avoid creating a new button every time.
-
-					var context = view.Context!;
-					using var btn = new MaterialButton(context);
-					var defaultTintList = btn.BackgroundTintList;
-					var defaultColor = defaultTintList?.GetColorForState([R.Attribute.StateEnabled], AColor.Black);
-
-					return defaultColor ?? AColor.Black;
-				},
+				static view => PlatformInterop.GetMaterialButtonDefaultBackgroundColor(view),
 				static view =>
 				{
 					// If some theme or user value has been set, we can override the default, white
