@@ -99,6 +99,13 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class PlatformInterop {
 
+    private static final ThreadLocal<Rect> canvasClipBounds = new ThreadLocal<Rect>() {
+        @Override
+        protected Rect initialValue() {
+            return new Rect();
+        }
+    };
+
     public static void requestLayoutIfNeeded(View view) {
         
         // If the view isn't currently in the layout process, then we simply request
@@ -1344,6 +1351,14 @@ public class PlatformInterop {
         } finally {
             VisibleRectCache.spare.compareAndSet(null, rect);
         }
+    }
+
+    public static void clipToCurrentBounds(@NonNull Canvas canvas) {
+        // Preserve the recorded clip without returning a Rect peer to C# on every draw.
+        Rect bounds = canvasClipBounds.get();
+        bounds.setEmpty();
+        canvas.getClipBounds(bounds);
+        canvas.clipRect(bounds);
     }
 
     /**
