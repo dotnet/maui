@@ -158,6 +158,66 @@ public class PlatformInterop {
     }
 
     /**
+     * Gets the natural font spacing without exposing the TextPaint to .NET.
+     */
+    public static float getFontSpacing(@NonNull android.widget.TextView textView) {
+        Paint paint = textView.getPaint();
+        return paint != null ? paint.getFontSpacing() : 0;
+    }
+
+    /**
+     * Sets the text color of a TextView or, when hasColor is false, restores the themed text colors
+     * that it had the first time this was called, without exposing the ColorStateList to .NET.
+     */
+    public static void setTextColor(@NonNull android.widget.TextView textView, boolean hasColor, @ColorInt int color) {
+        Object defaultColors = textView.getTag(microsoft.maui.R.id.maui_default_text_colors_tag);
+        if (!(defaultColors instanceof ColorStateList)) {
+            defaultColors = textView.getTextColors();
+            textView.setTag(microsoft.maui.R.id.maui_default_text_colors_tag, defaultColors);
+        }
+
+        if (hasColor) {
+            textView.setTextColor(color);
+        } else if (defaultColors != null) {
+            textView.setTextColor((ColorStateList) defaultColors);
+        }
+    }
+
+    /**
+     * Gets the width of the widest line of a TextView's wrapped text, without exposing the text
+     * Layout to .NET, so that the view can be narrowed to its text. Returns 0 when it shouldn't be
+     * narrowed: when the text isn't laid out, has a single line or is ellipsized, or when a line's
+     * visual right edge (for example of RTL or bidi text) is beyond the widest line width, where
+     * narrowing would clip the text.
+     */
+    public static float getWidestWrappedLineWidth(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        if (layout == null || layout.getLineCount() <= 1 || textView.getEllipsize() != null) {
+            return 0;
+        }
+
+        float maxLineWidth = 0;
+        float maxLineRight = 0;
+        for (int i = 0; i < layout.getLineCount(); i++) {
+            maxLineWidth = Math.max(maxLineWidth, layout.getLineWidth(i));
+            // getLineRight captures the true visual right edge, including RTL/bidi offsets
+            // that getLineWidth can under-report for text that isn't anchored to the left.
+            maxLineRight = Math.max(maxLineRight, layout.getLineRight(i));
+        }
+
+        return maxLineRight > maxLineWidth ? 0 : maxLineWidth;
+    }
+
+    /**
+     * Gets the number of lines of a TextView's text layout, or -1 when the text isn't laid out,
+     * without exposing the Layout to .NET.
+     */
+    public static int getLayoutLineCount(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        return layout != null ? layout.getLineCount() : -1;
+    }
+
+    /**
      * Applies a MAUI line height (a multiple of the natural line height) to a TextView, without
      * exposing the text or the font metrics to .NET. The line spacing multiplier also scales the
      * font padding that TextView adds to the first line, so plain text gets the same fixed extra
@@ -1014,6 +1074,33 @@ public class PlatformInterop {
             next = (next + 1) % colors.length;
             return list;
         }
+    }
+
+    private static final Object NO_DEFAULT_CHECKBOX_TINT = new Object();
+
+    /**
+     * Tints the button of a check box with a color or, when useThemeDefault is true, with the
+     * themed button tint that it had the first time this was called, without exposing the
+     * ColorStateList to .NET. Returns false, without changing the tint, when useThemeDefault is
+     * true and the check box had no button tint.
+     */
+    public static boolean setCheckBoxButtonTint(@NonNull android.widget.CompoundButton checkBox, boolean useThemeDefault, @ColorInt int color) {
+        Object defaultTint = checkBox.getTag(microsoft.maui.R.id.maui_default_button_tint_tag);
+        if (defaultTint == null) {
+            ColorStateList currentTint = CompoundButtonCompat.getButtonTintList(checkBox);
+            defaultTint = currentTint != null ? currentTint : NO_DEFAULT_CHECKBOX_TINT;
+            checkBox.setTag(microsoft.maui.R.id.maui_default_button_tint_tag, defaultTint);
+        }
+
+        if (!useThemeDefault) {
+            setCheckBoxColor(checkBox, color);
+            return true;
+        }
+        if (defaultTint instanceof ColorStateList) {
+            applyCheckBoxTint(checkBox, (ColorStateList) defaultTint);
+            return true;
+        }
+        return false;
     }
 
     @NonNull

@@ -34,7 +34,7 @@ static class MauiRippleDrawableExtensions
 	internal static bool UpdateMauiRippleDrawableStroke(this AView platformView, IButtonStroke button)
 	{
 		var (width, radius) = button.GetStrokeMetrics(platformView, false);
-		var color = (button.StrokeColor ?? DefaultStrokeColor).ToPlatform();
+		var color = button.GetStrokeColor();
 		if (radius.IsUniform)
 		{
 			// Update in a single call without exposing drawables or the image view's shape to .NET.
@@ -46,7 +46,7 @@ static class MauiRippleDrawableExtensions
 			return false;
 		}
 
-		strokeDrawable.SetStroke(width, ColorStateListExtensions.CreateButton(color));
+		strokeDrawable.SetStroke(width, color);
 		radius.ApplyTo(strokeDrawable);
 
 		// Set the background stroke as well in order to ensure the behavior
@@ -195,9 +195,7 @@ static class MauiRippleDrawableExtensions
 			// Create the stroke layer.
 			strokeDrawable = new GradientDrawable();
 			radius.ApplyTo(strokeDrawable);
-			var strokeColor = stroke.StrokeColor ?? Colors.Black;
-			var strokeColorList = ColorStateListExtensions.CreateButton(strokeColor.ToPlatform());
-			strokeDrawable.SetStroke(width, strokeColorList);
+			strokeDrawable.SetStroke(width, stroke.GetStrokeColor());
 
 			// Create the entire drawable structure
 			var rippleColor = getDefaultRippleColor?.Invoke(platformView) ?? ColorStateList.ValueOf(DefaultRippleColor.ToPlatform());
@@ -233,6 +231,10 @@ static class MauiRippleDrawableExtensions
 
 		return (strokeWidthPixels, strokeColorList, cornerRadiusPixels);
 	}
+
+	// The stroke color for every state, like the ColorStateList of GetStrokeProperties.
+	static AColor GetStrokeColor(this IButtonStroke button) =>
+		(button.StrokeColor ?? DefaultStrokeColor).ToPlatform();
 
 	// Avoids allocating a ColorStateList when only the stroke geometry is needed.
 	internal static (int Thickness, PixelCornerRadii Radius) GetStrokeMetrics(this IButtonStroke button, Context context, bool defaultButtonLogic)
