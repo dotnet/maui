@@ -1189,6 +1189,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// The legacy delegators skip the visible items while nothing listens, like ItemsViewDelegator2. The first Scrolled
+		// event a handler gets still measures its deltas from the scroll before, and the remaining items threshold, which
+		// needs the visible items, is still reached.
+		[Theory(DisplayName = "Legacy Scrolled notifies after scrolls nothing listened to")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyScrolledNotifiesAfterScrollsNothingListenedTo(bool useThreshold)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				var delegator = Assert.IsType<ReorderableItemsViewDelegator<ReorderableItemsView, ReorderableItemsViewController<ReorderableItemsView>>>(nativeView.Delegate);
+#pragma warning restore CS0618
+				Assert.True(delegator.CanSkipVisibleItems);
+				await AssertEventually(() => nativeView.VisibleCells.Length > 0, message: "The items should be laid out.");
+
+				nativeView.SetContentOffset(new CGPoint(0, 500), false);
+
+				if (useThreshold)
+				{
+					int reached = 0;
+					collectionView.RemainingItemsThreshold = 5;
+					collectionView.RemainingItemsThresholdReached += (_, _) => reached++;
+					// UIKit updates the visible cells when it lays out, after the offset changes.
+					var end = nativeView.ContentSize.Height - nativeView.Bounds.Height;
+					nativeView.SetContentOffset(new CGPoint(0, end - 1), false);
+					nativeView.LayoutIfNeeded();
+					nativeView.SetContentOffset(new CGPoint(0, end), false);
+
+					Assert.True(reached > 0, "The remaining items threshold should be reached at the end.");
+					return;
+				}
+
+				// Without anything listening, Scrolled allocates at most the array of visible cells it checks.
+				delegator.Scrolled(nativeView);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					delegator.Scrolled(nativeView);
+				long allocatedPerScroll = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+				Assert.True(allocatedPerScroll <= 32 + 8 * nativeView.VisibleCells.Length,
+					$"Scrolled allocated {allocatedPerScroll} bytes per call without anything listening.");
+
+				ItemsViewScrolledEventArgs scrolled = null;
+				collectionView.Scrolled += (_, e) => scrolled = e;
+				nativeView.SetContentOffset(new CGPoint(0, 600), false);
+
+				Assert.NotNull(scrolled);
+				Assert.Equal(600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
+				Assert.Equal(100, scrolled.VerticalDelta, 3);
+				Assert.True(scrolled.FirstVisibleItemIndex >= 0 && scrolled.LastVisibleItemIndex >= 0);
+			});
+		}
+
 		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
 		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
 		// offsets of 0 while none is.
