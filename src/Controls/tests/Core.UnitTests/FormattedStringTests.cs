@@ -43,6 +43,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ExplicitNoneDecorationNotifiesWhenSpanStartsOrStopsOverriding()
+		{
+			var span = new Span();
+			var formattedText = new FormattedString();
+			formattedText.Spans.Add(span);
+
+			var changes = 0;
+			formattedText.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(FormattedString.Spans))
+					changes++;
+			};
+
+			span.TextDecorations = TextDecorations.None;
+			Assert.Equal(1, changes);
+
+			span.TextDecorations = TextDecorations.None;
+			Assert.Equal(1, changes);
+
+			span.ClearValue(Span.TextDecorationsProperty);
+			Assert.Equal(2, changes);
+		}
+
+		[Fact]
 		public void SpanChangesUnsubscribes()
 		{
 			var span = new Span();

@@ -1,14 +1,12 @@
 #nullable disable
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that draws a straight line between two points.
 	/// </summary>
-	[ElementHandler<LineHandler>]
 	public sealed partial class Line : Shape, IShape
 	{
 		/// <summary>
@@ -27,32 +25,28 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="X1"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty X1Property =
-			BindableProperty<double>.CreateCompatible(nameof(X1), typeof(Line), 0.0d);
+			BindableProperty.Create(nameof(X1), typeof(double), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y1"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty Y1Property =
-			BindableProperty<double>.CreateCompatible(nameof(Y1), typeof(Line), 0.0d);
+			BindableProperty.Create(nameof(Y1), typeof(double), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="X2"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty X2Property =
-			BindableProperty<double>.CreateCompatible(nameof(X2), typeof(Line), 0.0d);
+			BindableProperty.Create(nameof(X2), typeof(double), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y2"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty Y2Property =
-			BindableProperty<double>.CreateCompatible(nameof(Y2), typeof(Line), 0.0d);
+			BindableProperty.Create(nameof(Y2), typeof(double), typeof(Line), 0.0d);
 
 		/// <summary>
 		/// Gets or sets the x-coordinate of the line's start point. This is a bindable property.
 		/// </summary>
 		public double X1
 		{
-			set { SetValue((BindableProperty<double>)X1Property, value); }
-			get { return GetValue((BindableProperty<double>)X1Property); }
+			set { SetValue(X1Property, value); }
+			get { return (double)GetValue(X1Property); }
 		}
 
 		/// <summary>
@@ -60,8 +54,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Y1
 		{
-			set { SetValue((BindableProperty<double>)Y1Property, value); }
-			get { return GetValue((BindableProperty<double>)Y1Property); }
+			set { SetValue(Y1Property, value); }
+			get { return (double)GetValue(Y1Property); }
 		}
 
 		/// <summary>
@@ -69,8 +63,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double X2
 		{
-			set { SetValue((BindableProperty<double>)X2Property, value); }
-			get { return GetValue((BindableProperty<double>)X2Property); }
+			set { SetValue(X2Property, value); }
+			get { return (double)GetValue(X2Property); }
 		}
 
 		/// <summary>
@@ -78,11 +72,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double Y2
 		{
-			set { SetValue((BindableProperty<double>)Y2Property, value); }
-			get { return GetValue((BindableProperty<double>)Y2Property); }
+			set { SetValue(Y2Property, value); }
+			get { return (double)GetValue(Y2Property); }
 		}
 
-		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
+		// TODO this should move to a remapped mapper
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
