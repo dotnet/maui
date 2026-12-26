@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Platform
 			base.OnInitializeAccessibilityNodeInfo(host, info);
 
 			if (Handler?.PlatformView is PlatformView platformView && Handler?.VirtualView != null)
-				SemanticAccessibilityDelegate.UpdateNodeInfo(platformView, Handler.VirtualView, info);
+				platformView.UpdateSemanticNodeInfo(Handler.VirtualView, info);
 		}
 	}
 }
