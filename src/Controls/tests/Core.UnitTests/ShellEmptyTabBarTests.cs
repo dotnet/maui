@@ -83,5 +83,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Shell.SetTabBarIsVisible(page, true);
 			Assert.Equal(2, propertyChanges);
 		}
+
+		[Fact]
+		public void RevealingTemplatedTabSendsOutgoingPageEventsInOrder()
+		{
+			var original = new ContentPage();
+			var destination = new ContentPage();
+			var content = new ShellContent { ContentTemplate = new DataTemplate(() => destination) };
+			var tab = new Tab { IsVisible = false, Items = { content } };
+			var bar = new TabBar { Items = { tab } };
+			var shell = new Shell { Items = { original, bar } };
+			_ = new TestWindow(shell);
+			shell.SendAppearing();
+
+			var events = new List<(string Event, Page Destination)>();
+			original.NavigatingFrom += (_, args) => events.Add(("NavigatingFrom", args.DestinationPage));
+			original.NavigatedFrom += (_, args) => events.Add(("NavigatedFrom", args.DestinationPage));
+
+			shell.CurrentItem = bar;
+			tab.IsVisible = true;
+			Assert.Null(shell.CurrentPage);
+			Assert.Empty(events);
+
+			((IShellContentController)content).GetOrCreateContent();
+
+			Assert.Equal(new[] { ("NavigatingFrom", (Page)destination), ("NavigatedFrom", destination) }, events);
+		}
 	}
 }

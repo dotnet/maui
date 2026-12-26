@@ -1172,40 +1172,29 @@ namespace Microsoft.Maui.Controls
 				SetValueFromRenderer(CurrentStatePropertyKey, result);
 
 				// Fire NavigatingFrom after state is updated so CurrentPage is the destination.
-				// A programmatic selection can temporarily leave Shell without a destination page.
 				if (_previousPage is not null && CurrentPage is { } destinationPage)
-				{
-					NavigationType navigationType = NavigationType.Replace;
-
-					switch (source)
-					{
-						case ShellNavigationSource.Pop:
-							navigationType = NavigationType.Pop;
-							break;
-						case ShellNavigationSource.Push:
-							navigationType = NavigationType.Push;
-							break;
-						case ShellNavigationSource.PopToRoot:
-							navigationType = NavigationType.PopToRoot;
-							break;
-						case ShellNavigationSource.Insert:
-							navigationType = NavigationType.Insert;
-							break;
-						case ShellNavigationSource.Remove:
-							navigationType = NavigationType.Remove;
-							break;
-						case ShellNavigationSource.ShellItemChanged:
-						case ShellNavigationSource.ShellSectionChanged:
-						case ShellNavigationSource.ShellContentChanged:
-							navigationType = NavigationType.Replace;
-							break;
-					}
-
-					_previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(destinationPage, navigationType));
-				}
+					SendNavigatingFrom(destinationPage, source);
 
 				_navigationManager.HandleNavigated(new ShellNavigatedEventArgs(oldState, CurrentState, source));
 			}
+		}
+
+		internal void SendNavigatingFrom(Page destinationPage, ShellNavigationSource source)
+		{
+			if (_previousPage is not { } previousPage)
+				return;
+
+			var navigationType = source switch
+			{
+				ShellNavigationSource.Pop => NavigationType.Pop,
+				ShellNavigationSource.Push => NavigationType.Push,
+				ShellNavigationSource.PopToRoot => NavigationType.PopToRoot,
+				ShellNavigationSource.Insert => NavigationType.Insert,
+				ShellNavigationSource.Remove => NavigationType.Remove,
+				_ => NavigationType.Replace,
+			};
+
+			previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(destinationPage, navigationType));
 		}
 
 		ReadOnlyCollection<ShellItem> IShellController.GetItems() => ((ShellItemCollection)Items).VisibleItemsReadOnly;

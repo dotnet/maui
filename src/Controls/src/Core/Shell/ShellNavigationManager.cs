@@ -327,7 +327,8 @@ namespace Microsoft.Maui.Controls
 			_waitingForWindow = null;
 
 			// we don't want to fire Navigated until shell is attached to an actual window
-			if (_shell.Window == null || _shell.CurrentPage == null)
+			var destinationWasMissing = _shell.CurrentPage is null;
+			if (_shell.Window == null || destinationWasMissing)
 			{
 				// A selection without ShellContent needs a new state when content becomes available.
 				// Do not replay the incomplete state before the next navigation can process it.
@@ -348,10 +349,13 @@ namespace Microsoft.Maui.Controls
 				void WaitForWindowToSet(object sender, EventArgs e)
 				{
 					if (_shell.Window != null &&
-						_shell.CurrentPage != null)
+						_shell.CurrentPage is { } destinationPage)
 					{
 						_waitingForWindow?.Dispose();
 						_waitingForWindow = null;
+
+						if (destinationWasMissing)
+							_shell.SendNavigatingFrom(destinationPage, args.Source);
 
 						_shell.CurrentItem?.SendAppearing();
 						HandleNavigated(args);
