@@ -28,6 +28,9 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITimePicker.TextColor)] = MapTextColor,
 			[nameof(ITimePicker.Time)] = MapTime,
 			[nameof(ITimePicker.IsOpen)] = MapIsOpen,
+			[nameof(IInputBorder.Stroke)] = MapStroke,
+			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
+			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
 		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<ITimePicker, ITimePickerHandler> CommandMapper = new(ViewCommandMapper)
@@ -51,5 +54,29 @@ namespace Microsoft.Maui.Handlers
 		ITimePicker ITimePickerHandler.VirtualView => VirtualView;
 
 		PlatformView ITimePickerHandler.PlatformView => PlatformView;
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
+		public static void MapStroke(ITimePickerHandler handler, ITimePicker timePicker) =>
+			InputBorderMapping.MapStroke(handler, timePicker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
+		public static void MapStrokeThickness(ITimePickerHandler handler, ITimePicker timePicker) =>
+			InputBorderMapping.MapStrokeThickness(handler, timePicker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
+		public static void MapCornerRadius(ITimePickerHandler handler, ITimePicker timePicker) =>
+			InputBorderMapping.MapCornerRadius(handler, timePicker);
 	}
 }

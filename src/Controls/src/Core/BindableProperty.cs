@@ -263,6 +263,7 @@ namespace Microsoft.Maui.Controls
 
 		internal bool AcceptsNullResourceUpdates { get; set; }
 		internal bool RecoerceAfterPropertyChanging { get; set; }
+		internal bool CompareByReference { get; init; }
 
 		internal CoerceValueDelegate CoerceValue { get; private set; }
 		internal Func<BindableObject, object, SetterSpecificity, object> CoerceValueForSet { get; private protected set; }

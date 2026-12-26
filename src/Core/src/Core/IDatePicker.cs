@@ -5,7 +5,7 @@ namespace Microsoft.Maui;
 /// <summary>
 /// Represents a <see cref="IView"/> that allows the user to select a date.
 /// </summary>
-public interface IDatePicker : IView, ITextStyle
+public interface IDatePicker : IView, ITextStyle, IInputBorder
 {
 	/// <summary>
 	/// Gets or sets a value indicating whether the dropdown is currently open.

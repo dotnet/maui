@@ -137,6 +137,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Border), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue is not null && !ReferenceEquals(oldvalue, newvalue))
@@ -157,7 +158,7 @@ namespace Microsoft.Maui.Controls
 
 			if (stroke is not null)
 			{
-				SetInheritedBindingContext(stroke, BindingContext);
+				BrushBindingContext.Apply(stroke, this, StrokeProperty);
 				_strokeProxy ??= new(observeGradientInvalidation: false);
 				_strokeChanged ??= OnStrokePropertyChanged;
 				TrackWeakEventProxy(_strokeProxy);
@@ -179,7 +180,7 @@ namespace Microsoft.Maui.Controls
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(stroke, null);
+				BrushBindingContext.Release(stroke, this, StrokeProperty);
 				_strokeProxy?.Detach();
 			}
 		}

@@ -210,10 +210,10 @@ namespace Microsoft.Maui.Controls
 			OnBindablePropertySet(property, oldValue, newValue, changed, changed);
 		}
 
-		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
-		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
+		// VisualStateGroupList has value equality, but each style application owns its own clone
+		// and must be notified when swapped (#16569).
 		static bool IsSameValue(BindableProperty property, object value, object original)
-			=> ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
+			=> property.CompareByReference || ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
 				? ReferenceEquals(value, original)
 				: Equals(value, original);
 
@@ -501,18 +501,21 @@ namespace Microsoft.Maui.Controls
 			if (bpContext != null && bpContext.Values.GetSpecificity() >= SetterSpecificity.ManualValueSetter)
 				return;
 
-			if (ReferenceEquals(bindable._inheritedContext?.Target, value))
-				return;
-
 			if (bpContext is { Bindings.Count: > 0 })
 			{
+				if (ReferenceEquals(bpContext.InheritedBindingContext, value))
+					return;
+
 				bpContext.InheritedBindingContext = value;
 				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
-				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
+				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true, useInheritedContext: true);
 			}
 			else
 			{
+				if (ReferenceEquals(bindable._inheritedContext?.Target, value))
+					return;
+
 				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
@@ -1666,7 +1669,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		void ApplyBinding(BindablePropertyContext context, bool fromBindingContextChanged)
+		void ApplyBinding(BindablePropertyContext context, bool fromBindingContextChanged, bool useInheritedContext = false)
 		{
 			var bindings = context.Bindings;
 			if (bindings.Count == 0)
@@ -1684,7 +1687,8 @@ namespace Microsoft.Maui.Controls
 
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
-			binding.Apply(GetBindingSource(context), this, context.Property, fromBindingContextChanged, specificity);
+			binding.Apply(useInheritedContext ? context.InheritedBindingContext : GetBindingSource(context),
+				this, context.Property, fromBindingContextChanged, specificity);
 		}
 
 		// The binding of BindingContextProperty reads the context inherited from the parent, not the value that it sets.

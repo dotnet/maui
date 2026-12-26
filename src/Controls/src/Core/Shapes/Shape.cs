@@ -55,6 +55,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Fill), typeof(Shape), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
@@ -70,6 +71,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Shape), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
@@ -283,7 +285,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			if (fill is not null)
 			{
-				SetInheritedBindingContext(fill, BindingContext);
+				BrushBindingContext.Apply(fill, this, FillProperty);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
 				TrackWeakEventProxy(_fillProxy);
@@ -305,7 +307,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(fill, null);
+				BrushBindingContext.Release(fill, this, FillProperty);
 				_fillProxy?.Detach();
 			}
 		}
@@ -319,7 +321,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 			if (stroke is not null)
 			{
-				SetInheritedBindingContext(stroke, BindingContext);
+				BrushBindingContext.Apply(stroke, this, StrokeProperty);
 				_strokeChanged ??= (sender, e) => OnPropertyChanged(nameof(Stroke));
 				_strokeProxy ??= new();
 				TrackWeakEventProxy(_strokeProxy);
@@ -341,7 +343,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(stroke, null);
+				BrushBindingContext.Release(stroke, this, StrokeProperty);
 				_strokeProxy?.Detach();
 			}
 		}
@@ -593,10 +595,10 @@ namespace Microsoft.Maui.Controls.Shapes
 		void PropagateBindingContextToBrush()
 		{
 			if (Fill is not null)
-				SetInheritedBindingContext(Fill, BindingContext);
+				BrushBindingContext.Apply(Fill, this, FillProperty);
 
 			if (Stroke is not null)
-				SetInheritedBindingContext(Stroke, BindingContext);
+				BrushBindingContext.Apply(Stroke, this, StrokeProperty);
 		}
 
 		protected override Size MeasureOverride(double widthConstraint, double heightConstraint)

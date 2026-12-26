@@ -42,6 +42,9 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IPicker.PresentationMode)] = MapPresentationMode,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 			[nameof(IPickerClearButton.IsClearButtonVisible)] = MapIsClearButtonVisible,
+			[nameof(IInputBorder.Stroke)] = MapStroke,
+			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
+			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
 		}.WithFrameworkMappingsSealed();
 
 		public static IPropertyMapper<IPicker, IPickerHandler> Mapper = DefaultMapper;
@@ -87,5 +90,29 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		partial void UpdateClearButton();
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="picker">The associated <see cref="IPicker"/> instance.</param>
+		public static void MapStroke(IPickerHandler handler, IPicker picker) =>
+			InputBorderMapping.MapStroke(handler, picker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="picker">The associated <see cref="IPicker"/> instance.</param>
+		public static void MapStrokeThickness(IPickerHandler handler, IPicker picker) =>
+			InputBorderMapping.MapStrokeThickness(handler, picker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="picker">The associated <see cref="IPicker"/> instance.</param>
+		public static void MapCornerRadius(IPickerHandler handler, IPicker picker) =>
+			InputBorderMapping.MapCornerRadius(handler, picker);
 	}
 }

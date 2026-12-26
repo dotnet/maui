@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
 					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
@@ -120,7 +121,7 @@ namespace Microsoft.Maui.Controls
 
 			if (fill is not null)
 			{
-				SetInheritedBindingContext(fill, BindingContext);
+				BrushBindingContext.Apply(fill, this, FillProperty);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
 				TrackWeakEventProxy(_fillProxy);
@@ -144,7 +145,7 @@ namespace Microsoft.Maui.Controls
 			{
 				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(fill, null);
+				BrushBindingContext.Release(fill, this, FillProperty);
 				_fillProxy?.Detach();
 			}
 		}

@@ -394,6 +394,105 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 
+		[Fact(DisplayName = "Clearing the input border keeps a background removed in platform code removed")]
+		public async Task ClearingInputBorderKeepsRemovedBackgroundRemoved()
+		{
+			var entry = new EntryStub();
+			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
+			{
+				["RemoveNativeBackground"] = (handler, view) => handler.PlatformView.Background = null
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				Assert.Null(handler.PlatformView.Background);
+
+				entry.StrokeThickness = 2;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.NotNull(handler.PlatformView.Background);
+
+				entry.StrokeThickness = null;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.Null(handler.PlatformView.Background);
+			});
+		}
+
+		[Fact(DisplayName = "Clearing the input border restores the replaced native background")]
+		public async Task ClearingInputBorderRestoresReplacedNativeBackground()
+		{
+			var entry = new EntryStub();
+			var custom = new global::Android.Graphics.Drawables.ColorDrawable(AColor.Orange);
+			entry.PropertyMapperOverrides = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper)
+			{
+				["CustomNativeBackground"] = (handler, view) => handler.PlatformView.Background = custom
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				Assert.Same(custom, handler.PlatformView.Background);
+
+				entry.Stroke = new SolidPaint(Colors.Red);
+				handler.UpdateValue(nameof(IInputBorder.Stroke));
+				Assert.NotSame(custom, handler.PlatformView.Background);
+
+				entry.Stroke = null;
+				handler.UpdateValue(nameof(IInputBorder.Stroke));
+				Assert.Same(custom, handler.PlatformView.Background);
+			});
+		}
+
+		[Fact]
+		public Task InputBorderDrawsWithAnInitiallyInvalidRadialGradientRadius() => InvokeOnMainThreadAsync(() =>
+		{
+			PaintGradientStop[] stops = [new(0, Colors.Red), new(1, Colors.Blue)];
+			var center = new Point(0.5, 0);
+			var entry = new EntryStub { Stroke = new RadialGradientPaint(stops, center, 0), StrokeThickness = 4 };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var native = handler.PlatformView;
+			native.Layout(0, 0, 120, 60);
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(120, 60, global::Android.Graphics.Bitmap.Config.Argb8888!);
+			using var canvas = new global::Android.Graphics.Canvas(bitmap);
+
+			native.Draw(canvas);
+			Assert.Equal(AColor.Blue.ToArgb(), bitmap.GetPixel(60, 1));
+
+			entry.Stroke = new RadialGradientPaint(stops, center, 0.5);
+			handler.UpdateValue(nameof(IInputBorder.Stroke));
+			bitmap.EraseColor(AColor.Transparent);
+			native.Draw(canvas);
+			var gradientStroke = new AColor(bitmap.GetPixel(60, 1));
+			Assert.True(gradientStroke.R > gradientStroke.B);
+		});
+
+		[Fact]
+		public async Task InputBorderKeepsTextClearOfTheStrokeAndRestoresPadding()
+		{
+			var entry = new EntryStub { Text = "Bordered text" };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<EntryHandler>(entry);
+				var native = handler.PlatformView;
+				native.SetPadding(3, 5, 7, 9);
+
+				foreach (var thickness in new double[] { 2, 6 })
+				{
+					entry.StrokeThickness = thickness;
+					handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+
+					var horizontal = (int)native.ToPixels(thickness + 8);
+					var vertical = (int)native.ToPixels(thickness);
+					Assert.Equal((3 + horizontal, 5 + vertical, 7 + horizontal, 9 + vertical),
+						(native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
+				}
+
+				entry.StrokeThickness = null;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+				Assert.Equal((3, 5, 7, 9), (native.PaddingLeft, native.PaddingTop, native.PaddingRight, native.PaddingBottom));
+			});
+		}
+
 		[Fact(DisplayName = "PlaceholderColor Initializes Correctly")]
 		public async Task PlaceholderColorInitializesCorrectly()
 		{

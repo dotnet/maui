@@ -99,7 +99,11 @@ namespace Microsoft.Maui.Platform
 		public override void LayoutSublayers()
 		{
 			base.LayoutSublayers();
+			UpdateDrawingBounds();
+		}
 
+		void UpdateDrawingBounds()
+		{
 			// If the super layer's frame is zero, indicating an off-screen rendering scenario, 
 			// the bounds are intentionally kept at zero to avoid incorrect initial drawing 
 			// caused by bounds matching the screen size.
@@ -116,6 +120,10 @@ namespace Microsoft.Maui.Platform
 		public override void DrawInContext(CGContext ctx)
 		{
 			base.DrawInContext(ctx);
+
+			// Bounds can invalidate display without a preceding layout pass.
+			if (NeedsDisplayOnBoundsChange)
+				UpdateDrawingBounds();
 
 			var requiresUnclippedStroke = RequiresUnclippedStroke();
 			var clipPath = requiresUnclippedStroke ? GetBorderClipPath() : GetClipPath();
@@ -163,13 +171,12 @@ namespace Microsoft.Maui.Platform
 				SetDefaultBackgroundColor();
 		}
 
-		public void SetBackground(SolidPaint solidPaint)
-		{
-			if (solidPaint.Color == null)
-				SetDefaultBackgroundColor();
-			else
-				_backgroundColor = solidPaint.Color.ToPlatform();
+		public void SetBackground(SolidPaint solidPaint) =>
+			SetSolidBackgroundColor(solidPaint.Color?.ToPlatform() ?? UIColor.Clear);
 
+		internal void SetSolidBackgroundColor(UIColor color)
+		{
+			_backgroundColor = color;
 			_background = null;
 
 			SetNeedsDisplay();
@@ -449,16 +456,25 @@ namespace Microsoft.Maui.Platform
 				{
 					CGColor[] colors = new CGColor[gradientPaint.GradientStops.Length];
 					nfloat[] locations = new nfloat[gradientPaint.GradientStops.Length];
+					bool hasExplicitLocations = false;
 
 					for (int index = 0; index < gradientPaint.GradientStops.Length; index++)
 					{
 						Graphics.Color color = gradientPaint.GradientStops[index].Color;
 						var uiColor = new UIColor(new nfloat(color.Red), new nfloat(color.Green), new nfloat(color.Blue), new nfloat(color.Alpha));
 						colors[index] = uiColor.CGColor;
-						locations[index] = new nfloat(gradientPaint.GradientStops[index].Offset);
+						var offset = gradientPaint.GradientStops[index].Offset;
+						locations[index] = new nfloat(offset);
+						hasExplicitLocations |= offset != 0;
 					}
 
-					CGGradient gradient = new CGGradient(rgb, colors, locations);
+					if (!hasExplicitLocations)
+					{
+						for (int index = 1; index < locations.Length; index++)
+							locations[index] = PaintExtensions.GetImplicitGradientStopLocation(index, locations.Length);
+					}
+
+					using var gradient = new CGGradient(rgb, colors, locations);
 
 					if (gradientPaint is LinearGradientPaint linearGradientPaint)
 					{
