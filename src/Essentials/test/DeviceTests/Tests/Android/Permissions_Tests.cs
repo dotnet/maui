@@ -12,6 +12,19 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	public class Android_Permissions_Tests
 	{
 		[Fact]
+		public void IsDeclaredInManifestIsCaseInsensitiveAndStableAcrossCalls()
+		{
+			const string declared = "ANDROID.PERMISSION.ACCESS_NETWORK_STATE";
+			const string undeclared = "Microsoft.Maui.Essentials.DeviceTests.UndeclaredPermission";
+
+			for (int i = 0; i < 3; i++)
+			{
+				Assert.True(Permissions.IsDeclaredInManifest(declared));
+				Assert.False(Permissions.IsDeclaredInManifest(undeclared));
+			}
+		}
+
+		[Fact]
 		public async Task RequestAsync_FromBackgroundThread_ThrowsPermissionException()
 		{
 			var initialPendingRequestCount = GetPendingRequestCount();
