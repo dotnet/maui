@@ -1777,13 +1777,15 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>A hash code for the current object.</returns>
 		public override int GetHashCode()
 		{
+			// Equality uses a tolerance for coordinates and angles, so hash only the exact comparisons.
 			unchecked
 			{
-				var hashCode = (_arcAngles != null ? _arcAngles.GetHashCode() : 0);
-				hashCode = (hashCode * 397) ^ (_arcClockwise != null ? _arcClockwise.GetHashCode() : 0);
-				hashCode = (hashCode * 397) ^ (_points != null ? _points.GetHashCode() : 0);
-				hashCode = (hashCode * 397) ^ (_operations != null ? _operations.GetHashCode() : 0);
-				return hashCode;
+				int hash = 17;
+				foreach (var operation in _operations)
+					hash = hash * 31 + (int)operation;
+				foreach (var clockwise in _arcClockwise)
+					hash = hash * 31 + clockwise.GetHashCode();
+				return hash;
 			}
 		}
 
