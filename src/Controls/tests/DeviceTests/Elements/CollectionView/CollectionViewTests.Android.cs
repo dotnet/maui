@@ -159,6 +159,68 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task TrackingSelectableHoldersDoesNotCompareJavaPeers()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int holderCount = 20;
+				var items = Enumerable.Range(0, holderCount).Select(i => $"Item {i}").ToArray();
+				var view = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var adapter = handler.PlatformView.GetAdapter();
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				var equalsCalls = new StrongBox<int>();
+				var holders = new EqualityCountingSelectableHolder[holderCount];
+				try
+				{
+					for (int i = 0; i < holderCount; i++)
+					{
+						holders[i] = new EqualityCountingSelectableHolder(
+							new global::Android.Widget.TextView(MauiContext.Context), equalsCalls);
+						adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					equalsCalls.Value = 0;
+					var last = holders[holderCount - 1];
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					adapter.OnViewRecycled(last);
+					Assert.Null(clicked.GetValue(last));
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					Assert.Single(((System.Delegate)clicked.GetValue(last)).GetInvocationList());
+
+					// List<T>.Contains/Remove would call Java.Lang.Object.Equals, a JNI IsSameObject call per tracked holder.
+					Assert.Equal(0, equalsCalls.Value);
+				}
+				finally
+				{
+					foreach (var holder in holders)
+					{
+						if (holder is null)
+							continue;
+						adapter.OnViewRecycled(holder);
+						holder.ItemView.Dispose();
+						holder.Dispose();
+					}
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class EqualityCountingSelectableHolder(global::Android.Views.View view, StrongBox<int> equalsCalls)
+			: SelectableViewHolder(view, isSelectionEnabled: true)
+		{
+			public override bool Equals(object obj)
+			{
+				equalsCalls.Value++;
+				return base.Equals(obj);
+			}
+
+			public override int GetHashCode() => base.GetHashCode();
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

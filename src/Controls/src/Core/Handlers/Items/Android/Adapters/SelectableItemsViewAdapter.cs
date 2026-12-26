@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateClickListener(selectable);
 
 			// RecyclerView can rebind a holder without recycling it first.
-			if (!_currentViewHolders.Contains(selectable))
+			if (IndexOfCurrentViewHolder(selectable) < 0)
 			{
 				selectable.Clicked += SelectableClickedHandler;
 				_currentViewHolders.Add(selectable);
@@ -254,13 +254,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (ReferenceEquals(_clickedDeferredHolder, selectable))
 					_clickedDeferredHolder = null;
-				if (_currentViewHolders.Remove(selectable))
+				var index = IndexOfCurrentViewHolder(selectable);
+				if (index >= 0)
+				{
+					_currentViewHolders.RemoveAt(index);
 					selectable.Clicked -= SelectableClickedHandler;
+				}
 				selectable.ClearBoundItem();
 				selectable.UpdateIsSelected(false);
 			}
 
 			base.OnViewRecycled(holder);
+		}
+
+		// List<T>.Contains/Remove would call Java.Lang.Object.Equals, which makes a JNI
+		// IsSameObject call for every other tracked holder. Each holder has a single peer.
+		int IndexOfCurrentViewHolder(SelectableViewHolder holder)
+		{
+			for (int i = 0; i < _currentViewHolders.Count; i++)
+			{
+				if (ReferenceEquals(_currentViewHolders[i], holder))
+					return i;
+			}
+
+			return -1;
 		}
 
 		internal void ClearPlatformSelection()
