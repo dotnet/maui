@@ -29,9 +29,8 @@ namespace Microsoft.Maui.Platform
 			imageView.SetScaleType(image.Aspect.ToScaleType());
 		}
 
-		// Avoids creating a .NET peer for the drawable, which is usually new after every image load.
 		public static void UpdateIsAnimationPlaying(this ImageView imageView, IImageSourcePart image) =>
-			PlatformInterop.UpdateImageViewAnimation(imageView, image.IsAnimationPlaying);
+			imageView.Drawable.UpdateIsAnimationPlaying(image);
 
 		public static void UpdateIsAnimationPlaying(this Drawable? drawable, IImageSourcePart image)
 		{
