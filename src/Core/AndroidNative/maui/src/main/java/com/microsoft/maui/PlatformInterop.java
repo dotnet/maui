@@ -1039,23 +1039,20 @@ public class PlatformInterop {
     public static boolean setCheckBoxButtonTint(@NonNull android.widget.CompoundButton checkBox, boolean useThemeDefault, @ColorInt int color) {
         Object defaultTint = checkBox.getTag(microsoft.maui.R.id.maui_default_button_tint_tag);
         if (defaultTint == null) {
-            ColorStateList currentTint = checkBox.getButtonTintList();
+            ColorStateList currentTint = CompoundButtonCompat.getButtonTintList(checkBox);
             defaultTint = currentTint != null ? currentTint : NO_DEFAULT_CHECKBOX_TINT;
             checkBox.setTag(microsoft.maui.R.id.maui_default_button_tint_tag, defaultTint);
         }
 
-        ColorStateList tint;
         if (!useThemeDefault) {
-            tint = CheckBoxColorCache.get(color);
-        } else if (defaultTint instanceof ColorStateList) {
-            tint = (ColorStateList) defaultTint;
-        } else {
-            return false;
+            setCheckBoxColor(checkBox, color);
+            return true;
         }
-
-        androidx.core.widget.CompoundButtonCompat.setButtonTintList(checkBox, tint);
-        androidx.core.widget.CompoundButtonCompat.setButtonTintMode(checkBox, PorterDuff.Mode.SRC_IN);
-        return true;
+        if (defaultTint instanceof ColorStateList) {
+            applyCheckBoxTint(checkBox, (ColorStateList) defaultTint);
+            return true;
+        }
+        return false;
     }
 
     @NonNull

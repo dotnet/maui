@@ -34,7 +34,7 @@ static class MauiRippleDrawableExtensions
 	internal static bool UpdateMauiRippleDrawableStroke(this AView platformView, IButtonStroke button)
 	{
 		var (width, radius) = button.GetStrokeMetrics(platformView, false);
-		var color = (button.StrokeColor ?? DefaultStrokeColor).ToPlatform();
+		var color = button.GetStrokeColor();
 		if (radius.IsUniform)
 		{
 			// Update in a single call without exposing drawables or the image view's shape to .NET.
@@ -46,7 +46,7 @@ static class MauiRippleDrawableExtensions
 			return false;
 		}
 
-		strokeDrawable.SetStroke(width, button.GetStrokeColor());
+		strokeDrawable.SetStroke(width, color);
 		radius.ApplyTo(strokeDrawable);
 
 		// Set the background stroke as well in order to ensure the behavior
