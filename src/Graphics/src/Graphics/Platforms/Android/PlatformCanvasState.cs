@@ -31,6 +31,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		private bool _strokePaintWasCleared;
 		private float _strokeWidth;
 		private bool _strokeWidthIsSet;
+		private DashPathEffect _strokeDashEffect;
+		private float[] _scaledStrokeDashPattern;
+		private float _scaledStrokeDashOffset;
 		private IFont _font;
 		private TextPaint _fontPaint;
 		private bool _fontPaintIsValid;
@@ -245,25 +248,42 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (pattern == null || pattern.Length == 0 || strokeSize == 0)
 			{
 				StrokePaint.SetPathEffect(null);
+				return;
 			}
-			else
+
+			float scale = strokeSize * ScaleX;
+			float offset = scale == 1 ? strokeDashOffset : strokeDashOffset * scale;
+			if (_strokeDashEffect is null || _scaledStrokeDashOffset != offset || !MatchesStrokeDashPattern(pattern, scale))
 			{
-				float scaledStrokeSize = strokeSize * ScaleX;
+				// A copied paint retains the Java/native effect independently of our managed peer.
+				_strokeDashEffect?.Dispose();
+				_strokeDashEffect = null;
 
-				if (scaledStrokeSize == 1)
-				{
-					StrokePaint.SetPathEffect(new DashPathEffect(pattern, strokeDashOffset));
-				}
-				else
-				{
-					var scaledPattern = new float[pattern.Length];
-					for (int i = 0; i < pattern.Length; i++)
-						scaledPattern[i] = pattern[i] * scaledStrokeSize;
+				if (_scaledStrokeDashPattern?.Length != pattern.Length)
+					_scaledStrokeDashPattern = new float[pattern.Length];
+				for (int i = 0; i < pattern.Length; i++)
+					_scaledStrokeDashPattern[i] = scale == 1 ? pattern[i] : pattern[i] * scale;
 
-					var scaledStrokeDashOffset = strokeDashOffset * scaledStrokeSize;
-					StrokePaint.SetPathEffect(new DashPathEffect(scaledPattern, scaledStrokeDashOffset));
-				}
+				_strokeDashEffect = new DashPathEffect(_scaledStrokeDashPattern, offset);
+				_scaledStrokeDashOffset = offset;
 			}
+
+			StrokePaint.SetPathEffect(_strokeDashEffect);
+		}
+
+		bool MatchesStrokeDashPattern(float[] pattern, float scale)
+		{
+			if (_scaledStrokeDashPattern.Length != pattern.Length)
+				return false;
+
+			for (int i = 0; i < pattern.Length; i++)
+			{
+				float interval = scale == 1 ? pattern[i] : pattern[i] * scale;
+				if (_scaledStrokeDashPattern[i] != interval)
+					return false;
+			}
+
+			return true;
 		}
 
 		public bool AntiAlias
@@ -743,6 +763,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			_strokePaint?.Dispose();
 			_strokePaint = null;
 			_strokePaintIsValid = false;
+			_strokeDashEffect?.Dispose();
+			_strokeDashEffect = null;
+			_scaledStrokeDashPattern = null;
 
 			_fillPaint?.Dispose();
 			_fillPaint = null;

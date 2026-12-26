@@ -55,6 +55,9 @@ namespace Microsoft.Maui.Graphics
 		{
 			_currentState?.Dispose();
 			_currentState = null;
+
+			while (_stateStack.TryPop(out var savedState))
+				savedState.Dispose();
 		}
 
 		public bool LimitStrokeScaling
