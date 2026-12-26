@@ -1,56 +1,10 @@
-﻿using System.Threading.Tasks;
-using Android.OS;
-using Android.Views;
-using AndroidX.Core.Widget;
-using Microsoft.Maui.DeviceTests.Stubs;
-using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Hosting;
+﻿using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SwipeViewHandlerTests
 	{
-		[Fact]
-		public Task DownwardSwipeYieldsToScrolledChildUntilItReachesTop()
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<LayoutStub, LayoutHandler>()));
-
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var content = new LayoutStub();
-				var swipeView = new SwipeViewStub
-				{
-					Content = content,
-					PresentedContent = content,
-					TopItems = new SwipeItemsStub { new SwipeItemStub() }
-				};
-
-				var native = CreateHandler(swipeView).PlatformView;
-				native.Layout(0, 0, 100, 100);
-				var group = Assert.IsAssignableFrom<ViewGroup>(content.Handler.PlatformView);
-				group.Layout(0, 0, 100, 100);
-				using var scroller = new NestedScrollView(native.Context);
-				using var child = new View(native.Context);
-				scroller.AddView(child);
-				group.AddView(scroller);
-				scroller.Layout(0, 0, 100, 100);
-				child.Layout(0, 0, 100, 200);
-				scroller.ScrollTo(0, 20);
-				Assert.Equal(20, scroller.ScrollY);
-
-				long time = SystemClock.UptimeMillis();
-				using var down = MotionEvent.Obtain(time, time, MotionEventActions.Down, 20, 30, 0);
-				using var move = MotionEvent.Obtain(time, time + 16, MotionEventActions.Move, 20, 50, 0);
-				native.DispatchTouchEvent(down);
-				Assert.False(native.OnInterceptTouchEvent(move));
-
-				scroller.ScrollTo(0, 0);
-				Assert.True(native.OnInterceptTouchEvent(move));
-			});
-		}
-
 		[Fact(DisplayName = "RequestOpen Works Correctly")]
 		public void RequestOpenWorksCorrectly()
 		{

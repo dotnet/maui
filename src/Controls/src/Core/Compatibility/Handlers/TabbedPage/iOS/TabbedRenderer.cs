@@ -44,7 +44,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		readonly Dictionary<Page, long> _tabRegistrationGenerations = new Dictionary<Page, long>();
 		long _nextTabRegistrationGeneration;
 		bool _disposed;
-		readonly TabBarControllerDisplayMode _displayMode = new();
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The More table view is retained only while observed and cleared by DetachMoreTableView.")]
 		UITableView _moreTableView;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The content offset observer is disposed by DetachMoreTableView when the table changes and in Dispose.")]
@@ -68,7 +67,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		public TabbedRenderer()
 		{
-			_displayMode.Initialize(this);
+			this.DisableiOS18ToolbarTabs();
 			_viewHandlerWrapper = new ViewHandlerDelegator<TabbedPage>(Mapper, CommandMapper, this);
 		}
 
@@ -149,10 +148,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			UpdateBarTranslucent();
 			UpdatePageSpecifics();
 			UpdateFlowDirection();
-			UpdateTabBarDisplayMode();
-			// The initial mapping ran before native setup; let app customizations run last.
-			if (!_disposed)
-				_viewHandlerWrapper.UpdateProperty(nameof(TabbedPage.TabBarDisplayMode));
 		}
 
 		public UIViewController ViewController
@@ -282,7 +277,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		UIViewController GetViewController(Page page)
 		{
-			return Tabbed?.GetViewController(page);
+			if (page?.Handler is not IPlatformViewHandler nvh)
+				return null;
+
+			return nvh.ViewController;
 		}
 
 		void HandleFinishedCustomizingViewControllers(object sender, UITabBarCustomizeChangeEventArgs e)
@@ -353,8 +351,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (e.PropertyName == nameof(TabbedPage.CurrentPage))
 			{
-				var tabbed = Tabbed;
-				var current = tabbed?.CurrentPage;
+				var current = Tabbed?.CurrentPage;
 				if (current == null)
 					return;
 
@@ -364,10 +361,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				SetNeedsUpdateOfHomeIndicatorAutoHidden();
 				SetNeedsStatusBarAppearanceUpdate();
-				if (!tabbed.IsNativeTabSelected(this, controller))
-				{
-					SelectedViewController = controller;
-				}
+				SelectedViewController = controller;
 			}
 			else if (e.PropertyName == nameof(TabbedPage.FlowDirection))
 				UpdateFlowDirection();
@@ -387,18 +381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				UpdatePageSpecifics();
 			else if (e.PropertyName == TabbedPageConfiguration.TranslucencyModeProperty.PropertyName)
 				UpdateBarTranslucent();
-			else if (e.PropertyName == nameof(TabbedPage.TabBarDisplayMode))
-				UpdateTabBarDisplayMode();
 
-		}
-
-		void UpdateTabBarDisplayMode()
-		{
-			if (_disposed)
-				return;
-
-			this.UpdateTabBarDisplayMode(Tabbed?.TabBarDisplayMode ?? TabBarDisplayMode.Default, _displayMode);
-			UpdateTabBarVisibility();
 		}
 
 		public override UIViewController ChildViewControllerForStatusBarHidden()
@@ -454,9 +437,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void UpdateTabBarVisibility()
 		{
-			if (_displayMode.UsingAdaptiveTabs)
-				return;
-
 			if (TabBar == null)
 				return;
 
@@ -483,7 +463,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Tabbed is not TabbedPage tabbed)
 				return;
-			tabbed.ReleaseRemovedTabViewControllers();
 			var i = 0;
 			foreach (var page in tabbed.Children)
 				SetupPage(page, i++);
@@ -501,8 +480,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				var v = child as Page;
 				if (v == null)
 					continue;
-				if (tabbed.GetOrCreateTabViewController(v) is { } controller)
-					list.Add(controller);
+				if (GetViewController(v) != null)
+					list.Add(GetViewController(v));
 			}
 			ViewControllers = list.ToArray();
 
@@ -526,7 +505,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_nativeVisibleTabRegistrations.UnregisterOwner(page);
 			_tabRegistrationGenerations.Remove(page);
 			page.PropertyChanged -= OnPagePropertyChanged;
-			Tabbed?.ReleaseTabViewController(page);
 
 			page.Handler?.DisconnectHandler();
 		}
@@ -742,7 +720,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					renderer.ViewController.TabBarItem,
 					NativeElementRoles.ShellTab,
 					NativeElementDiscriminators.TabBarItem);
-				Tabbed?.SyncTabBarItem(page);
 			}
 
 			icons?.Item1?.Dispose();

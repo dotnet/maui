@@ -49,7 +49,6 @@ namespace Microsoft.Maui.Devices.Sensors
 		}
 
 		readonly Action<GyroscopeData> Callback;
-		readonly float[] values = new float[3];
 
 		void ISensorEventListener.OnAccuracyChanged(Sensor? sensor, SensorStatus accuracy)
 		{
@@ -57,7 +56,8 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			if (!e.TryCopyValues(values))
+			var values = e?.Values ?? Array.Empty<float>();
+			if (values.Count < 3)
 				return;
 
 			var data = new GyroscopeData(values[0], values[1], values[2]);

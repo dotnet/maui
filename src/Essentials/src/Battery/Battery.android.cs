@@ -10,8 +10,6 @@ namespace Microsoft.Maui.Devices
 {
 	partial class BatteryImplementation : IBattery
 	{
-		static readonly IntentFilter BatteryChangedFilter = new(Intent.ActionBatteryChanged);
-
 		static PowerManager? PowerManager => Application.Context.GetSystemService(Context.PowerService) as PowerManager;
 
 		BatteryBroadcastReceiver? batteryReceiver;
@@ -51,7 +49,7 @@ namespace Microsoft.Maui.Devices
 			Permissions.EnsureDeclared<Permissions.Battery>();
 
 			batteryReceiver = new BatteryBroadcastReceiver(OnBatteryInfoChanged);
-			using var sticky = PlatformUtils.RegisterBroadcastReceiver(batteryReceiver, BatteryChangedFilter);
+			PlatformUtils.RegisterBroadcastReceiver(batteryReceiver, new IntentFilter(Intent.ActionBatteryChanged));
 		}
 
 		void StopBatteryListeners()
@@ -72,8 +70,22 @@ namespace Microsoft.Maui.Devices
 		{
 			get
 			{
-				using var battery = GetBatteryIntent();
-				return GetChargeLevel(battery);
+				Permissions.EnsureDeclared<Permissions.Battery>();
+
+				using (var filter = new IntentFilter(Intent.ActionBatteryChanged))
+				using (var battery = PlatformUtils.RegisterBroadcastReceiver(null, filter))
+				{
+					if (battery is null)
+						return -1; // Unknown
+
+					var level = battery.GetIntExtra(BatteryManager.ExtraLevel, -1);
+					var scale = battery.GetIntExtra(BatteryManager.ExtraScale, -1);
+
+					if (scale <= 0)
+						return 1.0;
+
+					return (double)level / (double)scale;
+				}
 			}
 		}
 
@@ -81,8 +93,29 @@ namespace Microsoft.Maui.Devices
 		{
 			get
 			{
-				using var battery = GetBatteryIntent();
-				return GetBatteryState(battery);
+				Permissions.EnsureDeclared<Permissions.Battery>();
+
+				using (var filter = new IntentFilter(Intent.ActionBatteryChanged))
+				using (var battery = PlatformUtils.RegisterBroadcastReceiver(null, filter))
+				{
+					if (battery is null)
+						return BatteryState.Unknown;
+
+					var status = battery.GetIntExtra(BatteryManager.ExtraStatus, -1);
+					switch (status)
+					{
+						case (int)BatteryStatus.Charging:
+							return BatteryState.Charging;
+						case (int)BatteryStatus.Discharging:
+							return BatteryState.Discharging;
+						case (int)BatteryStatus.Full:
+							return BatteryState.Full;
+						case (int)BatteryStatus.NotCharging:
+							return BatteryState.NotCharging;
+					}
+				}
+
+				return BatteryState.Unknown;
 			}
 		}
 
@@ -90,72 +123,45 @@ namespace Microsoft.Maui.Devices
 		{
 			get
 			{
-				using var battery = GetBatteryIntent();
-				return GetPowerSource(battery);
+				Permissions.EnsureDeclared<Permissions.Battery>();
+
+				using (var filter = new IntentFilter(Intent.ActionBatteryChanged))
+				using (var battery = PlatformUtils.RegisterBroadcastReceiver(null, filter))
+				{
+					if (battery is null)
+						return BatteryPowerSource.Unknown;
+
+					var chargePlug = battery.GetIntExtra(BatteryManager.ExtraPlugged, -1);
+
+					if (chargePlug == (int)BatteryPlugged.Usb)
+						return BatteryPowerSource.Usb;
+
+					if (chargePlug == (int)BatteryPlugged.Ac)
+						return BatteryPowerSource.AC;
+
+					if (chargePlug == (int)BatteryPlugged.Wireless)
+						return BatteryPowerSource.Wireless;
+
+					return BatteryPowerSource.Battery;
+				}
 			}
 		}
-
-		static Intent? GetBatteryIntent()
-		{
-			Permissions.EnsureDeclared<Permissions.Battery>();
-			return PlatformUtils.RegisterBroadcastReceiver(null, BatteryChangedFilter);
-		}
-
-		static double GetChargeLevel(Intent? battery)
-		{
-			if (battery is null)
-				return -1;
-
-			var level = battery.GetIntExtra(BatteryManager.ExtraLevel, -1);
-			var scale = battery.GetIntExtra(BatteryManager.ExtraScale, -1);
-			return scale <= 0 ? 1.0 : (double)level / scale;
-		}
-
-		static BatteryState GetBatteryState(Intent? battery) =>
-			battery?.GetIntExtra(BatteryManager.ExtraStatus, -1) switch
-			{
-				(int)BatteryStatus.Charging => BatteryState.Charging,
-				(int)BatteryStatus.Discharging => BatteryState.Discharging,
-				(int)BatteryStatus.Full => BatteryState.Full,
-				(int)BatteryStatus.NotCharging => BatteryState.NotCharging,
-				_ => BatteryState.Unknown
-			};
-
-		static BatteryPowerSource GetPowerSource(Intent? battery)
-		{
-			if (battery is null)
-				return BatteryPowerSource.Unknown;
-
-			return battery.GetIntExtra(BatteryManager.ExtraPlugged, -1) switch
-			{
-				(int)BatteryPlugged.Usb => BatteryPowerSource.Usb,
-				(int)BatteryPlugged.Ac => BatteryPowerSource.AC,
-				(int)BatteryPlugged.Wireless => BatteryPowerSource.Wireless,
-				_ => BatteryPowerSource.Battery
-			};
-		}
-
-		void OnBatteryInfoChanged(Intent battery) =>
-			OnBatteryInfoChanged(GetChargeLevel(battery), GetBatteryState(battery), GetPowerSource(battery));
 	}
 
 	[BroadcastReceiver(Enabled = true, Exported = false, Label = "Essentials Battery Broadcast Receiver")]
 	class BatteryBroadcastReceiver : BroadcastReceiver
 	{
-		readonly Action<Intent>? onChanged;
+		readonly Action? onChanged;
 
 		public BatteryBroadcastReceiver()
 		{
 		}
 
-		public BatteryBroadcastReceiver(Action<Intent> onChanged) =>
+		public BatteryBroadcastReceiver(Action onChanged) =>
 			this.onChanged = onChanged;
 
-		public override void OnReceive(Context? context, Intent? intent)
-		{
-			if (intent is not null)
-				onChanged?.Invoke(intent);
-		}
+		public override void OnReceive(Context? context, Intent? intent) =>
+			onChanged?.Invoke();
 	}
 
 	[BroadcastReceiver(Enabled = true, Exported = false, Label = "Essentials Energy Saver Broadcast Receiver")]

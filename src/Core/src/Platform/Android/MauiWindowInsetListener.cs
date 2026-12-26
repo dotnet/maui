@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Platform
 		readonly HashSet<WindowInsetsAnimationCompat> _runningImeAnimations = [];
 		bool _imeAnimationStateInitialized;
 		bool _shouldApplyAnimatedImeInsets;
+		bool _shouldApplyAnimatedImeClosingInsets;
 		int _lastImeInsetBottom = -1;
 
 		// Explicitly tracked (rather than derived from _runningImeAnimations.Count) so the gate
@@ -59,15 +60,6 @@ namespace Microsoft.Maui.Platform
 		// must bypass the gate or it stays without padding until the animation ends (#37012).
 		// Cleared when an animation ends or a new one starts.
 		readonly HashSet<AView> _viewsAttachedDuringImeAnimation = [];
-
-		// Display geometry shared by every view applying insets in the same dispatch.
-		// A dispatch runs synchronously in one main-looper message, so the cache is cleared
-		// on the next turn and never outlives a possible display or configuration change.
-		Context? _dispatchScreenContext;
-		(int Width, int Height)? _dispatchScreenSize;
-		int[]? _dispatchViewLocation;
-		global::Android.OS.Handler? _mainHandler;
-		Java.Lang.Runnable? _clearDispatchGeometry;
 
 		// Static tracking for views that have local inset listeners.
 		// This registry allows child views to find their appropriate listener without
@@ -509,43 +501,12 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
-		internal (int Width, int Height)? GetDispatchScreenSize(Context context)
-		{
-			if (!ReferenceEquals(_dispatchScreenContext, context))
-			{
-				_dispatchScreenSize = SafeAreaExtensions.GetRealScreenSize(context);
-				_dispatchScreenContext = context;
-				_mainHandler ??= new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!);
-				_clearDispatchGeometry ??= new Java.Lang.Runnable(ClearDispatchGeometry);
-				_mainHandler.Post(_clearDispatchGeometry);
-			}
-
-			return _dispatchScreenSize;
-		}
-
-		internal int[] GetDispatchViewLocationBuffer() => _dispatchViewLocation ??= new int[2];
-
-		void ClearDispatchGeometry()
-		{
-			_dispatchScreenContext = null;
-			_dispatchScreenSize = null;
-		}
-
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
 				ResetAllViews();
 				_viewsAttachedDuringImeAnimation.Clear();
-				if (_clearDispatchGeometry is not null)
-				{
-					_mainHandler?.RemoveCallbacks(_clearDispatchGeometry);
-					_clearDispatchGeometry.Dispose();
-					_clearDispatchGeometry = null;
-				}
-				_mainHandler?.Dispose();
-				_mainHandler = null;
-				ClearDispatchGeometry();
 			}
 			base.Dispose(disposing);
 		}
@@ -599,20 +560,21 @@ namespace Microsoft.Maui.Platform
 
 			var imeInsetBottom = insets.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
 			var isImeOpening = _lastImeInsetBottom >= 0 && imeInsetBottom > _lastImeInsetBottom;
+			var isImeClosing = imeInsetBottom < _lastImeInsetBottom;
 			_lastImeInsetBottom = imeInsetBottom;
-			var frame = new SafeAreaExtensions.AnimatedSoftInputInsets(insets, imeInsetBottom, isImeOpening);
 
 			foreach (var view in _imeAnimationViews)
 			{
 				if (view is ICrossPlatformLayoutBacking { CrossPlatformLayout: { } crossPlatformLayout } && view.Context is Context context)
 				{
 					InitializeImeAnimationState(view, context);
-					if (_shouldApplyAnimatedImeInsets &&
+					if ((_shouldApplyAnimatedImeInsets || (_shouldApplyAnimatedImeClosingInsets && isImeClosing)) &&
 						SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
-							ref frame,
+							insets,
 							crossPlatformLayout,
 							context,
-							view))
+							view,
+							isImeOpening))
 					{
 						TrackView(view);
 						if (isImeOpening)
@@ -702,6 +664,7 @@ namespace Microsoft.Maui.Platform
 			_pendingFocusedViewRequests.Clear();
 			_imeAnimationStateInitialized = false;
 			_shouldApplyAnimatedImeInsets = false;
+			_shouldApplyAnimatedImeClosingInsets = false;
 			_lastImeInsetBottom = -1;
 
 			if (!_reapplyInsetsWhenAnimationEnds)
@@ -807,6 +770,7 @@ namespace Microsoft.Maui.Platform
 				_pendingFocusedViewRequests.Clear();
 				_imeAnimationStateInitialized = false;
 				_shouldApplyAnimatedImeInsets = false;
+				_shouldApplyAnimatedImeClosingInsets = false;
 				_lastImeInsetBottom = -1;
 
 				// Exemptions only apply to the animation during which the view attached
@@ -829,6 +793,7 @@ namespace Microsoft.Maui.Platform
 			if ((view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? context.GetActivity()?.Window?.Attributes) is WindowManagerLayoutParams attributes)
 			{
 				_shouldApplyAnimatedImeInsets = ShouldApplyAnimatedImeInsets(attributes.SoftInputMode);
+				_shouldApplyAnimatedImeClosingInsets = (attributes.SoftInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 			}
 		}
 

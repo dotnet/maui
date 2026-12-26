@@ -2,6 +2,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
@@ -19,6 +20,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class ViewExtensions
 	{
+		static readonly ConditionalWeakTable<TextBlock, object> s_mauiTextBlockToolTips = new();
+
 		public static void TryMoveFocus(this FrameworkElement platformView, FocusNavigationDirection direction)
 		{
 			if (platformView?.XamlRoot?.Content is UIElement elem)
@@ -281,7 +284,25 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateToolTip(this FrameworkElement platformView, ToolTip? tooltip)
 		{
-			ToolTipService.SetToolTip(platformView, tooltip?.Content);
+			var content = tooltip?.Content;
+			if (platformView is TextBlock textBlock)
+			{
+				if (content is null)
+					s_mauiTextBlockToolTips.Remove(textBlock);
+				else
+					s_mauiTextBlockToolTips.AddOrUpdate(textBlock, content);
+			}
+
+			ToolTipService.SetToolTip(platformView, content);
+		}
+
+		internal static void ClearMappedTextBlockToolTip(this TextBlock textBlock)
+		{
+			if (s_mauiTextBlockToolTips.Remove(textBlock, out var content) &&
+				Equals(ToolTipService.GetToolTip(textBlock), content))
+			{
+				textBlock.ClearValue(ToolTipService.ToolTipProperty);
+			}
 		}
 
 		/// <summary>

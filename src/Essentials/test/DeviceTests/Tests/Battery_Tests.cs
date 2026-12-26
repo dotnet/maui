@@ -1,13 +1,6 @@
 using System.Threading.Tasks;
 using Microsoft.Maui.Devices;
 using Xunit;
-#if ANDROID
-using System.Collections.Generic;
-using System.Reflection;
-using Android.Content;
-using Android.OS;
-using Microsoft.Maui.ApplicationModel;
-#endif
 
 namespace Microsoft.Maui.Essentials.DeviceTests
 {
@@ -103,44 +96,5 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				// do nothing
 			}
 		}
-
-#if ANDROID
-		[Fact]
-		public Task BatteryInfoChanged_UsesBroadcastSnapshotAndSkipsDuplicates() =>
-			MainThread.InvokeOnMainThreadAsync(() =>
-			{
-				var battery = new BatteryImplementation();
-				var changes = new List<BatteryInfoChangedEventArgs>();
-				battery.BatteryInfoChanged += OnBatteryInfoChanged;
-				try
-				{
-					var receiverField = typeof(BatteryImplementation).GetField("batteryReceiver", BindingFlags.Instance | BindingFlags.NonPublic);
-					var receiver = Assert.IsType<BatteryBroadcastReceiver>(receiverField?.GetValue(battery));
-
-					using var intent = new Intent(Intent.ActionBatteryChanged);
-					intent.PutExtra(BatteryManager.ExtraScale, 100);
-					intent.PutExtra(BatteryManager.ExtraLevel, 0);
-					intent.PutExtra(BatteryManager.ExtraStatus, (int)BatteryStatus.Charging);
-					intent.PutExtra(BatteryManager.ExtraPlugged, (int)BatteryPlugged.Usb);
-					receiver.OnReceive(null, intent);
-					changes.Clear();
-
-					intent.PutExtra(BatteryManager.ExtraLevel, 37);
-					receiver.OnReceive(null, intent);
-					receiver.OnReceive(null, intent);
-
-					var change = Assert.Single(changes);
-					Assert.Equal(0.37, change.ChargeLevel);
-					Assert.Equal(BatteryState.Charging, change.State);
-					Assert.Equal(BatteryPowerSource.Usb, change.PowerSource);
-				}
-				finally
-				{
-					battery.BatteryInfoChanged -= OnBatteryInfoChanged;
-				}
-
-				void OnBatteryInfoChanged(object sender, BatteryInfoChangedEventArgs args) => changes.Add(args);
-			});
-#endif
 	}
 }
