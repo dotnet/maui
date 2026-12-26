@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Graphics;
@@ -119,6 +120,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		AImageButton _clearButton;
 		AImageButton _clearPlaceholderButton;
 		AImageButton _searchButton;
+		ImageSource _queryIcon;
+		ImageSource _clearIcon;
+		ImageSource _clearPlaceholderIcon;
 		AppCompatAutoCompleteTextView _textBlock;
 		bool _disposed;
 		SearchHandlerAppearanceTracker _searchHandlerAppearanceTracker;
@@ -152,6 +156,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_disposed = true;
 
 				SearchHandler.PropertyChanged -= OnSearchHandlerPropertyChanged;
+				TrackIcon(ref _queryIcon, null, OnQueryIconPropertyChanged);
+				TrackIcon(ref _clearIcon, null, OnClearIconPropertyChanged);
+				TrackIcon(ref _clearPlaceholderIcon, null, OnClearPlaceholderIconPropertyChanged);
 
 				_textBlock.ItemClick -= OnTextBlockItemClicked;
 				_textBlock.RemoveTextChangedListener(this);
@@ -207,6 +214,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			int padding = (int)context.ToPixels(8);
 
 			_searchButton = CreateImageButton(context, searchHandler, SearchHandler.QueryIconProperty, Resource.Drawable.abc_ic_search_api_material, padding, 0, "SearchIcon", searchHandler.TextColor?.ToPlatform());
+			TrackIcon(ref _queryIcon, searchHandler.QueryIcon, OnQueryIconPropertyChanged);
 
 			lp = new LinearLayout.LayoutParams(0, LP.MatchParent)
 			{
@@ -236,6 +244,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_clearButton = CreateImageButton(context, searchHandler, SearchHandler.ClearIconProperty, Resource.Drawable.abc_ic_clear_material, 0, padding, nameof(SearchHandler.ClearIcon), searchHandler.CancelButtonColor?.ToPlatform());
 			_clearPlaceholderButton = CreateImageButton(context, searchHandler, SearchHandler.ClearPlaceholderIconProperty, -1, 0, padding, nameof(SearchHandler.ClearPlaceholderIcon), searchHandler.TextColor?.ToPlatform());
+			TrackIcon(ref _clearIcon, searchHandler.ClearIcon, OnClearIconPropertyChanged);
+			TrackIcon(ref _clearPlaceholderIcon, searchHandler.ClearPlaceholderIcon, OnClearPlaceholderIconPropertyChanged);
 
 			linearLayout.AddView(_searchButton);
 			linearLayout.AddView(_textBlock);
@@ -274,6 +284,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.QueryIconProperty.PropertyName)
 			{
+				TrackIcon(ref _queryIcon, SearchHandler.QueryIcon, OnQueryIconPropertyChanged);
 				ApplyImageSource(
 					_searchButton,
 					SearchHandler.QueryIcon,
@@ -282,6 +293,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.ClearIconProperty.PropertyName)
 			{
+				TrackIcon(ref _clearIcon, SearchHandler.ClearIcon, OnClearIconPropertyChanged);
 				ApplyImageSource(
 					_clearButton,
 					SearchHandler.ClearIcon,
@@ -290,6 +302,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.PropertyName == SearchHandler.ClearPlaceholderIconProperty.PropertyName)
 			{
+				TrackIcon(ref _clearPlaceholderIcon, SearchHandler.ClearPlaceholderIcon, OnClearPlaceholderIconPropertyChanged);
 				ApplyImageSource(
 					_clearPlaceholderButton,
 					SearchHandler.ClearPlaceholderIcon,
@@ -322,6 +335,74 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
+		static void TrackIcon(ref ImageSource current, ImageSource image, PropertyChangedEventHandler handler)
+		{
+			if (ReferenceEquals(current, image))
+				return;
+
+			if (current != null)
+				current.PropertyChanged -= handler;
+			current = image;
+			if (current != null)
+				current.PropertyChanged += handler;
+		}
+
+		void OnQueryIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.QueryIconProperty);
+
+		void OnClearIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.ClearIconProperty);
+
+		void OnClearPlaceholderIconPropertyChanged(object sender, PropertyChangedEventArgs e) =>
+			DispatchIconDescriptionUpdate(sender, e, SearchHandler.ClearPlaceholderIconProperty);
+
+		void DispatchIconDescriptionUpdate(object sender, PropertyChangedEventArgs e, BindableProperty iconProperty)
+		{
+			if (sender is not ImageSource image || !AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				return;
+
+			var handler = SearchHandler;
+			if (handler is null)
+				return;
+
+			handler.Dispatcher.DispatchIfRequired(() =>
+			{
+				if (_disposed || !ReferenceEquals(handler, SearchHandler) ||
+					!ReferenceEquals(image, handler.GetValue(iconProperty)) ||
+					!AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(image, e))
+					return;
+
+				var button = iconProperty == SearchHandler.QueryIconProperty ? _searchButton
+					: iconProperty == SearchHandler.ClearIconProperty ? _clearButton : _clearPlaceholderButton;
+				UpdateIconDescription(button, image);
+			});
+		}
+
+		readonly ConditionalWeakTable<AImageButton, IconDescription> _iconDescriptions = new();
+
+		sealed record IconDescription(string Original, string Applied);
+
+		void UpdateIconDescription(AImageButton button, ImageSource image)
+		{
+			var value = image is null ? null : AutomationPropertiesProvider.ConcatenateNameAndHelpText(image);
+			if (string.IsNullOrWhiteSpace(value))
+				value = image?.AutomationId;
+			var current = button.ContentDescription;
+			_iconDescriptions.TryGetValue(button, out var previous);
+			_iconDescriptions.Remove(button);
+
+			if (string.IsNullOrWhiteSpace(value))
+			{
+				if (previous is not null && current == previous.Applied)
+					button.ContentDescription = previous.Original;
+				return;
+			}
+
+			var original = previous is not null && current == previous.Applied ? previous.Original : current;
+			_iconDescriptions.Add(button, new(original, value));
+			button.ContentDescription = value;
+		}
+
 		void ApplyImageSource(AImageButton button, ImageSource image, int defaultImage, AColor? tint = null)
 		{
 			if (button is null)
@@ -338,10 +419,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 			}
 
+			UpdateIconDescription(button, image);
+
 			if (image is not null)
 			{
-				AutomationPropertiesProvider.SetContentDescription(button, image, null, null);
-
 				image.LoadImage(MauiContext, r =>
 				{
 					if (_disposed)

@@ -10,7 +10,7 @@
             <Image 
                 x:Name="DotNetBotImage" 
                 Source="dotnet_bot.png" 
-                VerticalOptions="CenterAndExpand" />
+                VerticalOptions="Center" />
             <Button 
                 x:Name="StartButton"
                 Text="Start Animation" 

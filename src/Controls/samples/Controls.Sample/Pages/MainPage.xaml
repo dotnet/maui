@@ -14,7 +14,7 @@
             <Style x:Key="TitleStyle"
                     TargetType="Label">
                 <Setter Property="FontSize"
-                        Value="Title"/>
+                        Value="24"/>
                 <Setter Property="FontFamily"
                         Value="Segoe UI Bold"/>
                 <Setter Property="TextColor"
@@ -28,7 +28,7 @@
             <Style x:Key="SubTitleStyle"
                     TargetType="Label">
                 <Setter Property="FontSize"
-                        Value="Small"/>
+                        Value="12"/>
                 <Setter Property="FontFamily"
                         Value="Segoe UI"/>
                 <Setter Property="TextColor"
@@ -64,7 +64,7 @@
             <Style x:Key="FooterStyle"
                     TargetType="Label">
                 <Setter Property="FontSize"
-                        Value="Small"/>
+                        Value="12"/>
                 <Setter Property="FontFamily"
                         Value="Segoe UI"/>
                 <Setter Property="HorizontalOptions"

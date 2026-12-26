@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls.Core.UnitTests;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Xaml.UnitTests;
+
 partial class AutomationProperties : ContentPage
 {
 	public AutomationProperties() => InitializeComponent();
@@ -15,20 +16,20 @@ partial class AutomationProperties : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
-		internal void AutomationPropertiesName(XamlInflator inflator)
+		internal void SemanticPropertiesDescription(XamlInflator inflator)
 		{
 			var layout = new AutomationProperties(inflator);
 
-			Assert.Equal("Name", (string)layout.entry.GetValue(Microsoft.Maui.Controls.AutomationProperties.NameProperty));
+			Assert.Equal("Name", SemanticProperties.GetDescription(layout.entry));
 		}
 
 		[Theory]
 		[XamlInflatorData]
-		internal void AutomationPropertiesHelpText(XamlInflator inflator)
+		internal void SemanticPropertiesHint(XamlInflator inflator)
 		{
 			var layout = new AutomationProperties(inflator);
 
-			Assert.Equal("Sets your name", (string)layout.entry.GetValue(Microsoft.Maui.Controls.AutomationProperties.HelpTextProperty));
+			Assert.Equal("Sets your name", SemanticProperties.GetHint(layout.entry));
 		}
 
 		[Theory]
@@ -43,12 +44,12 @@ partial class AutomationProperties : ContentPage
 
 		[Theory]
 		[XamlInflatorData]
-		internal void AutomationPropertiesLabeledBy(XamlInflator inflator)
+		internal void SemanticPropertiesDescriptionBinding(XamlInflator inflator)
 		{
 			var layout = new AutomationProperties(inflator);
 			Application.Current.LoadPage(layout);
 
-			Assert.Equal(layout.label, (Element)layout.entry.GetValue(Microsoft.Maui.Controls.AutomationProperties.LabeledByProperty));
+			Assert.Equal(layout.label.Text, SemanticProperties.GetDescription(layout.entryDescribedByLabel));
 		}
 	}
 }

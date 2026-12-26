@@ -8,7 +8,7 @@
             <local:Gh3539ViewModel Color="Sienna" />
         </StackLayout.BindingContext>
         <BoxView Color="{Binding Color}"
-                 VerticalOptions="FillAndExpand" />
+                 VerticalOptions="Fill" />
         <StackLayout Margin="10, 0">
             <Label Text="{Binding Name}" />
             <Slider Value="{Binding Hue}" />

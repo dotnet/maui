@@ -45,7 +45,7 @@ namespace Maui.Controls.Sample.Issues
 			base.OnAppearing();
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-			Device.BeginInvokeOnMainThread(() =>
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 			{
 				foreach (var button in _elements.OfType<Button>())
 				{

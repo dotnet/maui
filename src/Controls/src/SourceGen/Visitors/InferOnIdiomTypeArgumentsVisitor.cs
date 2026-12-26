@@ -45,7 +45,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 		if (parentNode is not ElementNode parentElement
 			|| !node.TryGetPropertyName(parentElement, out var propertyName)
 			|| !IsOnIdiomExtension(node)
-			|| !TryGetTargetType(parentElement, propertyName, node, out var targetType, out var targetConverter)
+			|| !TryGetTargetType(Context, parentElement, propertyName, node, out var targetType, out var targetConverter)
 			|| !CanUseGenericOnIdiom(node, targetType, targetConverter))
 		{
 			return;
@@ -107,7 +107,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnIdiomExtension"));
 	}
 
-	bool TryGetTargetType(ElementNode parent, XmlName propertyName, ElementNode valueNode, out ITypeSymbol targetType, out ITypeSymbol? targetConverter)
+	internal static bool TryGetTargetType(SourceGenContext context, ElementNode parent, XmlName propertyName, BaseNode valueNode, out ITypeSymbol targetType, out ITypeSymbol? targetConverter)
 	{
 		targetType = null!;
 		targetConverter = null;
@@ -117,8 +117,8 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			&& parent.Properties.TryGetValue("Property", out var propertyNode)
 			&& propertyNode is ValueNode bindablePropertyNode)
 		{
-			var bindableProperty = bindablePropertyNode.GetBindableProperty(Context);
-			if (bindableProperty?.GetBPTypeAndConverter(Context) is { } setterPropertyInfo)
+			var bindableProperty = bindablePropertyNode.GetBindableProperty(context);
+			if (bindableProperty?.GetBPTypeAndConverter(context) is { } setterPropertyInfo)
 			{
 				targetType = setterPropertyInfo.type;
 				targetConverter = setterPropertyInfo.converter;
@@ -128,19 +128,19 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 			return false;
 		}
 
-		if (!parent.XmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out var parentType)
+		if (!parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var parentType)
 			|| parentType is null)
 		{
 			return false;
 		}
 
 		var localName = propertyName.LocalName;
-		var bindablePropertyField = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, Context, null);
+		var bindablePropertyField = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, null);
 		var extensionProperty = bindablePropertyField is null
-			? SetPropertyHelpers.FindExtensionProperty(parentType, propertyName, valueNode, Context)
+			? SetPropertyHelpers.FindExtensionProperty(parentType, propertyName, valueNode, context)
 			: null;
-		var property = extensionProperty ?? parentType.GetAllProperties(propertyName.LocalName, Context)
-			.FirstOrDefault(property => Context.Compilation.IsSymbolAccessibleWithin(property, Context.RootType));
+		var property = extensionProperty ?? parentType.GetAllProperties(propertyName.LocalName, context)
+			.FirstOrDefault(property => context.Compilation.IsSymbolAccessibleWithin(property, context.RootType));
 		if (property is not null)
 		{
 			targetType = property.Type;
@@ -152,8 +152,8 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 		}
 
 		if (bindablePropertyField is not null
-			&& Context.Compilation.IsSymbolAccessibleWithin(bindablePropertyField, Context.RootType)
-			&& bindablePropertyField.GetBPTypeAndConverter(Context) is { } bindablePropertyInfo)
+			&& context.Compilation.IsSymbolAccessibleWithin(bindablePropertyField, context.RootType)
+			&& bindablePropertyField.GetBPTypeAndConverter(context) is { } bindablePropertyInfo)
 		{
 			targetType = bindablePropertyInfo.type;
 			targetConverter = bindablePropertyInfo.converter;

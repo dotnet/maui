@@ -86,8 +86,12 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// <summary>
 		/// Gets or sets the value to use on UWP. Use <see cref="WinUI"/> instead.
 		/// </summary>
-		[Obsolete("Use WinUI instead.")]
-		public object UWP { get; set; } = s_notset;
+		[Obsolete("Use WinUI instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
+		public object UWP
+		{
+			get => throw new NotSupportedException("Use WinUI instead. See https://github.com/dotnet/maui/issues/41007");
+			set => throw new NotSupportedException("Use WinUI instead. See https://github.com/dotnet/maui/issues/41007");
+		}
 
 		/// <summary>
 		/// Gets or sets the value to use on WPF.
@@ -117,9 +121,6 @@ namespace Microsoft.Maui.Controls.Xaml
 				&& macOS == s_notset
 				&& MacCatalyst == s_notset
 				&& Tizen == s_notset
-#pragma warning disable CS0618 // Type or member is obsolete
-				&& UWP == s_notset
-#pragma warning restore CS0618 // Type or member is obsolete
 				&& WPF == s_notset
 				&& WinUI == s_notset
 				&& Default == s_notset)
@@ -242,18 +243,6 @@ namespace Microsoft.Maui.Controls.Xaml
 				value = WinUI;
 				return true;
 			}
-#pragma warning disable CS0618 // Type or member is obsolete
-			if (DeviceInfo.Platform == DevicePlatform.WinUI && UWP != s_notset)
-			{
-				value = UWP;
-				return true;
-			}
-			if (DeviceInfo.Platform == DevicePlatform.Create("UWP") && UWP != s_notset)
-			{
-				value = UWP;
-				return true;
-			}
-#pragma warning restore CS0618 // Type or member is obsolete
 			if (DeviceInfo.Platform == DevicePlatform.Create("WPF") && WPF != s_notset)
 			{
 				value = WPF;

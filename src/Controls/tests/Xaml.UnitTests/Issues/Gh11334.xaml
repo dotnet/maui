@@ -7,8 +7,8 @@
     <cmp:StackLayout x:Name="stack">
         <Label x:Name="label" Text="Welcome to Microsoft.Maui.Controls!!!!" 
            HorizontalOptions="Start"
-           VerticalOptions="CenterAndExpand" />
-        <cmp:StackLayout Orientation="Horizontal" HorizontalOptions="FillAndExpand">
+           VerticalOptions="Center" />
+        <cmp:StackLayout Orientation="Horizontal" HorizontalOptions="Fill">
             <Button Margin="5" Text="Remove" Clicked="Remove" />
             <Button Margin="5" Text="Add" Clicked="Add" />
         </cmp:StackLayout>

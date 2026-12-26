@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Android.Views;
 using Android.Widget;
 using AMenuItemCompat = AndroidX.Core.View.MenuItemCompat;
@@ -11,6 +12,14 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal static class AutomationPropertiesProvider
 	{
+		static readonly ConditionalWeakTable<IMenuItem, MenuDescription> s_menuDescriptions = new();
+
+		sealed class MenuDescription(string original, string applied)
+		{
+			public string Original = original;
+			public string Applied = applied;
+		}
+
 		static readonly string s_defaultDrawerId = "drawer";
 		static readonly string s_defaultDrawerIdOpenSuffix = "_open";
 		static readonly string s_defaultDrawerIdCloseSuffix = "_close";
@@ -51,9 +60,27 @@ namespace Microsoft.Maui.Controls.Platform
 			else if (!String.IsNullOrEmpty(Element.Text))
 				elemValue = String.Join(". ", Element.Text, elemValue);
 
-			if (!string.IsNullOrWhiteSpace(elemValue))
-				AMenuItemCompat.SetContentDescription(Control, elemValue);
+			if (string.IsNullOrWhiteSpace(elemValue))
+			{
+				if (s_menuDescriptions.TryGetValue(Control, out var previous))
+				{
+					if (AMenuItemCompat.GetContentDescription(Control)?.ToString() == previous.Applied)
+						AMenuItemCompat.SetContentDescription(Control, previous.Original);
+					s_menuDescriptions.Remove(Control);
+				}
+				return;
+			}
 
+			var current = AMenuItemCompat.GetContentDescription(Control)?.ToString();
+			if (!s_menuDescriptions.TryGetValue(Control, out var description))
+				s_menuDescriptions.Add(Control, new MenuDescription(current, elemValue));
+			else
+			{
+				if (current != description.Applied)
+					description.Original = current;
+				description.Applied = elemValue;
+			}
+			AMenuItemCompat.SetContentDescription(Control, elemValue);
 		}
 
 
@@ -79,10 +106,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			string separator;
 
-#pragma warning disable CS0618 // Type or member is obsolete
-			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
-			var hint = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			var (name, hint) = GetNameAndHint(Element);
 
 			if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(hint))
 				separator = "";
@@ -169,7 +193,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = element.GetValue((BindableProperty<VisualElement>)AutomationProperties.LabeledByProperty);
+			var elemValue = (VisualElement)element.GetValue(AutomationProperties.LegacyLabeledByProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			if (elemValue != null)
@@ -236,10 +260,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal static string ConcatenateNameAndHelpText(BindableObject Element)
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
-			var helpText = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
-#pragma warning restore CS0618 // Type or member is obsolete
+			var (name, helpText) = GetNameAndHint(Element);
 
 			if (string.IsNullOrWhiteSpace(name))
 				return helpText;
@@ -248,6 +269,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 			return $"{name}. {helpText}";
 		}
+
+		static (string Name, string Hint) GetNameAndHint(BindableObject element)
+		{
+			var name = element.GetValue(AutomationProperties.LegacyNameProperty);
+			var hint = element.GetValue(AutomationProperties.LegacyHelpTextProperty);
+			return element is ImageSource or MenuItem or ShellContent
+				? (name ?? SemanticProperties.GetDescription(element), hint ?? SemanticProperties.GetHint(element))
+				: (name, hint);
+		}
+
+		internal static bool IsAccessibilityTextProperty(PropertyChangedEventArgs e) =>
+			e.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+				AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty);
+
+		internal static bool IsUnmaskedAccessibilityTextChange(BindableObject element, PropertyChangedEventArgs e) =>
+			e.IsOneOf(AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty) ||
+			(e.Is(SemanticProperties.DescriptionProperty) && element.GetValue(AutomationProperties.LegacyNameProperty) is null) ||
+			(e.Is(SemanticProperties.HintProperty) && element.GetValue(AutomationProperties.LegacyHelpTextProperty) is null);
 
 		internal static void SetupDefaults(AView control, ref string defaultContentDescription)
 		{

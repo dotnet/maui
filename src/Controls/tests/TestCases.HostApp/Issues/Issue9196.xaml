@@ -33,9 +33,9 @@
                                     <ColumnDefinition Width="2*"/>
                                     <ColumnDefinition Width="1*"/>
                                 </Grid.ColumnDefinitions>
-                                <Label VerticalOptions="CenterAndExpand"
+                                <Label VerticalOptions="Center"
                                         Text="DateTime"/>
-                                <Label VerticalOptions="CenterAndExpand" FontAttributes="Bold" Grid.Column="1" 
+                                <Label VerticalOptions="Center" FontAttributes="Bold" Grid.Column="1"
 							        HorizontalTextAlignment="End">
                                     <Label.FormattedText>
                                         <FormattedString>
@@ -44,7 +44,7 @@
                                         </FormattedString>
                                     </Label.FormattedText>
                                 </Label>
-                                <Label VerticalOptions="CenterAndExpand" Grid.Row="1"  Grid.ColumnSpan="2"
+                                <Label VerticalOptions="Center" Grid.Row="1"  Grid.ColumnSpan="2"
                                         Text="Item"/>
                             </Grid>
                         </StackLayout>

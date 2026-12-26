@@ -8,7 +8,7 @@
 
         <Border Margin="15" Grid.Row="0">
             <StackLayout>
-                <Label Text="Drag and Drop the items below" FontSize="Large" FontAttributes="Bold"/>
+                <Label Text="Drag and Drop the items below" FontSize="18" FontAttributes="Bold"/>
                 <CollectionView x:Name="CollectionView1">
                     <CollectionView.ItemTemplate>
                         <DataTemplate>

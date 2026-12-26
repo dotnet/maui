@@ -7,7 +7,7 @@
         <Label Text="Tap the 'Login' toolbar item. On the next page, tap the 'Back' button. If the application crashes, this test has failed." />
         <CollectionView 
                 ItemsSource="{Binding Items}"
-                VerticalOptions="FillAndExpand" >
+                VerticalOptions="Fill" >
             <CollectionView.ItemTemplate>
                 <DataTemplate>
                     <Label Text="{Binding}"></Label>

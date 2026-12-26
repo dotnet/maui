@@ -43,7 +43,7 @@
                     Text="FontSize"
                     Style="{StaticResource Headline}" />
                 <Editor
-                    FontSize="Large"
+                    FontSize="18"
                     Placeholder="FontSize (Large)"
                     Text="FontSize (Large)"/>
                 <Label

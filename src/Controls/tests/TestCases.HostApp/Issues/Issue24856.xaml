@@ -18,7 +18,7 @@
         BackgroundColor="Yellow"
         WidthRequest="80"
         HeightRequest="80" 
-        HorizontalOptions="StartAndExpand" 
+        HorizontalOptions="Start"
         Margin="24"/>
       <Button 
         AutomationId="UpdateAspect"

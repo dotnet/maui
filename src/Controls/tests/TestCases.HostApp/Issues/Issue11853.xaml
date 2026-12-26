@@ -22,7 +22,7 @@
                     <CollectionView.ItemTemplate>
                         <DataTemplate>
                             <StackLayout Padding="20,30,20,0">
-                                <Label Text="{Binding Text}" TextColor="DeepPink" FontSize="Body"/>
+                                <Label Text="{Binding Text}" TextColor="DeepPink" FontSize="16"/>
                                 <BoxView HeightRequest="1" BackgroundColor="LightPink" Margin="0,30,0,0" />
                             </StackLayout>
                         </DataTemplate>

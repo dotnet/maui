@@ -26,13 +26,13 @@
                     <Grid HeightRequest="{Binding Height}" BackgroundColor="{Binding BackgroundColor}">
                         <StackLayout Spacing="10" HorizontalOptions="Center" VerticalOptions="Center">
                             <Label Text="{Binding Text}" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" AutomationId="{Binding AutomationId}"/>
-                            <Label Text="{Binding HeightText}" FontSize="Micro" HorizontalTextAlignment="Center" VerticalTextAlignment="End"/>
+                            <Label Text="{Binding HeightText}" FontSize="10" HorizontalTextAlignment="Center" VerticalTextAlignment="End"/>
                         </StackLayout>
                     </Grid>
                 </DataTemplate>
             </CollectionView.ItemTemplate>
         </CollectionView>
 
-        <BoxView Grid.Row="1" HorizontalOptions="FillAndExpand" VerticalOptions="Center" BackgroundColor="Red" HeightRequest="5"/>
+        <BoxView Grid.Row="1" HorizontalOptions="Fill" VerticalOptions="Center" BackgroundColor="Red" HeightRequest="5"/>
     </Grid>
 </ContentPage>

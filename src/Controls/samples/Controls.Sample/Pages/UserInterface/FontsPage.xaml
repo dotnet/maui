@@ -22,38 +22,28 @@
                     Text="Bold and italics"
                     FontAttributes="Bold, Italic" />
                 <Label
-                    Text="Named font sizes"
+                    Text="Numeric font sizes"
                     Style="{StaticResource Headline}"/>
                 <Label
-                    FontSize="Default"
-                    Text="Default"/>
+                    Text="Default size"/>
                 <Label
-                    FontSize="Micro"
-                    Text="Micro"/>
+                    FontSize="10"
+                    Text="10"/>
                 <Label
-                    FontSize="Small"
-                    Text="Small"/>
+                    FontSize="12"
+                    Text="12"/>
                 <Label
-                    FontSize="Medium"
-                    Text="Medium"/>
+                    FontSize="14"
+                    Text="14"/>
                 <Label
-                    FontSize="Large"
-                    Text="Large"/>
+                    FontSize="16"
+                    Text="16"/>
                 <Label
-                    FontSize="Body"
-                    Text="Body"/>
+                    FontSize="18"
+                    Text="18"/>
                 <Label
-                    FontSize="Header"
-                    Text="Header"/>
-                <Label
-                    FontSize="Title"
-                    Text="Title"/>
-                <Label
-                    FontSize="Subtitle"
-                    Text="Subtitle"/>
-                <Label
-                    FontSize="Caption"
-                    Text="Caption"/>
+                    FontSize="24"
+                    Text="24"/>
             </VerticalStackLayout>
         </ScrollView>
     </views:BasePage.Content>

@@ -45,8 +45,8 @@ public class Issue8461 : TestShell
 #pragma warning disable CS0618 // Type or member is obsolete
 		var grid = new Grid()
 		{
-			HorizontalOptions = LayoutOptions.FillAndExpand,
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 
 			ColumnDefinitions = new ColumnDefinitionCollection()
 			{
@@ -59,8 +59,8 @@ public class Issue8461 : TestShell
 		grid.Children.Add(new BoxView()
 		{
 			AutomationId = LayoutId,
-			HorizontalOptions = LayoutOptions.FillAndExpand,
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			BackgroundColor = Colors.Red
 		});
 #pragma warning restore CS0618 // Type or member is obsolete

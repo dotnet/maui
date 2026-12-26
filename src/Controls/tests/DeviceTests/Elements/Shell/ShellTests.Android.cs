@@ -14,6 +14,7 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Shape;
+using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
@@ -26,6 +27,7 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AToolbar = AndroidX.AppCompat.Widget.Toolbar;
 using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 
@@ -36,6 +38,139 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellRenderer)]
 	public class ShellRendererTransitionTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task FlyoutIconPreservesCustomTrackerNavigationDescription()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler(typeof(Shell), typeof(AccessibilityDescriptionShellRenderer));
+			}));
+
+			var flyoutIcon = new FontImageSource { Glyph = "\u2630" };
+			var page = new ContentPage();
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var value = new Shell { FlyoutIcon = flyoutIcon };
+				value.Items.Add(new FlyoutItem { Items = { page } });
+				return value;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var renderer = Assert.IsType<AccessibilityDescriptionShellRenderer>(shell.Handler);
+				await AssertEventually(() => renderer.Tracker?.Page == page &&
+					GetPlatformToolbar(renderer)?.NavigationIcon is not null);
+				var toolbar = GetPlatformToolbar(renderer);
+				renderer.Tracker.ApplyCustomDescription(toolbar, shell);
+				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Opens the drawer");
+				Assert.Equal("Opens the drawer", toolbar.NavigationContentDescription);
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Opens the drawer");
+				toolbar.NavigationContentDescription = "Replacement menu";
+				SemanticProperties.SetDescription(flyoutIcon, "Opens account settings");
+				Assert.Equal("Opens account settings", toolbar.NavigationContentDescription);
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Replacement menu", toolbar.NavigationContentDescription);
+
+				flyoutIcon.SetValue(AutomationProperties.LegacyNameProperty, "Menu");
+				toolbar.NavigationContentDescription = "Account menu";
+				SemanticProperties.SetDescription(flyoutIcon, "Opens the drawer");
+				Assert.Equal("Account menu", toolbar.NavigationContentDescription);
+			});
+		}
+
+		sealed class AccessibilityDescriptionShellRenderer : ShellRenderer
+		{
+			public AccessibilityDescriptionTracker Tracker { get; private set; }
+
+			protected override IShellToolbarTracker CreateTrackerForToolbar(AToolbar toolbar) =>
+				Tracker = new AccessibilityDescriptionTracker(this, toolbar, ((IShellContext)this).CurrentDrawerLayout);
+		}
+
+		sealed class AccessibilityDescriptionTracker(IShellContext shellContext, AToolbar toolbar, DrawerLayout drawer)
+			: ShellToolbarTracker(shellContext, toolbar, drawer)
+		{
+			public void ApplyCustomDescription(AToolbar toolbar, Shell shell)
+			{
+				toolbar.NavigationContentDescription = "Account menu";
+				base.UpdateToolbarIconAccessibilityText(toolbar, shell);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AttachedShellContentTabUsesSemanticText(bool addAfterAttachment)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler(typeof(Shell), typeof(ShellRenderer));
+			}));
+
+			var page = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Title = "First", Content = page, AutomationId = "FirstTab" };
+			var second = new ShellContent { Title = "Second", Content = secondPage };
+			SemanticProperties.SetDescription(first, "Home tab");
+			SemanticProperties.SetHint(first, "Shows home");
+			var section = new ShellSection();
+			if (!addAfterAttachment)
+				section.Items.Add(first);
+			section.Items.Add(second);
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				var value = new Shell();
+				value.Items.Add(section);
+				return value;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(addAfterAttachment ? secondPage : page);
+				if (addAfterAttachment)
+					section.Items.Insert(0, first);
+				var drawer = ((IShellContext)shell.Handler).CurrentDrawerLayout;
+				await AssertEventually(() =>
+					drawer.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.View?.ContentDescription == "Home tab. Shows home");
+
+				var tabView = drawer.GetFirstChildOfType<TabLayout>().GetTabAt(0).View;
+				SemanticProperties.SetDescription(first, "Updated home tab");
+				Assert.Equal("Updated home tab. Shows home", tabView.ContentDescription);
+				SemanticProperties.SetHint(first, "Shows updated home");
+				Assert.Equal("Updated home tab. Shows updated home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Shows updated home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.HintProperty);
+				Assert.Equal("FirstTab", tabView.ContentDescription);
+
+				first.SetValue(AutomationProperties.LegacyNameProperty, "Home");
+				tabView.ContentDescription = "Account home";
+				SemanticProperties.SetDescription(first, "Shows home");
+				Assert.Equal("Account home", tabView.ContentDescription);
+				first.ClearValue(SemanticProperties.DescriptionProperty);
+				first.ClearValue(AutomationProperties.LegacyNameProperty);
+
+				if (addAfterAttachment)
+				{
+					section.Items.Remove(first);
+					await AssertEventually(() => drawer.GetFirstChildOfType<TabLayout>()?.TabCount == 1);
+					section.Items.Insert(0, first);
+					await AssertEventually(() =>
+						drawer.GetFirstChildOfType<TabLayout>()?.GetTabAt(0)?.View?.ContentDescription == "FirstTab");
+					var reattachedTabView = drawer.GetFirstChildOfType<TabLayout>().GetTabAt(0).View;
+					SemanticProperties.SetDescription(first, "Reattached home tab");
+					Assert.Equal("Reattached home tab", reattachedTabView.ContentDescription);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -446,6 +581,132 @@ namespace Microsoft.Maui.DeviceTests
 
 		protected virtual MaterialToolbar GetShellToolbar(IElementHandler handler) =>
 			GetPlatformToolbar(handler);
+
+		[Fact]
+		public async Task AttachedToolbarAndSearchIconsUpdateAndClearSemanticText()
+		{
+			SetupBuilder();
+
+			var flyoutIcon = new FontImageSource { Glyph = "\u2630" };
+			var queryIcon = new FontImageSource { Glyph = "\u2315" };
+			var toolbarItem = new ToolbarItem { Text = "Options", Order = ToolbarItemOrder.Secondary };
+			var page = new ContentPage { ToolbarItems = { toolbarItem } };
+			var searchHandler = new SearchHandler
+			{
+				SearchBoxVisibility = SearchBoxVisibility.Expanded,
+				QueryIcon = queryIcon
+			};
+			Shell.SetSearchHandler(page, searchHandler);
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.FlyoutIcon = flyoutIcon;
+				shell.Items.Add(new FlyoutItem { Items = { page } });
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = GetShellToolbar(shell.Handler);
+				using var searchTag = new Java.Lang.String("SearchIcon");
+				await AssertEventually(() => toolbar.NavigationIcon is not null &&
+					!string.IsNullOrEmpty(toolbar.NavigationContentDescription) &&
+					toolbar.FindViewWithTag(searchTag) is not null &&
+					toolbar.Menu.Size() == 1);
+				var defaultNavigationDescription = toolbar.NavigationContentDescription;
+				var searchButton = toolbar.FindViewWithTag(searchTag);
+				var overflowItem = toolbar.Menu.GetItem(0);
+
+				SemanticProperties.SetDescription(flyoutIcon, "Drawer description");
+				SemanticProperties.SetHint(queryIcon, "Search hint");
+				SemanticProperties.SetDescription(toolbarItem, "Overflow description");
+				Assert.Equal("Drawer description", toolbar.NavigationContentDescription);
+				Assert.Equal("Search hint", searchButton.ContentDescription);
+				Assert.Equal("Options. Overflow description", MenuItemCompat.GetContentDescription(overflowItem)?.ToString());
+
+				flyoutIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				queryIcon.ClearValue(SemanticProperties.HintProperty);
+				toolbarItem.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal(defaultNavigationDescription, toolbar.NavigationContentDescription);
+				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
+				Assert.Null(MenuItemCompat.GetContentDescription(overflowItem));
+
+				queryIcon.SetValue(AutomationProperties.LegacyNameProperty, "Legacy search");
+				Assert.Equal("Legacy search", searchButton.ContentDescription);
+				searchButton.ContentDescription = "Custom native search";
+				SemanticProperties.SetDescription(queryIcon, "Updated semantic search");
+				Assert.Equal("Custom native search", searchButton.ContentDescription);
+				queryIcon.ClearValue(AutomationProperties.LegacyNameProperty);
+				Assert.Equal("Updated semantic search", searchButton.ContentDescription);
+
+				var replacement = new FontImageSource { Glyph = "\u2315" };
+				SemanticProperties.SetDescription(replacement, "Replacement search");
+				searchHandler.QueryIcon = replacement;
+				SemanticProperties.SetHint(queryIcon, "Stale query hint");
+				Assert.Equal("Replacement search", searchButton.ContentDescription);
+
+				searchHandler.QueryIcon = null;
+				Assert.Equal("Custom native search", searchButton.ContentDescription);
+
+				searchHandler.QueryIcon = replacement;
+				searchButton.ContentDescription = "Search accounts";
+				searchHandler.QueryIcon = null;
+				Assert.Equal("Search accounts", searchButton.ContentDescription);
+			});
+		}
+
+		[Fact]
+		public async Task AttachedSearchClearIconsUpdateAndClearSemanticText()
+		{
+			SetupBuilder();
+			var clearIcon = new FontImageSource { Glyph = "X" };
+			var placeholderIcon = new FontImageSource { Glyph = "?" };
+			SemanticProperties.SetDescription(clearIcon, "Clear search");
+			SemanticProperties.SetDescription(placeholderIcon, "Reset search");
+			var searchHandler = new SearchHandler
+			{
+				SearchBoxVisibility = SearchBoxVisibility.Expanded,
+				ClearIcon = clearIcon,
+				ClearPlaceholderIcon = placeholderIcon,
+				ClearPlaceholderEnabled = true
+			};
+			var page = new ContentPage();
+			Shell.SetSearchHandler(page, searchHandler);
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new FlyoutItem { Items = { page } }));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = GetShellToolbar(shell.Handler);
+				using var clearTag = new Java.Lang.String(nameof(SearchHandler.ClearIcon));
+				using var placeholderTag = new Java.Lang.String(nameof(SearchHandler.ClearPlaceholderIcon));
+				await AssertEventually(() => toolbar.FindViewWithTag(clearTag) is not null &&
+					toolbar.FindViewWithTag(placeholderTag) is not null);
+				var clearButton = toolbar.FindViewWithTag(clearTag);
+				var placeholderButton = toolbar.FindViewWithTag(placeholderTag);
+
+				Assert.Equal("Clear search", clearButton.ContentDescription);
+				Assert.Equal("Reset search", placeholderButton.ContentDescription);
+				SemanticProperties.SetDescription(clearIcon, "Clear filter");
+				SemanticProperties.SetDescription(placeholderIcon, "Reset filter");
+				Assert.Equal("Clear filter", clearButton.ContentDescription);
+				Assert.Equal("Reset filter", placeholderButton.ContentDescription);
+
+				clearIcon.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.True(string.IsNullOrEmpty(clearButton.ContentDescription));
+				searchHandler.ClearPlaceholderIcon = clearIcon;
+				SemanticProperties.SetDescription(placeholderIcon, "Detached");
+				Assert.True(string.IsNullOrEmpty(placeholderButton.ContentDescription));
+
+				SemanticProperties.SetDescription(clearIcon, "Shared description");
+				Assert.Equal("Shared description", clearButton.ContentDescription);
+				Assert.Equal("Shared description", placeholderButton.ContentDescription);
+				searchHandler.ClearPlaceholderIcon = null;
+				SemanticProperties.SetDescription(clearIcon, "Clear filter only");
+				Assert.Equal("Clear filter only", clearButton.ContentDescription);
+				Assert.True(string.IsNullOrEmpty(placeholderButton.ContentDescription));
+			});
+		}
 
 		[Fact(DisplayName = "Collapsible SearchHandler Icon Uses ForegroundColor Set On Parent Shell Element")]
 		public async Task CollapsibleSearchHandlerIconUsesForegroundColorSetOnParentShellElement()

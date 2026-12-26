@@ -302,7 +302,7 @@ public partial class NativeViewsAndBindings : ContentPage
 			layout.BindingContext = new
 			{
 				Baz = "Bound Value",
-				VerticalOption = LayoutOptions.EndAndExpand
+				VerticalOption = new LayoutOptions(LayoutAlignment.End, true)
 			};
 			var nativeView = layout.view0 as MockNativeView;
 
