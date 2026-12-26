@@ -1961,8 +1961,13 @@ namespace Microsoft.Maui.Graphics
 						float endAngle = GetArcAngle(arcAngleIndex++);
 						var clockwise = GetArcClockwise(arcClockwiseIndex++);
 						var flattenedArcPath = FlattenArc(topLeft, bottomRight, startAngle, endAngle, clockwise, flatness);
-						foreach (var point in flattenedArcPath.Points)
-							flattenedPath.LineTo(point);
+						for (int j = 0; j < flattenedArcPath.Count; j++)
+						{
+							if (j == 0 && flattenedPath.Closed)
+								flattenedPath.MoveTo(flattenedArcPath[j]);
+							else
+								flattenedPath.LineTo(flattenedArcPath[j]);
+						}
 						break;
 					case PathOperation.Close:
 						if (IsEmptyClose(i))
