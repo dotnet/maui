@@ -810,7 +810,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				_subscribedPins.Add(observable);
 			}
 
-			AddPinAsync(pin, ct).FireAndForget();
+			AddPinAsync(pin, ct).FireAndForget(this);
 		}
 
 		void PinOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -854,7 +854,7 @@ namespace Microsoft.Maui.Maps.Handlers
 					marker.Snippet = pin.Address;
 					break;
 				case nameof(IMapPin.ImageSource):
-					UpdatePinImageSourceAsync(pin, marker, _addPinsCts?.Token ?? CancellationToken.None).FireAndForget();
+					UpdatePinImageSourceAsync(pin, marker, _addPinsCts?.Token ?? CancellationToken.None).FireAndForget(this);
 					break;
 			}
 		}

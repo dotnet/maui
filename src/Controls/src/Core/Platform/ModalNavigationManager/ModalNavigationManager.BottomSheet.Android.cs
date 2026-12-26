@@ -279,7 +279,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				// Swiping the sheet down, tapping outside it, or a back press that Material handled.
 				if (dismissedByUser && window is not null)
-					window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal!).FireAndForget();
+					window.ModalNavigationManager.OnPlatformModalDismissedAsync(modal!).FireAndForget(modal!.Handler);
 			}
 
 			public override void OnDestroy()
