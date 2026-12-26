@@ -34,6 +34,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -1024,6 +1025,13 @@ public class PlatformInterop {
         int width = view.getMeasuredWidth();
         int height = view.getMeasuredHeight();
         return ((long)width << 32) | (height & 0xffffffffL);
+    }
+
+    @SuppressWarnings("deprecation") // Preserve the full display size, including system decorations.
+    public static long getDisplayRealSize(@NonNull Display display) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        return ((long)metrics.widthPixels << 32) | (metrics.heightPixels & 0xffffffffL);
     }
 
     public static long getGridLayoutSpans(View view) {
