@@ -289,6 +289,127 @@ namespace Microsoft.Maui.DeviceTests
 			return parent.Navigation.PushAsync(child, false);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectingTabBarWithoutVisibleTabsDefersNativeSwitch(bool addHiddenTab)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var page = new ContentPage();
+				var tab = new Tab { IsVisible = false, Items = { new ShellContent { Content = page } } };
+				var bar = new TabBar();
+				if (addHiddenTab)
+					bar.Items.Add(tab);
+
+				var originalContent = Assert.IsType<MauiNavigationView>(handler.PlatformView.Content);
+				Assert.True(originalContent.IsEnabled);
+				shell.Items.Add(bar);
+				shell.CurrentItem = bar;
+				Assert.Same(bar, shell.CurrentItem);
+				Assert.Same(originalContent, handler.PlatformView.Content);
+				Assert.False(originalContent.IsEnabled);
+				Assert.Null(bar.Handler);
+
+				if (!addHiddenTab)
+					bar.Items.Add(tab);
+				tab.IsVisible = true;
+
+				Assert.Same(page, shell.CurrentPage);
+				Assert.True(Assert.IsType<MauiNavigationView>(handler.PlatformView.Content).IsEnabled);
+				await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+			});
+		}
+
+		[Fact]
+		public async Task PendingTabBarIgnoresSelectionFromRetainedTabStrip()
+		{
+			SetupBuilder();
+			var firstTab = new Tab { Title = "First", Items = { new ShellContent { Content = new ContentPage() } } };
+			var secondTab = new Tab { Title = "Second", Items = { new ShellContent { Content = new ContentPage() } } };
+			var original = new TabBar { Items = { firstTab, secondTab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var navigationView = Assert.IsType<MauiNavigationView>(handler.PlatformView.Content);
+				var models = (IEnumerable<NavigationViewItemViewModel>)navigationView.MenuItemsSource;
+				var firstItem = models.Single(item => item.Data == firstTab);
+				var secondItem = models.Single(item => item.Data == secondTab);
+				Assert.Same(firstItem, navigationView.SelectedItem);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+
+				bool selectionDelivered = false;
+				navigationView.SelectionChanged += (_, args) => selectionDelivered |= args.SelectedItem == secondItem;
+				navigationView.SelectedItem = secondItem;
+
+				await AssertEventually(() => selectionDelivered);
+				Assert.Same(pending, shell.CurrentItem);
+				Assert.Null(pending.CurrentItem);
+				Assert.Same(firstTab, original.CurrentItem);
+
+				shell.CurrentItem = original;
+				Assert.Same(firstItem, navigationView.SelectedItem);
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToRetainedTabBarRecreatesServicePage()
+		{
+			SetupBuilder(builder => builder.Services.AddTransient<ContentPage>());
+			var content = new ShellContent { ContentTemplate = new DataTemplate(typeof(ContentPage)) };
+			var original = new TabBar { Items = { new Tab { Items = { content } } } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var originalPage = Assert.IsType<ContentPage>(shell.CurrentPage);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				Assert.Null(((IShellContentController)content).Page);
+
+				shell.CurrentItem = original;
+
+				var replacement = Assert.IsType<ContentPage>(shell.CurrentPage);
+				Assert.NotSame(originalPage, replacement);
+				await AssertEventually(() => replacement.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectWhileTabBarIsPendingDisconnectsRemovedDisplayedBar()
+		{
+			SetupBuilder();
+			var content = new ShellContent { Content = new ContentPage() };
+			var tab = new Tab { Items = { content } };
+			var original = new TabBar { Items = { tab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, handler =>
+			{
+				var itemHandler = Assert.IsType<ShellItemHandler>(original.Handler);
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(tab.Handler);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				shell.Items.Remove(original);
+				Assert.Null(original.Parent);
+				Assert.Same(original, ((IElementHandler)itemHandler).VirtualView);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(((IElementHandler)itemHandler).VirtualView);
+				Assert.Null(((IElementHandler)sectionHandler).VirtualView);
+				return Task.CompletedTask;
+			});
+		}
+
 		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{

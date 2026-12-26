@@ -1172,40 +1172,29 @@ namespace Microsoft.Maui.Controls
 				SetValueFromRenderer(CurrentStatePropertyKey, result);
 
 				// Fire NavigatingFrom after state is updated so CurrentPage is the destination.
-				// _previousPage was captured in SendNavigating before navigation started.
-				if (_previousPage is not null)
-				{
-					NavigationType navigationType = NavigationType.Replace;
-
-					switch (source)
-					{
-						case ShellNavigationSource.Pop:
-							navigationType = NavigationType.Pop;
-							break;
-						case ShellNavigationSource.Push:
-							navigationType = NavigationType.Push;
-							break;
-						case ShellNavigationSource.PopToRoot:
-							navigationType = NavigationType.PopToRoot;
-							break;
-						case ShellNavigationSource.Insert:
-							navigationType = NavigationType.Insert;
-							break;
-						case ShellNavigationSource.Remove:
-							navigationType = NavigationType.Remove;
-							break;
-						case ShellNavigationSource.ShellItemChanged:
-						case ShellNavigationSource.ShellSectionChanged:
-						case ShellNavigationSource.ShellContentChanged:
-							navigationType = NavigationType.Replace;
-							break;
-					}
-
-					_previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, navigationType));
-				}
+				if (_previousPage is not null && CurrentPage is { } destinationPage)
+					SendNavigatingFrom(destinationPage, source);
 
 				_navigationManager.HandleNavigated(new ShellNavigatedEventArgs(oldState, CurrentState, source));
 			}
+		}
+
+		internal void SendNavigatingFrom(Page destinationPage, ShellNavigationSource source)
+		{
+			if (_previousPage is not { } previousPage)
+				return;
+
+			var navigationType = source switch
+			{
+				ShellNavigationSource.Pop => NavigationType.Pop,
+				ShellNavigationSource.Push => NavigationType.Push,
+				ShellNavigationSource.PopToRoot => NavigationType.PopToRoot,
+				ShellNavigationSource.Insert => NavigationType.Insert,
+				ShellNavigationSource.Remove => NavigationType.Remove,
+				_ => NavigationType.Replace,
+			};
+
+			previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(destinationPage, navigationType));
 		}
 
 		ReadOnlyCollection<ShellItem> IShellController.GetItems() => ((ShellItemCollection)Items).VisibleItemsReadOnly;
@@ -2020,18 +2009,21 @@ namespace Microsoft.Maui.Controls
 			Navigating?.Invoke(this, args);
 			OnNavigating(args);
 
-			if (!args.Cancelled)
-			{
-				// Capture the current page now; SendNavigatingFrom will be called in
-				// UpdateCurrentState after the shell state is updated, ensuring CurrentPage
-				// correctly reflects the destination page at that point.
-				_previousPage = CurrentPage;
-			}
+			PrepareCurrentPageForNavigation(CurrentPage, !args.Cancelled);
+		}
+
+		void PrepareCurrentPageForNavigation(Page currentPage, bool capturePreviousPage)
+		{
+			if (currentPage is null)
+				return;
+
+			if (capturePreviousPage)
+				_previousPage = currentPage;
 
 			// Unsubscribe Loaded handler if navigating away before page loads to prevent memory leaks.
-			if (CurrentPage != null && !CurrentPage.IsLoadedFired)
+			if (!currentPage.IsLoadedFired)
 			{
-				CurrentPage.Loaded -= OnCurrentPageLoaded;
+				currentPage.Loaded -= OnCurrentPageLoaded;
 			}
 		}
 
@@ -2096,7 +2088,18 @@ namespace Microsoft.Maui.Controls
 				shell.Items.Add(shellItem);
 
 			var shellSection = shellItem.CurrentItem;
-			var shellContent = shellSection.CurrentItem;
+			if (shellSection?.CurrentItem is not { } shellContent)
+			{
+				if (!shell._navigationManager.AccumulateNavigatedEvents)
+				{
+					// A manual assignment can already have removed the renderer's CurrentItem value.
+					var oldSection = (oldValue as ShellItem)?.CurrentItem as IShellSectionController;
+					shell.PrepareCurrentPageForNavigation(oldSection?.PresentedPage, capturePreviousPage: true);
+				}
+
+				return;
+			}
+
 			var stack = shellSection.Stack;
 			shell._navigationManager.ProposeNavigationOutsideGotoAsync(ShellNavigationSource.ShellItemChanged, shellItem, shellSection, shellContent, stack, false, true);
 		}
