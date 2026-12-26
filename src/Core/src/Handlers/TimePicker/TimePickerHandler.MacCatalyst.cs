@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTextColor(ITimePickerHandler handler, ITimePicker timePicker)
 		{
-			//handler.PlatformView?.UpdateTextColor(timePicker, DefaultTextColor);
+			handler.PlatformView?.UpdateTextColor(timePicker);
 		}
 
 		public static void MapFlowDirection(TimePickerHandler handler, ITimePicker timePicker)
@@ -125,12 +125,8 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		/// <summary>
-		/// Maps the abstract <see cref="IView.Background"/> property to the platform-specific implementation.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="timePicker">The associated <see cref="ITimePicker"/> instance.</param>
-		public static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
+		//TODO: Make it public in .NET 11.
+		internal static void MapBackground(ITimePickerHandler handler, ITimePicker timePicker)
 		{
 			if (handler.PlatformView is not UIDatePicker platformView)
 			{
