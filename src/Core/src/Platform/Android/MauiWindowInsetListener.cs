@@ -560,6 +560,7 @@ namespace Microsoft.Maui.Platform
 			var imeInsetBottom = insets.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
 			var isImeOpening = _lastImeInsetBottom >= 0 && imeInsetBottom > _lastImeInsetBottom;
 			_lastImeInsetBottom = imeInsetBottom;
+			var frame = new SafeAreaExtensions.AnimatedSoftInputInsets(insets, imeInsetBottom, isImeOpening);
 
 			foreach (var view in _imeAnimationViews)
 			{
@@ -568,11 +569,10 @@ namespace Microsoft.Maui.Platform
 					InitializeImeAnimationState(view, context);
 					if (_shouldApplyAnimatedImeInsets &&
 						SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
-							insets,
+							ref frame,
 							crossPlatformLayout,
 							context,
-							view,
-							isImeOpening))
+							view))
 					{
 						TrackView(view);
 						if (isImeOpening)

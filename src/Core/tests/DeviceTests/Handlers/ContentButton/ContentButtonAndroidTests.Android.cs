@@ -657,8 +657,9 @@ namespace Microsoft.Maui.DeviceTests
 					.SetInsets(WindowInsetsCompat.Type.Ime(), AInsets.Of(0, 0, 0, keyboardBottom))
 					.SetVisible(WindowInsetsCompat.Type.Ime(), true)
 					.Build();
+				var frame = new SafeAreaExtensions.AnimatedSoftInputInsets(animated, animated.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0, opening);
 				Assert.Equal(expectedBottom > 0, SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
-					animated, button, MauiContext.Context, platformView, opening));
+					ref frame, button, MauiContext.Context, platformView));
 				platformView.Measure(widthSpec, heightSpec);
 				platformView.Layout(0, top, width, top + 400);
 
