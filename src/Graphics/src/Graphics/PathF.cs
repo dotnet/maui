@@ -1866,15 +1866,12 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		/// <summary>
-		/// Computes bounds by flattening curves with the given flatness, updating the cache.
+		/// Computes bounds by flattening curves with the given flatness.
 		/// </summary>
 		/// <param name="flatness">Maximum allowed deviation when flattening (smaller = more points).</param>
 		/// <returns>The bounding rectangle.</returns>
 		public RectF GetBoundsByFlattening(float flatness = 0.001f)
 		{
-			if (_cachedBounds != null)
-				return (RectF)_cachedBounds;
-
 			var path = GetFlattenedPath(flatness, true);
 
 			float l = 0f;
@@ -1904,8 +1901,7 @@ namespace Microsoft.Maui.Graphics
 				}
 			}
 
-			_cachedBounds = new RectF(l, t, r - l, b - t);
-			return (RectF)_cachedBounds;
+			return new RectF(l, t, r - l, b - t);
 		}
 
 		/// <summary>
