@@ -383,6 +383,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisconnectWhileTabBarIsPendingDisconnectsRemovedDisplayedBar()
+		{
+			SetupBuilder();
+			var content = new ShellContent { Content = new ContentPage() };
+			var tab = new Tab { Items = { content } };
+			var original = new TabBar { Items = { tab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, handler =>
+			{
+				var itemHandler = Assert.IsType<ShellItemHandler>(original.Handler);
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(tab.Handler);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				shell.Items.Remove(original);
+				Assert.Null(original.Parent);
+				Assert.Same(original, ((IElementHandler)itemHandler).VirtualView);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(((IElementHandler)itemHandler).VirtualView);
+				Assert.Null(((IElementHandler)sectionHandler).VirtualView);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{
 			SetupBuilder();

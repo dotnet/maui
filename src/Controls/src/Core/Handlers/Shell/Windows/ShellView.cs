@@ -88,17 +88,11 @@ namespace Microsoft.Maui.Controls.Platform
 			// These nodes aren't IView, so DisconnectHandlers only disconnects their pages.
 			var elements = new List<IElement>();
 			foreach (var item in Element.Items)
-			{
-				elements.Add(item);
-				foreach (var section in item.Items)
-				{
-					elements.Add(section);
-					foreach (var content in section.Items)
-					{
-						elements.Add(content);
-					}
-				}
-			}
+				CollectItemElements(item);
+
+			if ((ItemRenderer as IElementHandler)?.VirtualView is ShellItem displayedItem &&
+				!Element.Items.Contains(displayedItem))
+				CollectItemElements(displayedItem);
 
 			foreach (var element in elements)
 			{
@@ -113,6 +107,19 @@ namespace Microsoft.Maui.Controls.Platform
 			ItemRenderer = null;
 			Content = null;
 			Element = null;
+
+			void CollectItemElements(ShellItem item)
+			{
+				elements.Add(item);
+				foreach (var section in item.Items)
+				{
+					elements.Add(section);
+					foreach (var content in section.Items)
+					{
+						elements.Add(content);
+					}
+				}
+			}
 		}
 
 		private protected override void OnApplyTemplateCore()

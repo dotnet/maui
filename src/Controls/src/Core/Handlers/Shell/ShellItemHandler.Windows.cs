@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		ShellSectionHandler? _shellSectionHandler;
 		ObservableCollection<NavigationViewItemViewModel> _mainLevelTabs;
 		ShellItem? _shellItem;
+		Shell? _observedShell;
 		SearchHandler? _currentSearchHandler;
 		IShellAppearanceElement? _shellAppearanceElement;
 		readonly HashSet<ShellSection> _trackedShellSections = new();
@@ -102,6 +103,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (VirtualView.Parent is Shell shell)
 			{
+				_observedShell = shell;
 				shell.Navigated += OnShellNavigated;
 			}
 		}
@@ -141,19 +143,16 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UntrackAllBadgeSections();
 
-			if (_shellItem?.Parent is IShellController controller)
+			if (_observedShell is { } shell)
 			{
-				controller.RemoveAppearanceObserver(this);
+				((IShellController)shell).RemoveAppearanceObserver(this);
+				shell.Navigated -= OnShellNavigated;
+				_observedShell = null;
 			}
 
 			if (_shellItem is IShellItemController shellItemController)
 			{
 				shellItemController.ItemsCollectionChanged -= OnItemsChanged;
-
-				if (VirtualView.Parent is Shell shell)
-				{
-					shell.Navigated -= OnShellNavigated;
-				}
 			}
 
 			foreach (var item in _trackedShellSections)
@@ -193,7 +192,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
 		{
-			UpdateSearchHandler();
+			if (_observedShell is not null && sender == _observedShell)
+				UpdateSearchHandler();
 		}
 
 		private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
