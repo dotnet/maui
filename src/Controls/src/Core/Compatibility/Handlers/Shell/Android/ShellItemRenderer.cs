@@ -565,7 +565,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void OnTabReselected(ShellSection shellSection)
 		{
-			ShellItem?.SendTabReselectedAsync(shellSection).FireAndForget();
+			ShellItem?.SendTabReselectedAsync(shellSection).FireAndForget(ShellItem?.Handler);
 		}
 
 		protected virtual void ResetAppearance() => _appearanceTracker.ResetAppearance(_bottomView);

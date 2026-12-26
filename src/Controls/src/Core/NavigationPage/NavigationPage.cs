@@ -954,7 +954,7 @@ namespace Microsoft.Maui.Controls
 						// InsertPageBefore changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 
 			protected async override Task<Page> OnPopAsync(bool animated)
@@ -1100,7 +1100,7 @@ namespace Microsoft.Maui.Controls
 						// RemovePage changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 		}
 	}
