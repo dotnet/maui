@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -146,6 +145,53 @@ public class IndexedModel
 	}
 
 	[Fact]
+	public void BindingToEnumIndexer()
+	{
+		var xaml =
+"""
+<ContentPage
+	xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+	xmlns:test="clr-namespace:Test"
+	x:Class="Test.TestPage"
+	x:DataType="test:TestViewModel">
+	<Label Text="{Binding [Selected]}"/>
+</ContentPage>
+""";
+
+		var code =
+"""
+#nullable enable
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Test;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class TestPage : ContentPage
+{
+}
+
+public enum Key : long
+{
+	Selected = 4294967296L,
+}
+
+public class TestViewModel
+{
+	public string this[Key key] => key.ToString();
+}
+""";
+
+		var (result, generated) = RunGenerator(xaml, code);
+
+		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.NotNull(generated);
+		Assert.Contains("source[global::Test.Key.Selected]", generated, StringComparison.Ordinal);
+		Assert.Contains("\"Item[4294967296]\"", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void BindingToListIndexer()
 	{
 		// Test binding to List<T> indexer - should use the typed indexer returning T, not object
@@ -194,7 +240,7 @@ public class TestViewModel
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string, not object (from typed List<string> indexer)
-		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter uses the indexer with null-conditional access (the collection can be null at runtime)
 		Assert.Contains("source.Items?[0]", generated, StringComparison.Ordinal);
@@ -303,16 +349,14 @@ public class TestViewModel
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string (element type of string[])
-		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter uses array indexer with null-conditional access (the array can be null at runtime)
 		Assert.Contains("source.Names?[1]", generated, StringComparison.Ordinal);
 
-		// The array itself can't notify about element changes - only the containing property can.
-		// The array is still read for each of the legacy indexer handlers, but it is never subscribed to.
-		Assert.Contains("listenerCount: 3,", generated, StringComparison.Ordinal);
-		Assert.Contains("listeners.Listen(source, \"Names\");", generated, StringComparison.Ordinal);
-		Assert.Single(Regex.Matches(generated, @"listeners\.Listen\("));
+		// For arrays, the handler should use empty string for indexer name (no property to listen to on the array itself)
+		// The array itself can't notify about element changes - only the containing property can
+		Assert.Contains("new(static source => source, \"Names\")", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -374,7 +418,7 @@ public class Item
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string
-		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter navigates through the path with null-conditional access at each step
 		Assert.Contains("source.Model?.Items?[0]?.Name", generated, StringComparison.Ordinal);
@@ -607,7 +651,8 @@ public class ReadOnlyIndexer
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		Assert.NotNull(generated);
 
-		Assert.Contains(".ReadOnlySetter;", generated, StringComparison.Ordinal);
+		// Verify setter throws because indexer is read-only
+		Assert.Contains("throw new global::System.InvalidOperationException", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
