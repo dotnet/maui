@@ -4,12 +4,15 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.LifecycleEvents;
 using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -40,6 +43,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OpenAlertDoesNotKeepDestroyedWindowAlive()
+		{
+			SetupBuilder();
+			WeakReference windowReference = null;
+			WeakReference pageReference = null;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platformWindow = MauiContext.Services.GetRequiredService<UIWindow>();
+				var page = new ContentPage();
+				var window = new Window(page);
+				windowReference = new WeakReference(window);
+				pageReference = new WeakReference(page);
+
+				var arguments = new AlertArguments("Title", "Message", "Accept", "Cancel");
+				new AlertManager.AlertRequestHelper(window, platformWindow).OnAlertRequested(page, arguments);
+				_ = UsePageWhenAnsweredAsync(page, arguments);
+
+				await AssertEventually(
+					() => GetPresentedAlert(platformWindow) is { IsBeingPresented: false },
+					timeout: 5000,
+					message: "The alert was not presented");
+
+				((IWindow)window).Destroying();
+
+				await AssertEventually(
+					() => GetPresentedAlert(platformWindow) is null,
+					timeout: 5000,
+					message: "The alert stayed presented after its window was destroyed");
+			});
+
+			await AssertionExtensions.WaitForGC(windowReference, pageReference);
+
+			static async Task UsePageWhenAnsweredAsync(Page page, AlertArguments arguments)
+			{
+				await arguments.Result.Task;
+				page.Title = "Answered";
+			}
+
+			static UIAlertController GetPresentedAlert(UIWindow platformWindow)
+			{
+				var controller = platformWindow.RootViewController;
+				while (controller?.PresentedViewController is not null)
+					controller = controller.PresentedViewController;
+
+				return controller as UIAlertController;
+			}
+		}
+
+		[Fact]
 		public async Task DisconnectCompletionFollowsWindowDestruction()
 		{
 			SetupBuilder();
@@ -53,6 +106,66 @@ namespace Microsoft.Maui.DeviceTests
 				await handler.FinishedDisconnecting.WaitAsync(TimeSpan.FromSeconds(15));
 				Assert.True(destroyed);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OpenActionSheetDoesNotKeepDestroyedWindowAlive(bool dismissFirst)
+		{
+			SetupBuilder();
+			WeakReference windowReference = null;
+			WeakReference pageReference = null;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var platformWindow = MauiContext.Services.GetRequiredService<UIWindow>();
+				var page = new ContentPage();
+				var window = new Window(page);
+				windowReference = new WeakReference(window);
+				pageReference = new WeakReference(page);
+
+				var arguments = new ActionSheetArguments("Title", "Cancel", "Delete", new[] { "Other" });
+				new AlertManager.AlertRequestHelper(window, platformWindow).OnActionSheetRequested(page, arguments);
+				_ = UsePageWhenAnsweredAsync(page, arguments);
+
+				await AssertEventually(
+					() => GetPresentedSheet(platformWindow) is { IsBeingPresented: false },
+					timeout: 5000,
+					message: "The action sheet was not presented");
+
+				if (dismissFirst)
+				{
+					var sheet = GetPresentedSheet(platformWindow);
+					await sheet.DismissViewControllerAsync(false);
+					sheet.Dispose();
+				}
+
+				((IWindow)window).Destroying();
+
+				await AssertEventually(
+					() => GetPresentedSheet(platformWindow) is null,
+					timeout: 5000,
+					message: "The action sheet stayed presented after its window was destroyed");
+				Assert.False(arguments.Result.Task.IsCompleted);
+			});
+
+			await AssertionExtensions.WaitForGC(windowReference, pageReference);
+
+			static async Task UsePageWhenAnsweredAsync(Page page, ActionSheetArguments arguments)
+			{
+				await arguments.Result.Task;
+				page.Title = "Answered";
+			}
+
+			static UIAlertController GetPresentedSheet(UIWindow platformWindow)
+			{
+				var controller = platformWindow.RootViewController;
+				while (controller?.PresentedViewController is not null)
+					controller = controller.PresentedViewController;
+
+				return controller as UIAlertController;
+			}
 		}
 
 #if IOS
