@@ -26,7 +26,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
 		public static readonly BindableProperty IsEnabledProperty =
-			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay);
+			BindableProperty.Create(nameof(IsEnabled), typeof(bool), typeof(BackButtonBehavior), BooleanBoxes.TrueBox, BindingMode.OneWay,
+				coerceValue: CoerceIsEnabled);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
 		public static readonly BindableProperty IsVisibleProperty =
@@ -87,6 +88,7 @@ namespace Microsoft.Maui.Controls
 
 		// Tracks the value explicitly set by the user (default matches IsEnabledProperty default of true).
 		bool _userDefinedIsEnabled = true;
+		bool _localIsEnabled = true;
 		// Tracks the enabled state derived from the command's CanExecute result.
 		bool _commandEnabled = true;
 
@@ -96,11 +98,7 @@ namespace Microsoft.Maui.Controls
 		public bool IsEnabled
 		{
 			get { return (bool)GetValue(IsEnabledProperty); }
-			set
-			{
-				_userDefinedIsEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && _commandEnabled);
-			}
+			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
 		}
 
 		/// <summary>
@@ -131,18 +129,34 @@ namespace Microsoft.Maui.Controls
 			set { SetValue(AccessibilityLabelProperty, value); }
 		}
 
-		bool IsEnabledCore
+		static object CoerceIsEnabled(BindableObject bindable, object value)
 		{
-			set
-			{
-				_commandEnabled = value;
-				SetValue(IsEnabledProperty, _userDefinedIsEnabled && value);
-			}
+			var behavior = (BackButtonBehavior)bindable;
+			behavior._userDefinedIsEnabled = (bool)value;
+			return BooleanBoxes.Box(behavior._userDefinedIsEnabled && behavior._commandEnabled);
+		}
+
+		private protected override object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+		{
+			if (property == IsEnabledProperty && specificity == SetterSpecificity.ManualValueSetter)
+				_localIsEnabled = (bool)value;
+
+			return base.CoerceValueForSet(property, value, specificity);
 		}
 
 		void ICommandElement.CanExecuteChanged(object sender, EventArgs e)
 		{
-			IsEnabledCore = CommandElement.GetCanExecute(this);
+			_commandEnabled = CommandElement.GetCanExecute(this);
+			this.RefreshPropertyValue(IsEnabledProperty, _userDefinedIsEnabled);
+
+			// A one-way binding refresh updates the fallback, not an overriding local value.
+			var context = GetContext(IsEnabledProperty);
+			if (context?.Values.GetSpecificity() == SetterSpecificity.ManualValueSetter &&
+				context.Bindings.GetValue()?.GetRealizedMode(IsEnabledProperty) == BindingMode.OneWay)
+			{
+				SetValueCore(IsEnabledProperty, BooleanBoxes.Box(_localIsEnabled), SetValueFlags.None,
+					SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
+			}
 		}
 
 		WeakCommandSubscription ICommandElement.CleanupTracker { get; set; }
