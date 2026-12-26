@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -13,37 +12,39 @@ namespace Microsoft.Maui.Controls
 	/// A <see cref="View"/> that presents local HTML content in a web view and allows JavaScript and C# code to
 	/// communicate by using messages and by invoking methods.
 	/// </summary>
-	[ElementHandler<HybridWebViewHandler>]
 	public class HybridWebView : View, IHybridWebView
 	{
 		/// <summary>Bindable property for <see cref="DefaultFile"/>.</summary>
-		[BindableProperty<string>]
 		public static readonly BindableProperty DefaultFileProperty;
 		/// <summary>Bindable property for <see cref="HybridRoot"/>.</summary>
-		[BindableProperty<string>]
 		public static readonly BindableProperty HybridRootProperty;
 
 		[UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "BindableProperty.Create preserves public methods on the declaring type; it does not call the annotated legacy SetInvokeJavaScriptTarget overload.")]
 		[UnconditionalSuppressMessage("Trimming", "IL3050:RequiresDynamicCode", Justification = "BindableProperty.Create preserves public methods on the declaring type; it does not call the annotated legacy SetInvokeJavaScriptTarget overload.")]
 		static HybridWebView()
 		{
-			DefaultFileProperty = BindableProperty<string>.CreateCompatible(nameof(DefaultFile), typeof(HybridWebView), defaultValue: "index.html");
-			HybridRootProperty = BindableProperty<string>.CreateCompatible(nameof(HybridRoot), typeof(HybridWebView), defaultValue: "wwwroot");
+			DefaultFileProperty = BindableProperty.Create(nameof(DefaultFile), typeof(string), typeof(HybridWebView), defaultValue: "index.html");
+			HybridRootProperty = BindableProperty.Create(nameof(HybridRoot), typeof(string), typeof(HybridWebView), defaultValue: "wwwroot");
 		}
 
 		/// <inheritdoc/>
 		public string? DefaultFile
 		{
-			get { return GetValue((BindableProperty<string>)DefaultFileProperty); }
-			set { SetValue((BindableProperty<string?>)DefaultFileProperty, value); }
+			get { return (string)GetValue(DefaultFileProperty); }
+			set { SetValue(DefaultFileProperty, value); }
 		}
 
 		/// <inheritdoc/>
 		public string? HybridRoot
 		{
-			get { return GetValue((BindableProperty<string>)HybridRootProperty); }
-			set { SetValue((BindableProperty<string?>)HybridRootProperty, value); }
+			get { return (string)GetValue(HybridRootProperty); }
+			set { SetValue(HybridRootProperty, value); }
 		}
+
+		// Handlers combine these paths to locate assets. Keep explicit nulls on the bindable properties.
+		string? IHybridWebView.DefaultFile => DefaultFile ?? (string)DefaultFileProperty.DefaultValue;
+
+		string? IHybridWebView.HybridRoot => HybridRoot ?? (string)HybridRootProperty.DefaultValue;
 
 		HybridWebViewInvoker? _invoker;
 
@@ -69,7 +70,9 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[RequiresUnreferencedCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
+#if !NETSTANDARD
 		[RequiresDynamicCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
+#endif
 		public void SetInvokeJavaScriptTarget<T>(T target) where T : class
 		{
 			if (target is null)
