@@ -331,6 +331,96 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Max = ulong.MaxValue
 		}
 
+#if ANDROID
+		[Fact]
+		public void MissingOrBlankDoubleReturnsTheOriginalBoxedDefault()
+		{
+			const string key = nameof(MissingOrBlankDoubleReturnsTheOriginalBoxedDefault);
+			var preferences = Preferences.Default;
+			object defaultValue = 1.75;
+
+			try
+			{
+				preferences.Remove(key, sharedNameTestData);
+				Assert.Same(defaultValue, preferences.Get(key, defaultValue, sharedNameTestData));
+
+				preferences.Set(key, " ", sharedNameTestData);
+				Assert.Same(defaultValue, preferences.Get(key, defaultValue, sharedNameTestData));
+			}
+			finally
+			{
+				preferences.Remove(key, sharedNameTestData);
+			}
+		}
+
+		[Fact]
+		public void ReopensNamedStoreAfterNativeDeletion()
+		{
+			const string name = nameof(ReopensNamedStoreAfterNativeDeletion);
+			const string key = "value";
+
+			try
+			{
+				var nativeStore = PreferencesImplementation.GetSharedPreferences(name);
+				using (var editor = nativeStore.Edit())
+				{
+					editor.PutInt(key, 42);
+					Assert.True(editor.Commit());
+				}
+				Assert.Equal(42, Preferences.Get(key, 0, name));
+
+				Assert.True(global::Android.App.Application.Context.DeleteSharedPreferences(name));
+
+				Assert.False(Preferences.ContainsKey(key, name));
+				Assert.Equal(7, Preferences.Get(key, 7, name));
+				Preferences.Set(key, 19, name);
+				Assert.Equal(19, PreferencesImplementation.GetSharedPreferences(name).GetInt(key, 0));
+			}
+			finally
+			{
+				Preferences.Clear(name);
+			}
+		}
+
+		[Fact]
+		public void ReadsAndWritesNativeLongsForEnumWidthsAndSigns()
+		{
+			const string key = nameof(ReadsAndWritesNativeLongsForEnumWidthsAndSigns);
+			var preferences = Preferences.Default;
+
+			try
+			{
+				Check((SignedBytePreference)(-42), -42);
+				Check((UnsignedBytePreference)byte.MaxValue, byte.MaxValue);
+				Check((SignedShortPreference)short.MinValue, short.MinValue);
+				Check((UnsignedShortPreference)ushort.MaxValue, ushort.MaxValue);
+				Check((SignedIntPreference)int.MinValue, int.MinValue);
+				Check((UnsignedIntPreference)uint.MaxValue, uint.MaxValue);
+				Check(SignedPreference.Negative, long.MinValue);
+				Check(UnsignedPreference.Max, -1);
+			}
+			finally
+			{
+				preferences.Remove(key, sharedNameTestData);
+			}
+
+			void Check<T>(T value, long encoded) where T : struct, Enum
+			{
+				preferences.Set(key, encoded, sharedNameTestData);
+				Assert.Equal(value, preferences.Get(key, default(T), sharedNameTestData));
+				preferences.Set(key, value, sharedNameTestData);
+				Assert.Equal(encoded, preferences.Get(key, 0L, sharedNameTestData));
+			}
+		}
+
+		enum SignedBytePreference : sbyte { }
+		enum UnsignedBytePreference : byte { }
+		enum SignedShortPreference : short { }
+		enum UnsignedShortPreference : ushort { }
+		enum SignedIntPreference : int { }
+		enum UnsignedIntPreference : uint { }
+#endif
+
 #if WINDOWS
 		[Theory]
 		[InlineData(null)]

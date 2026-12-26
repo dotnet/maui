@@ -2041,7 +2041,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			MediaPickerRecoveryManager.SetPickerUriPermissionHandlersForTests(null, null);
 			MediaPickerRecoveryManager.SetBeginOperationWithRecoveryCheckpointForTests(null);
 			SetRecoveryReconciliationGeneration(0);
-			using var preferences = PreferencesImplementation.GetSharedPreferences(RecoveryPreferencesSharedName);
+			var preferences = PreferencesImplementation.GetSharedPreferences(RecoveryPreferencesSharedName);
 			using var editor = preferences.Edit() ??
 				throw new InvalidOperationException("Unable to edit MediaPicker recovery preferences.");
 			editor.Remove(ActiveOperationPreferenceKey);
@@ -2075,7 +2075,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static string GetSerializedActiveOperation()
 		{
-			using var preferences = PreferencesImplementation.GetSharedPreferences(RecoveryPreferencesSharedName);
+			var preferences = PreferencesImplementation.GetSharedPreferences(RecoveryPreferencesSharedName);
 			return preferences.GetString(ActiveOperationPreferenceKey, null);
 		}
 
