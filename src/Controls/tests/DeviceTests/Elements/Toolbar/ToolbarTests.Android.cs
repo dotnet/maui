@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Android.Runtime;
 using AndroidX.AppCompat.View.Menu;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Diagnostics;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -15,6 +16,21 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
+		[Fact]
+		public Task ToolbarChromeRegistrationPostsOneRunnable() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var toolbar = new AndroidX.AppCompat.Widget.Toolbar(MauiContext.Context);
+				using var registrations = new NativeElementRegistrationSet();
+				var owner = new object();
+
+				var runnables = SurfacedPeers.CreatedBy<Java.Lang.IRunnable>(
+					() => ToolbarExtensions.RegisterToolbarChrome(toolbar, owner, registrations));
+
+				Assert.True(registrations.HasRegistrations);
+				Assert.Single(runnables);
+			});
+
 		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
 		{
 			var menu = GetPlatformToolbar(handler)?.Menu;

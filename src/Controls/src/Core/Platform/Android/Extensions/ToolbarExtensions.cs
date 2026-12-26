@@ -861,9 +861,10 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			RegisterCurrentViews();
-			toolbar.Post(RegisterCurrentViews);
-			toolbar.PostDelayed(RegisterCurrentViews, 100);
-			toolbar.PostDelayed(RegisterCurrentViews, 500);
+			var registration = new Java.Lang.Runnable(RegisterCurrentViews);
+			toolbar.Post(registration);
+			toolbar.PostDelayed(registration, 100);
+			toolbar.PostDelayed(registration, 500);
 		}
 
 		static AView? FindToolbarOverflowButton(AView view)
