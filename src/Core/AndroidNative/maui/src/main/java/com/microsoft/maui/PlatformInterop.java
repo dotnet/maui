@@ -60,6 +60,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.widget.CompoundButtonCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 import androidx.window.layout.WindowMetricsCalculator;
@@ -926,6 +927,16 @@ public class PlatformInterop {
         int width = view.getMeasuredWidth();
         int height = view.getMeasuredHeight();
         return ((long)width << 32) | (height & 0xffffffffL);
+    }
+
+    public static long getGridLayoutSpans(View view) {
+        ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
+        if (!(layoutParams instanceof GridLayoutManager.LayoutParams)) {
+            return -1L;
+        }
+
+        GridLayoutManager.LayoutParams gridParams = (GridLayoutManager.LayoutParams)layoutParams;
+        return ((long)gridParams.getSpanIndex() << 32) | (gridParams.getSpanSize() & 0xffffffffL);
     }
 
     @NonNull
