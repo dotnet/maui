@@ -258,6 +258,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (newItem is { CurrentItem: null } && newItem == _pendingShellItem)
 				return;
 
+			var wasPending = _pendingShellItem is not null;
 			ClearPendingShellItem();
 
 			if (newItem is null)
@@ -267,6 +268,9 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				_pendingShellItem = newItem;
 				ShellController.StructureChanged += _pendingShellItemChanged ??= OnShellStructureChanged;
+				// The retained content has no corresponding active Shell navigation stack.
+				if (Content is NavigationView navigationView)
+					navigationView.IsEnabled = false;
 				return;
 			}
 
@@ -277,6 +281,12 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				handler.SetVirtualView(newItem);
 			}
+
+			if (wasPending && Element is { } shell && shell.CurrentItem == newItem && _pendingShellItem is null)
+			{
+				if (_pendingShellItem is null && shell.CurrentItem == newItem && Content is NavigationView navigationView)
+					navigationView.IsEnabled = true;
+			}
 		}
 
 		void OnShellStructureChanged(object sender, EventArgs args)
@@ -284,7 +294,6 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_pendingShellItem is { CurrentItem: not null } item &&
 				Element is { } shell && item == shell.CurrentItem)
 			{
-				ClearPendingShellItem();
 				shell.Handler?.UpdateValue(nameof(Shell.CurrentItem));
 			}
 		}

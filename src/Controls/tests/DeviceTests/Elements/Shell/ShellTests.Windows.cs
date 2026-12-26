@@ -305,12 +305,13 @@ namespace Microsoft.Maui.DeviceTests
 				if (addHiddenTab)
 					bar.Items.Add(tab);
 
-				var originalContent = handler.PlatformView.Content;
-				Assert.NotNull(originalContent);
+				var originalContent = Assert.IsType<MauiNavigationView>(handler.PlatformView.Content);
+				Assert.True(originalContent.IsEnabled);
 				shell.Items.Add(bar);
 				shell.CurrentItem = bar;
 				Assert.Same(bar, shell.CurrentItem);
 				Assert.Same(originalContent, handler.PlatformView.Content);
+				Assert.False(originalContent.IsEnabled);
 				Assert.Null(bar.Handler);
 
 				if (!addHiddenTab)
@@ -318,6 +319,7 @@ namespace Microsoft.Maui.DeviceTests
 				tab.IsVisible = true;
 
 				Assert.Same(page, shell.CurrentPage);
+				Assert.True(Assert.IsType<MauiNavigationView>(handler.PlatformView.Content).IsEnabled);
 				await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
 			});
 		}
