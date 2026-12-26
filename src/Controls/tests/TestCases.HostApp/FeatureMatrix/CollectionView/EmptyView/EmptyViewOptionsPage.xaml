@@ -12,6 +12,9 @@
     <ScrollView>
         <Grid Padding="1"
               RowDefinitions="Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto, Auto">
+            <Label x:Name="LayoutResetState"
+                   AutomationId="LayoutResetState"
+                   FontSize="11"/>
             <StackLayout Grid.Row="1"
                          Padding="1">
                 <!-- Empty View -->
