@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			if (e.CopyValues(values, values.Length) == 0)
+			if (!e.TryCopyValues(values))
 				return;
 
 			ChangeHandler?.Invoke(new BarometerData(values[0]));

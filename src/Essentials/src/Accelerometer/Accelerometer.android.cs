@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			if (e.CopyValues(values, values.Length) == 0)
+			if (!e.TryCopyValues(values))
 				return;
 
 			var data = new AccelerometerData(values[0] / gravity, values[1] / gravity, values[2] / gravity);

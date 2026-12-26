@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			if (e.CopyValues(values, values.Length) == 0)
+			if (!e.TryCopyValues(values))
 				return;
 
 			var data = new GyroscopeData(values[0], values[1], values[2]);
