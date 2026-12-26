@@ -102,6 +102,31 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(data, c);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WriteAfterBackingPreferencesAreResetRemainsReadable(bool deleteFile)
+		{
+			const string packageName = "com.microsoft.maui.essentials.devicetests.securestorage.clear";
+			var warmed = new SecureStorageImplementation(packageName);
+			var reopened = new SecureStorageImplementation(packageName);
+			try
+			{
+				await warmed.SetAsync("key", "before");
+				if (deleteFile)
+					Assert.True(global::Android.App.Application.Context.DeleteSharedPreferences(warmed.Alias));
+				else
+					Preferences.Clear(warmed.Alias);
+
+				await warmed.SetAsync("key", "after");
+				Assert.Equal("after", await reopened.GetAsync("key"));
+			}
+			finally
+			{
+				Preferences.Clear(warmed.Alias);
+			}
+		}
+
 		[Fact]
 		public void Set_Get_Wait_MultipleTimes()
 		{

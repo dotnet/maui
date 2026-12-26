@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
@@ -10,35 +11,42 @@ namespace Microsoft.Maui.Storage
 {
 	partial class SecureStorageImplementation : ISecureStorage
 	{
+		// AndroidX stores its two Tink keysets alongside the encrypted entries.
+		const string KeyKeysetName = "__androidx_security_crypto_encrypted_prefs_key_keyset__";
+		const string ValueKeysetName = "__androidx_security_crypto_encrypted_prefs_value_keyset__";
+
+		// Multiple implementations can point at the same alias. Keep the lock through
+		// each operation so recovery and disposal cannot race another SecureStorage call.
+		static readonly Lock PreferencesLock = new();
+		ISharedPreferences encryptedSharedPreferences;
+		int backingPreferencesIdentity;
+		string keyKeyset;
+		string valueKeyset;
+
 		Task<string> PlatformGetAsync(string key)
 		{
 			return Task.Run(() =>
 			{
-				try
+				lock (PreferencesLock)
 				{
-					var prefs = GetEncryptedSharedPreferences();
-					if (prefs != null)
+					try
 					{
-						return prefs.GetString(key, null);
+						var prefs = GetEncryptedSharedPreferences();
+						if (prefs != null)
+						{
+							return prefs.GetString(key, null);
+						}
+
+						System.Diagnostics.Debug.WriteLine(
+							"Unable to decrypt a stored value, which is likely due to key corruption. Removing old key and returning null.");
+					}
+					catch (System.Exception ex) when (ex is GeneralSecurityException or Java.Lang.SecurityException)
+					{
+						System.Diagnostics.Debug.WriteLine(
+							"Unable to decrypt a stored value, which is likely due to an app uninstall. Removing old key and returning null.");
 					}
 
-					System.Diagnostics.Debug.WriteLine(
-						"Unable to decrypt a stored value, which is likely due to key corruption. Removing old key and returning null.");
-					PlatformRemove(key);
-					return null;
-				}
-				catch (GeneralSecurityException)
-				{
-					System.Diagnostics.Debug.WriteLine(
-						"Unable to decrypt a stored value, which is likely due to an app uninstall. Removing old key and returning null.");
-					PlatformRemove(key);
-					return null;
-				}
-				catch (Java.Lang.SecurityException)
-				{
-					System.Diagnostics.Debug.WriteLine(
-						"Unable to decrypt a stored value, which is likely due to an app uninstall. Removing old key and returning null.");
-					PlatformRemove(key);
+					RemoveUnderLock(key);
 					return null;
 				}
 			});
@@ -48,49 +56,88 @@ namespace Microsoft.Maui.Storage
 		{
 			return Task.Run(() =>
 			{
-				using var prefs = GetEncryptedSharedPreferences();
-				using var editor = prefs?.Edit();
-				if (data is null)
+				lock (PreferencesLock)
 				{
-					editor?.Remove(key);
-				}
-				else
-				{
-					editor?.PutString(key, data);
-				}
+					using var editor = GetEncryptedSharedPreferences()?.Edit();
+					if (data is null)
+					{
+						editor?.Remove(key);
+					}
+					else
+					{
+						editor?.PutString(key, data);
+					}
 
-				editor?.Apply();
+					editor?.Apply();
+				}
 			});
 		}
 
 		bool PlatformRemove(string key)
 		{
-			using var prefs = GetEncryptedSharedPreferences();
-			using var editor = prefs?.Edit();
-			editor?.Remove(key)?.Apply();
+			lock (PreferencesLock)
+				RemoveUnderLock(key);
 			return true;
+		}
+
+		void RemoveUnderLock(string key)
+		{
+			using var editor = GetEncryptedSharedPreferences()?.Edit();
+			editor?.Remove(key)?.Apply();
 		}
 
 		void PlatformRemoveAll()
 		{
-			using var prefs = GetEncryptedSharedPreferences();
-			using var editor = prefs?.Edit();
-			editor?.Clear()?.Apply();
+			lock (PreferencesLock)
+			{
+				try
+				{
+					using var editor = GetEncryptedSharedPreferences()?.Edit();
+					editor?.Clear()?.Apply();
+				}
+				finally
+				{
+					InvalidateEncryptedSharedPreferences();
+				}
+			}
 		}
 
-		void DeleteSharedPreferences()
+		void InvalidateEncryptedSharedPreferences()
 		{
+			var prefs = encryptedSharedPreferences;
+			encryptedSharedPreferences = null;
+			keyKeyset = valueKeyset = null;
+			prefs?.Dispose();
+		}
+
+		void DeleteSharedPreferences(ISharedPreferences backingPreferences)
+		{
+			InvalidateEncryptedSharedPreferences();
 			// Open an editor to the preferences we can clear, using the alias for storing encrypted values
-			var editPreferences = Application.Context.GetSharedPreferences(Alias, FileCreationMode.Private).Edit();
+			using var editPreferences = backingPreferences.Edit();
 			// Commit is synchronous here so we can be sure it's done before trying to create the encrypted preferences again
 			editPreferences?.Clear()?.Commit();
 		}
 
 		ISharedPreferences GetEncryptedSharedPreferences()
 		{
+			// Don't retain this context-owned wrapper: Preferences can dispose it.
+			var backingPreferences = Application.Context.GetSharedPreferences(Alias, FileCreationMode.Private);
+
 			try
 			{
-				return CreateEncryptedSharedPreferences();
+				if (encryptedSharedPreferences != null)
+				{
+					// A stale primitive can encrypt values that become unreadable after restart.
+					if (backingPreferencesIdentity == backingPreferences.JniIdentityHashCode
+						&& keyKeyset == backingPreferences.GetString(KeyKeysetName, null)
+						&& valueKeyset == backingPreferences.GetString(ValueKeysetName, null))
+						return encryptedSharedPreferences;
+
+					InvalidateEncryptedSharedPreferences();
+				}
+
+				return CreateAndCacheEncryptedSharedPreferences(backingPreferences);
 			}
 			catch (System.Exception ex)
 			when (ex is InvalidProtocolBufferException or global::Android.Security.KeyStoreException or KeyStoreException or BadPaddingException)
@@ -104,10 +151,10 @@ namespace Microsoft.Maui.Storage
 					System.Diagnostics.Debug.WriteLine(ex);
 
 					// Delete the shared preferences
-					DeleteSharedPreferences();
+					DeleteSharedPreferences(backingPreferences);
 
 					// Try to return a new instance now that we've deleted the old
-					return CreateEncryptedSharedPreferences();
+					return CreateAndCacheEncryptedSharedPreferences(backingPreferences);
 				}
 				catch (System.Exception ex2)
 				{
@@ -119,14 +166,30 @@ namespace Microsoft.Maui.Storage
 			}
 		}
 
+		ISharedPreferences CreateAndCacheEncryptedSharedPreferences(ISharedPreferences backingPreferences)
+		{
+			var prefs = CreateEncryptedSharedPreferences();
+			try
+			{
+				keyKeyset = backingPreferences.GetString(KeyKeysetName, null);
+				valueKeyset = backingPreferences.GetString(ValueKeysetName, null);
+				backingPreferencesIdentity = backingPreferences.JniIdentityHashCode;
+				return encryptedSharedPreferences = prefs;
+			}
+			catch
+			{
+				prefs.Dispose();
+				throw;
+			}
+		}
+
 		ISharedPreferences CreateEncryptedSharedPreferences()
 		{
 			var context = Application.Context;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var prefsMainKey = new MasterKey.Builder(context, Alias)
-				.SetKeyScheme(MasterKey.KeyScheme.Aes256Gcm)
-				.Build();
+			using var keyBuilder = new MasterKey.Builder(context, Alias);
+			using var prefsMainKey = keyBuilder.SetKeyScheme(MasterKey.KeyScheme.Aes256Gcm).Build();
 
 			return EncryptedSharedPreferences.Create(
 				context,
