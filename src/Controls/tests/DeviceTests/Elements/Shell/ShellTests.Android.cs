@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Android.Content.Res;
 using Android.Views;
 using Android.Views.Animations;
+using AndroidX.AppCompat.View.Menu;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -313,20 +314,22 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(lastView.RequestFocus());
 				Assert.Equal(firstView, lastView.FocusSearch(FocusSearchDirection.Forward));
-				AssertShellPagerContainersAreNotFocusable(firstView);
+				var focusables = firstView.RootView.GetFocusables(FocusSearchDirection.Forward);
+				Assert.DoesNotContain(focusables, v => v is RecyclerView && v.Parent is ViewPager2);
 			});
 		}
 
 		[Fact]
-		public async Task TabFocusSkipsShellPageContainersWithoutFocusableContent()
+		public async Task TabFocusPreservesPagerFallbackAndReachesToolbarAction()
 		{
 			SetupBuilder();
 
 			var label = new Label { Text = "Only a label" };
+			var save = new ToolbarItem { Text = "Save", Order = ToolbarItemOrder.Primary };
 			var page = new ContentPage
 			{
 				Content = label,
-				ToolbarItems = { new ToolbarItem { Text = "Save" } }
+				ToolbarItems = { save }
 			};
 			var shell = await CreateShellAsync(shell =>
 			{
@@ -339,14 +342,19 @@ namespace Microsoft.Maui.DeviceTests
 				await OnLoadedAsync(label);
 				await OnFrameSetToNotEmpty(label);
 
-				AssertShellPagerContainersAreNotFocusable(Assert.IsAssignableFrom<AView>(label.Handler.PlatformView));
-			});
-		}
+				var labelView = Assert.IsAssignableFrom<AView>(label.Handler.PlatformView);
+				var pager = Assert.IsAssignableFrom<RecyclerView>(labelView.GetParentOfType<RecyclerView>());
+				Assert.IsAssignableFrom<ViewPager2>(pager.Parent);
+				ActionMenuItemView saveView = null;
+				await AssertEventually(() =>
+					(saveView = GetShellToolbar(shell.Handler)?.GetChildrenOfType<ActionMenuItemView>()
+						.FirstOrDefault(item => item.Text == save.Text)) is { IsShown: true });
 
-		static void AssertShellPagerContainersAreNotFocusable(AView viewInWindow)
-		{
-			var focusables = viewInWindow.RootView.GetFocusables(FocusSearchDirection.Forward);
-			Assert.DoesNotContain(focusables, v => v is RecyclerView && v.Parent is ViewPager2);
+				Assert.True(pager.RequestFocusFromTouch());
+				Assert.True(pager.IsFocused);
+				Assert.Same(saveView, pager.FocusSearch(FocusSearchDirection.Forward));
+				Assert.Same(pager, saveView.FocusSearch(FocusSearchDirection.Backward));
+			});
 		}
 
 		[Theory]
