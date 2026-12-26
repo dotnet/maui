@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Platform
 
 					backgroundLayer.UpdateLayerBorder(stroke);
 
-					platformView.InsertBackgroundLayer(backgroundLayer, 0);
+					// The previous background layer was removed above.
+					platformView.AddBackgroundLayer(backgroundLayer, 0);
 					// Only track layers created by MAUI, not application replacements inserted by name.
 					if (platformView is MauiImageButton imageButton)
 					{
