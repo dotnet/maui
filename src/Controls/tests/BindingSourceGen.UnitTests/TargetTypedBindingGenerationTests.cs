@@ -351,6 +351,20 @@ public class TargetTypedBindingGenerationTests
 			generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void StringIsReadIntoAnImageSourceAndNullStaysNull()
+	{
+		// ImageSourceConverter and the operator both read the string with ImageSource.FromFileOrUri; the runtime keeps null.
+		var slim = Generate("target.SetBinding(Image.SourceProperty, static (Vm vm) => vm.Name)");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::Vm, global::Microsoft.Maui.Controls.ImageSource?>(", slim, StringComparison.Ordinal);
+		Assert.Contains("getter: source => getter(source) is { } __value ? (global::Microsoft.Maui.Controls.ImageSource?)__value : default,", slim, StringComparison.Ordinal);
+
+		// A mode that isn't a constant keeps a TypedBinding, of the type of the property when the runtime converts as it does.
+		var typed = Generate("target.SetBinding(Image.SourceProperty, static (Vm vm) => vm.Name, (BindingMode)System.Environment.TickCount)");
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, global::Microsoft.Maui.Controls.ImageSource?>(", typed, StringComparison.Ordinal);
+		Assert.Contains("(getter(source) switch { string __value => (global::Microsoft.Maui.Controls.ImageSource)__value, _ => null })", typed, StringComparison.Ordinal);
+	}
+
 	[Theory]
 	// The getter already has the type of the property.
 	[InlineData("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Size)")]

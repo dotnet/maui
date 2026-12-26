@@ -25,6 +25,8 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 			public Model? Child { get; set; }
 			public static Model Shared { get; } = new();
 			public Item Item { get; set; } = new();
+			public Microsoft.Maui.Graphics.Color Accent { get; set; }
+			public System.Uri Link { get; set; }
 		#nullable enable
 			// Nullable, as in an app, while the type argument of the property's attribute, read from metadata, is oblivious.
 			public System.Collections.Generic.IList<object> Tags { get; set; } = new System.Collections.Generic.List<object>();
@@ -67,6 +69,10 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 			public double Level => GetValue(LevelProperty);
 			public string OpaqueMode => GetValue(OpaqueModeProperty);
 			public string Caption => GetValue(CaptionProperty);
+			public static readonly BindableProperty<ImageSource> IconProperty = BindableProperty<ImageSource>.Create(nameof(Icon), typeof(Gauge));
+			public static readonly BindableProperty<string> UnitProperty = BindableProperty<string>.Create(nameof(Unit), typeof(Gauge));
+			public ImageSource Icon => GetValue(IconProperty);
+			public string Unit => GetValue(UnitProperty);
 		}
 
 		[XamlProcessing(XamlInflator.SourceGen)]
@@ -119,6 +125,22 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 		Assert.Contains($"{Slim("OneWayBindingSlim")}double>(", generated, StringComparison.Ordinal);
 		Assert.Contains($"getter: static source => source.{path},", generated, StringComparison.Ordinal);
+	}
+
+	// The runtime converts these with the property's type converter or the operator, and keeps null: the getter converts
+	// as the runtime would.
+	[Theory]
+	[InlineData("<Image Source=\"{Binding Name}\" />", "global::Microsoft.Maui.Controls.Image.SourceProperty", "global::Microsoft.Maui.Controls.ImageSource?",
+		"(source.Name switch { string __value => (global::Microsoft.Maui.Controls.ImageSource)__value, _ => null })")]
+	[InlineData("<Label Background=\"{Binding Accent}\" />", "global::Microsoft.Maui.Controls.VisualElement.BackgroundProperty", "global::Microsoft.Maui.Controls.Brush?",
+		"(source.Accent switch { global::Microsoft.Maui.Graphics.Color __value => (global::Microsoft.Maui.Controls.Brush)(global::Microsoft.Maui.Graphics.Color)__value, _ => null })")]
+	[InlineData("<Label Text=\"{Binding Count}\" />", "global::Microsoft.Maui.Controls.Label.TextProperty", "string?", "((int)(source.Count)).ToString()")]
+	public void RuntimeConversionIsCompiledIntoTheGetter(string control, string property, string type, string getter)
+	{
+		var generated = Generate(control);
+
+		Assert.Contains($"{property}, {Slim("OneWayBindingSlim")}{type}>(", generated, StringComparison.Ordinal);
+		Assert.Contains($"getter: static source => {getter},", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -205,6 +227,14 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Label Text=\"{Binding Tags, StringFormat='{0:N2}'}\" />")]
 	[InlineData("<Label Text=\"{Binding ReadOnlyName, Mode=TwoWay}\" />")]
 	[InlineData("<local:Gauge Level=\"{Binding Count, Mode=TwoWay}\" />")]
+	// The type converter of ImageSource reads a Uri as a string, which the operator doesn't.
+	[InlineData("<Image Source=\"{Binding Link}\" />")]
+	// A TwoWay binding would convert the value of the property back.
+	[InlineData("<Image Source=\"{Binding Name, Mode=TwoWay}\" />")]
+	// A strict property of another assembly takes values of its type only, so the runtime doesn't convert to it.
+	[InlineData("<local:Gauge Icon=\"{Binding Name}\" />")]
+	[InlineData("<local:Gauge Unit=\"{Binding Count}\" />")]
+	[InlineData("<local:Gauge><local:Gauge.Style><Style TargetType=\"local:Gauge\"><Setter Property=\"Unit\" Value=\"{Binding Count}\" /></Style></local:Gauge.Style></local:Gauge>")]
 	// The initializer of OpaqueModeProperty doesn't tell its default mode, which the TypedBinding resolves.
 	[InlineData("<local:Gauge OpaqueMode=\"{Binding Name}\" />")]
 	public void OtherBindingsCreateATypedBinding(string control)
@@ -494,6 +524,8 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Name, x:DataType=local:Model}\" />", "getter: static source => source.Name")]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Child.Name, Mode=OneWay, x:DataType=local:Model}\" />", "getter: static source => source.Child?.Name")]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, StringFormat='#{0}', x:DataType=local:Model}\" />", "getter: static source => $\"#{source.Count}\"")]
+	// The getter converts the value to a string as the runtime would.
+	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, x:DataType=local:Model}\" />", "getter: static source => ((int)(source.Count)).ToString()")]
 	public void ItemDisplayBindingIsAOneTimeSlimBindingOfAString(string control, string expected)
 	{
 		var generated = Generate(control);
@@ -505,8 +537,6 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	}
 
 	[Theory]
-	// The runtime converts the value to the string of the picker.
-	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, x:DataType=local:Model}\" />")]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Name, Mode=TwoWay, x:DataType=local:Model}\" />")]
 	// The runtime converts the value of the multi-binding back to a string or a value type.
 	[InlineData("<Entry><Entry.Text><MultiBinding StringFormat=\"{}{0}\"><Binding Path=\"Name\" /></MultiBinding></Entry.Text></Entry>")]
