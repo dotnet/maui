@@ -22,16 +22,14 @@ namespace Microsoft.Maui.Controls
 		}*/
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
-		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty =
-			BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(ItemsView<TVisual>), null,
+			BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(ItemsView<TVisual>), null,
 									propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
-		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty =
-			BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(ItemsView<TVisual>), null,
-									validateValue: (b, v) => ((ItemsView<TVisual>)b).ValidateItemTemplate(v));
+			BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(ItemsView<TVisual>), null,
+									validateValue: (b, v) => ((ItemsView<TVisual>)b).ValidateItemTemplate((DataTemplate)v));
 
 		internal ItemsView()
 			=> TemplatedItems = new TemplatedItemsList<ItemsView<TVisual>, TVisual>(this, ItemsSourceProperty, ItemTemplateProperty);
@@ -44,8 +42,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public IEnumerable ItemsSource
 		{
-			get => GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty);
-			set => SetValue((BindableProperty<IEnumerable>)ItemsSourceProperty, value);
+			get => (IEnumerable)GetValue(ItemsSourceProperty);
+			set => SetValue(ItemsSourceProperty, value);
 		}
 
 		/// <summary>
@@ -56,8 +54,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public DataTemplate ItemTemplate
 		{
-			get => GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty);
-			set => SetValue((BindableProperty<DataTemplate>)ItemTemplateProperty, value);
+			get => (DataTemplate)GetValue(ItemTemplateProperty);
+			set => SetValue(ItemTemplateProperty, value);
 		}
 
 		/*public void UpdateNonNotifyingList()

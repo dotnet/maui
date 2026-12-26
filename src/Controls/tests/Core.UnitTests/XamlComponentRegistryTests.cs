@@ -10,46 +10,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests;
 
 public class XamlComponentRegistryTests
 {
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void CleanupRespectsHotReloadSwitch(bool enabled)
-	{
-		const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
-		var previous = !AppContext.TryGetSwitch(switchName, out var value) || value;
-		var page = new object();
-		var first = new object();
-		var second = new object();
-		var third = new object();
-		var fourth = new object();
-		try
-		{
-			AppContext.SetSwitch(switchName, true);
-			XamlComponentRegistry.Register(page, "first", first);
-			XamlComponentRegistry.Register(page, "group/second", second);
-			XamlComponentRegistry.Register(page, "third", third);
-			XamlComponentRegistry.Register(page, "old/fourth", fourth);
-
-			AppContext.SetSwitch(switchName, enabled);
-			XamlComponentRegistry.Unregister(page, "first");
-			XamlComponentRegistry.UnregisterSubtree(page, "group");
-			XamlComponentRegistry.ReRoot(page, "old", "new");
-			Assert.Equal(!enabled, XamlComponentRegistry.TryGet(page, "first", out _));
-			Assert.Equal(!enabled, XamlComponentRegistry.TryGet(page, "group/second", out _));
-			Assert.Equal(!enabled, XamlComponentRegistry.TryGet(page, "old/fourth", out _));
-			Assert.Equal(enabled, XamlComponentRegistry.TryGet(page, "new/fourth", out _));
-			Assert.True(XamlComponentRegistry.TryGet(page, "third", out _));
-
-			XamlComponentRegistry.Unregister(page);
-			Assert.Equal(!enabled, XamlComponentRegistry.TryGet(page, "third", out _));
-		}
-		finally
-		{
-			AppContext.SetSwitch(switchName, true);
-			XamlComponentRegistry.Unregister(page);
-			AppContext.SetSwitch(switchName, previous);
-		}
-	}
 
 	[Fact]
 	public void TryGet_AfterRegister_ReturnsComponent()
