@@ -51,6 +51,9 @@ public static class DatePickerExtensions
 		platformDatePicker.UpdateDate(datePicker);
 	}
 
+	internal static void UpdateTextColor(this UIDatePicker picker, IDatePicker datePicker) =>
+		picker.SetValueForKey(datePicker.TextColor?.ToPlatform() ?? UIColor.Label, new NSString("textColor"));
+
 	public static void UpdateDate(this UIDatePicker picker, IDatePicker datePicker)
 	{
 		if (picker is not null)
