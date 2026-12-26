@@ -18,6 +18,23 @@ namespace Microsoft.Maui.DeviceTests
 	{
 		const int TopInset = 100;
 
+		[Fact]
+		public Task RealScreenSizeMatchesDisplayMetrics() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiProgram.DefaultContext;
+				var display = context.GetActivity()?.WindowManager?.DefaultDisplay;
+				Assert.NotNull(display);
+				using var expected = new DisplayMetrics();
+#pragma warning disable CA1422 // Compare with the native API that provides the full display size.
+				display.GetRealMetrics(expected);
+#pragma warning restore CA1422
+
+				var actual = SafeAreaExtensions.GetRealScreenSize(context);
+				Assert.NotNull(actual);
+				Assert.Equal((expected.WidthPixels, expected.HeightPixels), actual.Value);
+			});
+
 		[Theory]
 		[InlineData(0, true, TopInset, false)]
 		[InlineData(1, true, TopInset, false)]

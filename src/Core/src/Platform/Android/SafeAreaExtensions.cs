@@ -366,11 +366,13 @@ internal static class SafeAreaExtensions
 		if (context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>()?.DefaultDisplay is not { } display)
 			return null;
 
-		using var metrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-		display.GetRealMetrics(metrics);
-#pragma warning restore CA1422
-		return (metrics.WidthPixels, metrics.HeightPixels);
+		return GetRealScreenSize(display);
+	}
+
+	internal static (int Width, int Height) GetRealScreenSize(Display display)
+	{
+		var size = PlatformInterop.GetDisplayRealSize(display);
+		return ((int)(size >> 32), (int)(size & 0xffffffffL));
 	}
 
 	internal struct AnimatedSoftInputInsets(WindowInsetsCompat insets, int keyboardBottom, bool isImeOpening)
