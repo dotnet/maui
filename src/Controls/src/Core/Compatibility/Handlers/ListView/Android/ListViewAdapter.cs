@@ -245,20 +245,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (cachingStrategy == ListViewCachingStrategy.RetainElement || convertView == null)
 			{
 				if (_listView.IsGroupingEnabled)
-				{
-#pragma warning disable CS0618 // Type or member is obsolete
-					List<Cell> cells = GetCellsFromPosition(position, 2);
-#pragma warning restore CS0618 // Type or member is obsolete
-					if (cells.Count > 0)
-						cell = cells[0];
-
-					if (cells.Count == 2)
-#pragma warning disable CS0618 // Type or member is obsolete
-#pragma warning disable CS0618 // Type or member is obsolete
-						nextCellIsHeader = cells[1].GetIsGroupHeader<ItemsView<Cell>, Cell>();
-#pragma warning restore CS0618 // Type or member is obsolete
-#pragma warning restore CS0618 // Type or member is obsolete
-				}
+					cell = GetCellFromPosition(position, out nextCellIsHeader);
 
 				if (cell == null)
 				{
@@ -536,7 +523,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		protected override Cell GetCellForPosition(int position)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			return GetCellsFromPosition(position, 1).FirstOrDefault();
+			return GetCellFromPosition(position, out _);
 		}
 
 		protected override void HandleItemClick(AdapterView parent, AView view, int position, long id)
@@ -599,72 +586,60 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			view?.Handler?.DisconnectHandler();
 		}
 
+		/// <summary>
+		/// Returns the cell displayed at the adapter <paramref name="position"/> (a group header or an item),
+		/// or <see langword="null"/> when the position is out of range.
+		/// </summary>
+		/// <remarks>
+		/// <paramref name="nextCellIsHeader"/> is computed from the group structure, so the next row is never
+		/// materialized. With <see cref="ListViewCachingStrategy.RecycleElement"/> that would inflate (and
+		/// parent to the ListView) a template that is immediately discarded.
+		/// </remarks>
 		// TODO: We can optimize this by storing the last position, group index and global index
-		// and increment/decrement from that starting place.	
+		// and increment/decrement from that starting place.
 #pragma warning disable CS0618 // Type or member is obsolete
-		internal List<Cell> GetCellsFromPosition(int position, int take)
+		internal Cell GetCellFromPosition(int position, out bool nextCellIsHeader)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-#pragma warning disable CS0618 // Type or member is obsolete
-			var cells = new List<Cell>(take);
-#pragma warning restore CS0618 // Type or member is obsolete
+			nextCellIsHeader = false;
 			if (position < 0)
-				return cells;
+				return null;
 
 			var templatedItems = TemplatedItemsView.TemplatedItems;
 			var templatedItemsCount = templatedItems.Count;
 			if (!_listView.IsGroupingEnabled)
-			{
-				for (var x = 0; x < take; x++)
-				{
-					if (position + x >= templatedItemsCount)
-						return cells;
+				return position < templatedItemsCount ? templatedItems[position] : null;
 
-					cells.Add(templatedItems[x + position]);
-				}
-
-				return cells;
-			}
-
-			var i = 0;
 			var global = 0;
-			for (; i < templatedItemsCount; i++)
+			for (var i = 0; i < templatedItemsCount; i++)
 			{
 				var group = templatedItems.GetGroup(i);
+				var groupCount = group.Count;
+				var hasNextGroup = i + 1 < templatedItemsCount;
 
-				if (global == position || cells.Count > 0)
+				if (global == position)
 				{
+					nextCellIsHeader = groupCount == 0 && hasNextGroup;
+
 					//Always create a new cell if we are using the RecycleElement strategy
 					var recycleElement = (_listView.CachingStrategy & ListViewCachingStrategy.RecycleElement) != 0;
-					var headerCell = recycleElement ? GetNewGroupHeaderCell(group) : group.HeaderContent;
-					cells.Add(headerCell);
-
-					if (cells.Count == take)
-						return cells;
+					return recycleElement ? GetNewGroupHeaderCell(group) : group.HeaderContent;
 				}
 
+				// Skip the header; position is now at or after the group's first item.
 				global++;
 
-				if (global + group.Count < position)
+				var indexInGroup = position - global;
+				if (indexInGroup < groupCount)
 				{
-					global += group.Count;
-					continue;
+					nextCellIsHeader = indexInGroup == groupCount - 1 && hasNextGroup;
+					return group[indexInGroup];
 				}
 
-				for (var g = 0; g < group.Count; g++)
-				{
-					if (global == position || cells.Count > 0)
-					{
-						cells.Add(group[g]);
-						if (cells.Count == take)
-							return cells;
-					}
-
-					global++;
-				}
+				global += groupCount;
 			}
 
-			return cells;
+			return null;
 		}
 
 		void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
