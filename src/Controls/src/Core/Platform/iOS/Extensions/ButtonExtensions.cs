@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		/// <param name="widthConstraint"></param>
 		/// <param name="heightConstraint"></param>
 		/// <returns>Returns the <see cref="CGRect"/> that contains the button's title.</returns>
-		/// <remarks>The <see cref="NSStringDrawingOptions.UsesDeviceMetrics"/> flag is useful for when there is truncation in the title so we will take the max width of the two bounding rects. The GetBoundingRect method does not always give a great representation of what characters will be visible on the button but will not be needed when the UIButton.Configuration API is implemented. </remarks>
+		/// <remarks>The <see cref="NSStringDrawingOptions.UsesDeviceMetrics"/> flag is useful for when there is truncation in the title so we will take the max width of the two bounding rects. The GetBoundingRect method does not always give a great representation of what characters will be visible on the button.</remarks>
 		internal static CGRect GetTitleBoundingRect(this UIButton platformButton, double widthConstraint, double heightConstraint)
 		{
 			if ((platformButton.CurrentAttributedTitle != null || platformButton.CurrentTitle != null)
@@ -72,11 +72,6 @@ namespace Microsoft.Maui.Controls.Platform
 			platformButton.UpdatePadding(padding);
 		}
 
-		internal static void UpdateContentEdgeInsets(this UIButton platformButton, Button button, Thickness thickness)
-		{
-			platformButton.UpdateContentEdgeInsets(thickness);
-		}
-
 		public static void UpdateContentLayout(this UIButton platformButton, Button button)
 		{
 			(button as IView)?.InvalidateMeasure();
@@ -100,7 +95,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public static void UpdateLineBreakMode(this UIButton nativeButton, Button button)
 		{
-			nativeButton.TitleLabel.LineBreakMode = button.LineBreakMode switch
+			var lineBreakMode = button.LineBreakMode switch
 			{
 				LineBreakMode.NoWrap => UILineBreakMode.Clip,
 				LineBreakMode.WordWrap => UILineBreakMode.WordWrap,
@@ -110,6 +105,16 @@ namespace Microsoft.Maui.Controls.Platform
 				LineBreakMode.MiddleTruncation => UILineBreakMode.MiddleTruncation,
 				_ => throw new ArgumentOutOfRangeException()
 			};
+
+			nativeButton.TitleLabel.LineBreakMode = lineBreakMode;
+
+			// Buttons with a UIButtonConfiguration ignore TitleLabel.LineBreakMode
+			if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+				&& nativeButton.Configuration is { } config && config.TitleLineBreakMode != lineBreakMode)
+			{
+				config.TitleLineBreakMode = lineBreakMode;
+				nativeButton.Configuration = config;
+			}
 		}
 	}
 }

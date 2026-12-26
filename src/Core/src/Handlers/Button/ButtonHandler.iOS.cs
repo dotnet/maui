@@ -18,7 +18,10 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIButton CreatePlatformView()
 		{
-			var button = new UIButton(UIButtonType.System);
+			var button = new UIButton(UIButtonType.System)
+			{
+				Configuration = ButtonExtensions.CreateDefaultConfiguration()
+			};
 			SetControlPropertiesFromProxy(button);
 			return button;
 		}

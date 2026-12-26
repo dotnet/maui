@@ -60,6 +60,42 @@ namespace Microsoft.Maui.DeviceTests
 		UIButton GetPlatformImageButton(ImageButtonHandler imageButtonHandler) =>
 			imageButtonHandler.PlatformView;
 
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight, FlowDirection.RightToLeft)]
+		[InlineData(FlowDirection.RightToLeft, FlowDirection.LeftToRight)]
+		public async Task ImageFrameKeepsPhysicalPaddingWhenFlowDirectionChanges(FlowDirection initialDirection, FlowDirection updatedDirection)
+		{
+			var imageButton = new ImageButton
+			{
+				Padding = new Thickness(20, 0, 4, 0),
+				FlowDirection = initialDirection
+			};
+			var handler = await CreateHandlerAsync(imageButton);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformButton = GetPlatformImageButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				platformButton.SetImage(image, UIControlState.Normal);
+				platformButton.Frame = new CGRect(0, 0, 100, 50);
+
+				AssertFrame(initialDirection);
+				imageButton.FlowDirection = updatedDirection;
+				AssertFrame(updatedDirection);
+
+				void AssertFrame(FlowDirection direction)
+				{
+					platformButton.SetNeedsLayout();
+					platformButton.LayoutIfNeeded();
+					Assert.Equal(direction == FlowDirection.RightToLeft
+						? UIUserInterfaceLayoutDirection.RightToLeft
+						: UIUserInterfaceLayoutDirection.LeftToRight, platformButton.EffectiveUserInterfaceLayoutDirection);
+					Assert.Equal(new CGRect(20, 0, 76, 50), platformButton.ImageView.Frame);
+				}
+			});
+		}
+
 		UIColor GetNativeStrokeColor(ImageButtonHandler imageButtonHandler)
 		{
 			var platformButton = GetPlatformImageButton(imageButtonHandler);
@@ -78,10 +114,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#pragma warning disable CA1416, CA1422
-		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler) =>
-			GetPlatformImageButton(imageButtonHandler).ContentEdgeInsets;
-#pragma warning restore CA1416, CA1422
+		UIEdgeInsets GetNativePadding(ImageButtonHandler imageButtonHandler)
+		{
+			var insets = GetPlatformImageButton(imageButtonHandler).Configuration.ContentInsets;
+			return new UIEdgeInsets(insets.Top, insets.Leading, insets.Bottom, insets.Trailing);
+		}
 
 		bool ImageSourceLoaded(ImageButtonHandler imageButtonHandler) =>
 			imageButtonHandler.PlatformView.ImageView.Image != null;

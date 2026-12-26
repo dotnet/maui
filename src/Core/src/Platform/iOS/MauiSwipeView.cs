@@ -464,29 +464,16 @@ namespace Microsoft.Maui.Platform
 
 		static void UpdateSwipeItemInsets(UIButton button, float spacing = 0.0f)
 		{
-			if (button.ImageView?.Image == null)
+			if (button.CurrentImage is null)
 				return;
 
 			button.ContentMode = UIViewContentMode.Center;
-			button.ImageView.ContentMode = UIViewContentMode.ScaleAspectFit;
 
-			var imageSize = button.ImageView.Image.Size;
+			if (button.ImageView is not null)
+				button.ImageView.ContentMode = UIViewContentMode.ScaleAspectFit;
 
-			var titleEdgeInsets = new UIEdgeInsets(spacing, -imageSize.Width, -imageSize.Height, 0.0f);
-#pragma warning disable CA1416 // TODO: 'TitleEdgeInsets', 'ImageEdgeInsets' has [UnsupportedOSPlatform("ios15.0")]
-#pragma warning disable CA1422 // Validate platform compatibility
-			button.TitleEdgeInsets = titleEdgeInsets;
-
-
-			var labelString = button.TitleLabel.Text ?? string.Empty;
-
-#pragma warning disable BI1234 // Type or member is obsolete, unsupported from version 7.0
-			var titleSize = !string.IsNullOrEmpty(labelString) ? labelString.StringSize(button.TitleLabel.Font) : CGSize.Empty;
-#pragma warning restore BI1234 // Type or member is obsolete
-			var imageEdgeInsets = new UIEdgeInsets(-(titleSize.Height + spacing), 0.0f, 0.0f, -titleSize.Width);
-			button.ImageEdgeInsets = imageEdgeInsets;
-#pragma warning restore CA1422 // Validate platform compatibility
-#pragma warning restore CA1416
+			// Place the image above the title.
+			button.UpdateContentLayout(Thickness.Zero, NSDirectionalRectEdge.Top, spacing);
 		}
 
 		void HandleTouchInteractions(GestureStatus status, CGPoint point)

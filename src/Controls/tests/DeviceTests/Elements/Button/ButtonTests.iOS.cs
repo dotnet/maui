@@ -224,6 +224,129 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task BitmapButtonPreservesTemplateImageWhenMeasuredBeforeNativeLayout()
+		{
+			var button = new Button { Padding = 0 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(100, 50));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 100, 50)));
+				using var original = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				using var template = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+				nativeButton.Frame = new CGRect(0, 0, 120, 70);
+				nativeButton.SetImage(original, UIControlState.Normal);
+				nativeButton.LayoutIfNeeded();
+				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, nativeButton.ImageView.Image?.RenderingMode);
+
+				nativeButton.SetImage(template, UIControlState.Normal);
+				((ICrossPlatformLayout)button).CrossPlatformMeasure(60, 60);
+
+				var resized = nativeButton.ImageView.Image;
+				Assert.NotNull(resized);
+				Assert.InRange((double)resized.Size.Width, 59.9, 60.1);
+				Assert.Equal(UIImageRenderingMode.AlwaysTemplate, resized.RenderingMode);
+			});
+		}
+
+		[Fact]
+		public async Task ButtonDoesNotDrawAnImageWhenArrangedAtZeroSize()
+		{
+			var button = new Button { Padding = 0 };
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int hostSize = 160;
+				var nativeButton = GetPlatformButton(handler);
+				nativeButton.ClipsToBounds = false;
+				var layout = (ICrossPlatformLayout)button;
+				using var host = new UIView(new CGRect(0, 0, hostSize, hostSize)) { BackgroundColor = UIColor.White };
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(40, 40));
+				using var image = renderer.CreateImage(context =>
+				{
+					context.CGContext.SetFillColor(UIColor.Red.CGColor);
+					context.CGContext.FillRect(new CGRect(0, 0, 40, 40));
+				});
+				using var original = image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				nativeButton.SetImage(original, UIControlState.Normal);
+				host.AddSubview(nativeButton);
+
+				var visibleFrame = new CGRect(40, 40, 80, 80);
+				Arrange(visibleFrame);
+				Assert.True(ContainsRed());
+
+				foreach (var collapsedFrame in new[] { new CGRect(80, 80, 0, 0), new CGRect(80, 40, 0, 80), new CGRect(40, 80, 80, 0) })
+				{
+					Arrange(collapsedFrame);
+					Assert.True(nativeButton.ClipsToBounds);
+					Assert.False(ContainsRed(), $"The image is visible at {collapsedFrame}.");
+
+					Arrange(visibleFrame);
+					Assert.False(nativeButton.ClipsToBounds);
+					Assert.True(ContainsRed());
+				}
+
+				bool ContainsRed()
+				{
+					const int bytesPerPixel = 4;
+					var pixels = new byte[hostSize * hostSize * bytesPerPixel];
+					using var colorSpace = CGColorSpace.CreateDeviceRGB();
+					using var context = new CGBitmapContext(pixels, hostSize, hostSize, 8, hostSize * bytesPerPixel,
+						colorSpace, CGBitmapFlags.ByteOrder32Big | CGBitmapFlags.PremultipliedLast);
+					host.Layer.RenderInContext(context);
+
+					for (int i = 0; i < pixels.Length; i += bytesPerPixel)
+					{
+						if (pixels[i] == 255 && pixels[i + 1] == 0 && pixels[i + 2] == 0 && pixels[i + 3] == 255)
+							return true;
+					}
+
+					return false;
+				}
+
+				void Arrange(CGRect frame)
+				{
+					nativeButton.Frame = frame;
+					layout.CrossPlatformArrange(new Rect(frame.X, frame.Y, frame.Width, frame.Height));
+					nativeButton.LayoutIfNeeded();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(Button.ButtonContentLayout.ImagePosition.Top)]
+		[InlineData(Button.ButtonContentLayout.ImagePosition.Bottom)]
+		public async Task StackedButtonTitleWrapsWithinHorizontalPadding(Button.ButtonContentLayout.ImagePosition imagePosition)
+		{
+			var button = new Button
+			{
+				Text = "Alpha Bravo",
+				FontSize = 16,
+				FontAutoScalingEnabled = false,
+				LineBreakMode = LineBreakMode.WordWrap,
+				Padding = 0,
+				ContentLayout = new Button.ButtonContentLayout(imagePosition, 4)
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var nativeButton = GetPlatformButton(handler);
+				using var renderer = new UIGraphicsImageRenderer(new CGSize(12, 12));
+				using var image = renderer.CreateImage(context => context.CGContext.FillRect(new CGRect(0, 0, 12, 12)));
+				nativeButton.SetImage(image, UIControlState.Normal);
+
+				var layout = (ICrossPlatformLayout)button;
+				var wide = layout.CrossPlatformMeasure(120, 100);
+				var narrow = layout.CrossPlatformMeasure(70, 100);
+				Assert.True(narrow.Height > wide.Height);
+
+				button.Padding = new Thickness(25, 0);
+				Assert.Equal(narrow.Height, layout.CrossPlatformMeasure(120, 100).Height);
+			});
+		}
+
 		[Theory]
 		[InlineData(-1, 16)]
 		[InlineData(28, 20)]

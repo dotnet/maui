@@ -23,10 +23,8 @@ namespace Microsoft.Maui.Handlers
 
 		protected override UIButton CreatePlatformView()
 		{
-			var platformView = new UIButton(UIButtonType.System)
-			{
-				ClipsToBounds = true
-			};
+			var platformView = MauiImageButton.Create();
+			platformView.ClipsToBounds = true;
 
 			return platformView;
 		}

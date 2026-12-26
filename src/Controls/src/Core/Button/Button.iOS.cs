@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls
 	{
 		CGImage _originalCGImage = null;
 		CGSize _originalImageSize = CGSize.Empty;
+		bool _clipsEmptyBounds;
 
 		// Keep measure-time resizing for buttons outside the minimum-size font icon fix.
 		bool FitsFontImageDuringArrange =>
@@ -54,35 +55,10 @@ namespace Microsoft.Maui.Controls
 			if (padding.IsNaN)
 				padding = ButtonHandler.DefaultPadding;
 
-			var image = platformButton.CurrentImage;
+			var image = GetLayoutImage(platformButton);
 			var hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
 
-			// We can use the ContentEdgeInsets to provide space for the border.
-			// If the image is on the left or right, we can also incorporate the padding and spacing in the ContentEdgeInsets so that the title does not try to use that extra space.
-			var contentEdgeInsets = new Thickness(borderWidth);
-			if (image is not null && hasTitle
-				&& (layout.Position == ButtonContentLayout.ImagePosition.Left || layout.Position == ButtonContentLayout.ImagePosition.Right))
-			{
-				contentEdgeInsets.Left += (nfloat)padding.Left + layout.Spacing / 2;
-				contentEdgeInsets.Right += (nfloat)padding.Right + layout.Spacing / 2;
-				contentEdgeInsets.Top += (nfloat)padding.Top;
-				contentEdgeInsets.Bottom += (nfloat)padding.Bottom;
-			}
-			else if (image is not null && hasTitle
-				&& (layout.Position == ButtonContentLayout.ImagePosition.Top || layout.Position == ButtonContentLayout.ImagePosition.Bottom))
-			{
-				// in this scenario, we won't add the Left and Right padding to the ContentEdgeInsets because the button will use that space before moving the image and title
-				contentEdgeInsets.Top += (nfloat)padding.Top + layout.Spacing / 2;
-				contentEdgeInsets.Bottom += (nfloat)padding.Bottom + layout.Spacing / 2;
-			}
-			else if (image is null || !hasTitle)
-			{
-				contentEdgeInsets.Left += (nfloat)padding.Left;
-				contentEdgeInsets.Right += (nfloat)padding.Right;
-				contentEdgeInsets.Top += (nfloat)padding.Top;
-				contentEdgeInsets.Bottom += (nfloat)padding.Bottom;
-			}
-			platformButton.UpdateContentEdgeInsets(button, contentEdgeInsets);
+			UpdateContentLayout(platformButton, layout, padding, borderWidth, image is not null && hasTitle);
 
 			CGSize? imageSize;
 			if (FitsFontImageDuringArrange)
@@ -98,7 +74,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (ResizeImageDuringMeasure(platformButton, image, padding, layout, borderWidth, hasTitle, widthConstraint, heightConstraint))
 				{
-					image = platformButton.CurrentImage;
+					image = GetLayoutImage(platformButton);
 				}
 
 				imageSize = image?.Size;
@@ -173,121 +149,77 @@ namespace Microsoft.Maui.Controls
 			// has been disconnected. Guard against accessing a null PlatformView.
 			if (Handler?.PlatformView is UIButton platformButton)
 			{
-				LayoutButton(platformButton, this, bounds, actualSize);
+				LayoutButton(platformButton, this, actualSize);
 			}
 
 			return new Size(bounds.Width, bounds.Height);
 		}
 
 		/// <summary>
-		/// Calculate and layout the image and title insets of the UIButton.
+		/// Layout the image and title of the UIButton.
 		/// </summary>
 		/// <param name="platformButton"></param>
 		/// <param name="button"></param>
-		/// <param name="size"></param>
 		/// <param name="actualSize"></param>
-		/// <remarks>TitleEdgeInsets and ImageEdgeInsets are deprecated in iOS 15. The layout process will change with UIButton.Configuration API in the future.</remarks>
-		void LayoutButton(UIButton platformButton, Button button, Rect size, Size actualSize)
+		void LayoutButton(UIButton platformButton, Button button, Size actualSize)
 		{
 			if (platformButton is null)
 			{
 				return;
 			}
 
+			if (actualSize.Width <= 0 || actualSize.Height <= 0)
+			{
+				// UIKit can retain the configured content's frames when the button collapses to zero.
+				if (!platformButton.ClipsToBounds)
+				{
+					platformButton.ClipsToBounds = true;
+					_clipsEmptyBounds = true;
+				}
+				return;
+			}
+
+			RestoreContentClipping(platformButton);
+
 			var layout = button.ContentLayout;
-			var spacing = (nfloat)layout.Spacing;
 			var borderWidth = button.BorderWidth < 0 ? 0 : button.BorderWidth;
 
-			var imageInsets = new UIEdgeInsets();
-			var titleInsets = new UIEdgeInsets();
-
-			var image = platformButton.CurrentImage;
+			var image = GetLayoutImage(platformButton);
 			var hasTitle = !string.IsNullOrEmpty(platformButton.CurrentTitle);
 			var padding = button.Padding;
 			if (padding.IsNaN)
 				padding = ButtonHandler.DefaultPadding;
 
-			var arrangedImageSize = image?.Size;
 			if (image is not null && FitsFontImageDuringArrange &&
 				GetFittedImageSize(image, padding, layout, borderWidth, hasTitle, actualSize.Width, actualSize.Height) is { } targetSize)
 			{
-				arrangedImageSize = ApplyFittedImageSize(platformButton, image, targetSize);
+				ApplyFittedImageSize(platformButton, image, targetSize);
 			}
 
-			if (arrangedImageSize is { } imageSize && hasTitle)
+			UpdateContentLayout(platformButton, layout, padding, borderWidth, image is not null && hasTitle);
+		}
+
+		/// <summary>
+		/// Updates the <see cref="UIButtonConfiguration"/> so UIKit positions the image and title based on the <see cref="ContentLayout"/>.
+		/// </summary>
+		static void UpdateContentLayout(UIButton platformButton, ButtonContentLayout layout, Thickness padding, double borderWidth, bool hasImageAndTitle)
+		{
+			// The border is drawn on the layer, inside the bounds of the button, so it must be included in the content insets.
+			var insets = new Thickness(
+				padding.Left + borderWidth,
+				padding.Top + borderWidth,
+				padding.Right + borderWidth,
+				padding.Bottom + borderWidth);
+
+			var imagePlacement = layout.Position switch
 			{
-				var titleRect = ComputeTitleRect(platformButton, button, imageSize, size.Width, size.Height, borderWidth, padding);
+				ButtonContentLayout.ImagePosition.Top => NSDirectionalRectEdge.Top,
+				ButtonContentLayout.ImagePosition.Bottom => NSDirectionalRectEdge.Bottom,
+				ButtonContentLayout.ImagePosition.Right => NSDirectionalRectEdge.Trailing,
+				_ => NSDirectionalRectEdge.Leading,
+			};
 
-				var titleWidth = titleRect.Width;
-				var titleHeight = titleRect.Height;
-				var imageWidth = imageSize.Width;
-				var imageHeight = imageSize.Height;
-				var sharedSpacing = spacing / 2;
-				var direction = ((IVisualElementController)button).EffectiveFlowDirection.IsRightToLeft() ? -1 : 1;
-
-				// These are just used to shift the image and title to center
-				// Which makes the later math easier to follow				
-				if (layout.Position == ButtonContentLayout.ImagePosition.Left || layout.Position == ButtonContentLayout.ImagePosition.Right)
-				{
-					imageInsets.Left += direction * (titleWidth / 2);
-					imageInsets.Right -= direction * (titleWidth / 2);
-					titleInsets.Left -= direction * (imageWidth / 2);
-					titleInsets.Right += direction * (imageWidth / 2);
-				}
-
-				if (layout.Position == ButtonContentLayout.ImagePosition.Top)
-				{
-					imageInsets.Top -= (titleHeight / 2) + sharedSpacing;
-					imageInsets.Bottom += (titleHeight / 2) + sharedSpacing;
-					imageInsets.Left += (float)(((size.Width - imageWidth) / 2) - borderWidth);
-					imageInsets.Right += (float)(((size.Width - imageWidth) / 2) - borderWidth);
-
-					titleInsets.Top += (imageHeight / 2) + sharedSpacing;
-					titleInsets.Bottom -= (imageHeight / 2) + sharedSpacing;
-					titleInsets.Left -= (nfloat)(imageWidth - padding.Left);
-					titleInsets.Right += (nfloat)padding.Right;
-				}
-				else if (layout.Position == ButtonContentLayout.ImagePosition.Bottom)
-				{
-					imageInsets.Top += (titleHeight / 2) + sharedSpacing;
-					imageInsets.Bottom -= (titleHeight / 2) + sharedSpacing;
-					imageInsets.Left += (float)(((size.Width - imageWidth) / 2) - borderWidth);
-					imageInsets.Right += (float)(((size.Width - imageWidth) / 2) - borderWidth);
-
-					titleInsets.Top -= (imageHeight / 2) + sharedSpacing;
-					titleInsets.Bottom += (imageHeight / 2) + sharedSpacing;
-
-					titleInsets.Left -= (nfloat)(imageWidth - padding.Left);
-					titleInsets.Right += (nfloat)padding.Right;
-
-				}
-				else if (layout.Position == ButtonContentLayout.ImagePosition.Left)
-				{
-					imageInsets.Left -= direction * ((titleWidth / 2) + sharedSpacing);
-					imageInsets.Right += direction * ((titleWidth / 2) + sharedSpacing);
-
-					titleInsets.Left += direction * ((imageWidth / 2) + sharedSpacing);
-					titleInsets.Right -= direction * ((imageWidth / 2) + sharedSpacing);
-
-				}
-				else if (layout.Position == ButtonContentLayout.ImagePosition.Right)
-				{
-					imageInsets.Left += direction * ((titleWidth / 2) + sharedSpacing);
-					imageInsets.Right -= direction * ((titleWidth / 2) + sharedSpacing);
-
-					titleInsets.Left -= direction * ((imageWidth / 2) + sharedSpacing);
-					titleInsets.Right += direction * ((imageWidth / 2) + sharedSpacing);
-				}
-			}
-
-#pragma warning disable CA1416, CA1422
-			if (platformButton.ImageEdgeInsets != imageInsets ||
-				platformButton.TitleEdgeInsets != titleInsets)
-			{
-				platformButton.ImageEdgeInsets = imageInsets;
-				platformButton.TitleEdgeInsets = titleInsets;
-			}
-#pragma warning restore CA1416, CA1422
+			platformButton.UpdateContentLayout(insets, imagePlacement, hasImageAndTitle ? layout.Spacing : 0);
 		}
 
 		/// <summary>
@@ -308,34 +240,22 @@ namespace Microsoft.Maui.Controls
 				return CGRect.Empty;
 			}
 
-			var titleWidthConstraint = widthConstraint - ((nfloat)borderWidth * 2);
+			var titleWidthConstraint = widthConstraint - borderWidth * 2 - padding.HorizontalThickness;
 			var titleHeightConstraint = heightConstraint - ((nfloat)borderWidth * 2);
+			var layout = button.ContentLayout;
+			var isHorizontal = layout.Position is ButtonContentLayout.ImagePosition.Left or ButtonContentLayout.ImagePosition.Right;
 
-			if (imageSize is { } image && titleWidthConstraint != double.PositiveInfinity
-			&& (button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right))
+			if (imageSize is { } image && isHorizontal && titleWidthConstraint != double.PositiveInfinity)
 			{
-				// In non-UIButtonConfiguration setups, the title will always be truncated by the image's width
-				// even when the image is on top or bottom.
-				titleWidthConstraint -= image.Width;
-			}
-
-			if (imageSize is not null && button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right)
-			{
-				titleWidthConstraint -= (nfloat)(button.ContentLayout.Spacing + padding.Left + padding.Right);
-			}
-
-			else if (imageSize is null)
-			{
-				titleWidthConstraint -= (nfloat)(padding.Left + padding.Right);
+				// The image is placed beside the title, so it reduces the width available to the title.
+				titleWidthConstraint -= image.Width + layout.Spacing;
 			}
 
 			var titleRect = platformButton.GetTitleBoundingRect(titleWidthConstraint, titleHeightConstraint);
 
 			var currentTitleText = platformButton.CurrentTitle;
 
-			// We will only do this for buttons with image on left and right because the left and right padding are handled differently
-			// when the image is on the top or bottom
-			if (currentTitleText.Length > 0 && button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Left || button.ContentLayout.Position == ButtonContentLayout.ImagePosition.Right)
+			if (isHorizontal && currentTitleText.Length > 0)
 			{
 				// Measure the width of the first character in the string using the same font as the TitleLabel. If a character cannot fit in the titleRect, let's use a zero size.
 				var minimumCharacterWidth = new Foundation.NSString(currentTitleText.Substring(0, 1)).GetSizeUsingAttributes(new UIStringAttributes { Font = platformButton.TitleLabel.Font });
@@ -371,6 +291,15 @@ namespace Microsoft.Maui.Controls
 			}
 
 			return (horizontalSpace, verticalSpace);
+		}
+
+		static UIImage GetLayoutImage(UIButton platformButton)
+		{
+			// A configured button may still report its previously rendered image after SetImage.
+			var state = platformButton.State;
+			return platformButton.ImageForState(state) ??
+				(state == UIControlState.Normal ? null : platformButton.ImageForState(UIControlState.Normal)) ??
+				platformButton.CurrentImage;
 		}
 
 		bool ResizeImageDuringMeasure(UIButton platformButton, UIImage image, Thickness padding, ButtonContentLayout layout, double borderWidth, bool hasTitle, double widthConstraint, double heightConstraint)
@@ -449,6 +378,13 @@ namespace Microsoft.Maui.Controls
 					resizedImage = resizedImage?.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
 
 				platformButton.SetImage(resizedImage, UIControlState.Normal);
+				if (resizedImage?.RenderingMode == UIImageRenderingMode.AlwaysTemplate)
+				{
+					// Publish the resized template before SizeChanged observers read the native image view.
+					platformButton.ApplyPendingConfigurationUpdate();
+					platformButton.LayoutIfNeeded();
+				}
+
 				return true;
 			}
 			catch (Exception)
@@ -484,8 +420,20 @@ namespace Microsoft.Maui.Controls
 			handler.PlatformView?.UpdateContentLayout(button);
 		}
 
+		void RestoreContentClipping(UIButton platformButton)
+		{
+			if (_clipsEmptyBounds)
+			{
+				platformButton.ClipsToBounds = false;
+				_clipsEmptyBounds = false;
+			}
+		}
+
 		private protected override void OnHandlerChangingCore(HandlerChangingEventArgs args)
 		{
+			if (args.OldHandler?.PlatformView is UIButton platformButton)
+				RestoreContentClipping(platformButton);
+
 			base.OnHandlerChangingCore(args);
 			_originalImageSize = CGSize.Empty;
 			_originalCGImage = null;

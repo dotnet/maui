@@ -32,10 +32,18 @@ namespace Microsoft.Maui.Handlers
 			var swipeItemButton = new SwipeItemButton
 			{
 				RestorationIdentifier = VirtualView.Text,
-				UserInteractionEnabled = false
+				UserInteractionEnabled = false,
+				Configuration = CreateSwipeItemConfiguration()
 			};
 
 			return swipeItemButton;
+		}
+
+		static UIButtonConfiguration CreateSwipeItemConfiguration()
+		{
+			var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 0, 0, 0);
+			return configuration;
 		}
 
 		protected override void ConnectHandler(UIButton platformView)

@@ -391,20 +391,40 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		UIButton GetButton(MenuItem item)
 		{
-			var button = new UIButton(new RectangleF(0, 0, 1, 1));
-
-			if (!item.IsDestructive)
-				button.SetBackgroundImage(NormalBackground, UIControlState.Normal);
-			else
-				button.SetBackgroundImage(DestructiveBackground, UIControlState.Normal);
-
-			button.SetTitle(item.Text, UIControlState.Normal);
-
-#pragma warning disable CA1416, CA1422 // TODO: 'UIButton.TitleEdgeInsets' is unsupported on: 'ios' 15.0 and later
-			button.TitleEdgeInsets = new UIEdgeInsets(0, 15, 0, 15);
-#pragma warning restore CA1416, CA1422
+			var button = CreateButton(new RectangleF(0, 0, 1, 1), item.IsDestructive ? DestructiveBackground : NormalBackground, item.Text);
 
 			button.Enabled = item.IsEnabled;
+
+			return button;
+		}
+
+		static UIButton CreateButton(RectangleF frame, UIImage background, string title)
+		{
+			var button = new UIButton(frame);
+
+			// Capture the default title font before the configuration takes over the title appearance.
+			var font = button.TitleLabel.Font;
+
+			var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+			configuration.Title = title;
+			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 15, 0, 15);
+			configuration.BaseForegroundColor = UIColor.White;
+			configuration.TitleTextAttributesTransformer = (attributes) =>
+			{
+				var updatedAttributes = new UIStringAttributes((NSMutableDictionary)attributes.MutableCopy()) { Font = font };
+				return updatedAttributes.Dictionary;
+			};
+
+			var backgroundConfiguration = configuration.Background;
+			backgroundConfiguration.Image = background;
+			backgroundConfiguration.ImageContentMode = UIViewContentMode.ScaleToFill;
+			backgroundConfiguration.CornerRadius = 0;
+			configuration.Background = backgroundConfiguration;
+
+			button.Configuration = configuration;
+
+			// Apply the configuration now so the TitleLabel can be measured before the button is laid out.
+			button.UpdateConfiguration();
 
 			return button;
 		}
@@ -576,12 +596,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					resize = true;
 				}
 
-				var button = new UIButton(new RectangleF(0, 0, largestWidth, height));
-				button.SetBackgroundImage(NormalBackground, UIControlState.Normal);
-#pragma warning disable CA1416, CA1422 // TODO: 'UIButton.TitleEdgeInsets' is unsupported on: 'ios' 15.0 and later
-				button.TitleEdgeInsets = new UIEdgeInsets(0, 15, 0, 15);
-#pragma warning restore CA1416, CA1422
-				button.SetTitle(StringResources.More, UIControlState.Normal);
+				var button = CreateButton(new RectangleF(0, 0, largestWidth, height), NormalBackground, StringResources.More);
 
 				var moreWidth = button.TitleLabel.SizeThatFits(new SizeF(width, height)).Width + 30;
 				if (moreWidth > largestWidth)
