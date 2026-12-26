@@ -49,6 +49,7 @@ namespace Microsoft.Maui.Devices.Sensors
 		}
 
 		public readonly Action<AccelerometerData> ChangeHandler;
+		readonly float[] values = new float[3];
 
 		void ISensorEventListener.OnAccuracyChanged(Sensor? sensor, SensorStatus accuracy)
 		{
@@ -56,8 +57,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			var values = e?.Values ?? Array.Empty<float>();
-			if (values.Count < 3)
+			if (e.CopyValues(values, values.Length) == 0)
 				return;
 
 			var data = new AccelerometerData(values[0] / gravity, values[1] / gravity, values[2] / gravity);

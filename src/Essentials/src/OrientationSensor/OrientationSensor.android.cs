@@ -48,6 +48,7 @@ namespace Microsoft.Maui.Devices.Sensors
 		}
 
 		readonly Action<OrientationSensorData> Callback;
+		readonly float[] values = new float[4];
 
 		void ISensorEventListener.OnAccuracyChanged(Sensor? sensor, SensorStatus accuracy)
 		{
@@ -55,21 +56,15 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			var values = e?.Values ?? Array.Empty<float>();
-			if (values.Count < 3)
+			var count = e.CopyValues(values, minimumCount: 3);
+			if (count == 0)
 				return;
-
-			OrientationSensorData? data;
 
 			// Docs: https://developer.android.com/reference/android/hardware/SensorEvent#sensor.type_rotation_vector:
 			// values[3], originally optional, will always be present from SDK Level 18 onwards. values[4] is a new value that has been added in SDK Level 18.
 
-			if (values.Count < 4)
-				data = new OrientationSensorData(values[0], values[1], values[2], -1);
-			else
-				data = new OrientationSensorData(values[0], values[1], values[2], values[3]);
-
-			Callback?.Invoke(data.Value);
+			var data = new OrientationSensorData(values[0], values[1], values[2], count < 4 ? -1 : values[3]);
+			Callback?.Invoke(data);
 		}
 	}
 }
