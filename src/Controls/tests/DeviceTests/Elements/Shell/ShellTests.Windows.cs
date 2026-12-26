@@ -289,6 +289,39 @@ namespace Microsoft.Maui.DeviceTests
 			return parent.Navigation.PushAsync(child, false);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectingTabBarWithoutVisibleTabsDefersNativeSwitch(bool addHiddenTab)
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ContentPage()));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var page = new ContentPage();
+				var tab = new Tab { IsVisible = false, Items = { new ShellContent { Content = page } } };
+				var bar = new TabBar();
+				if (addHiddenTab)
+					bar.Items.Add(tab);
+
+				var originalContent = handler.PlatformView.Content;
+				Assert.NotNull(originalContent);
+				shell.Items.Add(bar);
+				shell.CurrentItem = bar;
+				Assert.Same(bar, shell.CurrentItem);
+				Assert.Same(originalContent, handler.PlatformView.Content);
+				Assert.Null(bar.Handler);
+
+				if (!addHiddenTab)
+					bar.Items.Add(tab);
+				tab.IsVisible = true;
+
+				Assert.Same(page, shell.CurrentPage);
+				await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+			});
+		}
+
 		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{

@@ -28,6 +28,8 @@ namespace Microsoft.Maui.Controls.Platform
 		IMauiContext MauiContext => Element.Handler.MauiContext;
 		ShellSplitView _shellSplitView;
 		Brush _flyoutBackdrop;
+		ShellItem _pendingShellItem;
+		EventHandler _pendingShellItemChanged;
 
 		public ShellView()
 		{
@@ -73,6 +75,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			Loaded -= OnLoaded;
 			SelectionChanged -= OnFlyoutSelectionChanged;
+			ClearPendingShellItem();
 			ShellController.RemoveAppearanceObserver(this);
 
 			// The item handler may already be disconnected (its typed PlatformView then throws); this
@@ -252,11 +255,20 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal void SwitchShellItem(ShellItem newItem, bool animate = true)
 		{
+			if (newItem is { CurrentItem: null } && newItem == _pendingShellItem)
+				return;
+
+			ClearPendingShellItem();
+
 			if (newItem is null)
 				throw new InvalidOperationException("Active Shell Item not set. Have you added any Shell Items to your Shell?");
 
 			if (newItem.CurrentItem is null)
-				throw new InvalidOperationException($"Content not found for active {newItem}. Title: {newItem.Title}. Route: {newItem.Route}.");
+			{
+				_pendingShellItem = newItem;
+				ShellController.StructureChanged += _pendingShellItemChanged ??= OnShellStructureChanged;
+				return;
+			}
 
 			UpdateFlyoutSelection(newItem);
 
@@ -264,6 +276,25 @@ namespace Microsoft.Maui.Controls.Platform
 			if (handler.VirtualView != newItem)
 			{
 				handler.SetVirtualView(newItem);
+			}
+		}
+
+		void OnShellStructureChanged(object sender, EventArgs args)
+		{
+			if (_pendingShellItem is { CurrentItem: not null } item &&
+				Element is { } shell && item == shell.CurrentItem)
+			{
+				ClearPendingShellItem();
+				shell.Handler?.UpdateValue(nameof(Shell.CurrentItem));
+			}
+		}
+
+		void ClearPendingShellItem()
+		{
+			if (_pendingShellItem is not null)
+			{
+				ShellController.StructureChanged -= _pendingShellItemChanged;
+				_pendingShellItem = null;
 			}
 		}
 
