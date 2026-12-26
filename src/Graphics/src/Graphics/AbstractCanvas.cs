@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Graphics
 		private readonly Stack<TState> _stateStack = new Stack<TState>();
 
 		private TState _currentState;
-		private Matrix3x2 _baseTransform = Matrix3x2.Identity;
 		private bool _limitStrokeScaling;
 		private float _strokeLimit = 1;
 		private bool _strokeDashPatternDirty;
@@ -97,6 +96,9 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
+				if (_currentState.StrokeSize != size && _currentState.StrokeDashPattern != null)
+					_strokeDashPatternDirty = true;
+
 				_currentState.StrokeSize = size;
 				PlatformStrokeSize = size;
 			}
@@ -122,13 +124,15 @@ namespace Microsoft.Maui.Graphics
 		{
 			set
 			{
-				var dashOffset = value;
-
-				_currentState.StrokeDashOffset = dashOffset;
+				if (_currentState.StrokeDashOffset != value)
+				{
+					_currentState.StrokeDashOffset = value;
+					_strokeDashPatternDirty = true;
+				}
 			}
 		}
 
-		private protected void EnsureStrokePatternSet()
+		private void EnsureStrokePatternSet()
 		{
 			if (_strokeDashPatternDirty)
 			{
@@ -136,12 +140,6 @@ namespace Microsoft.Maui.Graphics
 				_strokeDashPatternDirty = false;
 			}
 		}
-
-		/// <summary>
-		/// Called when the canvas no longer uses <paramref name="state"/>, which was created by its state service.
-		/// The default disposes it; a canvas can override this to reuse states.
-		/// </summary>
-		private protected virtual void ReleaseState(TState state) => state?.Dispose();
 
 		public abstract void ClipRectangle(float x, float y, float width, float height);
 
@@ -219,14 +217,14 @@ namespace Microsoft.Maui.Graphics
 		{
 			while (_stateStack.Count > 0)
 			{
-				ReleaseState(_currentState);
+				_currentState?.Dispose();
 				_currentState = null;
 
 				_currentState = _stateStack.Pop();
 				StateRestored(_currentState);
 			}
 
-			ReleaseState(_currentState);
+			_currentState?.Dispose();
 			_currentState = null;
 
 			_currentState = _stateService.CreateNew(this);
@@ -241,7 +239,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			_strokeDashPatternDirty = true;
 
-			ReleaseState(_currentState);
+			_currentState?.Dispose();
 			_currentState = null;
 
 			if (_stateStack.Count > 0)
@@ -315,35 +313,6 @@ namespace Microsoft.Maui.Graphics
 			_currentState.Transform = transform * _currentState.Transform;
 
 			PlatformConcatenateTransform(transform);
-		}
-
-		/// <inheritdoc/>
-		public void SetTransform(Matrix3x2 transform)
-		{
-			PlatformSetTransform(transform);
-			_currentState.Transform = transform * _baseTransform;
-			_strokeDashPatternDirty = true;
-		}
-
-		/// <inheritdoc/>
-		public void ResetTransform() => SetTransform(Matrix3x2.Identity);
-
-		/// <summary>
-		/// Applies the replacement transform relative to the platform canvas' starting transform.
-		/// </summary>
-		/// <param name="transform">The replacement affine transform.</param>
-		/// <exception cref="NotSupportedException">The canvas does not support replacing the transform.</exception>
-		protected virtual void PlatformSetTransform(Matrix3x2 transform) =>
-			throw new NotSupportedException($"{GetType().Name} does not support {nameof(SetTransform)}.");
-
-		internal void CaptureBaseTransform()
-		{
-			_baseTransform = _currentState.Transform;
-			PlatformCaptureBaseTransform();
-		}
-
-		internal virtual void PlatformCaptureBaseTransform()
-		{
 		}
 
 		public SizeF GetStringSize(string value, IFont font, float fontSize) =>
