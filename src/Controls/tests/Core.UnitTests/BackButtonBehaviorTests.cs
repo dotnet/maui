@@ -7,6 +7,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
+		public void CommandChangesRespectLocalValueOverOneWayBinding(bool usePropertySetter)
+		{
+			var source = new ContentPage();
+			var behavior = new BackButtonBehavior();
+			behavior.SetBinding(BackButtonBehavior.IsEnabledProperty, new Binding(nameof(ContentPage.IsEnabled), source: source));
+			if (usePropertySetter)
+				behavior.IsEnabled = true;
+			else
+				behavior.SetValue(BackButtonBehavior.IsEnabledProperty, true);
+			Assert.True(behavior.IsEnabled);
+
+			bool canExecute = false;
+			var command = new Command(() => { }, () => canExecute);
+			behavior.Command = command;
+			Assert.False(behavior.IsEnabled);
+
+			behavior.ClearValue(BackButtonBehavior.IsEnabledProperty);
+			Assert.False(behavior.IsEnabled);
+			behavior.IsEnabled = true;
+			Assert.False(behavior.IsEnabled);
+
+			source.IsEnabled = false;
+			canExecute = true;
+			command.ChangeCanExecute();
+			Assert.True(behavior.IsEnabled);
+
+			behavior.ClearValue(BackButtonBehavior.IsEnabledProperty);
+			Assert.False(behavior.IsEnabled);
+			source.IsEnabled = true;
+			Assert.True(behavior.IsEnabled);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
 		public void CommandRespectsExplicitEnabledValue(bool bind)
 		{
 			var behavior = new BackButtonBehavior();

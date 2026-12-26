@@ -729,6 +729,9 @@ namespace Microsoft.Maui.Controls
 				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
 				specificity, fromBinding: true, writeBack);
 
+		private protected virtual object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+			=> property.CoerceValue(this, value);
+
 		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default)
 		{
 			if (property == null)
@@ -756,7 +759,7 @@ namespace Microsoft.Maui.Controls
 					_applyingBindingWritebackProperty = null;
 					try
 					{
-						coerced = property.CoerceValue(this, value);
+						coerced = CoerceValueForSet(property, value, specificity);
 					}
 					finally
 					{
@@ -765,7 +768,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					coerced = property.CoerceValue(this, value);
+					coerced = CoerceValueForSet(property, value, specificity);
 				}
 
 				if (writeBack.Binding != null && IsSameValue(property, coerced, value))

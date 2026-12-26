@@ -88,6 +88,7 @@ namespace Microsoft.Maui.Controls
 
 		// Tracks the value explicitly set by the user (default matches IsEnabledProperty default of true).
 		bool _userDefinedIsEnabled = true;
+		bool _localIsEnabled = true;
 		// Tracks the enabled state derived from the command's CanExecute result.
 		bool _commandEnabled = true;
 
@@ -135,10 +136,27 @@ namespace Microsoft.Maui.Controls
 			return BooleanBoxes.Box(behavior._userDefinedIsEnabled && behavior._commandEnabled);
 		}
 
+		private protected override object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+		{
+			if (property == IsEnabledProperty && specificity == SetterSpecificity.ManualValueSetter)
+				_localIsEnabled = (bool)value;
+
+			return base.CoerceValueForSet(property, value, specificity);
+		}
+
 		void ICommandElement.CanExecuteChanged(object sender, EventArgs e)
 		{
 			_commandEnabled = CommandElement.GetCanExecute(this);
 			this.RefreshPropertyValue(IsEnabledProperty, _userDefinedIsEnabled);
+
+			// A one-way binding refresh updates the fallback, not an overriding local value.
+			var context = GetContext(IsEnabledProperty);
+			if (context?.Values.GetSpecificity() == SetterSpecificity.ManualValueSetter &&
+				context.Bindings.GetValue()?.GetRealizedMode(IsEnabledProperty) == BindingMode.OneWay)
+			{
+				SetValueCore(IsEnabledProperty, BooleanBoxes.Box(_localIsEnabled), SetValueFlags.None,
+					SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
+			}
 		}
 
 		WeakCommandSubscription ICommandElement.CleanupTracker { get; set; }
