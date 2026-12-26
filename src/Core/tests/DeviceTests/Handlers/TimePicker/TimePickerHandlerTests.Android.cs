@@ -13,7 +13,7 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TimePickerHandlerTests
 	{
-		[Theory(DisplayName = "IsCustom24HourFormat detects HH patterns correctly")]
+		[Theory(DisplayName = "IsCustom24HourFormat detects 24-hour patterns correctly")]
 		[InlineData("HH:mm", true)]
 		[InlineData("HH:mm:ss", true)]
 		[InlineData("HH.mm", true)]
@@ -21,7 +21,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("hh:mm", false)]
 		[InlineData("hh:mm tt", false)]
 		[InlineData("h:mm", false)]
-		[InlineData("H:mm", false)]
+		[InlineData("H:mm", true)]
+		[InlineData("%H", true)]
+		[InlineData("H:mm:ss", true)]
+		[InlineData("hh:mm 'HH'", false)]
+		[InlineData("hh:mm \"H\"", false)]
+		[InlineData("hh:mm \\H", false)]
 		[InlineData("t", false)]
 		[InlineData("T", false)]
 		[InlineData("", false)]

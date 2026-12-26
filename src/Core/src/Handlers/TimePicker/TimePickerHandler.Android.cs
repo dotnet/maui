@@ -198,10 +198,31 @@ namespace Microsoft.Maui.Handlers
 			HidePickerDialog();
 		}
 
-		// "HH" (uppercase) is the .NET 24-hour specifier; "hh" (lowercase) is 12-hour.
-		// Case-sensitive Ordinal comparison is required to distinguish between them.
-		internal static bool IsCustom24HourFormat(string? format) =>
-			!string.IsNullOrEmpty(format) && format.Contains("HH", StringComparison.Ordinal);
+		internal static bool IsCustom24HourFormat(string? format)
+		{
+			if (string.IsNullOrEmpty(format))
+				return false;
+
+			// A single H and HH both use a 24-hour clock. Ignore escaped and quoted literals.
+			char quote = '\0';
+			for (int i = 0; i < format.Length; i++)
+			{
+				char ch = format[i];
+				if (ch == '\\')
+					i++;
+				else if (quote != '\0')
+				{
+					if (ch == quote)
+						quote = '\0';
+				}
+				else if (ch is '\'' or '"')
+					quote = ch;
+				else if (ch == 'H')
+					return true;
+			}
+
+			return false;
+		}
 
 		bool Use24HourView
 		{

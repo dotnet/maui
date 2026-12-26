@@ -290,8 +290,9 @@ public partial class TimePickerHandler2 : ViewHandler<ITimePicker, MauiMaterialT
         _isUpdatingIsOpen = false;
     }
 
-    bool Use24HourView => VirtualView is not null && (DateFormat.Is24HourFormat(PlatformView?.Context)
-            && VirtualView.Format == "t" || VirtualView.Format == "HH:mm");
+    bool Use24HourView => VirtualView is not null && (VirtualView.Format == "t"
+        ? DateFormat.Is24HourFormat(PlatformView?.Context)
+        : TimePickerHandler.IsCustom24HourFormat(VirtualView.Format));
 }
 
 public class MaterialTimePickerPositiveButtonClickListener : Java.Lang.Object, View.IOnClickListener
