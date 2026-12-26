@@ -60,6 +60,73 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void RepeatedDrawStringReusesTextLayouts()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		using var canvas = new PlatformCanvas { FontSize = 18 };
+
+		var layout = canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out bool ownedByCaller);
+		Assert.False(ownedByCaller);
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("200", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 80, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignOpposite, out _));
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+
+		canvas.FontSize = 19;
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+	}
+
+	[Fact]
+	public void CachedTextLayoutUsesCurrentFontColorSizeAndWidth()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		const int size = 160;
+		using var bitmap = Bitmap.CreateBitmap(size, size, Bitmap.Config.Argb8888);
+		using var nativeCanvas = new Canvas(bitmap);
+		using var uncached = new StateExposingCanvas();
+		using var cached = new PlatformCanvas();
+
+		Compare(14, Colors.Red, 75);
+		Compare(14, Colors.Blue, 75);
+		Compare(14, Colors.Blue, 55);
+		Compare(23, Colors.Blue, 75);
+		Compare(14, Colors.Red, 75);
+		Compare(12.01f, Colors.Red, 75);
+		Compare(12.99f, Colors.Red, 75);
+		Compare(14, Colors.Red, 75, Font.DefaultBold);
+		Compare(14, Colors.Red, 75);
+
+		void Compare(float fontSize, Color color, float width, IFont font = null)
+		{
+			var expected = Render(uncached, fontSize, color, width, font);
+			Assert.Contains(expected, pixel => pixel != Transparent);
+			Assert.Equal(expected, Render(cached, fontSize, color, width, font));
+		}
+
+		int[] Render(PlatformCanvas canvas, float fontSize, Color color, float width, IFont font)
+		{
+			bitmap.EraseColor(global::Android.Graphics.Color.Transparent);
+			canvas.Canvas = nativeCanvas;
+			canvas.Font = font ?? Font.Default;
+			canvas.FontSize = fontSize;
+			canvas.FontColor = color;
+			canvas.DrawString("Text\nעברית", 6, 8, width, 90, HorizontalAlignment.Right, VerticalAlignment.Center);
+			canvas.DrawString("Centered", 80, 125, HorizontalAlignment.Center);
+			canvas.DrawString("Right", 154, 150, HorizontalAlignment.Right);
+			canvas.Canvas = null;
+
+			var pixels = new int[size * size];
+			bitmap.GetPixels(pixels, 0, size, 0, 0, size, size);
+			return pixels;
+		}
+	}
+
+	[Fact]
 	public void ReusedGradientPaintReflectsChangedStopsAndBounds()
 	{
 		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);

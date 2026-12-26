@@ -39,6 +39,10 @@ For built-in Controls shapes, measure repeated draws at the same bounds separate
 that change the geometry or size. The internal drawing path can reuse the measured geometry,
 while public path getters still return mutable paths owned by their callers.
 
+For Android `ICanvas.DrawString`, report repeated labels and changing text or font metrics
+separately. The layout cache trades a bounded number of live Java peers for less transient
+allocation; the retained peer count does not measure how many wrappers were created.
+
 ## Pitfalls that produced wrong conclusions
 
 - **`EnableDiagnostics=true` also enables MAUI XAML diagnostics.** `EnableMauiDiagnostics`
