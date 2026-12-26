@@ -73,6 +73,11 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			MapText(handler, label);
+
+#if ANDROID
+			if (!label.HasFormattedTextSpans)
+				handler.UpdateValue(nameof(TextDecorations));
+#endif
 		}
 
 		static void MapTextOrFormattedText(ILabelHandler handler, Label label)
@@ -133,7 +138,12 @@ namespace Microsoft.Maui.Controls
 		static void MapTextDecorations(ILabelHandler handler, Label label, Action<IElementHandler, IElement> baseMethod)
 		{
 			if (label.HasFormattedTextSpans)
+			{
+				if (!handler.IsConnectingHandler())
+					handler.UpdateValue(nameof(FormattedText));
+
 				return;
+			}
 
 			baseMethod?.Invoke(handler, label);
 		}

@@ -4,6 +4,7 @@ using Android.Text;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.Controls.Internals;
+using PaintFlags = Android.Graphics.PaintFlags;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -16,7 +17,18 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				case TextType.Text:
 					if (label.FormattedText != null)
+					{
+						if (label.HasFormattedTextSpans)
+						{
+							// The spans supply their own decorations; stale view-wide flags would override them.
+							var flags = textView.PaintFlags;
+							var spanFlags = flags & ~(PaintFlags.UnderlineText | PaintFlags.StrikeThruText);
+							if (flags != spanFlags)
+								textView.PaintFlags = spanFlags;
+						}
+
 						textView.TextFormatted = label.ToSpannableString();
+					}
 					else
 						textView.Text = text;
 					break;

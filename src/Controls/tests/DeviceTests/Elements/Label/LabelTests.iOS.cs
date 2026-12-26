@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
 using UIKit;
@@ -141,6 +142,85 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expectedLineHeight, actualLineHeight);
 			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
 			Assert.Equal(expectedTextDecorations, actualTextDecorations);
+		}
+
+		static Label CreateFormattedLabel(TextDecorations textDecorations, Span secondSpan = null)
+		{
+			var formattedString = new FormattedString();
+			formattedString.Spans.Add(new Span { Text = "First span, " });
+			formattedString.Spans.Add(secondSpan ?? new Span { Text = "second span" });
+
+			return new Label
+			{
+				TextDecorations = textDecorations,
+				FormattedText = formattedString
+			};
+		}
+
+		[Theory(DisplayName = "Label TextDecorations Apply To FormattedText Spans")]
+		[InlineData(TextDecorations.Underline)]
+		[InlineData(TextDecorations.Strikethrough)]
+		[InlineData(TextDecorations.None)]
+		public async Task LabelTextDecorationsApplyToFormattedTextSpans(TextDecorations textDecorations)
+		{
+			var label = CreateFormattedLabel(textDecorations);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
+
+			Assert.Equal(textDecorations, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Changing Label TextDecorations Updates FormattedText Spans")]
+		public async Task ChangingLabelTextDecorationsUpdatesFormattedTextSpans()
+		{
+			var label = CreateFormattedLabel(TextDecorations.None);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() =>
+			{
+				label.TextDecorations = TextDecorations.Underline;
+				return GetPlatformTextDecorations(handler);
+			});
+
+			Assert.Equal(TextDecorations.Underline, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Span TextDecorations Override Label TextDecorations")]
+		public async Task SpanTextDecorationsOverrideLabelTextDecorations()
+		{
+			var label = CreateFormattedLabel(TextDecorations.Underline, new Span { Text = "second span", TextDecorations = TextDecorations.None });
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			await InvokeOnMainThreadAsync(() => AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None));
+		}
+
+		[Fact]
+		public async Task ChangingSpanDecorationOverrideUpdatesOnlyThatSpan()
+		{
+			var secondSpan = new Span { Text = "second span" };
+			var label = CreateFormattedLabel(TextDecorations.Underline, secondSpan);
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+
+				secondSpan.TextDecorations = TextDecorations.None;
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None);
+
+				secondSpan.ClearValue(Span.TextDecorationsProperty);
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+			});
+		}
+
+		void AssertSpanUnderlineStyles(LabelHandler handler, NSUnderlineStyle firstStyle, NSUnderlineStyle secondStyle)
+		{
+			var attributedText = GetPlatformLabel(handler).AttributedText;
+			var first = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _);
+			var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
+			Assert.Equal((int)firstStyle, first?.Int32Value ?? 0);
+			Assert.Equal((int)secondStyle, second?.Int32Value ?? 0);
 		}
 	}
 }
