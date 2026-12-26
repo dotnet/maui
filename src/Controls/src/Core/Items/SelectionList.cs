@@ -15,13 +15,25 @@ namespace Microsoft.Maui.Controls
 		readonly IList<object> _internal;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
+		// Unsubscribes _proxy once this list is collected. Only created alongside _proxy, so a SelectionList
+		// that wraps no INotifyCollectionChanged (e.g. the SelectedItems default value) is not finalizable.
+		readonly WeakEventProxyFinalizer _proxyFinalizer;
+		// Snapshot of the selection before the latest change. When we own _internal (no items were passed in),
+		// it can only change through this class, so the snapshot of the initially empty list is created lazily.
 		IList<object> _shadow;
 		bool _externalChange;
 
 		public SelectionList(SelectableItemsView selectableItemsView, IList<object> items = null)
 		{
 			_selectableItemsView = selectableItemsView ?? throw new ArgumentNullException(nameof(selectableItemsView));
-			_internal = items ?? new List<object>();
+
+			if (items is null)
+			{
+				_internal = new List<object>();
+				return;
+			}
+
+			_internal = items;
 			_shadow = Copy();
 
 			// Subscribe via a weak proxy so a long-lived user collection (e.g. an ObservableCollection
@@ -31,13 +43,11 @@ namespace Microsoft.Maui.Controls
 			{
 				_collectionChangedHandler = OnCollectionChanged;
 				_proxy = new WeakNotifyCollectionChangedProxy(incc, _collectionChangedHandler);
+				WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
 			}
 		}
 
-		~SelectionList()
-		{
-			_proxy?.Unsubscribe();
-		}
+		IList<object> Shadow => _shadow ??= new List<object>();
 
 		public object this[int index] { get => _internal[index]; set => _internal[index] = value; }
 
@@ -56,8 +66,8 @@ namespace Microsoft.Maui.Controls
 			_internal.Add(item);
 			_externalChange = false;
 
-			_selectableItemsView.SelectedItemsPropertyChanged(_shadow, _internal);
-			_shadow.Add(item);
+			_selectableItemsView.SelectedItemsPropertyChanged(Shadow, _internal);
+			Shadow.Add(item);
 		}
 
 		public void Clear()
@@ -66,8 +76,8 @@ namespace Microsoft.Maui.Controls
 			_internal.Clear();
 			_externalChange = false;
 
-			_selectableItemsView.SelectedItemsPropertyChanged(_shadow, s_empty);
-			_shadow.Clear();
+			_selectableItemsView.SelectedItemsPropertyChanged(Shadow, s_empty);
+			Shadow.Clear();
 		}
 
 		public bool Contains(object item)
@@ -96,8 +106,8 @@ namespace Microsoft.Maui.Controls
 			_internal.Insert(index, item);
 			_externalChange = false;
 
-			_selectableItemsView.SelectedItemsPropertyChanged(_shadow, _internal);
-			_shadow.Insert(index, item);
+			_selectableItemsView.SelectedItemsPropertyChanged(Shadow, _internal);
+			Shadow.Insert(index, item);
 		}
 
 		public bool Remove(object item)
@@ -108,8 +118,8 @@ namespace Microsoft.Maui.Controls
 
 			if (removed)
 			{
-				_selectableItemsView.SelectedItemsPropertyChanged(_shadow, _internal);
-				_shadow.Remove(item);
+				_selectableItemsView.SelectedItemsPropertyChanged(Shadow, _internal);
+				Shadow.Remove(item);
 			}
 
 			return removed;
@@ -121,8 +131,8 @@ namespace Microsoft.Maui.Controls
 			_internal.RemoveAt(index);
 			_externalChange = false;
 
-			_selectableItemsView.SelectedItemsPropertyChanged(_shadow, _internal);
-			_shadow.RemoveAt(index);
+			_selectableItemsView.SelectedItemsPropertyChanged(Shadow, _internal);
+			Shadow.RemoveAt(index);
 		}
 
 		IEnumerator IEnumerable.GetEnumerator()
@@ -152,7 +162,7 @@ namespace Microsoft.Maui.Controls
 
 			// This change is coming from a bound viewmodel property
 			// Emit a selection change notification, then bring the shadow copy up-to-date
-			_selectableItemsView.SelectedItemsPropertyChanged(_shadow, _internal);
+			_selectableItemsView.SelectedItemsPropertyChanged(Shadow, _internal);
 			_shadow = Copy();
 		}
 	}
