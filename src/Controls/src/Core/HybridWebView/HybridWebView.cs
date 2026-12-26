@@ -41,6 +41,11 @@ namespace Microsoft.Maui.Controls
 			set { SetValue(HybridRootProperty, value); }
 		}
 
+		// Handlers combine these paths to locate assets. Keep explicit nulls on the bindable properties.
+		string? IHybridWebView.DefaultFile => DefaultFile ?? (string)DefaultFileProperty.DefaultValue;
+
+		string? IHybridWebView.HybridRoot => HybridRoot ?? (string)HybridRootProperty.DefaultValue;
+
 		HybridWebViewInvoker? _invoker;
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
