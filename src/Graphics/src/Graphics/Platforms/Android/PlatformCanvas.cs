@@ -104,7 +104,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		StaticLayout GetTextLayout(string text, int width, Layout.Alignment alignment, out bool ownedByCaller)
+		internal StaticLayout GetTextLayout(string text, int width, Layout.Alignment alignment, out bool ownedByCaller)
 		{
 			var paint = CurrentState.FontPaint;
 			if (_isSubclass || text.Length > MaxCachedTextLength || !OperatingSystem.IsAndroidVersionAtLeast(28))

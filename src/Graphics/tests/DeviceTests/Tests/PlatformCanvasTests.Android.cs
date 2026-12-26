@@ -65,33 +65,18 @@ public class PlatformCanvasTests
 		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
 			return;
 
-		using var bitmap = Bitmap.CreateBitmap(100, 48, Bitmap.Config.Argb8888);
-		using var nativeCanvas = new Canvas(bitmap);
-		using var uncached = new StateExposingCanvas { Canvas = nativeCanvas, FontSize = 18 };
-		using var cached = new PlatformCanvas { Canvas = nativeCanvas, FontSize = 18 };
+		using var canvas = new PlatformCanvas { FontSize = 18 };
 
-		var uncachedBytes = Measure(uncached);
-		var cachedBytes = Measure(cached);
-		Assert.InRange(cachedBytes, 0, uncachedBytes / 2 - 1);
+		var layout = canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out bool ownedByCaller);
+		Assert.False(ownedByCaller);
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("200", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 80, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignOpposite, out _));
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
 
-		static long Measure(PlatformCanvas canvas)
-		{
-			for (int i = 0; i < 12; i++)
-				Draw(canvas);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				Draw(canvas);
-			return GC.GetAllocatedBytesForCurrentThread() - before;
-		}
-
-		static void Draw(PlatformCanvas canvas)
-		{
-			canvas.DrawString("100", 3, 20, HorizontalAlignment.Left);
-			canvas.DrawString("200", 3, 24, 90, 20, HorizontalAlignment.Right, VerticalAlignment.Center);
-			canvas.DrawString("300", 50, 40, HorizontalAlignment.Center);
-			canvas.DrawString("400", 97, 40, HorizontalAlignment.Right);
-		}
+		canvas.FontSize = 19;
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
 	}
 
 	[Fact]
