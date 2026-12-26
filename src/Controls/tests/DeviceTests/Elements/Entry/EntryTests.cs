@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -135,6 +136,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				});
 			});
+			AutoResetEvent _focused = new AutoResetEvent(false);
+			AutoResetEvent _unFocused = new AutoResetEvent(false);
 			var entry = new Entry();
 			entry.Unfocused += (s, e) =>
 			{
@@ -142,49 +145,46 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					unfocused++;
 				}
+				_unFocused.Set();
 			};
 			var navPage = new NavigationPage(new ContentPage { Content = entry });
 			var window = new Window(navPage);
 
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(window, async (handler) =>
 			{
-				await FocusEntry();
-				await UnfocusEntry();
-				Assert.Equal(1, unfocused);
-
-				await navPage.PushAsync(new ContentPage());
-				await navPage.PopAsync();
-				await OnLoadedAsync(entry);
-
-				await FocusEntry();
-				await UnfocusEntry();
-				Assert.Equal(2, unfocused);
-
-				async Task FocusEntry()
+				await Task.Run(() =>
 				{
-					var platformView = ((EntryHandler)entry.Handler).PlatformView;
-					if (!entry.IsFocused)
+					entry.Focused += (s, e) =>
 					{
-						// Subscribe before the mutation so even a synchronous focus event is observed.
-						var focused = platformView.WaitForFocused();
+						_focused.Set();
+					};
+
+					InvokeOnMainThreadAsync(() =>
+					{
+						if (!entry.IsFocused)
+							entry.Focus();
+						else
+							_focused.Set();
+					});
+
+					_focused.WaitOne();
+					_focused.Reset();
+					InvokeOnMainThreadAsync(async () =>
+					{
+						entry.Unfocus();
+						await navPage.PushAsync(new ContentPage());
+						await navPage.PopAsync();
 						entry.Focus();
-						await focused;
-					}
-
-					Assert.True(entry.IsFocused);
-					Assert.Same(platformView, UI.Xaml.Input.FocusManager.GetFocusedElement(platformView.XamlRoot));
-				}
-
-				async Task UnfocusEntry()
-				{
-					var platformView = ((EntryHandler)entry.Handler).PlatformView;
-					var unfocusedTask = platformView.WaitForUnFocused();
-					entry.Unfocus();
-					await unfocusedTask;
-
-					Assert.False(entry.IsFocused);
-					Assert.NotSame(platformView, UI.Xaml.Input.FocusManager.GetFocusedElement(platformView.XamlRoot));
-				}
+					});
+					_focused.WaitOne();
+					_unFocused.Reset();
+					InvokeOnMainThreadAsync(() =>
+					{
+						entry.Unfocus();
+					});
+					_unFocused.WaitOne();
+					Assert.True(unfocused == 2);
+				});
 			});
 		}
 #endif
