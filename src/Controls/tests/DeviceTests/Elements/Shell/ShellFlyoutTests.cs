@@ -452,9 +452,9 @@ namespace Microsoft.Maui.DeviceTests
 				if (activity?.Window?.DecorView is global::Android.Views.View decorView)
 				{
 					var rootInsets = ViewCompat.GetRootWindowInsets(decorView);
-					if (rootInsets != null)
+					var safeArea = rootInsets?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout());
+					if (safeArea is not null)
 					{
-						var safeArea = rootInsets.ToSafeAreaInsetsPx(context);
 						return new Thickness(
 							context.FromPixels(safeArea.Left),
 							context.FromPixels(safeArea.Top),

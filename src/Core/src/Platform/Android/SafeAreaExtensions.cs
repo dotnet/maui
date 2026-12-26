@@ -82,10 +82,6 @@ internal static class SafeAreaExtensions
 		View view)
 	{
 		WindowInsetsCompat? newWindowInsets;
-		var baseSafeArea = windowInsets.ToSafeAreaInsetsPx(context);
-		var keyboardInsets = windowInsets.GetKeyboardInsetsPx(context);
-		var isKeyboardShowing = !keyboardInsets.IsEmpty;
-
 		var layout = crossPlatformLayout;
 		var safeAreaView2 = GetSafeAreaView2(layout);
 		var safeAreaElement = GetSafeAreaElement(layout);
@@ -93,11 +89,24 @@ internal static class SafeAreaExtensions
 
 		if (safeAreaView2 is not null || safeAreaElement is not null)
 		{
+			var systemBarsType = WindowInsetsCompat.Type.SystemBars();
+			var displayCutoutType = WindowInsetsCompat.Type.DisplayCutout();
+			var imeType = WindowInsetsCompat.Type.Ime();
+			// Returned wrappers may be shared (e.g. Insets.NONE), so they are not disposed here.
+			var systemBarsInsets = windowInsets.GetInsets(systemBarsType);
+			var displayCutoutInsets = windowInsets.GetInsets(displayCutoutType);
+			var hasSystemBars = systemBarsInsets is not null;
+			var hasDisplayCutout = displayCutoutInsets is not null;
+			var systemBars = SafeAreaPadding.FromInsets(systemBarsInsets);
+			var displayCutout = SafeAreaPadding.FromInsets(displayCutoutInsets);
+			var keyboardBottom = windowInsets.GetInsets(imeType)?.Bottom ?? 0;
+			var isKeyboardShowing = keyboardBottom != 0;
+
 			// Apply safe area selectively per edge based on SafeAreaRegions
-			var left = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(0, layout), baseSafeArea.Left, 0, isKeyboardShowing, keyboardInsets);
-			var top = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(1, layout), baseSafeArea.Top, 1, isKeyboardShowing, keyboardInsets);
-			var right = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(2, layout), baseSafeArea.Right, 2, isKeyboardShowing, keyboardInsets);
-			var bottom = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(3, layout), baseSafeArea.Bottom, 3, isKeyboardShowing, keyboardInsets);
+			var left = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(0, layout), Math.Max(systemBars.Left, displayCutout.Left), 0, keyboardBottom);
+			var top = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(1, layout), Math.Max(systemBars.Top, displayCutout.Top), 1, keyboardBottom);
+			var right = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(2, layout), Math.Max(systemBars.Right, displayCutout.Right), 2, keyboardBottom);
+			var bottom = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(3, layout), Math.Max(systemBars.Bottom, displayCutout.Bottom), 3, keyboardBottom);
 
 			var globalWindowInsetsListener = MauiWindowInsetListener.FindListenerForView(view);
 			bool hasTrackedViews = globalWindowInsetsListener?.HasTrackedView == true;
@@ -151,7 +160,7 @@ internal static class SafeAreaExtensions
 				}
 
 				// Get view's position on screen
-				var viewLocation = new int[2];
+				var viewLocation = globalWindowInsetsListener?.GetDispatchViewLocationBuffer() ?? new int[2];
 				view.GetLocationOnScreen(viewLocation);
 				var viewLeft = viewLocation[0];
 				var viewTop = viewLocation[1];
@@ -161,15 +170,12 @@ internal static class SafeAreaExtensions
 				// Get actual screen dimensions (including system UI)
 				// This must be done BEFORE margin adjustment so we can detect
 				// off-screen animation state from raw position values.
-				var windowManager = context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>();
-				if (windowManager?.DefaultDisplay is not null)
+				var screenSize = globalWindowInsetsListener is not null
+					? globalWindowInsetsListener.GetDispatchScreenSize(context)
+					: GetRealScreenSize(context);
+				if (screenSize is { } realScreenSize)
 				{
-					var realMetrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-					windowManager.DefaultDisplay.GetRealMetrics(realMetrics);
-#pragma warning restore CA1422
-					var screenWidth = realMetrics.WidthPixels;
-					var screenHeight = realMetrics.HeightPixels;
+					var (screenWidth, screenHeight) = realScreenSize;
 
 					// Detect if view is off-screen BEFORE margin adjustment clamps negative positions
 					// to zero via Math.Max, destroying the animation signal.
@@ -280,49 +286,41 @@ internal static class SafeAreaExtensions
 				}
 
 				// Build new window insets with unconsumed values
-				var builder = new WindowInsetsCompat.Builder(windowInsets);
-
-				// Get original insets for each type
-				var systemBars = windowInsets.GetInsets(WindowInsetsCompat.Type.SystemBars());
-				var displayCutout = windowInsets.GetInsets(WindowInsetsCompat.Type.DisplayCutout());
-				var ime = windowInsets.GetInsets(WindowInsetsCompat.Type.Ime());
+				using var builder = new WindowInsetsCompat.Builder(windowInsets);
 
 				// Calculate what's left after consumption
 				// For system bars and display cutout, only consume what we're using
-				if (systemBars is not null)
+				if (hasSystemBars)
 				{
 					var newSystemBarsLeft = left > 0 ? 0 : systemBars.Left;
 					var newSystemBarsTop = top > 0 ? 0 : systemBars.Top;
 					var newSystemBarsRight = right > 0 ? 0 : systemBars.Right;
 					var newSystemBarsBottom = (bottom > 0 || isKeyboardShowing) ? 0 : systemBars.Bottom;
 
-					builder.SetInsets(WindowInsetsCompat.Type.SystemBars(),
-						AndroidX.Core.Graphics.Insets.Of(newSystemBarsLeft, newSystemBarsTop, newSystemBarsRight, newSystemBarsBottom));
+					SetInsets(builder, systemBarsType, newSystemBarsLeft, newSystemBarsTop, newSystemBarsRight, newSystemBarsBottom);
 				}
 
-				if (displayCutout is not null)
+				if (hasDisplayCutout)
 				{
 					var newCutoutLeft = left > 0 ? 0 : displayCutout.Left;
 					var newCutoutTop = top > 0 ? 0 : displayCutout.Top;
 					var newCutoutRight = right > 0 ? 0 : displayCutout.Right;
 					var newCutoutBottom = (bottom > 0 || isKeyboardShowing) ? 0 : displayCutout.Bottom;
 
-					builder.SetInsets(WindowInsetsCompat.Type.DisplayCutout(),
-						AndroidX.Core.Graphics.Insets.Of(newCutoutLeft, newCutoutTop, newCutoutRight, newCutoutBottom));
+					SetInsets(builder, displayCutoutType, newCutoutLeft, newCutoutTop, newCutoutRight, newCutoutBottom);
 				}
 
 				// For keyboard (IME), only consume if we're handling it
-				if (ime is not null && isKeyboardShowing)
+				if (isKeyboardShowing)
 				{
-					var newImeBottom = (bottom > 0 && bottom >= keyboardInsets.Bottom) ? 0 : ime.Bottom;
-					builder.SetInsets(WindowInsetsCompat.Type.Ime(),
-						AndroidX.Core.Graphics.Insets.Of(0, 0, 0, newImeBottom));
+					var newImeBottom = (bottom > 0 && bottom >= keyboardBottom) ? 0 : keyboardBottom;
+					SetInsets(builder, imeType, 0, 0, 0, newImeBottom);
 				}
 
 				newWindowInsets = builder.Build();
 
 				// Apply all insets to content view group
-				view.SetPadding((int)left, (int)top, (int)right, (int)bottom);
+				view.SetPadding(left, top, right, bottom);
 				if (left > 0 || right > 0 || top > 0 || bottom > 0)
 				{
 					globalWindowInsetsListener?.TrackView(view);
@@ -342,7 +340,77 @@ internal static class SafeAreaExtensions
 		return newWindowInsets;
 	}
 
-	internal static bool ApplyAnimatedSoftInputInsetsPx(WindowInsetsCompat windowInsets, ICrossPlatformLayout crossPlatformLayout, Context context, View view, bool isImeOpening)
+	// Insets.Of returns the shared Insets.NONE for all-zero values. Keep one peer for it rather
+	// than surfacing a wrapper per view, and never dispose it (it may be shared with other code).
+	static AndroidX.Core.Graphics.Insets? s_noInsets;
+
+	static void SetInsets(WindowInsetsCompat.Builder builder, int type, int left, int top, int right, int bottom)
+	{
+		if (left == 0 && top == 0 && right == 0 && bottom == 0)
+		{
+			if (s_noInsets is null || s_noInsets.Handle == IntPtr.Zero)
+			{
+				s_noInsets = AndroidX.Core.Graphics.Insets.None;
+			}
+
+			builder.SetInsets(type, s_noInsets);
+			return;
+		}
+
+		using var insets = AndroidX.Core.Graphics.Insets.Of(left, top, right, bottom);
+		builder.SetInsets(type, insets);
+	}
+
+	internal static (int Width, int Height)? GetRealScreenSize(Context context)
+	{
+		if (context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>()?.DefaultDisplay is not { } display)
+			return null;
+
+		using var metrics = new global::Android.Util.DisplayMetrics();
+#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
+		display.GetRealMetrics(metrics);
+#pragma warning restore CA1422
+		return (metrics.WidthPixels, metrics.HeightPixels);
+	}
+
+	internal struct AnimatedSoftInputInsets(WindowInsetsCompat insets, int keyboardBottom, bool isImeOpening)
+	{
+		Context? _metricsContext;
+		int? _screenHeight;
+		int? _containerBottom;
+		int[]? _viewLocation;
+
+		public int GetBottom(SafeAreaRegions region)
+		{
+			// Only closing animations that include container insets use the resting inset as a floor.
+			if (SafeAreaEdges.IsOnlySoftInput(region) || isImeOpening)
+				return keyboardBottom;
+
+			_containerBottom ??= insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Bottom ?? 0;
+			return Math.Max(_containerBottom.Value, keyboardBottom);
+		}
+
+		public int? GetScreenHeight(Context context)
+		{
+			// Share within this frame, without assuming different contexts use the same display.
+			if (!ReferenceEquals(_metricsContext, context))
+			{
+				_metricsContext = context;
+				_screenHeight = GetRealScreenSize(context)?.Height;
+			}
+
+			return _screenHeight;
+		}
+
+		public int GetViewTop(View view)
+		{
+			_viewLocation ??= new int[2];
+			view.GetLocationOnScreen(_viewLocation);
+			return _viewLocation[1];
+		}
+	}
+
+	internal static bool ApplyAnimatedSoftInputInsetsPx(ref AnimatedSoftInputInsets frame, ICrossPlatformLayout crossPlatformLayout, Context context, View view)
 	{
 		var bottomRegion = GetSafeAreaRegionForEdge(3, crossPlatformLayout);
 		if (!SafeAreaEdges.IsSoftInput(bottomRegion))
@@ -350,33 +418,16 @@ internal static class SafeAreaExtensions
 			return false;
 		}
 
-		var keyboardBottom = windowInsets.GetKeyboardInsetsPx(context).Bottom;
-		var containerBottom = windowInsets.ToSafeAreaInsetsPx(context).Bottom;
-
-		// While the keyboard is opening, track it directly so the container's bottom padding
-		// (and the viewport it controls) shrinks in step with every animation frame. Clamping
-		// to containerBottom here would hold the padding flat until keyboardBottom exceeds it,
-		// compressing the real shrink into the last few frames and clipping a focused editor.
-		// While closing, keep the containerBottom floor so padding doesn't dip below the
-		// resting container inset and pop back up once the animation ends.
-		var bottom = SafeAreaEdges.IsOnlySoftInput(bottomRegion) || isImeOpening
-			? keyboardBottom
-			: Math.Max(containerBottom, keyboardBottom);
+		var bottom = frame.GetBottom(bottomRegion);
 
 		// Like the settled path, pad only by how far the view reaches into the inset, so a view
 		// that ends above the screen bottom (e.g. above bottom tabs) doesn't rise past the keyboard.
-		if (bottom > 0 && view.Height > 0 &&
-			context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>()?.DefaultDisplay is { } display)
+		if (bottom > 0 && view.Height is > 0 and var height &&
+			frame.GetScreenHeight(context) is { } screenHeight)
 		{
-			using var realMetrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-			display.GetRealMetrics(realMetrics);
-#pragma warning restore CA1422
-			var viewLocation = new int[2];
-			view.GetLocationOnScreen(viewLocation);
 			var margins = (GetSafeAreaView2(crossPlatformLayout) as IView)?.Margin ?? (GetSafeAreaElement(crossPlatformLayout) as IView)?.Margin ?? Thickness.Zero;
-			var viewBottom = viewLocation[1] + view.Height + (int)context.ToPixels(margins.Bottom);
-			var gap = realMetrics.HeightPixels - viewBottom;
+			var viewBottom = frame.GetViewTop(view) + height + (int)context.ToPixels(margins.Bottom);
+			var gap = screenHeight - viewBottom;
 			if (gap > 0)
 			{
 				bottom = Math.Max(0, bottom - gap);
@@ -384,13 +435,13 @@ internal static class SafeAreaExtensions
 		}
 
 		if (view is MauiContentButton contentButton)
-			contentButton.SetAnimatedSafeAreaBottom((int)bottom);
+			contentButton.SetAnimatedSafeAreaBottom(bottom);
 		else
-			view.SetPadding(view.PaddingLeft, view.PaddingTop, view.PaddingRight, (int)bottom);
+			view.SetPadding(view.PaddingLeft, view.PaddingTop, view.PaddingRight, bottom);
 		return bottom > 0;
 	}
 
-	internal static double GetSafeAreaForEdge(SafeAreaRegions safeAreaRegion, double originalSafeArea, int edge, bool isKeyboardShowing, SafeAreaPadding keyBoardInsets)
+	static int GetSafeAreaForEdge(SafeAreaRegions safeAreaRegion, int originalSafeArea, int edge, int keyboardBottom)
 	{
 		// Edge-to-edge content - no safe area padding
 		if (safeAreaRegion == SafeAreaRegions.None)
@@ -404,14 +455,14 @@ internal static class SafeAreaExtensions
 			if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{
 				// SoftInput only applies padding when keyboard is showing
-				return isKeyboardShowing ? keyBoardInsets.Bottom : 0;
+				return keyboardBottom;
 			}
 
-			if (isKeyboardShowing)
+			if (keyboardBottom != 0)
 			{
 				// Return keyboard insets for any region that includes SoftInput
 				if (SafeAreaEdges.IsSoftInput(safeAreaRegion))
-					return keyBoardInsets.Bottom;
+					return keyboardBottom;
 			}
 		}
 
