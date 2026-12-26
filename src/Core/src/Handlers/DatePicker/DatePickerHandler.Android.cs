@@ -12,9 +12,19 @@ namespace Microsoft.Maui.Handlers
 
 		internal DatePickerDialog? DatePickerDialog => _dialog;
 
-		// The dialog is created when the picker is first opened (see ShowPickerDialog): creating it here inflates the
-		// whole calendar view for every DatePicker on a page, and Controls' default MinimumDate destroys it again right away.
-		protected override MauiDatePicker CreatePlatformView() => new MauiDatePicker(Context);
+		protected override MauiDatePicker CreatePlatformView()
+		{
+			var mauiDatePicker = new MauiDatePicker(Context);
+
+			var date = VirtualView?.Date;
+
+			if (date != null)
+			{
+				_dialog = CreateDatePickerDialog(date.Value.Year, date.Value.Month - 1, date.Value.Day);
+			}
+
+			return mauiDatePicker;
+		}
 
 		protected override void ConnectHandler(MauiDatePicker platformView)
 		{
@@ -204,6 +214,7 @@ namespace Microsoft.Maui.Handlers
 				_dialog.ShowEvent += setDateLater;
 			}
 
+			_dialog.Window.InheritSecureFlag(Context);
 			_dialog.Show();
 		}
 
