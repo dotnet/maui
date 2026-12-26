@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers
         UIView? _detailView;
 
         IShellFlyoutContentRenderer? _flyoutContentRenderer;
+        bool _flyoutFocusPresented;
         Brush? _backdropBrush;
         double _flyoutWidth = -1;
         double _flyoutHeight = -1;
@@ -69,6 +70,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _flyoutManager?.TearDown();
             _flyoutManager = null;
+            // The focus state belongs to the flyout being torn down; a reconnected hierarchy starts closed.
+            _flyoutFocusPresented = false;
             _detailContainerVC = null;
 
             _detailView?.RemoveFromSuperview();
@@ -259,11 +262,26 @@ namespace Microsoft.Maui.Controls.Handlers
         void IFlyoutContainerDelegate.OnPresentedChangedByGesture(bool isPresented)
         {
             (((IElementHandler)this).VirtualView as Shell)?.SetValueFromRenderer(Shell.FlyoutIsPresentedProperty, isPresented);
+            UpdateFlyoutFocus();
         }
 
         void IFlyoutContainerDelegate.OnLayoutBoundsChanged(Rect flyoutBounds, Rect detailBounds)
         {
             // Shell does not mirror layout bounds into the virtual model.
+            // Layout is also where a focus handoff deferred until the flyout was in a window is retried.
+            UpdateFlyoutFocus();
+        }
+
+        void UpdateFlyoutFocus()
+        {
+            var isPresented = _flyoutManager?.IsFlyoutOverlayPresented ?? false;
+            if (_flyoutFocusPresented == isPresented)
+                return;
+
+            // Entering split mode keeps the flyout on screen, so focus stays where it is.
+            if (_flyoutManager?.IsSplitMode == true ||
+                ShellFlyoutFocus.Update(_flyoutContentRenderer, _detailContainerVC, isPresented))
+                _flyoutFocusPresented = isPresented;
         }
 
         void IFlyoutContainerDelegate.OnLeftBarButtonNeedsUpdate()
@@ -582,6 +600,7 @@ namespace Microsoft.Maui.Controls.Handlers
         public static void MapIsPresented(ShellHandler handler, Shell shell)
         {
             handler._flyoutManager?.UpdateIsPresented(shell.FlyoutIsPresented, animated: true);
+            handler.UpdateFlyoutFocus();
         }
 
         public static void MapFlyout(ShellHandler handler, Shell shell)
