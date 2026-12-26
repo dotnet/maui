@@ -71,6 +71,24 @@ public partial class GraphicsTests : TestBase
 		}
 	}
 
+	[Fact]
+	public async Task AttachingCanvasDoesNotCreateAnIdentityBaseMatrixPeer()
+	{
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(40, 40, global::Android.Graphics.Bitmap.Config.Argb8888!);
+			using var nativeCanvas = new global::Android.Graphics.Canvas(bitmap);
+			nativeCanvas.Translate(10, 10);
+			using var canvas = new PlatformCanvas();
+
+			var matrices = SurfacedPeers.CreatedBy<global::Android.Graphics.Matrix>(() => canvas.Canvas = nativeCanvas);
+			Assert.Single(matrices);
+			canvas.FillColor = Colors.Red;
+			canvas.FillRectangle(0, 0, 10, 10);
+			Assert.Equal(Colors.Red.ToPlatform().ToArgb(), bitmap.GetPixel(15, 15));
+		});
+	}
+
 	[Theory]
 	[InlineData("clip-polygon")]
 	[InlineData("clip-arcs")]
