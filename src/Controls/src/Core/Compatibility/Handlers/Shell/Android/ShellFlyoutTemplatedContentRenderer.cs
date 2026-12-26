@@ -106,13 +106,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						v.GetLocationOnScreen(location);
 						var viewBottom = location[1] + v.Height;
 
-						using var realMetrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-						display.GetRealMetrics(realMetrics);
-#pragma warning restore CA1422
+						var (_, screenHeight) = SafeAreaExtensions.GetRealScreenSize(display);
 
 						// View does not reach the bottom safe area zone — no bottom padding needed
-						if (viewBottom <= realMetrics.HeightPixels - bottomInset)
+						if (viewBottom <= screenHeight - bottomInset)
 							bottomInset = 0;
 					}
 
