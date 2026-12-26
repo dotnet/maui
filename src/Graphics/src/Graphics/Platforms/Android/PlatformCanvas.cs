@@ -953,7 +953,10 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		internal override void PlatformCaptureBaseTransform()
 		{
-			_blendRenderer?.GetMatrix(_baseMatrix ??= new Matrix());
+			if (_blendRenderer is not null)
+			{
+				_blendRenderer.GetMatrix(_baseMatrix ??= new Matrix());
+			}
 
 			_baseScaleX = CurrentState.ScaleX;
 			_baseScaleY = CurrentState.ScaleY;
