@@ -276,11 +276,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 			UpdateFlyoutSelection(newItem);
 
+			var reselectingRetainedItem = wasPending && (ItemRenderer as IElementHandler)?.VirtualView == newItem;
 			var handler = CreateShellItemView();
 			if (handler.VirtualView != newItem)
 			{
 				handler.SetVirtualView(newItem);
 			}
+
+			if (reselectingRetainedItem)
+				handler.MapMenuItems();
 
 			if (wasPending && Element is { } shell && shell.CurrentItem == newItem && _pendingShellItem is null)
 			{

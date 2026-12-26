@@ -325,6 +325,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task PendingTabBarIgnoresSelectionFromRetainedTabStrip()
+		{
+			SetupBuilder();
+			var firstTab = new Tab { Title = "First", Items = { new ShellContent { Content = new ContentPage() } } };
+			var secondTab = new Tab { Title = "Second", Items = { new ShellContent { Content = new ContentPage() } } };
+			var original = new TabBar { Items = { firstTab, secondTab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				var navigationView = Assert.IsType<MauiNavigationView>(handler.PlatformView.Content);
+				var models = (IEnumerable<NavigationViewItemViewModel>)navigationView.MenuItemsSource;
+				var firstItem = models.Single(item => item.Data == firstTab);
+				var secondItem = models.Single(item => item.Data == secondTab);
+				Assert.Same(firstItem, navigationView.SelectedItem);
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+
+				bool selectionDelivered = false;
+				navigationView.SelectionChanged += (_, args) => selectionDelivered |= args.SelectedItem == secondItem;
+				navigationView.SelectedItem = secondItem;
+
+				await AssertEventually(() => selectionDelivered);
+				Assert.Same(pending, shell.CurrentItem);
+				Assert.Null(pending.CurrentItem);
+				Assert.Same(firstTab, original.CurrentItem);
+
+				shell.CurrentItem = original;
+				Assert.Same(firstItem, navigationView.SelectedItem);
+			});
+		}
+
+		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{
 			SetupBuilder();

@@ -207,16 +207,20 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (args.SelectedItem == null || !ReferenceEquals(args.SelectedItem, sender.SelectedItem))
 				return;
 
+			if (((IElementHandler)this).VirtualView is not ShellItem item ||
+				item.Parent is not Shell shell || shell.CurrentItem != item)
+				return;
+
 			var selectedItem = (NavigationViewItemViewModel)args.SelectedItem;
 
-			if (selectedItem.Data is ShellSection shellSection && VirtualView.Parent is Shell shell)
+			if (selectedItem.Data is ShellSection shellSection && shellSection.Parent == item)
 			{
 				NavigationViewItemViewModel? currentItem = null;
-				foreach (var item in _mainLevelTabs)
+				foreach (var model in _mainLevelTabs)
 				{
-					if (shell.CurrentItem?.CurrentItem is not null && item.Data == shell.CurrentItem.CurrentItem)
+					if (item.CurrentItem is not null && model.Data == item.CurrentItem)
 					{
-						currentItem = item;
+						currentItem = model;
 						break;
 					}
 				}
@@ -225,23 +229,23 @@ namespace Microsoft.Maui.Controls.Handlers
 					((IShellItemController)shell.CurrentItem!).ProposeSection(shellSection);
 				}
 
-				((Shell)VirtualView.Parent).CurrentItem = shellSection;
+				shell.CurrentItem = shellSection;
 			}
-			else if (selectedItem.Data is ShellContent shellContent && VirtualView.Parent is Shell parentShell)
+			else if (selectedItem.Data is ShellContent shellContent && shellContent.Parent?.Parent == item)
 			{
 				// We need to invoke ProposeSection for TabBar items navigation for ShellContent
-				var currentItem = parentShell.CurrentItem?.CurrentItem;
+				var currentItem = shell.CurrentItem?.CurrentItem;
 				if (currentItem?.Title != shellContent.Title && currentItem != shellContent.Parent)
 				{
-					(parentShell.CurrentItem as IShellItemController)?.ProposeSection(shellContent);
-					parentShell.CurrentItem = shellContent;
+					(shell.CurrentItem as IShellItemController)?.ProposeSection(shellContent);
+					shell.CurrentItem = shellContent;
 				}
 				else if (shellContent.Parent is ShellSection existingSection && existingSection.CurrentItem != shellContent && existingSection.IsVisibleSection)
 				{
 					// Fire OnNavigatingFrom before CurrentItem changes, so it captures the correct outgoing page.
-					parentShell.NavigationManager.ProposeNavigationOutsideGotoAsync(
+					shell.NavigationManager.ProposeNavigationOutsideGotoAsync(
 						ShellNavigationSource.ShellContentChanged,
-						parentShell.CurrentItem,
+						shell.CurrentItem,
 						existingSection,
 						shellContent,
 						existingSection.Stack,
@@ -254,7 +258,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				}
 				else
 				{
-					parentShell.CurrentItem = shellContent;
+					shell.CurrentItem = shellContent;
 				}
 			}
 		}
