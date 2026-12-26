@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -11,6 +12,27 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	[Collection("AndroidPermissions")]
 	public class Android_Permissions_Tests
 	{
+		[Fact]
+		public void RepeatedManifestChecksDoNotAllocate()
+		{
+			const string declared = "ANDROID.PERMISSION.ACCESS_NETWORK_STATE";
+			const string undeclared = "Microsoft.Maui.Essentials.DeviceTests.UndeclaredPermission";
+			Assert.True(Permissions.IsDeclaredInManifest(declared));
+			Assert.False(Permissions.IsDeclaredInManifest(undeclared));
+
+			bool matchesManifest = true;
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+			{
+				matchesManifest &= Permissions.IsDeclaredInManifest(declared);
+				matchesManifest &= !Permissions.IsDeclaredInManifest(undeclared);
+			}
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.True(matchesManifest);
+			Assert.Equal(0, allocated);
+		}
+
 		[Fact]
 		public async Task RequestAsync_FromBackgroundThread_ThrowsPermissionException()
 		{
