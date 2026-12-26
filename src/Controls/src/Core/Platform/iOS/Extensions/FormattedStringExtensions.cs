@@ -270,8 +270,20 @@ namespace Microsoft.Maui.Controls.Platform
 			// size for this arrange pass. On Mac Catalyst (and iOS 26+ with NavigationPage),
 			// control.Bounds may be stale or {0,0,0,0} during ArrangeOverride because UIKit
 			// frame updates can lag behind MAUI's layout.
+			var insets = UIEdgeInsets.Zero;
+			if (control is MauiLabel mauiLabel)
+			{
+				insets = mauiLabel.TextInsets;
+				if (control.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+				{
+					insets = new UIEdgeInsets(insets.Top, insets.Right, insets.Bottom, insets.Left);
+				}
+			}
+
 			var containerWidth = (nfloat)finalSize.Width > 0 ? (nfloat)finalSize.Width : control.Bounds.Width;
 			var containerHeight = (nfloat)finalSize.Height > 0 ? (nfloat)finalSize.Height : control.Bounds.Height;
+			containerWidth = (nfloat)Math.Max(0, containerWidth - insets.Left - insets.Right);
+			containerHeight = (nfloat)Math.Max(0, containerHeight - insets.Top - insets.Bottom);
 			textContainer.Size = new(containerWidth, control.Lines == 0 ? nfloat.MaxValue : containerHeight);
 
 			textStorage.SetString(attributedText);
@@ -342,7 +354,7 @@ namespace Microsoft.Maui.Controls.Platform
 					var rects = new List<Rect>();
 					foreach (var r in spanRects)
 					{
-						rects.Add(new Rect(r.X, r.Y, r.Width, r.Height));
+						rects.Add(new Rect(r.X + insets.Left, r.Y + insets.Top, r.Width, r.Height));
 					}
 					spatialElement.Region = Region.FromRectangles(rects);
 				}

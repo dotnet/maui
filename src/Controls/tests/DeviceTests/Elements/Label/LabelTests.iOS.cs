@@ -2,9 +2,11 @@
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -221,6 +223,32 @@ namespace Microsoft.Maui.DeviceTests
 			var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
 			Assert.Equal((int)firstStyle, first?.Int32Value ?? 0);
 			Assert.Equal((int)secondStyle, second?.Int32Value ?? 0);
+		}
+
+		[Theory(DisplayName = "Span tap region includes label padding")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SpanTapRegionIncludesLabelPadding(bool wrapped)
+		{
+			SetupBuilder();
+
+			var span = new Span { Text = wrapped ? "Wrapped span text that needs several lines to be displayed in this label" : "Tap" };
+			var label = new Label
+			{
+				Padding = new Thickness(40, 30, 0, 0),
+				WidthRequest = 200,
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				await AssertEventually(() => ((ISpatialElement)span).Region.Contains(45, 35));
+
+				var region = ((ISpatialElement)span).Region;
+				Assert.False(region.Contains(5, 5));
+				Assert.False(region.Contains(5, 35));
+				Assert.False(region.Contains(45, 5));
+			});
 		}
 	}
 }
