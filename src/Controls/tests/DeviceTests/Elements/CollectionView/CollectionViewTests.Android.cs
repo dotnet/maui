@@ -808,6 +808,90 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(ScrollAnchorMode.None)]
+		[InlineData(ScrollAnchorMode.End)]
+		public async Task VerticalListInScrollViewDefersOffscreenItemsUntilAfterFirstLayout(ScrollAnchorMode anchorMode)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			const int itemCount = 40;
+			const double itemHeight = 60;
+			var collectionView = new CollectionView
+			{
+				AnchorMode = anchorMode,
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var below = new Label { Text = "Below the list" };
+			var page = new ContentPage
+			{
+				Content = new ScrollView
+				{
+					Content = new VerticalStackLayout
+					{
+						Children = { new Label { Text = "Above the list", HeightRequest = 100 }, collectionView, below }
+					}
+				}
+			};
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			double firstLayoutListHeight = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+					firstLayoutListHeight = collectionView.Height;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+
+				// The first layout realizes only the items that can be on screen, while the page is already laid out
+				// with the estimated height of the whole list. A scroll anchor positions the first layout, so it
+				// keeps laying out the whole list.
+				if (anchorMode == ScrollAnchorMode.None)
+				{
+					Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				}
+				else
+				{
+					Assert.Equal(itemCount, firstLayoutChildCount);
+				}
+
+				Assert.Equal(itemCount * itemHeight, firstLayoutListHeight, 1);
+				Assert.Equal(0, recyclerView.ComputeVerticalScrollOffset());
+
+				Assert.Equal(itemCount * itemHeight, collectionView.Height, 1);
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+				await AssertEventually(() => System.Math.Abs(below.Y - (collectionView.Y + collectionView.Height)) < 1);
+			});
+		}
+
 		[Fact]
 		public async Task Issue40308EmptyViewDoesNotLogImproperRequestLayoutWhenSiblingChanges()
 		{
