@@ -35,6 +35,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Table view reference is cleared in Dispose(bool) when the cell is released.")]
 		UITableView _tableView;
 		bool _isDiposed;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Delegate targets only this cell, and menu item subscriptions are removed in Update and Dispose(bool).")]
 		PropertyChangedEventHandler _menuItemPropertyChangedHandler;
 
 		// Cached so updating the cell doesn't allocate a delegate; a cached delegate unsubscribes like a new one.
