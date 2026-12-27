@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Animations
 {
@@ -12,6 +13,7 @@ namespace Microsoft.Maui.Animations
 		Dictionary<Animation, int>? _animationIndices;
 		Animation[]? _animationSnapshot;
 		long _lastUpdate;
+		long _gcInteraction;
 		bool _disposedValue;
 		bool _hasCustomAnimationType;
 
@@ -158,11 +160,16 @@ namespace Microsoft.Maui.Animations
 		void Start()
 		{
 			_lastUpdate = GetCurrentTick();
+			if (_gcInteraction == 0)
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
 			Ticker.Start();
 		}
 
-		void End() =>
+		void End()
+		{
 			Ticker?.Stop();
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
+		}
 
 		static long GetCurrentTick() =>
 			Environment.TickCount & int.MaxValue;
