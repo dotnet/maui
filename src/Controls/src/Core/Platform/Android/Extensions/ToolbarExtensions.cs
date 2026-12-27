@@ -861,7 +861,24 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			RegisterCurrentViews();
-			var registration = new Java.Lang.Runnable(RegisterCurrentViews);
+
+			// The closure captures owner, which is the page itself for pushed Shell pages.
+			// Release the peer after its last run so the page doesn't wait for the GC bridge.
+			const int postedRuns = 3;
+			var remainingRuns = postedRuns;
+			Java.Lang.Runnable? registration = null;
+			registration = new Java.Lang.Runnable(() =>
+			{
+				try
+				{
+					RegisterCurrentViews();
+				}
+				finally
+				{
+					if (--remainingRuns == 0)
+						registration?.Dispose();
+				}
+			});
 			toolbar.Post(registration);
 			toolbar.PostDelayed(registration, 100);
 			toolbar.PostDelayed(registration, 500);
