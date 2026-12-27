@@ -191,7 +191,8 @@ namespace Microsoft.Maui.Controls
 			if (string.IsNullOrEmpty(_groupName) || !string.IsNullOrEmpty(oldName))
 				return;
 
-			if (_layout.IsApplyingBindingContext && _layout.GetIsBound(RadioButtonGroup.SelectedValueProperty))
+			// Child bindings still use the previous context, even when SelectedValue is not bound.
+			if (_layout.IsApplyingBindingContext)
 			{
 				if (!_reconcileAfterBindingContextChange)
 				{

@@ -95,11 +95,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(selection == "Cat", cat.IsChecked);
 		}
 
+		[Theory]
+		[InlineData("Dog")]
+		[InlineData("Puppy")]
+		public void LateGroupNameWaitsForChildBindingsWithPresetSelection(string oldValue)
+		{
+			var oldModel = new SelectionModel { DogValue = oldValue };
+			var newModel = new SelectionModel { GroupName = "animals", DogValue = "Dog" };
+			var layout = new VerticalStackLayout { BindingContext = oldModel };
+			layout.SetBinding(RadioButtonGroup.GroupNameProperty, nameof(SelectionModel.GroupName));
+			RadioButtonGroup.SetSelectedValue(layout, "Dog");
+			var dog = new RadioButton();
+			dog.SetBinding(RadioButton.ValueProperty, nameof(SelectionModel.DogValue));
+			dog.SetBinding(RadioButton.IsCheckedProperty, nameof(SelectionModel.DogIsChecked));
+			layout.Children.Add(dog);
+			object contextWhenChecked = null;
+			dog.CheckedChanged += (_, e) =>
+			{
+				if (e.Value)
+					contextWhenChecked ??= dog.BindingContext;
+			};
+
+			layout.BindingContext = newModel;
+
+			Assert.False(oldModel.DogIsChecked);
+			Assert.True(newModel.DogIsChecked);
+			Assert.True(dog.IsChecked);
+			Assert.Same(newModel, contextWhenChecked);
+		}
+
 		class SelectionModel : BindableObject
 		{
 			string _selectedValue;
 
 			public string GroupName { get; init; }
+			public string DogValue { get; init; }
+			public bool DogIsChecked { get; set; }
 
 			public string SelectedValue
 			{
