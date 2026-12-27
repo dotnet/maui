@@ -16,7 +16,6 @@ namespace Microsoft.Maui.Controls
 		{
 			public AppThemeProxy(Element parent, AppThemeBinding binding)
 			{
-				_parent = parent;
 				Binding = binding;
 				this.SetDynamicResource(AppThemeProperty, AppThemeResource);
 				((IElementDefinition)parent)?.AddResourcesChangedListener(OnParentResourcesChanged);
@@ -24,7 +23,6 @@ namespace Microsoft.Maui.Controls
 
 			public static BindableProperty AppThemeProperty = BindableProperty.Create("AppTheme", typeof(AppTheme), typeof(AppThemeBinding), AppTheme.Unspecified,
 				propertyChanged: (bindable, oldValue, newValue) => ((AppThemeProxy)bindable).OnAppThemeChanged());
-			readonly Element _parent;
 
 			public void OnAppThemeChanged()
 			{
@@ -35,7 +33,8 @@ namespace Microsoft.Maui.Controls
 
 			public void Unsubscribe()
 			{
-				((IElementDefinition)_parent)?.RemoveResourcesChangedListener(OnParentResourcesChanged);
+				if (Binding._weakTarget?.TryGetTarget(out var target) == true && target is IElementDefinition parent)
+					parent.RemoveResourcesChangedListener(OnParentResourcesChanged);
 			}
 		}
 
