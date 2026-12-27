@@ -197,6 +197,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(oldModel.SelectedValue);
 		}
 
+		[Theory]
+		[InlineData(false, "animals")]
+		[InlineData(true, "animals")]
+		[InlineData(true, null)]
+		public void PendingGroupNameDoesNotWriteSelectionToOldChildContext(bool bindSelectionFirst, string groupName)
+		{
+			var oldModel = new SelectionModel();
+			var newModel = new SelectionModel { GroupName = groupName, SelectedValue = "Dog" };
+			var layout = new VerticalStackLayout { BindingContext = oldModel };
+			if (bindSelectionFirst)
+				layout.SetBinding(RadioButtonGroup.SelectedValueProperty, nameof(SelectionModel.SelectedValue));
+			layout.SetBinding(RadioButtonGroup.GroupNameProperty, nameof(SelectionModel.GroupName));
+			if (!bindSelectionFirst)
+				layout.SetBinding(RadioButtonGroup.SelectedValueProperty, nameof(SelectionModel.SelectedValue));
+			var dog = new RadioButton { Value = "Dog" };
+			dog.SetBinding(RadioButton.IsCheckedProperty, nameof(SelectionModel.DogIsChecked));
+			layout.Children.Add(dog);
+
+			layout.BindingContext = newModel;
+
+			Assert.False(oldModel.DogIsChecked);
+			Assert.True(newModel.DogIsChecked);
+			Assert.True(dog.IsChecked);
+		}
+
 		class SelectionModel : BindableObject
 		{
 			string _selectedValue;

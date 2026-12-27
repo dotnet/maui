@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls
 		string _groupName;
 		private object _selectedValue;
 		bool _reconcileAfterBindingContextPropagation;
+		bool _applySelectionAfterBindingContextPropagation;
 
 		internal Element Layout => _layout;
 
@@ -156,9 +157,19 @@ namespace Microsoft.Maui.Controls
 
 			_selectedValue = radioButtonValue;
 
-			if (_reconcileAfterBindingContextPropagation)
+			// SelectedValue can be rebound before the layout receives its first GroupName.
+			if (_layout.IsApplyingBindingContext && string.IsNullOrEmpty(_groupName) &&
+				_layout.GetIsBound(RadioButtonGroup.GroupNameProperty))
+				_applySelectionAfterBindingContextPropagation = true;
+
+			if (_reconcileAfterBindingContextPropagation || _applySelectionAfterBindingContextPropagation)
 				return;
 
+			ApplySelectedValue(radioButtonValue);
+		}
+
+		void ApplySelectedValue(object radioButtonValue)
+		{
 			foreach (var child in _layout.Descendants())
 			{
 				if (child is RadioButton radioButton && radioButton.GroupName == _groupName)
@@ -203,12 +214,18 @@ namespace Microsoft.Maui.Controls
 
 		internal void OnLayoutBindingContextPropagated()
 		{
-			if (!_reconcileAfterBindingContextPropagation || _layout.IsApplyingBindingContext)
+			if (_layout.IsApplyingBindingContext)
 				return;
 
+			var reconcileLateGroupName = _reconcileAfterBindingContextPropagation;
+			var applySelection = _applySelectionAfterBindingContextPropagation;
 			_reconcileAfterBindingContextPropagation = false;
-			if (!string.IsNullOrEmpty(_groupName))
+			_applySelectionAfterBindingContextPropagation = false;
+
+			if (reconcileLateGroupName && !string.IsNullOrEmpty(_groupName))
 				ReconcileLateGroupName();
+			else if (applySelection)
+				ApplySelectedValue(_selectedValue);
 		}
 
 		void ReconcileLateGroupName()
