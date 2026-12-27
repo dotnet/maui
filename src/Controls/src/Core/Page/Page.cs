@@ -92,7 +92,12 @@ namespace Microsoft.Maui.Controls
 			ToolbarItems = toolbarItems;
 
 			var menuBarItems = new ObservableCollection<MenuBarItem>();
-			menuBarItems.CollectionChanged += OnToolbarItemsCollectionChanged;
+			var owner = new WeakReference<Page>(this);
+			menuBarItems.CollectionChanged += (sender, args) =>
+			{
+				if (owner.TryGetTarget(out var page))
+					page.OnToolbarItemsCollectionChanged(sender, args);
+			};
 			MenuBarItems = menuBarItems;
 
 			//if things were added in base ctor (through implicit styles), the items added aren't properly parented
