@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -8,6 +9,7 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
@@ -17,6 +19,171 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Fact]
+		public Task ThickInputBorderLeavesRoomForEntryText() => InvokeOnMainThreadAsync(() =>
+		{
+			const double thickness = 24;
+			var entry = new EntryStub { Text = "Test", Width = double.NaN, Height = double.NaN };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var nativeHeight = handler.GetDesiredSize(300, 300).Height;
+
+			entry.StrokeThickness = thickness;
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+
+			var desired = handler.GetDesiredSize(300, 300);
+			handler.PlatformArrange(new Rect(0, 0, desired.Width, desired.Height));
+			var native = handler.PlatformView;
+			var editingRect = native.EditingRect(native.Bounds);
+			Assert.True(desired.Height > nativeHeight);
+			Assert.True(editingRect.Height >= native.Font.LineHeight - 1);
+
+			entry.StrokeThickness = null;
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			Assert.Equal(nativeHeight, handler.GetDesiredSize(300, 300).Height);
+		});
+
+		[Fact]
+		public Task ResizingEntryRedrawsItsInputBorder() => InvokeOnMainThreadAsync(() =>
+		{
+			var entry = new EntryStub { StrokeThickness = 2 };
+			var handler = CreateHandler<EntryHandler>(entry);
+			var native = handler.PlatformView;
+			handler.PlatformArrange(new Rect(0, 0, 100, 40));
+			var layer = Assert.IsType<MauiCALayer>(native.Layer.Sublayers?.SingleOrDefault(
+				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
+			layer.DisplayIfNeeded();
+			var originalContents = layer.Contents;
+			Assert.NotNull(originalContents);
+
+			handler.PlatformArrange(new Rect(0, 0, 200, 40));
+			layer.DisplayIfNeeded();
+
+			Assert.Equal(200, (double)layer.Bounds.Width);
+			Assert.NotNull(layer.Contents);
+			Assert.NotEqual(originalContents, layer.Contents);
+		});
+
+		[Fact]
+		public Task RoundedInputBackgroundPreservesImplicitGradientStops() => InvokeOnMainThreadAsync(() =>
+		{
+			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(0, Colors.Blue)]);
+			var first = GradientPixelIndex(5);
+			var middle = GradientPixelIndex(25);
+			var last = GradientPixelIndex(75);
+			Assert.True(pixels[first] > pixels[first + 2]);
+			Assert.InRange(pixels[middle], (byte)80, (byte)180);
+			Assert.InRange(pixels[middle + 2], (byte)80, (byte)180);
+			Assert.True(pixels[last + 2] > pixels[last]);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RoundedInputBorderSortsGradientStopsWithTheirColors(bool stroke) => InvokeOnMainThreadAsync(() =>
+		{
+			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(1, Colors.Blue), new(0.5f, Colors.Lime)], stroke);
+			var y = stroke ? 3 : GradientHeight / 2;
+			Assert.True(pixels[GradientPixelIndex(5, y)] > 200);
+			Assert.True(pixels[GradientPixelIndex(50, y) + 1] > 200);
+			Assert.True(pixels[GradientPixelIndex(95, y) + 2] > 200);
+		});
+
+		const int GradientWidth = 100, GradientHeight = 40, GradientBytesPerPixel = 4;
+
+		static int GradientPixelIndex(int x, int y = GradientHeight / 2) => (y * GradientWidth + x) * GradientBytesPerPixel;
+
+		byte[] DrawRoundedInputGradient(PaintGradientStop[] stops, bool stroke = false)
+		{
+			var entry = new EntryStub { CornerRadius = 8 };
+			var gradient = new LinearGradientPaint(stops, new Point(0, 0), new Point(1, 0));
+			if (stroke)
+			{
+				entry.Stroke = gradient;
+				entry.StrokeThickness = 6;
+			}
+			else
+			{
+				entry.Background = gradient;
+			}
+
+			var handler = CreateHandler<EntryHandler>(entry);
+			handler.PlatformArrange(new Rect(0, 0, GradientWidth, GradientHeight));
+			var layer = Assert.IsType<MauiCALayer>(handler.PlatformView.Layer.Sublayers?.SingleOrDefault(
+				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
+			var pixels = new byte[GradientWidth * GradientHeight * GradientBytesPerPixel];
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using var bitmap = new CGBitmapContext(pixels, GradientWidth, GradientHeight, 8, GradientWidth * GradientBytesPerPixel,
+				colorSpace, CGImageAlphaInfo.PremultipliedLast);
+			layer.LayoutSublayers();
+			layer.DrawInContext(bitmap);
+
+			return pixels;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PendingImageBackgroundDoesNotReplaceAnInputBorder(bool enableBorder) => InvokeOnMainThreadAsync(async () =>
+		{
+			var entry = new EntryStub();
+			var provider = new PendingEntryImageService();
+			var context = new MauiContext(MauiContext.Services);
+			context.AddSpecific<IImageSourceServiceProvider>(provider);
+			var handler = CreateHandler<EntryHandler>(entry, context);
+			var native = handler.PlatformView;
+			entry.Background = new ImageSourcePaint(new CustomImageSourceStub(Colors.Red));
+			handler.UpdateValue(nameof(IView.Background));
+			Assert.True(provider.LoadStarted);
+
+			if (enableBorder)
+			{
+				entry.StrokeThickness = 2;
+				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			}
+
+			var border = GetBackgroundLayer();
+			if (enableBorder)
+				Assert.IsType<MauiCALayer>(border);
+			else
+				Assert.Null(border);
+
+			using var image = await new CustomImageCacheStub().Get(Colors.Red);
+			using var result = new ImageSourceServiceResult(image);
+			provider.Result.SetResult(result);
+
+			if (enableBorder)
+			{
+				await AssertEventually(() => result.IsDisposed || !ReferenceEquals(border, GetBackgroundLayer()));
+				Assert.Same(border, GetBackgroundLayer());
+				Assert.True(result.IsDisposed);
+			}
+			else
+				await AssertEventually(() => GetBackgroundLayer()?.Contents is not null);
+
+			CoreAnimation.CALayer GetBackgroundLayer() =>
+				native.Layer.Sublayers?.SingleOrDefault(layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName);
+		});
+
+		sealed class PendingEntryImageService : IImageSourceServiceProvider, IImageSourceService
+		{
+			public TaskCompletionSource<IImageSourceServiceResult<UIImage>> Result { get; } =
+				new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public bool LoadStarted { get; private set; }
+
+			public IServiceProvider HostServiceProvider => this;
+
+			public IImageSourceService GetImageSourceService(Type imageSource) => this;
+
+			public object GetService(Type serviceType) => serviceType == typeof(IImageSourceService) ? this : null;
+
+			public Task<IImageSourceServiceResult<UIImage>> GetImageAsync(IImageSource imageSource, float scale, CancellationToken cancellationToken)
+			{
+				LoadStarted = true;
+				return Result.Task;
+			}
+		}
+
 		[Fact(DisplayName = "Horizontal TextAlignment Initializes Correctly")]
 		public async Task HorizontalTextAlignmentInitializesCorrectly()
 		{
