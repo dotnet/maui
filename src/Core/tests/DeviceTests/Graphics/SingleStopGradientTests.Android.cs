@@ -25,13 +25,14 @@ public class SingleStopGradientTests : TestBase
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void SingleStopProducesUniformShader(bool radial)
+	[InlineData(null)]
+	[InlineData(0.5)]
+	[InlineData(0.0)]
+	public void SingleStopProducesUniformShader(double? radialRadius)
 	{
 		var stops = new[] { new PaintGradientStop(0.4f, Colors.Red) };
-		GradientPaint paint = radial
-			? new RadialGradientPaint(stops, new Point(0.5, 0.5), 0.5)
+		GradientPaint paint = radialRadius is double radius
+			? new RadialGradientPaint(stops, new Point(0.5, 0.5), radius)
 			: new LinearGradientPaint(stops, new Point(0, 0), new Point(1, 0));
 		using var native = new global::Android.Graphics.Paint();
 		paint.ApplyTo(native, 20, 20);

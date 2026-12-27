@@ -22,13 +22,14 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class LabelTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task SingleStopGradientBackgroundRendersUniformly(bool radial) =>
+		[InlineData(null)]
+		[InlineData(0.5)]
+		[InlineData(0.0)]
+		public Task SingleStopGradientBackgroundRendersUniformly(double? radialRadius) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var stops = new GradientStopCollection { new GradientStop(Colors.Red, 0.4f) };
-				var label = new Label { Background = radial ? new RadialGradientBrush(stops) : new LinearGradientBrush(stops) };
+				var label = new Label { Background = radialRadius is double radius ? new RadialGradientBrush(stops, radius) : new LinearGradientBrush(stops) };
 				var handler = CreateHandler<LabelHandler>(label);
 				var drawable = Assert.IsType<MauiDrawable>(handler.PlatformView.Background);
 				drawable.SetBounds(0, 0, 40, 40);
