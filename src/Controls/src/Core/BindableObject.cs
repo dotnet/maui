@@ -923,10 +923,29 @@ namespace Microsoft.Maui.Controls
 		{
 			if (willFirePropertyChanged)
 			{
-				NotifyPropertyChanged(property);
+				if (property == BindingContextProperty)
+				{
+					var wasNotifying = IsNotifyingBindingContextChange;
+					IsNotifyingBindingContextChange = true;
+					try
+					{
+						NotifyPropertyChanged(property);
+					}
+					finally
+					{
+						IsNotifyingBindingContextChange = wasNotifying;
+					}
+				}
+				else
+				{
+					NotifyPropertyChanged(property);
+				}
+
 				property.PropertyChanged?.Invoke(this, original, value);
 			}
 		}
+
+		internal bool IsNotifyingBindingContextChange { get; private set; }
 
 		void ApplyBindings(bool fromBindingContextChanged)
 		{

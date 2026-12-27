@@ -208,7 +208,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			// Child bindings still use the previous context, even when SelectedValue is not bound.
-			if (_layout.IsApplyingBindingContext || _layout.IsPropagatingBindingContext)
+			if (_layout.IsNotifyingBindingContextChange || _layout.IsApplyingBindingContext || _layout.IsPropagatingBindingContext)
 			{
 				_reconcileAfterBindingContextPropagation = true;
 				return;

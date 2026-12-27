@@ -190,6 +190,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LateGroupNameSetByBindingContextPropertyChangedWaitsForChildBindings()
+		{
+			var oldModel = new SelectionModel();
+			var newModel = new SelectionModel();
+			var layout = new VerticalStackLayout { BindingContext = oldModel };
+			RadioButtonGroup.SetSelectedValue(layout, "Dog");
+			var dog = new RadioButton { Value = "Dog" };
+			dog.SetBinding(RadioButton.IsCheckedProperty, nameof(SelectionModel.DogIsChecked));
+			layout.Children.Add(dog);
+			layout.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(BindableObject.BindingContext))
+					RadioButtonGroup.SetGroupName(layout, "animals");
+			};
+
+			layout.BindingContext = newModel;
+
+			Assert.False(oldModel.DogIsChecked);
+			Assert.True(newModel.DogIsChecked);
+			Assert.True(dog.IsChecked);
+		}
+
+		[Fact]
 		public void LateGroupNamePreservesSelectionMadeInChildBindingContextChanged()
 		{
 			var oldModel = new SelectionModel();
