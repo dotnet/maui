@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool KeepItemViewsParented { get; }
 	}
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling, IReportsFocusChanges
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -163,6 +163,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ClearOwnedPool();
 			}
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect previouslyFocusedRect)
+		{
+			var notifyAfterNative = PlatformFocusTracker.OnFocusChangedBeforeNativeCallbacks(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+			if (notifyAfterNative)
+				PlatformFocusTracker.OnFocusChangedAfterNativeCallbacks(this, gainFocus);
 		}
 
 		protected override void OnAttachedToWindow()
