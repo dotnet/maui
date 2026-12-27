@@ -273,12 +273,18 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		internal void RaiseReadingChanged(OrientationSensorData reading)
 		{
+			if (ReadingChanged is null)
+				return;
+
 			var args = new OrientationSensorChangedEventArgs(reading);
 
 			if (UseSyncContext)
-				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
+				DispatchReadingChanged(args);
 			else
 				ReadingChanged?.Invoke(null, args);
 		}
+
+		void DispatchReadingChanged(OrientationSensorChangedEventArgs args) =>
+			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
 	}
 }

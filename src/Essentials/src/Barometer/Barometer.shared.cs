@@ -184,13 +184,19 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void RaiseReadingChanged(BarometerData reading)
 		{
+			if (ReadingChanged is null)
+				return;
+
 			var args = new BarometerChangedEventArgs(reading);
 
 			if (UseSyncContext)
-				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(this, args));
+				DispatchReadingChanged(args);
 			else
 				ReadingChanged?.Invoke(this, args);
 		}
+
+		void DispatchReadingChanged(BarometerChangedEventArgs args) =>
+			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(this, args));
 
 		/// <inheritdoc/>
 		/// <exception cref="FeatureNotSupportedException">Thrown if <see cref="IsSupported"/> returns <see langword="false"/>.</exception>
