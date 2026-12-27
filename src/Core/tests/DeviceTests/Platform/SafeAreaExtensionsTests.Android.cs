@@ -96,6 +96,92 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		static WindowInsetsCompat CreateSafeAreaInsets()
+		{
+			using var builder = new WindowInsetsCompat.Builder();
+			using var systemBars = AInsets.Of(10, 60, 20, 30);
+			using var displayCutout = AInsets.Of(5, 70, 15, 0);
+			using var ime = AInsets.Of(0, 0, 0, 800);
+			return builder
+				.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
+				.SetInsets(WindowInsetsCompat.Type.DisplayCutout(), displayCutout)
+				.SetInsets(WindowInsetsCompat.Type.Ime(), ime)
+				.Build();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SafeAreaInsetsAreReadAndReplacedLikeTheBuilder(bool setImeBottom) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var insets = CreateSafeAreaInsets();
+
+				var (systemBars, displayCutout, ime) = SafeAreaInsets.Read(insets);
+				Assert.Equal(new SafeAreaPadding(10, 60, 20, 30), systemBars);
+				Assert.Equal(new SafeAreaPadding(5, 70, 15, 0), displayCutout);
+				Assert.Equal(new SafeAreaPadding(0, 0, 0, 800), ime);
+
+				using var builder = new WindowInsetsCompat.Builder(insets);
+				using var expectedSystemBars = AInsets.Of(0, 60, 20, 0);
+				using var expectedDisplayCutout = AInsets.Of(0, 70, 15, 0);
+				builder
+					.SetInsets(WindowInsetsCompat.Type.SystemBars(), expectedSystemBars)
+					.SetInsets(WindowInsetsCompat.Type.DisplayCutout(), expectedDisplayCutout);
+				if (setImeBottom)
+				{
+					using var expectedIme = AInsets.Of(0, 0, 0, 0);
+					builder.SetInsets(WindowInsetsCompat.Type.Ime(), expectedIme);
+				}
+				using var expected = builder.Build();
+
+				using var actual = PlatformInterop.ReplaceSafeAreaInsets(
+					insets, 0, 60, 20, 0, 0, 70, 15, 0, setImeBottom, 0);
+
+				Assert.NotSame(insets, actual);
+				Assert.False(insets.Equals(actual));
+				Assert.True(expected.Equals(actual));
+			});
+
+		[Fact]
+		public Task DefaultInsetsDispatchReturnsEqualNewInsets() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var insets = CreateSafeAreaInsets();
+				using var view = new FrameLayout(MauiProgram.DefaultContext);
+				var listener = new MauiWindowInsetListener();
+
+				using var remaining = listener.OnApplyWindowInsets(view, insets);
+
+				Assert.NotNull(remaining);
+				Assert.NotSame(insets, remaining);
+				Assert.True(insets.Equals(remaining));
+			});
+
+		[Fact]
+		public Task DefaultInsetsDispatchConsumesTopUnderAToolbarWithContent() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiProgram.DefaultContext;
+				using var insets = CreateSafeAreaInsets();
+				using var view = new FrameLayout(context);
+				using var appBar = new Google.Android.Material.AppBar.AppBarLayout(context);
+				view.AddView(appBar);
+				appBar.Measure(
+					AView.MeasureSpec.MakeMeasureSpec(100, MeasureSpecMode.Exactly),
+					AView.MeasureSpec.MakeMeasureSpec(50, MeasureSpecMode.Exactly));
+				var listener = new MauiWindowInsetListener();
+
+				using var remaining = listener.OnApplyWindowInsets(view, insets);
+
+				Assert.Equal((10, 70, 20, 0), (appBar.PaddingLeft, appBar.PaddingTop, appBar.PaddingRight, appBar.PaddingBottom));
+				Assert.NotNull(remaining);
+				var (systemBars, displayCutout, ime) = SafeAreaInsets.Read(remaining);
+				Assert.Equal(new SafeAreaPadding(10, 0, 20, 30), systemBars);
+				Assert.Equal(new SafeAreaPadding(5, 0, 15, 0), displayCutout);
+				Assert.Equal(new SafeAreaPadding(0, 0, 0, 800), ime);
+			});
+
 		const int ImeBottom = 800;
 
 		[Fact]

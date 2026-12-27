@@ -89,17 +89,8 @@ internal static class SafeAreaExtensions
 
 		if (safeAreaView2 is not null || safeAreaElement is not null)
 		{
-			var systemBarsType = WindowInsetsCompat.Type.SystemBars();
-			var displayCutoutType = WindowInsetsCompat.Type.DisplayCutout();
-			var imeType = WindowInsetsCompat.Type.Ime();
-			// Returned wrappers may be shared (e.g. Insets.NONE), so they are not disposed here.
-			var systemBarsInsets = windowInsets.GetInsets(systemBarsType);
-			var displayCutoutInsets = windowInsets.GetInsets(displayCutoutType);
-			var hasSystemBars = systemBarsInsets is not null;
-			var hasDisplayCutout = displayCutoutInsets is not null;
-			var systemBars = SafeAreaPadding.FromInsets(systemBarsInsets);
-			var displayCutout = SafeAreaPadding.FromInsets(displayCutoutInsets);
-			var keyboardBottom = windowInsets.GetInsets(imeType)?.Bottom ?? 0;
+			var (systemBars, displayCutout, ime) = SafeAreaInsets.Read(windowInsets);
+			var keyboardBottom = ime.Bottom;
 			var isKeyboardShowing = keyboardBottom != 0;
 
 			// Apply safe area selectively per edge based on SafeAreaRegions
@@ -286,38 +277,24 @@ internal static class SafeAreaExtensions
 				}
 
 				// Build new window insets with unconsumed values
-				using var builder = new WindowInsetsCompat.Builder(windowInsets);
-
-				// Calculate what's left after consumption
 				// For system bars and display cutout, only consume what we're using
-				if (hasSystemBars)
-				{
-					var newSystemBarsLeft = left > 0 ? 0 : systemBars.Left;
-					var newSystemBarsTop = top > 0 ? 0 : systemBars.Top;
-					var newSystemBarsRight = right > 0 ? 0 : systemBars.Right;
-					var newSystemBarsBottom = (bottom > 0 || isKeyboardShowing) ? 0 : systemBars.Bottom;
-
-					SetInsets(builder, systemBarsType, newSystemBarsLeft, newSystemBarsTop, newSystemBarsRight, newSystemBarsBottom);
-				}
-
-				if (hasDisplayCutout)
-				{
-					var newCutoutLeft = left > 0 ? 0 : displayCutout.Left;
-					var newCutoutTop = top > 0 ? 0 : displayCutout.Top;
-					var newCutoutRight = right > 0 ? 0 : displayCutout.Right;
-					var newCutoutBottom = (bottom > 0 || isKeyboardShowing) ? 0 : displayCutout.Bottom;
-
-					SetInsets(builder, displayCutoutType, newCutoutLeft, newCutoutTop, newCutoutRight, newCutoutBottom);
-				}
+				var consumeBottom = bottom > 0 || isKeyboardShowing;
 
 				// For keyboard (IME), only consume if we're handling it
-				if (isKeyboardShowing)
-				{
-					var newImeBottom = (bottom > 0 && bottom >= keyboardBottom) ? 0 : keyboardBottom;
-					SetInsets(builder, imeType, 0, 0, 0, newImeBottom);
-				}
+				var newImeBottom = (bottom > 0 && bottom >= keyboardBottom) ? 0 : keyboardBottom;
 
-				newWindowInsets = builder.Build();
+				newWindowInsets = PlatformInterop.ReplaceSafeAreaInsets(
+					windowInsets,
+					left > 0 ? 0 : systemBars.Left,
+					top > 0 ? 0 : systemBars.Top,
+					right > 0 ? 0 : systemBars.Right,
+					consumeBottom ? 0 : systemBars.Bottom,
+					left > 0 ? 0 : displayCutout.Left,
+					top > 0 ? 0 : displayCutout.Top,
+					right > 0 ? 0 : displayCutout.Right,
+					consumeBottom ? 0 : displayCutout.Bottom,
+					isKeyboardShowing,
+					newImeBottom);
 
 				// Apply all insets to content view group
 				view.SetPadding(left, top, right, bottom);
@@ -338,27 +315,6 @@ internal static class SafeAreaExtensions
 
 		// Fallback: return the base safe area for legacy views
 		return newWindowInsets;
-	}
-
-	// Insets.Of returns the shared Insets.NONE for all-zero values. Keep one peer for it rather
-	// than surfacing a wrapper per view, and never dispose it (it may be shared with other code).
-	static AndroidX.Core.Graphics.Insets? s_noInsets;
-
-	static void SetInsets(WindowInsetsCompat.Builder builder, int type, int left, int top, int right, int bottom)
-	{
-		if (left == 0 && top == 0 && right == 0 && bottom == 0)
-		{
-			if (s_noInsets is null || s_noInsets.Handle == IntPtr.Zero)
-			{
-				s_noInsets = AndroidX.Core.Graphics.Insets.None;
-			}
-
-			builder.SetInsets(type, s_noInsets);
-			return;
-		}
-
-		using var insets = AndroidX.Core.Graphics.Insets.Of(left, top, right, bottom);
-		builder.SetInsets(type, insets);
 	}
 
 	internal static (int Width, int Height)? GetRealScreenSize(Context context)
