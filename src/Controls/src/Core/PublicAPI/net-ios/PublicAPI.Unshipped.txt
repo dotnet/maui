@@ -749,3 +749,4 @@ static readonly Microsoft.Maui.Controls.Picker.StrokeThicknessProperty -> Micros
 static readonly Microsoft.Maui.Controls.TimePicker.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewDelegator2<TItemsView, TViewController>.Dispose(bool disposing) -> void

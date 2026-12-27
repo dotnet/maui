@@ -27,10 +27,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void DecelerationEnded(UIScrollView scrollView)
 		{
 			ViewController?.UpdateIsScrolling(false);
+			EndUserScroll();
 		}
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
+			BeginUserScroll();
 			ViewController?.DraggingStarted(scrollView);
 
 			PreviousHorizontalOffset = (float)scrollView.ContentOffset.X;
@@ -43,6 +45,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			PreviousVerticalOffset = 0;
 
 			ViewController?.DraggingEnded(scrollView, willDecelerate);
+			EndDragging(willDecelerate);
 		}
 
 		protected override (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
