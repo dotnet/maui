@@ -456,6 +456,19 @@ namespace Microsoft.Maui.Platform
 
 		public void SetRadialGradientPaint(APaint platformPaint, RadialGradientPaint radialGradientPaint)
 		{
+			if (_width == 0 && _height == 0)
+				return;
+
+			var stops = radialGradientPaint.GradientStops;
+			if (stops.Length == 1)
+			{
+				// A uniform shader doesn't need a radius, which Android requires to be positive.
+				var color = (stops[0].Color ?? Colors.Transparent).ToPlatform();
+				using var shader = new LinearGradient(0, 0, 1, 0, color, color, Shader.TileMode.Clamp!);
+				platformPaint.SetShader(shader);
+				return;
+			}
+
 			var center = radialGradientPaint.Center;
 			float centerX = (float)center.X;
 			float centerY = (float)center.Y;
@@ -463,9 +476,6 @@ namespace Microsoft.Maui.Platform
 
 			var gradientData = radialGradientPaint.GetGradientData(null);
 			var radialGradientData = new RadialGradientData(gradientData.Colors, gradientData.Offsets, centerX, centerY, radius);
-
-			if (_width == 0 && _height == 0)
-				return;
 
 			if (radialGradientData.Colors == null || radialGradientData.Colors.Length < 2)
 				return;
