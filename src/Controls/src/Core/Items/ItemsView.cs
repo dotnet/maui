@@ -299,6 +299,12 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>
+		/// Whether a scroll needs the visible items: for scroll notifications or the remaining items threshold.
+		/// Handlers can skip finding them (and the event arguments) on each scroll when neither needs them.
+		/// </summary>
+		internal bool NeedsVisibleItemsOnScroll => RemainingItemsThreshold != -1 || HasScrolledObservers;
+
 		public event EventHandler<ScrollToRequestEventArgs> ScrollToRequested;
 
 		public event EventHandler<ItemsViewScrolledEventArgs> Scrolled;
