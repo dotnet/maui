@@ -11,6 +11,7 @@ using Android.Widget;
 using AndroidX.Core.View;
 using AndroidX.Core.Widget;
 using ALayoutDirection = Android.Views.LayoutDirection;
+using SystemClock = Android.OS.SystemClock;
 
 namespace Microsoft.Maui.Platform
 {
@@ -669,7 +670,14 @@ namespace Microsoft.Maui.Platform
 
 	public class MauiHorizontalScrollView : HorizontalScrollView, IScrollBarView
 	{
+		const long SettleTimeMs = 50;
+
 		readonly MauiScrollView? _parentScrollView;
+		bool _isTouchDown;
+		long _gcInteraction;
+		int _settleScrollX;
+		long _settleSinceMs;
+		Java.Lang.Runnable? _settleCheck;
 
 		protected MauiHorizontalScrollView(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
 		{
@@ -790,9 +798,84 @@ namespace Microsoft.Maui.Platform
 
 		bool IScrollBarView.ScrollBarsInitialized { get; set; }
 
+		public override bool DispatchTouchEvent(MotionEvent? ev)
+		{
+			var action = ev?.ActionMasked;
+			if (action == MotionEventActions.Down)
+			{
+				_isTouchDown = true;
+			}
+
+			var handled = base.DispatchTouchEvent(ev);
+
+			if (action is MotionEventActions.Up or MotionEventActions.Cancel)
+			{
+				_isTouchDown = false;
+				if (_gcInteraction != 0)
+					StartSettleCheck();
+			}
+
+			return handled;
+		}
+
+		protected override void OnDetachedFromWindow()
+		{
+			EndGCInteraction();
+			base.OnDetachedFromWindow();
+		}
+
+		// HorizontalScrollView reports neither the start of a drag nor the end of a fling, so a
+		// user scroll starts when the position changes under a finger and ends once the position
+		// has stopped changing after the finger lifts.
+		void StartSettleCheck()
+		{
+			_settleScrollX = ScrollX;
+			_settleSinceMs = SystemClock.UptimeMillis();
+			_settleCheck ??= new Java.Lang.Runnable(CheckSettled);
+			RemoveCallbacks(_settleCheck);
+			PostOnAnimation(_settleCheck);
+		}
+
+		void CheckSettled()
+		{
+			if (_gcInteraction == 0 || _isTouchDown)
+				return;
+
+			var now = SystemClock.UptimeMillis();
+			if (ScrollX != _settleScrollX)
+			{
+				_settleScrollX = ScrollX;
+				_settleSinceMs = now;
+			}
+			// The end of a fling moves by a pixel only every few frames, so wait until the position
+			// has been still for a while.
+			else if (now - _settleSinceMs >= SettleTimeMs)
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+				return;
+			}
+
+			PostOnAnimation(_settleCheck);
+		}
+
+		void EndGCInteraction()
+		{
+			_isTouchDown = false;
+			if (_settleCheck is not null)
+			{
+				RemoveCallbacks(_settleCheck);
+				_settleCheck.Dispose();
+				_settleCheck = null;
+			}
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
+		}
+
 		protected override void OnScrollChanged(int l, int t, int oldl, int oldt)
 		{
 			base.OnScrollChanged(l, t, oldl, oldt);
+
+			if (_isTouchDown && _gcInteraction == 0)
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
 
 			if (_parentScrollView is NestedScrollView.IOnScrollChangeListener scrollChangeListener)
 			{

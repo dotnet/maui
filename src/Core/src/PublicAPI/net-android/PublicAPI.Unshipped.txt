@@ -177,3 +177,5 @@ static Microsoft.Maui.Handlers.TimePickerHandler.MapStroke(Microsoft.Maui.Handle
 static Microsoft.Maui.Handlers.TimePickerHandler.MapStrokeThickness(Microsoft.Maui.Handlers.ITimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void
 override Microsoft.Maui.Platform.MauiScrollView.StartNestedScroll(Android.Views.ScrollAxis axes, int type) -> bool
 override Microsoft.Maui.Platform.MauiScrollView.StopNestedScroll(int type) -> void
+override Microsoft.Maui.Platform.MauiHorizontalScrollView.DispatchTouchEvent(Android.Views.MotionEvent? ev) -> bool
+override Microsoft.Maui.Platform.MauiHorizontalScrollView.OnDetachedFromWindow() -> void
