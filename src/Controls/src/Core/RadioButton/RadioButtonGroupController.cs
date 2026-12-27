@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls
 		readonly Element _layout;
 		string _groupName;
 		private object _selectedValue;
+		bool _reconcileAfterBindingContextChange;
 
 		internal Element Layout => _layout;
 
@@ -48,6 +49,10 @@ namespace Microsoft.Maui.Controls
 			{
 				return;
 			}
+
+			// Don't replace a binding's value with a manual value when reflecting its selection.
+			if (object.Equals(_selectedValue, radioButton.Value) && _layout.GetIsBound(RadioButtonGroup.SelectedValueProperty))
+				return;
 
 			_layout.SetValue(RadioButtonGroup.SelectedValueProperty, radioButton.Value);
 		}
@@ -151,6 +156,9 @@ namespace Microsoft.Maui.Controls
 
 			_selectedValue = radioButtonValue;
 
+			if (_reconcileAfterBindingContextChange)
+				return;
+
 			foreach (var child in _layout.Descendants())
 			{
 				if (child is RadioButton radioButton && radioButton.GroupName == _groupName)
@@ -183,7 +191,33 @@ namespace Microsoft.Maui.Controls
 			if (string.IsNullOrEmpty(_groupName) || !string.IsNullOrEmpty(oldName))
 				return;
 
-			// A bound group name can arrive after the layout already contains its buttons.
+			if (_layout.IsApplyingBindingContext && _layout.GetIsBound(RadioButtonGroup.SelectedValueProperty))
+			{
+				if (!_reconcileAfterBindingContextChange)
+				{
+					_reconcileAfterBindingContextChange = true;
+					_layout.BindingContextChanged += OnLayoutBindingContextChanged;
+				}
+				return;
+			}
+
+			ReconcileLateGroupName();
+		}
+
+		void OnLayoutBindingContextChanged(object sender, EventArgs e)
+		{
+			if (_layout.IsApplyingBindingContext)
+				return;
+
+			_layout.BindingContextChanged -= OnLayoutBindingContextChanged;
+			_reconcileAfterBindingContextChange = false;
+			if (!string.IsNullOrEmpty(_groupName))
+				ReconcileLateGroupName();
+		}
+
+		void ReconcileLateGroupName()
+		{
+			var isSelectionBound = _layout.GetIsBound(RadioButtonGroup.SelectedValueProperty);
 			foreach (var child in _layout.Descendants())
 			{
 				if (child is not RadioButton button || button.GroupName != _groupName)
@@ -197,8 +231,15 @@ namespace Microsoft.Maui.Controls
 
 				if (_selectedValue is null && button.IsChecked)
 				{
-					HandleRadioButtonGroupSelectionChanged(button);
-					break;
+					if (isSelectionBound)
+					{
+						button.SetValue(RadioButton.IsCheckedProperty, false, specificity: SetterSpecificity.FromHandler);
+					}
+					else
+					{
+						HandleRadioButtonGroupSelectionChanged(button);
+						break;
+					}
 				}
 			}
 		}

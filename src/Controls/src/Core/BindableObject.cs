@@ -959,7 +959,7 @@ namespace Microsoft.Maui.Controls
 
 		// True while the bindings move to a new BindingContext, one property at a time: some properties have the
 		// new context's values and others still the old one's.
-		private protected bool IsApplyingBindingContext { get; private set; }
+		internal bool IsApplyingBindingContext { get; private set; }
 
 		// Called when all bindings have moved to the new BindingContext, before OnBindingContextChanged
 		private protected virtual void OnBindingContextApplied()
