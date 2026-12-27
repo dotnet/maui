@@ -392,21 +392,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
 			if (!onMainThread || outerChangePending)
 			{
-				Interlocked.Increment(ref _queuedOuterChanges);
-				var dispatched = false;
-				try
-				{
-					// The child adapters must be reconciled against the sections this edit produced.
-					var groups = new ArrayList(_liveGroupSource);
-					// Queue later UI-thread edits behind snapshots already awaiting dispatch.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups, snapshotVersion));
-					dispatched = true;
-				}
-				finally
-				{
-					if (!dispatched)
-						Interlocked.Decrement(ref _queuedOuterChanges);
-				}
+				DispatchCollectionChanged(args, snapshotVersion);
 			}
 			else
 			{
@@ -420,6 +406,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_appliedGroupSource = new ArrayList(_liveGroupSource);
 				}
 				CollectionChanged(args);
+			}
+		}
+
+		// Kept separate from CollectionChanged: the closure below captures the parameters, and the compiler
+		// allocates it on entry to the method that declares them, even on the synchronous path.
+		void DispatchCollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion)
+		{
+			Interlocked.Increment(ref _queuedOuterChanges);
+			var dispatched = false;
+			try
+			{
+				// The child adapters must be reconciled against the sections this edit produced.
+				var groups = new ArrayList(_liveGroupSource);
+				// Queue later UI-thread edits behind snapshots already awaiting dispatch.
+				NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups, snapshotVersion));
+				dispatched = true;
+			}
+			finally
+			{
+				if (!dispatched)
+					Interlocked.Decrement(ref _queuedOuterChanges);
 			}
 		}
 

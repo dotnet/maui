@@ -171,39 +171,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var onMainThread = ApplicationModel.MainThread.IsMainThread;
 			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
 			{
-				if (deferred)
-					Interlocked.Increment(ref _queuedDeferredChanges);
-				var dispatched = false;
-				try
-				{
-					var captured = deferred && (_deferredItems is not null ||
-						(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
-						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
-						: default;
-					// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() =>
-					{
-						try
-						{
-							CollectionChanged(args, snapshotVersion, captured);
-						}
-						finally
-						{
-							if (deferred)
-								Interlocked.Decrement(ref _queuedDeferredChanges);
-						}
-					});
-					dispatched = true;
-				}
-				finally
-				{
-					if (deferred && !dispatched)
-						Interlocked.Decrement(ref _queuedDeferredChanges);
-				}
+				DispatchCollectionChanged(args, snapshotVersion, deferred);
 			}
 			else
 			{
 				CollectionChanged(args, snapshotVersion);
+			}
+		}
+
+		// Kept separate from CollectionChanged: the closure below captures the parameters, and the compiler
+		// allocates it on entry to the method that declares them, even on the synchronous path.
+		void DispatchCollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion, bool deferred)
+		{
+			if (deferred)
+				Interlocked.Increment(ref _queuedDeferredChanges);
+			var dispatched = false;
+			try
+			{
+				var captured = deferred && (_deferredItems is not null ||
+					(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
+					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+					: default;
+				// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
+				NSRunLoop.Main.BeginInvokeOnMainThread(() =>
+				{
+					try
+					{
+						CollectionChanged(args, snapshotVersion, captured);
+					}
+					finally
+					{
+						if (deferred)
+							Interlocked.Decrement(ref _queuedDeferredChanges);
+					}
+				});
+				dispatched = true;
+			}
+			finally
+			{
+				if (deferred && !dispatched)
+					Interlocked.Decrement(ref _queuedDeferredChanges);
 			}
 		}
 
@@ -521,12 +528,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionViewUpdated?.Invoke(this, args));
+				DispatchCollectionViewUpdated(args);
 			}
 			else
 			{
 				CollectionViewUpdated?.Invoke(this, args);
 			}
+		}
+
+		// Kept separate from OnCollectionViewUpdated so the closure is not allocated on the UI thread path.
+		void DispatchCollectionViewUpdated(NotifyCollectionChangedEventArgs args)
+		{
+			ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionViewUpdated?.Invoke(this, args));
 		}
 	}
 }
