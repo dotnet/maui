@@ -83,6 +83,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		/// <summary>
+		/// Returns the same result as <c>ItemCount == 0</c>, but stops at the first group that has
+		/// an item instead of counting every item in every group.
+		/// </summary>
+		internal bool HasNoItems()
+		{
+			// Reading a group can materialize or invalidate deferred group snapshots. Only skip
+			// groups when that read would have no side effects; otherwise count every group.
+			if (_materializeDeferredGroups || _deferredGroups is { Count: > 0 })
+				return ItemCount == 0;
+
+			var groups = _groupSource;
+			for (int n = 0; n < groups.Count; n++)
+			{
+				switch (groups[n])
+				{
+					case IList list:
+						if (list.Count > 0)
+							return false;
+						break;
+					case IEnumerable enumerable:
+						var enumerator = enumerable.GetEnumerator();
+						try
+						{
+							if (enumerator.MoveNext())
+								return false;
+						}
+						finally
+						{
+							(enumerator as IDisposable)?.Dispose();
+						}
+						break;
+				}
+			}
+
+			return true;
+		}
+
 		public bool ObserveChanges
 		{
 			get => _observeChanges;

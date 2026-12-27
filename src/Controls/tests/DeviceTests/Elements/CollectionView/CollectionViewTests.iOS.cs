@@ -1866,6 +1866,220 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Grouped CollectionView EmptyView Tracks Groups When Leading Groups Are Empty")]
+		public Task GroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			return VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<CollectionViewHandler>();
+#pragma warning restore CS0618
+		}
+
+		[Fact(DisplayName = "CollectionViewHandler2 Grouped EmptyView Tracks Groups When Leading Groups Are Empty")]
+		public Task GroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups2()
+		{
+			return VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<CollectionViewHandler2>();
+		}
+
+		async Task VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>()
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var lastGroup = new ObservableCollection<string>();
+			var groups = new ObservableCollection<ObservableCollection<string>> { new(), new(), lastGroup };
+			var emptyView = new Label { Text = "Empty" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				EmptyView = emptyView,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				var nativeCollectionView = platformView as UICollectionView
+					?? platformView.Subviews.OfType<UICollectionView>().FirstOrDefault();
+				Assert.NotNull(nativeCollectionView);
+
+				bool EmptyViewShown() => emptyView.Handler?.PlatformView is UIView view && view.Superview?.Superview is not null;
+
+				// Groups without items are not empty: EmptyView follows the number of groups.
+				await AssertEventually(() => nativeCollectionView.NumberOfSections() == 3);
+				Assert.False(EmptyViewShown());
+
+				// The first item appears behind leading empty groups.
+				lastGroup.Add("Item");
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(2) == 1);
+				Assert.False(EmptyViewShown());
+
+				lastGroup.Clear();
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(2) == 0);
+				Assert.False(EmptyViewShown());
+
+				groups.Clear();
+				await AssertEventually(() => EmptyViewShown());
+
+				groups.Add(new());
+				groups.Add(new() { "Item" });
+				await AssertEventually(() => !EmptyViewShown() && nativeCollectionView.NumberOfSections() == 2);
+				Assert.Equal(1, (int)nativeCollectionView.NumberOfItemsInSection(1));
+			});
+		}
+
+		[Theory(DisplayName = "Grouped CollectionView Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection(bool emptyGroups, bool itemTapped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler>(emptyGroups, itemTapped);
+#pragma warning restore CS0618
+		}
+
+		[Theory(DisplayName = "CollectionViewHandler2 Grouped Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection2(bool emptyGroups, bool itemTapped)
+		{
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler2>(emptyGroups, itemTapped);
+		}
+
+		async Task VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(bool emptyGroups, bool itemTapped)
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			const int groupCount = 100;
+			// Counts enumerations of IEnumerable groups, or Count reads of IList groups. When taps are tracked,
+			// IEnumerable groups are read once into snapshots, so the list groups show the repeated counting.
+			var reads = new StrongBox<int>();
+			var groups = new List<IEnumerable>();
+			for (var i = 0; i < groupCount; i++)
+			{
+				var items = emptyGroups ? Array.Empty<string>() : new[] { $"Item {i}" };
+				groups.Add(itemTapped ? new CountingListGroup(reads, items) : new CountingGroup(reads, items));
+			}
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				HeightRequest = 200
+			};
+			if (itemTapped)
+			{
+				// Reading groups has side effects when taps are tracked, so the empty check counts every item.
+				collectionView.ItemTapped += (_, _) => { };
+			}
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				var nativeCollectionView = platformView as UICollectionView
+					?? platformView.Subviews.OfType<UICollectionView>().FirstOrDefault();
+				Assert.NotNull(nativeCollectionView);
+				await AssertEventually(() => nativeCollectionView.NumberOfSections() == groupCount);
+
+				reads.Value = 0;
+				nativeCollectionView.ReloadData();
+				Assert.Equal(groupCount, (int)nativeCollectionView.NumberOfSections());
+				nativeCollectionView.LayoutIfNeeded();
+
+				// UIKit asks for the item count of every section on reload. Before, each of those
+				// calls also checked every group for items (up to groupCount * groupCount reads).
+				Assert.InRange(reads.Value, groupCount, groupCount * 10);
+			});
+		}
+
+		sealed class CountingListGroup : ArrayList
+		{
+			readonly StrongBox<int> _reads;
+
+			public CountingListGroup(StrongBox<int> reads, string[] items) : base(items) => _reads = reads;
+
+			public override int Count
+			{
+				get
+				{
+					_reads.Value++;
+					return base.Count;
+				}
+			}
+		}
+
+		sealed class CountingGroup : IEnumerable
+		{
+			readonly StrongBox<int> _enumerations;
+			readonly string[] _items;
+
+			public CountingGroup(StrongBox<int> enumerations, params string[] items)
+			{
+				_enumerations = enumerations;
+				_items = items;
+			}
+
+			public IEnumerator GetEnumerator()
+			{
+				_enumerations.Value++;
+				return _items.GetEnumerator();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedSourceHasNoItemsMatchesItemCount(bool materializeDeferredGroups)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var cases = new List<IEnumerable[]>
+				{
+					Array.Empty<IEnumerable>(),
+					new IEnumerable[] { new List<string>() },
+					new IEnumerable[] { new List<string>(), Enumerable.Empty<string>() },
+					new IEnumerable[] { new List<string>(), Enumerable.Empty<string>(), Enumerable.Repeat("Item", 1) },
+					new IEnumerable[] { new List<string>(), new ObservableCollection<string> { "Item" } },
+					new IEnumerable[] { new List<string> { "Item" }, new List<string>() },
+					new IEnumerable[] { new List<string>(), "Text" },
+				};
+
+				foreach (var groups in cases)
+				{
+					using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+					controller.CollectionView.Hidden = true;
+					using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups);
+
+					Assert.Equal(source.ItemCount == 0, source.HasNoItems());
+					Assert.Equal(source.ItemCount == 0, ((IItemsViewSource)source).HasNoItems());
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("View")]
 		[InlineData("Template")]
