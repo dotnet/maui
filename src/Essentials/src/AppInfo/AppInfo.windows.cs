@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Threading;
 using Microsoft.UI.Xaml;
 using Windows.ApplicationModel;
 
@@ -10,6 +11,18 @@ namespace Microsoft.Maui.ApplicationModel
 	class AppInfoImplementation : IAppInfo
 	{
 		static readonly Assembly _launchingAssembly = Assembly.GetEntryAssembly();
+		static readonly Lazy<string> _unpackagedPackageName = new Lazy<string>(
+			() => _launchingAssembly.GetAppInfoValue("PackageName") ?? _launchingAssembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? string.Empty,
+			LazyThreadSafetyMode.PublicationOnly);
+		static readonly Lazy<string> _unpackagedPublisherName = new Lazy<string>(
+			() => _launchingAssembly.GetAppInfoValue("PublisherName") ?? _launchingAssembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company ?? string.Empty,
+			LazyThreadSafetyMode.PublicationOnly);
+		static readonly Lazy<string> _unpackagedName = new Lazy<string>(
+			() => _launchingAssembly.GetAppInfoValue("Name") ?? _launchingAssembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? string.Empty,
+			LazyThreadSafetyMode.PublicationOnly);
+		static readonly Lazy<string> _unpackagedVersion = new Lazy<string>(
+			() => _launchingAssembly.GetAppInfoValue("Version"),
+			LazyThreadSafetyMode.PublicationOnly);
 
 		const string SettingsUri = "ms-settings:appsfeatures-app";
 
@@ -34,19 +47,19 @@ namespace Microsoft.Maui.ApplicationModel
 
 		internal static string GetDefaultPackageName() => AppInfoUtils.IsPackagedApp
 			? Package.Current.Id.Name
-			: _launchingAssembly.GetAppInfoValue("PackageName") ?? _launchingAssembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? string.Empty;
+			: _unpackagedPackageName.Value;
 
 		public static string PublisherName => AppInfoUtils.IsPackagedApp
 			? Package.Current.PublisherDisplayName
-			: _launchingAssembly.GetAppInfoValue("PublisherName") ?? _launchingAssembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company ?? string.Empty;
+			: _unpackagedPublisherName.Value;
 
 		public string Name => AppInfoUtils.IsPackagedApp
 			? Package.Current.DisplayName
-			: _launchingAssembly.GetAppInfoValue("Name") ?? _launchingAssembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title ?? string.Empty;
+			: _unpackagedName.Value;
 
 		public Version Version => AppInfoUtils.IsPackagedApp
 			? Package.Current.Id.Version.ToVersion()
-			: _launchingAssembly.GetAppInfoVersionValue("Version") ?? _launchingAssembly.GetName().Version;
+			: GetUnpackagedVersion();
 
 		public string VersionString => Version.ToString();
 
@@ -92,6 +105,14 @@ namespace Microsoft.Maui.ApplicationModel
 			if (Application.Current is Application app)
 				_applicationTheme = app.RequestedTheme;
 		}
+
+		static Version GetUnpackagedVersion()
+		{
+			var value = _unpackagedVersion.Value;
+			return !string.IsNullOrEmpty(value)
+				? Version.Parse(value)
+				: _launchingAssembly.GetName().Version;
+		}
 	}
 
 	static class AppInfoUtils
@@ -135,20 +156,6 @@ namespace Microsoft.Maui.ApplicationModel
 		/// <returns>A new <see cref="Version"/> object with the version information of this app.</returns>
 		public static Version ToVersion(this PackageVersion version) =>
 			new Version(version.Major, version.Minor, version.Build, version.Revision);
-
-		/// <summary>
-		/// Gets the version information for this app.
-		/// </summary>
-		/// <param name="assembly">The assembly to retrieve the version information for.</param>
-		/// <param name="name">The key that is used to retrieve the version information from the metadata.</param>
-		/// <returns><see langword="null"/> if <paramref name="name"/> is <see langword="null"/> or empty, or no version information could be found with the value of <paramref name="name"/>.</returns>
-		public static Version GetAppInfoVersionValue(this Assembly assembly, string name)
-		{
-			if (assembly.GetAppInfoValue(name) is string value && !string.IsNullOrEmpty(value))
-				return Version.Parse(value);
-
-			return null;
-		}
 
 		/// <summary>
 		/// Gets the app info from this apps' metadata.
