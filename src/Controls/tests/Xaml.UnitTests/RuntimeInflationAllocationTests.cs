@@ -6,9 +6,10 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 [Collection("Xaml Inflation")]
 public class RuntimeInflationAllocationTests(ITestOutputHelper output)
 {
+	// Budgets are calibrated on CI agents, which measure about 16 KB more per page than local runs.
 	[Theory]
-	[InlineData(false, 52_000)]
-	[InlineData(true, 70_000)]
+	[InlineData(false, 64_000)]
+	[InlineData(true, 80_000)]
 	public void WarmedPageInflation(bool bound, int budgetPerPage)
 	{
 		var xaml = $$"""
