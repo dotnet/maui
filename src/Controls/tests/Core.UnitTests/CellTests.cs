@@ -26,6 +26,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task RetainedContextActionsDoNotKeepCellAlive()
+		{
+			var reference = CreateCellReference(out var actions);
+
+			Assert.False(await reference.WaitForCollect());
+			GC.KeepAlive(actions);
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static WeakReference CreateCellReference(out System.Collections.Generic.IList<MenuItem> actions)
+		{
+			var cell = new TestCell();
+			actions = cell.ContextActions;
+			return new WeakReference(cell);
+		}
+
+		[Fact]
+		public void ContextActionsStillUpdateLiveCellAfterCollection()
+		{
+			var cell = new TestCell { BindingContext = new object() };
+			var actions = cell.ContextActions;
+			GC.Collect();
+
+			var item = new MenuItem();
+			actions.Add(item);
+
+			Assert.Same(cell, item.Parent);
+			Assert.Same(cell.BindingContext, item.BindingContext);
+		}
+
+		[Fact]
 		public void Selected()
 		{
 			var cell = new TestCell();

@@ -1,6 +1,7 @@
 #if WINDOWS
 using System.Globalization;
 using NUnit.Framework;
+using OpenQA.Selenium;
 using UITest.Appium;
 using UITest.Core;
 
@@ -21,15 +22,20 @@ public class Issue22849 : _IssuesUITest
 		const string statusId = "GroupFooterCommandStatus";
 		Assert.That(App.WaitForElement(statusId).GetText(), Is.EqualTo("Not executed"));
 
-		var button = App.WaitForElement("GroupFooterButton");
+		App.WaitForElement("GroupFooterButton");
+		var driver = ((AppiumApp)App).Driver;
+		var element = driver.FindElement(OpenQA.Selenium.Appium.MobileBy.AccessibilityId("GroupFooterButton"));
 		// Use the UI Automation hit point, not the bounding-box center or the button's Invoke pattern.
 		float x = 0, y = 0;
 		Assert.That(() =>
 		{
-			var coordinates = button.GetAttribute<string>("ClickablePoint")?.Split(',');
-			return coordinates is [var pointX, var pointY] &&
-				float.TryParse(pointX, NumberStyles.Float, CultureInfo.InvariantCulture, out x) && float.IsFinite(x) &&
-				float.TryParse(pointY, NumberStyles.Float, CultureInfo.InvariantCulture, out y) && float.IsFinite(y);
+			// Read the raw response: Selenium's string attribute API discards WinCore's structured point.
+			var response = driver.CommandExecutor.Execute(new Command(driver.SessionId, DriverCommand.GetElementAttribute,
+				new Dictionary<string, object> { ["id"] = element.Id, ["name"] = "ClickablePoint" }));
+			return response.Value is Dictionary<string, object> coordinates &&
+				coordinates.TryGetValue("x", out var pointX) && coordinates.TryGetValue("y", out var pointY) &&
+				float.TryParse(Convert.ToString(pointX, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out x) && float.IsFinite(x) &&
+				float.TryParse(Convert.ToString(pointY, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out y) && float.IsFinite(y);
 		}, Is.True.After(5000, 100), "Windows did not report a clickable point for the group footer button.");
 
 		App.ClickCoordinates(x, y);

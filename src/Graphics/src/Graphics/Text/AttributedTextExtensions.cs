@@ -136,7 +136,7 @@ namespace Microsoft.Maui.Graphics.Text
 				return null;
 
 			var runs = text.Runs;
-			if (runs?.Count > 1 && HasOverlappingRuns(runs))
+			if (runs?.Count > 0 && NeedsAttributeRangeComposition(runs))
 				return CreateOverlappingBlocks(text.Text, runs);
 
 			var blocks = new List<AttributedTextBlock>();
@@ -180,20 +180,58 @@ namespace Microsoft.Maui.Graphics.Text
 			return blocks;
 		}
 
-		private static bool HasOverlappingRuns(IReadOnlyList<IAttributedTextRun> runs)
+		internal static bool NeedsAttributeRangeComposition(IReadOnlyList<IAttributedTextRun> runs)
 		{
-			var end = 0;
+			var previousEnd = 0;
 			for (var i = 0; i < runs.Count; i++)
 			{
 				var run = runs[i];
 				if (run.Length <= 0)
 					continue;
-				if (run.Start < end)
+
+				if (run.Start < previousEnd)
 					return true;
-				end = run.GetEnd();
+
+				previousEnd = run.GetEnd();
 			}
 
 			return false;
+		}
+
+		internal static int GetAttributeRangeEnd(IReadOnlyList<IAttributedTextRun> runs, int start, int end, out ITextAttributes attributes)
+		{
+			// The range ends at the next boundary where the set of active styles can change.
+			attributes = null;
+			TextAttributes combined = null;
+			for (var i = 0; i < runs.Count; i++)
+			{
+				var run = runs[i];
+				var runEnd = run.GetEnd();
+				if (run.Length <= 0 || runEnd <= start)
+					continue;
+
+				if (run.Start > start)
+				{
+					end = Math.Min(end, run.Start);
+					continue;
+				}
+
+				end = Math.Min(end, runEnd);
+				if (run.Attributes == null)
+					continue;
+
+				if (attributes == null)
+					attributes = run.Attributes;
+				else if (combined == null)
+					attributes = combined = new TextAttributes(attributes, run.Attributes);
+				else
+				{
+					foreach (var entry in run.Attributes)
+						combined[entry.Key] = entry.Value;
+				}
+			}
+
+			return end;
 		}
 
 		private static IList<AttributedTextBlock> CreateOverlappingBlocks(string text, IReadOnlyList<IAttributedTextRun> runs)
@@ -202,10 +240,13 @@ namespace Microsoft.Maui.Graphics.Text
 			for (var i = 0; i < runs.Count; i++)
 			{
 				var run = runs[i];
-				if (run.Length <= 0)
+				var runStart = Math.Max(0, run.Start);
+				var runEnd = Math.Min(text.Length, run.GetEnd());
+				if (runEnd <= runStart)
 					continue;
-				boundaries.Add((run.Start, i, true));
-				boundaries.Add((run.GetEnd(), i, false));
+
+				boundaries.Add((runStart, i, true));
+				boundaries.Add((runEnd, i, false));
 			}
 			boundaries.Sort(static (first, second) => first.Position.CompareTo(second.Position));
 

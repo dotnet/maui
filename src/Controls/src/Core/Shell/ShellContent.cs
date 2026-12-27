@@ -305,17 +305,30 @@ namespace Microsoft.Maui.Controls
 				_contentCache = value;
 				if (oldCache != null)
 				{
-					RemoveLogicalChild(oldCache);
 					oldCache.Unloaded -= OnPageUnloaded;
+					oldCache.ParentChanged -= OnPageParentChanged;
+					RemoveLogicalChild(oldCache);
 				}
 
 				if (value is not null && value.Parent != this)
 				{
+					if (_createdViaService && value.Parent is ShellContent previousOwner &&
+						previousOwner._createdViaService && previousOwner._contentCache == value)
+					{
+						// A busy page needs its old window while it disappears.
+						if (previousOwner.Parent is ShellSection section && section.DisplayedPage == value)
+							value.SendDisappearing();
+
+						if (previousOwner._contentCache == value)
+							previousOwner.ContentCache = null;
+					}
+
 					AddLogicalChild(value);
 
 					if (_createdViaService)
 					{
 						value.Unloaded += OnPageUnloaded;
+						value.ParentChanged += OnPageParentChanged;
 					}
 				}
 
@@ -361,6 +374,7 @@ namespace Microsoft.Maui.Controls
 			if (_contentCache is not null)
 			{
 				_contentCache.Unloaded -= OnPageUnloaded;
+				_contentCache.ParentChanged -= OnPageParentChanged;
 				RemoveLogicalChild(_contentCache);
 			}
 
@@ -392,6 +406,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		void OnPageUnloaded(object sender, EventArgs e) => EvaluateDisconnect();
+
+		void OnPageParentChanged(object sender, EventArgs e)
+		{
+			if (sender is not Page page || page != _contentCache || page.Parent == this)
+				return;
+
+			page.Unloaded -= OnPageUnloaded;
+			page.ParentChanged -= OnPageParentChanged;
+			_contentCache = null;
+		}
 
 		public static implicit operator ShellContent(TemplatedPage page)
 		{

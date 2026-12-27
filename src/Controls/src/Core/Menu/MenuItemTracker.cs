@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		where TMenuItem : BaseMenuItem
 	{
 		int _flyoutDetails;
+		WeakReference<Page> _shellPage;
 		WeakReference<Page> _target;
 		List<WeakReference<Page>> _additionalTargets = new();
 		public MenuItemTracker()
@@ -211,8 +212,7 @@ namespace Microsoft.Maui.Controls
 				shell.Navigated += OnShellNavigated;
 				shell.Navigating += OnShellNavigating;
 
-				if (shell.GetCurrentShellPage() is Page currentShellPage)
-					RegisterChildPage(currentShellPage);
+				TrackShellPage(shell.GetCurrentShellPage());
 
 				return;
 			}
@@ -227,19 +227,30 @@ namespace Microsoft.Maui.Controls
 
 		void OnShellNavigating(object sender, ShellNavigatingEventArgs e)
 		{
-			if (((Shell)sender).GetCurrentShellPage() is Page page)
-				UnregisterChildPage(page);
+			if (ReferenceEquals(sender, Target))
+				TrackShellPage(null);
 		}
 
 		void OnShellNavigated(object sender, ShellNavigatedEventArgs e)
 		{
-			if (((Shell)sender).GetCurrentShellPage() is Page page)
-			{
-				UnregisterChildPage(page);
-				RegisterChildPage(page);
-			}
+			if (!ReferenceEquals(sender, Target))
+				return;
 
+			TrackShellPage(((Shell)sender).GetCurrentShellPage());
 			EmitCollectionChanged();
+		}
+
+		void TrackShellPage(Page page)
+		{
+			if (_shellPage is not null && _shellPage.TryGetTarget(out var previousPage))
+				UnregisterChildPage(previousPage);
+
+			_shellPage = null;
+			if (page is not null)
+			{
+				RegisterChildPage(page);
+				_shellPage = new(page);
+			}
 		}
 
 		void UnregisterChildPage(Page page)
@@ -260,14 +271,17 @@ namespace Microsoft.Maui.Controls
 			if (page is FlyoutPage)
 				_flyoutDetails--;
 
+			((ObservableCollection<TMenuItem>)GetMenuItems(page)).CollectionChanged -= OnCollectionChanged;
+
 			if (page is Shell shell)
 			{
 				shell.Navigated -= OnShellNavigated;
 				shell.Navigating -= OnShellNavigating;
+				TrackShellPage(null);
+
 				return;
 			}
 
-			((ObservableCollection<TMenuItem>)GetMenuItems(page)).CollectionChanged -= OnCollectionChanged;
 			page.Descendants().OfType<Page>().ForEach(UnregisterChildPage);
 
 			page.DescendantAdded -= OnChildAdded;

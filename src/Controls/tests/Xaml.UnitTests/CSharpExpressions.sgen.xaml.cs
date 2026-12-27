@@ -1021,6 +1021,44 @@ public partial class CSharpExpressions : ContentPage
 				Assert.Equal(25d, vm.Margin.Top);
 				Assert.Equal(20d, vm.Margin.Right);
 				Assert.Equal(34d, vm.Margin.Bottom);
+
+				vm.Margin = new Thickness(11, 150, 21, 35);
+
+				Assert.Equal(100d, page.marginTopSlider.Value);
+				Assert.Equal(new Thickness(11, 100, 21, 35), vm.Margin);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(null);
+			}
+		}
+
+		[Fact]
+		public void StructSubProperty_ThicknessTop_CoercionDoesNotOverwriteReplacement()
+		{
+			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
+			try
+			{
+				var page = new CSharpExpressions(XamlInflator.SourceGen);
+				var vm = new SimpleViewModel { Margin = new Thickness(10, 47, 20, 34) };
+				page.BindingContext = vm;
+				var slider = page.marginTopSlider;
+				var replacement = new Thickness(12, 30, 22, 36);
+
+				slider.PropertyChanging += ReplaceMargin;
+				vm.Margin = new Thickness(11, 150, 21, 35);
+
+				Assert.Equal(replacement, vm.Margin);
+				Assert.Equal(30d, slider.Value);
+
+				void ReplaceMargin(object? sender, PropertyChangingEventArgs e)
+				{
+					if (e.PropertyName != nameof(Slider.Value))
+						return;
+
+					slider.PropertyChanging -= ReplaceMargin;
+					vm.Margin = replacement;
+				}
 			}
 			finally
 			{

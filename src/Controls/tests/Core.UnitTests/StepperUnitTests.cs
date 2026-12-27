@@ -1,5 +1,6 @@
 using System;
 
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -434,6 +435,126 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TwoWayBoundValueIsRestoredWhenMaximumIncreases()
+		{
+			var source = new Slider
+			{
+				Maximum = 500,
+				Value = 150
+			};
+			var stepper = new Stepper();
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+
+			Assert.Equal(100, source.Value);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(150, source.Value);
+			Assert.Equal(150, stepper.Value);
+		}
+
+		[Fact]
+		public void MaximumIncreasePreservesReplacementBindingContextValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var stepper = new Stepper { BindingContext = source };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					stepper.BindingContext = replacement;
+			};
+
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value)));
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replacement, stepper.BindingContext);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, replacement.Value);
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Theory]
+		[InlineData(false, false, 150)]
+		[InlineData(false, true, 100)]
+		[InlineData(true, false, 150)]
+		[InlineData(true, true, 100)]
+		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool compiled, bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var viewModel = new ValueBindingSource(0, 0) { SelectedItem = source };
+			var stepper = new Stepper { BindingContext = viewModel };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					viewModel.SelectedItem = replacement;
+			};
+
+			BindingBase binding = compiled
+				? new TypedBinding<ValueBindingSource, double>(
+					static vm => (vm.SelectedItem.Value, true),
+					static (vm, value) => vm.SelectedItem.Value = value,
+					new[]
+					{
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm, nameof(ValueBindingSource.SelectedItem)),
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm.SelectedItem, nameof(ValueBindingSource.Value))
+					})
+				: new Binding("SelectedItem.Value");
+			stepper.SetBinding(Stepper.ValueProperty, binding);
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replaceSource ? replacement : source, viewModel.SelectedItem);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(expected, viewModel.SelectedItem.Value);
+			Assert.Equal(expected, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var stepper = new Stepper
+			{
+				BindingContext = source
+			};
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+
+			Assert.Equal(100, stepper.Value);
+
+			source.SetValueWithoutNotification(100);
+			stepper.RefreshBindingFromContext(Stepper.ValueProperty);
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Fact]
+		public void ValueChangeDuringAnotherPropertyWritebackRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var stepper = new Stepper
+			{
+				BindingContext = source
+			};
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+			stepper.SetBinding(Stepper.IsEnabledProperty, new Binding(nameof(ValueBindingSource.IsEnabled), mode: BindingMode.TwoWay));
+
+			stepper.IsEnabled = false;
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, source.Value);
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Fact]
 		public void ValueClampedWhenOnlyRangeChanges()
 		{
 			var stepper = new Stepper(); // Value defaults to 0
@@ -474,6 +595,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Attempting to decrement below min should not change value
 			stepper.Value -= stepper.Increment;
 			Assert.Equal(1, stepper.Value);
+		}
+
+		sealed class ValueBindingSource : BindableObject
+		{
+			readonly double _valueWhenDisabled;
+			bool _isEnabled = true;
+			double _value;
+			ValueBindingSource _selectedItem;
+
+			public ValueBindingSource(double value, double valueWhenDisabled)
+			{
+				_value = value;
+				_valueWhenDisabled = valueWhenDisabled;
+			}
+
+			public ValueBindingSource SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					_selectedItem = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public bool IsEnabled
+			{
+				get => _isEnabled;
+				set
+				{
+					if (_isEnabled == value)
+						return;
+
+					_isEnabled = value;
+					Value = _valueWhenDisabled;
+					OnPropertyChanged();
+				}
+			}
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					if (_value == value)
+						return;
+
+					_value = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public void SetValueWithoutNotification(double value)
+			{
+				_value = value;
+			}
 		}
 	}
 }

@@ -76,19 +76,23 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		protected UITest(TestDevice testDevice) : base(testDevice)
 		{
+			_visualRegressionTester = CreateVisualRegressionTester(new MagickNetVisualComparer());
+			_imageEditorFactory = new MagickNetImageEditorFactory();
+			_visualTestContext = new VisualTestContext();
+		}
+
+		static VisualRegressionTester CreateVisualRegressionTester(IVisualComparer comparer)
+		{
 			string? ciArtifactsDirectory = Environment.GetEnvironmentVariable("BUILD_ARTIFACTSTAGINGDIRECTORY");
 			if (ciArtifactsDirectory != null)
 				ciArtifactsDirectory = Path.Combine(ciArtifactsDirectory, "Controls.TestCases.Shared.Tests");
 
 			string projectRootDirectory = AppDomain.CurrentDomain.BaseDirectory;
 
-			_visualRegressionTester = new VisualRegressionTester(testRootDirectory: projectRootDirectory,
-				visualComparer: new MagickNetVisualComparer(),
+			return new VisualRegressionTester(testRootDirectory: projectRootDirectory,
+				visualComparer: comparer,
 				visualDiffGenerator: new MagickNetVisualDiffGenerator(),
 				ciArtifactsDirectory: ciArtifactsDirectory);
-
-			_imageEditorFactory = new MagickNetImageEditorFactory();
-			_visualTestContext = new VisualTestContext();
 		}
 
 		public override IConfig GetTestConfig()
@@ -585,16 +589,30 @@ namespace Microsoft.Maui.TestCases.Tests
 					actualImage = imageEditor.GetUpdatedImage();
 				}
 
+				var tester = _visualRegressionTester;
+#if WINTEST
+				if (App is AppiumWindowsApp)
+				{
+					// WinCore captures the OS frame. Exclude its one-pixel outline on edges
+					// that weren't already cropped, without trimming application content.
+					tester = CreateVisualRegressionTester(new MagickNetVisualComparer(
+						insetLeft: cropFromLeft == 0 ? 1u : 0,
+						insetTop: cropFromTop == 0 ? 1u : 0,
+						insetRight: cropFromRight == 0 ? 1u : 0,
+						insetBottom: cropFromBottom == 0 ? 1u : 0));
+				}
+#endif
+
 				// Apply tolerance if specified
 				if (tolerance > 0)
 				{
-					VerifyWithTolerance(name!, actualImage, environmentName, tolerance);
+					VerifyWithTolerance(tester, name!, actualImage, environmentName, tolerance);
 				}
 				else
 				{
 					try
 					{
-						_visualRegressionTester.VerifyMatchesSnapshot(name!, actualImage, environmentName: environmentName, testContext: _visualTestContext);
+						tester.VerifyMatchesSnapshot(name!, actualImage, environmentName: environmentName, testContext: _visualTestContext);
 					}
 					catch (VisualTestFailedException ex) when (_testDevice == TestDevice.iOS && environmentName == "ios-26" && ex.Message.Contains("size differs", StringComparison.Ordinal))
 					{
@@ -616,7 +634,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			return !navigationBarVisible && environmentName == "android-notch-36" ? 52 : 0;
 		}
 
-		void VerifyWithTolerance(string name, ImageSnapshot actualImage, string environmentName, double tolerance)
+		void VerifyWithTolerance(VisualRegressionTester tester, string name, ImageSnapshot actualImage, string environmentName, double tolerance)
 		{
 			if (tolerance > 15)
 			{
@@ -625,7 +643,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			try
 			{
-				_visualRegressionTester.VerifyMatchesSnapshot(name, actualImage, environmentName: environmentName, testContext: _visualTestContext);
+				tester.VerifyMatchesSnapshot(name, actualImage, environmentName: environmentName, testContext: _visualTestContext);
 			}
 			catch (Exception ex) when (IsVisualDifferenceException(ex))
 			{

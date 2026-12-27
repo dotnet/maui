@@ -27,12 +27,12 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			var green = App.WaitForElementAndGetRect(GreenStrip);
 			Assert.That(green.CenterY(), Is.LessThan(red.Y), "A green strip must be visible above the red box.");
 
-			App.TapCoordinates(red.CenterX(), red.CenterY());
+			App.TapElementCoordinates(red.CenterX(), red.CenterY());
 			var redReceivedTap = App.WaitForTextEqualToElement(Result, RedTapped);
 			Assert.That(redReceivedTap, Is.True, () =>
 				$"The red box should receive the tap instead of the underlying grid; got '{App.FindElement(Result).GetText()}'.");
 
-			App.TapCoordinates(green.CenterX(), green.CenterY());
+			App.TapElementCoordinates(green.CenterX(), green.CenterY());
 			Assert.That(App.WaitForTextEqualToElement(Result, Success), Is.True,
 				"The tap outside the red box should reach the underlying grid.");
 		}

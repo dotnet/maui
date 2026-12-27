@@ -26,7 +26,7 @@ public class Issue22674 : _IssuesUITest
 
 		for (int i = 0; i < 5; i++)
 		{
-			App.TapCoordinates(x, y);
+			App.TapElementCoordinates(x, y);
 		}
 
 		// Without crashes, the test has passed.

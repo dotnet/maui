@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,9 @@ namespace Microsoft.Maui.Controls
 	{
 		static readonly ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext> SynchronizedCollections = new ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext>();
 
+		[ThreadStatic]
+		static Stack<(BindingBase Binding, object Owner)> s_sourceWritebacks;
+
 		BindingMode _mode = BindingMode.Default;
 		string _stringFormat;
 		object _targetNullValue;
@@ -26,6 +30,25 @@ namespace Microsoft.Maui.Controls
 
 		internal BindingBase()
 		{
+		}
+
+		internal void BeginSourceWriteback(object owner) =>
+			(s_sourceWritebacks ??= new()).Push((this, owner));
+
+		internal static void EndSourceWriteback() => s_sourceWritebacks.Pop();
+
+		internal bool IsReplacementWritebackOwner(object owner)
+		{
+			if (s_sourceWritebacks is { } writebacks)
+			{
+				foreach (var writeback in writebacks)
+				{
+					if (ReferenceEquals(writeback.Binding, this))
+						return !ReferenceEquals(writeback.Owner, owner);
+				}
+			}
+
+			return false;
 		}
 
 		/// <summary>Gets or sets the mode for this binding.</summary>

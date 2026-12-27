@@ -139,15 +139,6 @@ namespace Microsoft.Maui.Graphics
 				pathAsString = pathAsString.Replace("Infinity", "0", StringComparison.Ordinal);
 #endif
 				pathAsString = SeparateLetterCharsWithSpaces(pathAsString);
-#if NETSTANDARD2_0
-				pathAsString = pathAsString.Replace("-", " -");
-				pathAsString = pathAsString.Replace(" E  -", "E-");
-				pathAsString = pathAsString.Replace(" e  -", "e-");
-#else
-				pathAsString = pathAsString.Replace("-", " -", StringComparison.Ordinal);
-				pathAsString = pathAsString.Replace(" E  -", "E-", StringComparison.Ordinal);
-				pathAsString = pathAsString.Replace(" e  -", "e-", StringComparison.Ordinal);
-#endif
 #if DEBUG_PATH
 				System.Diagnostics.Debug.WriteLine(aPathString);
 #endif
@@ -210,11 +201,20 @@ namespace Microsoft.Maui.Graphics
 					var firstLetter = topCommand[0];
 
 					if (IsCommand(firstLetter))
-						HandleCommand(topCommand);
-					else
+						HandleCommand(firstLetter);
+					else if (_lastCommand is not ('~' or 'Z' or 'z'))
 					{
 						_commandStack.Push(topCommand);
-						HandleCommand(_lastCommand.ToString());
+						HandleCommand(_lastCommand switch
+						{
+							'M' => 'L',
+							'm' => 'l',
+							_ => _lastCommand
+						});
+					}
+					else
+					{
+						System.Diagnostics.Debug.WriteLine("Ignoring a path operand without an active command: " + topCommand);
 					}
 				}
 
@@ -238,9 +238,13 @@ namespace Microsoft.Maui.Graphics
 			static string SeparateLetterCharsWithSpaces(string input)
 			{
 				var sb = new StringBuilder(input.Length, maxCapacity: 3 * input.Length);
-				foreach (var character in input)
+				for (var i = 0; i < input.Length; i++)
 				{
-					if (char.IsLetter(character))
+					var character = input[i];
+					var previous = i > 0 ? input[i - 1] : '\0';
+					var exponent = (character == 'e' || character == 'E') &&
+						(char.IsDigit(previous) || previous == '.');
+					if (char.IsLetter(character) && !exponent)
 					{
 						sb.Append(' ');
 						sb.Append(character);
@@ -248,6 +252,8 @@ namespace Microsoft.Maui.Graphics
 					}
 					else
 					{
+						if ((character == '-' || character == '+') && previous != 'e' && previous != 'E')
+							sb.Append(' ');
 						sb.Append(character);
 					}
 				}
@@ -265,120 +271,13 @@ namespace Microsoft.Maui.Graphics
 			if (firstLetter == '.')
 				return false;
 
-			if (firstLetter == '-')
+			if (firstLetter == '-' || firstLetter == '+')
 				return false;
 
 			if (firstLetter == 'e' || firstLetter == 'E')
 				return false;
 
 			return true;
-		}
-
-		private void HandleCommand(string command)
-		{
-			char c = command[0];
-
-			if (_lastCommand != '~' && (char.IsDigit(c) || c == '-'))
-			{
-				if (_lastCommand == 'M')
-				{
-					_commandStack.Push(command);
-					HandleCommand('L');
-				}
-				else if (_lastCommand == 'm')
-				{
-					_commandStack.Push(command);
-					HandleCommand('l');
-				}
-				else if (_lastCommand == 'L')
-				{
-					_commandStack.Push(command);
-					HandleCommand('L');
-				}
-				else if (_lastCommand == 'l')
-				{
-					_commandStack.Push(command);
-					HandleCommand('l');
-				}
-				else if (_lastCommand == 'H')
-				{
-					_commandStack.Push(command);
-					HandleCommand('H');
-				}
-				else if (_lastCommand == 'h')
-				{
-					_commandStack.Push(command);
-					HandleCommand('h');
-				}
-				else if (_lastCommand == 'V')
-				{
-					_commandStack.Push(command);
-					HandleCommand('V');
-				}
-				else if (_lastCommand == 'v')
-				{
-					_commandStack.Push(command);
-					HandleCommand('v');
-				}
-				else if (_lastCommand == 'C')
-				{
-					_commandStack.Push(command);
-					HandleCommand('C');
-				}
-				else if (_lastCommand == 'c')
-				{
-					_commandStack.Push(command);
-					HandleCommand('c');
-				}
-				else if (_lastCommand == 'S')
-				{
-					_commandStack.Push(command);
-					HandleCommand('S');
-				}
-				else if (_lastCommand == 's')
-				{
-					_commandStack.Push(command);
-					HandleCommand('s');
-				}
-				else if (_lastCommand == 'Q')
-				{
-					_commandStack.Push(command);
-					HandleCommand('Q');
-				}
-				else if (_lastCommand == 'q')
-				{
-					_commandStack.Push(command);
-					HandleCommand('q');
-				}
-				else if (_lastCommand == 'T')
-				{
-					_commandStack.Push(command);
-					HandleCommand('T');
-				}
-				else if (_lastCommand == 't')
-				{
-					_commandStack.Push(command);
-					HandleCommand('t');
-				}
-				else if (_lastCommand == 'A')
-				{
-					_commandStack.Push(command);
-					HandleCommand('A');
-				}
-				else if (_lastCommand == 'a')
-				{
-					_commandStack.Push(command);
-					HandleCommand('a');
-				}
-				else
-				{
-					System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
-				}
-			}
-			else
-			{
-				HandleCommand(c);
-			}
 		}
 
 		private void HandleCommand(char command)
@@ -466,6 +365,7 @@ namespace Microsoft.Maui.Graphics
 			else
 			{
 				System.Diagnostics.Debug.WriteLine("Don't know how to handle the path command: " + command);
+				command = '~';
 			}
 
 			if (!IsCubicCommand(command) && !IsQuadCommand(command))

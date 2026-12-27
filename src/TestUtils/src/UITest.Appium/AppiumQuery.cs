@@ -93,8 +93,7 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
-			var foundElement = appiumApp.Driver.FindElements(queryBy).FirstOrDefault();
+			var foundElement = FindElements(appiumApp, argSplit[0], argSplit[1]).FirstOrDefault();
 
 			if (foundElement == null)
 			{
@@ -121,8 +120,7 @@ namespace UITest.Appium
 				throw new ArgumentException("Invalid Query");
 			}
 
-			var queryBy = GetQueryBy(argSplit[0], argSplit[1]);
-			var foundElements = appiumApp.Driver.FindElements(queryBy);
+			var foundElements = FindElements(appiumApp, argSplit[0], argSplit[1]);
 
 			// TODO: What is the expected way to handle multiple queries when multiple elements are returned?
 			//for(int i = 1; i < querySplit.Length; i++)
@@ -133,6 +131,22 @@ namespace UITest.Appium
 			return foundElements.Select(e => new AppiumDriverElement(e, appiumApp)).ToList();
 		}
 #nullable enable
+
+		static IReadOnlyCollection<AppiumElement> FindElements(AppiumApp appiumApp, string token, string value)
+		{
+			var found = appiumApp.Driver.FindElements(GetQueryBy(token, value));
+			if (found.Count != 0 || !token.Equals(AccessibilityToken, StringComparison.OrdinalIgnoreCase) ||
+				appiumApp.GetTestDevice() != TestDevice.Windows ||
+				!string.Equals(appiumApp.Config.GetProperty<string>("AutomationName"), "Wincore", StringComparison.OrdinalIgnoreCase))
+				return found;
+
+			// WinCore's raw XPath snapshot includes native siblings of a WebView that UIA search can miss.
+			// Preserve the locator's Control-view semantics even when searching the raw snapshot.
+			var literal = value.Contains('\'', StringComparison.Ordinal)
+				? $"concat({string.Join(", \"'\", ", value.Split('\'').Select(part => $"'{part}'"))})"
+				: $"'{value}'";
+			return appiumApp.Driver.FindElements(MobileBy.XPath($"//*[@AutomationId={literal} and @IsControlElement='true']"));
+		}
 
 		public IReadOnlyCollection<IUIElement> FindElements(AppiumElement element, AppiumApp appiumApp)
 		{

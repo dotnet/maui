@@ -1,3 +1,4 @@
+using System.Drawing;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Interactions;
@@ -28,6 +29,7 @@ namespace UITest.Appium
 		const string ScrollUpToCommand = "scrollUpTo";
 
 		readonly AppiumApp _appiumApp;
+		readonly Action<AppiumDriver, Point, Point, TimeSpan> _injectTouch;
 
 		readonly protected List<string> _commands = new()
 		{
@@ -40,8 +42,14 @@ namespace UITest.Appium
 		};
 
 		public AppiumScrollActions(AppiumApp appiumApp)
+			: this(appiumApp, WindowsTouchInput.Swipe)
+		{
+		}
+
+		internal AppiumScrollActions(AppiumApp appiumApp, Action<AppiumDriver, Point, Point, TimeSpan> injectTouch)
 		{
 			_appiumApp = appiumApp;
+			_injectTouch = injectTouch;
 		}
 
 		public bool IsCommandSupported(string commandName)
@@ -189,7 +197,7 @@ namespace UITest.Appium
 
 		void ScrollToLeft(AppiumDriver driver, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
 		{
-			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
+			var position = !_appiumApp.UsesWinCore && element is not null ? element.Location : System.Drawing.Point.Empty;
 			var size = element is not null ? element.Size : driver.Manage().Window.Size;
 
 			int startX = (int)(position.X + (size.Width * 0.05));
@@ -197,12 +205,12 @@ namespace UITest.Appium
 
 			int endX = (int)(position.X + (size.Width * swipePercentage));
 			int endY = startY;
-			PerformActions(driver, startX, startY, endX, endY, strategy, swipeSpeed, element?.Id);
+			PerformElementScroll(driver, element, startX, startY, endX, endY, strategy, swipeSpeed);
 		}
 
 		void ScrollToDown(AppiumDriver driver, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
 		{
-			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
+			var position = !_appiumApp.UsesWinCore && element is not null ? element.Location : System.Drawing.Point.Empty;
 			var size = element is not null ? element.Size : driver.Manage().Window.Size;
 
 			int startX = position.X + size.Width / 2;
@@ -211,7 +219,7 @@ namespace UITest.Appium
 			int endX = startX;
 			int endY = (int)(position.Y + (size.Height * 0.05));
 
-			PerformActions(driver, startX, startY, endX, endY, strategy, swipeSpeed, element?.Id);
+			PerformElementScroll(driver, element, startX, startY, endX, endY, strategy, swipeSpeed);
 		}
 
 		AppiumElement? ScrollToDownTo(AppiumDriver driver, string marked, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
@@ -255,7 +263,7 @@ namespace UITest.Appium
 
 		void ScrollToRight(AppiumDriver driver, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
 		{
-			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
+			var position = !_appiumApp.UsesWinCore && element is not null ? element.Location : System.Drawing.Point.Empty;
 			var size = element is not null ? element.Size : driver.Manage().Window.Size;
 
 			int startX = (int)(position.X + (size.Width * swipePercentage));
@@ -263,19 +271,19 @@ namespace UITest.Appium
 
 			int endX = (int)(position.X + (size.Width * 0.05));
 			int endY = startY;
-			PerformActions(driver, startX, startY, endX, endY, strategy, swipeSpeed, element?.Id);
+			PerformElementScroll(driver, element, startX, startY, endX, endY, strategy, swipeSpeed);
 		}
 
 		void ScrollToUp(AppiumDriver driver, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
 		{
-			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
+			var position = !_appiumApp.UsesWinCore && element is not null ? element.Location : System.Drawing.Point.Empty;
 			var size = element is not null ? element.Size : driver.Manage().Window.Size;
 			int startX = position.X + size.Width / 2;
 			int startY = (int)(position.Y + (size.Height * 0.05));
 
 			int endX = startX;
 			int endY = (int)(position.Y + (size.Height * swipePercentage));
-			PerformActions(driver, startX, startY, endX, endY, strategy, swipeSpeed, element?.Id);
+			PerformElementScroll(driver, element, startX, startY, endX, endY, strategy, swipeSpeed);
 		}
 
 		AppiumElement? ScrollToUpTo(AppiumDriver driver, string target, AppiumElement element, ScrollStrategy strategy, double swipePercentage, int swipeSpeed, bool withInertia = true)
@@ -317,6 +325,39 @@ namespace UITest.Appium
 			return result;
 		}
 
+		void PerformElementScroll(
+			AppiumDriver driver,
+			AppiumElement? element,
+			int startX,
+			int startY,
+			int endX,
+			int endY,
+			ScrollStrategy strategy,
+			int swipeSpeed)
+		{
+			if (_appiumApp.UsesWinCore && element is not null)
+			{
+				AppiumTouchActions.WaitForStablePosition(_appiumApp, element);
+				if (strategy == ScrollStrategy.Gesture)
+				{
+					var position = element.Location;
+					_injectTouch(driver,
+						new Point(position.X + startX, position.Y + startY),
+						new Point(position.X + endX, position.Y + endY),
+						TimeSpan.FromMilliseconds(Math.Max(2, swipeSpeed)));
+					return;
+				}
+
+				// Let Windows process pointer entry before WinCore sends its immediate wheel input.
+				new Actions(driver).MoveToElement(element).Perform();
+				var origin = new WheelInputDevice.ScrollOrigin { Element = element };
+				ScrollWinCoreWheel(driver, origin, startX - endX, startY - endY);
+				return;
+			}
+
+			PerformActions(driver, startX, startY, endX, endY, strategy, swipeSpeed, element?.Id);
+		}
+
 		virtual protected void PerformActions(
 			AppiumDriver driver,
 			int startX,
@@ -327,19 +368,27 @@ namespace UITest.Appium
 			int swipeSpeed,
 			string? elementId)
 		{
-
-			var pointerKind = PointerKind.Touch;
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(pointerKind);
+			var (touchDevice, button) = AppiumTouchActions.CreateSinglePointer(_appiumApp);
 			var scrollSequence = new ActionSequence(touchDevice, 0);
 			scrollSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.FromMilliseconds(2)));
-			scrollSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			scrollSequence.AddAction(touchDevice.CreatePointerDown(button));
 			scrollSequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(Math.Max(ScrollTouchDownTime, 2))));
 
 			var moveDuration = TimeSpan.FromMilliseconds(Math.Max(2, strategy != ScrollStrategy.Programmatically ? swipeSpeed : ProgrammaticallyScrollTime));
 			scrollSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, moveDuration));
 
-			scrollSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			scrollSequence.AddAction(touchDevice.CreatePointerUp(button));
 			driver.PerformActions([scrollSequence]);
+		}
+
+		internal static void ScrollWinCoreWheel(AppiumDriver driver, WheelInputDevice.ScrollOrigin origin, int deltaX, int deltaY)
+		{
+			// WinCore forwards wheel deltas to Win32 (120 units per detent).
+			const int wheelDelta = 120;
+			static int ToWheelDelta(int distance) =>
+				Math.Sign(distance) * Math.Max(1, (int)Math.Round(Math.Abs(distance) / (double)wheelDelta)) * wheelDelta;
+
+			new Actions(driver).ScrollFromOrigin(origin, ToWheelDelta(deltaX), ToWheelDelta(deltaY)).Perform();
 		}
 	}
 }

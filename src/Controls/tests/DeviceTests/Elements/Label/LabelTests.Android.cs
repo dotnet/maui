@@ -12,6 +12,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using PaintFlags = Android.Graphics.PaintFlags;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -263,6 +264,74 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Equal(fontHeight * 2, extra);
 			Assert.Equal(1, multiplier);
+		}
+
+		[Fact(DisplayName = "Changing Label TextDecorations Updates FormattedText Spans")]
+		public async Task ChangingLabelTextDecorationsUpdatesFormattedTextSpans()
+		{
+			var formattedText = new FormattedString();
+			formattedText.Spans.Add(new Span { Text = "First span, " });
+			formattedText.Spans.Add(new Span { Text = "second span" });
+
+			var label = new Label
+			{
+				FormattedText = formattedText
+			};
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			var (underlineSpans, textLength) = await InvokeOnMainThreadAsync(() =>
+			{
+				label.TextDecorations = TextDecorations.Underline;
+				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
+
+				var textView = GetPlatformLabel(handler);
+				var spanned = (ISpanned)textView.TextFormatted;
+				var spans = spanned.GetSpans(0, spanned.Length(), Java.Lang.Class.FromType(typeof(global::Android.Text.Style.UnderlineSpan)));
+				var covered = spans.Sum(s => spanned.GetSpanEnd(s) - spanned.GetSpanStart(s));
+				return (covered, spanned.Length());
+			});
+
+			Assert.Equal(textLength, underlineSpans);
+		}
+
+		[Theory]
+		[InlineData(TextType.Text)]
+		[InlineData(TextType.Html)]
+		public async Task SwitchingFromFormattedSpansRestoresViewWideDecorations(TextType replacementTextType)
+		{
+			const TextDecorations decorations = TextDecorations.Underline | TextDecorations.Strikethrough;
+			const PaintFlags decorationFlags = PaintFlags.UnderlineText | PaintFlags.StrikeThruText;
+			var label = new Label { Text = "Plain text", TextDecorations = decorations };
+			var formattedText = new FormattedString();
+			formattedText.Spans.Add(new Span { Text = "An undecorated span", TextDecorations = TextDecorations.None });
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var textView = GetPlatformLabel(handler);
+				Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+
+				label.FormattedText = formattedText;
+				Assert.Equal("An undecorated span", textView.Text);
+				Assert.Equal((PaintFlags)0, textView.PaintFlags & decorationFlags);
+
+				label.TextDecorations = TextDecorations.None;
+				Assert.Equal((PaintFlags)0, textView.PaintFlags & decorationFlags);
+
+				label.TextDecorations = decorations;
+				label.TextType = replacementTextType;
+				label.Text = replacementTextType == TextType.Html ? "<b>Ready</b>" : "Ready";
+				Assert.Equal("Ready", textView.Text);
+				Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+
+				if (replacementTextType == TextType.Html)
+				{
+					label.TextType = TextType.Text;
+					Assert.Equal("<b>Ready</b>", textView.Text);
+					Assert.Equal(decorationFlags, textView.PaintFlags & decorationFlags);
+				}
+			});
 		}
 
 		TextView GetPlatformLabel(LabelHandler labelHandler) =>

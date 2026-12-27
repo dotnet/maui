@@ -141,7 +141,7 @@ namespace Microsoft.Maui.Controls
 					// BindingContext is the exception: a ManualValueSetter value there would stop the inherited
 					// binding context from flowing in (see BindableObject.SetInheritedBindingContext, #10792).
 					var specificity = ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty) ? _specificity : SetterSpecificity.ManualValueSetter;
-					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity: specificity);
+					targetObject.SetValueFromBinding(_targetProperty, value, specificity);
 					_applying = false;
 				}
 			}
@@ -239,7 +239,7 @@ namespace Microsoft.Maui.Controls
 					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
-				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				targetObject.SetValueFromBinding(_targetProperty, value, specificity);
 				_applying = false;
 			}
 		}

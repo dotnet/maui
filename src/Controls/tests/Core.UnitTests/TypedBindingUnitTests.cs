@@ -1282,6 +1282,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("0.9", vm.Text);
 		}
 
+		[Fact]
+		public void CoercedSliderValueWritesBackWithoutHandlers()
+		{
+			var slider = new Slider();
+			var vm = new MockViewModel { Text = "2" };
+			slider.BindingContext = vm;
+			slider.SetBinding(Slider.ValueProperty, new TypedBinding<MockViewModel, string>(
+				getter: mvm => (mvm.Text, true),
+				setter: (mvm, value) => mvm.Text = value,
+				handlers: null)
+			{
+				Mode = BindingMode.TwoWay
+			});
+
+			Assert.Equal(1d, slider.Value);
+			Assert.Equal("1", vm.Text);
+		}
+
 #if !WINDOWS_PHONE
 		[Theory]
 		[InlineData("en-US", "0.5", 0.5, 0.9, "0.9")]

@@ -96,11 +96,16 @@ namespace UITest.Appium
 
 		CommandResponse ClickElement(AppiumElement element)
 		{
+			if (_appiumApp.UsesWinCore)
+				return AppiumTouchActions.TapWinCoreElement(_appiumApp, element);
+
 			string? identifier = null;
 
 			// If the click fails on catalyst we need to retrieve the element again
 			if (_appiumApp.Driver is MacDriver)
 				identifier = element.GetAttribute("identifier");
+
+			AppiumTouchActions.WaitForStablePosition(_appiumApp, element);
 
 			try
 			{
@@ -272,7 +277,7 @@ namespace UITest.Appium
 			return null;
 		}
 
-		static PointF ElementToClickablePoint(AppiumElement element)
+		internal static PointF ElementToClickablePoint(AppiumElement element)
 		{
 			string cpString = element.GetAttribute("ClickablePoint");
 			string[] parts = cpString.Split(',');

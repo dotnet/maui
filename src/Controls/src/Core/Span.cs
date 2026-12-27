@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls
 	public class Span : GestureElement, IFontElement, IStyleElement, ITextElement, ILineHeightElement, IDecorableTextElement
 	{
 		internal readonly MergedStyle _mergedStyle;
+		bool _hasTextDecorationsOverride;
 
 		/// <summary>Creates a new Span instance.</summary>
 		public Span()
@@ -146,6 +147,23 @@ namespace Microsoft.Maui.Controls
 		{
 			get { return (TextDecorations)GetValue(TextDecorationsProperty); }
 			set { SetValue(TextDecorationsProperty, value); }
+		}
+
+		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
+		{
+			var overrideChanged = false;
+			if (property == TextDecorationsProperty)
+			{
+				var isSet = IsSet(property);
+				overrideChanged = _hasTextDecorationsOverride != isSet;
+				_hasTextDecorationsOverride = isSet;
+			}
+
+			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+
+			// Explicit None overrides inherited decorations although it equals the bindable default.
+			if (overrideChanged && !willFirePropertyChanged)
+				OnPropertyChanged(nameof(TextDecorations));
 		}
 
 		/// <summary>Gets or sets the line height multiplier for the span. This is a bindable property.</summary>

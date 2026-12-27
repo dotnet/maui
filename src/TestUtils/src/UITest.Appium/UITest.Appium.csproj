@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UITest.Core\UITest.Core.csproj" />
+    <ProjectReference Include="..\VisualTestUtils.MagickNet\VisualTestUtils.MagickNet.csproj" Condition="$(UseLocalVisualTestUtils) == ''" />
+    <ProjectReference Include="$(MauiRootDirectory)..\visual-test-utils\src\VisualTestUtils.MagickNet\VisualTestUtils.MagickNet.csproj" Condition="$(UseLocalVisualTestUtils) != ''" />
   </ItemGroup>
 
 </Project>
