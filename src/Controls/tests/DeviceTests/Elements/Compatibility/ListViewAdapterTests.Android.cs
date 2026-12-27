@@ -87,6 +87,108 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Creating ListView rows doesn't create ContextActions collections for cells without context actions")]
+		public async Task CreatingRowsDoesNotCreateContextActionsCollections()
+		{
+			SetupBuilder();
+
+			var cells = new List<ViewCell>();
+			var listView = CreateListView(cells);
+
+			await CreateHandlerAndAddToWindow<ListViewRenderer>(listView, async handler =>
+			{
+				var platformListView = Assert.IsAssignableFrom<AListView>(handler.Control);
+				await AssertHelpers.AssertEventually(() => platformListView.ChildCount > 0);
+
+				var adapter = GetAdapter(platformListView);
+				for (int i = 0; i < 5; i++)
+					Assert.NotNull(adapter.GetView(i, null, platformListView));
+
+				Assert.NotEmpty(cells);
+				Assert.All(cells, cell =>
+				{
+					Assert.Null(cell.ContextActionsIfCreated);
+					Assert.False(cell.HasContextActions);
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Context actions added to a cell after its row was created still open the context menu on long press")]
+		public async Task ContextActionsAddedAfterRowCreationOpenContextMenu()
+		{
+			SetupBuilder();
+
+			var cells = new List<ViewCell>();
+			var listView = CreateListView(cells);
+
+			await CreateHandlerAndAddToWindow<ListViewRenderer>(listView, async handler =>
+			{
+				var platformListView = Assert.IsAssignableFrom<AListView>(handler.Control);
+				await AssertHelpers.AssertEventually(() => platformListView.ChildCount > 0);
+
+				var adapter = GetAdapter(platformListView);
+				var position = platformListView.HeaderViewsCount;
+				var row = platformListView.GetChildAt(position - platformListView.FirstVisiblePosition);
+				Assert.NotNull(row);
+				var cell = Assert.IsAssignableFrom<ViewCell>(listView.TemplatedItems[0]);
+
+				// Without context actions a long press does nothing.
+				Assert.False(adapter.OnItemLongClick(platformListView, row, position, position));
+				Assert.Null(adapter.ActionModeContext);
+
+				var activated = false;
+				var menuItem = new MenuItem { Text = "Delete" };
+				menuItem.Clicked += (_, _) => activated = true;
+				cell.ContextActions.Add(menuItem);
+				Assert.True(cell.HasContextActions);
+
+				try
+				{
+					Assert.True(adapter.OnItemLongClick(platformListView, row, position, position));
+					Assert.Same(cell, adapter.ActionModeContext);
+
+					((IMenuItemController)adapter.ActionModeContext.ContextActions[0]).Activate();
+					Assert.True(activated);
+				}
+				finally
+				{
+					adapter.CloseContextActions();
+				}
+			});
+		}
+
+		void SetupBuilder() =>
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<Layout, LayoutHandler>();
+			}));
+
+		static ListView CreateListView(List<ViewCell> cells) =>
+			new ListView(ListViewCachingStrategy.RetainElement)
+			{
+				ItemsSource = Enumerable.Range(0, 20).Select(i => $"Item {i}").ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					// A tap gesture is what makes the row watch for long presses itself when it has context actions.
+					label.GestureRecognizers.Add(new TapGestureRecognizer());
+					var cell = new ViewCell { View = label };
+					cells.Add(cell);
+					return cell;
+				}),
+				HeightRequest = 200,
+			};
+
+		static ListViewAdapter GetAdapter(AListView platformListView)
+		{
+			var wrappedAdapter = platformListView.Adapter is IWrapperListAdapter wrapper
+				? wrapper.WrappedAdapter
+				: platformListView.Adapter;
+			return Assert.IsAssignableFrom<ListViewAdapter>(wrappedAdapter);
+		}
+
 		static void LayOut(AView view)
 		{
 			var widthSpec = AView.MeasureSpec.MakeMeasureSpec(500, MeasureSpecMode.Exactly);

@@ -123,6 +123,13 @@ namespace Microsoft.Maui.Controls
 			get { return _contextActions != null && _contextActions.Count > 0 && IsEnabled; }
 		}
 
+		/// <summary>
+		/// The <see cref="ContextActions"/> collection if something has already created it; otherwise <see langword="null"/>.
+		/// Unlike <see cref="ContextActions"/>, reading this never creates the collection, and unlike
+		/// <see cref="HasContextActions"/> it ignores <see cref="IsEnabled"/>.
+		/// </summary>
+		internal IList<MenuItem> ContextActionsIfCreated => _contextActions;
+
 		/// <summary>Gets or sets whether context actions use legacy mode. Default is <see langword="false"/>.</summary>
 		public bool IsContextActionsLegacyModeEnabled { get; set; } = false;
 
