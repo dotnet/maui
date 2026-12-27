@@ -120,6 +120,72 @@ namespace Microsoft.Maui.DeviceTests
 #pragma warning restore CS0618 // Type or member is obsolete
 		}
 
+		[Fact]
+		public async Task ContextActionsAddedToARecycledCellAfterItIsShownCreateAndUpdateButtons()
+		{
+			SetupBuilder();
+
+#pragma warning disable CS0618 // Type or member is obsolete
+			var listView = new ListView(ListViewCachingStrategy.RecycleElement)
+			{
+				ItemsSource = Enumerable.Range(0, 3).ToArray(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return new ViewCell { View = label };
+				}),
+			};
+#pragma warning restore CS0618 // Type or member is obsolete
+
+			await CreateHandlerAndAddToWindow<ListViewRenderer>(listView, handler =>
+			{
+				var tableView = handler.Control;
+				tableView.ReloadData();
+				tableView.LayoutIfNeeded();
+
+				var platformCell = Assert.IsType<ContextActionsCell>(tableView.CellAt(Foundation.NSIndexPath.FromRowSection(0, 0)));
+#pragma warning disable CS0618 // Type or member is obsolete
+				var cell = Assert.IsAssignableFrom<ViewCell>(((Microsoft.Maui.Controls.Compatibility.INativeElementView)platformCell).Element);
+#pragma warning restore CS0618 // Type or member is obsolete
+				Assert.Empty(ButtonTitles(platformCell));
+
+				// The recycled cell was shown without context actions, so adding one later has to create its button.
+				var menuItem = new MenuItem { Text = "Delete" };
+				cell.ContextActions.Add(menuItem);
+				Assert.Equal(new[] { "Delete" }, ButtonTitles(platformCell));
+
+				// Menu item changes update the buttons through the cell's menu item subscription.
+				menuItem.Text = "Remove";
+				Assert.Equal(new[] { "Remove" }, ButtonTitles(platformCell));
+
+				cell.ContextActions.Remove(menuItem);
+				Assert.Empty(ButtonTitles(platformCell));
+
+				// A removed menu item is no longer observed.
+				menuItem.Text = "Archive";
+				Assert.Empty(ButtonTitles(platformCell));
+			});
+
+			static string[] ButtonTitles(UIKit.UIView view)
+			{
+				var titles = new List<string>();
+				Collect(view, titles);
+				return titles.ToArray();
+
+				static void Collect(UIKit.UIView view, List<string> titles)
+				{
+					foreach (var subview in view.Subviews)
+					{
+						if (subview is UIKit.UIButton button)
+							titles.Add(button.CurrentTitle);
+						else if (subview is not ViewCellRenderer.ViewTableCell)
+							Collect(subview, titles);
+					}
+				}
+			}
+		}
+
 		class FuncTemplateSelector : DataTemplateSelector
 		{
 			readonly System.Func<object, DataTemplate> _select;
