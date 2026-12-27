@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void HandleRadioButtonGroupSelectionChanged(RadioButton radioButton)
 		{
-			if (radioButton.GroupName != _groupName)
+			if (_reconcileAfterBindingContextChange || radioButton.GroupName != _groupName)
 			{
 				return;
 			}
@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void HandleRadioButtonValueChanged(RadioButton radioButton)
 		{
-			if (radioButton?.GroupName != _groupName)
+			if (_reconcileAfterBindingContextChange || radioButton?.GroupName != _groupName)
 			{
 				return;
 			}

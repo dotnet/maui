@@ -4,6 +4,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class LateRadioGroupTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void LateGroupNameKeepsBoundSelectionWhenChildBindingsChange(bool initiallyChecked)
+		{
+			var oldModel = new SelectionModel { DogValue = "Dog", DogIsChecked = initiallyChecked };
+			var newModel = new SelectionModel
+			{
+				GroupName = "animals",
+				SelectedValue = "Cat",
+				DogValue = "Puppy",
+				DogIsChecked = true
+			};
+			var layout = new VerticalStackLayout { BindingContext = oldModel };
+			layout.SetBinding(RadioButtonGroup.GroupNameProperty, nameof(SelectionModel.GroupName));
+			layout.SetBinding(RadioButtonGroup.SelectedValueProperty, nameof(SelectionModel.SelectedValue));
+			var dog = new RadioButton();
+			dog.SetBinding(RadioButton.ValueProperty, nameof(SelectionModel.DogValue));
+			dog.SetBinding(RadioButton.IsCheckedProperty, nameof(SelectionModel.DogIsChecked));
+			var cat = new RadioButton { Value = "Cat" };
+			layout.Children.Add(dog);
+			layout.Children.Add(cat);
+			object contextWhenChecked = null;
+			cat.CheckedChanged += (_, e) =>
+			{
+				if (e.Value)
+					contextWhenChecked ??= cat.BindingContext;
+			};
+
+			layout.BindingContext = newModel;
+
+			Assert.Null(oldModel.SelectedValue);
+			Assert.Equal("Cat", newModel.SelectedValue);
+			Assert.Equal("Cat", RadioButtonGroup.GetSelectedValue(layout));
+			Assert.False(dog.IsChecked);
+			Assert.True(cat.IsChecked);
+			Assert.Same(newModel, contextWhenChecked);
+
+			dog.IsChecked = true;
+
+			Assert.Equal("Puppy", newModel.SelectedValue);
+			Assert.False(cat.IsChecked);
+		}
+
 		[Fact]
 		public void LateGroupNameAppliesExistingSelection()
 		{
