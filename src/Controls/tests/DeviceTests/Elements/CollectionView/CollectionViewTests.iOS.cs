@@ -2125,6 +2125,86 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task LegacyRebindingTemplatedCellKeepsOneLayoutSubscriptionWithoutAllocating()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, RebindingCollectionViewHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { "A" },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Item" })
+				};
+
+				var handler = CreateHandler<RebindingCollectionViewHandler>(collectionView);
+				var controller = Assert.IsType<RebindingItemsViewController>(handler.Controller);
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				var cell = new VerticalCell(CGRect.Empty);
+				try
+				{
+					// Warm up: the first bind creates the content, later binds reuse it like a recycled cell.
+					controller.Rebind(cell, index);
+					controller.Rebind(cell, index);
+
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+					{
+						controller.Rebind(cell, index);
+					}
+					long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+					// Rebinding the same item must not churn the controller's LayoutAttributesChanged
+					// subscription (two delegates and a weak reference per bind) or its realized cell list.
+					Assert.Equal(0, allocated);
+
+					// The controller is still subscribed exactly once.
+					using var attributes = UICollectionViewLayoutAttributes.CreateForCell(index);
+					attributes.Frame = new CGRect(0, 0, 100, 40);
+					cell.PreferredLayoutAttributesFittingAttributes(attributes);
+					Assert.Equal(1, controller.CachedCellAttributes);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					cell.Dispose();
+				}
+			});
+#pragma warning restore CS0618
+		}
+
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+		class RebindingCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ItemsViewController<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, ItemsViewLayout layout)
+				=> new RebindingItemsViewController(itemsView, layout);
+		}
+
+		class RebindingItemsViewController : ReorderableItemsViewController<ReorderableItemsView>
+		{
+			public RebindingItemsViewController(ReorderableItemsView itemsView, ItemsViewLayout layout)
+				: base(itemsView, layout)
+			{
+			}
+
+			public int CachedCellAttributes { get; private set; }
+
+			public void Rebind(TemplatedCell cell, NSIndexPath indexPath) => UpdateTemplatedCell(cell, indexPath);
+
+			protected override void CacheCellAttributes(NSIndexPath indexPath, CGSize size)
+			{
+				CachedCellAttributes++;
+				base.CacheCellAttributes(indexPath, size);
+			}
+		}
+#pragma warning restore CS0618
+
+		[Fact]
 		public Task LegacyMeasuredItemClearsButtonTraitAfterContentTransfer()
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
