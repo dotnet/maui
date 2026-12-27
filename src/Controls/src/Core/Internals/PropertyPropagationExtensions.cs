@@ -21,26 +21,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal static void PropagatePropertyChanged(string propertyName, Element element, IReadOnlyList<IVisualTreeElement> children)
 		{
-			if (propertyName == null || propertyName == VisualElement.FlowDirectionProperty.PropertyName)
-				SetFlowDirectionFromParent(element);
-
-			if (propertyName == null || propertyName == VisualElement.VisualProperty.PropertyName)
-				SetVisualFromParent(element);
-
-			if (propertyName == null || propertyName == VisualElement.WindowProperty.PropertyName)
-				SetWindowFromParent(element);
-
-			if (propertyName == null || propertyName == Shell.NavBarHasShadowProperty.PropertyName)
-				BaseShellItem.PropagateFromParent(Shell.NavBarHasShadowProperty, element);
-
-			if (propertyName == null || propertyName == Shell.TabBarIsVisibleProperty.PropertyName)
-				BaseShellItem.PropagateFromParent(Shell.TabBarIsVisibleProperty, element);
-
-			if (propertyName == null || propertyName == Shell.NavBarIsVisibleProperty.PropertyName)
-				BaseShellItem.PropagateFromParent(Shell.NavBarIsVisibleProperty, element);
-
-			if (propertyName == null || propertyName == Shell.NavBarVisibilityAnimationEnabledProperty.PropertyName)
-				BaseShellItem.PropagateFromParent(Shell.NavBarVisibilityAnimationEnabledProperty, element);
+			PropagatePropertyChangedToElement(propertyName, element);
 
 			// Propagation can mutate the children, so iterate a snapshot. Avoid allocating one for
 			// the common zero/one child cases and use a cleared pooled buffer otherwise.
@@ -61,18 +42,57 @@ namespace Microsoft.Maui.Controls.Internals
 				for (int i = 0; i < count; i++)
 					snapshot[i] = children[i];
 
-				for (int i = 0; i < count; i++)
-				{
-					if (snapshot[i] is IPropertyPropagationController view)
-					{
-						view.PropagatePropertyChanged(propertyName);
-					}
-				}
+				PropagatePropertyChangedToSnapshot(propertyName, snapshot, count);
 			}
 			finally
 			{
 				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
 			}
+		}
+
+		/// <summary>
+		/// Like <see cref="PropagatePropertyChanged(string, Element, IReadOnlyList{IVisualTreeElement})"/>, but the
+		/// caller provides a snapshot of the children taken before the element itself is updated.
+		/// </summary>
+		internal static void PropagatePropertyChanged(string propertyName, Element element, IVisualTreeElement[] childrenSnapshot, int count)
+		{
+			PropagatePropertyChangedToElement(propertyName, element);
+			PropagatePropertyChangedToSnapshot(propertyName, childrenSnapshot, count);
+		}
+
+		static void PropagatePropertyChangedToSnapshot(string propertyName, IVisualTreeElement[] snapshot, int count)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (snapshot[i] is IPropertyPropagationController view)
+				{
+					view.PropagatePropertyChanged(propertyName);
+				}
+			}
+		}
+
+		static void PropagatePropertyChangedToElement(string propertyName, Element element)
+		{
+			if (propertyName == null || propertyName == VisualElement.FlowDirectionProperty.PropertyName)
+				SetFlowDirectionFromParent(element);
+
+			if (propertyName == null || propertyName == VisualElement.VisualProperty.PropertyName)
+				SetVisualFromParent(element);
+
+			if (propertyName == null || propertyName == VisualElement.WindowProperty.PropertyName)
+				SetWindowFromParent(element);
+
+			if (propertyName == null || propertyName == Shell.NavBarHasShadowProperty.PropertyName)
+				BaseShellItem.PropagateFromParent(Shell.NavBarHasShadowProperty, element);
+
+			if (propertyName == null || propertyName == Shell.TabBarIsVisibleProperty.PropertyName)
+				BaseShellItem.PropagateFromParent(Shell.TabBarIsVisibleProperty, element);
+
+			if (propertyName == null || propertyName == Shell.NavBarIsVisibleProperty.PropertyName)
+				BaseShellItem.PropagateFromParent(Shell.NavBarIsVisibleProperty, element);
+
+			if (propertyName == null || propertyName == Shell.NavBarVisibilityAnimationEnabledProperty.PropertyName)
+				BaseShellItem.PropagateFromParent(Shell.NavBarVisibilityAnimationEnabledProperty, element);
 		}
 
 		/// <param name="propertyName">The propertyName parameter.</param>
