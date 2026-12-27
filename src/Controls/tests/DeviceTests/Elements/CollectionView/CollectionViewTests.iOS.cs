@@ -2511,6 +2511,85 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed record ReuseIdItem(int Index);
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ResolvingGroupHeaderAndFooterReuseIdsDoesNotAllocate(bool useItems2, bool useTemplates)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test also covers the legacy handler.
+					if (useItems2)
+						handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					else
+						handlers.AddHandler<CollectionView, CollectionViewHandler>();
+#pragma warning restore CS0618
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 5).Select(_ => new[] { "First", "Second" }).ToArray(),
+				GroupHeaderTemplate = useTemplates ? new DataTemplate(() => new Label { Text = "Header" }) : null,
+				GroupFooterTemplate = useTemplates ? new DataTemplate(() => new Label { Text = "Footer" }) : null,
+			};
+
+			if (useItems2)
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+					AssertReuseIds(
+						((GroupableItemsViewController2<ReorderableItemsView>)handler.Controller).DetermineViewReuseId,
+						useTemplates
+							? "Microsoft.Maui.Controls.VerticalSupplementaryGroupView2"
+							: "Microsoft.Maui.Controls.VerticalDefaultSupplementaryGroupView2",
+						expectedInstance: null));
+			}
+			else
+			{
+#pragma warning disable CS0618 // Type or member is obsolete
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+				{
+					var expected = useTemplates ? VerticalSupplementaryView.ReuseId : VerticalDefaultSupplementalView.ReuseId;
+					AssertReuseIds(
+						((GroupableItemsViewController<ReorderableItemsView>)handler.Controller).DetermineViewReuseId,
+						expected.ToString(),
+						expected);
+				});
+#pragma warning restore CS0618
+			}
+
+			static void AssertReuseIds(Func<NSString, NSString> resolve, string expected, NSString expectedInstance)
+			{
+				var header = UICollectionElementKindSectionKey.Header;
+				var footer = UICollectionElementKindSectionKey.Footer;
+				var headerReuseId = resolve(header);
+
+				Assert.Equal(expected, headerReuseId.ToString());
+				Assert.Same(headerReuseId, resolve(footer));
+				if (expectedInstance is not null)
+					Assert.Same(expectedInstance, headerReuseId);
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 200; i++)
+				{
+					resolve(header);
+					resolve(footer);
+				}
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+				Assert.Same(headerReuseId, resolve(header));
+			}
+		}
+
 		[Fact]
 		public Task UpdatingInactiveDefaultItemCellAccessibilityDoesNotAllocate() =>
 			InvokeOnMainThreadAsync(() =>
