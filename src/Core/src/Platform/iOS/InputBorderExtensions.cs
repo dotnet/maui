@@ -108,7 +108,7 @@ namespace Microsoft.Maui.Platform
 			platformView.BackgroundColor = UIColor.Clear;
 
 			var background = view.Background;
-			if (background.IsNullOrEmpty())
+			if (background is null || background.IsNullOrEmpty())
 				state.Layer.SetSolidBackgroundColor(defaultBackground ?? UIColor.Clear);
 			else
 				state.Layer.SetBackground(OrderGradientStops(background));
