@@ -179,8 +179,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var wasEmpty = _isEmpty;
 			var hadNoItems = _hasNoItems;
 
-			_hasNoItems = ItemsSource.ItemCount == 0;
-			_isEmpty = IsEmptySource();
+			_hasNoItems = ItemsSource.HasNoItems();
+			// Same result as IsEmptySource(), without counting the items a second time.
+			_isEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				? ItemsSource.GroupCount == 0
+				: _hasNoItems;
 
 			if (_hasNoItems)
 			{
