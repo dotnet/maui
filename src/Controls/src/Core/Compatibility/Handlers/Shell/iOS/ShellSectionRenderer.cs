@@ -25,7 +25,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		#region IShellContentRenderer
 
-		public bool IsInMoreTab { get; set; }
+		bool _isInMoreTab;
+		bool _reconcilingMoreStack;
+		bool _transferredStackToMore;
+
+		internal bool IsMoreTabIndex => _isInMoreTab;
+
+		public bool IsInMoreTab
+		{
+			get => ParentViewController is UITabBarController controller
+				? (_isInMoreTab || _transferredStackToMore) &&
+					controller.UsesMoreNavigationForStack(this, ShellSection, _isInMoreTab, _renderer?.ViewController)
+				: _isInMoreTab;
+			set => _isInMoreTab = value;
+		}
 
 		public ShellSection ShellSection
 		{
@@ -408,6 +421,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IDisconnectable.Disconnect()
 		{
+			_transferredStackToMore = false;
 			_tabRegistrationGeneration++;
 			_nativeNavigationRegistrations.Clear();
 			_nativeTabRegistrations.Clear();
@@ -727,7 +741,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_nativeTabRegistrations.Clear();
 
 				var image = TabbedViewExtensions.AutoResizeTabBarImage(TraitCollection, icon?.Value);
-				TabBarItem = new UITabBarItem(ShellSection.Title, image, null);
+				var tabBarItem = new UITabBarItem(ShellSection.Title, image, null);
+				if (TabBarController is ShellItemRenderer { UsingAdaptiveTabs: true })
+					tabBarItem.Enabled = shellSection.IsEnabled;
+				TabBarItem = tabBarItem;
 				TabBarItem.AccessibilityIdentifier = ShellSection.AutomationId ?? ShellSection.CurrentItem?.AutomationId ?? ShellSection.Title;
 				_nativeTabRegistrations.Register(
 					shellSection,
@@ -861,7 +878,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 				if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 				{
-					viewController.NavigationItem.BackAction = UIAction.Create((e) => SendPop(tabBarController.MoreNavigationController.TopViewController));
+					SetMoreNavigationBackAction(viewController);
 				}
 				CompleteMoreNavigationAfterTransition(tabBarController, viewController);
 			}
@@ -935,6 +952,89 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			return this;
+		}
+
+		void SetMoreNavigationBackAction(UIViewController controller)
+		{
+			if ((OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)) &&
+				controller.NavigationItem.BackAction is null)
+				controller.NavigationItem.BackAction = UIAction.Create((e) => SendPop(ActiveNavigationController().TopViewController));
+		}
+
+		internal void OnMoreNavigationCompleted(UINavigationController more, UIViewController popped, UIViewController shown)
+		{
+			if (_disposed || _reconcilingMoreStack || _renderer?.ViewController is not { } root ||
+				_shellSection is not { } section)
+				return;
+
+			var stack = section.Stack;
+			int destination = more.GetMorePopDestinationIndex(popped, shown, root, stack);
+			if (destination < 0)
+				return;
+
+			CompleteNativePop(section, destination);
+		}
+
+		void CompleteNativePop(ShellSection section, int destination)
+		{
+			var stack = section.Stack;
+			if (destination < stack.Count - 2)
+			{
+				for (int i = stack.Count - 1; i > destination; i--)
+				{
+					if (_trackers.Remove(stack[i], out var tracker))
+						tracker.Dispose();
+				}
+				if (destination == 0)
+					((IShellSectionController)section).SendPoppingToRoot(Task.CompletedTask);
+				else
+					section.SendCompletedNativePopTo(destination);
+			}
+			else
+			{
+				SendPoppedOnCompletion(Task.CompletedTask);
+			}
+		}
+
+		void CompleteSectionOwnedNativePop(UINavigationController navigation, UIViewController shown)
+		{
+			if (_reconcilingMoreStack || _pendingViewControllers is not null || !_isInMoreTab || _renderer?.ViewController is not { } root ||
+				_shellSection is not { } section || ParentViewController is not ShellItemRenderer item ||
+				!item.UsingAdaptiveTabs || item.SelectedViewController != this || item.UsesLegacyMoreNavigation(section.Parent as ShellItem))
+				return;
+
+			int destination = navigation.GetNativePopDestinationIndex(shown, root, section.Stack);
+			if (destination >= 0)
+				CompleteNativePop(section, destination);
+		}
+
+		internal bool ReconcileMoreNavigationStack(UITabBarController controller, bool useMore)
+		{
+			if (_reconcilingMoreStack || (!_isInMoreTab && !_transferredStackToMore) || _renderer?.ViewController is not { } root)
+				return false;
+
+			_reconcilingMoreStack = true;
+			try
+			{
+				if (!controller.ReconcileMoreNavigationStack(this, root, ShellSection.Stack, useMore))
+					return false;
+
+				_transferredStackToMore = useMore;
+				if (useMore)
+				{
+					for (int i = 1; i < ShellSection.Stack.Count; i++)
+					{
+						if (ShellSection.Stack[i]?.Handler is IPlatformViewHandler { ViewController: { } pageController })
+							SetMoreNavigationBackAction(pageController);
+					}
+				}
+				_pendingViewControllers = null;
+				return true;
+			}
+			finally
+			{
+				_reconcilingMoreStack = false;
+			}
 		}
 
 		UIViewController[] NavigationViewControllers()
@@ -1127,6 +1227,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (!_self.TryGetTarget(out var self) || self._disposed)
 					return;
 
+				bool wasInteractivePop = self._interactivePopGesturePending;
 				self._interactivePopGesturePending = false;
 				self._transitionDriver.TransitionEnded();
 				(navigationController.NavigationBar as MauiNavigationBar)?.RefreshIfNeeded();
@@ -1134,15 +1235,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tasks = self._completionTasks;
 				var popTask = self._popCompletionTask;
 
-				if (tasks.TryGetValue(viewController, out var source))
+				// UIKit can report a nil controller when the stack moved into the tab bar's More controller mid-transition.
+				if (viewController is not null && tasks.TryGetValue(viewController, out var source))
 				{
 					source.TrySetResult(true);
 					tasks.Remove(viewController);
 				}
-				else
+				else if (popTask is { Task.IsCompleted: false })
 				{
-					popTask?.TrySetResult(true);
+					popTask.TrySetResult(true);
 				}
+				else if (!wasInteractivePop && tasks.Count == 0)
+					self.CompleteSectionOwnedNativePop(navigationController, viewController);
 			}
 
 			public override void WillShowViewController(UINavigationController navigationController, [Transient] UIViewController viewController, bool animated)

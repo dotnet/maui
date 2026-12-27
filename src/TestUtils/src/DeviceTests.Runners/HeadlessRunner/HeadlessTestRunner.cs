@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Testing.Extensions;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.Messages;
@@ -17,6 +18,12 @@ namespace Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
 public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, TestOptions options)
 {
 	int _started;
+
+	// Far longer than any test's own timeouts, and far shorter than the pipeline's job timeouts.
+	static readonly TimeSpan TestHangTimeout = TimeSpan.FromMinutes(10);
+
+	// Only categories with known hangs fail the whole run fast; elsewhere a slow test keeps running.
+	static readonly string[] HangWatchedCategories = ["CollectionView"];
 
 #if WINDOWS
 	/// <summary>Requests an owned-process snapshot for a test failure when native diagnostics are enabled.</summary>
@@ -76,7 +83,14 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 		foreach (var category in options.SkipCategories.Distinct())
 			args.AddRange(["--filter-not-trait", category]);
 
-		var consumer = new ResultConsumer();
+		// Captured on the runner's UI thread so a hang can tell a blocked main thread from a stalled await.
+#if MAUI_HEADLESS_RUNNER_WITHOUT_CONTROLS
+		var dispatcher = Dispatcher.GetForCurrentThread();
+#else
+		var dispatcher = Dispatcher.GetForCurrentThread() ?? Microsoft.Maui.Controls.Application.Current?.Dispatcher;
+#endif
+		using var watchdog = new TestHangWatchdog(dispatcher, TestHangTimeout);
+		var consumer = new ResultConsumer(watchdog);
 		Assembly.SetEntryAssembly(options.TestAssembly);
 #if ANDROID || IOS || MACCATALYST
 		// These native hosts have no console input; xUnit still constructs its console helper.
@@ -95,7 +109,12 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 		return (exitCode, consumer);
 	}
 
-	sealed class ResultConsumer : IDataConsumer
+	static bool IsHangWatched(TestNode node) =>
+		HangWatchedCategories.Any(category =>
+			node.Properties.OfType<TestMetadataProperty>().Any(property => property.Key == "Category" && property.Value == category) ||
+			node.DisplayName.StartsWith($"[{category}]", StringComparison.Ordinal));
+
+	sealed class ResultConsumer(TestHangWatchdog watchdog) : IDataConsumer
 	{
 		public string? TrxReportPath { get; private set; }
 		public string Uid => nameof(ResultConsumer);
@@ -114,15 +133,21 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 				var state = node.Properties.SingleOrDefault<TestNodeStateProperty>();
 				if (state is InProgressTestNodeStateProperty)
 				{
+					if (IsHangWatched(node))
+						watchdog.Started(node.Uid.Value, node.DisplayName);
 					Console.WriteLine($"TEST_START: {node.DisplayName}");
 #if WINDOWS
 					MauiTestApplication.CaptureWindowsResourcePressureDump();
 #endif
 				}
+				else if (state is not null and not DiscoveredTestNodeStateProperty)
+				{
+					watchdog.Finished(node.Uid.Value, node.DisplayName);
 #if WINDOWS
-				else if (state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty)
-					MauiTestApplication.CaptureWindowsTestFailureDump(node.DisplayName);
+					if (state is FailedTestNodeStateProperty or ErrorTestNodeStateProperty)
+						MauiTestApplication.CaptureWindowsTestFailureDump(node.DisplayName);
 #endif
+				}
 			}
 			return Task.CompletedTask;
 		}

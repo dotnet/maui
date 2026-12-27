@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -10,7 +9,10 @@ namespace Microsoft.Maui.Platform;
 
 internal static partial class TemplatePropertyValues
 {
-	static readonly ConditionalWeakTable<FrameworkElement, Dictionary<DependencyProperty, PropertyState>> s_values = new();
+	// WinUI can release and recreate the managed wrapper of a template part, so a table keyed by
+	// the wrapper loses ownership. Keep the state on the native element instead.
+	static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
+		"TemplatePropertyState", typeof(object), typeof(TemplatePropertyValues), new PropertyMetadata(null));
 
 	// A tracked property without a binding is app-owned.
 	readonly struct PropertyState(Binding binding, object? value)
@@ -21,7 +23,7 @@ internal static partial class TemplatePropertyValues
 
 	public static void Set(FrameworkElement target, DependencyProperty property, object? value, object? initialValue = null)
 	{
-		var values = s_values.GetOrCreateValue(target);
+		var values = GetValues(target);
 		if (!CanSet(target, property, values, initialValue, out var previous))
 			return;
 
@@ -43,9 +45,25 @@ internal static partial class TemplatePropertyValues
 	public static void SetText(TextBlock target, string? text) =>
 		Set(target, TextBlock.TextProperty, text ?? string.Empty);
 
+	public static void Bind(FrameworkElement target, DependencyProperty property, object source, string path)
+	{
+		var values = GetValues(target);
+		if (!CanSet(target, property, values, initialValue: null, out var previous))
+			return;
+
+		if (previous.Binding is not null && ReferenceEquals(previous.Value, source))
+			return;
+
+		var binding = new Binding { Source = source, Path = new PropertyPath(path), Mode = BindingMode.OneWay };
+		if (previous.Binding is not null)
+			target.ClearValue(property);
+		values[property] = new PropertyState(binding, source);
+		target.SetBinding(property, binding);
+	}
+
 	public static void Clear(FrameworkElement target, DependencyProperty property)
 	{
-		var values = s_values.GetOrCreateValue(target);
+		var values = GetValues(target);
 		if (!CanSet(target, property, values, initialValue: null, out var previous) || previous.Binding is null)
 			return;
 
@@ -54,7 +72,7 @@ internal static partial class TemplatePropertyValues
 	}
 
 	public static bool CanSet(FrameworkElement target, DependencyProperty property) =>
-		CanSet(target, property, s_values.GetOrCreateValue(target), initialValue: null, out _);
+		CanSet(target, property, GetValues(target), initialValue: null, out _);
 
 	static bool CanSet(FrameworkElement target, DependencyProperty property, Dictionary<DependencyProperty, PropertyState> values,
 		object? initialValue, out PropertyState previous)
@@ -76,6 +94,22 @@ internal static partial class TemplatePropertyValues
 		}
 
 		return true;
+	}
+
+	static Dictionary<DependencyProperty, PropertyState> GetValues(FrameworkElement target)
+	{
+		if (target.GetValue(StateProperty) is not State state)
+		{
+			state = new State();
+			target.SetValue(StateProperty, state);
+		}
+
+		return state.Values;
+	}
+
+	sealed partial class State
+	{
+		public Dictionary<DependencyProperty, PropertyState> Values { get; } = new();
 	}
 
 	sealed partial class NullValueConverter : IValueConverter

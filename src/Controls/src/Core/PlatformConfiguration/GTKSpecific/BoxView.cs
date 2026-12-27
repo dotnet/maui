@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	public static class BoxView
 	{
 		/// <summary>Bindable property for attached property <c>HasCornerRadius</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasCornerRadiusProperty =
 			BindableProperty<bool>.CreateCompatible("HasCornerRadius", typeof(BoxView), default(bool));
 

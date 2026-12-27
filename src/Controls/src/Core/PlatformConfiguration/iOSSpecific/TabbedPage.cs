@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class TabbedPage
 	{
 		/// <summary>Bindable property for <see cref="TranslucencyMode"/>.</summary>
+		[BindableProperty<TranslucencyMode>]
 		public static readonly BindableProperty TranslucencyModeProperty =
 			BindableProperty<TranslucencyMode>.CreateCompatible("TranslucencyMode",
 				typeof(TabbedPage), TranslucencyMode.Default);

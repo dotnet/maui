@@ -13,9 +13,11 @@ namespace Microsoft.Maui.Controls.Shapes
 	public class GeometryGroup : Geometry
 	{
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
+		[BindableProperty<GeometryCollection>]
 		public static readonly BindableProperty ChildrenProperty =
 			BindableProperty<GeometryCollection>.CreateCompatible(nameof(Children), typeof(GeometryGroup), null,
-				propertyChanged: OnChildrenChanged);
+				propertyChanged: OnChildrenChanged,
+				defaultValueCreator: static bindable => (bindable as GeometryGroup)?.CreateDefaultChildren());
 
 		static void OnChildrenChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -23,16 +25,24 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(GeometryGroup), FillRule.EvenOdd);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="GeometryGroup"/> class.
 		/// </summary>
-		public GeometryGroup()
+		public GeometryGroup() : this(createChildren: true)
 		{
-			Children = new GeometryCollection();
 		}
+
+		private protected GeometryGroup(bool createChildren)
+		{
+			if (createChildren)
+				Children = new GeometryCollection();
+		}
+
+		private protected virtual GeometryCollection CreateDefaultChildren() => null;
 
 		/// <summary>
 		/// Gets or sets the collection of <see cref="Geometry"/> objects that make up this group. This is a bindable property.
@@ -58,7 +68,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		NotifyCollectionChangedEventHandler _childrenCollectionChanged;
 		PropertyChangedEventHandler _childrenPropertyChanged;
 
-		void UpdateChildren(GeometryCollection oldCollection, GeometryCollection newCollection)
+		private protected void UpdateChildren(GeometryCollection oldCollection, GeometryCollection newCollection)
 		{
 			if (oldCollection != null)
 			{

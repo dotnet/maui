@@ -14,33 +14,39 @@ namespace Microsoft.Maui.Controls
 	/// Set <see cref="SemanticProperties.DescriptionProperty"/> to give the button an accessible name.
 	/// The command executes before <see cref="Clicked"/>, as with <see cref="Button"/>.
 	/// </remarks>
-	[ElementHandler(typeof(Microsoft.Maui.Handlers.ContentButtonHandler))]
+	[ElementHandler<Microsoft.Maui.Handlers.ContentButtonHandler>]
 	public partial class ContentButton : ContentView, IContentButton, IButtonElement, ICommandElement,
 		IElementConfiguration<ContentButton>, ICrossPlatformLayout
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty = ButtonElement.CommandProperty;
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty = ButtonElement.CommandParameterProperty;
 
 		/// <summary>Bindable property for <see cref="BorderColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty =
 			BindableProperty<Color?>.CreateCompatible(nameof(BorderColor), typeof(ContentButton), null);
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty BorderWidthProperty =
 			BindableProperty<double>.CreateCompatible(nameof(BorderWidth), typeof(ContentButton), -1d,
 				propertyChanged: OnBorderWidthChanged);
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>.</summary>
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty =
-			BindableProperty<int>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), BorderElement.DefaultCornerRadius);
+			BindableProperty<CornerRadius>.CreateCompatible(nameof(CornerRadius), typeof(ContentButton), new CornerRadius(BorderElement.DefaultCornerRadius));
 
 		static readonly BindablePropertyKey IsPressedPropertyKey =
 			BindableProperty<bool>.CreateReadOnlyCompatible(nameof(IsPressed), typeof(ContentButton), false);
 
 		/// <summary>Bindable property for the read-only <see cref="IsPressed"/> property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<ContentButton>> _platformConfigurationRegistry;
@@ -81,10 +87,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the corner radius in device-independent units. The default uses the native radius.</summary>
-		public int CornerRadius
+		/// <value>
+		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
+		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
+		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
+		/// A negative corner uses the platform default for that corner.
+		/// </value>
+		public CornerRadius CornerRadius
 		{
-			get => GetValue((BindableProperty<int>)CornerRadiusProperty);
-			set => SetValue((BindableProperty<int>)CornerRadiusProperty, value);
+			get => GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty);
+			set => SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value);
 		}
 
 		/// <summary>Gets whether the button is pressed.</summary>
@@ -144,7 +156,7 @@ namespace Microsoft.Maui.Controls
 		void IButton.Released() => ButtonElement.ElementReleased(this, this);
 		Color IButtonStroke.StrokeColor => BorderColor!;
 		double IButtonStroke.StrokeThickness => BorderWidth;
-		int IButtonStroke.CornerRadius => CornerRadius;
+		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
 		Size ICrossPlatformLayout.CrossPlatformMeasure(double widthConstraint, double heightConstraint) =>
 			ContentButtonLayout.Measure(this, widthConstraint, heightConstraint);
 		Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds) => ContentButtonLayout.Arrange(this, bounds);

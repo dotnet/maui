@@ -17,44 +17,56 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Map : View
 	{
 		/// <summary>Bindable property for <see cref="MapType"/>.</summary>
+		[BindableProperty<MapType>]
 		public static readonly BindableProperty MapTypeProperty = BindableProperty<MapType>.CreateCompatible(nameof(MapType), typeof(Map), default(MapType));
 
 		/// <summary>Bindable property for <see cref="IsShowingUser"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsShowingUserProperty = BindableProperty<bool>.CreateCompatible(nameof(IsShowingUser), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsTrafficEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsTrafficEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTrafficEnabled), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsScrollEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsScrollEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsScrollEnabled), typeof(Map), true);
 
 		/// <summary>Bindable property for <see cref="IsZoomEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsZoomEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsZoomEnabled), typeof(Map), true);
 
 		/// <summary>Bindable property for <see cref="IsClusteringEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClusteringEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsClusteringEnabled), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="ClusterImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ClusterImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(ClusterImageSource), typeof(Map), default(ImageSource),
 			propertyChanging: (b, o, n) => ((Map)b).OnClusterImageSourceChanging(o),
 			propertyChanged: (b, o, n) => ((Map)b).OnClusterImageSourceChanged(n));
 
 		/// <summary>Bindable property for <see cref="MapStyle"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty MapStyleProperty = BindableProperty<string?>.CreateCompatible(nameof(MapStyle), typeof(Map), default(string));
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable?>.CreateCompatible(nameof(ItemsSource), typeof(Map), default(IEnumerable),
 			propertyChanged: (b, o, n) => ((Map)b).OnItemsSourcePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty = BindableProperty<DataTemplate?>.CreateCompatible(nameof(ItemTemplate), typeof(Map), default(DataTemplate),
 			propertyChanged: (b, o, n) => ((Map)b).OnItemTemplatePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="ItemTemplateSelector"/>.</summary>
+		[BindableProperty<DataTemplateSelector>]
 		public static readonly BindableProperty ItemTemplateSelectorProperty = BindableProperty<DataTemplateSelector?>.CreateCompatible(nameof(ItemTemplateSelector), typeof(Map), default(DataTemplateSelector),
 			propertyChanged: (b, o, n) => ((Map)b).OnItemTemplateSelectorPropertyChanged());
 
 		/// <summary>Bindable property for <see cref="Region"/>.</summary>
+		[BindableProperty<MapSpan>]
 		public static readonly BindableProperty RegionProperty = BindableProperty<MapSpan?>.CreateCompatible(nameof(Region), typeof(Map), null,
 			propertyChanged: (b, o, n) => ((Map)b).OnRegionPropertyChanged(n));
 

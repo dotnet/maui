@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class TimePicker
 	{
 		/// <summary>Bindable property for <see cref="UpdateMode"/>.</summary>
+		[BindableProperty<iOSSpecific.UpdateMode>]
 		public static readonly BindableProperty UpdateModeProperty = BindableProperty<iOSSpecific.UpdateMode>.CreateCompatible(
 			nameof(UpdateMode),
 			typeof(TimePicker),

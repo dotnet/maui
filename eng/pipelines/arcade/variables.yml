@@ -48,6 +48,13 @@ variables:
     value: $[ format('{0}.{1}', format('{0:yyyyMMdd}', pipeline.startTime), counter(format('{0:yyyyMMdd}-pr{1}', pipeline.startTime, variables['System.PullRequest.PullRequestNumber']), 1) )]
   - name: _OfficialBuildIdArgs
     value: /p:OfficialBuildId=$(_BuildOfficialId) /p:_SkipUpdateBuildNumber=true /p:PreReleaseVersionLabel=ci.pr$(System.PullRequest.PullRequestNumber)
+# Readiness-gate maui-pr dispatch branches build PR code as branch builds: count them per branch, like
+# PR builds, so they never use up maui-pr's shared daily counter (see the PR case above).
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/run-mauipr/') }}:
+  - name: _BuildOfficialId
+    value: $[ format('{0}.{1}', format('{0:yyyyMMdd}', pipeline.startTime), counter(format('{0:yyyyMMdd}-{1}', pipeline.startTime, variables['Build.SourceBranchName']), 1) )]
+  - name: _OfficialBuildIdArgs
+    value: /p:OfficialBuildId=$(_BuildOfficialId) /p:_SkipUpdateBuildNumber=true /p:PreReleaseVersionLabel=ci.dispatch
 # Set up non-PR build from internal project
 - ${{ if or(eq(variables['Build.DefinitionName'], 'dotnet-maui'), eq(variables['Build.DefinitionName'], 'dotnet-maui-build')) }}:
   # needed for darc (dependency flow) publishing

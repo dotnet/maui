@@ -1,0 +1,8 @@
+<linker>
+  <!-- BindablePropertyAttribute<T> is only read by the source generators at compile time. -->
+  <assembly fullname="Microsoft.Maui.Controls">
+    <type fullname="Microsoft.Maui.Controls.BindablePropertyAttribute`1">
+      <attribute internal="RemoveAttributeInstances" />
+    </type>
+  </assembly>
+</linker>

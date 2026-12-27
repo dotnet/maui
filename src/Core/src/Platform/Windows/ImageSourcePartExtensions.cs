@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -14,13 +13,10 @@ namespace Microsoft.Maui.Platform
 			this IImageSourcePart image,
 			FrameworkElement destinationContext,
 			IImageSourceServiceProvider services,
-			Action<WImageSource?> setImage,
-			float imageScale = 1.0f,
-			CancellationToken cancellationToken = default,
-			Action<Exception>? onFailed = null,
-			Action<IImageSourceServiceResult>? onImageShown = null,
-			Action? onCancelled = null)
+			ImageSourcePartLoader.ImageLoad load,
+			float imageScale = 1.0f)
 		{
+			var cancellationToken = load.Token;
 			image.UpdateIsLoading(false);
 
 			// Updating IsLoading runs app code, which may have changed the source; that started its own load.
@@ -53,7 +49,7 @@ namespace Microsoft.Maui.Platform
 				// only set the image if we are still on the same one
 				if (applied)
 				{
-					setImage(uiImage);
+					load.SetImage(uiImage);
 				}
 
 				// Setting the image runs mappers (such as IsAnimationPlaying), which may have started a newer load.
@@ -61,7 +57,7 @@ namespace Microsoft.Maui.Platform
 
 				// The image is shown before that is reported (which may start another load).
 				if (applied && result is not null)
-					onImageShown?.Invoke(result);
+					load.OnImageShown(result);
 
 				events?.LoadingCompleted(applied);
 
@@ -79,7 +75,7 @@ namespace Microsoft.Maui.Platform
 				// Cancelled by the image source itself (for example UriImageSource.Cancel()), not replaced by a newer load.
 				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
 				{
-					onCancelled?.Invoke();
+					load.OnCancelled();
 
 					// Removing the image runs mappers, which may have started a newer load.
 					if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
@@ -96,10 +92,7 @@ namespace Microsoft.Maui.Platform
 			}
 			catch (Exception ex)
 			{
-				if (onFailed is not null)
-					onFailed(ex);
-				else
-					setImage?.Invoke(null);
+				load.OnFailed();
 
 				// Showing the error image (or removing the image) runs mappers, which may have started a newer load;
 				// that load reports its own state.

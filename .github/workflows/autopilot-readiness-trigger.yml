@@ -1,0 +1,38 @@
+# Starts the MAUI Autopilot readiness gate as soon as a PR is ready for review and on every new commit.
+#
+# `pull_request_target` runs currently fail at startup repo-wide, so this unprivileged `pull_request`
+# workflow only records which PR changed; autopilot-readiness.yml (workflow_run, default branch) reads
+# that number, treats it as untrusted input, and re-reads the PR itself. No PR code is checked out.
+
+name: Autopilot readiness trigger
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+concurrency:
+  # Pushes in quick succession cancel the earlier trigger, so only the latest commit is tested.
+  group: autopilot-readiness-trigger-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    if: github.repository == 'dotnet/maui' && !github.event.pull_request.draft
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Let quick follow-up pushes supersede this one
+        run: sleep 60
+      - name: Record the PR
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p readiness
+          printf '%s' "${PR_NUMBER}" > readiness/pr_number
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: readiness-pr
+          path: readiness/pr_number
+          retention-days: 1

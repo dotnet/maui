@@ -78,6 +78,15 @@ public class Maui34130SourceGenReproSizeBox : View
 		get => (Maui34130SourceGenReproSize)GetValue(SizeProperty);
 		set => SetValue(SizeProperty, value);
 	}
+
+	public static readonly BindableProperty ParameterProperty =
+		BindableProperty.Create(nameof(Parameter), typeof(object), typeof(Maui34130SourceGenReproSizeBox));
+
+	public object? Parameter
+	{
+		get => GetValue(ParameterProperty);
+		set => SetValue(ParameterProperty, value);
+	}
 }
 
 public class Maui34130SourceGenReproGenericWrapper<T>
@@ -106,7 +115,9 @@ public class Maui34130SourceGenReproViewModel
 	<VerticalStackLayout>
 		<Button x:DataType="local:Maui34130SourceGenReproViewModel"
 				CommandParameter="{Binding SelectedItem}" />
-		<local:Maui34130SourceGenReproSizeBox Size="42" />
+		<local:Maui34130SourceGenReproSizeBox Size="42"
+				x:DataType="local:Maui34130SourceGenReproViewModel"
+				Parameter="{Binding SelectedItem}" />
 	</VerticalStackLayout>
 </ContentPage>
 """;
@@ -125,10 +136,16 @@ public class Maui34130SourceGenReproViewModel
 				Assert.Contains("ConvertFromInvariantString(\"42\"", generated, StringComparison.Ordinal);
 				Assert.Contains(")!);", generated, StringComparison.Ordinal);
 
-				// Verify CS8619 fix: generated TypedBinding preserves nullable generic type argument (MyItem?)
+				// Verify CS8619 fix: generated TypedBinding preserves nullable generic type argument (MyItem?). Parameter is a
+				// nongeneric property, whose value type the generator only guesses, so it is bound with a TypedBinding.
 				Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproViewModel, global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproGenericWrapper<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproItem?>>", generated, StringComparison.Ordinal);
 				Assert.DoesNotContain("TypedBinding<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproViewModel, global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproGenericWrapper<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproItem>>", generated, StringComparison.Ordinal);
 				Assert.Contains("source.SelectedItem, true", generated, StringComparison.Ordinal);
+
+				// CommandParameter is a BindableProperty<object>, so it is bound with a slim binding of an object?, to which the
+				// getter's generic type with a nullable type argument converts by reference.
+				Assert.Contains("OneWayBindingSlim<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34130SourceGenReproViewModel, object?>", generated, StringComparison.Ordinal);
+				Assert.Contains("getter: static source => source.SelectedItem,", generated, StringComparison.Ordinal);
 			}
 			else
 				Assert.NotNull(new Maui34130(inflator));

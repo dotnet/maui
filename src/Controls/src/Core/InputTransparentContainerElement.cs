@@ -3,6 +3,7 @@
 static class InputTransparentContainerElement
 {
 	/// <summary>Bindable property for <see cref="IInputTransparentContainerElement.CascadeInputTransparent"/>.</summary>
+	[BindableProperty<bool>]
 	public static readonly BindableProperty CascadeInputTransparentProperty =
 		BindableProperty<bool>.CreateCompatible("CascadeInputTransparent", typeof(IInputTransparentContainerElement), true,
 			propertyChanged: OnCascadeInputTransparentPropertyChanged);

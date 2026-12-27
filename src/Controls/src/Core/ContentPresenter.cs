@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
+		[BindableProperty<bool>]
 		public new static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>
@@ -76,6 +77,7 @@ namespace Microsoft.Maui.Controls
 		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <inheritdoc cref="IPaddingElement.Padding"/>

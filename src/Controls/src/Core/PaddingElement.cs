@@ -4,11 +4,13 @@ namespace Microsoft.Maui.Controls
 	static class PaddingElement
 	{
 		/// <summary>Bindable property for <see cref="IPaddingElement.Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = BindableProperty<Thickness>.CreateCompatible(nameof(IPaddingElement.Padding), typeof(IPaddingElement), default(Thickness),
 			propertyChanged: (bindable, oldValue, newValue) => ((IPaddingElement)bindable).OnPaddingPropertyChanged(oldValue, newValue),
 			defaultValueCreator: bindable => ((IPaddingElement)bindable).PaddingDefaultValueCreator());
 
 		/// <summary>Bindable property for attached property <c>PaddingLeft</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty PaddingLeftProperty =
 			BindableProperty<double>.CreateCompatible("PaddingLeft", typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingLeftChanged);
@@ -21,6 +23,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingTop</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty PaddingTopProperty =
 			BindableProperty<double>.CreateCompatible("PaddingTop", typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingTopChanged);
@@ -33,6 +36,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingRight</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty PaddingRightProperty =
 			BindableProperty<double>.CreateCompatible("PaddingRight", typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingRightChanged);
@@ -45,6 +49,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for attached property <c>PaddingBottom</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty PaddingBottomProperty =
 			BindableProperty<double>.CreateCompatible("PaddingBottom", typeof(IPaddingElement), default(double),
 									propertyChanged: OnPaddingBottomChanged);

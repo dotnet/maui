@@ -1,7 +1,11 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Lifecycle;
+using Google.Android.Material.Navigation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -16,13 +20,16 @@ namespace Microsoft.Maui.DeviceTests
 	[Collection(ControlsHandlerTestBase.RunInNewWindowCollection)]
 	public class ShellLazyStartupTests : ControlsHandlerTestBase
 	{
-		void SetupBuilder()
+		void SetupBuilder(bool customizeSidebar = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				SetupShellHandlers(handlers);
 				handlers.AddHandler<Shell, ShellHandler>();
-				handlers.AddHandler<ShellItem, ShellItemHandler>();
+				if (customizeSidebar)
+					handlers.AddHandler<ShellItem>(_ => new SidebarCustomizationHandler());
+				else
+					handlers.AddHandler<ShellItem, ShellItemHandler>();
 				handlers.AddHandler<ShellSection, ShellSectionHandler>();
 			}));
 		}
@@ -55,6 +62,385 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(1, selected.CreatedPage!.AppearingCount);
 			});
+		}
+
+		[Fact]
+		public async Task SwitchingToSidebarPreservesShellAutomationIds()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			tabs.AutomationId = "main_tab_bar";
+			tabs.Items[0].AutomationId = "tab_browse";
+			contents[1][0].AutomationId = "tab_settings";
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				await AssertEventually(() => handler.Sidebar is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				await AssertEventually(() => sidebar.FindViewById(1) is not null && sidebar.FindViewById(2) is not null);
+
+				Assert.Equal($"{sidebar.Context!.PackageName}:id/main_tab_bar", GetResourceName(sidebar));
+				Assert.Equal($"{sidebar.Context.PackageName}:id/tab_browse", GetResourceName(sidebar.FindViewById(1)!));
+				Assert.Equal($"{sidebar.Context.PackageName}:id/tab_settings", GetResourceName(sidebar.FindViewById(2)!));
+
+				tabs.Items[1].AutomationId = "settings_section";
+				Assert.Equal($"{sidebar.Context.PackageName}:id/settings_section", GetResourceName(sidebar.FindViewById(2)!));
+
+				static string? GetResourceName(global::Android.Views.View view)
+				{
+					using var node = view.CreateAccessibilityNodeInfo();
+					return node?.ViewIdResourceName;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task AppendingShellSectionsKeepsExistingSidebarRowsAndIconRequest()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(2, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.Menu.Size() == 2);
+				var menu = handler.Sidebar!.Menu;
+				var first = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(menu.GetItem(0));
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				int loads = 0;
+				tabs.Items[0].Icon = ImageSource.FromStream(async token =>
+				{
+					System.Threading.Interlocked.Increment(ref loads);
+					started.TrySetResult();
+					await release.Task.WaitAsync(token);
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+				try
+				{
+					await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					tabs.Items.Add(new Tab { Title = "Third", Items = { new ShellContent { Content = new ContentPage() } } });
+					tabs.Items.Add(new Tab { Title = "Fourth", Items = { new ShellContent { Content = new ContentPage() } } });
+					Assert.Equal(4, menu.Size());
+					Assert.Same(first, menu.GetItem(0));
+					Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+				}
+				finally
+				{
+					release.TrySetResult();
+				}
+				await AssertEventually(() => first.Icon is not null);
+				Assert.Equal(1, System.Threading.Volatile.Read(ref loads));
+			});
+		}
+
+		[Fact]
+		public async Task SidebarBackgroundChangeKeepsTextTintList()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Orange);
+			Shell.SetTabBarUnselectedColor(shell, Graphics.Colors.Blue);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.ItemTextColor is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				var originalTint = sidebar.ItemTextColor;
+
+				Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Purple);
+
+				Assert.Same(originalTint, sidebar.ItemTextColor);
+				AssertBackgroundColor(sidebar, Graphics.Colors.Purple);
+
+				var background = sidebar.Background;
+				Assert.NotNull(background);
+				Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Green);
+				Assert.NotSame(originalTint, sidebar.ItemTextColor);
+				Assert.Same(background, sidebar.Background);
+			});
+		}
+
+		[Fact]
+		public async Task SwitchingToSidebarRendersShellBackgroundColor()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			Shell.SetTabBarBackgroundColor(shell, Graphics.Colors.Orange);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar is not null);
+				AssertBackgroundColor(Assert.IsType<NavigationView>(handler.Sidebar), Graphics.Colors.Orange);
+			});
+		}
+
+		static void AssertBackgroundColor(NavigationView sidebar, Graphics.Color color)
+		{
+			var background = sidebar.Background;
+			Assert.NotNull(background);
+			var config = global::Android.Graphics.Bitmap.Config.Argb8888;
+			Assert.NotNull(config);
+			using var bitmap = global::Android.Graphics.Bitmap.CreateBitmap(1, 1, config);
+			using var canvas = new global::Android.Graphics.Canvas(bitmap);
+			background.SetBounds(0, 0, 1, 1);
+			background.Draw(canvas);
+			Assert.Equal(color.ToPlatform().ToArgb(), bitmap.GetPixel(0, 0));
+		}
+
+		[Fact]
+		public async Task SidebarReplacesGradientOnlyWhenBackgroundChanges()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+			var stop = new GradientStop(Graphics.Colors.Red, 0);
+			Shell.SetBackground(shell, new LinearGradientBrush
+			{
+				GradientStops = new GradientStopCollection { stop, new GradientStop(Graphics.Colors.Blue, 1) },
+			});
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				await AssertEventually(() => handler.Sidebar?.Background is not null);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				var background = sidebar.Background;
+
+				Shell.SetTabBarForegroundColor(shell, Graphics.Colors.Green);
+				Assert.Same(background, sidebar.Background);
+
+				stop.Color = Graphics.Colors.Orange;
+				Assert.NotSame(background, sidebar.Background);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarSelectsOverflowAndHonorsCancelledNavigation()
+		{
+			SetupBuilder(customizeSidebar: true);
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(7, 1));
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<SidebarCustomizationHandler>(tabs.Handler);
+				var manager = handler._tabbedViewManager!;
+				await AssertEventually(() => manager.IsSidebarVisible);
+				var sidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				Assert.Equal(SidebarCustomizationHandler.Description, sidebar.ContentDescription);
+				Assert.Equal(7, sidebar.Menu.Size());
+
+				var badgedTab = tabs.Items[6];
+				var badgedItem = Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(7));
+				badgedTab.BadgeText = "7";
+				Assert.Equal("7", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				badgedTab.BadgeText = null;
+				Assert.Null(badgedItem.ActionView);
+
+				bool IsChecked(int index) =>
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(sidebar.Menu.FindItem(index + 1)).IsChecked;
+
+				void CancelNavigation(object? sender, ShellNavigatingEventArgs args) => args.Cancel();
+				shell.Navigating += CancelNavigation;
+				try
+				{
+					sidebar.Menu.PerformIdentifierAction(7, 0);
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					Assert.True(IsChecked(0));
+					Assert.False(IsChecked(6));
+				}
+				finally
+				{
+					shell.Navigating -= CancelNavigation;
+				}
+
+				sidebar.Menu.PerformIdentifierAction(7, 0);
+				await AssertEventually(() => tabs.CurrentItem == tabs.Items[6]);
+				Assert.True(IsChecked(6));
+				Assert.False(IsChecked(0));
+				tabs.Items[5].IsVisible = false;
+				Assert.Equal(6, sidebar.Menu.Size());
+				Assert.True(IsChecked(5));
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				await AssertEventually(() => !manager.IsSidebarVisible);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				await AssertEventually(() => manager.IsSidebarVisible);
+				var restoredSidebar = Assert.IsType<NavigationView>(handler.Sidebar);
+				Assert.NotSame(sidebar, restoredSidebar);
+				Assert.Equal(SidebarCustomizationHandler.Description, restoredSidebar.ContentDescription);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Default);
+				Assert.False(manager.IsSidebarVisible);
+				tabs.ClearValue(Shell.TabBarDisplayModeProperty);
+				Assert.True(manager.IsSidebarVisible);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				Assert.False(manager.IsSidebarVisible);
+				Assert.Same(tabs.Items[6], tabs.CurrentItem);
+			});
+		}
+
+		[Fact]
+		public async Task ReselectingSidebarOverflowTabOnlyPopsWhenNotCancelled()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
+			bool wasEnabled = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, true);
+				SetupBuilder();
+				const int index = 6;
+				var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() => CreateShell(index + 1, 1, selectedSection: index));
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					await WaitForFragments(tabs);
+					var section = tabs.Items[index];
+					var content = contents[index][0];
+					var root = Assert.IsType<TrackingPage>(content.CreatedPage);
+					await WaitForPage(content, root);
+					var rootLocation = shell.CurrentState.Location.OriginalString;
+					var detail = new ContentPage { Title = "Overflow detail" };
+					await shell.Navigation.PushAsync(detail, animated: false);
+					await WaitForPage(content, detail);
+					Assert.Equal(new Page?[] { null, detail }, shell.Navigation.NavigationStack);
+					var manager = GetNavigationManager(content);
+					Assert.Equal(new IView[] { root, detail }, manager.NavigationStack);
+
+					var handler = Assert.IsType<ShellItemHandler>(tabs.Handler);
+					await AssertEventually(() => handler._tabbedViewManager!.IsSidebarVisible);
+					var sidebar = Assert.IsType<NavigationView>(handler.MauiContext!.GetNavigationRootManager().RootView?
+						.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout)?.GetFirstChildOfType<NavigationView>());
+					const int rowId = index + 1;
+					AssertSelectedRow();
+
+					var proposals = new List<ShellNavigatingEventArgs>();
+					bool cancel = true;
+					void OnNavigating(object? sender, ShellNavigatingEventArgs args)
+					{
+						proposals.Add(args);
+						if (cancel)
+							args.Cancel();
+					}
+
+					shell.Navigating += OnNavigating;
+					try
+					{
+						sidebar.Menu.PerformIdentifierAction(rowId, 0);
+						AssertProposal(cancelled: true);
+						AssertSelectedRow();
+						Assert.Same(detail, shell.CurrentPage);
+						Assert.Equal(new Page?[] { null, detail }, shell.Navigation.NavigationStack);
+						Assert.Equal(new IView[] { root, detail }, manager.NavigationStack);
+
+						proposals.Clear();
+						cancel = false;
+						sidebar.Menu.PerformIdentifierAction(rowId, 0);
+						await WaitForPage(content, root);
+						AssertProposal(cancelled: false);
+						AssertSelectedRow();
+						Assert.Same(root, shell.CurrentPage);
+						Assert.Equal(new Page?[] { null }, shell.Navigation.NavigationStack);
+						Assert.Equal(new IView[] { root }, manager.NavigationStack);
+					}
+					finally
+					{
+						shell.Navigating -= OnNavigating;
+					}
+
+					void AssertSelectedRow()
+					{
+						Assert.Same(section, tabs.CurrentItem);
+						var row = sidebar.Menu.FindItem(rowId);
+						Assert.NotNull(row);
+						Assert.True(row.IsChecked);
+					}
+
+					void AssertProposal(bool cancelled)
+					{
+						var proposal = Assert.Single(proposals);
+						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+						Assert.Equal(rootLocation, proposal.Target.Location.OriginalString);
+						Assert.Equal(cancelled, proposal.Cancelled);
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, wasEnabled);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShowingSidebarBeforeFragmentResumeRemovesOldBottomBar(bool hideAgain)
+		{
+			SetupBuilder();
+			var (shell, tabs, _) = await InvokeOnMainThreadAsync(() => CreateShell(2, 1));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				var handler = Assert.IsType<ShellItemHandler>(tabs.Handler);
+				var bottomBar = handler.BottomNavigationView!;
+				await AssertEventually(() => bottomBar.Parent is not null);
+				var fragments = handler.MauiContext!.GetNavigationRootManager().FragmentManager;
+				var bottomFragment = fragments.FindFragmentById(Resource.Id.navigationlayout_bottomtabs);
+				Assert.NotNull(bottomFragment);
+				Assert.Same(bottomBar, bottomFragment.View);
+				var host = bottomFragment.ParentFragment;
+				Assert.NotNull(host);
+				var parentManager = host.ParentFragmentManager;
+				parentManager.BeginTransaction().SetMaxLifecycle(host, Lifecycle.State.Started!).CommitNow();
+				try
+				{
+					parentManager.SaveFragmentInstanceState(host);
+					Assert.True(fragments.IsStateSaved);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+					Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+					Assert.True(handler._tabbedViewManager!.IsSidebarVisible);
+					if (hideAgain)
+					{
+						Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+						Assert.False(handler._tabbedViewManager!.IsSidebarVisible);
+					}
+					Assert.NotNull(bottomBar.Parent);
+				}
+				finally
+				{
+					parentManager.BeginTransaction().SetMaxLifecycle(host, Lifecycle.State.Resumed!).CommitNow();
+				}
+
+				await AssertEventually(() => bottomBar.Parent is null);
+				Assert.Equal(!hideAgain, handler._tabbedViewManager!.IsSidebarVisible);
+			});
+		}
+
+		sealed class SidebarCustomizationHandler : ShellItemHandler
+		{
+			internal const string Description = "Custom Shell sidebar";
+
+			internal NavigationView? Sidebar => MauiContext?.GetNavigationRootManager().RootView?
+				.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout)?.GetFirstChildOfType<NavigationView>();
+
+			public override void UpdateValue(string property)
+			{
+				base.UpdateValue(property);
+				if (property == Shell.TabBarDisplayModeProperty.PropertyName && Sidebar is { } sidebar)
+					sidebar.ContentDescription = Description;
+			}
 		}
 
 		[Fact]

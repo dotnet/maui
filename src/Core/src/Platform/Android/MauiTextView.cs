@@ -30,6 +30,21 @@ namespace Microsoft.Maui.Platform
 
 		internal event EventHandler<LayoutChangedEventArgs>? LayoutChanged;
 
+		bool _layoutChangedEnabled;
+
+		/// <summary>
+		/// Sets whether <see cref="LayoutChanged"/> is raised for formatted text. It is off by default,
+		/// so layouts don't call into .NET when nothing needs the span positions.
+		/// </summary>
+		internal void SetLayoutChangedEnabled(bool enabled)
+		{
+			if (_layoutChangedEnabled == enabled)
+				return;
+
+			_layoutChangedEnabled = enabled;
+			SetLayoutFormattedEnabled(enabled);
+		}
+
 		internal override void OnLayoutFormatted(bool changed, int l, int t, int r, int b)
 		{
 			LayoutChanged?.Invoke(this, new LayoutChangedEventArgs(l, t, r, b));

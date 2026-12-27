@@ -23,7 +23,6 @@ namespace Microsoft.Maui.Platform
 
 		bool _disposed;
 
-		ARect? _bounds;
 		int _width;
 		int _height;
 
@@ -32,9 +31,11 @@ namespace Microsoft.Maui.Platform
 
 		GPaint? _background;
 		AColor? _backgroundColor;
+		GradientShader? _backgroundShader;
 
 		GPaint? _stroke;
 		AColor? _borderColor;
+		GradientShader? _strokeShader;
 
 		float _strokeThickness;
 
@@ -56,6 +57,13 @@ namespace Microsoft.Maui.Platform
 		{
 			if (_backgroundColor == backgroundColor)
 				return;
+
+			if (backgroundColor is not null && _backgroundShader is { } backgroundShader)
+			{
+				if (Paint is { } paint && ReferenceEquals(paint.Shader, backgroundShader.Shader))
+					paint.SetShader(null);
+				_backgroundShader = null;
+			}
 
 			_backgroundColor = backgroundColor;
 
@@ -86,6 +94,7 @@ namespace Microsoft.Maui.Platform
 			if (_background is not null)
 			{
 				Paint?.SetShader(null);
+				_backgroundShader = null;
 			}
 
 			_backgroundColor = null;
@@ -156,6 +165,9 @@ namespace Microsoft.Maui.Platform
 			if (_borderColor == borderColor)
 				return;
 
+			if (borderColor is not null)
+				ClearStrokeShader();
+
 			_borderColor = borderColor;
 
 			InvalidateSelf();
@@ -183,6 +195,7 @@ namespace Microsoft.Maui.Platform
 		{
 			_invalidatePath = true;
 			_borderColor = null;
+			ClearStrokeShader();
 
 			var borderColor = solidPaint.Color == null
 				? (AColor?)null
@@ -247,24 +260,13 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnBoundsChange(ARect bounds)
 		{
-			if (_bounds != bounds)
-			{
-				_bounds = bounds;
+			var width = bounds.Width();
+			var height = bounds.Height();
+			if (_width != width || _height != height)
+				_invalidatePath = true;
 
-				if (_bounds != null)
-				{
-					var width = _bounds.Width();
-					var height = _bounds.Height();
-
-					if (_width == width && _height == height)
-						return;
-
-					_invalidatePath = true;
-
-					_width = width;
-					_height = height;
-				}
-			}
+			_width = width;
+			_height = height;
 
 			base.OnBoundsChange(bounds);
 		}
@@ -289,8 +291,8 @@ namespace Microsoft.Maui.Platform
 #pragma warning restore CA1416
 					else
 					{
-						if (_stroke != null)
-							SetPaint(_borderPaint, _stroke);
+						if (_stroke is GradientPaint stroke)
+							ApplyGradient(_borderPaint, stroke, ref _strokeShader, isPublicPaint: false);
 					}
 				}
 			}
@@ -339,6 +341,7 @@ namespace Microsoft.Maui.Platform
 
 			if (disposing)
 			{
+				_backgroundShader = null;
 				_clipPath?.Dispose();
 				_clipPath = null;
 			}
@@ -352,6 +355,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (disposing)
 			{
+				ClearStrokeShader();
 				_borderPaint?.Dispose();
 				_borderPaint = null;
 			}
@@ -410,92 +414,105 @@ namespace Microsoft.Maui.Platform
 #pragma warning restore CA1416
 				else
 				{
-					if (_background != null)
-						SetPaint(platformPaint, _background);
+					if (_background is GradientPaint background)
+						ApplyGradient(platformPaint, background, ref _backgroundShader, isPublicPaint: true);
 				}
 			}
 		}
 
-		void SetPaint(APaint platformPaint, GPaint paint)
+		void ApplyGradient(APaint paint, GradientPaint gradient, ref GradientShader? cached, bool isPublicPaint)
 		{
-			if (paint is LinearGradientPaint linearGradientPaint)
-				SetLinearGradientPaint(platformPaint, linearGradientPaint);
-
-			if (paint is RadialGradientPaint radialGradientPaint)
-				SetRadialGradientPaint(platformPaint, radialGradientPaint);
-		}
-
-		void SetLinearGradientPaint(APaint platformPaint, LinearGradientPaint linearGradientPaint)
-		{
-			var p1 = linearGradientPaint.StartPoint;
-			var x1 = (float)p1.X;
-			var y1 = (float)p1.Y;
-			var p2 = linearGradientPaint.EndPoint;
-			var x2 = (float)p2.X;
-			var y2 = (float)p2.Y;
-
-			var data = GetGradientPaintData(linearGradientPaint);
-			var shader = new LinearGradientData(data.Colors, data.Offsets, x1, y1, x2, y2);
-			if (_width == 0 && _height == 0)
+			if ((_width == 0 && _height == 0) || gradient.GradientStops.Length < 2)
 				return;
 
-			if (shader.Colors == null || shader.Colors.Length < 2)
+			if (cached is not null && cached.Matches(gradient, _width, _height))
+			{
+				if (isPublicPaint && !ReferenceEquals(paint.Shader, cached.Shader))
+					paint.SetShader(cached.Shader);
 				return;
+			}
 
-			var linearGradientShader = new LinearGradient(
-				_width * shader.X1,
-				_height * shader.Y1,
-				_width * shader.X2,
-				_height * shader.Y2,
-				shader.Colors,
-				shader.Offsets,
-				Shader.TileMode.Clamp!);
-
-			platformPaint.SetShader(linearGradientShader);
+			var data = GetGradientData(gradient);
+			if (data.ToShader(_width, _height) is { } shader)
+			{
+				paint.SetShader(shader);
+				// Callers can retain the shader exposed through the drawable's public Paint.
+				if (!isPublicPaint)
+					cached?.Shader.Dispose();
+				cached = new GradientShader(shader, data, _width, _height);
+			}
 		}
 
 		public void SetRadialGradientPaint(APaint platformPaint, RadialGradientPaint radialGradientPaint)
 		{
-			var center = radialGradientPaint.Center;
-			float centerX = (float)center.X;
-			float centerY = (float)center.Y;
-			float radius = (float)radialGradientPaint.Radius;
-
-			var gradientData = GetGradientPaintData(radialGradientPaint);
-			var radialGradientData = new RadialGradientData(gradientData.Colors, gradientData.Offsets, centerX, centerY, radius);
-
-			if (_width == 0 && _height == 0)
-				return;
-
-			if (radialGradientData.Colors == null || radialGradientData.Colors.Length < 2)
-				return;
-
-			var radialGradient = new RadialGradient(
-				_width * radialGradientData.CenterX,
-				_height * radialGradientData.CenterY,
-				Math.Max(_height, _width) * radialGradientData.Radius,
-				radialGradientData.Colors,
-				radialGradientData.Offsets,
-				Shader.TileMode.Clamp!);
-
-			platformPaint.SetShader(radialGradient);
+			if (GetGradientData(radialGradientPaint).ToShader(_width, _height) is { } shader)
+				platformPaint.SetShader(shader);
 		}
 
-		static GradientData GetGradientPaintData(GradientPaint gradientPaint)
+		void ClearStrokeShader()
 		{
-			var orderStops = gradientPaint.GradientStops;
+			if (_strokeShader is not { } gradientShader)
+				return;
 
-			var data = new GradientData(orderStops.Length);
+			_borderPaint?.SetShader(null);
+			gradientShader.Shader.Dispose();
+			_strokeShader = null;
+		}
 
-			int count = 0;
-			foreach (var orderStop in orderStops)
+		static GradientData GetGradientData(GradientPaint gradientPaint)
+		{
+			var stops = gradientPaint.GradientStops;
+			var colors = new int[stops.Length];
+			var offsets = new float[stops.Length];
+			for (int i = 0; i < stops.Length; i++)
 			{
-				data.Colors[count] = orderStop.Color.ToPlatform().ToArgb();
-				data.Offsets[count] = orderStop.Offset;
-				count++;
+				colors[i] = stops[i].Color.ToPlatform().ToArgb();
+				offsets[i] = stops[i].Offset;
 			}
 
-			return data;
+			return gradientPaint switch
+			{
+				LinearGradientPaint linear => new LinearGradientData(colors, offsets,
+					(float)linear.StartPoint.X, (float)linear.StartPoint.Y, (float)linear.EndPoint.X, (float)linear.EndPoint.Y),
+				RadialGradientPaint radial => new RadialGradientData(colors, offsets,
+					(float)radial.Center.X, (float)radial.Center.Y, (float)radial.Radius),
+				_ => throw new ArgumentException("Unsupported gradient paint.", nameof(gradientPaint)),
+			};
+		}
+
+		sealed class GradientShader(Shader shader, GradientData data, int width, int height)
+		{
+			public Shader Shader { get; } = shader;
+
+			public bool Matches(GradientPaint gradient, int currentWidth, int currentHeight)
+			{
+				if (!Shader.PeerReference.IsValid || width != currentWidth || height != currentHeight)
+					return false;
+
+				var matchesGeometry = (gradient, data) switch
+				{
+					(LinearGradientPaint linear, LinearGradientData snapshot) =>
+						(float)linear.StartPoint.X == snapshot.X1 && (float)linear.StartPoint.Y == snapshot.Y1 &&
+						(float)linear.EndPoint.X == snapshot.X2 && (float)linear.EndPoint.Y == snapshot.Y2,
+					(RadialGradientPaint radial, RadialGradientData snapshot) =>
+						(float)radial.Center.X == snapshot.CenterX && (float)radial.Center.Y == snapshot.CenterY &&
+						(float)radial.Radius == snapshot.Radius,
+					_ => false,
+				};
+
+				// The paint's geometry and stop objects can change in place between draws.
+				var stops = gradient.GradientStops;
+				if (!matchesGeometry || stops.Length != data.Colors.Length)
+					return false;
+
+				for (int i = 0; i < stops.Length; i++)
+				{
+					if (!stops[i].Offset.Equals(data.Offsets[i]) || stops[i].Color.ToPlatform().ToArgb() != data.Colors[i])
+						return false;
+				}
+
+				return true;
+			}
 		}
 
 		PathF GetPath(float width, float height, CornerRadius cornerRadius, float strokeThickness)

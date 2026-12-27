@@ -35,7 +35,7 @@ namespace Microsoft.Maui.Platform
         /// Called after a push navigation completes (DidShowViewController fires).
         /// Allows the consumer to perform post-push work (appearance updates, etc.).
         /// </summary>
-        void OnNavigationComplete(UINavigationController navigationController, UIViewController viewController);
+        void OnNavigationComplete(UINavigationController navigationController, UIViewController? viewController);
 
         /// <summary>
         /// Called before a view controller is shown (WillShowViewController fires).

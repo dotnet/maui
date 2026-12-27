@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -60,6 +61,90 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				references.Add(new(new MarshalingObservableCollection(source)));
 			}
 			return references;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task LayoutMoveDoesNotPublishUntilTheDispatcherRuns(bool disposeBeforeDrain) => DispatcherTest.Run(async () =>
+		{
+			var dispatcher = Dispatcher.GetForCurrentThread();
+			var source = new ObservableCollection<int> { 1, 2, 3 };
+			var inLayout = true;
+			var mirrored = new MarshalingObservableCollection(source, () => inLayout);
+			var notifications = new List<NotifyCollectionChangedAction>();
+			mirrored.CollectionChanged += (_, args) => notifications.Add(args.Action);
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				source.Move(0, 2);
+				source.Insert(0, 4);
+				Assert.Equal(new object[] { 1, 2, 3 }, mirrored);
+				Assert.Empty(notifications);
+				if (disposeBeforeDrain)
+					mirrored.Dispose();
+				inLayout = false;
+			});
+
+			await dispatcher.DispatchAsync(() =>
+			{
+				if (disposeBeforeDrain)
+				{
+					Assert.Equal(new object[] { 1, 2, 3 }, mirrored);
+					Assert.Empty(notifications);
+				}
+				else
+				{
+					Assert.Equal(new object[] { 4, 2, 3, 1 }, mirrored);
+					Assert.Equal(new[] { NotifyCollectionChangedAction.Move, NotifyCollectionChangedAction.Add }, notifications);
+					source.Move(0, 3);
+					Assert.Equal(new object[] { 2, 3, 1, 4 }, mirrored);
+					Assert.Equal(3, notifications.Count);
+					mirrored.Dispose();
+				}
+			});
+		});
+
+		[Fact("A change raised on the UI thread is applied without allocating")]
+		public void ChangeOnUIThreadDoesNotAllocate()
+		{
+			var previous = DispatcherProvider.Current;
+			using var provider = new DispatcherProviderStub();
+			DispatcherProvider.SetCurrent(provider);
+
+			try
+			{
+				var source = new NotifyingList { 1, 2 };
+				var mirrored = new MarshalingObservableCollection(source);
+				Assert.False(Dispatcher.GetForCurrentThread().IsDispatchRequired);
+
+				// Moving the first item to the end swaps the two items. The args are reused so only the dispatch is measured.
+				var swap = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, 1, 1, 0);
+				source.Raise(swap);
+				source.Raise(swap);
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+				{
+					source.Raise(swap);
+				}
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0, allocated);
+				Assert.Equal(new object[] { 1, 2 }, mirrored);
+				GC.KeepAlive(source);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(previous);
+			}
+		}
+
+		class NotifyingList : List<object>, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Raise(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
 		}
 
 		[Fact("Added items don't show up until they've been processed on the UI thread")]

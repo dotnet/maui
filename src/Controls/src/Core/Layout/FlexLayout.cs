@@ -11,61 +11,72 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A Flexbox-like layout that lays out child elements in optionally wrappable rows or columns of child elements.</summary>
 	[ContentProperty(nameof(Children))]
-	public class FlexLayout : Layout, IFlexLayout
+	public class FlexLayout : Layout, IFlexLayout, ILayoutChildList
 	{
 		Flex.Item _root;
 
 		/// <summary>Bindable property for attached property <see cref="Direction"/>.</summary>
+		[BindableProperty<FlexDirection>]
 		public static readonly BindableProperty DirectionProperty =
 			BindableProperty<FlexDirection>.CreateCompatible(nameof(Direction), typeof(FlexLayout), FlexDirection.Row,
 									propertyChanged: OnDirectionPropertyChanged);
 
 		/// <summary>Bindable property for attached property <see cref="JustifyContent"/>.</summary>
+		[BindableProperty<FlexJustify>]
 		public static readonly BindableProperty JustifyContentProperty =
 			BindableProperty<FlexJustify>.CreateCompatible(nameof(JustifyContent), typeof(FlexLayout), FlexJustify.Start,
 									propertyChanged: OnJustifyContentPropertyChanged);
 
 		/// <summary>Bindable property for attached property <see cref="AlignContent"/>.</summary>
+		[BindableProperty<FlexAlignContent>]
 		public static readonly BindableProperty AlignContentProperty =
 			BindableProperty<FlexAlignContent>.CreateCompatible(nameof(AlignContent), typeof(FlexLayout), FlexAlignContent.Stretch,
 									propertyChanged: OnAlignContentPropertyChanged);
 
 		/// <summary>Bindable property for attached property <see cref="AlignItems"/>.</summary>
+		[BindableProperty<FlexAlignItems>]
 		public static readonly BindableProperty AlignItemsProperty =
 			BindableProperty<FlexAlignItems>.CreateCompatible(nameof(AlignItems), typeof(FlexLayout), FlexAlignItems.Stretch,
 									propertyChanged: OnAlignItemsPropertyChanged);
 
 		/// <summary>Bindable property for attached property <see cref="Position"/>.</summary>
+		[BindableProperty<FlexPosition>]
 		public static readonly BindableProperty PositionProperty =
 			BindableProperty<FlexPosition>.CreateCompatible(nameof(Position), typeof(FlexLayout), FlexPosition.Relative,
 									propertyChanged: OnPositionPropertyChanged);
 
 		/// <summary>Bindable property for attached property <see cref="Wrap"/>.</summary>
+		[BindableProperty<FlexWrap>]
 		public static readonly BindableProperty WrapProperty =
 			BindableProperty<FlexWrap>.CreateCompatible(nameof(Wrap), typeof(FlexLayout), FlexWrap.NoWrap,
 									propertyChanged: OnWrapPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>Order</c>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty OrderProperty =
 			BindableProperty<int>.CreateCompatible("Order", typeof(FlexLayout), default(int),
 											propertyChanging: static (bindable, _, _) => MarkFlexItemPropertiesDirty(bindable), propertyChanged: OnOrderPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>Grow</c>.</summary>
+		[BindableProperty<float>]
 		public static readonly BindableProperty GrowProperty =
 			BindableProperty<float>.CreateCompatible("Grow", typeof(FlexLayout), default(float),
 											propertyChanging: static (bindable, _, _) => MarkFlexItemPropertiesDirty(bindable), propertyChanged: OnGrowPropertyChanged, validateValue: (bindable, value) => value >= 0);
 
 		/// <summary>Bindable property for attached property <c>Shrink</c>.</summary>
+		[BindableProperty<float>]
 		public static readonly BindableProperty ShrinkProperty =
 			BindableProperty<float>.CreateCompatible("Shrink", typeof(FlexLayout), 1f,
 											propertyChanging: static (bindable, _, _) => MarkFlexItemPropertiesDirty(bindable), propertyChanged: OnShrinkPropertyChanged, validateValue: (bindable, value) => value >= 0);
 
 		/// <summary>Bindable property for attached property <c>AlignSelf</c>.</summary>
+		[BindableProperty<FlexAlignSelf>]
 		public static readonly BindableProperty AlignSelfProperty =
 			BindableProperty<FlexAlignSelf>.CreateCompatible("AlignSelf", typeof(FlexLayout), FlexAlignSelf.Auto,
 											propertyChanging: static (bindable, _, _) => MarkFlexItemPropertiesDirty(bindable), propertyChanged: OnAlignSelfPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>Basis</c>.</summary>
+		[BindableProperty<FlexBasis>]
 		public static readonly BindableProperty BasisProperty =
 			BindableProperty<FlexBasis>.CreateCompatible("Basis", typeof(FlexLayout), FlexBasis.Auto,
 											propertyChanging: static (bindable, _, _) => MarkFlexItemPropertiesDirty(bindable), propertyChanged: OnBasisPropertyChanged);
@@ -176,6 +187,7 @@ namespace Microsoft.Maui.Controls
 		public static void SetBasis(BindableObject bindable, FlexBasis value)
 			=> bindable.SetValue((BindableProperty<FlexBasis>)BasisProperty, value);
 
+		[BindableProperty<Flex.Item>]
 		static readonly BindableProperty FlexItemProperty =
 			BindableProperty<Flex.Item>.CreateCompatible("FlexItem", typeof(FlexLayout), null);
 
@@ -645,6 +657,8 @@ namespace Microsoft.Maui.Controls
 		{
 			return new FlexLayoutManager(this);
 		}
+
+		List<IView> ILayoutChildList.ChildList => GetType() == typeof(FlexLayout) ? _children : null;
 
 		public Graphics.Rect GetFlexFrame(IView view) =>
 			GetFlexItem(view)?.GetFrame() ?? Graphics.Rect.Zero;

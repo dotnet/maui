@@ -94,28 +94,36 @@ namespace Microsoft.Maui.Controls
 		const int WindowsMargin = 150;
 
 		/// <summary>Bindable property for <see cref="Icon"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty IconProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(Icon), typeof(TitleBar), null, propertyChanged: OnIconChanged);
 
 		/// <summary>Bindable property for <see cref="LeadingContent"/>.</summary>
+		[BindableProperty<IView>]
 		public static readonly BindableProperty LeadingContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(LeadingContent), typeof(TitleBar), null, propertyChanged: OnLeadingChanged);
 
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
+		[BindableProperty<IView>]
 		public static readonly BindableProperty ContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(Content), typeof(TitleBar), null, propertyChanged: OnContentChanged);
 
 		/// <summary>Bindable property for <see cref="TrailingContent"/>.</summary>
+		[BindableProperty<IView>]
 		public static readonly BindableProperty TrailingContentProperty = BindableProperty<IView?>.CreateCompatible(nameof(TrailingContent), typeof(TitleBar), null, propertyChanged: OnTrailingContentChanged);
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty = BindableProperty<string?>.CreateCompatible(nameof(Title), typeof(TitleBar), null, propertyChanged: OnTitleChanged);
 
 		/// <summary>Bindable property for <see cref="Subtitle"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty SubtitleProperty = BindableProperty<string?>.CreateCompatible(nameof(Subtitle), typeof(TitleBar), null, propertyChanged: OnSubtitleChanged);
 
 		/// <summary>Bindable property for <see cref="ForegroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ForegroundColorProperty = BindableProperty<Color?>.CreateCompatible(nameof(ForegroundColor),
 			typeof(TitleBar));
 
 		/// <summary>Bindable property for <see cref="TitleFontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty TitleFontAttributesProperty =
 			BindableProperty<FontAttributes>.CreateCompatible(nameof(TitleFontAttributes), typeof(TitleBar), FontAttributes.None);
 

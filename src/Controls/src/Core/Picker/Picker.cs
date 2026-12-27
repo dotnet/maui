@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[PickerHandler]
 #else
-	[ElementHandler(typeof(PickerHandler))]
+	[ElementHandler<PickerHandler>]
 #endif
 	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{
@@ -47,6 +47,7 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="IsClearButtonVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsClearButtonVisibleProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsClearButtonVisible), typeof(Picker), false);
 
@@ -66,20 +67,25 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty =
 			BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Picker), default(string));
 
 		/// <summary>Bindable property for <see cref="TitleColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TitleColorProperty =
 			BindableProperty<Color>.CreateCompatible(nameof(TitleColor), typeof(Picker), default(Color));
 
 		/// <summary>Bindable property for <see cref="PresentationMode"/>.</summary>
+		[BindableProperty<PickerPresentationMode>]
 		public static readonly BindableProperty PresentationModeProperty =
 			BindableProperty<PickerPresentationMode>.CreateCompatible(nameof(PresentationMode), typeof(Picker), PickerPresentationMode.Default,
 				validateValue: (bindable, value) => value is PickerPresentationMode.Default or PickerPresentationMode.Menu);
@@ -99,39 +105,49 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SelectedIndex"/>.</summary>
+		[BindableProperty<int>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty SelectedIndexProperty =
 			BindableProperty<int>.CreateCompatible(nameof(SelectedIndex), typeof(Picker), -1, BindingMode.TwoWay,
 									propertyChanged: OnSelectedIndexChanged, coerceValue: CoerceSelectedIndex);
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IList>]
 		public static readonly BindableProperty ItemsSourceProperty =
 			BindableProperty<IList>.CreateCompatible(nameof(ItemsSource), typeof(Picker), default(IList),
 									propertyChanged: OnItemsSourceChanged);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty SelectedItemProperty =
-			BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(Picker), null, BindingMode.TwoWay,
+			BindableProperty<object>.CreateCompatible(nameof(SelectedItem), typeof(Picker), null, BindingMode.TwoWay,
 									propertyChanged: OnSelectedItemChanged);
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = TextAlignmentElement.VerticalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="IsOpen"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsOpenProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IPicker.IsOpen), typeof(Picker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
@@ -142,7 +158,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the Picker class.</summary>
 		public Picker()
 		{
-			((INotifyCollectionChanged)Items).CollectionChanged += OnItemsCollectionChanged;
+			Items = new LockableObservableListWrapper(OnItemsCollectionChanged);
 			_itemsSourceCollectionChangedEventHandler = CollectionChanged;
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Picker>>(() => new PlatformConfigurationRegistry<Picker>(this));
 		}
@@ -215,7 +231,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets the list of choices.</summary>
 		/// <remarks>This property is read-only, but exposes the IList interface, so items can be added using Add().</remarks>
-		public IList<string> Items { get; } = new LockableObservableListWrapper();
+		public IList<string> Items { get; }
 
 		/// <summary>Gets or sets the source list of items to template and display. This is a bindable property.</summary>
 		public IList ItemsSource
@@ -322,6 +338,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<PickerOpenedEventArgs> Opened;
 		public event EventHandler<PickerClosedEventArgs> Closed;
 
+		[BindableProperty<string>]
 		static readonly BindableProperty s_displayProperty =
 			BindableProperty<string>.CreateCompatible("Display", typeof(Picker), default(string));
 
@@ -604,10 +621,19 @@ namespace Microsoft.Maui.Controls
 			if (ItemsSource == null)
 				return;
 
-			((LockableObservableListWrapper)Items).InternalClear();
+			var items = (LockableObservableListWrapper)Items;
+			items.InternalClear();
 
-			foreach (object item in ItemsSource)
-				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+			if (ItemsSource is object[] array)
+			{
+				foreach (var item in array)
+					items.InternalAdd(GetDisplayMember(item));
+			}
+			else
+			{
+				foreach (object item in ItemsSource)
+					items.InternalAdd(GetDisplayMember(item));
+			}
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
@@ -719,7 +745,7 @@ namespace Microsoft.Maui.Controls
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValue(SelectedIndexProperty, Int32Boxes.Box(selectedIndex), SetterSpecificity.FromHandler);
 			}
 			finally
 			{

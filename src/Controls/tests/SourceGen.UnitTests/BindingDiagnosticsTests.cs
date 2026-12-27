@@ -354,6 +354,43 @@ public class ItemModel
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
 	}
 
+	[Theory]
+	[InlineData("NumberOfTapRequired", true)]
+	[InlineData("NumberOfTapsRequired", false)]
+	[InlineData("BindingContext.DisplayName", false)]
+	public void BindingWithXReferenceToSealedSource_ReportsOnlyMissingDirectProperty(string path, bool shouldWarn)
+	{
+		var xaml = $$$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<Label Text="{Binding {{{path}}}, Source={x:Reference Tap}}">
+					<Label.GestureRecognizers>
+						<TapGestureRecognizer x:Name="Tap" />
+					</Label.GestureRecognizers>
+				</Label>
+			</ContentPage>
+			""";
+		const string csharp = """
+			namespace Test;
+			public partial class TestPage : Microsoft.Maui.Controls.ContentPage { }
+			""";
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(csharp, cancellationToken: TestContext.Current.CancellationToken));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("Test.xaml", xaml));
+
+		if (!shouldWarn)
+		{
+			Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2045");
+			return;
+		}
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIG2045");
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Contains(path, diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("TapGestureRecognizer", diagnostic.GetMessage(), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void BindingWithRelativeSourceAncestorTypeInvalidPath_ReportsPropertyNotFound()
 	{

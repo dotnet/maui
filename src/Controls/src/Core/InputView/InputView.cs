@@ -14,52 +14,69 @@ namespace Microsoft.Maui.Controls
 	public partial class InputView : View, IPlaceholderElement, ITextElement, ITextInput, IFontElement
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(InputView), defaultBindingMode: BindingMode.TwoWay,
 			propertyChanged: (bindable, oldValue, newValue) => ((InputView)bindable).OnTextChanged(oldValue, newValue));
 
 		/// <summary>Bindable property for <see cref="Keyboard"/>.</summary>
+		[BindableProperty<Keyboard>]
 		public static readonly BindableProperty KeyboardProperty = BindableProperty<Keyboard>.CreateCompatible(nameof(Keyboard), typeof(InputView), Keyboard.Default,
 			coerceValue: (o, v) => v ?? Keyboard.Default);
 
 		/// <summary>Bindable property for <see cref="IsSpellCheckEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSpellCheckEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsSpellCheckEnabled), typeof(InputView), true);
 
 		/// <summary>Bindable property for <see cref="IsTextPredictionEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsTextPredictionEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTextPredictionEnabled), typeof(InputView), true);
 
 		/// <summary>Bindable property for <see cref="MaxLength"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty MaxLengthProperty = BindableProperty<int>.CreateCompatible(nameof(MaxLength), typeof(InputView), int.MaxValue);
 
 		/// <summary>Bindable property for <see cref="IsReadOnly"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsReadOnlyProperty = BindableProperty<bool>.CreateCompatible(nameof(IsReadOnly), typeof(InputView), false);
 
 		/// <summary>Bindable property for <see cref="Placeholder"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty PlaceholderProperty = PlaceholderElement.PlaceholderProperty;
 
 		/// <summary>Bindable property for <see cref="PlaceholderColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty PlaceholderColorProperty = PlaceholderElement.PlaceholderColorProperty;
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Bindable property for <see cref="CursorPosition"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty CursorPositionProperty = BindableProperty<int>.CreateCompatible(nameof(CursorPosition), typeof(InputView), 0, validateValue: (b, v) => v >= 0);
 
 		/// <summary>Bindable property for <see cref="SelectionLength"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty SelectionLengthProperty = BindableProperty<int>.CreateCompatible(nameof(SelectionLength), typeof(InputView), 0, validateValue: (b, v) => v >= 0);
 
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Gets or sets the maximum number of characters the user can enter. This is a bindable property.</summary>

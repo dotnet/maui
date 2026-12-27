@@ -803,6 +803,72 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(weakContext.IsAlive);
 		}
 
+		class SynchronizingViewModel
+		{
+			public readonly object Lock = new object();
+
+			public void Synchronize(System.Collections.IEnumerable collection, object context, Action access, bool writeAccess)
+			{
+				lock (context)
+					access();
+			}
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference RegisterTransientViewModel(System.Collections.IEnumerable collection, bool viewModelIsContext)
+		{
+			var viewModel = new SynchronizingViewModel();
+			BindingBase.EnableCollectionSynchronization(collection, viewModelIsContext ? viewModel : viewModel.Lock, viewModel.Synchronize);
+			return new WeakReference(viewModel);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		// https://github.com/dotnet/maui/issues/41962
+		public async Task InstanceCallbackDoesNotRootViewModelOwningTheContext(bool viewModelIsContext)
+		{
+			var collection = new System.Collections.ObjectModel.ObservableCollection<string> { "foo" };
+
+			var weakViewModel = RegisterTransientViewModel(collection, viewModelIsContext);
+			Assert.True(BindingBase.TryGetSynchronizedCollection(collection, out _));
+
+			Assert.False(await weakViewModel.WaitForCollect());
+
+			GC.KeepAlive(collection);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void RegisterClosure(System.Collections.IEnumerable collection, object context, StrongBox<int> invocations)
+		{
+			BindingBase.EnableCollectionSynchronization(collection, context, (c, ctx, access, write) =>
+			{
+				invocations.Value++;
+				access();
+			});
+		}
+
+		[Fact]
+		public async Task ClosureCallbackIsKeptAliveWhileCollectionAndContextAreAlive()
+		{
+			var collection = new System.Collections.ObjectModel.ObservableCollection<string> { "foo" };
+			var context = new object();
+			var invocations = new StrongBox<int>();
+
+			RegisterClosure(collection, context, invocations);
+
+			await TestHelpers.Collect();
+
+			Assert.True(BindingBase.TryGetSynchronizedCollection(collection, out var sync));
+			var accessed = false;
+			sync.Callback(collection, sync.Context, () => accessed = true, false);
+			Assert.True(accessed);
+			Assert.Equal(1, invocations.Value);
+
+			GC.KeepAlive(collection);
+			GC.KeepAlive(context);
+		}
+
 		[Fact]
 		public void DisableCollectionSynchronizationInvalid()
 		{

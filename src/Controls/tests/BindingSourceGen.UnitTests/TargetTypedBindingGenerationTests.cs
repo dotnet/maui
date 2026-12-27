@@ -38,11 +38,13 @@ public class TargetTypedBindingGenerationTests
 			public static readonly BindableProperty NamesProperty =
 				BindableProperty.Create("Names", typeof(System.Collections.Generic.IEnumerable<string>), typeof(Gauge));
 			public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Gauge), 0d);
+			public static readonly BindableProperty TypedLevelProperty = BindableProperty<double>.Create(nameof(TypedLevel), typeof(Gauge), 0d);
 			public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Gauge), 0d, BindingMode.TwoWay);
 			static readonly BindablePropertyKey MaximumPropertyKey = BindableProperty.CreateReadOnly(nameof(Maximum), typeof(double), typeof(Gauge), 0d, BindingMode.OneWay);
 			public static readonly BindableProperty MaximumProperty = MaximumPropertyKey.BindableProperty;
 			public static BindableProperty MutableProperty = BindableProperty.Create("Mutable", typeof(double), typeof(Gauge), 0d);
 			public double Level { get => (double)GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
+			public double TypedLevel { get => (double)GetValue(TypedLevelProperty); set => SetValue(TypedLevelProperty, value); }
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 			public double Maximum => (double)GetValue(MaximumProperty);
 		}
@@ -95,7 +97,7 @@ public class TargetTypedBindingGenerationTests
 	[InlineData("Gauge.MaximumProperty")]
 	public void PropertyCreatedInThisCompilationChecksTheInferredType(string property)
 	{
-		var generated = Generate($"target.SetBinding({property}, static (Vm vm) => vm.Count, BindingMode.OneWay)");
+		var generated = Generate($"target.SetBinding({property}, static (Vm vm) => vm.Count, BindingMode.OneWay, converter: null)");
 
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
@@ -103,16 +105,91 @@ public class TargetTypedBindingGenerationTests
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
 	}
 
+	[Theory]
+	// BindableProperty<double>.Create in this compilation
+	[InlineData("Gauge.TypedLevelProperty")]
+	// [BindableProperty<double>] in a referenced assembly
+	[InlineData("VisualElement.RotationProperty")]
+	public void PropertyThatStoresTheTypeUnboxedCreatesOnlyASlimBinding(string property)
+	{
+		var generated = Generate($"target.SetBinding({property}, static (Vm vm) => vm.Size, BindingMode.OneWay)");
+
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::Vm, double>(", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("bindableProperty.ReturnType", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NongenericPropertyIsNotBoundWithASlimBinding()
+	{
+		// BindableProperty.Create(..., typeof(double), ...) stores its values boxed, which a slim binding rejects.
+		var generated = Generate("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Size, BindingMode.OneWay)");
+
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
+		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void InferredTypeIsNotConvertedToWithoutACheck()
+	{
+		var generated = Generate("target.SetBinding(Gauge.LevelProperty, static (Vm vm) => vm.Count, BindingMode.OneWay)");
+
+		// An int converted to a wrongly inferred type couldn't be converted to the actual one.
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
+		Assert.Contains("bindableProperty.ReturnType == typeof(double)", generated, StringComparison.Ordinal);
+		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void PropertyOfAReferencedAssemblyIsGuessedFromItsAccessor()
 	{
-		var generated = Generate("target.SetBinding(VisualElement.RotationProperty, static (Vm vm) => vm.Count, BindingMode.OneWay)");
+		var library = SourceGenHelpers.CreateCompilation("""
+			using Microsoft.Maui.Controls;
 
-		// The guess is checked at runtime, and the call falls back to the binding of the type of the getter.
+			public sealed class Dial : BindableObject
+			{
+				public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(double), typeof(Dial), 0d);
+				public double Level => (double)GetValue(LevelProperty);
+			}
+			""").WithAssemblyName("DialFixture").WithOptions(
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		var generated = Generate("target.SetBinding(Dial.LevelProperty, static (Vm vm) => vm.Count, BindingMode.OneWay, converter: null)",
+			MetadataReference.CreateFromImage(Emit(library)));
+
+		// The guess is checked at runtime, and the call falls back to the binding of the type of the getter. A guess can't
+		// tell whether the property stores its values unboxed, so it doesn't create a slim binding.
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		Assert.Contains("if (bindableProperty.ReturnType == typeof(double) &&", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfDouble, generated, StringComparison.Ordinal);
 		Assert.Contains("getter: source => ((double)getter(source), true),", generated, StringComparison.Ordinal);
 		Assert.Contains(TypedBindingOfInt, generated, StringComparison.Ordinal);
+	}
+
+	// The attribute declares the default mode of a property of a referenced assembly, whose initializer the generator can't
+	// read, so a binding without a mode is created for the realized mode instead of resolving it at runtime.
+	[Theory]
+	[InlineData("[BindableProperty<double>(DefaultBindingMode = BindingMode.TwoWay)]", "TwoWayBindingSlim<global::Vm, double>(", "BindingMode.TwoWay")]
+	[InlineData("[BindableProperty<double>]", "OneWayBindingSlim<global::Vm, double>(", "BindingMode.OneWay")]
+	public void AttributeDeclaresTheDefaultModeOfAReferencedProperty(string attribute, string expected, string mode)
+	{
+		var library = SourceGenHelpers.CreateCompilation($$"""
+			using Microsoft.Maui.Controls;
+
+			public sealed class Knob : BindableObject
+			{
+				{{attribute}}
+				public static readonly BindableProperty AngleProperty = BindableProperty<double>.Create(nameof(Angle), typeof(Knob), 0d, {{mode}});
+				public double Angle { get => (double)GetValue(AngleProperty); set => SetValue(AngleProperty, value); }
+			}
+			""").WithAssemblyName("KnobFixture").WithOptions(
+				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		var generated = Generate("new Knob().SetBinding(Knob.AngleProperty, static (Vm vm) => vm.Size)",
+			MetadataReference.CreateFromImage(Emit(library)));
+
+		Assert.Contains(expected, generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(".Create(", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -131,7 +208,7 @@ public class TargetTypedBindingGenerationTests
 			""").WithAssemblyName("NamesTargetFixture").WithOptions(
 				new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-		var generated = Generate("target.SetBinding(NamesTarget.NamesProperty, static (Vm vm) => vm.Names, BindingMode.OneWay)",
+		var generated = Generate("target.SetBinding(NamesTarget.NamesProperty, static (Vm vm) => vm.Names, BindingMode.OneWay, converter: null)",
 			MetadataReference.CreateFromImage(Emit(library)));
 
 		Assert.Contains("TypedBinding<global::Vm, global::System.Collections.Generic.IEnumerable<string?>?>", generated, StringComparison.Ordinal);
@@ -255,7 +332,8 @@ public class TargetTypedBindingGenerationTests
 	{
 		var generated = Generate("target.SetBinding(Label.TextProperty, static (Vm vm) => vm.Price)");
 
-		Assert.Contains("if (bindableProperty.ReturnType == typeof(string) &&", generated, StringComparison.Ordinal);
+		// Label.TextProperty is a BindableProperty<string>, so the type of the property is known.
+		Assert.Contains("if (global::Microsoft.Maui.Controls.Internals.TypedBindingBase.CanUseGeneratedConversion(bindableProperty) &&", generated, StringComparison.Ordinal);
 		Assert.Contains("&& !ShouldUseSetter(mode, bindableProperty))", generated, StringComparison.Ordinal);
 		Assert.Contains("setter: null,", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("targetTypedSetter", generated, StringComparison.Ordinal);
@@ -266,9 +344,10 @@ public class TargetTypedBindingGenerationTests
 	{
 		var generated = Generate("target.SetBinding(Border.StrokeProperty, static (Vm vm) => vm.Tint)");
 
-		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Vm, global::Microsoft.Maui.Controls.Brush?>(", generated, StringComparison.Ordinal);
+		// The operator would turn null into the default brush, so the binding only converts a color with it.
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.OneWayBindingSlim<global::Vm, global::Microsoft.Maui.Controls.Brush?>(", generated, StringComparison.Ordinal);
 		Assert.Contains(
-			"getter: source => ((getter(source) switch { global::Microsoft.Maui.Graphics.Color __value => (global::Microsoft.Maui.Controls.Brush)(global::Microsoft.Maui.Graphics.Color)__value, _ => null }), true),",
+			"getter: source => getter(source) is { } __value ? (global::Microsoft.Maui.Controls.Brush?)__value : default,",
 			generated, StringComparison.Ordinal);
 	}
 

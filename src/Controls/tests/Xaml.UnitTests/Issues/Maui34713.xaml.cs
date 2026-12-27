@@ -125,10 +125,10 @@ public partial class Maui34713Test2 : ContentPage { public Maui34713Test2() { In
 }
 
 [Fact]
-internal void SourceGenCompilesBindingWithConverterToTypedBinding()
+internal void SourceGenCompilesBindingWithConverter()
 {
 	// When the converter is NOT in page resources, the binding should
-	// still be compiled into a TypedBinding.
+	// still be compiled, into a slim binding with the converter.
 	var result = CreateMauiCompilation()
 	.WithAdditionalSource(
 	@"using System;
@@ -163,8 +163,8 @@ internal void SourceGenCompilesBindingWithConverterToTypedBinding()
 
 	var generated = result.GeneratedInitializeComponent();
 
-	Assert.Contains("TypedBinding", generated, StringComparison.Ordinal);
-	Assert.Contains("Converter = converter", generated, StringComparison.Ordinal);
+	Assert.Contains("ConverterBindingSlim<global::Microsoft.Maui.Controls.Xaml.UnitTests.Maui34713ViewModel, bool, string?>", generated, StringComparison.Ordinal);
+	Assert.Contains("converter: (global::Microsoft.Maui.Controls.IValueConverter)", generated, StringComparison.Ordinal);
 	Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 }
 

@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class ContentButton
 	{
 		/// <summary>Bindable property for the Android ripple color.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty RippleColorProperty =
 			BindableProperty<Color?>.CreateCompatible("RippleColor", typeof(ContentButton), default(Color));
 

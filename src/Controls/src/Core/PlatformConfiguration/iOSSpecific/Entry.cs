@@ -11,10 +11,12 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class Entry
 	{
 		/// <summary>Bindable property for <see cref="AdjustsFontSizeToFitWidth"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty AdjustsFontSizeToFitWidthProperty =
 			BindableProperty<bool>.CreateCompatible("AdjustsFontSizeToFitWidth", typeof(Entry), false);
 
 		/// <summary>Bindable property for attached property <c>CursorColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty CursorColorProperty = BindableProperty<Color>.CreateCompatible("CursorColor", typeof(Entry), null);
 
 		/// <summary>Returns a Boolean value that tells whether the entry control automatically adjusts the font size of text that the user enters.</summary>

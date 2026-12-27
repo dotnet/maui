@@ -1976,6 +1976,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"Text"), StringComparison.InvariantCulture);
 		}
 
+		[Fact]
+		public void PropertyNotFoundIsReportedOncePerSourceType()
+		{
+			var source = new MockViewModel();
+			var bindable = new MockBindable { BindingContext = source };
+			var binding = new Binding("MissingProperty");
+			bindable.SetBinding(MockBindable.TextProperty, binding);
+			binding.Apply(false);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				binding.Apply(false);
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Single(MockApplication.MockLogger.Messages);
+
+			bindable.BindingContext = new DifferentViewModel();
+			Assert.Equal(2, MockApplication.MockLogger.Messages.Count);
+			Assert.Contains(MockApplication.MockLogger.Messages[1], String.Format(BindingExpression.PropertyNotFoundErrorMessage,
+				"MissingProperty",
+				"Microsoft.Maui.Controls.Core.UnitTests.BindingUnitTests+DifferentViewModel",
+				"Microsoft.Maui.Controls.Core.UnitTests.MockBindable",
+				"Text"), StringComparison.InvariantCulture);
+
+			bindable.BindingContext = source;
+			Assert.Equal(3, MockApplication.MockLogger.Messages.Count);
+		}
+
+		[Fact]
+		public void BindingAppliesAfterSourceTypeGainsProperty()
+		{
+			var bindable = new MockBindable { BindingContext = new EmptyViewModel() };
+			var binding = new Binding("Text");
+			bindable.SetBinding(MockBindable.TextProperty, binding);
+			binding.Apply(false);
+
+			bindable.BindingContext = new MockViewModel { Text = "Foo" };
+			Assert.Equal("Foo", bindable.Text);
+
+			bindable.BindingContext = new EmptyViewModel();
+			Assert.Equal(MockBindable.TextProperty.DefaultValue, bindable.Text);
+		}
+
 		[Fact("When binding with a multi-part path and part is null, no error should be thrown or logged")]
 		public void ChainedPartNull()
 		{

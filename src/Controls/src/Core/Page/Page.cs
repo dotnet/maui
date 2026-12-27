@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 	/// <remarks><see cref = "Page" /> is primarily a base class for more useful derived types. Objects that are derived from the <see cref="Page"/> class are most prominently used as the top level UI element in .NET MAUI applications. In addition to their role as the main pages of applications, <see cref="Page"/> objects and their descendants can be used with navigation classes, such as <see cref="NavigationPage"/> or <see cref="FlyoutPage"/>, among others, to provide rich user experiences that conform to the expected behaviors on each platform.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(PageHandler))]
+	[ElementHandler<PageHandler>]
 #if WINDOWS
 	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
 #endif
@@ -49,18 +49,23 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		public const string ActionSheetSignalName = "Microsoft.Maui.Controls.ShowActionSheet";
 
+		[BindableProperty<bool>]
 		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty<bool>.CreateCompatible(nameof(IgnoresContainerArea), typeof(Page), false);
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(BackgroundImageSource), typeof(Page), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(Page), null);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
 
 		readonly Lazy<PlatformConfigurationRegistry<Page>> _platformConfigurationRegistry;
@@ -555,10 +560,37 @@ namespace Microsoft.Maui.Controls
 
 		bool? _hasBackButtonPressedOverride;
 
+		/// <summary>
+		/// Whether an app or third-party type overrides <see cref="OnBackButtonPressed"/>. Types in this assembly don't
+		/// override it (their behavior lives in <see cref="OnFrameworkBackButtonPressed"/>), so any override is external.
+		/// </summary>
+		/// <remarks>
+		/// Delegates bound to the same page are equal exactly when the virtual call resolves to <see cref="Page"/>'s own
+		/// implementation. This avoids <c>Delegate.Method</c>, whose first call on Native AOT builds a reverse lookup of
+		/// every method entry point in the app (about 1.4 MB).
+		/// </remarks>
 		internal bool HasBackButtonPressedOverride =>
-			_hasBackButtonPressedOverride ??=
-				new Func<bool>(OnBackButtonPressed).Method.DeclaringType is Type declaringType &&
-				declaringType.Assembly != typeof(Page).Assembly;
+			_hasBackButtonPressedOverride ??= ComputeHasBackButtonPressedOverride();
+
+		bool ComputeHasBackButtonPressedOverride()
+		{
+			if (GetType() == typeof(Page))
+				return false;
+
+			if (CreatePageOnBackButtonPressed() is Func<bool> pageImplementation)
+				return !new Func<bool>(OnBackButtonPressed).Equals(pageImplementation);
+
+			// Only types outside this assembly that derive from Page directly get here; none can supply a
+			// non-virtual delegate to Page's implementation, so fall back to reflection.
+			return new Func<bool>(OnBackButtonPressed).Method.DeclaringType != typeof(Page);
+		}
+
+		/// <summary>
+		/// Returns a non-virtual delegate to <see cref="Page.OnBackButtonPressed"/> bound to this page, or <see langword="null"/>
+		/// when it can't be created. Every type in this assembly that derives from <see cref="Page"/> directly overrides it with
+		/// <c>base.OnBackButtonPressed</c>.
+		/// </summary>
+		private protected virtual Func<bool> CreatePageOnBackButtonPressed() => null;
 
 		/// <summary>
 		/// Lays out the child elements when the layout is invalidated.
@@ -587,7 +619,14 @@ namespace Microsoft.Maui.Controls
 		/// <para>Application developers can override this method to provide behavior when the back button is pressed. 
 		/// When overridden to handle or cancel the navigation yourself, this method should return <see langword="true"/>.</para>
 		/// </remarks>
-		protected virtual bool OnBackButtonPressed()
+		protected virtual bool OnBackButtonPressed() => OnFrameworkBackButtonPressed();
+
+		/// <summary>
+		/// The framework's back button behavior for this page type. Types in this assembly override this instead of
+		/// <see cref="OnBackButtonPressed"/>, so that <see cref="HasBackButtonPressedOverride"/> can tell app overrides apart
+		/// without reflection.
+		/// </summary>
+		private protected virtual bool OnFrameworkBackButtonPressed()
 		{
 			if (RealParent is BaseShellItem || RealParent is Shell)
 				return false;
@@ -853,8 +892,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				if (!ImageSource.IsNullOrEmpty(BackgroundImageSource))
 					return new ImageSourcePaint(BackgroundImageSource);
 				var backgroundColor = BackgroundColor;

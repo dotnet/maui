@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Device"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty DeviceProperty =
 			BindableProperty<string>.CreateCompatible(nameof(Device), typeof(DeviceStateTrigger), string.Empty,
 				propertyChanged: OnDeviceChanged);

@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// A shape that draws a series of connected straight lines. Unlike <see cref="Polygon"/>, a polyline is not automatically closed.
 	/// </summary>
-	[ElementHandler(typeof(PolylineHandler))]
+	[ElementHandler<PolylineHandler>]
 	public sealed partial class Polyline : Shape, IShape
 	{
 		/// <summary>
@@ -24,10 +24,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
+		[BindableProperty<PointCollection>]
 		public static readonly BindableProperty PointsProperty =
 			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polyline), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polyline), FillRule.EvenOdd);
 
@@ -49,7 +51,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			get { return GetValue((BindableProperty<FillRule>)FillRuleProperty); }
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

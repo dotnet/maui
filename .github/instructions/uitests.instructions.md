@@ -183,6 +183,14 @@ App.FindElement("AutomationId").GetText();
 var rect = App.WaitForElement("AutomationId").GetRect();
 ```
 
+### Alerts and Action Sheets
+```csharp
+// Works on every platform; on Mac Catalyst it taps the action-button--NNN ids (999 is the first button).
+App.TapDisplayAlertButton("OK");
+App.TapDisplayAlertButton("Cancel", buttonIndex: 1);
+```
+Don't locate alert or action-sheet buttons with XPath `@title` (or `@label`) queries: Mac Catalyst doesn't expose them reliably.
+
 ### Assertions
 ```csharp
 Assert.That(actualValue, Is.EqualTo(expectedValue).Within(tolerance));

@@ -25,6 +25,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 
+			// Drag positions refer to the displayed order, which can lag behind the application list.
+			if (itemsSource is UngroupedItemsSource { HasPendingLayoutChanges: true })
+				return false;
+
 			// Headers and footers can't be dragged (see SimpleItemTouchHelperCallback.GetMovementFlags), but ItemTouchHelper
 			// can still pick them as the target. Moving an item onto a footer would insert it past the end of its list,
 			// so refuse it; the item stays where it is. Group headers remain valid targets for dropping into an empty group.

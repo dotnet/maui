@@ -54,6 +54,7 @@
     <CompilerVisibleProperty Include="MauiXamlTrimmableStyles" />
     <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
 		<CompilerVisibleProperty Include="MauiXamlInferDataTemplateDataType" />
+		<CompilerVisibleProperty Include="MauiXamlSlimBindings" />
 		<CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TrimmableStyles" />
     <CompilerVisibleProperty Include="EnableMauiIncrementalHotReload" />
     <CompilerVisibleProperty Include="MauiEnableHotReload" />

@@ -46,6 +46,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal CGSize CurrentSize => _size.ToCGSize();
 
+		// Bookkeeping for the ItemsViewController that binds this cell. A cell is dequeued from, and bound
+		// by, a single controller, so these let it skip work on every rebind while scrolling.
+		internal bool IsSubscribedToItemsViewController { get; set; }
+		internal bool IsRealizedInItemsViewController { get; set; }
+
 		[Export("initWithFrame:")]
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
 		protected TemplatedCell(CGRect frame) : base(frame)
@@ -296,6 +301,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CurrentTemplate = measurementCell.CurrentTemplate;
 			_size = measurementCell._size;
 			SetRenderer(measurementCell.PlatformHandler);
+			this.TransferAccessibilityTraitState(measurementCell);
 			_bound = true;
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 		}

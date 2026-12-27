@@ -1,4 +1,6 @@
 #nullable enable
+override Microsoft.Maui.Handlers.SliderHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
+override Microsoft.Maui.Handlers.SliderHandler.UpdateValue(string! property) -> void
 Microsoft.Maui.IContentButton
 Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
 static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
@@ -69,6 +71,57 @@ Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresen
 Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
 static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> Microsoft.UI.Xaml.Controls.CheckBox!
+Microsoft.Maui.Handlers.ITriStateCheckboxHandler.VirtualView.get -> Microsoft.Maui.ITriStateCheckbox!
+Microsoft.Maui.Handlers.TriStateCheckboxHandler
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler() -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
+Microsoft.Maui.Handlers.TriStateCheckboxHandler.TriStateCheckboxHandler(Microsoft.Maui.IPropertyMapper? mapper, Microsoft.Maui.CommandMapper? commandMapper) -> void
+Microsoft.Maui.ITriStateCheckbox
+Microsoft.Maui.ITriStateCheckbox.Foreground.get -> Microsoft.Maui.Graphics.Paint?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.get -> bool?
+Microsoft.Maui.ITriStateCheckbox.IsChecked.set -> void
+Microsoft.Maui.ITriStateCheckbox.TriState.get -> bool
+Microsoft.Maui.ITriStateCheckbox.TriState.set -> void
+Microsoft.Maui.ITriStateCheckbox.Toggle() -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.CreatePlatformView() -> Microsoft.UI.Xaml.Controls.CheckBox!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapForeground(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.MapIsChecked(Microsoft.Maui.Handlers.ITriStateCheckboxHandler! handler, Microsoft.Maui.ITriStateCheckbox! checkbox) -> void
+static Microsoft.Maui.Handlers.TriStateCheckboxHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.ITriStateCheckbox!, Microsoft.Maui.Handlers.ITriStateCheckboxHandler!>!
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.ConnectHandler(Microsoft.UI.Xaml.Controls.CheckBox! platformView) -> void
+override Microsoft.Maui.Handlers.TriStateCheckboxHandler.DisconnectHandler(Microsoft.UI.Xaml.Controls.CheckBox! platformView) -> void
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
 static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Handlers.TabbedViewHandler.UpdateValue(string! property) -> void
+Microsoft.Maui.ISearchBarClearButtonVisibility
+Microsoft.Maui.ClearButtonVisibility.PlatformDefault = 2 -> Microsoft.Maui.ClearButtonVisibility
+Microsoft.Maui.ISearchBarClearButtonVisibility.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
+static Microsoft.Maui.Handlers.SearchBarHandler.MapClearButtonVisibility(Microsoft.Maui.Handlers.ISearchBarHandler! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
+virtual Microsoft.Maui.Handlers.SearchBarHandler.CancelBulkMappingOnAttachmentChange.get -> bool
+override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
+Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
+static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
+Microsoft.Maui.IButtonStroke.CornerRadius.get -> Microsoft.Maui.CornerRadius
+*REMOVED*Microsoft.Maui.IButtonStroke.CornerRadius.get -> int
+Microsoft.Maui.IInputBorder
+Microsoft.Maui.IInputBorder.CornerRadius.get -> Microsoft.Maui.CornerRadius?
+Microsoft.Maui.IInputBorder.Stroke.get -> Microsoft.Maui.Graphics.Paint?
+Microsoft.Maui.IInputBorder.StrokeThickness.get -> double?
+static Microsoft.Maui.Handlers.DatePickerHandler.MapCornerRadius(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
+static Microsoft.Maui.Handlers.DatePickerHandler.MapStroke(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
+static Microsoft.Maui.Handlers.DatePickerHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
+static Microsoft.Maui.Handlers.EditorHandler.MapCornerRadius(Microsoft.Maui.Handlers.IEditorHandler! handler, Microsoft.Maui.IEditor! editor) -> void
+static Microsoft.Maui.Handlers.EditorHandler.MapStroke(Microsoft.Maui.Handlers.IEditorHandler! handler, Microsoft.Maui.IEditor! editor) -> void
+static Microsoft.Maui.Handlers.EditorHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IEditorHandler! handler, Microsoft.Maui.IEditor! editor) -> void
+static Microsoft.Maui.Handlers.EntryHandler.MapCornerRadius(Microsoft.Maui.Handlers.IEntryHandler! handler, Microsoft.Maui.IEntry! entry) -> void
+static Microsoft.Maui.Handlers.EntryHandler.MapStroke(Microsoft.Maui.Handlers.IEntryHandler! handler, Microsoft.Maui.IEntry! entry) -> void
+static Microsoft.Maui.Handlers.EntryHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IEntryHandler! handler, Microsoft.Maui.IEntry! entry) -> void
+static Microsoft.Maui.Handlers.PickerHandler.MapCornerRadius(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.PickerHandler.MapStroke(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.PickerHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.TimePickerHandler.MapCornerRadius(Microsoft.Maui.Handlers.ITimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void
+static Microsoft.Maui.Handlers.TimePickerHandler.MapStroke(Microsoft.Maui.Handlers.ITimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void
+static Microsoft.Maui.Handlers.TimePickerHandler.MapStrokeThickness(Microsoft.Maui.Handlers.ITimePickerHandler! handler, Microsoft.Maui.ITimePicker! timePicker) -> void

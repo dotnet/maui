@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
 {
@@ -20,6 +22,7 @@ namespace Microsoft.Maui.Controls
 		PropertyChangedEventHandler _stopChangedHandler;
 
 		readonly WeakNotifyCollectionChangedProxy _collectionProxy = new();
+		ScalableEventHandler<EventHandler> _invalidateGradientBrushRequested;
 
 		/// <summary>Initializes a new instance of the <see cref="GradientBrush"/> class.</summary>
 		public GradientBrush()
@@ -28,9 +31,15 @@ namespace Microsoft.Maui.Controls
 			GradientStops = new GradientStopCollection();
 		}
 
-		public event EventHandler InvalidateGradientBrushRequested;
+		/// <summary>Occurs when a change to the gradient requires the brush to be redrawn.</summary>
+		public event EventHandler InvalidateGradientBrushRequested
+		{
+			add => _invalidateGradientBrushRequested.Add(value);
+			remove => _invalidateGradientBrushRequested.Remove(value);
+		}
 
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
+		[BindableProperty<GradientStopCollection>]
 		public static readonly BindableProperty GradientStopsProperty =
 			BindableProperty<GradientStopCollection>.CreateCompatible(nameof(GradientStops), typeof(GradientBrush), null,
 				propertyChanged: OnGradientStopsChanged);
@@ -44,6 +53,12 @@ namespace Microsoft.Maui.Controls
 
 		public override bool IsEmpty =>
 			GradientStops is null || GradientStops.Count == 0;
+
+		internal GradientStopCollection CachedPaintStops { get; set; }
+
+		// PropertyChanged can remap a border stroke before OnGradientStopsChanged runs.
+		private protected override bool IsCachedPaintValid(Paint paint) =>
+			ReferenceEquals(CachedPaintStops, GradientStops);
 
 		static void OnGradientStopsChanged(BindableObject bindable, object oldValue, object newValue)
 		{
@@ -237,7 +252,8 @@ namespace Microsoft.Maui.Controls
 		{
 			// Gradient stop changes are not visible to IsCachedPaintValid, so drop the cached Paint.
 			_cachedPaint = null;
-			InvalidateGradientBrushRequested?.Invoke(this, EventArgs.Empty);
+			CachedPaintStops = null;
+			_invalidateGradientBrushRequested.Invoke(this, EventArgs.Empty);
 		}
 	}
 }

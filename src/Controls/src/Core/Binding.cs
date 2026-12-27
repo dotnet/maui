@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -101,6 +102,11 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the property path to bind to on the source object.
 		/// </summary>
+		/// <remarks>
+		/// An attached property is written as <c>(Grid.Row)</c> or as a segment such as <c>Item.(Grid.Row)</c>.
+		/// String paths in code support unprefixed owner types in the <c>Microsoft.Maui.Controls</c> namespace.
+		/// Use a XAML namespace prefix in XAML to reference an owner from another namespace.
+		/// </remarks>
 		public string Path
 		{
 			get { return _path; }
@@ -149,6 +155,9 @@ namespace Microsoft.Maui.Controls
 
 		internal Type DataType { get; set; }
 
+		/// <summary>Owner types of attached properties in <see cref="Path"/>, keyed by their XAML name (e.g. <c>local:MyLayout</c>).</summary>
+		internal IReadOnlyDictionary<string, Type> AttachedPropertyOwnerTypes { get; set; }
+
 		internal override void Apply(bool fromTarget)
 		{
 			base.Apply(fromTarget);
@@ -164,7 +173,7 @@ namespace Microsoft.Maui.Controls
 			object src = _source;
 			var isApplied = IsApplied;
 
-			var bindingContext = src ?? Context ?? context;
+			var bindingContext = src ?? context;
 			base.Apply(bindingContext, bindObj, targetProperty, fromBindingContextChanged, specificity);
 
 			if (src != null && isApplied && fromBindingContextChanged)
@@ -221,28 +230,12 @@ namespace Microsoft.Maui.Controls
 			}
 			catch (Exception ex)
 			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
+				RelativeBindingSource.ReportFailure(ex, this, relativeSource, targetObject, targetProperty);
 				return;
 			}
 
 			if (pending is not null)
-				AwaitRelativeSourceBinding(pending, relativeSource, targetObject, targetProperty);
-		}
-
-#pragma warning disable RECS0165 // Asynchronous methods should return a Task instead of void
-		async void AwaitRelativeSourceBinding(Task pending, RelativeBindingSource relativeSource, BindableObject targetObject, BindableProperty targetProperty)
-#pragma warning restore RECS0165 // Asynchronous methods should return a Task instead of void
-		{
-			try
-			{
-				await pending;
-			}
-			catch (Exception ex)
-			{
-				if (RuntimeFeature.EnableMauiDiagnostics)
-					BindingDiagnostics.SendBindingFailure(this, relativeSource, targetObject, targetProperty, "Binding", BindingExpression.ApplyingRelativeSourceBindingErrorMessage, relativeSource.Mode, ex.Message);
-			}
+				RelativeBindingSource.ReportFailure(pending, this, relativeSource, targetObject, targetProperty);
 		}
 
 		internal override BindingBase Clone()
@@ -257,6 +250,7 @@ namespace Microsoft.Maui.Controls
 				UpdateSourceEventName = UpdateSourceEventName,
 				TargetNullValue = TargetNullValue,
 				FallbackValue = FallbackValue,
+				AttachedPropertyOwnerTypes = AttachedPropertyOwnerTypes,
 			};
 
 			if (VisualDiagnostics.IsEnabled && VisualDiagnostics.GetSourceInfo(this) is SourceInfo info)
@@ -265,12 +259,12 @@ namespace Microsoft.Maui.Controls
 			return clone;
 		}
 
-		internal override object GetSourceValue(object value, Type targetPropertyType)
+		internal override object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
 			if (Converter != null)
 				value = Converter.Convert(value, targetPropertyType, ConverterParameter, ConverterCulture);
 
-			return base.GetSourceValue(value, targetPropertyType);
+			return base.GetSourceValue(value, targetPropertyType, out isSubstitute);
 		}
 
 		internal override object GetTargetValue(object value, Type sourcePropertyType)

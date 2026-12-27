@@ -23,8 +23,9 @@ namespace Microsoft.Maui.Graphics
 	{
 		private const float K_RATIO = 0.551784777779014f; // ideal ratio of cubic Bezier points for a quarter circle
 
-		private readonly List<float> _arcAngles;
-		private readonly List<bool> _arcClockwise;
+		// Only arc segments use these, so they are created on the first AddArc.
+		private List<float> _arcAngles;
+		private List<bool> _arcClockwise;
 		private readonly List<PointF> _points;
 		private readonly List<PathOperation> _operations;
 		private int _subPathCount;
@@ -64,13 +65,15 @@ namespace Microsoft.Maui.Graphics
 		/// Initializes a new path by copying the segments, points, and arc metadata of another <see cref="PathF"/>.
 		/// </summary>
 		/// <param name="path">The path to copy.</param>
-		public PathF(PathF path) : this()
+		public PathF(PathF path)
 		{
-			_operations.AddRange(path._operations);
+			_operations = new List<PathOperation>(path._operations);
 			_points = new List<PointF>(path._points);
 
-			_arcAngles.AddRange(path._arcAngles);
-			_arcClockwise.AddRange(path._arcClockwise);
+			if (path._arcAngles is { Count: > 0 })
+				_arcAngles = new List<float>(path._arcAngles);
+			if (path._arcClockwise is { Count: > 0 })
+				_arcClockwise = new List<bool>(path._arcClockwise);
 
 			_subPathCount = path._subPathCount;
 			_subPathsClosed = new List<bool>(path._subPathsClosed);
@@ -101,8 +104,6 @@ namespace Microsoft.Maui.Graphics
 		public PathF()
 		{
 			_subPathCount = 0;
-			_arcAngles = new List<float>();
-			_arcClockwise = new List<bool>();
 			_points = new List<PointF>();
 			_operations = new List<PathOperation>();
 			_subPathsClosed = new List<bool>();
@@ -289,7 +290,7 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>The angle in degrees, or 0 if out of range.</returns>
 		public float GetArcAngle(int aIndex)
 		{
-			if (_arcAngles.Count > aIndex)
+			if (_arcAngles is not null && _arcAngles.Count > aIndex)
 			{
 				return _arcAngles[aIndex];
 			}
@@ -304,7 +305,7 @@ namespace Microsoft.Maui.Graphics
 		/// <param name="aValue">New angle in degrees.</param>
 		public void SetArcAngle(int aIndex, float aValue)
 		{
-			if (_arcAngles.Count > aIndex)
+			if (_arcAngles is not null && _arcAngles.Count > aIndex)
 			{
 				_arcAngles[aIndex] = aValue;
 			}
@@ -319,7 +320,7 @@ namespace Microsoft.Maui.Graphics
 		/// <returns><c>true</c> if clockwise; otherwise <c>false</c>.</returns>
 		public bool GetArcClockwise(int aIndex)
 		{
-			if (_arcClockwise.Count > aIndex)
+			if (_arcClockwise is not null && _arcClockwise.Count > aIndex)
 			{
 				return _arcClockwise[aIndex];
 			}
@@ -334,7 +335,7 @@ namespace Microsoft.Maui.Graphics
 		/// <param name="aValue">New clockwise value.</param>
 		public void SetArcClockwise(int aIndex, bool aValue)
 		{
-			if (_arcClockwise.Count > aIndex)
+			if (_arcClockwise is not null && _arcClockwise.Count > aIndex)
 			{
 				_arcClockwise[aIndex] = aValue;
 			}
@@ -516,9 +517,10 @@ namespace Microsoft.Maui.Graphics
 
 			_points.Add(topLeft);
 			_points.Add(bottomRight);
+			_arcAngles ??= new List<float>();
 			_arcAngles.Add(startAngle);
 			_arcAngles.Add(endAngle);
-			_arcClockwise.Add(clockwise);
+			(_arcClockwise ??= new List<bool>()).Add(clockwise);
 			_operations.Add(PathOperation.Arc);
 			Invalidate();
 			return this;
@@ -923,8 +925,8 @@ namespace Microsoft.Maui.Graphics
 		{
 			_points.RemoveRange(pointIndex, _points.Count - pointIndex);
 			_operations.RemoveRange(segmentIndex, _operations.Count - segmentIndex);
-			_arcAngles.RemoveRange(arcIndex, _arcAngles.Count - arcIndex);
-			_arcClockwise.RemoveRange(arcClockwiseIndex, _arcClockwise.Count - arcClockwiseIndex);
+			_arcAngles?.RemoveRange(arcIndex, _arcAngles.Count - arcIndex);
+			_arcClockwise?.RemoveRange(arcClockwiseIndex, _arcClockwise.Count - arcClockwiseIndex);
 
 			_subPathCount = 0;
 			_subPathsClosed.Clear();
@@ -1273,11 +1275,19 @@ namespace Microsoft.Maui.Graphics
 			var points = new List<PointF>(_points);
 			points.Reverse();
 
-			var arcSizes = new List<float>(_arcAngles);
-			arcSizes.Reverse();
+			List<float> arcSizes = null;
+			if (_arcAngles is { Count: > 0 })
+			{
+				arcSizes = new List<float>(_arcAngles);
+				arcSizes.Reverse();
+			}
 
-			var arcClockwise = new List<bool>(_arcClockwise);
-			arcClockwise.Reverse();
+			List<bool> arcClockwise = null;
+			if (_arcClockwise is { Count: > 0 })
+			{
+				arcClockwise = new List<bool>(_arcClockwise);
+				arcClockwise.Reverse();
+			}
 
 			var operations = new List<PathOperation>(_operations);
 			operations.Reverse();
@@ -1738,9 +1748,8 @@ namespace Microsoft.Maui.Graphics
 		{
 			unchecked
 			{
-				var hashCode = (_arcAngles != null ? _arcAngles.GetHashCode() : 0);
-				hashCode = (hashCode * 397) ^ (_arcClockwise != null ? _arcClockwise.GetHashCode() : 0);
-				hashCode = (hashCode * 397) ^ (_points != null ? _points.GetHashCode() : 0);
+				// The arc lists are created lazily, so they are not part of the hash: it must not change when an arc is added.
+				var hashCode = _points != null ? _points.GetHashCode() : 0;
 				hashCode = (hashCode * 397) ^ (_operations != null ? _operations.GetHashCode() : 0);
 				return hashCode;
 			}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
+             x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui22078NullPath"
+             x:DataType="local:Maui22078NullPathModel">
+    <VerticalStackLayout>
+        <Label x:Name="ExpressionLabel" Text="{Child.Value}" />
+        <Label x:Name="MethodLabel" Text="{Binding Path='Format(Child.Value)', FallbackValue=missing}" />
+        <Label x:Name="IndexedLabel" Text="{= Items[0].Value}" />
+        <Label x:Name="CompoundLabel" Text="{= Child.Count + 1}" />
+        <Label x:Name="OrderedLabel" Text="{= Items[0].Value + Child.Value}" />
+        <Label x:Name="ExtensionLabel" Text="{= Child.Caption()}" />
+        <Label x:Name="ExtensionPropertyLabel" Text="{= Child.Summary}" />
+        <Label x:Name="ConditionalLabel" Text="{= Child?.Child.Value}" />
+        <Label x:Name="NestedConditionalLabel" Text="{= Child?.Child?.Value.Length}" />
+        <Label x:Name="MethodReceiverLabel" Text="{= ReadItem().Value}" />
+        <Label x:Name="StaticMethodReceiverLabel" Text="{= Maui22078NullPathExtensions.Identity(Child).Value}" />
+        <Label x:Name="CoalescingLabel" Text="{= (Child ?? Secondary).Value}" />
+        <Label x:Name="TernaryLabel" Text="{= (UsePrimary ? Child : Secondary).Value}" />
+        <Label x:Name="SwitchLabel" Text="{= (UsePrimary switch { true => Child, false => Secondary }).Value}" />
+        <Label x:Name="DelegateLabel" Text="{= Callback()}" />
+        <Label x:Name="ParenthesizedDelegateLabel" Text="{= ((Callback))()}" />
+        <Label x:Name="ConditionalDelegateLabel" Text="{= DelegateOwner?.Callback()}" />
+        <Label x:Name="ArgumentDelegateLabel" Text="{= ArgumentCallback(Argument)}" />
+        <Label x:Name="ArgumentIndexerLabel" Text="{= TextItems[IndexArgument]}" />
+        <Label x:Name="MutableIndexedLabel" Text="{= Counts[IndexArgument].Increment()}" />
+        <Label x:Name="ArgumentParamsLabel" Text="{= ArgumentOwner.ReadMany(Argument)}" />
+        <Label x:Name="CastLabel" Text="{= ((Maui22078ViewModel)SelectedItem).Value}" />
+        <Entry x:Name="ExpressionEntry" Text="{Child.Value}" />
+        <Entry x:Name="MethodEntry" Text="{Binding Path='Pick(Child.Value).Value', Mode=TwoWay}" />
+        <Entry x:Name="IndexedEntry" Text="{= Items[0].Value}" />
+        <Entry x:Name="ConditionalEntry" Text="{Child?.Child.Value}" />
+        <Slider x:Name="MarginSlider" Value="{= Margins[0].Top}" />
+    </VerticalStackLayout>
+</ContentPage>

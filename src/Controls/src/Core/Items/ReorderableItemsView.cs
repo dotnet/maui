@@ -25,6 +25,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler ReorderCompleted;
 
 		/// <summary>Bindable property for <see cref="CanMixGroups"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CanMixGroupsProperty = BindableProperty<bool>.CreateCompatible(nameof(CanMixGroups), typeof(ReorderableItemsView), false);
 
 		/// <summary>
@@ -43,6 +44,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CanReorderItems"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty CanReorderItemsProperty = BindableProperty<bool>.CreateCompatible(nameof(CanReorderItems), typeof(ReorderableItemsView), false);
 
 		/// <summary>

@@ -6,6 +6,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class ItemsView
 	{
 		/// <summary>Bindable property for attached property <c>FocusedItemScrollPosition</c>.</summary>
+		[BindableProperty<ScrollToPosition>]
 		public static readonly BindableProperty FocusedItemScrollPositionProperty = BindableProperty<ScrollToPosition>.CreateCompatible("FocusedItemScrollPosition", typeof(FormsElement), ScrollToPosition.MakeVisible);
 
 

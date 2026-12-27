@@ -14,56 +14,79 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The command to invoke when the pointer has entered the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerEnteredCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerEnteredCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerEnteredCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerEnteredCommandParameterProperty = BindableProperty.Create(nameof(PointerEnteredCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerEnteredCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerEnteredCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer has exited the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerExitedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerExitedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to PointerExitedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerExitedCommandParameterProperty = BindableProperty.Create(nameof(PointerExitedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerExitedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerExitedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer has moved within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerMovedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerMovedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerMovedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerMovedCommandParameterProperty = BindableProperty.Create(nameof(PointerMovedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerMovedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerMovedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// The command to invoke when the pointer initiates a press within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerPressedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerPressedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerPressedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerPressedCommandParameterProperty = BindableProperty.Create(nameof(PointerPressedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerPressedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerPressedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// A command to invoke when the pointer that has previous initiated a press is released within the view. This is a bindable property.
 		/// </summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty PointerReleasedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerReleasedCommand), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// An object to be passed to the PointerReleasedCommand. This is a bindable property.
 		/// </summary>
-		public static readonly BindableProperty PointerReleasedCommandParameterProperty = BindableProperty.Create(nameof(PointerReleasedCommandParameter), typeof(object), typeof(PointerGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerReleasedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerReleasedCommandParameter), typeof(PointerGestureRecognizer), null);
+
+		/// <summary>
+		/// The command to invoke when the pointer wheel changes within the view. This is a bindable property.
+		/// </summary>
+		[BindableProperty<ICommand>]
+		public static readonly BindableProperty PointerWheelChangedCommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(PointerWheelChangedCommand), typeof(PointerGestureRecognizer), null);
+
+		/// <summary>
+		/// An object to be passed to the PointerWheelChangedCommand. This is a bindable property.
+		/// </summary>
+		[BindableProperty<object>]
+		public static readonly BindableProperty PointerWheelChangedCommandParameterProperty = BindableProperty<object?>.CreateCompatible(nameof(PointerWheelChangedCommandParameter), typeof(PointerGestureRecognizer), null);
 
 		/// <summary>
 		/// Bindable property for <see cref="Buttons"/>.
 		/// </summary>
+		[BindableProperty<ButtonsMask>]
 		public static readonly BindableProperty ButtonsProperty = BindableProperty<ButtonsMask>.CreateCompatible(nameof(Buttons), typeof(PointerGestureRecognizer), ButtonsMask.Primary);
 
 		/// <summary>
@@ -112,6 +135,16 @@ namespace Microsoft.Maui.Controls
 		/// </para>
 		/// </remarks>
 		public event EventHandler<PointerEventArgs>? PointerReleased;
+
+		/// <summary>
+		/// Raised when the pointer wheel (mouse wheel, tilt wheel, or trackpad scroll) changes while the pointer is over the view.
+		/// </summary>
+		/// <remarks>
+		/// This event is raised on Windows, Mac Catalyst, and iPadOS 15+ (with a connected mouse or trackpad).
+		/// It is not raised on Android.
+		/// See <see cref="PointerWheelChangedEventArgs"/> for details about delta units and direction.
+		/// </remarks>
+		public event EventHandler<PointerWheelChangedEventArgs>? PointerWheelChanged;
 
 		/// <summary>
 		/// Identifies the PointerEnteredCommand bindable property.
@@ -205,6 +238,25 @@ namespace Microsoft.Maui.Controls
 		{
 			get { return GetValue(PointerReleasedCommandParameterProperty); }
 			set { SetValue(PointerReleasedCommandParameterProperty, value); }
+		}
+
+		/// <summary>
+		/// Gets or sets the command to invoke when the pointer wheel changes within the view. This is a bindable property.
+		/// </summary>
+		/// <remarks>This command is invoked on Windows, Mac Catalyst, and iPadOS 15+ (with a connected mouse or trackpad).</remarks>
+		public ICommand PointerWheelChangedCommand
+		{
+			get { return GetValue((BindableProperty<ICommand>)PointerWheelChangedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)PointerWheelChangedCommandProperty, value); }
+		}
+
+		/// <summary>
+		/// Gets or sets the parameter to pass to <see cref="PointerWheelChangedCommand"/>. This is a bindable property.
+		/// </summary>
+		public object PointerWheelChangedCommandParameter
+		{
+			get { return GetValue(PointerWheelChangedCommandParameterProperty); }
+			set { SetValue(PointerWheelChangedCommandParameterProperty, value); }
 		}
 
 		/// <summary>
@@ -324,6 +376,30 @@ namespace Microsoft.Maui.Controls
 
 			EventHandler<PointerEventArgs>? handler = PointerReleased;
 			handler?.Invoke(sender, new PointerEventArgs(getPosition, platformArgs, button));
+		}
+
+		internal bool HasPointerWheelChangedSubscribers =>
+			PointerWheelChanged is not null || PointerWheelChangedCommand is not null;
+
+		/// <summary>
+		/// Executes the associated command and raises the <see cref="PointerWheelChanged"/> event.
+		/// </summary>
+		/// <returns><see langword="true"/> if a handler marked the event as handled; otherwise, <see langword="false"/>.</returns>
+		internal bool SendPointerWheelChanged(View sender, Func<IElement?, Point?>? getPosition, PlatformPointerEventArgs? platformArgs, double deltaX, double deltaY)
+		{
+			_ = sender ?? throw new ArgumentNullException(nameof(sender));
+
+			ICommand cmd = PointerWheelChangedCommand;
+			if (cmd?.CanExecute(PointerWheelChangedCommandParameter) == true)
+				cmd.Execute(PointerWheelChangedCommandParameter);
+
+			EventHandler<PointerWheelChangedEventArgs>? handler = PointerWheelChanged;
+			if (handler is null)
+				return false;
+
+			var args = new PointerWheelChangedEventArgs(getPosition, platformArgs, deltaX, deltaY);
+			handler.Invoke(sender, args);
+			return args.Handled;
 		}
 
 		// Runs on every visual state change, so nothing is allocated unless the recognizer is created.

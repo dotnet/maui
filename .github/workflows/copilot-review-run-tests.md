@@ -1,4 +1,6 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "Copilot Review Run Tests #${{ github.event.issue.number || inputs.pr_number }}"
 description: "/review run-tests (both), /review run-ui-tests and /review run-device-tests: GPT-6.2 Sol and MAI Code 2 each pick the UI tests (maui-pr-uitests) and/or device tests (maui-pr-devicetests) a PR affects; only the union of their selections runs."
 
 imports:
@@ -34,6 +36,7 @@ on:
       id: command
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
+        retries: 3
         github-token: ${{ github.token }}
         script: |
           core.setOutput('authorized', 'false');
@@ -98,7 +101,9 @@ on:
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
         SUITE: ${{ steps.command.outputs.suite }}
-      run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment
+        # The readiness gate and Autopilot's fix-tests mode also run the whole maui-pr pipeline.
+        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.origin == 'readiness' || github.event.inputs.origin == 'fix-tests') && steps.command.outputs.suite == 'all' }}
+      run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment $([ "$MAUI_PR" = true ] && echo -IncludeMauiPr)
     - name: Upload context
       if: steps.context.outputs.ready == 'true'
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -124,7 +129,7 @@ on:
         type: string
         required: false
       origin:
-        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run"
+        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run; fix-tests for /review autopilot fix-tests"
         type: string
         required: false
 
@@ -164,6 +169,7 @@ jobs:
           REQUESTED_BY: ${{ github.event.inputs.requested_by }}
           UNSUPPORTED: ${{ needs.pre_activation.result == 'success' && needs.pre_activation.outputs.context_unsupported == 'true' }}
         with:
+          retries: 3
           script: |
             // Every error is reported on the PR, pinging the maintainer who started the loop.
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -201,8 +207,13 @@ jobs:
               // A repeated wait updates its comment instead of pinging again.
               const existing = replace && status.length && (status[status.length - 1].body || '').includes(`<!-- ${replace} -->`) ? status[status.length - 1] : null;
               if (existing) return github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
-              for (const c of status)
-                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.node_id }).catch(() => {});
+              // Hide earlier Autopilot comments (status, result, branch updates, fix-round notes) that are still shown.
+              const { repository: shown } = await github.graphql(`query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+                pullRequest(number: $n) { comments(last: 100) { nodes { id isMinimized body author { login } } } } } }`, { ...context.repo, n: issue });
+              const old = shown.pullRequest.comments.nodes.filter(c => c.author?.login === 'github-actions' &&
+                /<!-- (maui-expert-autopilot-(status|result|updated) -->|gh-aw-agentic-workflow: maui-expert-autopilot,)/.test(c.body || ''));
+              for (const c of old.slice(0, old.length - 0).filter(c => !c.isMinimized))
+                await github.graphql('mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { minimizedComment { isMinimized } } }', { id: c.id }).catch(() => {});
               return github.rest.issues.createComment({ ...context.repo, issue_number: issue, body });
             };
 
@@ -214,19 +225,22 @@ jobs:
             const { data: pull } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running') || pull.state !== 'open') {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name) && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
             if (process.env.UNSUPPORTED === 'true') {
               // The PR's base can't run these tests (its pipeline doesn't build run-tests dispatches), so a retry would
               // stop the same way. The review is done, so the loop finishes; the comment above says how to run them.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name)))
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
-              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-waiting-for-maintainer-review'] });
-              await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
-                `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No more findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
-                `| Tests | Can't run on PRs that target \`${pull.base.ref}\` yet; see the comment above |\n\n</details>\n\n<!-- maui-expert-autopilot-result -->` });
-              return core.info(`#${number}: tests can't run on ${pull.base.ref}; ready for maintainer review.`);
+              // Untested is not mergeable, so a maintainer decides (s/autopilot-waiting-for-maintainer-review means ready to merge).
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
+                description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+              await reportError(number, 'Stopped', `❌ The review has no blocking findings, but the UI and device tests can't run on PRs that target \`${pull.base.ref}\` yet. Run them as the comment above says, then decide.` +
+                `\n\n<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No blocking findings on \`${pull.head.sha.slice(0, 7)}\` |\n` +
+                `| Tests | Not run: \`${pull.base.ref}\` can't run them yet |\n\n</details>\n\nLabel: \`s/autopilot-needs-maintainer-decision\``, requester, null);
+              return core.info(`#${number}: tests can't run on ${pull.base.ref}; a maintainer decides.`);
             }
             const errors = await collectErrors();
             // One automatic retry: a single flaky run should not end an autonomous loop.
@@ -239,7 +253,7 @@ jobs:
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
               return core.info(`#${number}: retrying once.`);
             }
-            for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
+            for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name)))
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
             await reportError(number, 'Stopped', `❌ The test selection failed twice in a row${errors.rateLimited ? ', on the Copilot API rate limit' : ''}. Comment \`/review autopilot\` to try again.`, requester, errors);
             await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',

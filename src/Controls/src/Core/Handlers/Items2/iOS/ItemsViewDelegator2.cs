@@ -56,17 +56,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
 
-			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
-			{
-				HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
-				VerticalDelta = contentOffsetY - PreviousVerticalOffset,
-				HorizontalOffset = contentOffsetX,
-				VerticalOffset = contentOffsetY,
-				FirstVisibleItemIndex = firstVisibleItemIndex,
-				CenterItemIndex = centerItemIndex,
-				LastVisibleItemIndex = lastVisibleItemIndex
-			};
-
 			var viewController = ViewController;
 			if (viewController is null)
 				return;
@@ -81,7 +70,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			viewController.ScrolledNotificationDepth++;
 			try
 			{
-				itemsView.SendScrolled(itemsViewScrolledEventArgs);
+				if (itemsView.HasScrolledObservers)
+				{
+					itemsView.SendScrolled(new ItemsViewScrolledEventArgs
+					{
+						HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
+						VerticalDelta = contentOffsetY - PreviousVerticalOffset,
+						HorizontalOffset = contentOffsetX,
+						VerticalOffset = contentOffsetY,
+						FirstVisibleItemIndex = firstVisibleItemIndex,
+						CenterItemIndex = centerItemIndex,
+						LastVisibleItemIndex = lastVisibleItemIndex
+					});
+				}
 
 				PreviousHorizontalOffset = (float)contentOffsetX;
 				PreviousVerticalOffset = (float)contentOffsetY;
@@ -131,9 +132,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 			}
 
-			// Scrolled reports offsets of 0 while no item is visible. VisibleCells has a cell for each of
-			// IndexPathsForVisibleItems and is cheaper: the cells have managed peers already, the index paths would need new ones.
-			bool visibleItems = viewController.CollectionView?.VisibleCells.Length > 0;
+			// Scrolled reports offsets of 0 while no item is visible.
+			bool visibleItems = viewController.CollectionView is { } collectionView && HasItemInViewport(collectionView);
 			var contentInset = scrollView.ContentInset;
 			var contentOffset = scrollView.ContentOffset;
 			PreviousHorizontalOffset = !visibleItems ? 0 : (float)(contentOffset.X + contentInset.Left);
@@ -214,45 +214,45 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (collectionView is null)
 				return default;
 
-			var indexPathsForVisibleItems = collectionView.IndexPathsForVisibleItems;
-			if (indexPathsForVisibleItems.Length == 0)
-				return default;
-
-			// IndexPathsForVisibleItems isn't sorted. Find the first and the last by section and then by row, for grouped
-			// and ungrouped sources alike, and the first by row alone, which the center falls back to. On ties, keep the
-			// ones a stable sort would put first and last.
-			NSIndexPath first = null, last = null, firstByRow = null;
-			nint firstSection = 0, firstRow = 0, lastSection = 0, lastRow = 0, firstByRowRow = 0;
-			foreach (var indexPath in indexPathsForVisibleItems)
+			bool isCarousel = typeof(TItemsView) == typeof(CarouselView);
+			NSIndexPath layoutFirst = null, layoutLast = null;
+			if (!isCarousel)
 			{
-				var section = indexPath.Section;
-				var row = indexPath.Row;
+				// The native visible-cell cache is only needed when the layout or the center hit test has no result.
+				(layoutFirst, layoutLast) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView);
+				if (layoutFirst is not null && GetCenteredIndexPath(collectionView) is { } center)
+					return (true, layoutFirst, center, layoutLast);
+			}
 
-				if (first is null || section < firstSection || (section == firstSection && row < firstRow))
-				{
-					first = indexPath;
-					firstSection = section;
-					firstRow = row;
-				}
+			var visible = new VisibleItemIndexPaths();
+			if (isCarousel)
+			{
+				// CarouselView uses native visibility to gate scroll offsets and selection updates.
+				var visibleIndexPaths = collectionView.IndexPathsForVisibleItems;
+				if (visibleIndexPaths.Length == 0)
+					return default;
 
-				if (last is null || section > lastSection || (section == lastSection && row >= lastRow))
-				{
-					last = indexPath;
-					lastSection = section;
-					lastRow = row;
-				}
+				foreach (var indexPath in visibleIndexPaths)
+					visible.Track(indexPath);
 
-				if (firstByRow is null || row < firstByRowRow)
+				(layoutFirst, layoutLast) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView);
+			}
+			else
+			{
+				var bounds = collectionView.Bounds;
+				foreach (var cell in collectionView.VisibleCells)
 				{
-					firstByRow = indexPath;
-					firstByRowRow = row;
+					if (IsInViewport(cell.Frame, bounds) && collectionView.IndexPathForCell(cell) is { } indexPath)
+						visible.Track(indexPath);
 				}
 			}
 
-			var (firstVisibleItemIndex, lastVisibleItemIndex) = GetVisibleIndexPathsUsingLayoutAttributes(collectionView, first, last);
-			var centerItemIndex = GetCenteredIndexPath(collectionView, firstByRow);
+			var firstVisibleItemIndex = layoutFirst ?? visible.First;
+			if (firstVisibleItemIndex is null)
+				return default;
 
-			return (true, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
+			var centerItemIndex = isCarousel || layoutFirst is null ? GetCenteredIndexPath(collectionView) : null;
+			return (true, firstVisibleItemIndex, centerItemIndex ?? visible.FirstByRow ?? firstVisibleItemIndex, layoutLast ?? visible.Last);
 		}
 
 		protected virtual (bool VisibleItems, int First, int Center, int Last) GetVisibleItemsIndex()
@@ -270,6 +270,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return (VisibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
 		}
 
+		// UIKit's visible cells can include cells outside the viewport, such as those the Mac Catalyst focus system realizes
+		// and sizes off screen, and they lag behind a scroll that UIKit hasn't laid out yet. Only the items the viewport shows
+		// are visible. The cells have managed peers already, unlike index paths and layout attributes, so they're checked
+		// first; the layout only when none of them is in the viewport.
+		static bool HasItemInViewport(UICollectionView collectionView)
+		{
+			var bounds = collectionView.Bounds;
+			foreach (var cell in collectionView.VisibleCells)
+			{
+				if (IsInViewport(cell.Frame, bounds))
+					return true;
+			}
+
+			var layoutAttributes = collectionView.CollectionViewLayout?.LayoutAttributesForElementsInRect(bounds);
+			if (layoutAttributes is null)
+				return false;
+
+			foreach (var attributes in layoutAttributes)
+			{
+				if (attributes.RepresentedElementCategory == UICollectionElementCategory.Cell && attributes.Frame.IntersectsWith(bounds))
+					return true;
+			}
+
+			return false;
+		}
+
+		// Inclusive, so that a cell without extent still counts while it's within the viewport.
+		static bool IsInViewport(CGRect frame, CGRect bounds) =>
+			frame.Left <= bounds.Right && frame.Right >= bounds.Left &&
+			frame.Top <= bounds.Bottom && frame.Bottom >= bounds.Top;
+
 		static int GetItemIndex(NSIndexPath indexPath, IItemsViewSource itemSource)
 		{
 			int index = (int)indexPath.Item;
@@ -285,16 +316,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return index;
 		}
 
-		static (NSIndexPath First, NSIndexPath Last) GetVisibleIndexPathsUsingLayoutAttributes(UICollectionView collectionView, NSIndexPath firstVisibleItem, NSIndexPath lastVisibleItem)
+		static (NSIndexPath First, NSIndexPath Last) GetVisibleIndexPathsUsingLayoutAttributes(UICollectionView collectionView)
 		{
 			var layout = collectionView.CollectionViewLayout;
 			if (layout is null)
-				return (firstVisibleItem, lastVisibleItem);
+				return default;
 
 			var visibleRect = new CGRect(collectionView.ContentOffset, collectionView.Bounds.Size);
 			var layoutAttributes = layout.LayoutAttributesForElementsInRect(visibleRect);
 			if (layoutAttributes is null || layoutAttributes.Length == 0)
-				return (firstVisibleItem, lastVisibleItem);
+				return default;
 
 			var flowLayout = layout as UICollectionViewFlowLayout;
 			bool isVertical = flowLayout?.ScrollDirection != UICollectionViewScrollDirection.Horizontal;
@@ -336,15 +367,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			return (firstVisibleIndexPath ?? firstVisibleItem, lastVisibleIndexPath ?? lastVisibleItem);
+			return (firstVisibleIndexPath, lastVisibleIndexPath);
 		}
 
-		static NSIndexPath GetCenteredIndexPath(UICollectionView collectionView, NSIndexPath firstVisibleItem)
+		static NSIndexPath GetCenteredIndexPath(UICollectionView collectionView)
 		{
 			var center = collectionView.Center;
 			var contentOffset = collectionView.ContentOffset;
 			var centerPoint = new CGPoint(center.X + contentOffset.X, center.Y + contentOffset.Y);
-			return collectionView.IndexPathForItemAtPoint(centerPoint) ?? firstVisibleItem;
+			return collectionView.IndexPathForItemAtPoint(centerPoint);
 		}
 
 		// public override CGSize GetSizeForItem(UICollectionView collectionView, UICollectionViewLayout layout, NSIndexPath indexPath)

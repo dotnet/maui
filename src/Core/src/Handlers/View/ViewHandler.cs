@@ -121,8 +121,9 @@ namespace Microsoft.Maui.Handlers
 		// mapper. MapFrame ignores its args, so the arrange pass boxes the frame only for a command that might read it.
 		internal static readonly CommandMapper.FrameworkCell? BuiltInFrameCommand = ViewCommandMapper.GetFrameworkCell(nameof(IView.Frame));
 
-		// Handler types declared outside this assembly might override Invoke and read the args of any command. No handler
-		// type declared here overrides it (CoreHandlersDoNotOverrideInvoke checks that).
+		// Handler types declared outside the framework assemblies might override Invoke and read the args of any command.
+		// No handler type declared in Core or Controls overrides it (CoreHandlersDoNotOverrideInvoke and
+		// ControlsViewHandlersDoNotOverrideInvoke check that).
 		readonly bool _mayOverrideInvoke;
 
 		bool _hasContainer;
@@ -137,8 +138,15 @@ namespace Microsoft.Maui.Handlers
 		protected ViewHandler(IPropertyMapper mapper, CommandMapper? commandMapper = null)
 			: base(mapper, commandMapper ?? ViewCommandMapper)
 		{
-			_mayOverrideInvoke = GetType().Assembly != typeof(ViewHandler).Assembly;
+			_mayOverrideInvoke = GetType().Assembly != typeof(ViewHandler).Assembly && !IsFrameworkHandlerType;
 		}
+
+		/// <summary>
+		/// Whether the runtime type of this handler is declared in a framework assembly whose handlers don't override
+		/// <see cref="ElementHandler.Invoke(string, object?)"/>. Overrides must return <see langword="true"/> only for
+		/// types declared in their own assembly, never for app subclasses. Evaluated once, from the constructor.
+		/// </summary>
+		internal virtual bool IsFrameworkHandlerType => false;
 
 		/// <summary>
 		/// Invokes the <see cref="IView.Frame"/> command of <paramref name="viewHandler"/>, whose platform view has been

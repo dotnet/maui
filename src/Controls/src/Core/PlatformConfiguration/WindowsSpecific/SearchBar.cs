@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class SearchBar
 	{
 		/// <summary>Bindable property for <see cref="IsSpellCheckEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsSpellCheckEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsSpellCheckEnabled ", typeof(SearchBar), false);
 

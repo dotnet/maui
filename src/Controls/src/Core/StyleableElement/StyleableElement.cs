@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls
 	public abstract class StyleableElement : Element, IStyleSelectable
 	{
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
+		[BindableProperty<Style>]
 		public static readonly BindableProperty StyleProperty =
 			BindableProperty<Style?>.CreateCompatible(nameof(Style), typeof(StyleableElement), default(Style),
 				propertyChanged: (bindable, oldvalue, newvalue) => ((StyleableElement)bindable).MergedStyle.Style = newvalue);

@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		/// <summary>Bindable property for <see cref="IsFastScrollEnabled"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsFastScrollEnabledProperty = BindableProperty<bool>.CreateCompatible("IsFastScrollEnabled", typeof(ListView), false);
 
 		/// <summary>Returns a Boolean value that tells whether fast scrolling is enabled.</summary>

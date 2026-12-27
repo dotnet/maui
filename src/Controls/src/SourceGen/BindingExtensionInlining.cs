@@ -129,19 +129,28 @@ static class BindingExtensionInlining
 		var expressions = new Dictionary<string, string>();
 		foreach (var propertyName in extension.IsTemplateBinding ? TemplateBindingProperties : BindingProperties)
 		{
-			INode? valueNode;
-			if (!TryGetProperty(node, propertyName, out valueNode))
-			{
-				if (propertyName != "Path" || node.CollectionItems.Count != 1)
-					continue;
-				valueNode = node.CollectionItems[0];
-			}
-
-			var property = extension.Type.GetAllProperties(propertyName, context).First();
-			expressions[propertyName] = GetValueExpression(valueNode!, property, extension, writer, context);
+			if (GetPropertyExpression(node, extension, propertyName, writer, context) is { } expression)
+				expressions[propertyName] = expression;
 		}
 
 		return expressions;
+	}
+
+	/// <summary>
+	/// Returns the C# expression for a binding property set in XAML, converted to the property type of the markup extension,
+	/// or <see langword="null"/> when it isn't set.
+	/// </summary>
+	public static string? GetPropertyExpression(ElementNode node, InlinedBindingExtensionValue extension, string propertyName, IndentedTextWriter writer, SourceGenContext context)
+	{
+		if (!TryGetProperty(node, propertyName, out var valueNode))
+		{
+			if (propertyName != "Path" || node.CollectionItems.Count != 1)
+				return null;
+			valueNode = node.CollectionItems[0];
+		}
+
+		var property = extension.Type.GetAllProperties(propertyName, context).First();
+		return GetValueExpression(valueNode!, property, extension, writer, context);
 	}
 
 	static string GetValueExpression(INode valueNode, IPropertySymbol property, ILocalValue extension, IndentedTextWriter writer, SourceGenContext context)

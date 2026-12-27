@@ -54,9 +54,11 @@ namespace Microsoft.Maui.Controls
 		static readonly object s_resourceNotFoundSentinel = new();
 
 		/// <summary>Bindable property for <see cref="AutomationId"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AutomationIdProperty = BindableProperty<string>.CreateCompatible(nameof(AutomationId), typeof(Element), null);
 
 		/// <summary>Bindable property for <see cref="ClassId"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ClassIdProperty = BindableProperty<string>.CreateCompatible(nameof(ClassId), typeof(Element), null);
 
 		IList<BindableObject> _bindableResources;
@@ -81,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
 		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
-		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+		internal void TrackWeakEventProxy(IWeakEventProxy proxy)
 			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
 
 		/// <summary>Stops tracking a proxy that this element discarded.</summary>
@@ -224,6 +226,9 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		IReadOnlyList<Element> IElementController.LogicalChildren => LiveLogicalChildrenInternal;
+
+		internal List<Element> GetLogicalChildrenList(IReadOnlyList<Element> children)
+			=> ReferenceEquals(children, _logicalChildrenReadonly) ? LogicalChildrenInternalBackingStore as List<Element> : null;
 
 		/// <summary>
 		/// Inserts an <see cref="Element"/> to the logical children at the specified index.
@@ -646,14 +651,15 @@ namespace Microsoft.Maui.Controls
 					return;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
-						effect?.SendDetached();
+					for (int i = 0; i < _effects.Count; i++)
+						_effects[i]?.SendDetached();
 				}
 				_effectControlProvider = value;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
+					for (int i = 0; i < _effects.Count; i++)
 					{
+						Effect effect = _effects[i];
 						if (effect != null)
 							AttachEffect(effect);
 					}
@@ -907,9 +913,9 @@ namespace Microsoft.Maui.Controls
 			if (_effects?.Count > 0)
 			{
 				var args = ChangedEventArgsFor(propertyName);
-				foreach (Effect effect in _effects)
+				for (int i = 0; i < _effects.Count; i++)
 				{
-					effect?.SendOnElementPropertyChanged(args);
+					_effects[i]?.SendOnElementPropertyChanged(args);
 				}
 			}
 
@@ -1078,6 +1084,8 @@ namespace Microsoft.Maui.Controls
 				return base.OnRemoveDynamicResource(property, specificity);
 
 			_dynamicResources.Remove(property, specificity);
+			if (AppThemeSetterValues is not null)
+				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 
 			// A lower-specificity registration is still live -- a style's, under the visual
 			// state's that is going away. Republish it so the property keeps tracking.
@@ -1113,7 +1121,12 @@ namespace Microsoft.Maui.Controls
 			if (HasResourcesChangedListeners)
 			{
 				ResourcesChangedEventArgs e;
-				if (values is Dictionary<string, object> snapshot)
+				if (values is BrushResourceBuffer buffer)
+				{
+					// Listeners that may retain the notification get a copy (see InvokeResourcesChangedHandlers).
+					e = buffer.Notification;
+				}
+				else if (values is Dictionary<string, object> snapshot)
 				{
 					// Descendants can look up their own keys in the snapshot instead of scanning all of them.
 					e = new ResourcesChangedEventArgs(snapshot.Keys, key => snapshot.TryGetValue(key, out var value) ? value : null);
@@ -1129,27 +1142,53 @@ namespace Microsoft.Maui.Controls
 			AppThemeSetterValues?.OnResourcesChanged(values);
 			if (_dynamicResources.IsEmpty)
 				return;
-			foreach (KeyValuePair<string, object> value in values)
+			if (values is Dictionary<string, object> dictionary)
 			{
-				List<(BindableProperty, SetterSpecificity)> changedResources = null;
-				foreach (var registration in _dynamicResources)
-				{
-					// when the DynamicResource bound to a BindableProperty is
-					// changing then the BindableProperty needs to be refreshed;
-					// A property can carry one registration per specificity (a style's and a
-					// visual state's, say); each is refreshed at its own specificity.
-					if (registration.Key != value.Key)
-						continue;
-					changedResources = changedResources ?? new List<(BindableProperty, SetterSpecificity)>();
-					changedResources.Add((registration.Property, registration.Specificity));
-				}
-				if (changedResources == null)
-					continue;
-				foreach ((BindableProperty, SetterSpecificity) changedResource in changedResources)
-					OnResourceChanged(changedResource.Item1, value.Value, changedResource.Item2);
-
-				TrackBindableResource(value.Value);
+				foreach (KeyValuePair<string, object> value in dictionary)
+					OnResourceValueChanged(value.Key, value.Value);
 			}
+			else
+			{
+				foreach (KeyValuePair<string, object> value in values)
+					OnResourceValueChanged(value.Key, value.Value);
+			}
+		}
+
+		void OnResourceValueChanged(string key, object value)
+		{
+			// Matches are collected before refreshing because OnResourceChanged can mutate DynamicResources.
+			// The first match is kept in locals so the common single-match case does not allocate a list.
+			BindableProperty firstProperty = null;
+			SetterSpecificity firstSpecificity = default;
+			List<(BindableProperty, SetterSpecificity)> otherChangedResources = null;
+			foreach (var registration in _dynamicResources)
+			{
+				// when the DynamicResource bound to a BindableProperty is
+				// changing then the BindableProperty needs to be refreshed;
+				// A property can carry one registration per specificity (a style's and a
+				// visual state's, say); each is refreshed at its own specificity.
+				if (registration.Key != key)
+					continue;
+				if (firstProperty is null)
+				{
+					firstProperty = registration.Property;
+					firstSpecificity = registration.Specificity;
+					continue;
+				}
+				otherChangedResources ??= new List<(BindableProperty, SetterSpecificity)>();
+				otherChangedResources.Add((registration.Property, registration.Specificity));
+			}
+			if (firstProperty is null)
+				return;
+
+			OnResourceChanged(firstProperty, value, firstSpecificity);
+			if (otherChangedResources != null)
+			{
+				foreach ((BindableProperty, SetterSpecificity) changedResource in otherChangedResources)
+					OnResourceChanged(changedResource.Item1, value, changedResource.Item2);
+			}
+
+			TrackBindableResource(value);
 		}
 
 		internal void OnResourcesReplaced(ResourceDictionary oldResources, ResourceDictionary newResources)
@@ -1174,6 +1213,60 @@ namespace Microsoft.Maui.Controls
 
 		Func<string, object> _resourceKeyResolver;
 
+		const int MaxReusableBrushResourceCount = 1024;
+		[ThreadStatic]
+		static BrushResourceBuffer t_brushResourceBuffer;
+
+		/// <summary>
+		/// The values captured for a brush attachment refresh, reused across refreshes on the same thread. Its
+		/// notification and resolver are shared, so listeners that may retain them get a copy instead.
+		/// </summary>
+		sealed class BrushResourceBuffer : Dictionary<string, object>
+		{
+			ResourcesChangedEventArgs _copy;
+
+			public BrushResourceBuffer() : base(StringComparer.Ordinal)
+			{
+				Resolver = Resolve;
+				Notification = new ResourcesChangedEventArgs(Keys, Resolver);
+			}
+
+			public Func<string, object> Resolver { get; }
+
+			public ResourcesChangedEventArgs Notification { get; }
+
+			object Resolve(string key) => TryGetValue(key, out var value) ? value : null;
+
+			/// <summary>Returns <paramref name="e"/>, or a copy if it reads from a buffer that is going to be reused.</summary>
+			public static ResourcesChangedEventArgs ToRetainable(ResourcesChangedEventArgs e)
+				=> e.Resolver.Target is BrushResourceBuffer buffer ? buffer.Copy(e) : e;
+
+			ResourcesChangedEventArgs Copy(ResourcesChangedEventArgs e)
+			{
+				// Notifications forwarded with every key share one copy, as they shared the buffer.
+				if (ReferenceEquals(e.Keys, Keys) && !e.IsRemoval)
+					return _copy ??= CreateCopy(this);
+
+				// A descendant with its own resources forwards only the keys it doesn't shadow.
+				var values = new Dictionary<string, object>(StringComparer.Ordinal);
+				foreach (var key in e.Keys)
+					values[key] = Resolve(key);
+				return CreateCopy(values, e.IsRemoval);
+			}
+
+			static ResourcesChangedEventArgs CreateCopy(Dictionary<string, object> source, bool isRemoval = false)
+			{
+				var values = new Dictionary<string, object>(source, source.Comparer);
+				return new ResourcesChangedEventArgs(values.Keys, key => values.TryGetValue(key, out var value) ? value : null, isRemoval);
+			}
+
+			public void Reset()
+			{
+				Clear();
+				_copy = null;
+			}
+		}
+
 		internal void RefreshResourcesOnBrushAttachment()
 		{
 			if (!this.HasResourceScope())
@@ -1195,8 +1288,22 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			// Callbacks can consume keys that had no registrations before this refresh.
-			OnParentResourcesChanged(this.GetMergedResources());
+			// Capture all values before callbacks: they can consume keys not yet registered.
+			var resources = t_brushResourceBuffer ?? new BrushResourceBuffer();
+			t_brushResourceBuffer = null;
+			try
+			{
+				this.CollectMergedResources(resources);
+				OnParentResourcesChanged(resources);
+			}
+			finally
+			{
+				if (resources.Count <= MaxReusableBrushResourceCount)
+				{
+					resources.Reset();
+					t_brushResourceBuffer ??= resources;
+				}
+			}
 		}
 
 		object ResolveResourceKey(string key)
@@ -1336,7 +1443,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var (handler, includeRemovals, resourceScopeAware) = _changeHandlers[0];
 				if ((!e.IsRemoval || includeRemovals) && (!hasDeferredRemovals || IsCurrentResourceListener(handler)))
-					InvokeResourcesChangedListener(handler, e is ResourceScopeChangedEventArgs scope && NeedsResourceScopeSnapshot(handler, resourceScopeAware) ? scope.ToSnapshot() : e);
+					InvokeResourcesChangedListener(handler, NeedsResourceScopeSnapshot(handler, resourceScopeAware) ? ToRetainable(e) : e);
 				return;
 			}
 
@@ -1360,14 +1467,14 @@ namespace Microsoft.Maui.Controls
 
 				// Retaining listeners share one snapshot, built before any callback can change resources.
 				ResourcesChangedEventArgs snapshot = e;
-				if (e is ResourceScopeChangedEventArgs scope)
+				if (e is ResourceScopeChangedEventArgs || e.Resolver.Target is BrushResourceBuffer)
 				{
 					for (var i = 0; i < count; i++)
 					{
 						var (handler, _, resourceScopeAware) = handlers[i];
 						if (NeedsResourceScopeSnapshot(handler, resourceScopeAware))
 						{
-							snapshot = scope.ToSnapshot();
+							snapshot = ToRetainable(e);
 							break;
 						}
 					}
@@ -1391,6 +1498,10 @@ namespace Microsoft.Maui.Controls
 
 		static bool NeedsResourceScopeSnapshot(object listener, bool resourceScopeAware)
 			=> !resourceScopeAware && (listener is not ElementTemplate template || template.HasResourcesChangedListeners);
+
+		/// <summary>Returns a notification that stays valid after it was delivered.</summary>
+		static ResourcesChangedEventArgs ToRetainable(ResourcesChangedEventArgs e)
+			=> e is ResourceScopeChangedEventArgs scope ? scope.ToSnapshot() : BrushResourceBuffer.ToRetainable(e);
 
 		void InvokeResourcesChangedListener(object listener, ResourcesChangedEventArgs e)
 		{
@@ -1506,9 +1617,10 @@ namespace Microsoft.Maui.Controls
 
 			// State controllers must see the new implicit style before they reapply their state.
 			var e = new ResourcesChangedEventArgs(keys, resolver, isRemoval);
-			foreach (var (handler, includeRemovals, _) in _changeHandlers.ToList())
+			ResourcesChangedEventArgs retainable = null;
+			foreach (var (handler, includeRemovals, resourceScopeAware) in _changeHandlers.ToList())
 				if (!includeRemovals)
-					InvokeResourcesChangedListener(handler, e);
+					InvokeResourcesChangedListener(handler, NeedsResourceScopeSnapshot(handler, resourceScopeAware) ? retainable ??= BrushResourceBuffer.ToRetainable(e) : e);
 		}
 
 		bool OnImplicitStyleResourcesRemoved(IEnumerable<string> keys)
@@ -1554,14 +1666,33 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
-		internal void EnsureDynamicResourceCapacity(int capacity) => _dynamicResources.EnsureCapacity(capacity);
-
 		uint _dynamicResourceRegistrationVersion;
+
+		internal void RegisterImplicitStyleResources(DynamicResourceRegistrations.Registration[] levels)
+		{
+			for (var i = 0; i < levels.Length; i++)
+			{
+				var level = levels[i];
+				_dynamicResources.AddSharedRegistration(levels, i);
+
+				// Unlike a public DynamicResource, this private property cannot have a manual value
+				// or binding to track. Allocate its context only if a resource actually resolves.
+				OnDynamicResourceRegistered(level.Property, level.Key, level.Specificity);
+			}
+		}
 
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 			base.OnSetDynamicResource(property, key, specificity);
+			// The previous key's theme values must not keep applying if the new key doesn't resolve.
+			if (AppThemeSetterValues is not null)
+				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 			_dynamicResources.Set(property, specificity, key);
+			OnDynamicResourceRegistered(property, key, specificity);
+		}
+
+		void OnDynamicResourceRegistered(BindableProperty property, string key, SetterSpecificity specificity)
+		{
 			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
 
@@ -1633,9 +1764,9 @@ namespace Microsoft.Maui.Controls
 
 		void EffectsOnClearing(object sender, EventArgs eventArgs)
 		{
-			foreach (Effect effect in _effects)
+			for (int i = 0; i < _effects.Count; i++)
 			{
-				effect?.ClearEffect();
+				_effects[i]?.ClearEffect();
 			}
 		}
 
@@ -1778,7 +1909,16 @@ namespace Microsoft.Maui.Controls
 
 		void OnResourceChanged(BindableProperty property, object value, SetterSpecificity specificity)
 		{
-			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+			// A keyed AppThemeBinding is a theme-dependent value, not the property's value (#21693).
+			if (AppThemeSetterValues.CanApplyDynamicResource(property, value, out var themeValues))
+				AppThemeSetterValues.ApplyDynamicResource(this, property, themeValues, specificity);
+			else
+			{
+				if (AppThemeSetterValues is not null)
+					AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
+				SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+			}
+
 			if ((property == View.MarginProperty || property == PaddingElement.PaddingProperty)
 				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 				StyleSheets.CssCascade.OnImplicitStyleChanged(this);

@@ -14,6 +14,17 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	bool? _isBounceEnabled;
 	internal bool IsLayingOutSubviews { get; private set; }
 
+	// Told of every invalidation of the layout (see LayoutInvalidationListener). Held weakly, as the controller that
+	// listens holds this view.
+	WeakReference<ILayoutInvalidationListener>? _layoutInvalidationListener;
+
+	/// <summary>Gets or sets what the view's layout tells of each of its invalidations.</summary>
+	internal ILayoutInvalidationListener? LayoutInvalidationListener
+	{
+		get => _layoutInvalidationListener is { } listener && listener.TryGetTarget(out var target) ? target : null;
+		set => _layoutInvalidationListener = value is null ? null : new WeakReference<ILayoutInvalidationListener>(value);
+	}
+
 	readonly WeakEventManager _movedToWindowEventManager = new();
 
 #if MACCATALYST
@@ -395,5 +406,18 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 			ClearPendingScrollRestore();
 		}
 #endif
+	}
+}
+
+internal sealed class ReloadAwareCollectionView(CGRect frame, UICollectionViewLayout layout) : MauiCollectionView(frame, layout)
+{
+	internal WeakReference<ObservableGroupedSource>? GroupedSource { get; set; }
+
+	public override void ReloadData()
+	{
+		if (GroupedSource?.TryGetTarget(out var source) == true)
+			source.ReconcileOuterGroupsForReload();
+
+		base.ReloadData();
 	}
 }

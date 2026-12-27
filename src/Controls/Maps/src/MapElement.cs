@@ -13,24 +13,28 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class MapElement : Element
 	{
 		/// <summary>Bindable property for <see cref="StrokeColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty StrokeColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(StrokeColor),
 			typeof(MapElement),
 			null);
 
 		/// <summary>Bindable property for <see cref="StrokeWidth"/>.</summary>
+		[BindableProperty<float>]
 		public static readonly BindableProperty StrokeWidthProperty = BindableProperty<float>.CreateCompatible(
 			nameof(StrokeWidth),
 			typeof(MapElement),
 			5f);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
 			nameof(IsVisible),
 			typeof(MapElement),
 			true);
 
 		/// <summary>Bindable property for <see cref="ZIndex"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty ZIndexProperty = BindableProperty<int>.CreateCompatible(
 			nameof(ZIndex),
 			typeof(MapElement),

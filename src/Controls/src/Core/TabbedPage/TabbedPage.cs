@@ -11,34 +11,59 @@ namespace Microsoft.Maui.Controls
 	/// <summary>A <see cref="MultiPage{T}"/> that displays an array of tabs across the top of the screen, each of which loads content onto the screen.</summary>
 	[ContentProperty(nameof(Children))]
 #if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
-	[ElementHandler(typeof(TabbedViewHandler))]
+	[ElementHandler<TabbedViewHandler>]
 #endif
 	public partial class TabbedPage : MultiPage<Page>, IBarElement, IElementConfiguration<TabbedPage>, ITabbedView
 	{
+		/// <summary>Bindable property for <see cref="TabBarDisplayMode"/>.</summary>
+		[BindableProperty<TabBarDisplayMode>]
+		public static readonly BindableProperty TabBarDisplayModeProperty =
+			BindableProperty<TabBarDisplayMode>.CreateCompatible(nameof(TabBarDisplayMode), typeof(TabbedPage),
+				TabBarDisplayMode.Default, validateValue: static (_, value) => IsValidTabBarDisplayMode(value));
+
+		/// <summary>Gets or sets the primary tab presentation. The default preserves the existing platform presentation.</summary>
+		/// <remarks>On Apple platforms before version 18, all modes retain the legacy tab bar.</remarks>
+		public TabBarDisplayMode TabBarDisplayMode
+		{
+			get => GetValue((BindableProperty<TabBarDisplayMode>)TabBarDisplayModeProperty);
+			set => SetValue((BindableProperty<TabBarDisplayMode>)TabBarDisplayModeProperty, value);
+		}
+
+		internal static bool IsValidTabBarDisplayMode(TabBarDisplayMode mode) =>
+			mode >= TabBarDisplayMode.Default && mode <= TabBarDisplayMode.Sidebar;
+
 		/// <summary>Bindable property for <see cref="BarBackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarBackgroundColorProperty = BarElement.BarBackgroundColorProperty;
 
 		/// <summary>Bindable property for <see cref="BarBackground"/>.</summary>
+		[BindableProperty<Brush>]
 		public static readonly BindableProperty BarBackgroundProperty = BarElement.BarBackgroundProperty;
 
 		/// <summary>Bindable property for <see cref="BarTextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BarTextColorProperty = BarElement.BarTextColorProperty;
 
 		/// <summary>Bindable property for <see cref="UnselectedTabColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty UnselectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(UnselectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for <see cref="SelectedTabColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty SelectedTabColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SelectedTabColor), typeof(TabbedPage), default(Color));
 
 		/// <summary>Bindable property for attached property <c>BadgeText</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty BadgeTextProperty =
 			BindableProperty<string>.CreateCompatible("BadgeText", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeColorProperty =
 			BindableProperty<Color>.CreateCompatible("BadgeColor", typeof(TabbedPage), null);
 
 		/// <summary>Bindable property for attached property <c>BadgeTextColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BadgeTextColorProperty =
 			BindableProperty<Color>.CreateCompatible("BadgeTextColor", typeof(TabbedPage), null);
 

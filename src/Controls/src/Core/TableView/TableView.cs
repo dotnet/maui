@@ -24,9 +24,11 @@ namespace Microsoft.Maui.Controls
 	public class TableView : View, ITableViewController, IElementConfiguration<TableView>, IVisualTreeElement
 	{
 		/// <summary>Bindable property for <see cref="RowHeight"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty RowHeightProperty = BindableProperty<int>.CreateCompatible(nameof(RowHeight), typeof(TableView), -1);
 
 		/// <summary>Bindable property for <see cref="HasUnevenRows"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty<bool>.CreateCompatible(nameof(HasUnevenRows), typeof(TableView), false);
 
 		readonly Lazy<PlatformConfigurationRegistry<TableView>> _platformConfigurationRegistry;
@@ -190,6 +192,7 @@ namespace Microsoft.Maui.Controls
 
 		internal class TableSectionModel : TableModel
 		{
+			[BindableProperty<Tuple<int, int>>]
 			static readonly BindableProperty PathProperty = BindableProperty<Tuple<int, int>>.CreateCompatible("Path", typeof(Cell), null);
 
 			readonly TableView _parent;

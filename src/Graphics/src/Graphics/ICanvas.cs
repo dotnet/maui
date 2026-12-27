@@ -297,6 +297,26 @@ namespace Microsoft.Maui.Graphics
 		public void ConcatenateTransform(Matrix3x2 transform);
 
 		/// <summary>
+		/// Replaces the current drawing transform relative to the canvas' starting transform.
+		/// </summary>
+		/// <remarks>
+		/// The canvas' starting transform, such as display scaling or right-to-left mirroring, is preserved.
+		/// Passing <see cref="Matrix3x2.Identity"/> is equivalent to <see cref="ResetTransform"/>.
+		/// This operation leaves the clip and drawing styles unchanged.
+		/// The transform is saved by <see cref="SaveState"/> and restored by <see cref="RestoreState"/>.
+		/// </remarks>
+		/// <param name="transform">The replacement affine transform, relative to the canvas' starting transform.</param>
+		/// <exception cref="System.NotSupportedException">The canvas does not support replacing the transform.</exception>
+		public void SetTransform(Matrix3x2 transform) =>
+			throw new System.NotSupportedException("This canvas does not support replacing the transform.");
+
+		/// <summary>
+		/// Restores the canvas' starting transform without changing its clip or drawing styles.
+		/// </summary>
+		/// <exception cref="System.NotSupportedException">The canvas does not support replacing the transform.</exception>
+		public void ResetTransform() => SetTransform(Matrix3x2.Identity);
+
+		/// <summary>
 		/// Saves the current graphics state.
 		/// </summary>
 		public void SaveState();

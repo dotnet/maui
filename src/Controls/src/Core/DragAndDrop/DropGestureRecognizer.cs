@@ -15,25 +15,32 @@ namespace Microsoft.Maui.Controls
 	public class DropGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="AllowDrop"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty AllowDropProperty = BindableProperty<bool>.CreateCompatible(nameof(AllowDrop), typeof(DropGestureRecognizer), true);
 
 		/// <summary>Bindable property for <see cref="DragOverCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DragOverCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragOverCommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragOverCommandParameter"/>.</summary>
-		public static readonly BindableProperty DragOverCommandParameterProperty = BindableProperty.Create(nameof(DragOverCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty DragOverCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DragOverCommandParameter), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragLeaveCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DragLeaveCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragLeaveCommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DragLeaveCommandParameter"/>.</summary>
-		public static readonly BindableProperty DragLeaveCommandParameterProperty = BindableProperty.Create(nameof(DragLeaveCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty DragLeaveCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DragLeaveCommandParameter), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DropCommand"/>.</summary>
+		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DropCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DropCommand), typeof(DropGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="DropCommandParameter"/>.</summary>
-		public static readonly BindableProperty DropCommandParameterProperty = BindableProperty.Create(nameof(DropCommandParameter), typeof(object), typeof(DropGestureRecognizer), null);
+		[BindableProperty<object>]
+		public static readonly BindableProperty DropCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(DropCommandParameter), typeof(DropGestureRecognizer), null);
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="DropGestureRecognizer"/> class.

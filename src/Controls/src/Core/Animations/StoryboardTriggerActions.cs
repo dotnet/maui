@@ -116,6 +116,7 @@ namespace Microsoft.Maui.Controls.Animations
 	/// </summary>
 	internal static class StoryboardRuns
 	{
+		[BindableProperty<List<StoryboardPlayer>>]
 		static readonly BindableProperty RunsProperty =
 			BindableProperty<List<StoryboardPlayer>?>.CreateCompatible("StoryboardRuns", typeof(StoryboardRuns), null);
 

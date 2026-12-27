@@ -7,8 +7,10 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 	public static class NavigationPage
 	{
 		/// <summary>Bindable property for attached property <c>NavigationTransitionPushStyle</c>.</summary>
+		[BindableProperty<NavigationTransitionStyle>]
 		public static readonly BindableProperty NavigationTransitionPushStyleProperty = BindableProperty<NavigationTransitionStyle>.CreateCompatible("NavigationTransitionPushStyle", typeof(NavigationPage), NavigationTransitionStyle.SlideForward);
 		/// <summary>Bindable property for attached property <c>NavigationTransitionPopStyle</c>.</summary>
+		[BindableProperty<NavigationTransitionStyle>]
 		public static readonly BindableProperty NavigationTransitionPopStyleProperty = BindableProperty<NavigationTransitionStyle>.CreateCompatible("NavigationTransitionPopStyle", typeof(NavigationPage), NavigationTransitionStyle.SlideBackward);
 
 		#region PushStyle

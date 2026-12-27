@@ -34,10 +34,12 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsCachedPaintValid(Paint paint) =>
 			paint is LinearGradientPaint linearGradientPaint
+			&& base.IsCachedPaintValid(paint)
 			&& linearGradientPaint.StartPoint == StartPoint
 			&& linearGradientPaint.EndPoint == EndPoint;
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty StartPointProperty = BindableProperty<Point>.CreateCompatible(
 			nameof(StartPoint), typeof(LinearGradientBrush), new Point(0, 0));
 
@@ -49,6 +51,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="EndPoint"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty EndPointProperty = BindableProperty<Point>.CreateCompatible(
 			nameof(EndPoint), typeof(LinearGradientBrush), new Point(1, 1));
 

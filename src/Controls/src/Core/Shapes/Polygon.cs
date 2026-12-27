@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// A shape that draws a closed polygon from a series of connected lines.
 	/// </summary>
-	[ElementHandler(typeof(PolygonHandler))]
+	[ElementHandler<PolygonHandler>]
 	public sealed partial class Polygon : Shape, IShape
 	{
 		/// <summary>
@@ -24,10 +24,12 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
+		[BindableProperty<PointCollection>]
 		public static readonly BindableProperty PointsProperty =
 			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(Polygon), null, defaultValueCreator: bindable => new PointCollection());
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(Polygon), FillRule.EvenOdd);
 
@@ -50,7 +52,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

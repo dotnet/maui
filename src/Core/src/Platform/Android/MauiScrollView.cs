@@ -14,7 +14,7 @@ using ALayoutDirection = Android.Views.LayoutDirection;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable
+	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable, IReportsFocusChanges
 	{
 		View? _content;
 		ContentViewGroup? _insetPanel;
@@ -59,6 +59,14 @@ namespace Microsoft.Maui.Platform
 		public MauiScrollView(Context context, IAttributeSet attrs, int defStyleAttr) : base(context, attrs, defStyleAttr)
 		{
 			_context = context;
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			var notifyAfterNative = PlatformFocusTracker.OnFocusChangedBeforeNativeCallbacks(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+			if (notifyAfterNative)
+				PlatformFocusTracker.OnFocusChangedAfterNativeCallbacks(this, gainFocus);
 		}
 
 		protected MauiScrollView(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
@@ -651,7 +659,8 @@ namespace Microsoft.Maui.Platform
 		{
 			try
 			{
-				canvas?.ClipRect(canvas?.ClipBounds!);
+				if (canvas is not null)
+					PlatformInterop.ClipToCurrentBounds(canvas);
 
 				base.Draw(canvas!);
 			}

@@ -6,7 +6,8 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>
 	/// Tracks the ancestor chain of a RelativeSource AncestorType binding target, so the binding is re-applied when the
-	/// ancestry changes. Shared by <see cref="BindingExpression"/> and <see cref="Internals.TypedBindingBase"/>.
+	/// ancestry changes. Shared by <see cref="BindingExpression"/>, <see cref="Internals.TypedBindingBase"/> and
+	/// <see cref="Internals.SourcedBindingSlim"/>.
 	/// </summary>
 	/// <remarks>
 	/// XAML and DataTemplates build trees bottom-up: an ancestor binding is first applied to a parentless element, and
@@ -28,8 +29,6 @@ namespace Microsoft.Maui.Controls
 			_onParentSet = onParentSet;
 			_onBindingContextChanged = onBindingContextChanged;
 		}
-
-		public int Count => _count;
 
 		public void Subscribe(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
@@ -66,7 +65,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Returns -1 if the element is not in the chain or the chain is no longer valid.
-		public int IndexOf(Element element)
+		int IndexOf(Element element)
 		{
 			for (int i = 0; i < _count; i++)
 			{
@@ -79,11 +78,46 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
+		/// Decides how the binding follows a change of the parent of <paramref name="element"/>, an element of the chain. A
+		/// removed parent truncates the chain, and a new parent that can't be the source extends it.
+		/// </summary>
+		public ParentChange OnParentSet(Element element, RelativeBindingSource? relativeSource)
+		{
+			if (element.RealParent is null)
+			{
+				var index = IndexOf(element);
+				if (index == -1)
+					return ParentChange.Invalid;
+				if (index + 1 < _count)
+					Clear(index + 1);
+				return ParentChange.Truncated;
+			}
+
+			return relativeSource is not null && TryExtend(element, relativeSource) ? ParentChange.Extended : ParentChange.Changed;
+		}
+
+		/// <summary>How a binding follows a change of the parent of an element of its chain.</summary>
+		public enum ParentChange
+		{
+			/// <summary>The element isn't in the chain, or the chain is no longer valid: the binding is unapplied.</summary>
+			Invalid,
+
+			/// <summary>The element lost its parent: the binding resolves to a null source until it gets one.</summary>
+			Truncated,
+
+			/// <summary>The new ancestors can't be the source: the binding still resolves to a null source.</summary>
+			Extended,
+
+			/// <summary>The binding resolves its source again.</summary>
+			Changed,
+		}
+
+		/// <summary>
 		/// Called when the top element of an unresolved chain gets a parent. Extends the chain with the new ancestors
 		/// if none of them can be the binding source. The caller still applies the binding with a null source.
 		/// Returns false when the caller must resolve the source and rebuild the chain.
 		/// </summary>
-		public bool TryExtend(Element element, RelativeBindingSource relativeSource)
+		bool TryExtend(Element element, RelativeBindingSource relativeSource)
 		{
 			if (_rootIsSource || _count == 0 || !_elements[_count - 1].TryGetTarget(out var top) || !ReferenceEquals(top, element))
 				return false;

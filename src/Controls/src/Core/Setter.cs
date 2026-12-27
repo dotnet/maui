@@ -30,6 +30,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the value to apply to the property.
 		/// </summary>
+		/// <remarks>
+		/// A binding, either a <see cref="BindingBase"/> or a slim compiled binding such as
+		/// <see cref="Internals.OneWayBindingSlim{TSource, TProperty}"/>, isn't applied itself: each target gets a copy of it.
+		/// </remarks>
 		public object Value { get; set; }
 
 		object IValueProvider.ProvideValue(IServiceProvider serviceProvider)
@@ -81,7 +85,7 @@ namespace Microsoft.Maui.Controls
 
 			if (AppThemeSetterValues.CanApply(targetObject, Property, GetThemeSnapshot(), specificity, out var themedElement, out var themeValues))
 				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
-			else if (Value is BindingBase binding)
+			else if (Value is IBinding binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.SetDynamicResource(Property, dynamicResource.Key, specificity);
@@ -133,7 +137,7 @@ namespace Microsoft.Maui.Controls
 			// Remove a themed entry even if Value has changed since Apply (e.g. Hot Reload).
 			if (targetObject is Element themedElement)
 				AppThemeSetterValues.Remove(themedElement, Property, specificity);
-			if (Value is BindingBase binding)
+			if (Value is IBinding)
 				targetObject.RemoveBinding(Property, specificity);
 			else if (Value is DynamicResource dynamicResource)
 				targetObject.RemoveDynamicResource(Property, specificity);

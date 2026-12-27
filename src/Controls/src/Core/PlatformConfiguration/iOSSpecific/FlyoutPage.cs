@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		#region ApplyShadow
 		/// <summary>Bindable property for attached property <c>ApplyShadow</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty ApplyShadowProperty = BindableProperty<bool>.CreateCompatible("ApplyShadow", typeof(FlyoutPage), false);
 
 		/// <summary>Gets whether a drop shadow is applied to the detail page when the flyout is revealed on iOS.</summary>

@@ -48,7 +48,7 @@ public sealed class UnknownExtension : IMarkupExtension
 }
 """;
 
-	const string CommandBinding = "TypedBinding<global::Test.TestPage, global::System.Windows.Input.ICommand?>";
+	const string CommandBinding = "BindingSlim<global::Test.TestPage, global::System.Windows.Input.ICommand?>";
 
 	static string Page(string body, string rootAttributes = "x:DataType=\"local:PageViewModel\"") =>
 $"""
@@ -81,7 +81,7 @@ $"""
 		Assert.NotNull(generated);
 		Assert.Contains(CommandBinding, generated, StringComparison.Ordinal);
 		Assert.Contains("as global::Test.PageViewModel", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Test.ItemViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.ItemViewModel, string>", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Id == "MAUIG2024" || d.Id == "MAUIG2045");
 	}
 
@@ -119,7 +119,7 @@ $"""
 		var (_, generated) = RunGenerator(xaml, Code);
 
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.VerticalStackLayout, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Microsoft.Maui.Controls.VerticalStackLayout, string?>", generated, StringComparison.Ordinal);
 		Assert.Contains("as global::Test.PageViewModel", generated, StringComparison.Ordinal);
 	}
 
@@ -195,6 +195,7 @@ $"""
 			Assert.NotNull(generated);
 			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		}
 	}
 
@@ -206,8 +207,8 @@ $"""
 """);
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.TestPage,", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<global::Test.TestPage,", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -220,6 +221,7 @@ $"""
 		Assert.NotNull(generated);
 		Assert.Contains(result.Diagnostics, d => d.Id == "MAUIX2000");
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -231,10 +233,11 @@ $"""
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
 		if (compiled)
-			Assert.Contains("TypedBinding<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
+			Assert.Contains("BindingSlim<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
 		else
 		{
 			Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+			Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 			Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 		}
 	}
@@ -251,6 +254,7 @@ $"""
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -270,6 +274,7 @@ $"""
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -289,6 +294,7 @@ $"""
 		var (_, generated) = RunGenerator(xaml, Code);
 		Assert.NotNull(generated);
 		Assert.DoesNotContain("TypedBinding<", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.Binding(", generated, StringComparison.Ordinal);
 	}
 
@@ -302,7 +308,7 @@ $"""
 		var (result, generated) = RunGenerator(xaml, Code);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -322,6 +328,6 @@ $"""
 		var (result, generated) = RunGenerator(xaml, Code);
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
 		Assert.NotNull(generated);
-		Assert.Contains("TypedBinding<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.PageViewModel, string>", generated, StringComparison.Ordinal);
 	}
 }

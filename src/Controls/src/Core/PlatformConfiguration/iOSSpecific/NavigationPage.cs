@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>Bindable property for <see cref="IsNavigationBarTranslucent"/>.</summary>
 
 		[Obsolete("IsNavigationBarTranslucent is deprecated. The Translucent will be enabled by default by setting the BarBackgroundColor to a transparent color.")]
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsNavigationBarTranslucentProperty =
 					BindableProperty<bool>.CreateCompatible("IsNavigationBarTranslucent", typeof(NavigationPage), false);
 
@@ -78,6 +79,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region StatusBarTextColorMode
 		/// <summary>Bindable property for <see cref="StatusBarTextColorMode"/>.</summary>
+		[BindableProperty<StatusBarTextColorMode>]
 		public static readonly BindableProperty StatusBarTextColorModeProperty =
 			BindableProperty<StatusBarTextColorMode>.CreateCompatible("StatusBarColorTextMode", typeof(NavigationPage), StatusBarTextColorMode.MatchNavigationBarTextLuminosity);
 
@@ -118,6 +120,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region PrefersLargeTitles
 		/// <summary>Bindable property for <see cref="PrefersLargeTitles"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty PrefersLargeTitlesProperty = BindableProperty<bool>.CreateCompatible(nameof(PrefersLargeTitles), typeof(Page), false);
 
 		/// <summary>Returns the large title preference of <paramref name="element"/>.</summary>
@@ -157,6 +160,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region HideNavigationBarSeparator
 		/// <summary>Bindable property for <see cref="HideNavigationBarSeparator"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HideNavigationBarSeparatorProperty = BindableProperty<bool>.CreateCompatible(nameof(HideNavigationBarSeparator), typeof(Page), false);
 
 		/// <summary>Returns <see langword="true"/> if the separator is hidden. Otherwise, returns <see langword="false"/>.</summary>

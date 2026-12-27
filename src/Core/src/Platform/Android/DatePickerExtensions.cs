@@ -22,10 +22,7 @@ namespace Microsoft.Maui.Platform
 
 			if (textColor is not null)
 			{
-				if (PlatformInterop.CreateEditTextColorStateList(platformDatePicker.TextColors, textColor.ToPlatform()) is ColorStateList c)
-				{
-					platformDatePicker.SetTextColor(c);
-				}
+				PlatformInterop.UpdateEditTextColor(platformDatePicker, textColor.ToPlatform());
 			}
 		}
 
@@ -94,10 +91,7 @@ namespace Microsoft.Maui.Platform
 
 			if (textColor is not null)
 			{
-				if (PlatformInterop.CreateEditTextColorStateList(editText.TextColors, textColor.ToPlatform()) is ColorStateList c)
-				{
-					editText.SetTextColor(c);
-				}
+				PlatformInterop.UpdateEditTextColor(editText, textColor.ToPlatform());
 			}
 		}
 

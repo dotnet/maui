@@ -107,7 +107,7 @@ public partial class InterfaceExpressionPage : ContentPage
 
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "MAUIX2009");
 		Assert.NotNull(generated);
-		Assert.Contains("__source.Name.ToUpperInvariant()", generated, StringComparison.Ordinal);
+		Assert.Contains("__MauiCheckArgumentReceiver(__source.Name, ref __mauiArgumentUnavailable).ToUpperInvariant()", generated, StringComparison.Ordinal);
 		Assert.Contains("\"Name\"", generated, StringComparison.Ordinal);
 	}
 

@@ -379,12 +379,24 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 				if (propertyValue.TryGetPropertyName(propertyValue.Parent, out XmlName name)
 					&& propertyValue.Parent is ElementNode parent
 					&& XamlParser.GetElementType(parent.XmlType,
-												 ((IXmlLineInfo)node).Clone(),
-												 context.RootElement.GetType().Assembly, true, out var xpe) is Type parentType
-					&& parentType.GetRuntimeProperties().FirstOrDefault(p => p.Name == name.LocalName) is PropertyInfo propertyInfo
-					&& propertyInfo.CustomAttributes.Any(ca => ca.AttributeType == typeof(DoesNotInheritDataTypeAttribute)))
+												 node,
+												 context.RootElement.GetType().Assembly, true, out _) is Type parentType)
 				{
-					return true;
+					var cache = RuntimeXamlReflectionCache.Current.DataTypeInheritance;
+					var key = (parentType, name.LocalName);
+					if (cache.TryGetValue(key, out var doesNotInherit))
+						return doesNotInherit;
+
+					foreach (var property in parentType.GetRuntimeProperties())
+					{
+						if (property.Name != name.LocalName)
+							continue;
+
+						doesNotInherit = property.CustomAttributes.Any(static ca => ca.AttributeType == typeof(DoesNotInheritDataTypeAttribute));
+						if (!parentType.IsCollectible)
+							cache.TryAdd(key, doesNotInherit);
+						return doesNotInherit;
+					}
 				}
 				return false;
 			}

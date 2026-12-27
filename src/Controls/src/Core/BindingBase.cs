@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls
 	/// This class underlies concrete binding implementations (e.g., <see cref="Binding"/>, <see cref="MultiBinding"/>) and supplies common features such as
 	/// binding mode control, string formatting and thread-safe collection synchronization helpers.
 	/// </remarks>
-	public abstract partial class BindingBase
+	public abstract partial class BindingBase : IBinding
 	{
 		static readonly ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext> SynchronizedCollections = new ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext>();
 
@@ -26,6 +26,12 @@ namespace Microsoft.Maui.Controls
 		internal BindingBase()
 		{
 		}
+
+		void IBinding.Apply(bool fromTarget) => Apply(fromTarget);
+		void IBinding.Apply(object context, BindableObject target, BindableProperty property, bool fromBindingContextChanged, SetterSpecificity specificity)
+			=> Apply(context, target, property, fromBindingContextChanged, specificity);
+		void IBinding.Unapply(bool fromBindingContextChanged) => Unapply(fromBindingContextChanged);
+		IBinding IBinding.Clone() => Clone();
 
 		/// <summary>Gets or sets the mode for this binding.</summary>
 		public BindingMode Mode
@@ -100,8 +106,6 @@ namespace Microsoft.Maui.Controls
 
 		internal bool AllowChaining { get; set; }
 
-		internal object Context { get; set; }
-
 		internal bool IsApplied { get; private set; }
 
 		internal Element RelativeSourceTargetOverride
@@ -129,7 +133,11 @@ namespace Microsoft.Maui.Controls
 			if (collection == null)
 				throw new ArgumentNullException(nameof(collection));
 
-			SynchronizedCollections.Remove(collection);
+			if (SynchronizedCollections.TryGetValue(collection, out var synchronizationContext))
+			{
+				SynchronizedCollections.Remove(collection);
+				synchronizationContext.Release();
+			}
 		}
 
 		/// <summary>Enables synchronized (thread-safe) access to <paramref name="collection" /> using the supplied callback.</summary>
@@ -137,8 +145,11 @@ namespace Microsoft.Maui.Controls
 		/// <param name="context">A context object (optionally a lock object) passed to <paramref name="callback" />; may be <see langword="null" />.</param>
 		/// <param name="callback">Delegate invoked by the framework to perform collection access under synchronization.</param>
 		/// <remarks>
-		/// The framework holds only a weak reference to the collection. The callback receives parameters indicating whether write access is required;
+		/// The framework holds only weak references to the collection and the context. The callback receives parameters indicating whether write access is required;
 		/// implementers should perform appropriate locking (often on <paramref name="context" />) before invoking the supplied access delegate.
+		/// When <paramref name="context" /> is not <see langword="null" />, the callback is kept alive only while both the collection and the context are alive,
+		/// so an instance-method callback does not keep its target (for example a view-model owning the context) alive. Keep the context alive for as long as
+		/// synchronization is needed, and call <see cref="DisableCollectionSynchronization(IEnumerable)" /> when the owner of the callback is done with the collection.
 		/// </remarks>
 		public static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback)
 		{
@@ -168,14 +179,18 @@ namespace Microsoft.Maui.Controls
 
 		internal abstract BindingBase Clone();
 
-		internal virtual object GetSourceValue(object value, Type targetPropertyType)
+		internal virtual object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
+			isSubstitute = false;
 			// A converter returning Binding.DoNothing means "leave the target untouched" (#11740)
 			if (ReferenceEquals(value, MultiBinding.DoNothing))
 				return value;
 
 			if (value == null && TargetNullValue != null)
+			{
+				isSubstitute = true;
 				return TargetNullValue;
+			}
 
 			if (StringFormat != null && TryFormat(StringFormat, value, out var formatted))
 				return formatted;

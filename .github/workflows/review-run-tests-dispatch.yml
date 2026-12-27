@@ -48,8 +48,9 @@ jobs:
     # Credentialed dispatch only from the trusted default branch.
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    # Up to two dispatches (UI and device tests), each waiting up to 10 minutes for its build.
-    timeout-minutes: 40
+    # Up to three dispatches (UI tests, device tests and, for the readiness gate, maui-pr), each waiting up to
+    # 10 minutes for its build.
+    timeout-minutes: 50
     permissions:
       # Reads the source runs; continues maui-expert-autopilot.
       actions: write
@@ -190,6 +191,22 @@ jobs:
           if ($env:FROM_AUTOPILOT -eq 'true' -or $env:FROM_READINESS -eq 'true') { $arguments.OmitRequester = $true }
           ./.github/scripts/Invoke-RunTests.ps1 @arguments
 
+      - name: Continue the readiness gate
+        # A comment that is already final (nothing to run, or nothing queued) never shows up in
+        # review-run-tests-results.yml's finished builds, so hand it to autopilot-readiness.yml here.
+        if: always() && steps.source.outputs.readiness == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        with:
+          retries: 3
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+            if (!labels.some(l => l.name === 's/readiness-testing')) return;
+            await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'autopilot-readiness.yml',
+              ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
+
       - name: Continue maui-expert-autopilot
         # The run-tests comment now exists (running, or already final when nothing was queued).
         if: always()
@@ -197,12 +214,13 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
         with:
+          retries: 3
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             if (!labels.some(l => l.name === 's/autopilot-running')) {
               // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
-              for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
+              for (const l of labels.filter(l => /^s\/autopilot-(?!replacement-pr$|superseded$)/.test(l.name) && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-tests-fixed', 's/autopilot-needs-maintainer-decision', 's/autopilot-waiting-for-unblock-pr', 's/autopilot-paused', 's/autopilot-queued'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});
               return;
             }
             if (labels.some(l => l.name === 's/autopilot-retrying'))

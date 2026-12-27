@@ -36,22 +36,27 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Point"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty PointProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(Point), typeof(ArcSegment), new Point(0, 0));
 
 		/// <summary>Bindable property for <see cref="Size"/>.</summary>
+		[BindableProperty<Size>]
 		public static readonly BindableProperty SizeProperty =
 			BindableProperty<Size>.CreateCompatible(nameof(Size), typeof(ArcSegment), new Size(0, 0));
 
 		/// <summary>Bindable property for <see cref="RotationAngle"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RotationAngleProperty =
 			BindableProperty<double>.CreateCompatible(nameof(RotationAngle), typeof(ArcSegment), 0.0);
 
 		/// <summary>Bindable property for <see cref="SweepDirection"/>.</summary>
+		[BindableProperty<SweepDirection>]
 		public static readonly BindableProperty SweepDirectionProperty =
 			BindableProperty<SweepDirection>.CreateCompatible(nameof(SweepDirection), typeof(ArcSegment), SweepDirection.CounterClockwise);
 
 		/// <summary>Bindable property for <see cref="IsLargeArc"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLargeArcProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsLargeArc), typeof(ArcSegment), false);
 

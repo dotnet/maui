@@ -462,7 +462,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var shellToolbarItems = _context?.Shell?.ToolbarItems;
 			List<UIBarButtonItem>? primaries = null;
-			List<UIMenuElement>? secondaries = null;
+			List<(ToolbarItem Item, UIMenuElement Action)>? secondaries = null;
 
 			if (Page.ToolbarItems.Count > 0) // Display toolbar items defined on the current page
 			{
@@ -475,7 +475,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
 						var secondaryItem = item.ToSecondarySubToolbarItem().PlatformAction;
-						(secondaries ??= []).Add(secondaryItem);
+						(secondaries ??= []).Add((item, secondaryItem));
 						_nativeRightToolbarRegistrations.Register(
 							item,
 							secondaryItem,
@@ -505,7 +505,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
 						var secondaryItem = item.ToSecondarySubToolbarItem().PlatformAction;
-						(secondaries ??= []).Add(secondaryItem);
+						(secondaries ??= []).Add((item, secondaryItem));
 						_nativeRightToolbarRegistrations.Register(
 							item,
 							secondaryItem,
@@ -545,7 +545,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					secondaryIcon = UIImage.GetSystemImage("ellipsis.circle");
 				}
 
-				var menu = UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit, UIMenuOptions.DisplayInline, secondaries.ToArray());
+				var menu = CreateSecondaryMenu(secondaries);
 				var menuControl = UIButton.FromType(UIButtonType.System);
 				menuControl.SetImage(secondaryIcon, UIControlState.Normal);
 				menuControl.Menu = menu;
@@ -601,7 +601,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				(sender is not ToolbarItem { IsVisible: true, Order: ToolbarItemOrder.Secondary } ||
 					(e.PropertyName != MenuItem.IsEnabledProperty.PropertyName &&
 					 e.PropertyName != MenuItem.TextProperty.PropertyName &&
-					 e.PropertyName != MenuItem.IconImageSourceProperty.PropertyName)))
+					 e.PropertyName != MenuItem.IconImageSourceProperty.PropertyName &&
+					 e.PropertyName != ToolbarItem.GroupProperty.PropertyName)))
 			{
 				return;
 			}

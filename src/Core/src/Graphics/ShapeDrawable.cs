@@ -4,7 +4,15 @@ using System.Numerics;
 namespace Microsoft.Maui.Graphics
 {
 	public class ShapeDrawable : IDrawable
+#if ANDROID
+		, Platform.IDirectDrawable
+#endif
 	{
+#if ANDROID
+		// Subclasses may reimplement IDrawable.Draw and use blend modes.
+		bool Platform.IDirectDrawable.CanDrawDirectly => GetType() == typeof(ShapeDrawable);
+#endif
+
 		WeakReference<IShapeView>? _shapeView;
 		public ShapeDrawable()
 		{
@@ -146,7 +154,7 @@ namespace Microsoft.Maui.Graphics
 			ClipPath(canvas, path);
 
 			// Set Fill
-			var fillPaint = ShapeView.Fill ?? ShapeView.Background;
+			var fillPaint = GetFillPaint(ShapeView);
 
 			if (fillPaint != null)
 				canvas.SetFillPaint(fillPaint, dirtyRect);
@@ -155,6 +163,26 @@ namespace Microsoft.Maui.Graphics
 
 			canvas.RestoreState();
 		}
+
+#if ANDROID
+		// Only passed to the canvas, which reads its color right away.
+		SolidPaint? _solidFill;
+
+		Paint? GetFillPaint(IShapeView shapeView)
+		{
+			// A plain color fill would otherwise need a new paint whenever the color changes.
+			if (shapeView is IShapeViewWithSolidFill { SolidFillColor: { } color })
+			{
+				var paint = _solidFill ??= new SolidPaint();
+				paint.Color = color;
+				return paint;
+			}
+
+			return shapeView.Fill ?? shapeView.Background;
+		}
+#else
+		static Paint? GetFillPaint(IShapeView shapeView) => shapeView.Fill ?? shapeView.Background;
+#endif
 
 		void ClipPath(ICanvas canvas, PathF path)
 		{

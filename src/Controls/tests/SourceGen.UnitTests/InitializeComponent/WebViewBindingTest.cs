@@ -52,8 +52,8 @@ namespace Test
 		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		
 		// Should compile as property binding to Source property, not as self-binding
-		Assert.Contains("TypedBinding<global::Test.TestViewModel, global::Microsoft.Maui.Controls.WebViewSource>", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("TypedBinding<global::Test.TestViewModel, global::Test.TestViewModel>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestViewModel, global::Microsoft.Maui.Controls.WebViewSource>", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BindingSlim<global::Test.TestViewModel, global::Test.TestViewModel>", generated, StringComparison.Ordinal);
 		
 		// Should have getter that accesses .Source property
 		Assert.Contains("source.Source", generated, StringComparison.Ordinal);

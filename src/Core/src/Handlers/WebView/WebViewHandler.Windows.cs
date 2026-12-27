@@ -430,7 +430,7 @@ namespace Microsoft.Maui.Handlers
 					sender.UpdateBackground(handler.VirtualView);
 					if (sender.Source is not null)
 					{
-						handler.SyncPlatformCookies(sender.Source.ToString()).FireAndForget();
+						handler.SyncPlatformCookies(sender.Source.ToString()).FireAndForget(handler);
 					}
 				}
 			}

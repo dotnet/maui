@@ -12,7 +12,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 		public Thickness Padding { get; set; }
 		public Color StrokeColor { get; set; }
 		public double StrokeThickness { get; set; } = -1;
-		public int CornerRadius { get; set; } = -1;
+		public CornerRadius CornerRadius { get; set; } = -1;
 		public Action Clicked { get; set; }
 		public Action Pressed { get; set; }
 		public Action Released { get; set; }

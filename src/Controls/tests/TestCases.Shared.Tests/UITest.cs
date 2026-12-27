@@ -710,6 +710,8 @@ namespace Microsoft.Maui.TestCases.Tests
 			var logicalWidth = width;
 			var logicalHeight = height;
 
+			CatalystTipsBannerCleanup.DismissVisibleBanner(TestContext.CurrentContext.Test.Name);
+
 			// Take the screenshot
 			var bytes = App.Screenshot();
 

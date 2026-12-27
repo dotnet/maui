@@ -5,7 +5,7 @@ namespace Microsoft.Maui;
 /// <summary>
 /// Represents a <see cref="IView"/> that allows the user to select a time.
 /// </summary>
-public interface ITimePicker : IView, ITextStyle
+public interface ITimePicker : IView, ITextStyle, IInputBorder
 {
 	/// <summary>
 	/// Gets or sets a value indicating whether the dropdown is currently open.

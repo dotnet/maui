@@ -9,19 +9,24 @@ namespace Microsoft.Maui.Controls
 	static class ImageElement
 	{
 		/// <summary>Bindable property for <c>ImageSource</c>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible("ImageSource", typeof(IImageElement), default(ImageSource),
 			propertyChanging: OnImageSourceChanging, propertyChanged: OnImageSourceChanged);
 
 		/// <summary>Bindable property for <see cref="IImageElement.Source"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty SourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IImageElement.Source), typeof(IImageElement), default(ImageSource),
 			propertyChanging: OnImageSourceChanging, propertyChanged: OnImageSourceChanged);
 
 		/// <summary>Bindable property for <see cref="IImageElement.Aspect"/>.</summary>
+		[BindableProperty<Aspect>]
 		public static readonly BindableProperty AspectProperty = BindableProperty<Aspect>.CreateCompatible(nameof(IImageElement.Aspect), typeof(IImageElement), Aspect.AspectFit);
 
 		/// <summary>Bindable property for <see cref="IImageElement.IsOpaque"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsOpaqueProperty = BindableProperty<bool>.CreateCompatible(nameof(IImageElement.IsOpaque), typeof(IImageElement), false);
 
+		[BindableProperty<bool>]
 		internal static readonly BindableProperty IsAnimationPlayingProperty = BindableProperty<bool>.CreateCompatible(nameof(IImageElement.IsAnimationPlaying), typeof(IImageElement), false);
 
 		static void OnImageSourceChanged(BindableObject bindable, object oldValue, object newValue)
@@ -31,7 +36,7 @@ namespace Microsoft.Maui.Controls
 
 			if (newSource is not null && image is not null)
 			{
-				newSource.SourceChanged += image.OnImageSourceSourceChanged;
+				newSource.AddImageElementSourceChanged(image);
 			}
 
 			ImageSourceChanged(bindable, newSource);
@@ -46,7 +51,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (image is not null)
 				{
-					oldSource.SourceChanged -= image.OnImageSourceSourceChanged;
+					oldSource.RemoveImageElementSourceChanged(image);
 				}
 
 				oldSource.Parent = null;
@@ -115,7 +120,7 @@ namespace Microsoft.Maui.Controls
 		public static void OnBindingContextChanged(IImageElement image, VisualElement visualElement)
 		{
 			if (image.Source != null)
-				BindableObject.SetInheritedBindingContext(image.Source, visualElement?.BindingContext);
+				ImageSource.SetInheritedBindingContextCoalesced(image.Source, visualElement?.BindingContext);
 		}
 
 

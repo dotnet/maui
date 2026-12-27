@@ -22,6 +22,19 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
+		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
+		{
+			var commands = GetPlatformToolbar(handler)?.CommandBar?.SecondaryCommands;
+			return split
+				? commands is [AppBarButton first, AppBarSeparator, AppBarButton second] &&
+					first.Label == firstTitle && second.Label == secondTitle
+				: commands is [AppBarButton firstAction, AppBarButton secondAction] &&
+					firstAction.Label == firstTitle && secondAction.Label == secondTitle;
+		}
+
+		object[] GetNativeOverflowIdentity(IElementHandler handler) =>
+			GetPlatformToolbar(handler).CommandBar.SecondaryCommands.Cast<object>().ToArray();
+
 		const string TestPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC";
 
 		[Theory]

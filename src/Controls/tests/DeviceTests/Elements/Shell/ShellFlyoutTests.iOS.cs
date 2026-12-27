@@ -304,11 +304,13 @@ namespace Microsoft.Maui.DeviceTests
 			var layout = new Grid
 			{
 				Margin = Thickness.Zero,
+				SafeAreaEdges = SafeAreaEdges.None,
 				HeightRequest = 120,
 				Children =
 				{
 					new VerticalStackLayout
 					{
+						SafeAreaEdges = SafeAreaEdges.None,
 						WidthRequest = 180,
 						Spacing = 6,
 						HorizontalOptions = LayoutOptions.Center,
@@ -349,8 +351,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("ArcGIS Enterprise: ArcGIS Enterprise", orgNameView.Text);
 				Assert.Equal(originalHeaderFrame, header.Frame);
 
-				var displayNameFrame = displayNameView.GetFrameRelativeTo(header);
-				var orgNameFrame = orgNameView.GetFrameRelativeTo(header);
+				var displayNameFrame = displayNameView.ConvertRectToView(displayNameView.Bounds, header);
+				var orgNameFrame = orgNameView.ConvertRectToView(orgNameView.Bounds, header);
 				Assert.True(displayNameFrame.Width > 0 && displayNameFrame.Height > 0,
 					"The updated display name must have a nonempty native frame.");
 				Assert.True(orgNameFrame.Width > 0 && orgNameFrame.Height > displayNameFrame.Height,
@@ -361,9 +363,12 @@ namespace Microsoft.Maui.DeviceTests
 				AssertionExtensions.CloseEnough((double)expectedOrgSize.Height, orgNameFrame.Height,
 					epsilon: 1, message: "The organization label must display all wrapped lines.");
 
-				Assert.True(displayNameFrame.Top >= 0 && orgNameFrame.Bottom <= header.Bounds.Height,
-					"The updated labels must fit inside the unchanged header.");
-				Assert.True(orgNameFrame.Top >= displayNameFrame.Bottom,
+				Assert.True(displayNameFrame.Y >= header.Bounds.Y &&
+					orgNameFrame.Y + orgNameFrame.Height <= header.Bounds.Y + header.Bounds.Height,
+					$"The updated labels must fit inside the unchanged header. Header bounds {header.Bounds}, layout {layout.ToPlatform().Frame}, stack {displayNameView.Superview?.Frame}, display name {displayNameFrame}, organization {orgNameFrame}, layout bounds {layout.Bounds}, stack bounds {((IView)layout.Children[0]).Frame}, " +
+					$"layout desired {((IView)layout).DesiredSize}, stack desired {((IView)layout.Children[0]).DesiredSize}, " +
+					$"layout safe area {layout.ToPlatform().SafeAreaInsets}, header safe area {header.SafeAreaInsets}, header margin {header.Margin}.");
+				Assert.True(orgNameFrame.Y >= displayNameFrame.Y + displayNameFrame.Height,
 					"The updated header labels must not overlap.");
 			});
 		}

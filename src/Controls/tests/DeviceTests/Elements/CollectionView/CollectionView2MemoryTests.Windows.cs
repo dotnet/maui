@@ -250,11 +250,11 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 
 			await AssertionExtensions.Collect();
 			first.Add("Three");
-			Assert.Equal(new object[] { first, "One", "Two", "Three", first }, adapter.Select(context => context.Item));
+			Assert.Equal(new object[] { first, "One", "Two", "Three", first }, adapter.Cast<ItemTemplateContext2>().Select(context => context.Item));
 			first[0] = "Replaced";
 			first.Move(0, 2);
 			first.RemoveAt(0);
-			Assert.Equal(new object[] { first, "Three", "Replaced", first }, adapter.Select(context => context.Item));
+			Assert.Equal(new object[] { first, "Three", "Replaced", first }, adapter.Cast<ItemTemplateContext2>().Select(context => context.Item));
 
 			var second = new ObservableCollection<string> { "Second" };
 			groups.Add(second);
@@ -262,13 +262,13 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 			second.Add("After GC");
 			Assert.Equal(8, adapter.Count);
 			groups.Move(1, 0);
-			Assert.Same(second, adapter[0].Item);
+			Assert.Same(second, Assert.IsType<ItemTemplateContext2>(adapter[0]).Item);
 			groups[0] = new ObservableCollection<string> { "Replacement group" };
 			second.Add("Unsubscribed");
-			Assert.DoesNotContain(adapter, context => Equals(context.Item, "Unsubscribed"));
+			Assert.DoesNotContain(adapter.Cast<ItemTemplateContext2>(), context => Equals(context.Item, "Unsubscribed"));
 			groups.RemoveAt(0);
 			first.Clear();
-			Assert.Equal(new object[] { first, first }, adapter.Select(context => context.Item));
+			Assert.Equal(new object[] { first, first }, adapter.Cast<ItemTemplateContext2>().Select(context => context.Item));
 			groups.Clear();
 			Assert.Empty(adapter);
 			groups.Add(second);
@@ -279,6 +279,96 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 			Assert.Equal(5, adapter.Count);
 			GC.KeepAlive(owner);
 		});
+	}
+
+	[Theory]
+	[InlineData(false, false, false, false)]
+	[InlineData(true, false, false, false)]
+	[InlineData(true, true, false, false)]
+	[InlineData(true, true, true, false)]
+	[InlineData(true, false, false, true)]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked, bool replace, bool deferred)
+	{
+		CollectionView2MemoryTests.SetupHandlers(this);
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked, replace, deferred));
+		try
+		{
+			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
+			GC.KeepAlive(owner);
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(projection.CleanUp);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
+		CreateProjectionWithRetiredGroup(bool observeTap, bool linked, bool replace, bool deferred)
+	{
+		var owner = new CollectionView();
+		if (observeTap)
+			owner.ItemTapped += (_, _) => { };
+		var item = new object();
+		var retired = new ObservableCollection<object> { item };
+		var sibling = new ObservableCollection<object> { new object() };
+		ICollection<ObservableCollection<object>> groups = linked
+			? new LinkedList<ObservableCollection<object>>([retired, sibling])
+			: new List<ObservableCollection<object>> { retired, sibling };
+		var projection = new GroupedItemTemplateCollection2(deferred ? groups.Where(_ => true) : groups, null, null, null, owner);
+		Assert.Equal(2, projection.Count);
+
+		Assert.True(groups.Remove(retired));
+		if (replace)
+			groups.Add(new());
+		if (observeTap && !linked && !deferred)
+			retired.Clear();
+		sibling.Clear();
+		Assert.Empty(projection);
+		Assert.Equal(groups.Count, projection.GroupCount);
+		Assert.True(projection.HasDisplayedGroup(sibling));
+		if (replace)
+			Assert.True(projection.HasDisplayedGroup(groups.Last()));
+		return (owner, projection, new WeakReference(retired), new WeakReference(item));
+	}
+
+	[Fact]
+	public async Task EnablingTapsReleasesRetiredGroupFromNonCountableOuterSource()
+	{
+		CollectionView2MemoryTests.SetupHandlers(this);
+		var (owner, projection, retiredGroup) = await InvokeOnMainThreadAsync(CreateObservedProjectionWithRetiredGroup);
+		try
+		{
+			await AssertionExtensions.WaitForGC(retiredGroup);
+			Assert.Equal(1, projection.GroupCount);
+			GC.KeepAlive(owner);
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(projection.CleanUp);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference RetiredGroup)
+		CreateObservedProjectionWithRetiredGroup()
+	{
+		var owner = new CollectionView { IsGrouped = true };
+		var retired = new ObservableCollection<string> { "Retired" };
+		var surviving = new ObservableCollection<string> { "Surviving" };
+		var groups = new List<ObservableCollection<string>> { retired, surviving };
+		var outer = groups.Where(_ => true);
+		var previous = new GroupedItemTemplateCollection2(outer, null, null, null, owner, observeChanges: false);
+		Assert.Equal(2, previous.Count);
+		Assert.True(groups.Remove(retired));
+		retired.Clear();
+		previous.CleanUp();
+
+		owner.ItemTapped += (_, _) => { };
+		var projection = new GroupedItemTemplateCollection2(
+			outer, null, null, null, owner, previousUntemplatedRows: previous);
+		Assert.Equal("Surviving", Assert.Single(projection));
+		return (owner, projection, new WeakReference(retired));
 	}
 
 	[Fact]

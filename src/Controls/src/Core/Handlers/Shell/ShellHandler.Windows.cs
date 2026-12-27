@@ -161,7 +161,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			var flyoutIcon = view.FlyoutIcon;
 			var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
 
-			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider).FireAndForget();
+			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider).FireAndForget(handler);
 		}
 
 		public static void MapFlyoutVerticalScrollMode(ShellHandler handler, Shell view)

@@ -113,6 +113,7 @@ public sealed class DisplayRotationStateTrigger : StateTriggerBase
 	/// <summary>
 	/// Identifies the <see cref="Rotation"/> bindable property.
 	/// </summary>
+	[BindableProperty<DisplayRotation>]
 	public static readonly BindableProperty RotationProperty =
 		BindableProperty<DisplayRotation>.CreateCompatible(nameof(Rotation), typeof(DisplayRotationStateTrigger), DisplayRotation.Unknown,
 			propertyChanged: OnRotationChanged);

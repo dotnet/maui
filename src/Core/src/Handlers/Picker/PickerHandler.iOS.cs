@@ -136,15 +136,17 @@ namespace Microsoft.Maui.Handlers
 				var currentViewController = GetCurrentViewController(platformWindow.RootViewController);
 				if (currentViewController is not null)
 				{
-					currentViewController.PresentViewControllerAsync(controller, true)
-						.ContinueWith(_ =>
-						{
-							if (_pickerController == controller)
-								pickerView?.PostAccessibilityFocusNotification();
-						}, TaskScheduler.FromCurrentSynchronizationContext())
-						.FireAndForget();
+					PresentPickerAsync(currentViewController, controller, pickerView).FireAndForget(this);
 				}
 			});
+		}
+
+		async Task PresentPickerAsync(UIViewController currentViewController, UIAlertController controller, UIPickerView? pickerView)
+		{
+			await currentViewController.PresentViewControllerAsync(controller, true);
+
+			if (_pickerController == controller)
+				pickerView?.PostAccessibilityFocusNotification();
 		}
 
 		// Keep the native alert's callback separate from the queued presentation's strong captures.

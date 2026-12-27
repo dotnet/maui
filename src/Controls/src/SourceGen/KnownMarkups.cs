@@ -47,8 +47,7 @@ internal class KnownMarkups
 
 		if (IsNullOrEmpty(member) || !member!.Contains("."))
 		{
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member ?? string.Empty), "Syntax for x:Static is [Member=][prefix:]typeName.staticMemberName"));
 			value = string.Empty;
 			return false;
 		}
@@ -97,8 +96,7 @@ internal class KnownMarkups
 				return true;
 			}
 
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"Type not found {typename}"));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: type '{typename}' not found"));
 			value = string.Empty;
 			return false;
 		}
@@ -109,8 +107,7 @@ internal class KnownMarkups
 		//TODO handle enums, or contstants
 		if (field == null && property == null)
 		{
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, "Member not found"));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: static field or property '{typeSymbol!.ToFQDisplayString()}.{membername}' not found"));
 			value = string.Empty;
 			return false;
 		}
@@ -352,20 +349,16 @@ internal class KnownMarkups
 			styleNode = markupNode.CollectionItems[0];
 
 		if (sourceNode != null && styleNode != null)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetSourceOrContent, node, null);
+			throw new XamlParseException("StyleSheet cannot specify both Source and inline content.", markupNode);
 
 		if (sourceNode == null && styleNode == null)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetNoSourceOrContent, node, null);
+			throw new XamlParseException("StyleSheet requires either Source or inline content.", markupNode);
 
 		if (styleNode != null && styleNode is not ValueNode)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetStyleNotALiteral, node, null);
+			throw new XamlParseException("StyleSheet inline content must be a literal.", (IXmlLineInfo)styleNode);
 
 		if (sourceNode != null && sourceNode is not ValueNode)
-			throw new Exception(); //FIXME report diagnostic
-								   // throw new BuildException(BuildExceptionCode.StyleSheetSourceNotALiteral, node, null);
+			throw new XamlParseException("StyleSheet Source must be a literal.", (IXmlLineInfo)sourceNode);
 
 		if (styleNode != null)
 		{
@@ -509,6 +502,98 @@ internal class KnownMarkups
 		return true;
 	}
 
+	/// <summary>The type that a compiled <c>{Binding}</c> reads, and where it comes from.</summary>
+	/// <param name="DataType">The source type of the compiled binding, or <see langword="null"/> when it isn't compiled.</param>
+	/// <param name="AncestorType">The type that a <c>RelativeSource</c> resolves to.</param>
+	/// <param name="IsRelativeSourceType">Whether the source is a <c>RelativeSource</c> or the templated parent.</param>
+	/// <param name="XReferenceType">The type of the element that <c>Source={x:Reference}</c> references.</param>
+	/// <param name="XReferenceBindingContextType">The x:DataType of the binding context of the referenced element.</param>
+	internal readonly record struct CompiledBindingSource(ITypeSymbol? DataType, ITypeSymbol? AncestorType, bool IsRelativeSourceType,
+		ITypeSymbol? XReferenceType, ITypeSymbol? XReferenceBindingContextType);
+
+	/// <summary>
+	/// The type that <see cref="ProvideValueForBindingExtension"/> compiles a <c>{Binding}</c> against: its x:DataType, or the
+	/// type of its <c>Source</c>.
+	/// </summary>
+	/// <param name="reportDiagnostics">Whether to report an x:DataType that can't be resolved.</param>
+	internal static CompiledBindingSource GetCompiledBindingSource(ElementNode markupNode, SourceGenContext context, bool isTemplateBinding, bool reportDiagnostics)
+	{
+		// Determine the source type for compiled binding based on the binding's Source configuration:
+		//
+		// 1. RelativeSource with a resolvable AncestorType: use the AncestorType as the source
+		//    type. The symbol is already registered in context.Types by
+		//    ProvideValueForRelativeSourceExtension, enabling trim-safe TypedBinding generation.
+		//
+		// 2. RelativeSource without AncestorType (Self, TemplatedParent, or FindAncestor without
+		//    a type): the binding source is resolved at runtime. Using x:DataType as the source
+		//    type here would produce a compiled binding with an incorrect source type, leading to
+		//    runtime failures. Fall through to the string-based Binding path instead.
+		//
+		// 3. x:Reference: resolve the referenced element's type and compile against it.
+		//
+		// 4. No explicit source: use x:DataType if available to produce a compiled TypedBinding.
+		// isRelativeSourceType is true whenever the source type was requested, regardless of whether
+		// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
+		// firing on a path that was never compiled before — even when resolution fails.
+		ITypeSymbol? dataTypeSymbol = null;
+		var scope = XDataTypeResolver.GetScope(markupNode, context);
+		var hasLocalDataType = markupNode.Properties.ContainsKey(XmlName.xDataType);
+		ITypeSymbol? ancestorTypeSymbol = null;
+		bool isRelativeSourceType = false;
+		if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
+			TryGetRelativeSourceSourceType(markupNode, context, out ancestorTypeSymbol, out isRelativeSourceType);
+		if (isTemplateBinding && scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
+		{
+			ancestorTypeSymbol = TryGetControlTemplateTargetType(markupNode, context);
+			isRelativeSourceType = true;
+		}
+		ITypeSymbol? xRefSourceType = null;
+		ITypeSymbol? xRefBindingContextType = null;
+		if (scope.Kind == XDataTypeScopeKind.ExplicitNull)
+		{
+			// Explicit null disables all compiled-binding inference.
+		}
+		else if (hasLocalDataType)
+		{
+			reportDiagnostics &= scope.DeclarationValue is ValueNode
+				|| (scope.DeclarationValue is not null && XDataTypeResolver.IsTypeExtension(scope.DeclarationValue));
+			XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics);
+		}
+		else if (ancestorTypeSymbol is not null)
+		{
+			dataTypeSymbol = ancestorTypeSymbol;
+		}
+
+		if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType
+			&& !isRelativeSourceType && !HasRelativeSourceBinding(markupNode))
+		{
+			xRefSourceType = TryResolveXReferenceSourceType(markupNode, context, out xRefBindingContextType);
+			dataTypeSymbol = xRefSourceType;
+			if (dataTypeSymbol is null)
+			{
+				if (TryGetProperty(markupNode, "Source", out var sourceNode))
+				{
+					if (sourceNode is ElementNode staticNode
+						&& staticNode.XmlType.NamespaceUri is XamlParser.X2006Uri or XamlParser.X2009Uri
+						&& staticNode.XmlType.Name is "Static" or "StaticExtension"
+						&& context.Variables.TryGetValue(staticNode, out var staticValue)
+						&& staticValue.Type.SpecialType != SpecialType.System_Object
+						&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
+						dataTypeSymbol = staticValue.Type;
+					else if (sourceNode is ElementNode valueNode)
+					{
+						if (!XDataTypeResolver.TryGetStaticResourceType(valueNode, context, out dataTypeSymbol))
+							XDataTypeResolver.TryGetConstructedValueType(valueNode, context, out dataTypeSymbol);
+					}
+				}
+				else
+					XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics);
+			}
+		}
+
+		return new CompiledBindingSource(dataTypeSymbol, ancestorTypeSymbol, isRelativeSourceType, xRefSourceType, xRefBindingContextType);
+	}
+
 	internal static bool ProvideValueForTemplateBindingExtension(ElementNode markupNode, IndentedTextWriter writer, SourceGenContext context, NodeSGExtensions.GetNodeValueDelegate? getNodeValue, out ITypeSymbol? returnType, out string value)
 	{
 		return ProvideValueForBindingExtension(markupNode, writer, context, isTemplateBinding: true, getNodeValue, out returnType, out value);
@@ -526,6 +611,12 @@ internal class KnownMarkups
 		bool bindBackErrorReported = false;
 
 		context.Variables.TryGetValue(markupNode, out ILocalValue? extVariable);
+
+		if (!isTemplateBinding && CompiledBindingMarkup.TryProvideSlimBinding(markupNode, writer, context, out var slimType, out value))
+		{
+			returnType = slimType;
+			return true;
+		}
 
 		// When the extension isn't instantiated, convert its property values once and pass them directly.
 		var inlinedValues = extVariable is InlinedBindingExtensionValue inlinedExtension
@@ -574,84 +665,30 @@ internal class KnownMarkups
 				return true;
 			}
 
-			// Determine the source type for compiled binding based on the binding's Source configuration:
-			//
-			// 1. RelativeSource with a resolvable AncestorType: use the AncestorType as the source
-			//    type. The symbol is already registered in context.Types by
-			//    ProvideValueForRelativeSourceExtension, enabling trim-safe TypedBinding generation.
-			//
-			// 2. RelativeSource without AncestorType (Self, TemplatedParent, or FindAncestor without
-			//    a type): the binding source is resolved at runtime. Using x:DataType as the source
-			//    type here would produce a compiled binding with an incorrect source type, leading to
-			//    runtime failures. Fall through to the string-based Binding path instead.
-			//
-			// 3. x:Reference: resolve the referenced element's type and compile against it.
-			//
-			// 4. No explicit source: use x:DataType if available to produce a compiled TypedBinding.
-			// isRelativeSourceType is true whenever the source type was requested, regardless of whether
-			// the type resolved successfully. This prevents a BindingPropertyNotFound diagnostic from
-			// firing on a path that was never compiled before — even when resolution fails.
-			var scope = XDataTypeResolver.GetScope(markupNode, context);
-			var hasLocalDataType = markupNode.Properties.ContainsKey(XmlName.xDataType);
-			ITypeSymbol? ancestorTypeSymbol = null;
-			bool isRelativeSourceType = false;
-			if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
-				TryGetRelativeSourceSourceType(markupNode, context, out ancestorTypeSymbol, out isRelativeSourceType);
-			if (isTemplateBinding && scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType)
-			{
-				ancestorTypeSymbol = TryGetControlTemplateTargetType(markupNode, context);
-				isRelativeSourceType = true;
-			}
-			ITypeSymbol? xRefSourceType = null;
-			ITypeSymbol? xRefBindingContextType = null;
-			if (scope.Kind == XDataTypeScopeKind.ExplicitNull)
-			{
-				// Explicit null disables all compiled-binding inference.
-			}
-			else if (hasLocalDataType)
-			{
-				var reportDiagnostics = scope.DeclarationValue is ValueNode
-					|| (scope.DeclarationValue is not null && XDataTypeResolver.IsTypeExtension(scope.DeclarationValue));
-				XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics);
-			}
-			else if (ancestorTypeSymbol is not null)
-			{
-				dataTypeSymbol = ancestorTypeSymbol;
-			}
+			var bindingSource = GetCompiledBindingSource(markupNode, context, isTemplateBinding, reportDiagnostics: true);
+			dataTypeSymbol = bindingSource.DataType;
+			var ancestorTypeSymbol = bindingSource.AncestorType;
+			var isRelativeSourceType = bindingSource.IsRelativeSourceType;
+			var xRefSourceType = bindingSource.XReferenceType;
+			var xRefBindingContextType = bindingSource.XReferenceBindingContextType;
 
-			if (scope.Kind != XDataTypeScopeKind.ExplicitNull && !hasLocalDataType
-				&& !isRelativeSourceType && !HasRelativeSourceBinding(markupNode))
+			// A leading attached property reads from a BindableObject even without an inferred source type.
+			var inferredAttachedPropertySource = false;
+			if (dataTypeSymbol is null && !isTemplateBinding
+				&& GetBindingPath(markupNode).TrimStart('.', ' ').StartsWith("(", StringComparison.Ordinal))
 			{
-				xRefSourceType = TryResolveXReferenceSourceType(markupNode, context, out xRefBindingContextType);
-				dataTypeSymbol = xRefSourceType;
-				if (dataTypeSymbol is null)
-				{
-					if (TryGetProperty(markupNode, "Source", out var sourceNode))
-					{
-						if (sourceNode is ElementNode staticNode
-							&& staticNode.XmlType.NamespaceUri is XamlParser.X2006Uri or XamlParser.X2009Uri
-							&& staticNode.XmlType.Name is "Static" or "StaticExtension"
-							&& context.Variables.TryGetValue(staticNode, out var staticValue)
-							&& staticValue.Type.SpecialType != SpecialType.System_Object
-							&& staticValue.Type.TypeKind is not (TypeKind.Dynamic or TypeKind.Error))
-							dataTypeSymbol = staticValue.Type;
-						else if (sourceNode is ElementNode valueNode)
-						{
-							if (!XDataTypeResolver.TryGetStaticResourceType(valueNode, context, out dataTypeSymbol))
-								XDataTypeResolver.TryGetConstructedValueType(valueNode, context, out dataTypeSymbol);
-						}
-					}
-					else
-						XDataTypeResolver.TryGetXDataType(markupNode, context, out dataTypeSymbol, reportDiagnostics: true);
-				}
+				dataTypeSymbol = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject");
+				inferredAttachedPropertySource = dataTypeSymbol is not null;
 			}
 
 			if (dataTypeSymbol is not null)
 			{
-				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
+				var path = GetBindingPath(markupNode);
+				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, path, extVariable, context)
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
 					InlinedValues = inlinedValues,
+					InferredAttachedPropertySource = inferredAttachedPropertySource,
 				};
 				if (compiledBindingMarkup.TryCompileBinding(dataTypeSymbol, isTemplateBinding, out string? newBindingExpression, out Diagnostic? propertyNotFoundDiagnostic) && newBindingExpression is not null)
 				{
@@ -669,9 +706,10 @@ internal class KnownMarkups
 				//   on the declared AncestorType doesn't prove the binding is broken. Also suppress
 				//   when the AncestorType itself failed to resolve (ancestorTypeSymbol == null), since
 				//   no type inference was possible.
-				// - x:Reference bindings: always suppress — they were never compiled before.
+				// - x:Reference bindings: emit only for a missing direct property on a known sealed type.
 				if (propertyNotFoundDiagnostic is not null
-					&& xRefSourceType is null
+					&& !inferredAttachedPropertySource
+					&& (xRefSourceType is null || IsMissingDirectXReferenceProperty(markupNode, xRefSourceType, path, context))
 					&& (!isRelativeSourceType || (ancestorTypeSymbol is not null && ancestorTypeSymbol.IsSealed)))
 				{
 					context.ReportDiagnostic(propertyNotFoundDiagnostic);
@@ -781,350 +819,364 @@ internal class KnownMarkups
 			value = expression;
 			return true;
 		}
+	}
 
+	static string CreateBindingFromInlinedValues(Dictionary<string, string> values, bool isTemplateBinding)
+	{
+		string Get(string name, string defaultValue) => values.TryGetValue(name, out var v) ? v : defaultValue;
 
-		static string CreateBindingFromInlinedValues(Dictionary<string, string> values, bool isTemplateBinding)
+		var source = isTemplateBinding
+			? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
+			: Get("Source", "null");
+		var expression = new StringBuilder("new global::Microsoft.Maui.Controls.Binding(")
+			.Append(Get("Path", "global::Microsoft.Maui.Controls.Binding.SelfPath")).Append(", ")
+			.Append(Get("Mode", "global::Microsoft.Maui.Controls.BindingMode.Default")).Append(", ")
+			.Append(Get("Converter", "null")).Append(", ")
+			.Append(Get("ConverterParameter", "null")).Append(", ")
+			.Append(Get("StringFormat", "null")).Append(", ")
+			.Append(source).Append(')');
+
+		var initializers = new[] { "UpdateSourceEventName", "ConverterCulture", "FallbackValue", "TargetNullValue" }
+			.Where(values.ContainsKey)
+			.Select(name => $"{name} = {values[name]}")
+			.ToList();
+		if (initializers.Count > 0)
+			expression.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
+
+		return expression.ToString();
+	}
+
+	static string GetBindingPath(ElementNode node)
+	{
+		// Try to find Path property - check both null and empty string namespaces
+		// as the namespace can vary depending on context (e.g., when x:DataType is present)
+		if (node.Properties.TryGetValue(new XmlName(null, "Path"), out var pathNode)
+			&& pathNode is ValueNode { Value: string pathValue })
 		{
-			string Get(string name, string defaultValue) => values.TryGetValue(name, out var v) ? v : defaultValue;
-
-			var source = isTemplateBinding
-				? "global::Microsoft.Maui.Controls.RelativeBindingSource.TemplatedParent"
-				: Get("Source", "null");
-			var expression = new StringBuilder("new global::Microsoft.Maui.Controls.Binding(")
-				.Append(Get("Path", "global::Microsoft.Maui.Controls.Binding.SelfPath")).Append(", ")
-				.Append(Get("Mode", "global::Microsoft.Maui.Controls.BindingMode.Default")).Append(", ")
-				.Append(Get("Converter", "null")).Append(", ")
-				.Append(Get("ConverterParameter", "null")).Append(", ")
-				.Append(Get("StringFormat", "null")).Append(", ")
-				.Append(source).Append(')');
-
-			var initializers = new[] { "UpdateSourceEventName", "ConverterCulture", "FallbackValue", "TargetNullValue" }
-				.Where(values.ContainsKey)
-				.Select(name => $"{name} = {values[name]}")
-				.ToList();
-			if (initializers.Count > 0)
-				expression.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
-
-			return expression.ToString();
+			return pathValue;
 		}
-
-		static string GetBindingPath(ElementNode node)
+		else if (node.Properties.TryGetValue(new XmlName("", "Path"), out pathNode)
+			&& pathNode is ValueNode { Value: string pathValue2 })
 		{
-			// Try to find Path property - check both null and empty string namespaces
-			// as the namespace can vary depending on context (e.g., when x:DataType is present)
-			if (node.Properties.TryGetValue(new XmlName(null, "Path"), out var pathNode)
-				&& pathNode is ValueNode { Value: string pathValue })
-			{
-				return pathValue;
-			}
-			else if (node.Properties.TryGetValue(new XmlName("", "Path"), out pathNode)
-				&& pathNode is ValueNode { Value: string pathValue2 })
-			{
-				return pathValue2;
-			}
-			else if (node.CollectionItems.Count == 1
-				&& node.CollectionItems[0] is ValueNode { Value: string singleCollectionItemValue })
-			{
-				return singleCollectionItemValue;
-			}
-			else
-			{
-				// no path
-				// TODO report diagnostic
-				return ".";
-			}
+			return pathValue2;
 		}
-
-		// Checks if the binding has a Source property set to RelativeSource.
-		// When a binding uses RelativeSource, the source type is determined at runtime,
-		// so we should NOT compile the binding using x:DataType.
-		static bool HasRelativeSourceBinding(ElementNode bindingNode)
+		else if (node.CollectionItems.Count == 1
+			&& node.CollectionItems[0] is ValueNode { Value: string singleCollectionItemValue })
 		{
-			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
-				return false;
+			return singleCollectionItemValue;
+		}
+		else
+		{
+			return ".";
+		}
+	}
 
-			if (sourceNode is ElementNode sourceElementNode)
-			{
-				return sourceElementNode.XmlType.Name is "RelativeSourceExtension"
-					or "RelativeSource";
-			}
-
+	// Checks if the binding has a Source property set to RelativeSource.
+	// When a binding uses RelativeSource, the source type is determined at runtime,
+	// so we should NOT compile the binding using x:DataType.
+	static bool HasRelativeSourceBinding(ElementNode bindingNode)
+	{
+		if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
 			return false;
+
+		if (sourceNode is ElementNode sourceElementNode)
+		{
+			return sourceElementNode.XmlType.Name is "RelativeSourceExtension"
+				or "RelativeSource";
 		}
 
-		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
-		// by walking namescopes (same logic as ProvideValueForReferenceExtension).
-		// Returns null if Source is not an x:Reference or the name cannot be resolved.
-		static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? bindingContextType)
-		{
-			bindingContextType = null;
-			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
-				return null;
+		return false;
+	}
 
-			if (sourceNode is not ElementNode refNode)
-				return null;
+	static bool IsMissingDirectXReferenceProperty(ElementNode binding, ITypeSymbol sourceType, string path, SourceGenContext context)
+	{
+		var propertyName = path.Trim();
+		if (!sourceType.IsSealed
+			|| !sourceType.Locations.Any(static location => location.IsInMetadata)
+			|| !SyntaxFacts.IsValidIdentifier(propertyName)
+			|| !TryGetMarkupProperty(binding, "Source", out var sourceNode)
+			|| sourceNode is not ElementNode { XmlType.NamespaceUri: XamlParser.X2006Uri or XamlParser.X2009Uri })
+			return false;
 
-			if (refNode.XmlType.Name is not "ReferenceExtension" and not "Reference")
-				return null;
+		// Runtime binding can use custom reflection; a write-only property can also be valid.
+		var reflectableType = context.Compilation.GetTypeByMetadataName("System.Reflection.IReflectableType");
+		return reflectableType is not null
+			&& !sourceType.Implements(reflectableType)
+			&& !sourceType.GetAllProperties(propertyName, context).Any();
+	}
 
-			// Extract the Name from the x:Reference markup
-			if (!TryGetMarkupProperty(refNode, "Name", out INode? refNameNode))
-			{
-				refNameNode = refNode.CollectionItems.Count > 0 ? refNode.CollectionItems[0] : null;
-			}
-
-			if (refNameNode is not ValueNode vn || vn.Value is not string name)
-				return null;
-
-			// Walk namescopes to find the referenced element's type
-			ElementNode? node = bindingNode;
-			var currentContext = context;
-			while (currentContext is not null && node is not null)
-			{
-				while (currentContext is not null && !currentContext.Scopes.ContainsKey(node))
-					currentContext = currentContext.ParentContext;
-				if (currentContext is null)
-					break;
-				var namescope = currentContext.Scopes[node];
-				if (namescope.namesInScope != null && namescope.namesInScope.ContainsKey(name))
-				{
-					if (FindNamedElementInEnclosingNamescopes(node, name) is ElementNode referencedNode)
-						bindingContextType = TryGetBindingContextType(referencedNode, context);
-					return namescope.namesInScope[name].Type;
-				}
-				node = GetParentElement(node);
-			}
-
-			return null;
-		}
-
-		// The x:DataType describing the referenced element's BindingContext. Only trusted when the element
-		// declares x:DataType itself, or inherits it without overriding BindingContext.
-		static ITypeSymbol? TryGetBindingContextType(ElementNode referencedNode, SourceGenContext context)
-		{
-			var scope = XDataTypeResolver.GetScope(referencedNode, context);
-			if (scope.Kind != XDataTypeScopeKind.Resolved || scope.CrossedTemplateBoundary)
-				return null;
-
-			for (var current = referencedNode; current is not null && current != scope.Declaration; current = GetParentElement(current))
-			{
-				if (current.Properties.ContainsKey(new XmlName("", "BindingContext"))
-					|| current.Properties.ContainsKey(new XmlName(null, "BindingContext"))
-					|| current.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "BindingContext")))
-					return null;
-			}
-			return scope.Type;
-		}
-
-		static ElementNode? FindNamedElementInEnclosingNamescopes(ElementNode node, string name)
-		{
-			for (ElementNode? current = node; current is not null; current = GetParentElement(current))
-			{
-				current = GetNamescopeRoot(current);
-				if (FindNamedElement(current, name) is ElementNode found)
-					return found;
-			}
-			return null;
-		}
-
-		static ElementNode GetNamescopeRoot(ElementNode node)
-		{
-			while (node.XmlType.Name is not ("DataTemplate" or "ControlTemplate") && GetParentElement(node) is ElementNode parent)
-				node = parent;
-			return node;
-		}
-
-		// Finds the element with the given x:Name in the namescope rooted at scopeNode, without entering nested templates.
-		static ElementNode? FindNamedElement(ElementNode scopeNode, string name)
-		{
-			var stack = new Stack<ElementNode>();
-			stack.Push(scopeNode);
-			while (stack.Count > 0)
-			{
-				var current = stack.Pop();
-				if (current.Properties.TryGetValue(XmlName.xName, out var nameNode) && nameNode is ValueNode { Value: string n } && n == name)
-					return current;
-
-				foreach (var child in current.Properties.Values.Concat(current.CollectionItems))
-					PushElements(child, stack, scopeNode);
-			}
+	// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
+	// by walking namescopes (same logic as ProvideValueForReferenceExtension).
+	// Returns null if Source is not an x:Reference or the name cannot be resolved.
+	static ITypeSymbol? TryResolveXReferenceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? bindingContextType)
+	{
+		bindingContextType = null;
+		if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
 			return null;
 
-			static void PushElements(INode child, Stack<ElementNode> stack, ElementNode scopeNode)
-			{
-				if (child is ListNode list)
-				{
-					foreach (var item in list.CollectionItems)
-						PushElements(item, stack, scopeNode);
-				}
-				else if (child is ElementNode element
-					&& element.XmlType.Name is not ("DataTemplate" or "ControlTemplate"))
-				{
-					stack.Push(element);
-				}
-			}
+		if (sourceNode is not ElementNode refNode)
+			return null;
+
+		if (refNode.XmlType.Name is not "ReferenceExtension" and not "Reference")
+			return null;
+
+		// Extract the Name from the x:Reference markup
+		if (!TryGetMarkupProperty(refNode, "Name", out INode? refNameNode))
+		{
+			refNameNode = refNode.CollectionItems.Count > 0 ? refNode.CollectionItems[0] : null;
 		}
 
-		// Checks if the binding has a Source property that is a RelativeSource extension
-		// with a resolvable AncestorType. If so, returns the already-resolved AncestorType
-		// symbol from context.Types (populated earlier by ProvideValueForRelativeSourceExtension).
-		// This allows AncestorType bindings to use the compiled (trim-safe) TypedBinding path.
-		//
-		// Ordering guarantee: RelativeSourceExtension is registered in GetKnownEarlyMarkupExtensions
-		// and BindingExtension in GetKnownLateMarkupExtensions (see NodeSGExtensions.cs). Early markup
-		// extensions are always resolved before late ones, so context.Types is guaranteed to already
-		// contain the AncestorType symbol (if resolvable) by the time this method runs — no re-resolution
-		// or ordering fallback is needed here.
-		static bool TryGetRelativeSourceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? sourceType, out bool hasRelativeSourceType)
+		if (refNameNode is not ValueNode vn || vn.Value is not string name)
+			return null;
+
+		// Walk namescopes to find the referenced element's type
+		ElementNode? node = bindingNode;
+		var currentContext = context;
+		while (currentContext is not null && node is not null)
 		{
-			sourceType = null;
-			hasRelativeSourceType = false;
-
-			if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
-				return false;
-
-			if (sourceNode is not ElementNode relativeSourceNode
-				|| (relativeSourceNode.XmlType.Name != "RelativeSourceExtension"
-					&& relativeSourceNode.XmlType.Name != "RelativeSource"))
-				return false;
-
-			if (!relativeSourceNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var relativeType)
-				|| relativeType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.RelativeSourceExtension")
-				return false;
-
-			var mode = context.RelativeSourceModes.TryGetValue(relativeSourceNode, out var resolvedMode)
-				? resolvedMode
-				: GetStringProperty(relativeSourceNode, "Mode");
-
-			if (TryGetProperty(relativeSourceNode, "AncestorType", out var ancestorTypeNode))
+			while (currentContext is not null && !currentContext.Scopes.ContainsKey(node))
+				currentContext = currentContext.ParentContext;
+			if (currentContext is null)
+				break;
+			var namescope = currentContext.Scopes[node];
+			if (namescope.namesInScope != null && namescope.namesInScope.ContainsKey(name))
 			{
-				// Don't fall back to inherited x:DataType even when AncestorType fails to resolve.
-				hasRelativeSourceType = true;
-				if (ancestorTypeNode is null)
-					return false;
-				return TryResolveTypeNode(ancestorTypeNode!, relativeSourceNode, context, out sourceType);
+				if (FindNamedElementInEnclosingNamescopes(node, name) is ElementNode referencedNode)
+					bindingContextType = TryGetBindingContextType(referencedNode, context);
+				return namescope.namesInScope[name].Type;
 			}
+			node = GetParentElement(node);
+		}
 
-			if (string.Equals(mode, "Self", StringComparison.Ordinal))
+		return null;
+	}
+
+	// The x:DataType describing the referenced element's BindingContext. Only trusted when the element
+	// declares x:DataType itself, or inherits it without overriding BindingContext.
+	static ITypeSymbol? TryGetBindingContextType(ElementNode referencedNode, SourceGenContext context)
+	{
+		var scope = XDataTypeResolver.GetScope(referencedNode, context);
+		if (scope.Kind != XDataTypeScopeKind.Resolved || scope.CrossedTemplateBoundary)
+			return null;
+
+		for (var current = referencedNode; current is not null && current != scope.Declaration; current = GetParentElement(current))
+		{
+			if (current.Properties.ContainsKey(new XmlName("", "BindingContext"))
+				|| current.Properties.ContainsKey(new XmlName(null, "BindingContext"))
+				|| current.Properties.ContainsKey(new XmlName(XamlParser.MauiUri, "BindingContext")))
+				return null;
+		}
+		return scope.Type;
+	}
+
+	static ElementNode? FindNamedElementInEnclosingNamescopes(ElementNode node, string name)
+	{
+		for (ElementNode? current = node; current is not null; current = GetParentElement(current))
+		{
+			current = GetNamescopeRoot(current);
+			if (FindNamedElement(current, name) is ElementNode found)
+				return found;
+		}
+		return null;
+	}
+
+	static ElementNode GetNamescopeRoot(ElementNode node)
+	{
+		while (node.XmlType.Name is not ("DataTemplate" or "ControlTemplate") && GetParentElement(node) is ElementNode parent)
+			node = parent;
+		return node;
+	}
+
+	// Finds the element with the given x:Name in the namescope rooted at scopeNode, without entering nested templates.
+	static ElementNode? FindNamedElement(ElementNode scopeNode, string name)
+	{
+		var stack = new Stack<ElementNode>();
+		stack.Push(scopeNode);
+		while (stack.Count > 0)
+		{
+			var current = stack.Pop();
+			if (current.Properties.TryGetValue(XmlName.xName, out var nameNode) && nameNode is ValueNode { Value: string n } && n == name)
+				return current;
+
+			foreach (var child in current.Properties.Values.Concat(current.CollectionItems))
+				PushElements(child, stack, scopeNode);
+		}
+		return null;
+
+		static void PushElements(INode child, Stack<ElementNode> stack, ElementNode scopeNode)
+		{
+			if (child is ListNode list)
 			{
-				hasRelativeSourceType = true;
-				var target = GetBindingTargetElement(bindingNode);
-				if (target is not null && target.XmlType.Name is not ("Setter" or "Style")
-					&& target.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var targetType))
-				{
-					sourceType = targetType;
-					return sourceType is not null;
-				}
-
-				return false;
+				foreach (var item in list.CollectionItems)
+					PushElements(item, stack, scopeNode);
 			}
-
-			if (string.Equals(mode, "TemplatedParent", StringComparison.Ordinal))
+			else if (child is ElementNode element
+				&& element.XmlType.Name is not ("DataTemplate" or "ControlTemplate"))
 			{
-				hasRelativeSourceType = true;
-				sourceType = TryGetControlTemplateTargetType(bindingNode, context);
+				stack.Push(element);
+			}
+		}
+	}
+
+	// Checks if the binding has a Source property that is a RelativeSource extension
+	// with a resolvable AncestorType. If so, returns the already-resolved AncestorType
+	// symbol from context.Types (populated earlier by ProvideValueForRelativeSourceExtension).
+	// This allows AncestorType bindings to use the compiled (trim-safe) TypedBinding path.
+	//
+	// Ordering guarantee: RelativeSourceExtension is registered in GetKnownEarlyMarkupExtensions
+	// and BindingExtension in GetKnownLateMarkupExtensions (see NodeSGExtensions.cs). Early markup
+	// extensions are always resolved before late ones, so context.Types is guaranteed to already
+	// contain the AncestorType symbol (if resolvable) by the time this method runs — no re-resolution
+	// or ordering fallback is needed here.
+	static bool TryGetRelativeSourceSourceType(ElementNode bindingNode, SourceGenContext context, out ITypeSymbol? sourceType, out bool hasRelativeSourceType)
+	{
+		sourceType = null;
+		hasRelativeSourceType = false;
+
+		if (!TryGetProperty(bindingNode, "Source", out var sourceNode))
+			return false;
+
+		if (sourceNode is not ElementNode relativeSourceNode
+			|| (relativeSourceNode.XmlType.Name != "RelativeSourceExtension"
+				&& relativeSourceNode.XmlType.Name != "RelativeSource"))
+			return false;
+
+		if (!relativeSourceNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var relativeType)
+			|| relativeType?.ToFQDisplayString() != "global::Microsoft.Maui.Controls.Xaml.RelativeSourceExtension")
+			return false;
+
+		var mode = context.RelativeSourceModes.TryGetValue(relativeSourceNode, out var resolvedMode)
+			? resolvedMode
+			: GetStringProperty(relativeSourceNode, "Mode");
+
+		if (TryGetProperty(relativeSourceNode, "AncestorType", out var ancestorTypeNode))
+		{
+			// Don't fall back to inherited x:DataType even when AncestorType fails to resolve.
+			hasRelativeSourceType = true;
+			if (ancestorTypeNode is null)
+				return false;
+			return TryResolveTypeNode(ancestorTypeNode!, relativeSourceNode, context, out sourceType);
+		}
+
+		if (string.Equals(mode, "Self", StringComparison.Ordinal))
+		{
+			hasRelativeSourceType = true;
+			var target = GetBindingTargetElement(bindingNode);
+			if (target is not null && target.XmlType.Name is not ("Setter" or "Style")
+				&& target.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var targetType))
+			{
+				sourceType = targetType;
 				return sourceType is not null;
 			}
 
 			return false;
 		}
 
-		static string? GetStringProperty(ElementNode node, string propertyName)
+		if (string.Equals(mode, "TemplatedParent", StringComparison.Ordinal))
 		{
-			if (TryGetProperty(node, propertyName, out var value))
-				return (value as ValueNode)?.Value as string;
-
-			// The shorthand forms {RelativeSource Self} and {RelativeSource TemplatedParent}
-			// store the content-property value in CollectionItems rather than a Mode property.
-			if (propertyName == "Mode" && node.CollectionItems.Count == 1)
-				return (node.CollectionItems[0] as ValueNode)?.Value as string;
-
-			return null;
+			hasRelativeSourceType = true;
+			sourceType = TryGetControlTemplateTargetType(bindingNode, context);
+			return sourceType is not null;
 		}
 
-		static bool TryGetProperty(ElementNode node, string propertyName, out INode? value)
+		return false;
+	}
+
+	static string? GetStringProperty(ElementNode node, string propertyName)
+	{
+		if (TryGetProperty(node, propertyName, out var value))
+			return (value as ValueNode)?.Value as string;
+
+		// The shorthand forms {RelativeSource Self} and {RelativeSource TemplatedParent}
+		// store the content-property value in CollectionItems rather than a Mode property.
+		if (propertyName == "Mode" && node.CollectionItems.Count == 1)
+			return (node.CollectionItems[0] as ValueNode)?.Value as string;
+
+		return null;
+	}
+
+	static bool TryGetProperty(ElementNode node, string propertyName, out INode? value)
+	{
+		if (!node.Properties.TryGetValue(new XmlName("", propertyName), out value)
+			&& !node.Properties.TryGetValue(new XmlName(null, propertyName), out value)
+			&& !node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, propertyName), out value))
+			return false;
+		return value is not null;
+	}
+
+	/// <summary>
+	/// Returns the element that RelativeSource Self resolves to at runtime, or null when it
+	/// can't be determined. MultiBinding children use the element owning the MultiBinding, and
+	/// DataTrigger/BindingCondition bindings are cloned onto the element owning the trigger.
+	/// </summary>
+	static ElementNode? GetBindingTargetElement(ElementNode bindingNode)
+	{
+		var target = GetParentElement(bindingNode);
+		while (target is not null && target.XmlType.Name is "Binding" or "BindingExtension" or "MultiBinding")
+			target = GetParentElement(target);
+
+		if (target?.XmlType.Name == "BindingCondition")
 		{
-			if (!node.Properties.TryGetValue(new XmlName("", propertyName), out value)
-				&& !node.Properties.TryGetValue(new XmlName(null, propertyName), out value)
-				&& !node.Properties.TryGetValue(new XmlName(XamlParser.MauiUri, propertyName), out value))
-				return false;
-			return value is not null;
-		}
-
-		/// <summary>
-		/// Returns the element that RelativeSource Self resolves to at runtime, or null when it
-		/// can't be determined. MultiBinding children use the element owning the MultiBinding, and
-		/// DataTrigger/BindingCondition bindings are cloned onto the element owning the trigger.
-		/// </summary>
-		static ElementNode? GetBindingTargetElement(ElementNode bindingNode)
-		{
-			var target = GetParentElement(bindingNode);
-			while (target is not null && target.XmlType.Name is "Binding" or "BindingExtension" or "MultiBinding")
-				target = GetParentElement(target);
-
-			if (target?.XmlType.Name == "BindingCondition")
-			{
-				target = GetParentElement(target);
-				if (target?.XmlType.Name != "MultiTrigger")
-					return null;
-			}
-			else if (target?.XmlType.Name != "DataTrigger")
-				return target;
-
-			// Only triggers declared in an element's own Triggers collection have a known target.
-			// Style triggers can be applied to any element.
-			var owner = GetParentElement(target);
-			if (owner is null || owner.XmlType.Name == "Style")
+			target = GetParentElement(target);
+			if (target?.XmlType.Name != "MultiTrigger")
 				return null;
-			foreach (var property in owner.Properties)
-			{
-				if (property.Key.LocalName != "Triggers")
-					continue;
-				if (property.Value == target
-					|| (property.Value is ListNode list && list.CollectionItems.Contains(target)))
-					return owner;
-			}
+		}
+		else if (target?.XmlType.Name != "DataTrigger")
+			return target;
+
+		// Only triggers declared in an element's own Triggers collection have a known target.
+		// Style triggers can be applied to any element.
+		var owner = GetParentElement(target);
+		if (owner is null || owner.XmlType.Name == "Style")
 			return null;
-		}
-
-		static ITypeSymbol? TryGetControlTemplateTargetType(ElementNode node, SourceGenContext context)
+		foreach (var property in owner.Properties)
 		{
-			for (var current = GetParentElement(node); current is not null; current = GetParentElement(current))
-			{
-				if (current.XmlType.Name != "ControlTemplate")
-					continue;
-
-				if (!TryGetProperty(current, "TargetType", out var targetTypeNode))
-					return null;
-
-				return TryResolveTypeNode(targetTypeNode!, current, context, out var targetType)
-					? targetType
-					: null;
-			}
-
-			return null;
+			if (property.Key.LocalName != "Triggers")
+				continue;
+			if (property.Value == target
+				|| (property.Value is ListNode list && list.CollectionItems.Contains(target)))
+				return owner;
 		}
+		return null;
+	}
 
-		static bool TryResolveTypeNode(INode typeNode, ElementNode scopeNode, SourceGenContext context, out ITypeSymbol? type)
+	static ITypeSymbol? TryGetControlTemplateTargetType(ElementNode node, SourceGenContext context)
+	{
+		for (var current = GetParentElement(node); current is not null; current = GetParentElement(current))
 		{
-			if (context.Types.TryGetValue(typeNode, out type))
-				return type is not null;
+			if (current.XmlType.Name != "ControlTemplate")
+				continue;
 
-			if (typeNode is ValueNode { Value: string typeName })
-			{
-				type = XmlTypeExtensions.GetTypeSymbol(typeName, context, scopeNode);
-				return type is not null;
-			}
+			if (!TryGetProperty(current, "TargetType", out var targetTypeNode))
+				return null;
 
-			return XDataTypeResolver.TryResolveXDataTypeNode(
-				typeNode,
-				scopeNode,
-				context.Compilation,
-				context.XmlnsCache,
-				context.TypeCache,
-				context,
-				out type);
+			return TryResolveTypeNode(targetTypeNode!, current, context, out var targetType)
+				? targetType
+				: null;
 		}
+
+		return null;
+	}
+
+	static bool TryResolveTypeNode(INode typeNode, ElementNode scopeNode, SourceGenContext context, out ITypeSymbol? type)
+	{
+		if (context.Types.TryGetValue(typeNode, out type))
+			return type is not null;
+
+		if (typeNode is ValueNode { Value: string typeName })
+		{
+			type = XmlTypeExtensions.GetTypeSymbol(typeName, context, scopeNode);
+			return type is not null;
+		}
+
+		return XDataTypeResolver.TryResolveXDataTypeNode(
+			typeNode,
+			scopeNode,
+			context.Compilation,
+			context.XmlnsCache,
+			context.TypeCache,
+			context,
+			out type);
 	}
 
 	static ElementNode? GetParentElement(INode node)
@@ -1205,8 +1257,7 @@ internal class KnownMarkups
 			node = GetParentElement(node);
 		}
 
-		//TODO report diagnostic
-		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"ReferenceExtension: Name '{name}' not found in any NameScope"));
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.AdditionalText.Path, (IXmlLineInfo)refNameNode, name ?? string.Empty), $"ReferenceExtension: Name '{name}' not found in any NameScope"));
 		value = string.Empty;
 		return false; // or throw an exception?
 	}
@@ -1217,9 +1268,9 @@ internal class KnownMarkups
 	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
 	/// </summary>
 	/// <remarks>
-	/// Only <c>{StaticResource}</c> with a literal key and <c>{x:Null}</c> values qualify: neither runs user
-	/// code that could observe the extension as its service target, and neither is a value that a type
-	/// converter or an expression evaluates. Every other value keeps the extension.
+	/// Only <c>{StaticResource}</c> with a literal key, <c>{x:Null}</c>, and literals converted
+	/// entirely at build time qualify. Keep the extension if any value could run user code that
+	/// observes it as its service target.
 	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
 	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
 	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
@@ -1235,25 +1286,30 @@ internal class KnownMarkups
 			|| node.CollectionItems.Count > 1)
 			return false;
 
+		(ITypeSymbol type, ITypeSymbol? converter)? literalTarget = null;
 		var hasValue = false;
 		foreach (var property in node.Properties)
 		{
 			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
 				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
-				|| !IsResourceOrNull(property.Value))
+				|| !CanElideValue(property.Value))
 				return false;
 			hasValue = true;
 		}
 		if (node.CollectionItems.Count == 1)
 		{
-			if (!IsResourceOrNull(node.CollectionItems[0]))
+			if (!CanElideValue(node.CollectionItems[0]))
 				return false;
 			hasValue = true;
 		}
 		return hasValue;
 
-		bool IsResourceOrNull(INode value)
+		bool CanElideValue(INode value)
 		{
+			if (value is ValueNode { Value: string literal })
+				return (literalTarget ??= GetAppThemeBindingLiteralTarget(node, context)) is { } target
+					&& NodeSGExtensions.CanCompileLiteral(literal, target.type, target.converter, context);
+
 			if (value is not ElementNode element
 				|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var valueType)
 				|| valueType is null)
@@ -1262,6 +1318,65 @@ internal class KnownMarkups
 				return element.Properties.Count == 0 && element.CollectionItems.Count == 0;
 			return TryGetDeferredStaticResourceExtension(element, valueType, context, out _);
 		}
+	}
+
+	static (ITypeSymbol type, ITypeSymbol? converter)? GetAppThemeBindingLiteralTarget(ElementNode node, SourceGenContext context)
+	{
+		if (node.Parent is not ElementNode parent)
+			return null;
+
+		// Values are created bottom-up, so the parent local usually isn't available yet.
+		// A factory can return a different type, whose property may have a custom converter.
+		ITypeSymbol parentType;
+		if (context.Variables.TryGetValue(parent, out var parentVar))
+			parentType = parentVar.Type;
+		else if (parent is RootNode)
+			parentType = context.RootType;
+		else
+		{
+			if (parent.Properties.ContainsKey(XmlName.xFactoryMethod)
+				|| !parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var declaredType)
+				|| declaredType is null)
+				return null;
+			parentType = declaredType;
+		}
+
+		// Don't infer a target from the declaration of a markup extension or other value provider.
+		var isSetter = parentType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Setter"), SymbolEqualityComparer.Default);
+		if (!isSetter
+			&& (!parentType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject")!, context)
+				|| parentType.IsValueProvider(context, out _, out _, out _, out _)))
+			return null;
+
+		var (bindableProperty, propertyType) = GetAppThemeBindingTarget(node, parentType, context);
+		if (bindableProperty is not null)
+			return bindableProperty.GetBPTypeAndConverter(context);
+
+		// If the setter target isn't known yet, Setter.Value's object type says nothing about its converter.
+		return !isSetter && propertyType is not null ? (propertyType, NodeSGExtensions.GetTypeConverter(propertyType)) : null;
+	}
+
+	static (IFieldSymbol? bindableProperty, ITypeSymbol? propertyType) GetAppThemeBindingTarget(
+		ElementNode node, ITypeSymbol parentType, SourceGenContext context, IXmlLineInfo? lineInfo = null)
+	{
+		if (!node.TryGetPropertyName(node.Parent, out var propertyName))
+			return default;
+
+		var localName = propertyName.LocalName;
+		IFieldSymbol? bindableProperty;
+		if (node.Parent is ElementNode setter && setter.XmlType.IsOfAnyType("Setter")
+			&& localName == "Value"
+			&& setter.Properties.TryGetValue("Property", out var setterPropertyNode)
+			&& setterPropertyNode is ValueNode bindablePropertyNode)
+		{
+			bindableProperty = bindablePropertyNode.GetBindableProperty(context);
+		}
+		else
+		{
+			bindableProperty = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, lineInfo);
+		}
+
+		return (bindableProperty, parentType.GetAllProperties(localName, context).FirstOrDefault()?.Type);
 	}
 
 	/// <summary>
@@ -1289,30 +1404,9 @@ internal class KnownMarkups
 		}
 
 		// Get the target property type for type conversion
-		ITypeSymbol? propertyType = null;
-		IFieldSymbol? bpFieldSymbol = null;
-		if (node.TryGetPropertyName(node.Parent, out XmlName propertyName) && context.Variables.TryGetValue(node.Parent, out ILocalValue parentVar))
-		{
-			var localName = propertyName.LocalName;
-			if (node.Parent is ElementNode setter && setter.XmlType.IsOfAnyType("Setter")
-				&& localName == "Value"
-				&& setter.Properties.TryGetValue("Property", out var setterPropertyNode)
-				&& setterPropertyNode is ValueNode bindablePropertyNode)
-			{
-				bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
-			}
-			else
-			{
-				bpFieldSymbol = parentVar.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, node as IXmlLineInfo);
-			}
-			var propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault();
-			var typeandconverter = bpFieldSymbol?.GetBPTypeAndConverter(context);
-			propertyType = typeandconverter?.type ?? propertySymbol?.Type;
-		}
-
-		// Default to object if we can't determine property type
-		if (propertyType is null)
-			propertyType = context.Compilation.ObjectType;
+		var parentVar = node.Parent is { } parent && context.Variables.TryGetValue(parent, out var pv) ? pv : null;
+		var (bpFieldSymbol, clrPropertyType) = parentVar is null ? default : GetAppThemeBindingTarget(node, parentVar.Type, context, node);
+		var propertyType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? clrPropertyType ?? context.Compilation.ObjectType;
 
 		// Helper to get value from node - handles both ValueNode (direct conversion) and ElementNode (via getNodeValue)
 		string? GetNodeValueString(INode? targetNode)
@@ -1324,11 +1418,8 @@ internal class KnownMarkups
 			{
 				// For ValueNode, convert directly using the property type
 				if (bpFieldSymbol is not null)
-					return vn.ConvertTo(bpFieldSymbol, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
-				else if (propertyType is not null)
-					return vn.ConvertTo(propertyType, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
-				else
-					return NodeSGExtensions.ValueForLanguagePrimitive(vn.Value as string ?? string.Empty, context.Compilation.ObjectType, context, vn);
+					return vn.ConvertTo(bpFieldSymbol, writer, context, parentVar);
+				return vn.ConvertTo(propertyType, writer, context, parentVar);
 			}
 			else if (targetNode is ElementNode)
 			{
@@ -1553,6 +1644,37 @@ internal class KnownMarkups
 			return false;
 
 		accessor = $"new {extensionType!.ToFQDisplayString()} {{ Key = {SymbolDisplay.FormatLiteral(key, true)} }}";
+		return true;
+	}
+
+	/// <summary>
+	/// Returns the shared instance (<c>ConverterHelper.GetInstance&lt;T&gt;()</c>) of a converter element that is the
+	/// <c>Converter</c> of a binding and sets nothing, such as <c>&lt;Binding.Converter&gt;&lt;local:MyConverter /&gt;&lt;/Binding.Converter&gt;</c>
+	/// or <c>Converter={local:MyConverter}</c>, instead of creating a converter for every binding. This assumes that such a
+	/// converter has no state, so its instances are interchangeable; a converter that sets a property, has a name or is a
+	/// resource keeps its own instance.
+	/// </summary>
+	internal static bool TryGetSharedConverter(ElementNode node, ITypeSymbol type, SourceGenContext context, out string accessor)
+	{
+		accessor = string.Empty;
+		var compilation = context.Compilation;
+		if (context.ProjectItem.EnableIncrementalHotReload
+			|| node.Properties.Count > 0 || node.CollectionItems.Count > 0
+			|| node.Parent is not ElementNode parent
+			|| !parent.Properties.Any(property => property.Key.LocalName == "Converter" && ReferenceEquals(property.Value, node))
+			|| !parent.XmlType.TryResolveTypeSymbol(null, compilation, context.XmlnsCache, context.TypeCache, out var parentType)
+			|| !SymbolEqualityComparer.Default.Equals(parentType, compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
+			|| compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.ConverterHelper") is null
+			|| compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IValueConverter") is not { } converterInterface
+			|| type is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false } converterType
+			|| !converterType.AllInterfaces.Contains(converterInterface, SymbolEqualityComparer.Default)
+			|| !converterType.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public)
+			|| converterType.GetMembers().Any(member => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+			|| !compilation.IsSymbolAccessibleWithin(converterType, compilation.Assembly)
+			|| converterType.IsValueProvider(context, out _, out _, out _, out _))
+			return false;
+
+		accessor = $"global::Microsoft.Maui.Controls.Internals.ConverterHelper.GetInstance<{converterType.ToFQDisplayString()}>()";
 		return true;
 	}
 

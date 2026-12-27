@@ -75,6 +75,72 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SpanRegionIsCalculatedWhenGestureIsAddedAfterLayout()
+		{
+			SetupBuilder();
+
+			var tapped = new Span { Text = "Tap here" };
+			var label = new Label
+			{
+				WidthRequest = 200,
+				FormattedText = new FormattedString { Spans = { new Span { Text = "Text " }, tapped } },
+			};
+			var layout = new VerticalStackLayout { label };
+
+			await AttachAndRun(layout, async (handler) =>
+			{
+				await AssertHelpers.AssertEventually(() => label.Width > 0);
+				Assert.Equal(default, ((ISpatialElement)tapped).Region);
+
+				tapped.GestureRecognizers.Add(new TapGestureRecognizer());
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)tapped).Region.Equals(default(Region)));
+
+				// A new span with a gesture recognizer is laid out with the new text
+				var added = new Span { Text = " more", GestureRecognizers = { new TapGestureRecognizer() } };
+				tapped.GestureRecognizers.Clear();
+				label.FormattedText.Spans.Add(added);
+
+				await AssertHelpers.AssertEventually(() => !((ISpatialElement)added).Region.Equals(default(Region)));
+			});
+		}
+
+		[Fact]
+		public async Task SpanRegionIsClearedWhenSpanTextBecomesEmpty()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var tappable = new Span { Text = "link", GestureRecognizers = { new TapGestureRecognizer() } };
+				var label = new Label
+				{
+					TextTransform = TextTransform.Uppercase,
+					FormattedText = new FormattedString { Spans = { new Span { Text = "Prefix \U0001F4A1 " }, tappable } },
+				};
+				var textView = CreateHandler<LabelHandler>(label).PlatformView;
+
+				LayoutText();
+				var linkOffset = textView.Text!.IndexOf("LINK", StringComparison.Ordinal);
+				Assert.True(linkOffset >= 0);
+				var layout = textView.Layout!;
+				var point = new Point(layout.GetPrimaryHorizontal(linkOffset + 2), (layout.GetLineTop(0) + layout.GetLineTop(1)) / 2.0);
+				Assert.True(((ISpatialElement)tappable).Region.Deflate().Contains(point));
+
+				tappable.Text = string.Empty;
+				LayoutText();
+				Assert.DoesNotContain(tappable, label.GetChildElements(point));
+
+				void LayoutText()
+				{
+					const int width = 400;
+					textView.RequestLayout();
+					textView.Measure(global::Android.Views.View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+						global::Android.Views.View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+					textView.Layout(0, 0, width, textView.MeasuredHeight);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NativeLayoutTextGuardPreservesExternalMeasureSubscribers()
 		{
 			await InvokeOnMainThreadAsync(() =>

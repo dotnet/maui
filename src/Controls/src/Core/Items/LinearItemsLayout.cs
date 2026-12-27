@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls
 		internal static readonly LinearItemsLayout CarouselDefault = CreateCarouselHorizontalDefault();
 
 		/// <summary>Bindable property for <see cref="ItemSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ItemSpacingProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ItemSpacing), typeof(LinearItemsLayout), default(double),
 				validateValue: (bindable, value) => value >= 0);

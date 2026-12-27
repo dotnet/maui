@@ -25,7 +25,19 @@ namespace Microsoft.Maui.Controls
 		static void RemapForControlsOnce()
 		{
 			CheckBoxHandler.Mapper.ReplaceMappingForControls<ICheckBox, ICheckBoxHandler>(nameof(Color), MapColor);
+#if ANDROID
+			CheckBoxHandler.Mapper.ReplaceMappingForControls<CheckBox, ICheckBoxHandler>(nameof(ICheckBox.Foreground), MapForeground);
+#endif
 		}
+
+#if ANDROID
+		// Foreground wraps Color in a new SolidPaint on every read; pass the color straight through.
+		static void MapForeground(ICheckBoxHandler handler, CheckBox checkBox)
+		{
+			if (handler?.PlatformView is { } platformView)
+				global::Microsoft.Maui.Platform.CheckBoxExtensions.UpdateCheckBoxColor(platformView, checkBox.Color);
+		}
+#endif
 
 		internal static void MapColor(ICheckBoxHandler handler, ICheckBox view)
 		{

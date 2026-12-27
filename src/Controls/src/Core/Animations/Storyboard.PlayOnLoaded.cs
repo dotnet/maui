@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.Animations
 		/// </summary>
 		/// <remarks>The trim-safe replacement for <c>&lt;EventTrigger Event="Loaded"&gt;</c>, which resolves its event
 		/// by reflection.</remarks>
+		[BindableProperty<Storyboard>]
 		public static readonly BindableProperty PlayOnLoadedProperty =
 			BindableProperty<Storyboard?>.CreateCompatible("PlayOnLoaded", typeof(Storyboard), null, propertyChanged: OnPlayOnLoadedChanged);
 

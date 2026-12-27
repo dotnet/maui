@@ -57,7 +57,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_webViewClient = new WebKitWebViewClient(this);
 			blazorAndroidWebView.SetWebViewClient(_webViewClient);
 
-			_webChromeClient = new BlazorWebChromeClient(Context.GetActivity() ?? Microsoft.Maui.ApplicationModel.Platform.CurrentActivity);
+			_webChromeClient = new BlazorWebChromeClient(
+				Context.GetActivity() ?? Microsoft.Maui.ApplicationModel.Platform.CurrentActivity,
+				Logger);
 			blazorAndroidWebView.SetWebChromeClient(_webChromeClient);
 
 			Logger.CreatedAndroidWebkitWebView();

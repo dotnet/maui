@@ -7,45 +7,54 @@ namespace Microsoft.Maui.Controls.Shapes
 	public sealed class CompositeTransform : Transform
 	{
 		/// <summary>Bindable property for <see cref="CenterX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterX), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="CenterY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CenterYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(CenterY), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="ScaleX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ScaleXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ScaleX), typeof(CompositeTransform), 1.0, propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="ScaleY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty ScaleYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(ScaleY), typeof(CompositeTransform), 1.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="SkewX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty SkewXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(SkewX), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="SkewY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty SkewYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(SkewY), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Rotation"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RotationProperty =
 			BindableProperty<double>.CreateCompatible(nameof(Rotation), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="TranslateX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty TranslateXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(TranslateX), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="TranslateY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty TranslateYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(TranslateY), typeof(CompositeTransform), 0.0,
 				propertyChanged: OnTransformPropertyChanged);

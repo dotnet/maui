@@ -7,12 +7,15 @@ namespace Microsoft.Maui.Controls
 	public class SemanticProperties
 	{
 		/// <summary>Bindable property for attached property <c>Description</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty DescriptionProperty = BindableProperty<string>.CreateCompatible("Description", typeof(SemanticProperties), default(string));
 
 		/// <summary>Bindable property for attached property <c>Hint</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty HintProperty = BindableProperty<string>.CreateCompatible("Hint", typeof(SemanticProperties), default(string));
 
 		/// <summary>Bindable property for attached property <c>HeadingLevel</c>.</summary>
+		[BindableProperty<SemanticHeadingLevel>]
 		public static readonly BindableProperty HeadingLevelProperty = BindableProperty<SemanticHeadingLevel>.CreateCompatible("HeadingLevel", typeof(SemanticProperties), SemanticHeadingLevel.None);
 
 		public static string GetDescription(BindableObject bindable)

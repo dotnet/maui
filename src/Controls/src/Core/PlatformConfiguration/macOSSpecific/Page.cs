@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.macOSSpecific
 	{
 		#region TabsStyle
 		/// <summary>Bindable property for attached property <c>TabOrder</c>.</summary>
+		[BindableProperty<VisualElement[]>]
 		public static readonly BindableProperty TabOrderProperty = BindableProperty<VisualElement[]>.CreateCompatible("TabOrder", typeof(Page), null);
 
 		/// <summary>Gets the tab order for keyboard navigation on the page.</summary>

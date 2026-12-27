@@ -8,18 +8,22 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class VisualElement
 	{
 		/// <summary>Bindable property for attached property <c>AccessKey</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AccessKeyProperty =
 			BindableProperty<string>.CreateCompatible("AccessKey", typeof(VisualElement));
 
 		/// <summary>Bindable property for <see cref="AccessKeyPlacement"/>.</summary>
+		[BindableProperty<AccessKeyPlacement>]
 		public static readonly BindableProperty AccessKeyPlacementProperty =
 					BindableProperty<AccessKeyPlacement>.CreateCompatible(nameof(AccessKeyPlacement), typeof(VisualElement), AccessKeyPlacement.Auto);
 
 		/// <summary>Bindable property for attached property <c>AccessKeyHorizontalOffset</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty AccessKeyHorizontalOffsetProperty =
 					BindableProperty<double>.CreateCompatible("AccessKeyHorizontalOffset", typeof(FormsElement), 0.0);
 
 		/// <summary>Bindable property for attached property <c>AccessKeyVerticalOffset</c>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty AccessKeyVerticalOffsetProperty =
 					BindableProperty<double>.CreateCompatible("AccessKeyVerticalOffset", typeof(FormsElement), 0.0);
 
@@ -155,6 +159,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		#region IsLegacyColorModeEnabled
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
 			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
 

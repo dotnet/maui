@@ -36,12 +36,24 @@ public static class ITypeSymbolExtensions
 			GlobalName: GetGlobalName(typeSymbol, isNullable, typeSymbol.IsValueType),
 			IsNullable: isNullable,
 			IsGenericParameter: typeSymbol.Kind == SymbolKind.TypeParameter, //TODO: Add support for generic parameters
-			IsValueType: typeSymbol.IsValueType);
+			IsValueType: typeSymbol.IsValueType)
+		{
+			IsReflectionType = IsReflectionType(typeSymbol),
+		};
 
 		var mayNotify = typeSymbol.MayNotifyPropertyChanged();
 		return mayNotify == description.MayNotifyPropertyChanged
 			? description
 			: description with { NotifiesPropertyChanged = mayNotify };
+	}
+
+	static bool IsReflectionType(ITypeSymbol type)
+	{
+		for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+			if (current.Name == nameof(Type) && current.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+				return true;
+
+		return false;
 	}
 
 	/// <summary>

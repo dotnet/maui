@@ -16,14 +16,18 @@ namespace Microsoft.Maui.Controls
 	public abstract class MultiPage<[DynamicallyAccessedMembers(BindableProperty.DeclaringTypeMembers | BindableProperty.ReturnTypeMembers)] T> : Page, IViewContainer<T>, IPageContainer<T>, IItemsView<T>, IMultiPageController<T> where T : Page
 	{
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
+		[BindableProperty<IEnumerable>]
 		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable>.CreateCompatible(nameof(ItemsSource), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty ItemTemplateProperty = BindableProperty<DataTemplate>.CreateCompatible(nameof(ItemTemplate), typeof(MultiPage<>), null);
 
 		/// <summary>Bindable property for <see cref="SelectedItem"/>.</summary>
-		public static readonly BindableProperty SelectedItemProperty = BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(MultiPage<>), null, BindingMode.TwoWay);
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.TwoWay)]
+		public static readonly BindableProperty SelectedItemProperty = BindableProperty<object>.CreateCompatible(nameof(SelectedItem), typeof(MultiPage<>), null, BindingMode.TwoWay);
 
+		[BindableProperty<int>]
 		internal static readonly BindableProperty IndexProperty = BindableProperty<int>.CreateCompatible("Index", typeof(Page), -1);
 
 		readonly ElementCollection<T> _children;
@@ -119,7 +123,9 @@ namespace Microsoft.Maui.Controls
 
 		protected abstract T CreateDefault(object item);
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (CurrentPage != null)
 			{
@@ -128,7 +134,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		protected override void OnChildAdded(Element child)

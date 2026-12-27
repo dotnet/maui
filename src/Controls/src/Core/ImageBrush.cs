@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls
 			ImageSource?.IsEmpty ?? true;
 
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(
 			nameof(ImageSource), typeof(ImageBrush), default(ImageSource));
 

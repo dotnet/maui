@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 using CoreLocation;
 using Foundation;
@@ -163,28 +164,44 @@ namespace Microsoft.Maui.ApplicationModel
 				};
 			}
 
-			static CLLocationManager locationManager;
+			static readonly object locationManagersLock = new();
+			static readonly List<CLLocationManager> locationManagers = new();
 
 			internal static Task<PermissionStatus> RequestLocationAsync(bool whenInUse, Action<CLLocationManager> invokeRequest)
 			{
 				if (!CLLocationManager.LocationServicesEnabled)
 					return Task.FromResult(PermissionStatus.Disabled);
 
-				locationManager = new CLLocationManager();
+				var locationManager = new CLLocationManager();
 				var previousState = locationManager.GetAuthorizationStatus();
 
-				var tcs = new TaskCompletionSource<PermissionStatus>(locationManager);
+				var tcs = new TaskCompletionSource<PermissionStatus>(locationManager, TaskCreationOptions.RunContinuationsAsynchronously);
 
 				var del = new ManagerDelegate();
-				del.AuthorizationStatusChanged += LocationAuthCallback;
-				locationManager.Delegate = del;
+				var completionStarted = 0;
+				var timeoutStarted = 0;
 
-				invokeRequest(locationManager);
+				lock (locationManagersLock)
+					locationManagers.Add(locationManager);
+
+				try
+				{
+					del.AuthorizationStatusChanged += LocationAuthCallback;
+					locationManager.Delegate = del;
+					invokeRequest(locationManager);
+				}
+				catch (Exception ex)
+				{
+					CompleteException(ex);
+				}
 
 				return tcs.Task;
 
 				void LocationAuthCallback(object sender, CLAuthorizationChangedEventArgs e)
 				{
+					if (Volatile.Read(ref completionStarted) != 0)
+						return;
+
 					if (e.Status == CLAuthorizationStatus.NotDetermined)
 						return;
 
@@ -194,43 +211,93 @@ namespace Microsoft.Maui.ApplicationModel
 						{
 							if (e.Status == CLAuthorizationStatus.AuthorizedWhenInUse)
 							{
-								Utils.WithTimeout(tcs.Task, LocationTimeout).ContinueWith(t =>
-								{
-									try
-									{
-										// Wait for a timeout to see if the check is complete
-										if (tcs != null && !tcs.Task.IsCompleted)
-										{
-											del.AuthorizationStatusChanged -= LocationAuthCallback;
-											tcs.TrySetResult(GetLocationStatus(whenInUse));
-										}
-									}
-									catch (Exception ex)
-									{
-										Debug.WriteLine($"Exception processing location permission: {ex.Message}");
-										tcs?.TrySetException(ex);
-									}
-									finally
-									{
-										locationManager?.Dispose();
-										locationManager = null;
-									}
-								});
+								if (Interlocked.CompareExchange(ref timeoutStarted, 1, 0) == 0)
+									_ = CompleteAfterTimeoutAsync();
+
 								return;
 							}
 						}
 
-						del.AuthorizationStatusChanged -= LocationAuthCallback;
-						locationManager?.Dispose();
-						locationManager = null;
-						tcs.TrySetResult(GetLocationStatus(whenInUse));
+						Complete(GetLocationStatus(whenInUse));
 					}
 					catch (Exception ex)
 					{
-						Debug.WriteLine($"Exception processing location permission: {ex.Message}");
-						tcs?.TrySetException(ex);
-						locationManager?.Dispose();
-						locationManager = null;
+						CompleteException(ex);
+					}
+				}
+
+				async Task CompleteAfterTimeoutAsync()
+				{
+					try
+					{
+						await Utils.WithTimeout(tcs.Task, LocationTimeout).ConfigureAwait(false);
+					}
+					catch (Exception ex)
+					{
+						Debug.WriteLine($"Exception waiting for location permission timeout: {ex.Message}");
+					}
+
+					try
+					{
+						if (Volatile.Read(ref completionStarted) == 0)
+							Complete(GetLocationStatus(whenInUse));
+					}
+					catch (Exception ex)
+					{
+						CompleteException(ex);
+					}
+				}
+
+				void Complete(PermissionStatus status)
+				{
+					if (Interlocked.Exchange(ref completionStarted, 1) != 0)
+						return;
+
+					try
+					{
+						Cleanup();
+					}
+					catch (Exception ex)
+					{
+						Debug.WriteLine($"Exception cleaning up location permission: {ex.Message}");
+						tcs.TrySetException(ex);
+						return;
+					}
+
+					tcs.TrySetResult(status);
+				}
+
+				void CompleteException(Exception exception)
+				{
+					if (Interlocked.Exchange(ref completionStarted, 1) != 0)
+						return;
+
+					Debug.WriteLine($"Exception processing location permission: {exception.Message}");
+
+					try
+					{
+						Cleanup();
+					}
+					catch (Exception cleanupException)
+					{
+						Debug.WriteLine($"Exception cleaning up location permission: {cleanupException.Message}");
+					}
+
+					tcs.TrySetException(exception);
+				}
+
+				void Cleanup()
+				{
+					try
+					{
+						del.AuthorizationStatusChanged -= LocationAuthCallback;
+						locationManager.Delegate = null;
+						locationManager.Dispose();
+					}
+					finally
+					{
+						lock (locationManagersLock)
+							locationManagers.Remove(locationManager);
 					}
 				}
 			}

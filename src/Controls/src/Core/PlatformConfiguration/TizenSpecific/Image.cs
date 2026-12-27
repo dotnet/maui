@@ -8,9 +8,11 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Image
 	{
 		/// <summary>Bindable property for attached property <c>BlendColor</c>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BlendColorProperty = BindableProperty<Color>.CreateCompatible("BlendColor", typeof(FormsElement), null);
 
 		/// <summary>Bindable property for attached property <c>File</c>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FileProperty = BindableProperty<string>.CreateCompatible("File", typeof(FormsElement), default(string));
 
 		/// <summary>Gets the blend color for the image.</summary>

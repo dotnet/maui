@@ -406,6 +406,115 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(testMask, pointerGesture.Buttons);
 		}
 
+		[Fact]
+		public void SendPointerWheelChangedThrowsForNullSender()
+		{
+			var pointer = new PointerGestureRecognizer();
+
+			Assert.Throws<ArgumentNullException>(() => pointer.SendPointerWheelChanged(null, null, null, 0, 1));
+		}
+
+		[Fact]
+		public void SendPointerWheelChangedRaisesEventWithDeltasAndPosition()
+		{
+			var view = new View();
+			var pointer = new PointerGestureRecognizer();
+			object eventSender = null;
+			PointerWheelChangedEventArgs eventArgs = null;
+			pointer.PointerWheelChanged += (s, e) =>
+			{
+				eventSender = s;
+				eventArgs = e;
+			};
+
+			var handled = pointer.SendPointerWheelChanged(view, _ => new Point(10, 20), null, -3, 120);
+
+			Assert.False(handled);
+			Assert.Same(view, eventSender);
+			Assert.NotNull(eventArgs);
+			Assert.Equal(-3, eventArgs.DeltaX);
+			Assert.Equal(120, eventArgs.DeltaY);
+			Assert.Equal(new Point(10, 20), eventArgs.GetPosition(null));
+			Assert.Null(eventArgs.PlatformArgs);
+		}
+
+		[Fact]
+		public void SendPointerWheelChangedReturnsHandled()
+		{
+			var pointer = new PointerGestureRecognizer();
+			pointer.PointerWheelChanged += (s, e) => e.Handled = true;
+
+			Assert.True(pointer.SendPointerWheelChanged(new View(), null, null, 0, 120));
+		}
+
+		[Fact]
+		public void SendPointerWheelChangedWithoutHandlersReturnsFalse()
+		{
+			var pointer = new PointerGestureRecognizer();
+
+			Assert.False(pointer.SendPointerWheelChanged(new View(), null, null, 0, 120));
+		}
+
+		[Fact]
+		public void SendPointerWheelChangedRaisesEventWhenCommandCannotExecute()
+		{
+			var pointer = new PointerGestureRecognizer
+			{
+				PointerWheelChangedCommand = new Command(() => throw new InvalidOperationException(), () => false)
+			};
+			var eventCount = 0;
+			pointer.PointerWheelChanged += (s, e) => eventCount++;
+
+			pointer.SendPointerWheelChanged(new View(), null, null, 0, 120);
+
+			Assert.Equal(1, eventCount);
+		}
+
+		[Theory]
+		[InlineData(true, 1)]
+		[InlineData(false, 0)]
+		public void SendPointerWheelChangedExecutesCommandWhenAllowed(bool canExecute, int expectedExecutions)
+		{
+			object executedParameter = null;
+			var executions = 0;
+			var parameter = new object();
+			var pointer = new PointerGestureRecognizer
+			{
+				PointerWheelChangedCommand = new Command(p =>
+				{
+					executions++;
+					executedParameter = p;
+				}, _ => canExecute),
+				PointerWheelChangedCommandParameter = parameter
+			};
+
+			pointer.SendPointerWheelChanged(new View(), null, null, 0, 120);
+
+			Assert.Equal(expectedExecutions, executions);
+			Assert.Same(canExecute ? parameter : null, executedParameter);
+		}
+
+		[Fact]
+		public void HasPointerWheelChangedSubscribersTracksEventAndCommand()
+		{
+			var pointer = new PointerGestureRecognizer();
+			EventHandler<PointerWheelChangedEventArgs> handler = (s, e) => { };
+
+			Assert.False(pointer.HasPointerWheelChangedSubscribers);
+
+			pointer.PointerWheelChanged += handler;
+			Assert.True(pointer.HasPointerWheelChangedSubscribers);
+
+			pointer.PointerWheelChanged -= handler;
+			Assert.False(pointer.HasPointerWheelChangedSubscribers);
+
+			pointer.PointerWheelChangedCommand = new Command(() => { });
+			Assert.True(pointer.HasPointerWheelChangedSubscribers);
+
+			pointer.PointerWheelChangedCommand = null;
+			Assert.False(pointer.HasPointerWheelChangedSubscribers);
+		}
+
 		private class ButtonsSource : BindableObject
 		{
 			public static readonly BindableProperty ButtonsProperty = 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Item templates as the XAML source generator emits them for CollectionView.ItemTemplate. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    xmlns:local="clr-namespace:Benchmarks.Droid"
+                    x:Class="Benchmarks.Droid.CreateTemplates">
+
+    <!-- MainPage's vertical tasks collection. -->
+    <DataTemplate x:Key="Task">
+        <local:TaskItemView TaskCompletedCommand="{Binding TaskCompletedCommand, Source={RelativeSource AncestorType={x:Type local:CreateHostModel}}, x:DataType=local:CreateHostModel}"/>
+    </DataTemplate>
+
+    <!-- MainPage's horizontal projects collection, with three tags per project. -->
+    <DataTemplate x:Key="ProjectCard" x:DataType="local:CreateProject">
+        <local:ProjectCardItemView WidthRequest="200" />
+    </DataTemplate>
+
+    <!-- A common inline row: icon, title and subtitle. -->
+    <DataTemplate x:Key="InlineRow" x:DataType="local:CreateTask">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Padding="12,8">
+            <BoxView Color="{StaticResource Primary}" WidthRequest="40" HeightRequest="40" CornerRadius="20" />
+            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                <Label Text="{Binding Title}" FontAttributes="Bold" />
+                <Label Text="{Binding Subtitle}" TextColor="{StaticResource Gray500}" FontSize="12" />
+            </VerticalStackLayout>
+        </Grid>
+    </DataTemplate>
+
+    <!-- A single Label, the smallest templated item. -->
+    <DataTemplate x:Key="Label" x:DataType="local:CreateTask">
+        <Label Text="{Binding Title}" />
+    </DataTemplate>
+</ResourceDictionary>

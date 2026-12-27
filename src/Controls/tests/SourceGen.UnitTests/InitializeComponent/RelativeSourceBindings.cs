@@ -166,7 +166,7 @@ public partial class TestPage : ContentPage
 
 		// Verify RelativeBindingSource.Self is generated correctly
 		Assert.Contains("RelativeBindingSource.Self", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Microsoft.Maui.Controls.Label, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -219,7 +219,7 @@ public partial class TestPage : ContentPage
 
 		// Verify RelativeBindingSource.TemplatedParent is generated correctly
 		Assert.Contains("RelativeBindingSource.TemplatedParent", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.ContentPage, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Microsoft.Maui.Controls.ContentPage, string>", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

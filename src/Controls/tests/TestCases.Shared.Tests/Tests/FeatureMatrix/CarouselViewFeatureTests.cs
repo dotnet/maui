@@ -679,7 +679,9 @@ public class CarouselViewFeatureTests : _GalleryUITest
 		App.Tap(Apply);
 		App.WaitForElement("Item 1");
 		Assert.That(App.WaitForElement(CurrentItemLabel).GetText(), Is.EqualTo("Item 1"));
-		App.ScrollRight(CarouselViewControl, ScrollStrategy.Gesture, 0.9, 500);
+		// Mac Catalyst scrolls the carousel with wheel input, not a mouse drag.
+		var strategy = Device == TestDevice.Mac ? ScrollStrategy.Auto : ScrollStrategy.Gesture;
+		App.ScrollRight(CarouselViewControl, strategy, 0.9, 500);
 		App.WaitForElement("Item 2");
 		Assert.That(App.WaitForElement(CurrentItemLabel).GetText(), Is.EqualTo("Item 2"));
 	}

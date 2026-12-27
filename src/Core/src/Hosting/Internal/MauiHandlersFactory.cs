@@ -146,10 +146,10 @@ namespace Microsoft.Maui.Hosting.Internal
 
 			// 2. A handler declared directly on the requested type preserves the historical
 			// precedence of an exact built-in registration over assignable registrations.
-			if (TryGetDirectElementHandlerAttribute(cache, type, out var directElementHandlerAttribute)
+			if (GetDeclaredElementHandlerAttribute(cache, type) is ElementHandlerAttribute directElementHandlerAttribute
 				&& GetValidatedHandlerType(type, directElementHandlerAttribute) is Type directHandlerType)
 			{
-				return CreateAttributeHandler(type, directHandlerType, implementationFactoryServiceProvider);
+				return CreateAttributeHandler(type, directElementHandlerAttribute, directHandlerType, implementationFactoryServiceProvider);
 			}
 
 			// 3. Assignable candidates: registrations and inherited attributes.
@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			{
 				if (GetValidatedHandlerType(type, inheritedElementHandlerAttribute) is Type inheritedHandlerType)
 				{
-					return CreateAttributeHandler(type, inheritedHandlerType, implementationFactoryServiceProvider);
+					return CreateAttributeHandler(type, inheritedElementHandlerAttribute, inheritedHandlerType, implementationFactoryServiceProvider);
 				}
 
 				resolution = ResolveRegistrations(type, cache);
@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			}
 
 			var cache = GetCache();
-			if (TryGetDirectElementHandlerAttribute(cache, iview, out var directElementHandlerAttribute)
+			if (GetDeclaredElementHandlerAttribute(cache, iview) is ElementHandlerAttribute directElementHandlerAttribute
 				&& GetValidatedHandlerType(iview, directElementHandlerAttribute) is Type directHandlerType)
 			{
 				return GetDefaultHandlerType(iview, directHandlerType);
@@ -259,17 +259,19 @@ namespace Microsoft.Maui.Hosting.Internal
 
 		static AssignableResolution ResolveAssignable(Type viewType, HandlerCache cache)
 		{
-			var attributes = GetElementHandlerAttributeResolution(cache, viewType);
 			var concreteServiceType = cache.RegisteredServiceTypes.ResolveConcreteHandlerServiceType(viewType);
 
 			// An inherited attribute stands in for the default registration that its declaring class
 			// had before handlers became trimmable. As with those registrations, the most specific
 			// concrete candidate wins, so AddHandler<ContentView, ...>() does not divert a Frame subclass
 			// from Frame's handler. A registration on the declaring class (or a subclass) still overrides it.
-			if (attributes.Inherited is not null
-				&& (concreteServiceType is null || !attributes.InheritedDeclaringType!.IsAssignableFrom(concreteServiceType)))
+			if (concreteServiceType == viewType)
+				return new(concreteServiceType, null);
+
+			for (var baseType = viewType.BaseType; baseType is not null && baseType != concreteServiceType; baseType = baseType.BaseType)
 			{
-				return new(null, attributes.Inherited);
+				if (GetDeclaredElementHandlerAttribute(cache, baseType) is ElementHandlerAttribute attribute)
+					return new(null, attribute);
 			}
 
 			return ResolveRegistrations(viewType, cache, concreteServiceType);
@@ -298,36 +300,11 @@ namespace Microsoft.Maui.Hosting.Internal
 			return false;
 		}
 
-		private static bool TryGetDirectElementHandlerAttribute(HandlerCache cache, Type viewType, [NotNullWhen(returnValue: true)] out ElementHandlerAttribute? elementHandlerAttribute)
-		{
-			elementHandlerAttribute = GetElementHandlerAttributeResolution(cache, viewType).Direct;
-			return elementHandlerAttribute is not null;
-		}
-
-		private static ElementHandlerAttributeResolution GetElementHandlerAttributeResolution(HandlerCache cache, Type viewType) =>
+		static ElementHandlerAttribute? GetDeclaredElementHandlerAttribute(HandlerCache cache, Type viewType) =>
+			// A race only repeats the idempotent attribute lookup; GetOrAdd publishes a single value.
 			cache.ElementHandlerAttributes.GetOrAdd(
 				viewType,
-				static type => new Lazy<ElementHandlerAttributeResolution>(
-					() => FindElementHandlerAttributes(type))).Value;
-
-		private static ElementHandlerAttributeResolution FindElementHandlerAttributes(Type viewType)
-		{
-			var direct = viewType.GetCustomAttribute<ElementHandlerAttribute>(inherit: false);
-			Type? type = viewType.BaseType;
-
-			while (type is not null)
-			{
-				var elementHandlerAttribute = type.GetCustomAttribute<ElementHandlerAttribute>(inherit: false);
-				if (elementHandlerAttribute is not null)
-				{
-					return new(direct, elementHandlerAttribute, type);
-				}
-
-				type = type.BaseType;
-			}
-
-			return new(direct, null, null);
-		}
+				static type => type.GetCustomAttribute<ElementHandlerAttribute>(inherit: false));
 
 		public IMauiHandlersCollection GetCollection() => (IMauiHandlersCollection)InternalCollection;
 
@@ -336,6 +313,7 @@ namespace Microsoft.Maui.Hosting.Internal
 
 		private IElementHandler? CreateAttributeHandler(
 			Type viewType,
+			ElementHandlerAttribute attribute,
 			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type handlerType,
 			IServiceProvider implementationFactoryServiceProvider)
 		{
@@ -346,6 +324,9 @@ namespace Microsoft.Maui.Hosting.Internal
 
 			try
 			{
+				if (attribute.CreateHandler() is IElementHandler handler)
+					return handler;
+
 				var activationServices = implementationFactoryServiceProvider is HandlerActivationServiceProvider { UseConstructorInjection: true } provider
 					? provider
 					: null;
@@ -377,11 +358,6 @@ namespace Microsoft.Maui.Hosting.Internal
 			return handlerType;
 		}
 
-		private readonly record struct ElementHandlerAttributeResolution(
-			ElementHandlerAttribute? Direct,
-			ElementHandlerAttribute? Inherited,
-			Type? InheritedDeclaringType);
-
 		/// <summary>
 		/// The assignable handler source selected for a view type without an exact registration or a
 		/// directly declared attribute. At most one of <see cref="ServiceType"/> and
@@ -406,7 +382,7 @@ namespace Microsoft.Maui.Hosting.Internal
 			public RegisteredHandlerServiceTypeSet RegisteredServiceTypes { get; } = new();
 			public Func<Type, Lazy<AssignableResolution>> AssignableResolutionFactory { get; }
 			public ConcurrentDictionary<Type, Lazy<AssignableResolution>> AssignableResolutions { get; } = new();
-			public ConcurrentDictionary<Type, Lazy<ElementHandlerAttributeResolution>> ElementHandlerAttributes { get; } = new();
+			public ConcurrentDictionary<Type, ElementHandlerAttribute?> ElementHandlerAttributes { get; } = new();
 		}
 
 		sealed class HandlerActivationServiceProvider : IServiceProvider

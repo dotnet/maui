@@ -97,6 +97,13 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => !ReferenceEquals(initialSource, nativeSlider.ThumbImageSource) &&
 						ThumbUsesCurrentSource());
 
+					// The new BitmapImage decodes asynchronously; until ImageOpened the thumb renders nothing.
+					await AssertEventually(() =>
+						nativeSlider.ThumbImageSource is BitmapImage { PixelWidth: > 0 } &&
+						nativeSlider.GetDescendantsByName<Image>("ThumbImage")
+							.Any(image => ReferenceEquals(nativeSlider.ThumbImageSource, image?.Source) && image.ActualWidth > 0),
+						timeout: 5000, message: "Thumb image was not decoded and laid out");
+
 					var expectedColor = Color.FromArgb("#FF0000");
 					await handler.PlatformView.AssertContainsColor(expectedColor, MauiContext);
 				}, MauiContext);

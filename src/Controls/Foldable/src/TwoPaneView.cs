@@ -49,18 +49,22 @@ namespace Microsoft.Maui.Controls.Foldable
 		double _previousHeight = -1;
 
 		/// <summary>Bindable property for <see cref="TallModeConfiguration"/>.</summary>
+		[BindableProperty<TwoPaneViewTallModeConfiguration>]
 		public static readonly BindableProperty TallModeConfigurationProperty
 			= BindableProperty<TwoPaneViewTallModeConfiguration>.CreateCompatible("TallModeConfiguration", typeof(TwoPaneView), defaultValue: TwoPaneViewTallModeConfiguration.TopBottom, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="WideModeConfiguration"/>.</summary>
+		[BindableProperty<TwoPaneViewWideModeConfiguration>]
 		public static readonly BindableProperty WideModeConfigurationProperty
 			= BindableProperty<TwoPaneViewWideModeConfiguration>.CreateCompatible("WideModeConfiguration", typeof(TwoPaneView), defaultValue: TwoPaneViewWideModeConfiguration.LeftRight, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane1"/>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty Pane1Property
 			= BindableProperty<View>.CreateCompatible("Pane1", typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 0));
 
 		/// <summary>Bindable property for <see cref="Pane2"/>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty Pane2Property
 			= BindableProperty<View>.CreateCompatible("Pane2", typeof(TwoPaneView), propertyChanged: (b, o, n) => OnPanePropertyChanged(b, o, n, 1));
 
@@ -68,25 +72,31 @@ namespace Microsoft.Maui.Controls.Foldable
 			= BindableProperty<TwoPaneViewMode>.CreateReadOnlyCompatible("Mode", typeof(TwoPaneView), defaultValue: TwoPaneViewMode.SinglePane, propertyChanged: OnModePropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Mode"/>.</summary>
+		[BindableProperty<TwoPaneViewMode>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ModeProperty = ModePropertyKey.BindableProperty;
 
 		/// <summary>Bindable property for <see cref="PanePriority"/>.</summary>
+		[BindableProperty<TwoPaneViewPriority>]
 		public static readonly BindableProperty PanePriorityProperty
 			= BindableProperty<TwoPaneViewPriority>.CreateCompatible("PanePriority", typeof(TwoPaneView), defaultValue: TwoPaneViewPriority.Pane1, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="MinTallModeHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinTallModeHeightProperty
 			= BindableProperty<double>.CreateCompatible("MinTallModeHeight", typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="MinWideModeWidth"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty MinWideModeWidthProperty
 			= BindableProperty<double>.CreateCompatible("MinWideModeWidth", typeof(TwoPaneView), defaultValueCreator: OnMinModePropertyCreate, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane1Length"/>.</summary>
+		[BindableProperty<GridLength>]
 		public static readonly BindableProperty Pane1LengthProperty
 			= BindableProperty<GridLength>.CreateCompatible("Pane1Length", typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 
 		/// <summary>Bindable property for <see cref="Pane2Length"/>.</summary>
+		[BindableProperty<GridLength>]
 		public static readonly BindableProperty Pane2LengthProperty
 			= BindableProperty<GridLength>.CreateCompatible("Pane2Length", typeof(TwoPaneView), defaultValue: GridLength.Star, propertyChanged: (bindable, _, _) => TwoPaneViewLayoutPropertyChanged(bindable));
 

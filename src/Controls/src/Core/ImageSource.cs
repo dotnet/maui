@@ -104,7 +104,51 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		readonly WeakEventManager _weakEventManager = new WeakEventManager();
+		WeakEventManager _weakEventManager;
+
+		// The only subscriber of SourceChanged, while there is no other: an image source usually belongs to one image, and a
+		// weak reference is much smaller than a WeakEventManager. Any other subscription moves it to the manager first, which
+		// keeps the subscriptions in order.
+		WeakReference<IImageElement> _imageElement;
+
+		static readonly Action<object, object, object> s_onImageElementSourceChanged =
+			static (target, sender, args) => ((IImageElement)target).OnImageSourceSourceChanged(sender, (EventArgs)args);
+
+		internal void AddImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is null && _weakEventManager is null)
+			{
+				_imageElement = new WeakReference<IImageElement>(subscriber);
+				return;
+			}
+
+			GetWeakEventManager().AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		internal void RemoveImageElementSourceChanged(IImageElement subscriber)
+		{
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var current) || ReferenceEquals(current, subscriber))
+					_imageElement = null;
+				return;
+			}
+
+			_weakEventManager?.RemoveWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+		}
+
+		WeakEventManager GetWeakEventManager()
+		{
+			_weakEventManager ??= new();
+			if (_imageElement is not null)
+			{
+				if (_imageElement.TryGetTarget(out var subscriber))
+					_weakEventManager.AddWeakEventHandler(nameof(SourceChanged), subscriber, s_onImageElementSourceChanged);
+				_imageElement = null;
+			}
+
+			return _weakEventManager;
+		}
 
 		// Created on first use: most image sources never get an implicit style.
 		internal MergedStyle _mergedStyle;
@@ -129,7 +173,7 @@ namespace Microsoft.Maui.Controls
 		public static bool IsNullOrEmpty(ImageSource imageSource) =>
 			imageSource == null || imageSource.IsEmpty;
 
-		bool IsLoading
+		internal bool IsLoading
 		{
 			get { return Volatile.Read(ref _load) != null; }
 		}
@@ -201,8 +245,21 @@ namespace Microsoft.Maui.Controls
 
 		public static implicit operator ImageSource(string source)
 		{
-			Uri uri;
-			return Uri.TryCreate(source, UriKind.Absolute, out uri) && uri.Scheme != "file" ? FromUri(uri) : FromFile(source);
+			return FromFileOrUri(source);
+		}
+
+		// Absolute URIs always contain a scheme delimiter. Skipping Uri.TryCreate for plain
+		// file names avoids allocating the UriFormatException it creates internally on failure.
+		// Strings without ':' can only parse as implicit file paths, which are loaded as files anyway.
+		internal static ImageSource FromFileOrUri(string source)
+		{
+			if (source is not null && source.IndexOf(':', StringComparison.Ordinal) >= 0
+				&& Uri.TryCreate(source, UriKind.Absolute, out Uri uri) && uri.Scheme != "file")
+			{
+				return FromUri(uri);
+			}
+
+			return FromFile(source);
 		}
 
 		public static implicit operator ImageSource(Uri uri)
@@ -248,13 +305,69 @@ namespace Microsoft.Maui.Controls
 
 		protected void OnSourceChanged()
 		{
-			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+			if (_sourceChangeDeferrals > 0)
+			{
+				_hasDeferredSourceChange = true;
+				return;
+			}
+
+			if (_imageElement is not null)
+			{
+				if (!_imageElement.TryGetTarget(out var subscriber))
+				{
+					_imageElement = null;
+					return;
+				}
+
+				try
+				{
+					subscriber.OnImageSourceSourceChanged(this, EventArgs.Empty);
+				}
+				catch (Exception ex)
+				{
+					// Match the exception that a subscription of the WeakEventManager reports.
+					throw new TargetInvocationException(ex);
+				}
+
+				return;
+			}
+
+			_weakEventManager?.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
+		}
+
+		int _sourceChangeDeferrals;
+		bool _hasDeferredSourceChange;
+
+		/// <summary>
+		/// Applies an inherited binding context and raises <see cref="SourceChanged"/> at most once,
+		/// after all the bindings were applied, so that consumers don't load intermediate sources
+		/// (for example the new glyph with the old color) when several bound properties change together.
+		/// </summary>
+		internal static void SetInheritedBindingContextCoalesced(ImageSource source, object context)
+		{
+			source._sourceChangeDeferrals++;
+			try
+			{
+				SetInheritedBindingContext(source, context);
+			}
+			finally
+			{
+				if (--source._sourceChangeDeferrals == 0 && source._hasDeferredSourceChange)
+				{
+					source._hasDeferredSourceChange = false;
+					source.OnSourceChanged();
+				}
+			}
 		}
 
 		internal event EventHandler SourceChanged
 		{
-			add { _weakEventManager.AddEventHandler(value); }
-			remove { _weakEventManager.RemoveEventHandler(value); }
+			add { GetWeakEventManager().AddEventHandler(value); }
+			remove
+			{
+				ArgumentNullException.ThrowIfNull(value, "handler");
+				_weakEventManager?.RemoveEventHandler(value);
+			}
 		}
 	}
 }

@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -8,13 +8,14 @@ using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using PassKit;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2
 {
-	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener
+	public abstract class ItemsViewController2<TItemsView> : UICollectionViewController, IItemsUpdateObserver, IContentOffsetListener, Items.ILayoutInvalidationListener
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -45,7 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIView _emptyUIView;
 		VisualElement _emptyViewFormsElement;
-		List<string> _cellReuseIds = new List<string>();
+		readonly Items.CellReuseIdCache _cellReuseIds = new();
 		CGSize _previousContentSize;
 		CollectionViewScrollAnchor _scrollAnchor;
 
@@ -54,6 +55,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		nint? _finishingScrollToEnd;
 		int _forcedLayouts;
 		int _scrollLayoutDepth;
+		int _layoutInvalidationDepth;
 
 		// Counts the scroll requests (see StartScrollRequest).
 		int _scrollRequests;
@@ -118,6 +120,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				ItemsSource?.Dispose();
 
 				((IUIViewLifeCycleEvents)CollectionView).MovedToWindow -= MovedToWindow;
+				if (CollectionView is Items.MauiCollectionView invalidatedView)
+				{
+					invalidatedView.LayoutInvalidationListener = null;
+				}
 #if MACCATALYST
 				if (CollectionView is Items.MauiCollectionView mauiCollectionView)
 				{
@@ -147,7 +153,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var reuseId = _isReconfiguringItems
 				? collectionView.CellForItem(indexPath)?.ReuseIdentifier
 				: null;
-			var cell = collectionView.DequeueReusableCell(reuseId ?? DetermineCellReuseId(indexPath), indexPath) as UICollectionViewCell;
+			reuseId ??= GetNativeCellReuseId(indexPath);
+			var cell = collectionView.DequeueReusableCell(reuseId, indexPath) as UICollectionViewCell;
 
 			// We need to get the index path that is adjusted for the item source
 			// Some ItemsView like CarouselView have a loop feature that will make the index path different from the item source
@@ -164,6 +171,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (cell is DefaultCell2 DefaultCell2)
 			{
 				DefaultCell2.Label.Text = ItemsSource[indexpathAdjusted].ToString();
+				if (ItemsView is CollectionView)
+					DefaultCell2.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 			}
 
 			return cell;
@@ -171,7 +180,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override nint GetItemsCount(UICollectionView collectionView, nint section)
 		{
-			CheckForEmptySource();
+			// UIKit asks for NumberOfSections, which checks for an empty source, before it asks for
+			// the item count of each section. A grouped source has one section per group, so checking
+			// again here would scan the groups once per section on every reload.
+			if (ItemsSource is not Items.ObservableGroupedSource)
+			{
+				CheckForEmptySource();
+			}
 
 			return ItemsSource.ItemCountInGroup(section);
 		}
@@ -181,8 +196,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var wasEmpty = _isEmpty;
 			var hadNoItems = _hasNoItems;
 
-			_hasNoItems = ItemsSource.ItemCount == 0;
-			_isEmpty = IsEmptySource();
+			_hasNoItems = ItemsSource.HasNoItems();
+			// Same result as IsEmptySource(), without counting the items a second time.
+			_isEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				? ItemsSource.GroupCount == 0
+				: _hasNoItems;
 
 			if (wasEmpty != _isEmpty)
 			{
@@ -255,8 +273,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void LoadView()
 		{
 			base.LoadView();
-			var collectionView = new Items.MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
+			collectionView.LayoutInvalidationListener = this;
 			CollectionView = collectionView;
 		}
 
@@ -322,7 +341,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		internal bool IsInScrollLayout =>
-			_scrollLayoutDepth > 0 || CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+			_scrollLayoutDepth > 0 || _layoutInvalidationDepth > 0 ||
+			CollectionView is Items.MauiCollectionView { IsLayingOutSubviews: true };
+
+		void Items.ILayoutInvalidationListener.LayoutInvalidating() => _layoutInvalidationDepth++;
+
+		void Items.ILayoutInvalidationListener.LayoutInvalidated()
+		{
+			_layoutInvalidationDepth--;
+			OnLayoutInvalidated();
+		}
+
+		private protected virtual void OnLayoutInvalidated()
+		{
+		}
 
 		internal void LayoutGroupHeaderIfNeeded(UICollectionView collectionView)
 		{
@@ -498,7 +530,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					var target = animation.Target;
 					double contentHeight = CollectionView.ContentSize.Height;
 					ScrollingToEdge(animation.Edge == ScrollAnchorMode.End
-						? () => ScrollToEndAnimationEnded(target)
+						? () => ScrollToEndAnimationEnded(from: double.NaN, target)
 						: () => CollectionViewScrollAnchor.ScrollToStartOnceEnded(CollectionView, contentHeight));
 				}
 
@@ -643,6 +675,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			// A scroll the app requests: an anchor that follows the start judges where it lands.
 			double? target = null;
+			var from = (double)CollectionView.ContentOffset.Y;
 			var animationsEnded = _scrollAnimationsEnded;
 			scrollAnchor?.ScrollRequesting();
 			try
@@ -695,7 +728,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (target is double end)
 			{
-				ScrollingToEdge(() => ScrollToEndAnimationEnded(end));
+				ScrollingToEdge(() => ScrollToEndAnimationEnded(from, end));
 			}
 			else if (animate)
 			{
@@ -711,11 +744,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// rows the animation brought into view as it lays them out, which moves the end past where the animation stopped:
 		// go the rest of the way once it has. Measuring rows only moves the view and its end further on, so a view that is
 		// back before where the animation stopped was scrolled away, as a tap on the status bar scrolls to the top.
-		void ScrollToEndAnimationEnded(double target)
+		//
+		// Started from the Scrolled event of the last step of another animation, as when the app scrolls to the end as soon as
+		// a scroll to the start gets there, it can hear UIKit report that animation's end before it has moved: it waits for its own.
+		// From is where the animation started, or NaN for one already on its way.
+		void ScrollToEndAnimationEnded(double from, double target)
 		{
-			if (CollectionView.ContentOffset.Y >= target - 0.5)
+			var offset = (double)CollectionView.ContentOffset.Y;
+			if (offset >= target - 0.5)
 			{
 				FinishingScrollToEnd();
+			}
+			else if (Math.Abs(offset - from) <= 0.5)
+			{
+				ScrollingToEdge(() => ScrollToEndAnimationEnded(from, target));
 			}
 		}
 
@@ -908,6 +950,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void ReloadData()
 		{
+			(ItemsSource as Items.ObservableGroupedSource)?.ReconcileDeferredGroups();
 			// Reset cached first item size when reloading data
 			if (ItemsView.Handler is CollectionViewHandler2 handler)
 			{
@@ -980,7 +1023,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected virtual Items.IItemsViewSource CreateItemsViewSource()
 		{
-			return Items.ItemsSourceFactory.Create(ItemsView.ItemsSource, this);
+			return Items.ItemsSourceFactory.Create(ItemsView.ItemsSource, this, ItemsView is SelectableItemsView { IsItemTapEnabled: true });
 		}
 
 		public virtual void UpdateItemsSource()
@@ -1093,21 +1136,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				var dataTemplate = ItemsView.ItemTemplate.SelectDataTemplate(item, ItemsView);
 
-				var orientation = ScrollDirection == UICollectionViewScrollDirection.Horizontal ? "Horizontal" : "Vertical";
 				(Type cellType, var cellTypeReuseId) = DetermineTemplatedCellType();
-				var reuseId = $"{cellTypeReuseId}.{orientation}.{dataTemplate.Id}";
 
-				if (!_cellReuseIds.Contains(reuseId))
-				{
-					CollectionView.RegisterClassForCell(cellType, new NSString(reuseId));
-					_cellReuseIds.Add(reuseId);
-				}
-
-				return reuseId;
+				return _cellReuseIds.GetOrRegisterTemplatedReuseId(
+					CollectionView,
+					cellType,
+					cellTypeReuseId,
+					ScrollDirection == UICollectionViewScrollDirection.Horizontal,
+					dataTemplate.Id,
+					static (typeReuseId, isHorizontal, templateId) =>
+						$"{typeReuseId}.{(isHorizontal ? "Horizontal" : "Vertical")}.{templateId}");
 			}
 
-			return ScrollDirection == UICollectionViewScrollDirection.Horizontal ? HorizontalDefaultCell2.ReuseId : VerticalDefaultCell2.ReuseId;
+			return _cellReuseIds.GetManagedReuseId(ScrollDirection == UICollectionViewScrollDirection.Horizontal ? HorizontalDefaultCell2.ReuseId : VerticalDefaultCell2.ReuseId);
 		}
+
+		internal NSString GetNativeCellReuseId(NSIndexPath indexPath)
+			=> _cellReuseIds.GetNativeReuseId(DetermineCellReuseId(indexPath));
 
 		private protected virtual (Type CellType, string CellTypeReuseId) DetermineTemplatedCellType()
 			=> (typeof(TemplatedCell2), TemplatedCell2.ReuseId);
@@ -1423,6 +1468,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (CollectionView.Hidden)
 				{
+					(ItemsSource as Items.ObservableGroupedSource)?.ReconcileDeferredGroups();
 					CollectionView.ReloadData();
 					CollectionView.Hidden = false;
 					Layout.InvalidateLayout();

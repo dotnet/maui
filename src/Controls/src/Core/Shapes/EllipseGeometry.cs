@@ -31,14 +31,17 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
+		[BindableProperty<Point>]
 		public static readonly BindableProperty CenterProperty =
 			BindableProperty<Point>.CreateCompatible(nameof(Center), typeof(EllipseGeometry), new Point());
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusXProperty =
 			BindableProperty<double>.CreateCompatible(nameof(RadiusX), typeof(EllipseGeometry), 0.0);
 
 		/// <summary>Bindable property for <see cref="RadiusY"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusYProperty =
 			BindableProperty<double>.CreateCompatible(nameof(RadiusY), typeof(EllipseGeometry), 0.0);
 

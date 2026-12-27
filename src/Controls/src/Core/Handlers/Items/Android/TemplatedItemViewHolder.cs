@@ -11,18 +11,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ItemContentView _itemContentView;
 		readonly DataTemplate _template;
 		DataTemplate _selectedTemplate;
+		bool _listensForPoolRelease;
 
 		public View View { get; private set; }
 
 		public TemplatedItemViewHolder(ItemContentView itemContentView, DataTemplate template,
-			bool isSelectionEnabled = true) : base(itemContentView, isSelectionEnabled)
+			bool isSelectionEnabled = true) : this(itemContentView, template, isSelectionEnabled, tapOnly: false)
+		{
+		}
+
+		internal TemplatedItemViewHolder(ItemContentView itemContentView, DataTemplate template,
+			bool isSelectionEnabled, bool tapOnly) : base(itemContentView, isSelectionEnabled, tapOnly)
 		{
 			_itemContentView = itemContentView;
 			_template = template;
-
-			// The adapter keeps the view of a scrolled-out item parented while its holder is pooled;
-			// RecyclerView reports when it releases the holder's view from its pool
-			PoolingContainer.AddPoolingContainerListener(itemContentView, new PoolReleaseListener(this));
 		}
 
 		protected override void OnSelectedChanged()
@@ -45,6 +47,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			itemsView.RemoveLogicalChild(View);
+		}
+
+		// The adapter keeps the view of a scrolled-out item parented while its holder is pooled; RecyclerView
+		// reports when it releases the holder's view from its pool. Called before the holder first enters the
+		// pool that way, so that holders which are never pooled (most of them at startup) don't create a listener.
+		internal void ListenForPoolRelease()
+		{
+			if (_listensForPoolRelease)
+			{
+				return;
+			}
+
+			_listensForPoolRelease = true;
+			PoolingContainer.AddPoolingContainerListener(_itemContentView, new PoolReleaseListener(this));
 		}
 
 		void OnReleasedFromPool()

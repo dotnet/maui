@@ -175,6 +175,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("http://xamarin.com/img.png", ((UriImageSource)(image.Source)).Uri.AbsoluteUri);
 		}
 
+		[Theory]
+		[InlineData("foo.png", false)]
+		[InlineData("images/foo.png", false)]
+		[InlineData("/var/images/foo.png", false)]
+		[InlineData("\\\\server\\share\\foo.png", false)]
+		[InlineData("C:\\images\\foo.png", false)]
+		[InlineData("file:///var/images/foo.png", false)]
+		[InlineData("a%3Afoo.png", false)]
+		[InlineData("", false)]
+		[InlineData("http://xamarin.com/img.png", true)]
+		[InlineData(" https://xamarin.com/img.png", true)]
+		[InlineData("ms-appx:///foo.png", true)]
+		public void StringConversionClassifiesFilesAndUris(string value, bool isUri)
+		{
+			var converted = (ImageSource)new ImageSourceConverter().ConvertFromInvariantString(value);
+			ImageSource implicitConversion = value;
+
+			foreach (var source in new[] { converted, implicitConversion })
+			{
+				if (isUri)
+				{
+					Assert.Equal(new Uri(value), Assert.IsType<UriImageSource>(source).Uri);
+				}
+				else
+				{
+					Assert.Equal(value, Assert.IsType<FileImageSource>(source).File);
+				}
+			}
+		}
+
 		class MockImageSource : ImageSource
 		{
 		}
@@ -194,6 +224,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			image.Source = source;
 			image.BindingContext = context;
 			Assert.Same(context, source.BindingContext);
+		}
+
+		record GlyphRow(string Glyph, Microsoft.Maui.Graphics.Color Color);
+
+		static FontImageSource CreateBoundFontImageSource()
+		{
+			var source = new FontImageSource();
+			source.SetBinding(FontImageSource.GlyphProperty, nameof(GlyphRow.Glyph));
+			source.SetBinding(FontImageSource.ColorProperty, nameof(GlyphRow.Color));
+			return source;
+		}
+
+		[Fact]
+		public void ImageRaisesOneSourceChangeWhenSeveralSourceBindingsChangeTogether()
+		{
+			var source = CreateBoundFontImageSource();
+			var image = new Image { Source = source, BindingContext = new GlyphRow("a", Microsoft.Maui.Graphics.Colors.Red) };
+			var observed = new List<(string, Microsoft.Maui.Graphics.Color)>();
+			image.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == Image.SourceProperty.PropertyName)
+					observed.Add((source.Glyph, source.Color));
+			};
+
+			image.BindingContext = new GlyphRow("b", Microsoft.Maui.Graphics.Colors.Blue);
+
+			Assert.Equal([("b", Microsoft.Maui.Graphics.Colors.Blue)], observed);
+
+			// Changes outside a binding context change are still raised immediately and individually.
+			observed.Clear();
+			source.Color = Microsoft.Maui.Graphics.Colors.Green;
+			source.Glyph = "c";
+
+			Assert.Equal([("b", Microsoft.Maui.Graphics.Colors.Green), ("c", Microsoft.Maui.Graphics.Colors.Green)], observed);
+		}
+
+		[Fact]
+		public void ButtonRaisesOneImageSourceChangeWhenSeveralSourceBindingsChangeTogether()
+		{
+			var source = CreateBoundFontImageSource();
+			var button = new Button { ImageSource = source, BindingContext = new GlyphRow("a", Microsoft.Maui.Graphics.Colors.Red) };
+			var count = 0;
+			button.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == Button.ImageSourceProperty.PropertyName)
+					count++;
+			};
+
+			button.BindingContext = new GlyphRow("b", Microsoft.Maui.Graphics.Colors.Blue);
+
+			Assert.Equal(1, count);
+			Assert.Equal("b", source.Glyph);
+			Assert.Equal(Microsoft.Maui.Graphics.Colors.Blue, source.Color);
 		}
 
 		[Fact]

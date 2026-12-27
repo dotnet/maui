@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Graphics
 		private readonly Stack<float> _scaleYStack = new Stack<float>();
 		private float _scaleX = 1f;
 		private float _scaleY = 1f;
+		private float _baseScaleX = 1f;
+		private float _baseScaleY = 1f;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="ScalingCanvas"/> class.
@@ -251,7 +253,17 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetFillPaint(Paint paint, RectF rectangle)
 		{
-			_canvas.SetFillPaint(paint, new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY));
+			var scaledBounds = new RectF(rectangle.X * _scaleX, rectangle.Y * _scaleY, rectangle.Width * _scaleX, rectangle.Height * _scaleY);
+#if ANDROID
+			if ((_scaleX == 0 || _scaleY == 0) &&
+				paint is (LinearGradientPaint or RadialGradientPaint) &&
+				_canvas is Platform.PlatformCanvas platformCanvas)
+			{
+				platformCanvas.SetFillPaintWithLogicalBounds(paint, scaledBounds, rectangle, (_scaleX, _scaleY));
+				return;
+			}
+#endif
+			_canvas.SetFillPaint(paint, scaledBounds);
 		}
 
 		public void Rotate(float degrees)
@@ -277,6 +289,44 @@ namespace Microsoft.Maui.Graphics
 			_scaleX *= sx;
 			_scaleY *= sy;
 			_canvas.ConcatenateTransform(transform);
+#if ANDROID
+			if (_canvas is Platform.PlatformCanvas platformCanvas)
+			{
+				platformCanvas.ScaleGradientBounds(sx, sy);
+			}
+#endif
+		}
+
+		/// <inheritdoc/>
+		public void SetTransform(Matrix3x2 transform)
+		{
+			// The wrapped canvas receives pre-scaled coordinates: convert to logical units,
+			// apply the transform, then convert back to the wrapped canvas' units.
+			var forwarded = transform;
+			if (_baseScaleX != 0 && _baseScaleY != 0)
+			{
+				forwarded = Matrix3x2.CreateScale(1 / _baseScaleX, 1 / _baseScaleY) *
+					transform *
+					Matrix3x2.CreateScale(_baseScaleX, _baseScaleY);
+			}
+
+			_canvas.SetTransform(forwarded);
+			_scaleX = _baseScaleX;
+			_scaleY = _baseScaleY;
+		}
+
+		/// <inheritdoc/>
+		public void ResetTransform()
+		{
+			_canvas.ResetTransform();
+			_scaleX = _baseScaleX;
+			_scaleY = _baseScaleY;
+		}
+
+		internal void CaptureBaseTransform()
+		{
+			_baseScaleX = _scaleX;
+			_baseScaleY = _scaleY;
 		}
 
 		public void SaveState()

@@ -11,32 +11,39 @@ namespace Microsoft.Maui.Controls
 	public class BackButtonBehavior : BindableObject, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
+		[BindableProperty<object>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty CommandParameterProperty =
-			BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(BackButtonBehavior), null, BindingMode.OneTime,
+			BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(BackButtonBehavior), null, BindingMode.OneTime,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
+		[BindableProperty<ICommand>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty CommandProperty =
 			BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(BackButtonBehavior), null, BindingMode.OneTime,
 				propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="IconOverride"/>.</summary>
+		[BindableProperty<ImageSource>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty IconOverrideProperty =
 			BindableProperty<ImageSource>.CreateCompatible(nameof(IconOverride), typeof(BackButtonBehavior), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(BackButtonBehavior), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsVisibleProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(BackButtonBehavior), true, BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="TextOverride"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.OneTime)]
 		public static readonly BindableProperty TextOverrideProperty =
 			BindableProperty<string>.CreateCompatible(nameof(TextOverride), typeof(BackButtonBehavior), null, BindingMode.OneTime);
 
 		/// <summary>Bindable property for <see cref="AccessibilityLabel"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty AccessibilityLabelProperty =
 			BindableProperty<string>.CreateCompatible(nameof(AccessibilityLabel), typeof(BackButtonBehavior), null, BindingMode.OneWay);
 

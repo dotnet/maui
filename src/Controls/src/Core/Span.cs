@@ -1,6 +1,8 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.StyleSheets;
@@ -12,6 +14,9 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty("Text")]
 	public class Span : GestureElement, IFontElement, IStyleElement, ITextElement, ILineHeightElement, IDecorableTextElement, IStyleSelectable
 	{
+		// Each label shares one weak reference across its spans. Only shared spans need a list.
+		object _gestureListeners;
+
 		// Created on first use: most spans never get an explicit, implicit or class style.
 		internal MergedStyle _mergedStyle;
 
@@ -31,13 +36,16 @@ namespace Microsoft.Maui.Controls
 		public void InvalidateStyle() => _mergedStyle?.Reapply();
 
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
+		[BindableProperty<Style>]
 		public static readonly BindableProperty StyleProperty = BindableProperty<Style>.CreateCompatible(nameof(Style), typeof(Span), default(Style),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Span)bindable).MergedStyle.Style = newvalue, defaultBindingMode: BindingMode.OneWay);
 
 		/// <summary>Bindable property for <see cref="TextDecorations"/>.</summary>
+		[BindableProperty<TextDecorations>]
 		public static readonly BindableProperty TextDecorationsProperty = DecorableTextElement.TextDecorationsProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Gets or sets the style for the span. This is a bindable property.</summary>
@@ -72,6 +80,7 @@ namespace Microsoft.Maui.Controls
 		IList<string> IStyleSelectable.Classes => StyleClass;
 
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BackgroundColorProperty
 			= BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(Span), default(Color), defaultBindingMode: BindingMode.OneWay);
 
@@ -83,6 +92,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Gets or sets the text color for the span. This is a bindable property.</summary>
@@ -93,6 +103,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Gets or sets the character spacing for the span. This is a bindable property.</summary>
@@ -117,6 +128,7 @@ namespace Microsoft.Maui.Controls
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty
 			= BindableProperty<string>.CreateCompatible(nameof(Text), typeof(Span), "", defaultBindingMode: BindingMode.OneWay);
 
@@ -128,18 +140,23 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="LineHeight"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty LineHeightProperty = LineHeightElement.LineHeightProperty;
 
 		/// <summary>Gets or sets the font attributes for the span. This is a bindable property.</summary>
@@ -178,6 +195,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextDecorationColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextDecorationColorProperty
 			= BindableProperty<Color>.CreateCompatible(nameof(TextDecorationColor), typeof(Span), default(Color), defaultBindingMode: BindingMode.OneWay);
 
@@ -196,6 +214,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="TextDecorationThickness"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty TextDecorationThicknessProperty
 			= BindableProperty<double>.CreateCompatible(nameof(TextDecorationThickness), typeof(Span), -1d, defaultBindingMode: BindingMode.OneWay);
 
@@ -223,13 +242,118 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnBindingContextChanged()
 		{
-			var gestureRecognizers = GestureRecognizers;
-			if (gestureRecognizers.Count > 0)
+			if (GestureRecognizersOrNull is { Count: > 0 } gestureRecognizers)
 			{
 				this.PropagateBindingContext(gestureRecognizers);
 			}
 
 			base.OnBindingContextChanged();
+		}
+
+		internal void AddGestureListener(WeakReference<Label> listener)
+		{
+			switch (_gestureListeners)
+			{
+				case GestureListenerList listeners:
+					listeners.AddListener(listener);
+					break;
+				case WeakReference<Label> existing when existing.TryGetTarget(out _):
+					_gestureListeners = new GestureListenerList { existing, listener };
+					break;
+				default:
+					_gestureListeners = listener;
+					break;
+			}
+		}
+
+		internal void RemoveGestureListener(WeakReference<Label> listener)
+		{
+			if (ReferenceEquals(_gestureListeners, listener))
+				_gestureListeners = null;
+			else if (_gestureListeners is GestureListenerList listeners)
+			{
+				for (int i = listeners.Count - 1; i >= 0; i--)
+				{
+					var entry = listeners[i];
+					if (ReferenceEquals(entry, listener))
+					{
+						listeners.RemoveAt(i);
+						break;
+					}
+					if (!entry.TryGetTarget(out _))
+						listeners.RemoveAt(i);
+				}
+				OnGestureListenersRemoved(listeners);
+			}
+		}
+
+		void OnGestureListenersRemoved(GestureListenerList listeners)
+		{
+			if (listeners.Count < 2)
+				_gestureListeners = listeners.Count == 0 ? null : listeners[0];
+			else
+				listeners.ResetCleanupBudget();
+		}
+
+		internal override void OnGestureRecognizersChanged(NotifyCollectionChangedEventArgs args)
+		{
+			if (_gestureListeners is WeakReference<Label> listener)
+			{
+				if (listener.TryGetTarget(out var label))
+					label.OnSpanGestureRecognizersCollectionChanged(args);
+				else
+					_gestureListeners = null;
+			}
+			else if (_gestureListeners is GestureListenerList listeners)
+			{
+				// A callback can detach or attach labels while notifications are in flight.
+				var snapshot = ArrayPool<Label>.Shared.Rent(listeners.Count);
+				int count = 0;
+				try
+				{
+					for (int i = 0; i < listeners.Count; i++)
+					{
+						var weakLabel = listeners[i];
+						if (weakLabel.TryGetTarget(out var target))
+						{
+							if (count != i)
+								listeners[count] = weakLabel;
+							snapshot[count++] = target;
+						}
+					}
+
+					if (count < listeners.Count)
+					{
+						listeners.RemoveRange(count, listeners.Count - count);
+						OnGestureListenersRemoved(listeners);
+					}
+
+					for (int i = 0; i < count; i++)
+						snapshot[i].OnSpanGestureRecognizersCollectionChanged(args);
+				}
+				finally
+				{
+					Array.Clear(snapshot, 0, count);
+					ArrayPool<Label>.Shared.Return(snapshot);
+				}
+			}
+		}
+
+		sealed class GestureListenerList : List<WeakReference<Label>>
+		{
+			int _untilPrune = 8;
+
+			public void ResetCleanupBudget() => _untilPrune = Math.Min(_untilPrune, Math.Max(8, Count));
+
+			public void AddListener(WeakReference<Label> listener)
+			{
+				if (--_untilPrune == 0)
+				{
+					RemoveAll(static entry => !entry.TryGetTarget(out _));
+					_untilPrune = Math.Max(8, Count);
+				}
+				Add(listener);
+			}
 		}
 
 		void IFontElement.OnFontFamilyChanged(string oldValue, string newValue)

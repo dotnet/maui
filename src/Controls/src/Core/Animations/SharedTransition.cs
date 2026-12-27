@@ -22,10 +22,12 @@ namespace Microsoft.Maui.Controls.Animations
 	public static class SharedTransition
 	{
 		/// <summary>Bindable property for the attached <c>Name</c> property.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty NameProperty =
 			BindableProperty<string?>.CreateCompatible("Name", typeof(SharedTransition), null);
 
 		/// <summary>Bindable property for the attached <c>Group</c> property, set on an element or a page.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty GroupProperty =
 			BindableProperty<string?>.CreateCompatible("Group", typeof(SharedTransition), null);
 

@@ -78,12 +78,15 @@ namespace Microsoft.Maui.Controls
 			dispatcher = EnsureDispatcher(dispatcher);
 			if (dispatcher.IsDispatchRequired)
 			{
-				dispatcher.Dispatch(() => action(state));
+				Dispatch(dispatcher, state, action);
 			}
 			else
 			{
 				action(state);
 			}
+
+			// The closure is created in its own method: a lambda that captures the parameters would allocate on every call.
+			static void Dispatch(IDispatcher dispatcher, TState state, Action<TState> action) => dispatcher.Dispatch(() => action(state));
 		}
 
 		public static Task DispatchIfRequiredAsync(this IDispatcher? dispatcher, Action action)

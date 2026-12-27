@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
+		[BindableProperty<DisplayOrientation>]
 		public static readonly BindableProperty OrientationProperty =
 			BindableProperty<DisplayOrientation>.CreateCompatible(nameof(Orientation), typeof(OrientationStateTrigger), DisplayOrientation.Unknown,
 				propertyChanged: OnOrientationChanged);

@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Rect"/>.</summary>
+		[BindableProperty<Rect>]
 		public static readonly BindableProperty RectProperty =
 			BindableProperty<Rect>.CreateCompatible(nameof(Rect), typeof(RectangleGeometry), new Rect());
 

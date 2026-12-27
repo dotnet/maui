@@ -51,11 +51,13 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Figures"/>.</summary>
+		[BindableProperty<PathFigureCollection>]
 		public static readonly BindableProperty FiguresProperty =
 			BindableProperty<PathFigureCollection>.CreateCompatible(nameof(Figures), typeof(PathGeometry), null,
 				propertyChanged: OnPathFigureCollectionChanged);
 
 		/// <summary>Bindable property for <see cref="FillRule"/>.</summary>
+		[BindableProperty<FillRule>]
 		public static readonly BindableProperty FillRuleProperty =
 			BindableProperty<FillRule>.CreateCompatible(nameof(FillRule), typeof(PathGeometry), FillRule.EvenOdd);
 

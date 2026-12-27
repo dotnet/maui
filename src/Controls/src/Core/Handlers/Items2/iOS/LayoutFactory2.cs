@@ -577,6 +577,7 @@ internal static class LayoutFactory2
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		bool _hasUpdateItems;
 
 		public CustomUICollectionViewCompositionalLayout(LayoutSnapInfo snapInfo, LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? headerFooterInfo, UICollectionViewCompositionalLayoutSectionProvider sectionProvider, UICollectionViewCompositionalLayoutConfiguration configuration, ItemsLayout? itemsLayout) : base(sectionProvider, configuration)
 		{
@@ -601,6 +602,20 @@ internal static class LayoutFactory2
 			}
 		}
 
+		public override void InvalidateLayout(UICollectionViewLayoutInvalidationContext context)
+		{
+			var listener = (CollectionView as MauiCollectionView)?.LayoutInvalidationListener;
+			listener?.LayoutInvalidating();
+			try
+			{
+				base.InvalidateLayout(context);
+			}
+			finally
+			{
+				listener?.LayoutInvalidated();
+			}
+		}
+
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
 		{
 			if (newBounds.Size.IsCloseTo(_currentSize))
@@ -614,6 +629,13 @@ internal static class LayoutFactory2
 			}
 
 			return true;
+		}
+
+		public override void PrepareForCollectionViewUpdates(UICollectionViewUpdateItem[] updateItems)
+		{
+			base.PrepareForCollectionViewUpdates(updateItems);
+
+			_hasUpdateItems = updateItems.Length > 0;
 		}
 
 		public override void FinalizeCollectionViewUpdates()
@@ -636,6 +658,7 @@ internal static class LayoutFactory2
 				ItemsViewScrollHelper.ForceScrollToLastItem(CollectionView, position);
 			}
 			else if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
+				&& _hasUpdateItems
 				&& CollectionView?.DataSource is not CarouselViewController2)
 			{
 				ItemsViewScrollHelper.ScrollToFirstItem(CollectionView, _itemsLayout.Orientation);

@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Foldable
 		}
 
 		/// <summary>Bindable property for <see cref="SpanMode"/>.</summary>
+		[BindableProperty<TwoPaneViewMode>]
 		public static readonly BindableProperty SpanModeProperty =
 			BindableProperty<TwoPaneViewMode>.CreateCompatible(nameof(SpanMode), typeof(SpanModeStateTrigger), default(TwoPaneViewMode),
 				propertyChanged: OnSpanModeChanged);

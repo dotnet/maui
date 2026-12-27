@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 	}
 
 #if WINDOWS || ANDROID || TIZEN
-	[ElementHandler(typeof(ToolbarHandler))]
+	[ElementHandler<ToolbarHandler>]
 #endif
 	public partial class Toolbar : Maui.IToolbar, Maui.IToolbarDrawerToggleVisible, INotifyPropertyChanged
 	{
@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls
 			_trackedToolbarItems.Clear();
 		}
 
-		void RefreshToolbarItemVisibility(ToolbarItem item)
+		void RefreshToolbarItems(ToolbarItem item)
 		{
 			var handler = Handler;
 			if (handler is null)

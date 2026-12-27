@@ -53,6 +53,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		private global::Windows.Foundation.Size _size;
 
 		private bool _bitmapPatternFills;
+		private Matrix3x2 _baseMatrix = Matrix3x2.Identity;
+		private float _baseScale = 1;
 
 #if MAUI_GRAPHICS_WIN2D
 		public W2DCanvas()
@@ -68,29 +70,35 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _session;
 			set
 			{
-				if (_session == value)
+				if (_session != value)
 				{
-					return;
-				}
-
-				try
-				{
-					if (_blendRenderer is not null)
+					try
 					{
-						try
+						if (_blendRenderer is not null)
 						{
-							CurrentState?.SuspendClipLayers();
-						}
-						finally
-						{
-							_blendRenderer.Dispose();
+							try
+							{
+								CurrentState?.SuspendClipLayers();
+							}
+							finally
+							{
+								_blendRenderer.Dispose();
+							}
 						}
 					}
+					finally
+					{
+						_blendRenderer = null;
+						_session = value;
+					}
 				}
-				finally
+
+				if (value is not null)
 				{
-					_blendRenderer = null;
-					_session = value;
+					var matrix = value.Transform;
+					CurrentState.SetMatrix(matrix, matrix.GetLengthScale());
+					CurrentState.Transform = matrix;
+					CaptureBaseTransform();
 				}
 			}
 		}
@@ -409,8 +417,36 @@ namespace Microsoft.Maui.Graphics.Platform
 			_point1.X = x;
 			_point1.Y = y;
 
-			Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
-				(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+			var adjustToDrawBounds = false;
+			// Win2D centres the layout box, not the glyph ink; shift by the difference between their centres.
+			if (verticalAlignment == VerticalAlignment.Center)
+			{
+				var layoutBounds = textLayout.LayoutBounds;
+				var drawBounds = textLayout.DrawBounds;
+				if (layoutBounds.Height > 0 && drawBounds.Height > 0)
+				{
+					_point1.Y += (float)((layoutBounds.Top + layoutBounds.Height / 2) - (drawBounds.Top + drawBounds.Height / 2));
+					adjustToDrawBounds = true;
+				}
+			}
+
+			// Moving the layout moves its clip; keep ClipBounds at the caller's rectangle.
+			WRect? clipBounds = null;
+			if (adjustToDrawBounds && textFlow == TextFlow.ClipBounds)
+			{
+				textLayout.Options = CanvasDrawTextOptions.Default;
+				clipBounds = new WRect(x, y, width, height);
+			}
+
+			Draw(ctx => DrawGlyphs(ctx, CurrentState.PlatformFontBrush),
+				(ctx, brush) => DrawGlyphs(ctx, brush));
+
+			void DrawGlyphs(CanvasDrawingSession session, ICanvasBrush brush)
+			{
+				// Clip the glyphs in each session, not the composited effects.
+				using var layer = clipBounds is WRect bounds ? session.CreateLayer(1f, bounds) : null;
+				session.DrawTextLayout(textLayout, _point1, brush);
+			}
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
@@ -765,6 +801,21 @@ namespace Microsoft.Maui.Graphics.Platform
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
 			_session.Transform = CurrentState.AppendConcatenateTransform(transform);
+		}
+
+		protected override void PlatformSetTransform(Matrix3x2 transform)
+		{
+			var matrix = CurrentState.SetMatrix(transform * _baseMatrix, _baseScale * transform.GetLengthScale());
+			if (_session is not null)
+			{
+				_session.Transform = matrix;
+			}
+		}
+
+		internal override void PlatformCaptureBaseTransform()
+		{
+			_baseMatrix = CurrentState.Matrix;
+			_baseScale = CurrentState.ActualScale;
 		}
 
 		public void SetBlur(float blurRadius)

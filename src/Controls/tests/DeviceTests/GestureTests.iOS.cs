@@ -1,6 +1,8 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
@@ -29,6 +31,50 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(handler.PlatformView.UserInteractionEnabled);
 			});
 		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task PassiveWheelRecognizerAllowsEnclosingScrollViewPan(bool useEvent) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				if (!OperatingSystem.IsIOSVersionAtLeast(15) && !OperatingSystem.IsMacCatalystVersionAtLeast(15))
+					return;
+
+				var pointer = new PointerGestureRecognizer();
+				if (useEvent)
+					pointer.PointerWheelChanged += (_, _) => { };
+				else
+					pointer.PointerWheelChangedCommand = new Command(() => Assert.Fail("Disabled command executed"), () => false);
+
+				var label = new Label();
+				label.GestureRecognizers.Add(pointer);
+				var nativeLabel = CreateHandler<LabelHandler>(label).PlatformView;
+				using var scrollView = new UIScrollView();
+				scrollView.AddSubview(nativeLabel);
+				var wheel = Assert.Single(nativeLabel.GestureRecognizers.OfType<UIPanGestureRecognizer>());
+				var scrollPan = scrollView.PanGestureRecognizer;
+
+				Assert.True(wheel.ShouldBegin?.Invoke(wheel));
+				Assert.True(wheel.ShouldRecognizeSimultaneously?.Invoke(wheel, scrollPan));
+				Assert.False(wheel.ShouldBeRequiredToFailBy?.Invoke(wheel, scrollPan) ?? false);
+			});
+
+		[Fact]
+		public Task WheelPositionInParentAccountsForChildScale() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var parent = new Grid();
+				var nativeParent = CreateHandler<LayoutHandler>(parent).PlatformView;
+				using var nativeChild = new UIView(new CGRect(0, 0, 100, 100));
+				nativeParent.AddSubview(nativeChild);
+				nativeChild.Center = new CGPoint(100, 100);
+				nativeChild.Transform = CGAffineTransform.MakeScale(2, 2);
+
+				var position = GesturePlatformManager.GetPointerWheelPosition(nativeChild, new CGPoint(25, 30), parent);
+
+				Assert.Equal(new Graphics.Point(50, 60), position);
+			});
 
 #if MACCATALYST
 		[Fact(

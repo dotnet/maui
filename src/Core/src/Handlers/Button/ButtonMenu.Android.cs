@@ -2,19 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Views;
+using Android.Widget;
+using AndroidX.AppCompat.View.Menu;
 using AndroidX.Core.View;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using PopupMenu = AndroidX.AppCompat.Widget.PopupMenu;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Handlers
 {
 	internal sealed partial class ButtonMenu
 	{
-		PopupMenu? _popup;
+		Presentation? _popup;
 		CancellationTokenSource? _presentationCancellation;
 		readonly Dictionary<int, IMenuElement> _items = new();
 		readonly List<IDisposable> _images = new();
@@ -38,13 +40,10 @@ namespace Microsoft.Maui.Handlers
 
 			var context = _handler.MauiContext ?? throw new InvalidOperationException("A button menu requires a MauiContext.");
 			var anchor = (AView)_handler.PlatformView!;
-			var popup = new PopupMenu(context.Context!, anchor);
+			var popup = new Presentation(this, context.Context!, anchor);
 			using var cancellation = new CancellationTokenSource();
 			_presentationCancellation = cancellation;
 			_popup = popup;
-			popup.MenuItemClick += OnMenuItemClick;
-			popup.DismissEvent += OnDismiss;
-			popup.SetForceShowIcon(true);
 			try
 			{
 				await PopulateAsync(popup.Menu, _menu, popup, context, cancellation.Token);
@@ -71,7 +70,7 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		async Task PopulateAsync(IMenu target, IList<IMenuElement> items, PopupMenu popup, IMauiContext context, CancellationToken cancellationToken)
+		async Task PopulateAsync(IMenu target, IList<IMenuElement> items, Presentation popup, IMauiContext context, CancellationToken cancellationToken)
 		{
 			MenuCompat.SetGroupDividerEnabled(target, true);
 			var group = 0;
@@ -155,20 +154,20 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void OnMenuItemClick(object? sender, PopupMenu.MenuItemClickEventArgs e)
+		bool TryDispatch(IMenuItem? nativeItem)
 		{
 			if (!_disconnected && _handler.VirtualView is { IsEnabled: true } &&
-				e.Item is { } nativeItem && _items.TryGetValue(nativeItem.ItemId, out var item) &&
+				nativeItem is not null && _items.TryGetValue(nativeItem.ItemId, out var item) &&
 				item is not IMenuFlyoutSubItem && ContainsEnabledItem(_menu, item))
 			{
-				e.Handled = true;
 				item.Clicked();
+				return true;
 			}
+
+			return false;
 		}
 
-		void OnDismiss(object? sender, PopupMenu.DismissEventArgs e) => Close();
-
-		void Close()
+		void Close(bool dismiss = true)
 		{
 			var cancellation = _presentationCancellation;
 			_presentationCancellation = null;
@@ -177,10 +176,7 @@ namespace Microsoft.Maui.Handlers
 			if (_popup is { } popup)
 			{
 				_popup = null;
-				popup.MenuItemClick -= OnMenuItemClick;
-				popup.DismissEvent -= OnDismiss;
-				popup.Dismiss();
-				popup.Dispose();
+				popup.Close(dismiss);
 			}
 
 			foreach (var image in _images)
@@ -188,5 +184,63 @@ namespace Microsoft.Maui.Handlers
 			_images.Clear();
 			_items.Clear();
 		}
+
+#pragma warning disable XAOBS001 // PopupMenu's public API cannot distinguish a compact submenu handoff from final dismissal.
+		internal sealed class Presentation : Java.Lang.Object, MenuBuilder.ICallback, IMenuPresenterCallback
+		{
+			readonly ButtonMenu _owner;
+			readonly MenuBuilder _menu;
+			readonly MenuPopupHelper _popup;
+			MenuBuilder? _openSubmenu;
+
+			public Presentation(ButtonMenu owner, Context context, AView anchor)
+			{
+				_owner = owner;
+				_menu = new MenuBuilder(context);
+				_menu.SetCallback(this);
+				_popup = new MenuPopupHelper(context, _menu, anchor) { Gravity = (int)GravityFlags.NoGravity };
+				_popup.SetForceShowIcon(true);
+				_popup.SetPresenterCallback(this);
+			}
+
+			public IMenu Menu => _menu;
+			public bool IsShowing => _popup.IsShowing;
+			public ListView? ListView => IsShowing ? _popup.ListView : null;
+
+			public void Show() => _popup.Show();
+
+			public bool OnMenuItemSelected(MenuBuilder? menu, IMenuItem? item) =>
+				_owner._popup == this && _owner.TryDispatch(item);
+
+			public void OnMenuModeChange(MenuBuilder? menu)
+			{
+			}
+
+			public bool OnOpenSubMenu(MenuBuilder? menu)
+			{
+				_openSubmenu = menu;
+				return true;
+			}
+
+			public void OnCloseMenu(MenuBuilder? menu, bool allMenusAreClosing)
+			{
+				// Compact AppCompat popups dismiss the parent window on their way to the submenu.
+				if (allMenusAreClosing && _owner._popup == this)
+					_owner.Close(dismiss: false);
+			}
+
+			public void Close(bool dismiss)
+			{
+				_menu.SetCallback(null);
+				if (dismiss)
+				{
+					_openSubmenu?.Close();
+					_popup.Dismiss();
+				}
+				_openSubmenu = null;
+				_popup.SetPresenterCallback(null);
+			}
+		}
+#pragma warning restore XAOBS001
 	}
 }

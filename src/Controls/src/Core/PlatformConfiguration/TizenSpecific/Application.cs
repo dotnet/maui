@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Application
 	{
 		/// <summary>Bindable property for attached property <c>UseBezelInteraction</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UseBezelInteractionProperty = BindableProperty<bool>.CreateCompatible("UseBezelInteraction", typeof(FormsElement), true);
 
 		/// <summary>Gets the value that indicates whether bezel interaction is enabled.</summary>
@@ -47,6 +48,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>OverlayContent</c>.</summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty OverlayContentProperty = BindableProperty<View>.CreateCompatible("OverlayContent", typeof(FormsElement), default(View));
 
 		/// <summary>Gets the overlay content view for the application.</summary>

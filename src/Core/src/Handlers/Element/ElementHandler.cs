@@ -38,6 +38,8 @@ namespace Microsoft.Maui.Handlers
 
 		public IElement? VirtualView { get; private protected set; }
 
+		private protected virtual bool StopMappingOnAttachmentChange => false;
+
 		public virtual void SetMauiContext(IMauiContext mauiContext) =>
 			MauiContext = mauiContext;
 
@@ -49,6 +51,10 @@ namespace Microsoft.Maui.Handlers
 			{
 				return;
 			}
+
+			var stopOnAttachmentChange = StopMappingOnAttachmentChange;
+			if (stopOnAttachmentChange)
+				PropertyMapperPassScope.CancelPassesFor(this);
 
 #if HANDLER_INSTRUMENTATION
 			using var setVirtualViewActivity = HandlerInstrumentation.Start("SetVirtualView", this, view);
@@ -126,6 +132,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
+			var mappedPlatformView = PlatformView;
 #if HANDLER_INSTRUMENTATION
 			using (HandlerInstrumentation.Start("UpdateProperties", this, view))
 #endif
@@ -133,7 +140,8 @@ namespace Microsoft.Maui.Handlers
 				_mapper.UpdateProperties(this, VirtualView);
 			}
 
-			_handlerState = ElementHandlerState.Connected;
+			if (ReferenceEquals(VirtualView, view) && ReferenceEquals(PlatformView, mappedPlatformView))
+				_handlerState = ElementHandlerState.Connected;
 		}
 
 		public virtual void UpdateValue(string property)
@@ -179,6 +187,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (PlatformView != null && VirtualView != null)
 			{
+				if (StopMappingOnAttachmentChange)
+					PropertyMapperPassScope.CancelPassesFor(this);
+
 				// Give derived handlers a chance to tear down state that needs the platform view
 				// while it is still reachable through the PlatformView property.
 				OnDisconnecting();
@@ -189,6 +200,9 @@ namespace Microsoft.Maui.Handlers
 				var oldPlatformView = PlatformView;
 				PlatformView = null;
 				DisconnectHandler(oldPlatformView);
+				_handlerState = ElementHandlerState.Disconnected;
+				OnDisconnected(oldPlatformView);
+				return;
 			}
 
 			_handlerState = ElementHandlerState.Disconnected;
@@ -196,6 +210,11 @@ namespace Microsoft.Maui.Handlers
 
 		// Runs while PlatformView is still set, so overrides can use it to unwind platform state.
 		private protected virtual void OnDisconnecting()
+		{
+		}
+
+		// Runs after teardown so native restoration callbacks can attach a new view.
+		private protected virtual void OnDisconnected(object platformView)
 		{
 		}
 	}

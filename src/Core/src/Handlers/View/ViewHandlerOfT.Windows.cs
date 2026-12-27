@@ -3,6 +3,7 @@ using System;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -21,11 +22,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
-			var oldParentChildren = PlatformView.Parent is MauiPanel mauiPanel
-				? mauiPanel.CachedChildren
-				: (PlatformView.Parent as Panel)?.Children;
-#pragma warning restore RS0030 // Do not use banned APIs
+			var oldParentChildren = GetParentChildren(PlatformView);
 
 			var oldIndex = oldParentChildren?.IndexOf(PlatformView);
 
@@ -49,18 +46,15 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void RemoveContainer()
 		{
-			if (PlatformView is null || ContainerView is null || PlatformView.Parent != ContainerView)
+			if (PlatformView is null || ContainerView is null ||
+				(PlatformView.Parent != ContainerView && VisualTreeHelper.GetParent(PlatformView) != ContainerView))
 			{
 				CleanupContainerView(ContainerView);
 				ContainerView = null;
 				return;
 			}
 
-#pragma warning disable RS0030 // Do not use banned APIs; Panel.Children is banned for performance reasons. MauiPanel might not be used everywhere though.
-			var oldParentChildren = ContainerView.Parent is MauiPanel mauiPanel
-				? mauiPanel.CachedChildren
-				: (ContainerView.Parent as Panel)?.Children;
-#pragma warning restore RS0030 // Do not use banned APIs
+			var oldParentChildren = GetParentChildren(ContainerView);
 
 			var oldIndex = oldParentChildren?.IndexOf(ContainerView);
 			if (oldIndex is int oldIdx && oldIdx >= 0)
@@ -88,6 +82,15 @@ namespace Microsoft.Maui.Handlers
 					wrapperView.Dispose();
 				}
 			}
+		}
+
+		static UIElementCollection? GetParentChildren(FrameworkElement view)
+		{
+			// A templated content host can be the visual parent without being the logical parent.
+			var parent = view.Parent as Panel ?? VisualTreeHelper.GetParent(view) as Panel;
+#pragma warning disable RS0030 // Prefer CachedChildren where the parent is a MauiPanel.
+			return parent is MauiPanel mauiPanel ? mauiPanel.CachedChildren : parent?.Children;
+#pragma warning restore RS0030 // Do not use banned APIs
 		}
 	}
 }

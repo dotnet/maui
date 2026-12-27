@@ -72,10 +72,10 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			values[Matrix.MscaleX] = transform.M11;
 			values[Matrix.MskewX] = transform.M21;
-			values[Matrix.MtransY] = transform.M31;
+			values[Matrix.MtransX] = transform.M31;
 			values[Matrix.MskewY] = transform.M12;
 			values[Matrix.MscaleY] = transform.M22;
-			values[Matrix.MtransX] = transform.M32;
+			values[Matrix.MtransY] = transform.M32;
 			values[Matrix.Mpersp0] = 0; // 6
 			values[Matrix.Mpersp1] = 0; // 7
 			values[Matrix.Mpersp2] = 1; // 8

@@ -268,6 +268,15 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
 
+		public static DiagnosticDescriptor StaticResourceNotFound = new DiagnosticDescriptor(
+			id: "MAUIG2065",
+			title: new LocalizableResourceString(nameof(MauiGResources.StaticResourceNotFoundTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			messageFormat: new LocalizableResourceString(nameof(MauiGResources.StaticResourceNotFound), MauiGResources.ResourceManager, typeof(MauiGResources)),
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true,
+			helpLinkUri: "https://learn.microsoft.com/dotnet/maui/fundamentals/resource-dictionaries");
+
 		public static DiagnosticDescriptor PropertyElementWithAttribute = new DiagnosticDescriptor(
 			id: "MAUIX2006",
 			title: "Property element has attributes",

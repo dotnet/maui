@@ -104,7 +104,7 @@ public partial class Maui8161 : ContentPage
 
 			Assert.Same(item, viewModel.Selected);
 			if (inflator == XamlInflator.SourceGen)
-				Assert.IsType<TypedBinding<Maui8161, Command<Maui8161Item>>>(button.GetContext(Button.CommandProperty)!.Bindings.GetValue());
+				Assert.IsType<OneWayBindingSlim<Maui8161, System.Windows.Input.ICommand>>(Assert.IsType<SourcedBindingSlim>(button.GetContext(Button.CommandProperty)!.Bindings.GetValue()).Binding);
 		}
 
 		static Label CreateLabel(Microsoft.Maui.Controls.DataTemplate template, object bindingContext)
@@ -117,8 +117,9 @@ public partial class Maui8161 : ContentPage
 		static void AssertBindingType<TSource>(Label label, XamlInflator inflator)
 		{
 			var binding = label.GetContext(Label.TextProperty)!.Bindings.GetValue();
+			// Label.TextProperty is a BindableProperty<string>, so SourceGen creates a slim binding for a plain path.
 			if (inflator == XamlInflator.SourceGen)
-				Assert.IsType<TypedBinding<TSource, string>>(binding);
+				Assert.IsType<OneWayBindingSlim<TSource, string>>(binding);
 		}
 	}
 }

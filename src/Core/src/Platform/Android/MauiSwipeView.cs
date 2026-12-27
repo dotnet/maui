@@ -12,7 +12,6 @@ using AndroidX.Core.Widget;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Graphics;
 using AButton = AndroidX.AppCompat.Widget.AppCompatButton;
-using APointF = Android.Graphics.PointF;
 using ARect = Android.Graphics.Rect;
 using ATextAlignment = Android.Views.TextAlignment;
 using AView = Android.Views.View;
@@ -26,6 +25,9 @@ namespace Microsoft.Maui.Platform
 		const float OpenSwipeThresholdPercentage = 0.6f; // 60%
 		const long SwipeAnimationDuration = 200;
 
+		[ThreadStatic]
+		static ARect? t_hitRect;
+
 		readonly Dictionary<ISwipeItem, object> _swipeItems;
 		readonly Context _context;
 		SwipeViewPager? _viewPagerParent;
@@ -35,7 +37,7 @@ namespace Microsoft.Maui.Platform
 		float _density;
 		bool _isTouchDown;
 		bool _isSwiping;
-		APointF? _initialPoint;
+		PointF? _initialPoint;
 		SwipeDirection? _swipeDirection;
 		float _swipeOffset;
 		float _swipeOpenDistance;
@@ -106,17 +108,17 @@ namespace Microsoft.Maui.Platform
 
 		bool ShouldInterceptTouch(MotionEvent? e)
 		{
-			if (_initialPoint == null || e == null)
+			if (_initialPoint is not { } initialPoint || e == null)
 				return false;
 
 			var interceptPoint = new Point(e.GetX() / _density, e.GetY() / _density);
 
-			var diffX = interceptPoint.X - _initialPoint.X;
-			var diffY = interceptPoint.Y - _initialPoint.Y;
+			var diffX = interceptPoint.X - initialPoint.X;
+			var diffY = interceptPoint.Y - initialPoint.Y;
 
 			if (diffX == 0 && diffY == 0)
 			{
-				return _isOpen && TouchInsideContent(new APointF((float)interceptPoint.X, (float)interceptPoint.Y));
+				return _isOpen && TouchInsideContent(interceptPoint);
 			}
 
 			SwipeDirection swipeDirection;
@@ -136,7 +138,7 @@ namespace Microsoft.Maui.Platform
 
 		bool ShouldInterceptScrollChildrenTouch(SwipeDirection swipeDirection)
 		{
-			if (_contentView is null || _initialPoint is null)
+			if (_contentView is null || _initialPoint is not { } initialPoint)
 				return false;
 
 			if (_contentView is AWebView contentWebView)
@@ -148,8 +150,8 @@ namespace Microsoft.Maui.Platform
 
 			if (viewGroup is not null)
 			{
-				int x = (int)(_initialPoint.X * _density);
-				int y = (int)(_initialPoint.Y * _density);
+				int x = (int)(initialPoint.X * _density);
+				int y = (int)(initialPoint.Y * _density);
 
 				bool isHorizontal = swipeDirection == SwipeDirection.Left || swipeDirection == SwipeDirection.Right;
 
@@ -205,10 +207,22 @@ namespace Microsoft.Maui.Platform
 
 		static bool IsViewInBounds(AView view, int x, int y)
 		{
-			ARect outRect = new ARect();
-			view.GetHitRect(outRect);
+			var hitRect = t_hitRect ?? new ARect();
+			// Don't share the out parameter with a reentrant GetHitRect override.
+			t_hitRect = null;
+			try
+			{
+				view.GetHitRect(hitRect);
 
-			return x > outRect.Left && x < outRect.Right && y > outRect.Top && y < outRect.Bottom;
+				return x > hitRect.Left && x < hitRect.Right && y > hitRect.Top && y < hitRect.Bottom;
+			}
+			finally
+			{
+				if (t_hitRect is null)
+					t_hitRect = hitRect;
+				else
+					hitRect.Dispose();
+			}
 		}
 
 		public override bool OnInterceptTouchEvent(MotionEvent? e)
@@ -220,7 +234,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (e?.Action == MotionEventActions.Down)
 			{
-				_initialPoint = new APointF(e.GetX() / _density, e.GetY() / _density);
+				_initialPoint = new PointF(e.GetX() / _density, e.GetY() / _density);
 			}
 
 			if (e?.Action == MotionEventActions.Move)
@@ -230,7 +244,7 @@ namespace Microsoft.Maui.Platform
 
 			if (e?.Action == MotionEventActions.Up)
 			{
-				var touchUpPoint = new APointF(e.GetX() / _density, e.GetY() / _density);
+				var touchUpPoint = new PointF(e.GetX() / _density, e.GetY() / _density);
 
 				if (CanProcessTouchSwipeItems(touchUpPoint))
 					ProcessTouchSwipeItems(touchUpPoint);
@@ -348,7 +362,7 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			bool? handled = true;
-			var point = new APointF(e.GetX() / _density, e.GetY() / _density);
+			var point = new PointF(e.GetX() / _density, e.GetY() / _density);
 
 			switch (e.Action)
 			{
@@ -391,7 +405,7 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
-		bool HandleTouchInteractions(GestureStatus status, APointF point)
+		bool HandleTouchInteractions(GestureStatus status, PointF point)
 		{
 			if (!_isSwipeEnabled)
 				return false;
@@ -413,7 +427,7 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		bool ProcessTouchDown(APointF point)
+		bool ProcessTouchDown(PointF point)
 		{
 			if (_isSwiping || _isTouchDown || _contentView == null)
 				return false;
@@ -424,18 +438,18 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		bool ProcessTouchMove(APointF point)
+		bool ProcessTouchMove(PointF point)
 		{
 			// Only require the touch to be inside the content to start a swipe; once the
 			// gesture is in progress it has to keep tracking the pointer wherever it goes
-			if (_contentView == null || _initialPoint == null || (!_isSwiping && !TouchInsideContent(point)))
+			if (_contentView == null || _initialPoint is not { } initialPoint || (!_isSwiping && !TouchInsideContent(point)))
 				return false;
 
 			if (!_isOpen)
 			{
 				ResetSwipeToInitialPosition();
 
-				_swipeDirection = SwipeDirectionHelper.GetSwipeDirection(new Point(_initialPoint.X, _initialPoint.Y), new Point(point.X, point.Y));
+				_swipeDirection = SwipeDirectionHelper.GetSwipeDirection(initialPoint, point);
 
 				UpdateSwipeItems();
 			}
@@ -450,7 +464,7 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			EnableParentGesture(false);
-			_swipeOffset = GetSwipeOffset(_initialPoint, point);
+			_swipeOffset = GetSwipeOffset(_initialPoint.Value, point);
 			UpdateIsOpen(_swipeOffset != 0);
 
 			UpdateSwipeItems();
@@ -484,7 +498,7 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
-		bool CanProcessTouchSwipeItems(APointF point)
+		bool CanProcessTouchSwipeItems(PointF point)
 		{
 			// We only invoke the SwipeItem command if we tap on the SwipeItems area
 			// and the SwipeView is fully open.
@@ -497,7 +511,7 @@ namespace Microsoft.Maui.Platform
 			return false;
 		}
 
-		bool TouchInsideContent(APointF point)
+		bool TouchInsideContent(PointF point)
 		{
 			if (_contentView == null)
 				return false;
@@ -524,7 +538,7 @@ namespace Microsoft.Maui.Platform
 			return IsValidSwipeItems(swipeItems);
 		}
 
-		float GetSwipeOffset(APointF initialPoint, APointF endPoint)
+		float GetSwipeOffset(PointF initialPoint, PointF endPoint)
 		{
 			float swipeOffset = 0;
 
@@ -866,7 +880,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (!_isSwiping && _isOpen)
 			{
-				var touchPoint = new APointF(e.GetX() / _density, e.GetY() / _density);
+				var touchPoint = new PointF(e.GetX() / _density, e.GetY() / _density);
 
 				if (TouchInsideContent(touchPoint))
 					ResetSwipe(animated);
@@ -1314,7 +1328,7 @@ namespace Microsoft.Maui.Platform
 			return contentHeight;
 		}
 
-		void ProcessTouchSwipeItems(APointF point)
+		void ProcessTouchSwipeItems(PointF point)
 		{
 			if (_isResettingSwipe)
 				return;

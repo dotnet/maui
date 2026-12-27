@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="RefreshPullDirection"/>.</summary>
+		[BindableProperty<RefreshPullDirection>]
 		public static readonly BindableProperty RefreshPullDirectionProperty = BindableProperty<RefreshPullDirection>.CreateCompatible("RefreshPullDirection", typeof(FormsElement), RefreshPullDirection.TopToBottom);
 
 		/// <summary>Sets the pull direction for the refresh gesture on Windows.</summary>

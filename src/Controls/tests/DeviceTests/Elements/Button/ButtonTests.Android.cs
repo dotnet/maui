@@ -52,6 +52,42 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task UpdatingTextUsesNativeBottomDrawableWithoutMaterialIcon()
+		{
+			const int spacing = 8;
+			var button = new Button
+			{
+				Text = "Initial title",
+				ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Bottom, spacing)
+			};
+			var handler = await CreateHandlerAsync<ButtonHandler>(button);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = Assert.IsType<MauiMaterialButton>(handler.PlatformView);
+				using var drawable = new global::Android.Graphics.Drawables.GradientDrawable();
+				drawable.SetSize(16, 16);
+				platform.SetCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, drawable);
+				Assert.Null(platform.Icon);
+
+				button.Text = "Updated title";
+				Assert.Same(drawable, platform.GetCompoundDrawablesRelative()[3]);
+				Assert.True(platform.ForceBottomIconGravity);
+				Assert.Equal((int)platform.Context!.ToPixels(spacing), platform.IconPadding);
+
+				button.Text = string.Empty;
+				Assert.Same(drawable, platform.Icon);
+				Assert.False(platform.ForceBottomIconGravity);
+				Assert.Equal(0, platform.IconPadding);
+
+				button.Text = "Restored title";
+				Assert.Same(drawable, platform.Icon);
+				Assert.True(platform.ForceBottomIconGravity);
+				Assert.Equal((int)platform.Context!.ToPixels(spacing), platform.IconPadding);
+				platform.Icon = null;
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

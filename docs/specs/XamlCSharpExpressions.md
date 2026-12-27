@@ -470,6 +470,8 @@ Like [WinUI x:Bind function bindings](https://learn.microsoft.com/windows/apps/d
 
 Compiled `{Binding}` paths and compiled `SetBinding`/`Binding.Create` lambdas behave the same way. A `{Binding}` path segment can call an accessible instance method that returns a value, e.g. `{Binding ReadUser().Name}` or `{Binding Path='FindUser(Name).Name'}`. Unsupported calls report MAUIG2045 and fall back to a runtime binding. A method result is not writable, but a writable member of a returned reference type is.
 
+For a binding with `Source={x:Reference ...}`, the XAML source generator can report MAUIG2045 for a missing direct CLR property on a sealed type from a referenced assembly. Paths such as `BindingContext.Name` can still depend on runtime objects and are not covered by this check.
+
 ### Indexed Paths
 
 Integer and string literal indexers participate in the same path analysis as members,

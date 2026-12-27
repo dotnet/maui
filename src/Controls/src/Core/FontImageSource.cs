@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		public override bool IsEmpty => string.IsNullOrEmpty(Glyph);
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(nameof(Color), typeof(FontImageSource), default(Color),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
@@ -23,6 +24,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = BindableProperty<string>.CreateCompatible(nameof(FontFamily), typeof(FontImageSource), default(string),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
@@ -34,6 +36,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Glyph"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty GlyphProperty = BindableProperty<string>.CreateCompatible(nameof(Glyph), typeof(FontImageSource), default(string),
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
@@ -45,6 +48,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Size"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty SizeProperty = BindableProperty<double>.CreateCompatible(nameof(Size), typeof(FontImageSource), 30d,
 			propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());
 
@@ -57,6 +61,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(FontAutoScalingEnabled), typeof(FontImageSource), false,
 				propertyChanged: (b, o, n) => ((FontImageSource)b).OnSourceChanged());

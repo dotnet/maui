@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls;
 public sealed partial class FileImageSource : ImageSource
 {
 	/// <summary>Bindable property for <see cref="File"/>.</summary>
+	[BindableProperty<string>]
 	public static readonly BindableProperty FileProperty = BindableProperty<string>.CreateCompatible(nameof(File), typeof(FileImageSource), default(string));
 
 	/// <summary>Indicates whether the <see cref="Microsoft.Maui.Controls.FileImageSource.File"/> property is null or empty.</summary>

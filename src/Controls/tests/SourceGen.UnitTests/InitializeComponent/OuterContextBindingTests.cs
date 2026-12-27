@@ -446,7 +446,7 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		var xaml = Page(Body.Replace("""<DataTemplate x:DataType="local:Model">""", "<DataTemplate>", StringComparison.Ordinal));
 		var (_, generated) = Generate(xaml);
 		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.CollectionView, global::System.Windows.Input.ICommand?>", generated, StringComparison.Ordinal);
-		Assert.Contains("TypedBinding<global::Test.Model, global::Test.Model>", generated, StringComparison.Ordinal);
+		Assert.Contains("OneWayBindingSlim<global::Test.Model, object?>", generated, StringComparison.Ordinal);
 
 		var page = CreatePage(xaml);
 		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
@@ -606,6 +606,34 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		name.SetValue(outer, "old");
 		Assert.Equal(replaced, label.Text);
 		page.BindingContext = null;
+		Assert.Equal("missing", label.Text);
+	}
+
+	[Fact]
+	public void ParentContextMethodArgumentFallsBackForNullReceiver()
+	{
+		var page = CreatePage(Page("""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Model">
+      <Label Text="{Binding Path='FormatName(Child.Name)', Source={ParentContext}, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var outer = Activator.CreateInstance(modelType)!;
+		page.BindingContext = outer;
+		var label = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
+		Assert.Equal("missing", label.Text);
+
+		var child = Activator.CreateInstance(modelType)!;
+		modelType.GetProperty("Name")!.SetValue(child, "nested");
+		var childProperty = modelType.GetProperty("Child")!;
+		childProperty.SetValue(outer, child);
+		Assert.Equal("[nested]", label.Text);
+
+		childProperty.SetValue(outer, null);
 		Assert.Equal("missing", label.Text);
 	}
 
@@ -845,7 +873,8 @@ public static class BindingSources
 		var (_, generated) = Generate(Page("""
 <Button x:Name="outer" Text="row" CommandParameter="{outer.Text}" />
 """), preview: false);
-		Assert.Contains("TypedBinding<global::Microsoft.Maui.Controls.Button, string>", generated, StringComparison.Ordinal);
+		Assert.Contains("OneWayBindingSlim<global::Microsoft.Maui.Controls.Button, object?>", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.SourcedBindingSlim(", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

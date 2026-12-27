@@ -194,7 +194,7 @@ public class TestViewModel
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string, not object (from typed List<string> indexer)
-		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter uses the indexer with null-conditional access (the collection can be null at runtime)
 		Assert.Contains("source.Items?[0]", generated, StringComparison.Ordinal);
@@ -303,7 +303,7 @@ public class TestViewModel
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string (element type of string[])
-		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter uses array indexer with null-conditional access (the array can be null at runtime)
 		Assert.Contains("source.Names?[1]", generated, StringComparison.Ordinal);
@@ -374,7 +374,7 @@ public class Item
 		Assert.NotNull(generated);
 
 		// Verify the generated TypedBinding uses string
-		Assert.Contains("TypedBinding<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
+		Assert.Contains("BindingSlim<global::Test.TestViewModel, string?>", generated, StringComparison.Ordinal);
 
 		// Verify the getter navigates through the path with null-conditional access at each step
 		Assert.Contains("source.Model?.Items?[0]?.Name", generated, StringComparison.Ordinal);
@@ -607,8 +607,7 @@ public class ReadOnlyIndexer
 		Assert.Empty(result.Diagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
 		Assert.NotNull(generated);
 
-		// Verify setter throws because indexer is read-only
-		Assert.Contains("throw new global::System.InvalidOperationException", generated, StringComparison.Ordinal);
+		Assert.Contains(".ReadOnlySetter;", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

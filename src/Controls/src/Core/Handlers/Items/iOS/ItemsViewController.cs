@@ -6,13 +6,14 @@ using System.Linq;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use Microsoft.Maui.Controls.Handlers.Items2.ItemsViewController2<TItemsView> instead.")]
-	public abstract class ItemsViewController<TItemsView> : UICollectionViewController
+	public abstract class ItemsViewController<TItemsView> : UICollectionViewController, IDeferredGroupSnapshotReconciler
 	where TItemsView : ItemsView
 	{
 		public const int EmptyTag = 333;
@@ -21,6 +22,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		public IItemsViewSource ItemsSource { get; protected set; }
 		public TItemsView ItemsView => _itemsView.GetTargetOrDefault();
+
+		void IDeferredGroupSnapshotReconciler.ReconcileDeferredGroups() =>
+			(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 
 		// ItemsViewLayout provides an accessor to the typed UICollectionViewLayout. It's also important to note that the
 		// initial UICollectionViewLayout which is passed in to the ItemsViewController (and accessed via the Layout property)
@@ -48,7 +52,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		UIView _emptyUIView;
 		VisualElement _emptyViewFormsElement;
 		Dictionary<object, TemplatedCell> _measurementCells = new Dictionary<object, TemplatedCell>();
-		List<string> _cellReuseIds = new List<string>();
+		readonly CellReuseIdCache _cellReuseIds = new();
 		List<WeakReference<TemplatedCell>> _realizedTemplatedCells = new List<WeakReference<TemplatedCell>>();
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
@@ -74,6 +78,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialized)
 			{
 				// Reload the data so the currently visible cells get arranged according to the new layout
+				(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 				CollectionView.ReloadData();
 			}
 		}
@@ -98,6 +103,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_realizedTemplatedCells[n].TryGetTarget(out var templatedCell))
 				{
+					templatedCell.IsRealizedInItemsViewController = false;
+
 					if (templatedCell.PlatformHandler?.VirtualView is View view)
 					{
 						templatedCell.Unbind();
@@ -147,7 +154,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override UICollectionViewCell GetCell(UICollectionView collectionView, NSIndexPath indexPath)
 		{
-			var cell = collectionView.DequeueReusableCell(DetermineCellReuseId(indexPath), indexPath) as UICollectionViewCell;
+			var cell = collectionView.DequeueReusableCell(GetNativeCellReuseId(indexPath), indexPath) as UICollectionViewCell;
 
 			switch (cell)
 			{
@@ -164,7 +171,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override nint GetItemsCount(UICollectionView collectionView, nint section)
 		{
-			CheckForEmptySource();
+			// UIKit asks for NumberOfSections, which checks for an empty source, before it asks for
+			// the item count of each section. A grouped source has one section per group, so checking
+			// again here would scan the groups once per section on every reload.
+			if (ItemsSource is not ObservableGroupedSource)
+			{
+				CheckForEmptySource();
+			}
 
 			return ItemsSource.ItemCountInGroup(section);
 		}
@@ -174,8 +187,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var wasEmpty = _isEmpty;
 			var hadNoItems = _hasNoItems;
 
-			_hasNoItems = ItemsSource.ItemCount == 0;
-			_isEmpty = IsEmptySource();
+			_hasNoItems = ItemsSource.HasNoItems();
+			// Same result as IsEmptySource(), without counting the items a second time.
+			_isEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				? ItemsSource.GroupCount == 0
+				: _hasNoItems;
 
 			if (_hasNoItems)
 			{
@@ -228,7 +244,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void LoadView()
 		{
 			base.LoadView();
-			var collectionView = new MauiCollectionView(CGRect.Empty, ItemsViewLayout);
+			var collectionView = new ReloadAwareCollectionView(CGRect.Empty, ItemsViewLayout);
 			((IUIViewLifeCycleEvents)collectionView).MovedToWindow += MovedToWindow;
 			CollectionView = collectionView;
 		}
@@ -405,6 +421,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return _emptyUIView.Frame.Size.ToSize();
 			}
 
+			// A measure can run after the frame changes but before this controller lays out again. Constrain the
+			// items to the current bounds first so the content size isn't computed from a stale (possibly zero)
+			// item width; UIKit's flow layout doesn't finish a row of zero-width self-sizing items.
+			ConstrainItemsToBounds();
+
 			var contentSize = CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
 
 			// For horizontal layouts, items use the CollectionView frame height as their height
@@ -459,7 +480,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual IItemsViewSource CreateItemsViewSource()
 		{
-			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this);
+			return ItemsSourceFactory.Create(ItemsView.ItemsSource, this, ItemsView is SelectableItemsView { IsItemTapEnabled: true });
 		}
 
 		public virtual void UpdateItemsSource()
@@ -545,6 +566,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void UpdateDefaultCell(DefaultCell cell, NSIndexPath indexPath)
 		{
 			cell.Label.Text = ItemsSource[indexPath].ToString();
+			if (ItemsView is CollectionView)
+				cell.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 
 			if (cell is ItemsViewCell constrainedCell)
 			{
@@ -554,16 +577,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void UpdateTemplatedCell(TemplatedCell cell, NSIndexPath indexPath)
 		{
-			cell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
-
 			var bindingContext = ItemsSource[indexPath];
 
 			// If we've already created a cell for this index path (for measurement), re-use the content
 			if (_measurementCells != null && _measurementCells.TryGetValue(bindingContext, out TemplatedCell measurementCell))
 			{
 				_measurementCells.Remove(bindingContext);
-				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				UnsubscribeFromLayoutAttributesChanged(measurementCell);
 				cell.UseContent(measurementCell);
+				cell.UpdateAccessibilityTraits(ItemsView);
 			}
 			else
 			{
@@ -571,35 +593,54 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			RegisterRealizedTemplatedCell(cell);
-			cell.LayoutAttributesChanged += CellLayoutAttributesChanged;
+
+			// A recycled cell is usually still subscribed from its previous bind. Re-subscribing would
+			// allocate two delegates and a weak subscription on every bind while scrolling, so only
+			// subscribe cells that aren't subscribed yet.
+			if (!cell.IsSubscribedToItemsViewController)
+			{
+				cell.LayoutAttributesChanged += CellLayoutAttributesChanged;
+				cell.IsSubscribedToItemsViewController = true;
+			}
 
 			ItemsViewLayout.PrepareCellForLayout(cell);
 		}
 
+		void UnsubscribeFromLayoutAttributesChanged(TemplatedCell cell)
+		{
+			if (cell.IsSubscribedToItemsViewController)
+			{
+				cell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				cell.IsSubscribedToItemsViewController = false;
+			}
+		}
+
 		void RegisterRealizedTemplatedCell(TemplatedCell cell)
 		{
+			if (cell.IsRealizedInItemsViewController)
+			{
+				return;
+			}
+
+			// Only newly realized cells get here, so pruning collected cells now keeps the list bounded
+			// without scanning it on every bind.
 			for (int n = _realizedTemplatedCells.Count - 1; n >= 0; n--)
 			{
-				if (!_realizedTemplatedCells[n].TryGetTarget(out var existingCell))
+				if (!_realizedTemplatedCells[n].TryGetTarget(out _))
 				{
 					_realizedTemplatedCells.RemoveAt(n);
-					continue;
-				}
-
-				if (ReferenceEquals(existingCell, cell))
-				{
-					return;
 				}
 			}
 
 			_realizedTemplatedCells.Add(new WeakReference<TemplatedCell>(cell));
+			cell.IsRealizedInItemsViewController = true;
 		}
 
 		void ClearMeasurementCells()
 		{
 			foreach (var measurementCell in _measurementCells.Values)
 			{
-				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				UnsubscribeFromLayoutAttributesChanged(measurementCell);
 				measurementCell.Unbind();
 
 				// Discarded measurement cells are never reused and have no other strong references,
@@ -654,24 +695,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				var dataTemplate = ItemsView.ItemTemplate.SelectDataTemplate(item, ItemsView);
 
-				var cellOrientation = ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Vertical ? "v" : "h";
 				(Type cellType, var cellTypeReuseId) = DetermineTemplatedCellType();
 
-				var reuseId = $"_{cellTypeReuseId}_{cellOrientation}_{dataTemplate.Id}";
-
-				if (!_cellReuseIds.Contains(reuseId))
-				{
-					CollectionView.RegisterClassForCell(cellType, new NSString(reuseId));
-					_cellReuseIds.Add(reuseId);
-				}
-
-				return reuseId;
+				return _cellReuseIds.GetOrRegisterTemplatedReuseId(
+					CollectionView,
+					cellType,
+					cellTypeReuseId,
+					ItemsViewLayout.ScrollDirection != UICollectionViewScrollDirection.Vertical,
+					dataTemplate.Id,
+					static (typeReuseId, isHorizontal, templateId) =>
+						$"_{typeReuseId}_{(isHorizontal ? "h" : "v")}_{templateId}");
 			}
 
-			return ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+			return _cellReuseIds.GetManagedReuseId(ItemsViewLayout.ScrollDirection == UICollectionViewScrollDirection.Horizontal
 				? HorizontalDefaultCell.ReuseId
-				: VerticalDefaultCell.ReuseId;
+				: VerticalDefaultCell.ReuseId);
 		}
+
+		internal NSString GetNativeCellReuseId(NSIndexPath indexPath)
+			=> _cellReuseIds.GetNativeReuseId(DetermineCellReuseId(indexPath));
 
 		private protected virtual (Type CellType, string CellTypeReuseId) DetermineTemplatedCellType()
 		{
@@ -1039,6 +1081,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (CollectionView.Hidden)
 				{
+					(ItemsSource as ObservableGroupedSource)?.ReconcileDeferredGroups();
 					CollectionView.ReloadData();
 					CollectionView.Hidden = false;
 					Layout.InvalidateLayout();

@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls
 	{
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
+		[BindableProperty<GridLength>]
 		public static readonly BindableProperty WidthProperty = BindableProperty<GridLength>.CreateCompatible(nameof(Width), typeof(ColumnDefinition), GridLength.Star,
 			propertyChanged: (bindable, oldValue, newValue) => ((ColumnDefinition)bindable).OnSizeChanged());
 

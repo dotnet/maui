@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 		}
 
-		static BindingBase AppliedBinding(BindableObject target, BindableProperty property)
+		static IBinding AppliedBinding(BindableObject target, BindableProperty property)
 			=> target.GetContext(property).Bindings.GetValue();
 
 		// The bindings that the interceptors created before: of the type of the getter, converted by the runtime.
@@ -123,7 +123,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			label.SetBinding(VisualElement.RotationProperty, static (Item i) => i.Count);
 			target.SetBinding(Target.LevelProperty, static (Item i) => i.Count);
 
-			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(label, VisualElement.RotationProperty));
+			// A slim binding takes a lambda that converts the value of the getter; a property that stores its values boxed
+			// needs a TypedBinding.
+			Assert.IsType<OneWayBindingSlim<Item, double>>(AppliedBinding(label, VisualElement.RotationProperty));
 			Assert.IsType<TypedBinding<Item, double>>(AppliedBinding(target, Target.LevelProperty));
 			Assert.Equal(5d, label.Rotation);
 			Assert.Equal(5d, target.Level);
@@ -218,7 +220,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void StrictBrushPropertyRejectsColor(bool reassigned)
+		public void StrictBrushPropertyTakesAConvertedColor(bool reassigned)
 		{
 			var target = new Target { BindingContext = new Item() };
 			if (reassigned)
@@ -227,8 +229,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				target.SetBinding(Target.StrictBrushProperty, static (Item i) => i.Tint, BindingMode.OneWay);
 
 			var property = reassigned ? Target.ReassignedBrushProperty : Target.StrictBrushProperty;
-			Assert.IsType<TypedBinding<Item, Color>>(AppliedBinding(target, property));
-			Assert.Null(target.GetValue(property));
+			// The binding converts the color with the operator, so the property never sees a Color.
+			Assert.IsType<OneWayBindingSlim<Item, Brush>>(AppliedBinding(target, property));
+			Assert.Equal(Colors.Red, Assert.IsAssignableFrom<SolidColorBrush>(target.GetValue(property)).Color);
 		}
 
 		[Fact]
@@ -321,7 +324,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var border = new Border { BindingContext = item };
 			border.SetBinding(Border.StrokeProperty, static (Item i) => i.Tint);
 
-			Assert.IsType<TypedBinding<Item, Brush>>(AppliedBinding(border, Border.StrokeProperty));
+			Assert.IsType<OneWayBindingSlim<Item, Brush>>(AppliedBinding(border, Border.StrokeProperty));
 			Assert.Equal(Colors.Red, Assert.IsAssignableFrom<SolidColorBrush>(border.Stroke).Color);
 
 			item.Tint = Colors.Blue;
@@ -406,10 +409,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void CallsThatNeedTheRuntimeKeepTheBindingOfTheTypeOfTheGetter()
 		{
 			var label = new Label { BindingContext = new Item() };
-			label.SetBinding(Label.TextProperty, static (Item i) => i.Count, stringFormat: "#{0}");
+			// The runtime catches the FormatException of this format, and shows the unformatted value.
+			label.SetBinding(Label.TextProperty, static (Item i) => i.Count, stringFormat: "#{0:Q}");
 
 			Assert.IsType<TypedBinding<Item, int>>(AppliedBinding(label, Label.TextProperty));
-			Assert.Equal("#5", label.Text);
+			Assert.Equal("5", label.Text);
 		}
 	}
 }

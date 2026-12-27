@@ -22,20 +22,24 @@ namespace Microsoft.Maui.Controls
 		protected internal IGestureController GestureController => this;
 
 		/// <summary>Bindable property for <see cref="VerticalOptions"/>.</summary>
+		[BindableProperty<LayoutOptions>]
 		public static readonly BindableProperty VerticalOptionsProperty = BindableProperty<LayoutOptions>.CreateCompatible(nameof(VerticalOptions), typeof(View), LayoutOptions.Fill,
 								propertyChanged: (bindable, oldvalue, newvalue) =>
 								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.VerticalOptionsChanged));
 
 		/// <summary>Bindable property for <see cref="HorizontalOptions"/>.</summary>
+		[BindableProperty<LayoutOptions>]
 		public static readonly BindableProperty HorizontalOptionsProperty = BindableProperty<LayoutOptions>.CreateCompatible(nameof(HorizontalOptions), typeof(View), LayoutOptions.Fill,
 								propertyChanged: (bindable, oldvalue, newvalue) =>
 								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.HorizontalOptionsChanged));
 
 		/// <summary>Bindable property for <see cref="Margin"/>.</summary>
+		[BindableProperty<Thickness>]
 		public static readonly BindableProperty MarginProperty = BindableProperty<Thickness>.CreateCompatible(nameof(Margin), typeof(View), default(Thickness),
 								propertyChanged: (bindable, oldvalue, newvalue) =>
 								((View)bindable).InvalidateMeasureInternal(InvalidationTrigger.MarginChanged));
 
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MarginLeftProperty =
 			BindableProperty<double>.CreateCompatible("MarginLeft", typeof(View), default(double),
 									propertyChanged: OnMarginLeftPropertyChanged);
@@ -47,6 +51,7 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MarginTopProperty =
 			BindableProperty<double>.CreateCompatible("MarginTop", typeof(View), default(double),
 									propertyChanged: OnMarginTopPropertyChanged);
@@ -58,6 +63,7 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MarginRightProperty =
 			BindableProperty<double>.CreateCompatible("MarginRight", typeof(View), default(double),
 									propertyChanged: OnMarginRightPropertyChanged);
@@ -69,6 +75,7 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Thickness>)MarginProperty, margin);
 		}
 
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MarginBottomProperty =
 			BindableProperty<double>.CreateCompatible("MarginBottom", typeof(View), default(double),
 									propertyChanged: OnMarginBottomPropertyChanged);

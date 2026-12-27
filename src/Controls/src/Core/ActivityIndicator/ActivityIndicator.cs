@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[ActivityIndicatorHandler]
 #else
-	[ElementHandler(typeof(ActivityIndicatorHandler))]
+	[ElementHandler<ActivityIndicatorHandler>]
 #endif
 	public partial class ActivityIndicator : View, IColorElement, IElementConfiguration<ActivityIndicator>, IActivityIndicator
 	{
@@ -38,9 +38,11 @@ namespace Microsoft.Maui.Controls
 #endif
 
 		/// <summary>Bindable property for <see cref="IsRunning"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsRunningProperty = BindableProperty<bool>.CreateCompatible(nameof(IsRunning), typeof(ActivityIndicator), false);
 
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty ColorProperty = ColorElement.ColorProperty;
 
 		readonly Lazy<PlatformConfigurationRegistry<ActivityIndicator>> _platformConfigurationRegistry;

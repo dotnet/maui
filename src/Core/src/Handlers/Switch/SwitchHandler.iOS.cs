@@ -20,6 +20,23 @@ namespace Microsoft.Maui.Handlers
 		// But the container can be used for setting BGColors and other features.
 		public override bool NeedsContainer => true;
 
+		internal bool IsObservingWindowNotifications => _proxy.IsObservingWindowNotifications;
+
+		protected override void SetupContainer()
+		{
+			var previousContainer = ContainerView;
+			base.SetupContainer();
+			if (ContainerView is { } container && container != previousContainer)
+				_proxy.ObserveWindowChanges(container);
+		}
+
+		protected override void RemoveContainer()
+		{
+			if (ContainerView is { } container)
+				_proxy.StopObservingWindowChanges(container);
+			base.RemoveContainer();
+		}
+
 		protected override UISwitch CreatePlatformView()
 		{
 			return new UISwitch(RectangleF.Empty);
@@ -68,39 +85,18 @@ namespace Microsoft.Maui.Handlers
 
 			UISwitch? PlatformView => _platformView is not null && _platformView.TryGetTarget(out var p) ? p : null;
 
-			NSObject? _willEnterForegroundObserver;
-			NSObject? _windowDidBecomeKeyObserver;
+			EventHandler? _notificationHostMoved;
+			Action<NSNotification>? _onWindowNotification;
+			NSObject? _windowObserver;
 			IUITraitChangeRegistration? _traitChangeRegistration;
+
+			public bool IsObservingWindowNotifications => _windowObserver is not null;
 
 			public void Connect(ISwitch virtualView, UISwitch platformView)
 			{
 				_virtualView = new(virtualView);
 				_platformView = new(platformView);
 				platformView.ValueChanged += OnControlValueChanged;
-
-#if MACCATALYST
-				_windowDidBecomeKeyObserver = NSNotificationCenter.DefaultCenter.AddObserver(
-					new NSString("NSWindowDidBecomeKeyNotification"), _ =>
-					{
-						if (PlatformView is not null)
-						{
-							UpdateTrackOffColor(PlatformView);
-							if (OperatingSystem.IsMacCatalystVersionAtLeast(26))
-							{
-								UpdateThumbAndTrackColor(PlatformView);
-							}
-						}
-					});
-#elif IOS
-				_willEnterForegroundObserver = NSNotificationCenter.DefaultCenter.AddObserver(
-					UIApplication.WillEnterForegroundNotification, _ =>
-					{
-						if (PlatformView is not null)
-						{
-							UpdateTrackOffColor(PlatformView);
-						}
-					});
-#endif
 
 				// iOS/MacCatalyst 26+ resets ThumbTintColor when theme changes (light/dark mode).
 				// Register for trait changes to re-apply ThumbColor after UIKit completes its styling.
@@ -122,6 +118,59 @@ namespace Microsoft.Maui.Handlers
 
 					// iOS 26+ resets ThumbTintColor after initial layout, so re-apply the custom ThumbColor here.
 					UpdateThumbAndTrackColor(platformView);
+				}
+			}
+
+			public void ObserveWindowChanges(WrapperView host)
+			{
+				((IUIViewLifeCycleEvents)host).MovedToWindow += _notificationHostMoved ??= OnNotificationHostMovedToWindow;
+				UpdateWindowObserver(host.Window is not null);
+			}
+
+			public void StopObservingWindowChanges(WrapperView host)
+			{
+				if (_notificationHostMoved is { } moved)
+					((IUIViewLifeCycleEvents)host).MovedToWindow -= moved;
+				UpdateWindowObserver(false);
+			}
+
+			void OnNotificationHostMovedToWindow(object? sender, EventArgs e) =>
+				UpdateWindowObserver(sender is UIView { Window: not null });
+
+			void UpdateWindowObserver(bool attached)
+			{
+				if (!attached)
+				{
+					if (_windowObserver is { } observer)
+					{
+						_windowObserver = null;
+						NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
+						observer.Dispose();
+					}
+
+					return;
+				}
+
+				if (_windowObserver is not null)
+					return;
+
+#if MACCATALYST
+				using var notification = new NSString("NSWindowDidBecomeKeyNotification");
+#else
+				var notification = UIApplication.WillEnterForegroundNotification;
+#endif
+				_windowObserver = NSNotificationCenter.DefaultCenter.AddObserver(notification, _onWindowNotification ??= OnWindowNotification);
+			}
+
+			void OnWindowNotification(NSNotification notification)
+			{
+				if (PlatformView is { Window: not null } platformView)
+				{
+					UpdateTrackOffColor(platformView);
+#if MACCATALYST
+					if (OperatingSystem.IsMacCatalystVersionAtLeast(26))
+						UpdateThumbAndTrackColor(platformView);
+#endif
 				}
 			}
 
@@ -173,16 +222,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				platformView.ValueChanged -= OnControlValueChanged;
 
-				if (_willEnterForegroundObserver is not null)
-				{
-					NSNotificationCenter.DefaultCenter.RemoveObserver(_willEnterForegroundObserver);
-					_willEnterForegroundObserver = null;
-				}
-				if (_windowDidBecomeKeyObserver is not null)
-				{
-					NSNotificationCenter.DefaultCenter.RemoveObserver(_windowDidBecomeKeyObserver);
-					_windowDidBecomeKeyObserver = null;
-				}
+				UpdateWindowObserver(false);
 				if (_traitChangeRegistration is not null)
 				{
 					if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))

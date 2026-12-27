@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[RadioButtonHandler]
 #else
-	[ElementHandler(typeof(RadioButtonHandler))]
+	[ElementHandler<RadioButtonHandler>]
 #endif
 	public partial class RadioButton : TemplatedView, IElementConfiguration<RadioButton>, ITextElement, IFontElement, IBorderElement, IRadioButton
 	{
@@ -100,53 +100,67 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<CheckedChangedEventArgs> CheckedChanged;
 
 		/// <summary>Bindable property for <see cref="Content"/>. This is a bindable property.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ContentProperty =
-			BindableProperty.Create(nameof(Content), typeof(object), typeof(RadioButton), null);
+			BindableProperty<object>.CreateCompatible(nameof(Content), typeof(RadioButton), null);
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
+		[BindableProperty<object>]
 		public static readonly BindableProperty ValueProperty =
-			BindableProperty.Create(nameof(Value), typeof(object), typeof(RadioButton), null,
+			BindableProperty<object>.CreateCompatible(nameof(Value), typeof(RadioButton), null,
 			propertyChanged: (b, o, n) => ((RadioButton)b).OnValuePropertyChanged());
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty IsCheckedProperty = BindableProperty<bool>.CreateCompatible(
 			nameof(IsChecked), typeof(RadioButton), false,
 			propertyChanged: (b, o, n) => ((RadioButton)b).OnIsCheckedPropertyChanged(n),
 			defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="GroupName"/>. This is a bindable property.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty GroupNameProperty = BindableProperty<string>.CreateCompatible(
 			nameof(GroupName), typeof(RadioButton), null,
 			propertyChanged: (b, o, n) => ((RadioButton)b).OnGroupNamePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="TextColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
 
 		/// <summary>Bindable property for <see cref="CharacterSpacing"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty CharacterSpacingProperty = TextElement.CharacterSpacingProperty;
 
 		/// <summary>Bindable property for <see cref="TextTransform"/>. This is a bindable property.</summary>
+		[BindableProperty<TextTransform>]
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Bindable property for <see cref="FontAttributes"/>. This is a bindable property.</summary>
+		[BindableProperty<FontAttributes>]
 		public static readonly BindableProperty FontAttributesProperty = FontElement.FontAttributesProperty;
 
 		/// <summary>Bindable property for <see cref="FontFamily"/>. This is a bindable property.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
 		/// <summary>Bindable property for <see cref="FontSize"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty FontSizeProperty = FontElement.FontSizeProperty;
 
 		/// <summary>Bindable property for <see cref="FontAutoScalingEnabled"/>. This is a bindable property.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty FontAutoScalingEnabledProperty = FontElement.FontAutoScalingEnabledProperty;
 
 		/// <summary>Bindable property for <see cref="BorderColor"/>. This is a bindable property.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty BorderColorProperty = BorderElement.BorderColorProperty;
 
 		/// <summary>Bindable property for <see cref="CornerRadius"/>. This is a bindable property.</summary>
+		[BindableProperty<CornerRadius>]
 		public static readonly BindableProperty CornerRadiusProperty = BorderElement.CornerRadiusProperty;
 
 		/// <summary>Bindable property for <see cref="BorderWidth"/>. This is a bindable property.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty BorderWidthProperty = BorderElement.BorderWidthProperty;
 
 		// If Content is set to a string, the string will be displayed using the native Text property
@@ -304,11 +318,16 @@ namespace Microsoft.Maui.Controls
 		/// Gets or sets the corner radius of the radio button border.
 		/// This is a bindable property.
 		/// </summary>
-		/// <value>The corner radius in device-independent units. The default is -1, which indicates the platform default.</value>
-		public int CornerRadius
+		/// <value>
+		/// The radius of each corner. The default is -1 for every corner, which keeps the platform's default shape.
+		/// A single value such as <c>CornerRadius="8"</c> rounds every corner; four values such as
+		/// <c>CornerRadius="8,8,0,0"</c> set the top-left, top-right, bottom-left and bottom-right corners.
+		/// A negative corner uses the platform default for that corner.
+		/// </value>
+		public CornerRadius CornerRadius
 		{
-			get { return GetValue((BindableProperty<int>)CornerRadiusProperty); }
-			set { SetValue((BindableProperty<int>)CornerRadiusProperty, value); }
+			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
+			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
 		}
 
 		/// <summary>
@@ -383,7 +402,9 @@ namespace Microsoft.Maui.Controls
 		public virtual string UpdateFormsText(string source, TextTransform textTransform)
 			=> TextTransformUtilities.GetTransformedText(source, textTransform);
 
-		int IBorderElement.CornerRadiusDefaultValue => (int)BorderElement.CornerRadiusProperty.DefaultValue;
+		int IBorderElement.CornerRadius => (int)CornerRadius.TopLeft;
+
+		int IBorderElement.CornerRadiusDefaultValue => (int)((CornerRadius)BorderElement.CornerRadiusProperty.DefaultValue).TopLeft;
 
 		Color IBorderElement.BorderColorDefaultValue => (Color)BorderElement.BorderColorProperty.DefaultValue;
 
@@ -768,7 +789,7 @@ namespace Microsoft.Maui.Controls
 
 		Color IButtonStroke.StrokeColor => GetValue((BindableProperty<Color>)BorderColorProperty);
 
-		int IButtonStroke.CornerRadius => GetValue((BindableProperty<int>)CornerRadiusProperty);
+		CornerRadius IButtonStroke.CornerRadius => CornerRadius;
 
 		bool IRadioButton.IsChecked
 		{
@@ -804,9 +825,14 @@ namespace Microsoft.Maui.Controls
 		{
 			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
 			{
+				var radius = (CornerRadius)value;
+				// Preserve the legacy path for uniform radii, including the negative default.
+				if (!radius.IsUniform())
+					radius = radius.WithPlatformDefault(radius.IsPlatformDefault() ? -1 : 0);
+
 				return new RoundRectangle
 				{
-					CornerRadius = (int)value,
+					CornerRadius = radius,
 				};
 			}
 

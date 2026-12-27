@@ -115,6 +115,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void OwnerTrackedCollectionAttachesAndDetachesWithoutAllocating()
+		{
+			var item = new CountingAttachedObject();
+			var collection = new AttachedCollection<CountingAttachedObject>(static () => Array.Empty<BindableObject>()) { item };
+			var bindable = new MockBindable();
+			collection.AttachTo(bindable);
+			collection.DetachFrom(bindable);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+			{
+				collection.AttachTo(bindable);
+				collection.DetachFrom(bindable);
+			}
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal(101, item.AttachCount);
+			Assert.Equal(101, item.DetachCount);
+			GC.KeepAlive(bindable);
+		}
+
+		[Fact]
+		public void ClearingBehaviorsThrowsIfDetachCallbackModifiesTheCollection()
+		{
+			var bindable = new Label();
+			var behaviors = bindable.Behaviors;
+			behaviors.Add(new DetachCallbackBehavior(() => behaviors.Add(new EmptyBehavior())));
+
+			Assert.Throws<InvalidOperationException>(behaviors.Clear);
+			Assert.Equal(2, behaviors.Count);
+			GC.KeepAlive(bindable);
+		}
+
+		sealed class CountingAttachedObject : BindableObject, IAttachedObject
+		{
+			public int AttachCount { get; private set; }
+			public int DetachCount { get; private set; }
+
+			void IAttachedObject.AttachTo(BindableObject bindable) => AttachCount++;
+
+			void IAttachedObject.DetachFrom(BindableObject bindable) => DetachCount++;
+		}
+
+		sealed class DetachCallbackBehavior(Action onDetach) : Behavior<Label>
+		{
+			protected override void OnDetachingFrom(Label bindable) => onDetach();
+		}
+
+		[Fact]
 		public void BehaviorsAddedToAttachedCollectionAreAttached()
 		{
 			var behavior = new MockBehavior<MockBindable>();

@@ -90,12 +90,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					// Apply all system bar and display-cutout insets as padding so flyout
 					// content (including the footer) stays within the safe area on all edges.
-					var systemBars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars());
-					var displayCutout = insets.GetInsets(WindowInsetsCompat.Type.DisplayCutout());
-					var leftInset = Math.Max(systemBars?.Left ?? 0, displayCutout?.Left ?? 0);
-					var topInset = Math.Max(systemBars?.Top ?? 0, displayCutout?.Top ?? 0);
-					var rightInset = Math.Max(systemBars?.Right ?? 0, displayCutout?.Right ?? 0);
-					var bottomInset = Math.Max(systemBars?.Bottom ?? 0, displayCutout?.Bottom ?? 0);
+					var (systemBars, displayCutout, _) = SafeAreaInsets.Read(insets);
+					var leftInset = Math.Max(systemBars.Left, displayCutout.Left);
+					var topInset = Math.Max(systemBars.Top, displayCutout.Top);
+					var rightInset = Math.Max(systemBars.Right, displayCutout.Right);
+					var bottomInset = Math.Max(systemBars.Bottom, displayCutout.Bottom);
 
 					// Only apply bottom padding if the view's bottom actually extends into
 					// the bottom safe area zone. If the view is fully above the safe area
@@ -106,13 +105,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						v.GetLocationOnScreen(location);
 						var viewBottom = location[1] + v.Height;
 
-						using var realMetrics = new global::Android.Util.DisplayMetrics();
-#pragma warning disable CA1422 // Display.GetRealMetrics is obsolete on API 31+, but we need the full physical screen size
-						display.GetRealMetrics(realMetrics);
-#pragma warning restore CA1422
+						var (_, screenHeight) = SafeAreaExtensions.GetRealScreenSize(display);
 
 						// View does not reach the bottom safe area zone — no bottom padding needed
-						if (viewBottom <= realMetrics.HeightPixels - bottomInset)
+						if (viewBottom <= screenHeight - bottomInset)
 							bottomInset = 0;
 					}
 

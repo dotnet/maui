@@ -657,7 +657,7 @@ Describe 'Pipeline templates' {
         $ci | Should -Match '(?m)^    - run-tests/\*\s*$'
         $ci | Should -Match ([regex]::Escape("- `${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/run-tests/') }}:") + '\s+- template: /eng/pipelines/common/run-tests-request\.yml@self')
         $variables = Get-Content (Join-Path $pipelines 'variables.yml') -Raw
-        $variables | Should -Match ([regex]::Escape("- `${{ if and(not(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-tests/')), not(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-devicetests/'))) }}:") + '\s+- group: MAUI')
+        $variables | Should -Match ([regex]::Escape("- `${{ if and(not(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-tests/')), not(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-devicetests/')), not(startsWith(variables['Build.SourceBranch'], 'refs/heads/run-mauipr/'))) }}:") + '\s+- group: MAUI')
         # No other pipeline builds run-tests/* branches.
         foreach ($other in 'ci.yml', 'ci-device-tests.yml', 'ci-official.yml') {
             $path = Join-Path $pipelines "../$other"
@@ -961,6 +961,6 @@ Describe '/review run-tests (both suites)' {
         $selection | Should -Match '`"all"` \(`/review run-tests`\)'
         $selection | Should -Match 'device_platforms'
         $dispatch = Get-Content (Join-Path $PSScriptRoot '../workflows/review-run-tests-dispatch.yml') -Raw
-        $dispatch | Should -Match 'timeout-minutes: 40'
+        $dispatch | Should -Match 'timeout-minutes: 50'
     }
 }

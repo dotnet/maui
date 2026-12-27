@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Shapes
 		PropertyChangedEventHandler _transformPropertyChanged;
 
 		/// <summary>Bindable property for <see cref="Children"/>.</summary>
+		[BindableProperty<TransformCollection>]
 		public static readonly BindableProperty ChildrenProperty =
 			BindableProperty<TransformCollection>.CreateCompatible(nameof(Children), typeof(TransformGroup), null, propertyChanged: OnChildrenChanged);
 

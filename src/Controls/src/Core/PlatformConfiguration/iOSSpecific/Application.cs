@@ -9,6 +9,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		#region PanGestureRecognizerShouldRecognizeSimultaneously
 		/// <summary>Bindable property for attached property <c>PanGestureRecognizerShouldRecognizeSimultaneously</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty PanGestureRecognizerShouldRecognizeSimultaneouslyProperty = BindableProperty<bool>.CreateCompatible("PanGestureRecognizerShouldRecognizeSimultaneously", typeof(Application), false);
 
 		/// <summary>Gets whether pan gesture recognizers can recognize gestures simultaneously with other gesture recognizers.</summary>
@@ -48,6 +49,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region HandleControlUpdatesOnMainThread
 		/// <summary>Bindable property for attached property <c>HandleControlUpdatesOnMainThread</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty HandleControlUpdatesOnMainThreadProperty = BindableProperty<bool>.CreateCompatible("HandleControlUpdatesOnMainThread", typeof(Application), false);
 
 		/// <summary>Gets whether control property updates are processed on the main thread on iOS.</summary>
@@ -87,6 +89,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 
 		#region EnableAccessibilityScalingForNamedFontSizes
 		/// <summary>Bindable property for attached property <c>EnableAccessibilityScalingForNamedFontSize</c>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty EnableAccessibilityScalingForNamedFontSizesProperty = BindableProperty<bool>.CreateCompatible("EnableAccessibilityScalingForNamedFontSizes", typeof(Application), true);
 
 		/// <summary>Gets whether named font sizes respond to iOS Dynamic Type accessibility settings.</summary>

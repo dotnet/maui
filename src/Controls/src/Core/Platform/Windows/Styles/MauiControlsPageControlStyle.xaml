@@ -5,6 +5,8 @@
 	xmlns:controls="using:Microsoft.Maui.Controls"
 	xmlns:uwp="using:Microsoft.Maui.Controls.Platform">
 
+	<x:Double x:Key="MauiControlsPageTitleBarHeight">32</x:Double>
+
 	<Style TargetType="uwp:PageControl" x:Key="MauiControlsPageControlStyle">
 		<Setter Property="ContentMargin" Value="0" />
 		<Setter Property="TitleBrush" Value="{ThemeResource DefaultTextForegroundThemeBrush}" />
@@ -20,9 +22,9 @@
 						</Grid.RowDefinitions>
 
 						<Border x:Name="TopCommandBarArea" HorizontalAlignment="Stretch" Background="{TemplateBinding ToolbarBackground}">
-							<uwp:MauiCommandBar x:Name="CommandBar" Background="{TemplateBinding ToolbarBackground}" MinHeight="{ThemeResource TitleBarHeight}" HorizontalAlignment="Stretch">
+							<uwp:MauiCommandBar x:Name="CommandBar" Background="{TemplateBinding ToolbarBackground}" MinHeight="{StaticResource MauiControlsPageTitleBarHeight}" HorizontalAlignment="Stretch">
 								<uwp:MauiCommandBar.Content>
-									<Border x:Name="TitleArea" Height="{ThemeResource TitleBarHeight}" Visibility="{TemplateBinding TitleVisibility}" HorizontalAlignment="Stretch">
+									<Border x:Name="TitleArea" Height="{StaticResource MauiControlsPageTitleBarHeight}" Visibility="{TemplateBinding TitleVisibility}" HorizontalAlignment="Stretch">
 										<Grid x:Name="TitleViewPresenter" VerticalAlignment="Center" Background="{TemplateBinding ToolbarBackground}" HorizontalAlignment="Stretch">
 
 											<Grid.ColumnDefinitions>
@@ -33,7 +35,7 @@
 
 											<Image Grid.Column="0" Source="{TemplateBinding TitleIcon}" />
 
-											<Border Grid.Column="1" Height="{ThemeResource TitleBarHeight}" Visibility="{TemplateBinding TitleVisibility}">
+											<Border Grid.Column="1" Height="{StaticResource MauiControlsPageTitleBarHeight}" Visibility="{TemplateBinding TitleVisibility}">
 												<TextBlock x:DataType="controls:Page" Text="{Binding Title}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{TemplateBinding TitleBrush}" Style="{ThemeResource TitleTextBlockStyle}" />
 											</Border>
 

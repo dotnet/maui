@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	public static class TabbedPage
 	{
 		/// <summary>Bindable property for <see cref="TabPosition"/>.</summary>
+		[BindableProperty<TabPosition>]
 		public static readonly BindableProperty TabPositionProperty =
 			BindableProperty<TabPosition>.CreateCompatible("TabPosition", typeof(TabbedPage), TabPosition.Default);
 

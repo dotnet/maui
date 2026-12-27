@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Controls
 	public class GroupableItemsView : SelectableItemsView
 	{
 		/// <summary>Bindable property for <see cref="IsGrouped"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsGroupedProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(IsGrouped), typeof(GroupableItemsView), false);
 
@@ -33,6 +34,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="GroupHeaderTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty GroupHeaderTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupHeaderTemplate), typeof(GroupableItemsView), default(DataTemplate));
 
@@ -50,6 +52,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="GroupFooterTemplate"/>.</summary>
+		[BindableProperty<DataTemplate>]
 		public static readonly BindableProperty GroupFooterTemplateProperty =
 			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupFooterTemplate), typeof(GroupableItemsView), default(DataTemplate));
 

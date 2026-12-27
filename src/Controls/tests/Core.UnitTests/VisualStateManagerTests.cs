@@ -140,6 +140,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Throws<InvalidOperationException>(() => vsgs.Add(secondGroup));
 		}
 
+		// Small lists are checked by scanning, large ones with a set.
+		[Theory]
+		[InlineData(2)]
+		[InlineData(40)]
+		public void StateNamesMustBeUniqueInSmallAndLargeGroupLists(int groupCount)
+		{
+			Assert.Throws<InvalidOperationException>(() => CreateGroups()[groupCount - 1].States.Add(new VisualState { Name = "A0" }));
+			Assert.Throws<InvalidOperationException>(() => CreateGroups()[0].States.Add(new VisualState { Name = $"B{groupCount - 1}" }));
+
+			var groups = CreateGroups();
+			groups[0].States.Add(new VisualState { Name = "C" });
+			Assert.Equal(3, groups[0].States.Count);
+
+			IList<VisualStateGroup> CreateGroups()
+			{
+				IList<VisualStateGroup> vsgs = new VisualStateGroupList();
+				for (int i = 0; i < groupCount; i++)
+				{
+					var group = new VisualStateGroup { Name = $"Group{i}" };
+					group.States.Add(new VisualState { Name = $"A{i}" });
+					group.States.Add(new VisualState { Name = $"B{i}" });
+					vsgs.Add(group);
+				}
+
+				return vsgs;
+			}
+		}
+
 		[Fact]
 		public void GroupWithDuplicateNameReplacesExisting()
 		{

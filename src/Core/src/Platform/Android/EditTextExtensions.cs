@@ -20,14 +20,12 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void UpdateText(this EditText editText, IEntry entry)
 		{
-			var previousTextLength = editText.Length();
-
 			// Setting the text causes the cursor to reset to position zero
 			// Therefore if:
 			// User Types => VirtualView Updated => Triggers Native Update
 			// Then it will cause the cursor to reset to position zero as the user typed
 			editText.Text = entry.Text;
-			editText.SetSelection(editText.Text?.Length ?? 0);
+			editText.SetSelection(editText.Length());
 
 			// TODO ezhart The renderer sets the text to selected and shows the keyboard if the EditText is focused
 		}
@@ -35,12 +33,18 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateText(this EditText editText, IEditor editor)
 		{
 			// Setting the same text again would move the cursor to the end and drop the selection
-			if ((editText.Text ?? string.Empty) == (editor.Text ?? string.Empty))
-				return;
-
-			editText.Text = editor.Text;
-			editText.SetSelection(editText.Text?.Length ?? 0);
+			if (editText.SetTextIfChanged(editor.Text))
+				editText.SetSelection(editText.Length());
 		}
+
+		/// <summary>
+		/// Sets the text unless the <see cref="EditText"/> already contains it, without reading the text into .NET.
+		/// </summary>
+		/// <returns><see langword="true"/> if the text was set.</returns>
+		internal static bool SetTextIfChanged(this EditText editText, string? text) =>
+			editText is MauiAppCompatEditText { TextChangedWatcher: { } watcher }
+				? watcher.SetTextIfChanged(editText, text)
+				: PlatformInterop.SetTextIfChanged(editText, text);
 
 		public static void UpdateTextColor(this EditText editText, ITextStyle entry)
 		{
@@ -320,14 +324,8 @@ namespace Microsoft.Maui.Platform
 
 		static int GetSelectionStart(EditText editText, ITextInput entry)
 		{
-			int start = editText.Length();
 			int cursorPosition = entry.CursorPosition;
-
-			if (editText.Text != null)
-			{
-				// Capping cursorPosition to the end of the text if needed
-				start = System.Math.Min(editText.Text.Length, cursorPosition);
-			}
+			int start = Math.Min(editText.Length(), cursorPosition);
 
 			if (start != cursorPosition)
 			{

@@ -25,8 +25,7 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
-				if (PlatformInterop.CreateEditTextColorStateList(platformPicker.TextColors, textColor.ToPlatform()) is ColorStateList c)
-					platformPicker.SetTextColor(c);
+				PlatformInterop.UpdateEditTextColor(platformPicker, textColor.ToPlatform());
 			}
 		}
 

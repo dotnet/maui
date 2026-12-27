@@ -2,6 +2,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using Microsoft.Maui.ApplicationModel;
 
 namespace Microsoft.Maui.Controls
 {
@@ -10,6 +11,55 @@ namespace Microsoft.Maui.Controls
 		public static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element)
 		{
 			return GetMergedResources(element, null);
+		}
+
+		/// <summary>
+		/// Adds the same entries <see cref="GetMergedResources(IElementDefinition)"/> returns to <paramref name="resources"/>,
+		/// without allocating iterators or resolving values that are not collected.
+		/// </summary>
+		internal static void CollectMergedResources(this IElementDefinition element, Dictionary<string, object> resources)
+		{
+			while (element != null)
+			{
+				if (element is IResourcesProvider { IsResourcesCreated: true } provider)
+				{
+					var dictionary = provider.Resources;
+					dictionary.CollectMergedResourcesTo(dictionary, resources);
+				}
+
+				if (element is Application app)
+				{
+					var systemResources = app.SystemResources;
+					if (systemResources is ResourceDictionary systemDictionary)
+						systemDictionary.CollectOwnResourcesTo(resources);
+					else if (systemResources is not null)
+					{
+						foreach (KeyValuePair<string, object> res in systemResources)
+						{
+							if (!resources.ContainsKey(res.Key))
+								resources.Add(res.Key, res.Value);
+							else if (res.Key.StartsWith(Style.StyleClassPrefix, StringComparison.Ordinal))
+								MergeStyleClass(resources, res.Key, res.Value);
+						}
+					}
+
+					resources[AppThemeBinding.AppThemeResource] = BoxAppTheme(app.RequestedTheme);
+				}
+
+				element = element.Parent;
+			}
+		}
+
+		static readonly object[] s_boxedAppThemes = { AppTheme.Unspecified, AppTheme.Light, AppTheme.Dark };
+
+		static object BoxAppTheme(AppTheme theme)
+			=> (uint)theme < (uint)s_boxedAppThemes.Length ? s_boxedAppThemes[(int)theme] : theme;
+
+		internal static void MergeStyleClass(Dictionary<string, object> resources, string key, object styles)
+		{
+			var mergedClassStyles = new List<Style>(resources[key] as List<Style>);
+			mergedClassStyles.AddRange(styles as List<Style>);
+			resources[key] = mergedClassStyles;
 		}
 
 		static IEnumerable<KeyValuePair<string, object>> GetMergedResources(this IElementDefinition element, HashSet<string> requestedKeys)

@@ -1245,7 +1245,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var bindingItem1 = new TypedBinding<Tuple<string, string>, string>(s => (s.Item1, true), null, null);
 			var bindingSelf = new TypedBinding<string, string>(s => (s, true), null, null);
 
-			label.SetBinding(Label.TextProperty, bindingItem1);
+			label.SetBinding(Label.TextProperty, bindingSelf);
 			label.SetBinding(BindableObject.BindingContextProperty, bindingItem1);
 			view.BindingContext = new Tuple<string, string>("Foo", "Bar");
 

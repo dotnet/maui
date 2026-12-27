@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 
 		/// <summary>Bindable property for <see cref="SelectionMode"/>.</summary>
 		[Obsolete("With the deprecation of ListView, this property is obsolete. Please use CollectionView instead.")]
+		[BindableProperty<ListViewSelectionMode>]
 		public static readonly BindableProperty SelectionModeProperty =
 			BindableProperty<ListViewSelectionMode>.CreateCompatible("WindowsSelectionMode", typeof(ListView), ListViewSelectionMode.Accessible);
 

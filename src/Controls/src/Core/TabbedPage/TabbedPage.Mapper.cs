@@ -16,6 +16,9 @@ namespace Microsoft.Maui.Controls
 
 		static void RemapForControlsOnce()
 		{
+#if ANDROID || WINDOWS || IOS || MACCATALYST
+			TabbedViewHandler.Mapper.ReplaceMappingForControls<TabbedPage, ITabbedViewHandler>(nameof(TabBarDisplayMode), MapTabBarDisplayMode);
+#endif
 			TabbedViewHandler.Mapper.ReplaceMappingForControls<TabbedPage, ITabbedViewHandler>(nameof(BarBackground), MapBarBackground);
 			TabbedViewHandler.Mapper.ReplaceMappingForControls<TabbedPage, ITabbedViewHandler>(nameof(BarBackgroundColor), MapBarBackgroundColor);
 			TabbedViewHandler.Mapper.ReplaceMappingForControls<TabbedPage, ITabbedViewHandler>(nameof(BarTextColor), MapBarTextColor);

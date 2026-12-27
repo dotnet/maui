@@ -285,7 +285,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					int adapterCount = _adapter.Count;
 					for (int i = 0; i < adapterCount; i++)
 					{
-						var cell = _adapter.GetCellsFromPosition(i, 1)[0];
+						var cell = _adapter.GetCellFromPosition(i, out _);
 						if (cell.Height > -1)
 						{
 							totalHeight += cell.Height;

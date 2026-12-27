@@ -43,11 +43,10 @@ public static class TimePickerExtensions
 	{
 		var textColor = timePicker.TextColor;
 
-		if (textColor is not null && PlatformInterop.CreateEditTextColorStateList(platformTimePicker.TextColors, textColor.ToPlatform()) is ColorStateList c)
-		{
-			platformTimePicker.SetTextColor(c);
-		}
-		else if (OperatingSystem.IsAndroidVersionAtLeast(23) && platformTimePicker.Context?.Theme is Resources.Theme theme)
+		if (textColor is not null && PlatformInterop.UpdateEditTextColor(platformTimePicker, textColor.ToPlatform()))
+			return;
+
+		if (OperatingSystem.IsAndroidVersionAtLeast(23) && platformTimePicker.Context?.Theme is Resources.Theme theme)
 		{
 			// Restore to default (theme primary text color) instead of passing null
 			using var ta = theme.ObtainStyledAttributes([global::Android.Resource.Attribute.TextColorPrimary]);

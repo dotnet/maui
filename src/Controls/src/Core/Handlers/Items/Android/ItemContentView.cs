@@ -30,6 +30,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 		}
 
+		internal AView.IOnClickListener ClickListener { get; private set; }
+
+		/// <inheritdoc/>
+		public override void SetOnClickListener(AView.IOnClickListener listener)
+		{
+			base.SetOnClickListener(listener);
+			ClickListener = listener;
+		}
+
 		internal void ClickOn() => CallOnClick();
 
 		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
@@ -116,8 +125,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			int pixelWidth = MeasureSpec.GetSize(widthMeasureSpec);
 			int pixelHeight = MeasureSpec.GetSize(heightMeasureSpec);
-			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 
 			// This checks to see if a static size has been set already on the adapter
 			// The problem is that HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size) 

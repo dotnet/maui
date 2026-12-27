@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// A shape that draws a straight line between two points.
 	/// </summary>
-	[ElementHandler(typeof(LineHandler))]
+	[ElementHandler<LineHandler>]
 	public sealed partial class Line : Shape, IShape
 	{
 		/// <summary>
@@ -27,18 +27,22 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="X1"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty X1Property =
 			BindableProperty<double>.CreateCompatible(nameof(X1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y1"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty Y1Property =
 			BindableProperty<double>.CreateCompatible(nameof(Y1), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="X2"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty X2Property =
 			BindableProperty<double>.CreateCompatible(nameof(X2), typeof(Line), 0.0d);
 
 		/// <summary>Bindable property for <see cref="Y2"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty Y2Property =
 			BindableProperty<double>.CreateCompatible(nameof(Y2), typeof(Line), 0.0d);
 
@@ -78,7 +82,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			get { return GetValue((BindableProperty<double>)Y2Property); }
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Platform
 
 			// ProcessNavigatedAsync calls UpdateCanGoBackForward
 			if (handler is WebViewHandler webViewHandler)
-				webViewHandler.ProcessNavigatedAsync(url).FireAndForget();
+				webViewHandler.ProcessNavigatedAsync(url).FireAndForget(webViewHandler);
 			else
 				platformView.UpdateCanGoBackForward(virtualView);
 		}

@@ -155,6 +155,18 @@ namespace Microsoft.Maui.Controls
 			return GetManager(handler)?.TabBar;
 		}
 
+		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
+		{
+			if (!ReferenceEquals(((IElementHandler)handler).VirtualView, view) ||
+				((IElementHandler)handler).PlatformView is not UIView ||
+				GetManager(handler) is not { } manager ||
+				manager.TabBarController.Handle == IntPtr.Zero)
+				return;
+
+			manager.TabBarController.UpdateTabBarDisplayMode(view.TabBarDisplayMode, manager.DisplayMode);
+			manager.UpdateTabBarVisibility();
+		}
+
 		internal UIViewController GetViewController(Page page)
 			=> page is not null && _tabNavigationContainers?.TryGetValue(page, out var container) == true
 				? container

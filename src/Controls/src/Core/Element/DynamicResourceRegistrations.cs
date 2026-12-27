@@ -7,9 +7,8 @@ namespace Microsoft.Maui.Controls
 	/// The dynamic-resource registrations of one element: one record per property and specificity.
 	/// </summary>
 	/// <remarks>
-	/// Most elements register one to three records (their implicit-style levels and a few style setters), so a
-	/// dictionary's object, bucket and entry arrays cost several times the records themselves. The records live in
-	/// a single array that grows by one up to <see cref="ExactCapacityLimit"/> records and then doubles.
+	/// An element can share its type's implicit-style records until it adds its own registrations. Mutable records
+	/// live in a single array that grows by one up to <see cref="ExactCapacityLimit"/> records and then doubles.
 	/// Each property's records are contiguous and ordered from lowest to highest specificity. Removing a
 	/// property's last record leaves a vacancy so a new property can reuse it in the old dictionary's order.
 	/// Lookups are linear, which is cheaper than hashing at these sizes.
@@ -19,6 +18,8 @@ namespace Microsoft.Maui.Controls
 		const int ExactCapacityLimit = 4;
 
 		Registration[]? _registrations;
+		// Nonzero while using a shared array; only this prefix is registered during construction.
+		int _sharedCount;
 
 		public readonly bool IsEmpty => _registrations is null || !_registrations[0].IsUsed;
 
@@ -27,6 +28,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
+				if (_sharedCount != 0)
+					return _sharedCount;
+
 				var count = 0;
 				foreach (var registration in this)
 					count++;
@@ -40,12 +44,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets the key registered for <paramref name="property"/> at <paramref name="specificity"/>, or null.</summary>
 		public readonly string? GetKey(BindableProperty property, SetterSpecificity specificity)
 		{
-			var registrations = _registrations;
 			var i = IndexOf(property);
 			if (i < 0)
 				return null;
 
-			for (; i < registrations!.Length && ReferenceEquals(registrations[i].Property, property); i++)
+			var registrations = _registrations!;
+			var length = _sharedCount == 0 ? registrations.Length : _sharedCount;
+			for (; i < length && ReferenceEquals(registrations[i].Property, property); i++)
 			{
 				if (registrations[i].Specificity == specificity)
 					return registrations[i].Key;
@@ -57,7 +62,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets the record of <paramref name="property"/> with the highest specificity.</summary>
 		public readonly bool TryGetHighest(BindableProperty property, out SetterSpecificity specificity, out string key)
 		{
-			var registrations = _registrations;
 			var i = IndexOf(property);
 			if (i < 0)
 			{
@@ -66,7 +70,9 @@ namespace Microsoft.Maui.Controls
 				return false;
 			}
 
-			while (i + 1 < registrations!.Length && ReferenceEquals(registrations[i + 1].Property, property))
+			var registrations = _registrations!;
+			var length = _sharedCount == 0 ? registrations.Length : _sharedCount;
+			while (i + 1 < length && ReferenceEquals(registrations[i + 1].Property, property))
 				i++;
 
 			specificity = registrations[i].Specificity;
@@ -74,16 +80,35 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
-		/// <summary>Allocates room for <paramref name="capacity"/> records if none are registered yet.</summary>
-		public void EnsureCapacity(int capacity)
+		/// <summary>Registers one entry from an immutable, type-wide array in constructor order.</summary>
+		public void AddSharedRegistration(Registration[] registrations, int index)
 		{
-			if (_registrations is null && capacity > 0)
-				_registrations = new Registration[capacity];
+			if ((index == 0 && _registrations is null) || ReferenceEquals(_registrations, registrations))
+			{
+				_registrations = registrations;
+				_sharedCount = index + 1;
+				return;
+			}
+
+			// A style that resolves early can add dynamic resource setters before the remaining levels.
+			var registration = registrations[index];
+			Set(registration.Property, registration.Specificity, registration.Key);
+		}
+
+		void MakeWritable(int capacity)
+		{
+			var copy = new Registration[capacity];
+			Array.Copy(_registrations!, copy, _sharedCount);
+			_registrations = copy;
+			_sharedCount = 0;
 		}
 
 		/// <summary>Adds or replaces the record of <paramref name="property"/> at <paramref name="specificity"/>.</summary>
 		public void Set(BindableProperty property, SetterSpecificity specificity, string key)
 		{
+			if (_sharedCount != 0)
+				MakeWritable(_sharedCount < ExactCapacityLimit ? _sharedCount + 1 : _sharedCount * 2);
+
 			var registrations = _registrations;
 			var usedLength = GetUsedLength(registrations);
 			var insertAt = usedLength;
@@ -146,11 +171,14 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Removes the record of <paramref name="property"/> at <paramref name="specificity"/>, keeping the order of the others.</summary>
 		public void Remove(BindableProperty property, SetterSpecificity specificity)
 		{
-			var registrations = _registrations;
 			var i = IndexOf(property);
 			if (i < 0)
 				return;
 
+			if (_sharedCount != 0)
+				MakeWritable(_sharedCount);
+
+			var registrations = _registrations;
 			var usedLength = GetUsedLength(registrations);
 			var start = i;
 			for (; i < usedLength && ReferenceEquals(registrations![i].Property, property); i++)
@@ -181,7 +209,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Enumerates a snapshot of the records; callers must not mutate the registrations meanwhile.</summary>
-		public readonly Enumerator GetEnumerator() => new Enumerator(_registrations);
+		public readonly Enumerator GetEnumerator() => new Enumerator(_registrations, _sharedCount);
 
 		readonly int IndexOf(BindableProperty property)
 		{
@@ -189,7 +217,8 @@ namespace Microsoft.Maui.Controls
 			if (registrations is null)
 				return -1;
 
-			for (var i = 0; i < registrations.Length; i++)
+			var length = _sharedCount == 0 ? registrations.Length : _sharedCount;
+			for (var i = 0; i < length; i++)
 			{
 				ref readonly var registration = ref registrations[i];
 				if (!registration.IsUsed)
@@ -230,11 +259,13 @@ namespace Microsoft.Maui.Controls
 		public struct Enumerator
 		{
 			readonly Registration[]? _registrations;
+			readonly int _length;
 			int _index;
 
-			internal Enumerator(Registration[]? registrations)
+			internal Enumerator(Registration[]? registrations, int sharedCount)
 			{
 				_registrations = registrations;
+				_length = sharedCount == 0 ? registrations?.Length ?? 0 : sharedCount;
 				_index = -1;
 			}
 
@@ -244,7 +275,7 @@ namespace Microsoft.Maui.Controls
 				if (registrations is null)
 					return false;
 
-				for (var next = _index + 1; next < registrations.Length && registrations[next].IsUsed; next++)
+				for (var next = _index + 1; next < _length && registrations[next].IsUsed; next++)
 				{
 					if (registrations[next].Property is null)
 						continue;

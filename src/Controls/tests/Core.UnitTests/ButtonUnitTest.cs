@@ -545,10 +545,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var button = new Button();
 
 			button.CornerRadius = 25;
-			Assert.Equal(25, button.CornerRadius);
+			Assert.Equal(new CornerRadius(25), button.CornerRadius);
 
 			button.CornerRadius = 5;
-			Assert.Equal(5, button.CornerRadius);
+			Assert.Equal(new CornerRadius(5), button.CornerRadius);
 		}
 
 		private void AssertButtonContentLayoutsEqual(Button.ButtonContentLayout layout1, object layout2)

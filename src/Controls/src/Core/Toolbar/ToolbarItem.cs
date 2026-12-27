@@ -9,27 +9,33 @@ namespace Microsoft.Maui.Controls;
 /// </summary>
 public class ToolbarItem : MenuItem
 {
+	[BindableProperty<ToolbarItemOrder>]
 	static readonly BindableProperty OrderProperty = BindableProperty<ToolbarItemOrder>.CreateCompatible(nameof(Order), typeof(ToolbarItem), ToolbarItemOrder.Default, validateValue: (bo, o) =>
 	{
 		var order = o;
 		return order == ToolbarItemOrder.Default || order == ToolbarItemOrder.Primary || order == ToolbarItemOrder.Secondary;
 	});
 
+	[BindableProperty<int>]
 	static readonly BindableProperty PriorityProperty = BindableProperty<int>.CreateCompatible(nameof(Priority), typeof(ToolbarItem), 0);
 
 	/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+	[BindableProperty<bool>]
 	public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
 		nameof(IsVisible), typeof(ToolbarItem), true);
 
 	/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
+	[BindableProperty<string>]
 	public static readonly BindableProperty BadgeTextProperty = BindableProperty<string>.CreateCompatible(
 		nameof(BadgeText), typeof(ToolbarItem), default(string));
 
 	/// <summary>Bindable property for <see cref="BadgeColor"/>.</summary>
+	[BindableProperty<Color>]
 	public static readonly BindableProperty BadgeColorProperty = BindableProperty<Color>.CreateCompatible(
 		nameof(BadgeColor), typeof(ToolbarItem), default(Color));
 
 	/// <summary>Bindable property for <see cref="BadgeTextColor"/>.</summary>
+	[BindableProperty<Color>]
 	public static readonly BindableProperty BadgeTextColorProperty = BindableProperty<Color>.CreateCompatible(
 		nameof(BadgeTextColor), typeof(ToolbarItem), default(Color));
 
@@ -102,6 +108,28 @@ public class ToolbarItem : MenuItem
 		get => GetValue((BindableProperty<bool>)IsVisibleProperty);
 		set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
 	}
+
+#nullable enable
+	/// <summary>Bindable property for <see cref="Group"/>.</summary>
+	[BindableProperty<string>]
+	public static readonly BindableProperty GroupProperty = BindableProperty<string?>.CreateCompatible(
+		nameof(Group), typeof(ToolbarItem), default(string));
+
+	/// <summary>
+	/// Gets or sets the group key used to separate adjacent sections in the toolbar overflow menu.
+	/// The default is <see langword="null"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Groups are determined after ordering by <see cref="Priority"/>, using only visible
+	/// secondary items. Adjacent items with the same case-sensitive key, including
+	/// <see langword="null"/>, form a section. Primary items ignore this property.
+	/// </remarks>
+	public string? Group
+	{
+		get => GetValue((BindableProperty<string?>)GroupProperty);
+		set => SetValue((BindableProperty<string?>)GroupProperty, value);
+	}
+#nullable disable
 
 	/// <summary>
 	/// Gets or sets the badge text displayed on this toolbar item.

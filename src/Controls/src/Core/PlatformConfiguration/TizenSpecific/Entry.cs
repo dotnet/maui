@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Entry
 	{
 		/// <summary>Bindable property for <see cref="FontWeight"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty FontWeightProperty = BindableProperty<string>.CreateCompatible("FontWeight", typeof(FormsElement), FontWeight.None);
 
 		/// <summary>Gets the font weight for the entry.</summary>

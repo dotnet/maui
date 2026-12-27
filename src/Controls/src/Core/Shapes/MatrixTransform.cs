@@ -7,6 +7,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	public class MatrixTransform : Transform
 	{
 		/// <summary>Bindable property for <see cref="Matrix"/>.</summary>
+		[BindableProperty<Matrix>]
 		public static readonly BindableProperty MatrixProperty =
 			BindableProperty<Matrix>.CreateCompatible(nameof(Matrix), typeof(MatrixTransform), new Matrix(),
 				propertyChanged: OnTransformPropertyChanged);

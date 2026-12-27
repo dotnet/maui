@@ -174,6 +174,14 @@ function Get-ExpertContext {
     return $context
 }
 
+function Test-ExpertRunTestsResult {
+    # `/review run-tests` result comments are CI test tables (often 25-30 KB each, re-posted on every run). The
+    # review doesn't compare CI outcomes, and on a long Autopilot loop they were ~90% of prior-feedback.json, which
+    # the reviewer and every dimension worker re-read on each model call.
+    param($Item)
+    return $Item.user.type -ceq 'Bot' -and ([string]$Item.body).TrimStart().StartsWith('<!-- review-run-tests')
+}
+
 function Get-ExpertFeedback {
     # Keep what the review and the publication checks read. Full API objects repeat dozens of URLs per comment,
     # and each diff_hunk repeats the file from its hunk start, so a long-running PR's feedback outgrew the bound.
@@ -197,8 +205,56 @@ function Get-ExpertFeedback {
     return @{
         reviews = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/reviews")) { & $project $item })
         inline = @(foreach ($item in (Get-ExpertPages "repos/$Repository/pulls/$PRNumber/comments")) { & $project $item })
-        comments = @(foreach ($item in (Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments")) { & $project $item })
+        comments = @(foreach ($item in (Get-ExpertPages "repos/$Repository/issues/$PRNumber/comments")) {
+            if (-not (Test-ExpertRunTestsResult $item)) { & $project $item }
+        })
     }
+}
+
+function Get-ExpertSeverity {
+    param([string]$Body)
+    $match = [regex]::Match($Body, '^\s*\*\*\[(critical|major|moderate|minor)\]')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return ''
+}
+
+function Test-ExpertBlocking {
+    # Only these send a PR back for another MAUI Autopilot fix round; the final review before "ready" asks
+    # for critical only. Moderate and minor findings are suggestions for the author.
+    param([string]$Body, [bool]$CriticalOnly)
+    $severity = Get-ExpertSeverity $Body
+    return $severity -ceq 'critical' -or (-not $CriticalOnly -and $severity -ceq 'major')
+}
+
+function Get-ExpertDeclinedThreads {
+    # Expert findings that a MAUI Autopilot fix round answered "Not changed" (with a reason) or left for a maintainer
+    # to decide ("Needs a maintainer decision").
+    param([object[]]$Inline)
+    $replies = @{}
+    foreach ($comment in $Inline) {
+        if ($comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            ([string]$comment.body) -match 'MAUI Autopilot' -and
+            ([string]$comment.body) -match "$([char]0x274C) (Not changed|Needs a maintainer decision)") {
+            $replies[[string]$comment.in_reply_to_id] = $true
+        }
+    }
+    return @(foreach ($comment in $Inline) {
+        if (-not $comment.in_reply_to_id -and $comment.user.login -ceq 'github-actions[bot]' -and
+            (Get-ExpertSeverity ([string]$comment.body)) -and $replies.ContainsKey([string]$comment.id)) {
+            $line = if ($comment.line) { $comment.line } else { $comment.original_line }
+            [pscustomobject]@{ id = $comment.id; path = [string]$comment.path; line = [int]$line }
+        }
+    })
+}
+
+function Find-ExpertDeclinedMatch {
+    # A re-raised finding is usually reworded, so match the place: same file, within 10 lines. Critical
+    # findings are always published.
+    param([object]$Finding, [object[]]$Declined)
+    if ((Get-ExpertSeverity ([string]$Finding.body)) -ceq 'critical') { return $null }
+    return @($Declined | Where-Object {
+        $_.path -ceq $Finding.path -and [Math]::Abs($_.line - [int]$Finding.line) -le 10
+    }) | Select-Object -First 1
 }
 
 function Get-ExpertCarriedResults {
@@ -332,8 +388,9 @@ function Get-ExpertFindings {
         if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Input and Path Correctness\*\*') {
             throw 'Input and Path Correctness findings must retain their major severity cap.'
         }
-        if ($finding.body -match '^\*\*\[(?!major\])[^\]]+\]\s+Behavioral Change Disclosure\*\*') {
-            throw 'Behavioral Change Disclosure findings must retain their major severity cap.'
+        # Undisclosed changes are major; a change the PR description already discloses is moderate at most.
+        if ($finding.body -match '^\*\*\[critical\]\s+Behavioral Change Disclosure\*\*') {
+            throw 'Behavioral Change Disclosure findings must not exceed their major severity cap.'
         }
         $entry = [ordered]@{ path = $finding.path; line = [int]$finding.line; body = $finding.body }
         $key = ConvertTo-Json -InputObject $entry -Compress
@@ -568,6 +625,20 @@ function Write-ExpertRulebookSlices {
     }
 }
 
+function Get-ExpertUnfinishedDimensions {
+    # The dimensions an incomplete review didn't finish, from its "Dimensions that didn't finish" line (the publication
+    # sanitizer strips HTML comments, so it is visible): an empty array for a complete review, or $null when the review
+    # assessed nothing or predates the line (the next review then covers everything).
+    param([string]$Body)
+
+    $incomplete = [regex]::Match($Body, 'Source assessment incomplete \((\d+)/(\d+) dimensions\)')
+    # Complete, or every dimension finished and only the final check of potential findings didn't.
+    if (-not $incomplete.Success -or $incomplete.Groups[1].Value -eq $incomplete.Groups[2].Value) { return ,@() }
+    $line = [regex]::Match($Body, "(?m)^Dimensions that didn't finish \(the next Autopilot review runs them again\): (.*)$")
+    if ([int]$incomplete.Groups[1].Value -eq 0 -or -not $line.Success) { return $null }
+    return ,[int[]]@([regex]::Matches($line.Groups[1].Value, '(?:^|; )(\d+) ') | ForEach-Object { [int]$_.Groups[1].Value })
+}
+
 function Get-ExpertIncrementalScope {
     param([Collections.IDictionary]$Feedback, [string[]]$Paths, [string]$Head, [int[]]$FullDimensions)
 
@@ -584,8 +655,10 @@ function Get-ExpertIncrementalScope {
         $_.user.login -ceq 'github-actions[bot]' -and ([string]$_.body).StartsWith('## Expert Review') -and
         [string]$_.submitted_at -gt $loopStart
     } | Sort-Object { [string]$_.submitted_at }) | Select-Object -Last 1
-    if (-not $previous -or [string]$previous.commit_id -notmatch '^[0-9a-f]{40}$' -or $previous.commit_id -ceq $Head -or
-        ([string]$previous.body).Contains('Source assessment incomplete')) { return $null }
+    if (-not $previous -or [string]$previous.commit_id -notmatch '^[0-9a-f]{40}$' -or $previous.commit_id -ceq $Head) { return $null }
+    # A partly incomplete review keeps the re-review scoped: the dimensions it didn't finish run again.
+    $unfinished = Get-ExpertUnfinishedDimensions ([string]$previous.body)
+    if ($null -eq $unfinished) { return $null }
     $names = Get-ExpertDimensionNames
     $ids = @{}
     foreach ($id in $names.Keys) { $ids[$names[$id]] = $id }
@@ -609,7 +682,7 @@ function Get-ExpertIncrementalScope {
     } catch { return $null }
     $deltaDimensions = Get-ExpertExpectedDimensions -Paths $delta -Diff $deltaDiff
     $selected = [Collections.Generic.HashSet[int]]::new()
-    foreach ($id in @(5, 6) + @($found) + @($deltaDimensions)) {
+    foreach ($id in @(5, 6) + @($found) + @($deltaDimensions) + @($unfinished)) {
         if ($FullDimensions -contains $id) { [void]$selected.Add($id) }
     }
     if ($selected.Count -ge $FullDimensions.Count) { return $null }
@@ -728,6 +801,7 @@ function Invoke-ExpertGather {
         expected_dimensions = $expectedDimensions
     }
     if ($scope) { $context.review_scope = $scope }
+    if ($env:EXPERT_REVIEW_SCOPE -ceq 'final') { $context.final_review = $true }
     if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
         $carried = Get-ExpertCarriedResults -Head $head -Base $base -Dimensions @($expectedDimensions) `
             -Directory (Join-Path $OutputDirectory 'resumed')
@@ -829,11 +903,13 @@ function Invoke-ExpertPrepare {
     $limitations = [Collections.Generic.List[string]]::new()
     foreach ($gap in $context.gaps) { $limitations.Add([string]$gap) }
     $completed = 0
+    $unfinished = [Collections.Generic.List[int]]::new()
     $candidates = @{}
     foreach ($id in $dimensions | Sort-Object) {
         $source = Join-Path $ResultDirectory "dimensions/$id.json"
         if (-not (Test-Path -LiteralPath $source)) {
             $gaps.Add("The $($dimensionNames[$id]) check did not return a saved result.")
+            $unfinished.Add($id)
             continue
         }
         $worker = Read-ExpertJson (Copy-ExpertInput $source (Join-Path $imported "dimensions/$id.json") 1MB) 1MB
@@ -851,6 +927,7 @@ function Invoke-ExpertPrepare {
             $completed++
         } else {
             $gaps.Add("The $($dimensionNames[$id]) check did not finish.")
+            $unfinished.Add($id)
         }
     }
     if ($state.candidate_dispositions -isnot [array] -or
@@ -947,8 +1024,20 @@ function Invoke-ExpertPrepare {
         $breakingWithheld = @($unplaced | Where-Object { $_ -cmatch $breakingPattern }).Count
         $inline = [Collections.Generic.List[object]]::new()
         $repeated = [Collections.Generic.List[object]]::new()
+        $declinedThreads = Get-ExpertDeclinedThreads @($feedback.inline)
+        $skipped = [Collections.Generic.List[object]]::new()
+        $criticalOnly = $context.Contains('final_review') -and $context.final_review -eq $true
+        $blockingCount = @($unplaced | Where-Object { Test-ExpertBlocking ([string]$_) $criticalOnly }).Count
         foreach ($finding in $findings) {
-            $expectedBody = Get-ExpertPublicationBody $finding.body
+            $declined = Find-ExpertDeclinedMatch $finding $declinedThreads
+            if ($declined) {
+                $skipped.Add($declined)
+                continue
+            }
+            # MAUI Autopilot skips threads that carry the suggestion line.
+            $publishBody = if (Test-ExpertBlocking ([string]$finding.body) $criticalOnly) { $blockingCount++; $finding.body }
+                else { "$($finding.body)`n`n_Suggestion; doesn't block MAUI Autopilot._" }
+            $expectedBody = Get-ExpertPublicationBody $publishBody
             $isBreaking = $finding.body -cmatch $breakingPattern
             $alreadyPosted = @($feedback.inline | Where-Object {
                 $_.path -ceq $finding.path -and $_.line -eq $finding.line -and
@@ -971,6 +1060,7 @@ function Invoke-ExpertPrepare {
                 if ($isBreaking) { $breakingWithheld++ }
             }
         }
+        $findingCount -= $skipped.Count
         $breakingCount = $breakingLocations.Count + $breakingWithheld
         $receipt.inline_comments = $inline.ToArray()
         $receipt.withheld_findings = $unplaced.ToArray()
@@ -997,6 +1087,10 @@ function Invoke-ExpertPrepare {
             })
             $body = if ($earlier.Count) { "## Expert Review $([char]0x2014) No more findings" } else { "## Expert Review $([char]0x2014) No findings" }
         }
+        if ($findingCount) {
+            $blockingNoun = if ($blockingCount -eq 0) { 'none blocking' } else { "$blockingCount blocking" }
+            $body += " ($blockingNoun)"
+        }
         if ($breakingCount) {
             $breakingNoun = if ($breakingCount -eq 1) { 'breaking change' } else { 'breaking changes' }
             $body += " $([char]0x00B7) $([char]0x26A0)$([char]0xFE0F) $breakingCount $breakingNoun"
@@ -1020,8 +1114,24 @@ function Invoke-ExpertPrepare {
         }
         if ($gaps.Count) {
             $body += "`n`nSource assessment incomplete ($completed/$($dimensions.Count) dimensions); finding count is partial."
+            # An Autopilot re-review runs these again instead of falling back to a full review (Get-ExpertIncrementalScope).
+            if ($completed -and $unfinished.Count) {
+                $body += "`n`nDimensions that didn't finish (the next Autopilot review runs them again): " +
+                    (@($unfinished | ForEach-Object { "$_ $($dimensionNames[$_])" }) -join '; ') + '.'
+            }
         }
         if ($inline.Count) { $body += "`n`nSee inline comments for details." }
+        if ($findingCount -gt $blockingCount) {
+            $blockingRule = if ($criticalOnly) { 'critical findings' } else { 'critical and major findings' }
+            $body += "`n`nOnly $blockingRule block MAUI Autopilot; the others are suggestions for the author."
+        }
+        if ($skipped.Count) {
+            # Reworded repeats of findings a fix round already declined with a reason; a maintainer decides those.
+            $body += "`n`nNot raised again, already answered in:"
+            foreach ($d in @($skipped | Sort-Object id -Unique)) {
+                $body += "`n- [``$($d.path):$($d.line)``]($env:GITHUB_SERVER_URL/$Repository/pull/$PRNumber#discussion_r$($d.id))"
+            }
+        }
         if ($findingCount -gt $inline.Count + $unplaced.Count) {
             # Name them, so a fix round (or a reader) knows which threads this count includes.
             $body += "`n`nStill reported, in earlier threads (not duplicated):"
@@ -1042,6 +1152,7 @@ function Invoke-ExpertPrepare {
         $receipt.review_body = Get-ExpertPublicationBody $body
         $receipt.finding_count = $findingCount
         $receipt.breaking_change_count = $breakingCount
+        $receipt.blocking_count = $blockingCount
         $items.Add(@{ type = 'submit_pull_request_review'; event = 'COMMENT'; body = $receipt.review_body })
         $output.items = $items.ToArray()
     }

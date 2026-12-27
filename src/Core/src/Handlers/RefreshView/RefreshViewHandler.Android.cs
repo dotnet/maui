@@ -39,13 +39,8 @@ namespace Microsoft.Maui.Handlers
 
 		static void UpdateRefreshColor(IRefreshViewHandler handler)
 		{
-			if (handler.VirtualView.RefreshColor == null)
-				return;
-
-			var color = handler.VirtualView.RefreshColor.ToColor()?.ToInt();
-
-			if (color != null)
-				handler.PlatformView.SetColorSchemeColors(color.Value);
+			if (handler.VirtualView.RefreshColor.ToColor() is { } color)
+				handler.PlatformView.SetSingleRefreshColor(color.ToInt());
 		}
 
 		static void UpdateBackground(IRefreshViewHandler handler)

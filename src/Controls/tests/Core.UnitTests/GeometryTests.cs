@@ -268,5 +268,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(150, roundRectangleGeometry.Rect.Height);
 			Assert.Equal(150, roundRectangleGeometry.Rect.Width);
 		}
+
+		[Theory]
+		[InlineData(0, 0, 80, 40, 0, 0, 0, 0)]
+		[InlineData(-7, 11, 80, 40, 3, 5, 7, 9)]
+		[InlineData(7, -11, 40, 80, 100, 5, 60, 9)]
+		public void RoundRectangleAppendsClampedPathAfterGeometryChanges(
+			float x, float y, float width, float height, float topLeft, float topRight, float bottomLeft, float bottomRight)
+		{
+			var geometry = new RoundRectangleGeometry(new CornerRadius(1), new Rect(0, 0, 1, 1));
+			geometry.Rect = new Rect(x, y, width, height);
+			geometry.CornerRadius = new CornerRadius(topLeft, topRight, bottomLeft, bottomRight);
+
+			using var expected = new PathF(1, 2).LineTo(3, 4);
+			var maxRadius = System.Math.Min(width, height) / 2;
+			expected.AppendRoundedRectangle(x, y, width, height,
+				System.Math.Min(topLeft, maxRadius), System.Math.Min(topRight, maxRadius),
+				System.Math.Min(bottomLeft, maxRadius), System.Math.Min(bottomRight, maxRadius));
+
+			using var actual = new PathF(1, 2).LineTo(3, 4);
+			geometry.AppendPath(actual);
+
+			Assert.Equal(expected.SegmentTypes, actual.SegmentTypes);
+			Assert.Equal(expected.Points, actual.Points);
+		}
+
+		[Fact]
+		public void RoundRectanglePreservesLegacyGeometryForEachBounds()
+		{
+			var geometry = new RoundRectangleGeometry(new CornerRadius(2, 0, 0, 0), new Rect(10, 20, 40, 60));
+			var originalGroup = Assert.IsAssignableFrom<GeometryGroup>(Assert.Single(geometry.Children));
+			geometry.Rect = new Rect(30, 40, 40, 60);
+			var updatedGroup = Assert.IsAssignableFrom<GeometryGroup>(Assert.Single(geometry.Children));
+
+			Assert.Equal(FillRule.Nonzero, originalGroup.FillRule);
+			Assert.Equal(new Point(12, 22), Assert.IsType<EllipseGeometry>(originalGroup.Children[0]).Center);
+			Assert.Equal(new Point(32, 42), Assert.IsType<EllipseGeometry>(updatedGroup.Children[0]).Center);
+			Assert.Equal(new Point(32, 40), Assert.Single(Assert.IsType<PathGeometry>(updatedGroup.Children[1]).Figures).StartPoint);
+		}
 	}
 }

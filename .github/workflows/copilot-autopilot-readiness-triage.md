@@ -1,14 +1,15 @@
 ---
+# The PR number in the run name lets .github/scripts/token-usage-report.js attribute AI credits to PRs.
+run-name: "MAUI Autopilot readiness triage #${{ github.event.issue.number || inputs.pr_number }}"
 description: |
   The MAUI Autopilot readiness gate's AI triage. When `/review run-tests` on a PR's latest commit fails,
-  GPT-6.2 Sol and GPT-6.1 Sol independently classify each failure as caused by the PR or not (flaky, already
+  Two independent GPT-6.2 Sol passes classify each failure as caused by the PR or not (flaky, already
   failing on main or other PRs, infrastructure, a break on the base branch) and report one verdict to
   autopilot-readiness.yml, which labels the PR `s/ready-for-autopilot-run` only when no failure is the PR's.
   See .github/docs/maui-expert-autopilot.md.
 
 imports:
   - shared/gpt-6.2-sol.md
-  - shared/gpt-6.1-sol.md
   - shared/threat-detection.md
   - uses: shared/pat_pool.md
     with:
@@ -43,6 +44,7 @@ on:
         PR_NUMBER: ${{ inputs.pr_number }}
         HEAD_SHA: ${{ inputs.head_sha }}
       with:
+        retries: 3
         script: |
           core.setOutput('ready', 'false');
           const number = Number(process.env.PR_NUMBER);
@@ -74,8 +76,7 @@ permissions:
 
 model: gpt-6.2-sol
 models:
-  allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol",
-            "gpt-6.1-sol", "copilot/gpt-6.1-sol", "openai/gpt-6.1-sol", "github-copilot/gpt-6.1-sol"]
+  allowed: ["gpt-6.2-sol", "copilot/gpt-6.2-sol", "openai/gpt-6.2-sol", "github-copilot/gpt-6.2-sol"]
 engine:
   id: copilot
   env:
@@ -84,7 +85,10 @@ engine:
 
 tools:
   github:
-    toolsets: [pull_requests, repos, issues]
+    # Every tool schema is re-sent on each model call. In 10 sampled runs (2026-12-19/20) the triage called only
+    # pull_request_read, issue_read, search_issues and search_pull_requests (plus a no-op repository search); the
+    # repos toolset (28 KB of schema, ~7K tokens per call) went unused. Files are read from the checkout.
+    toolsets: [pull_requests, issues]
   edit:
   bash: ["git", "cat", "ls", "grep", "head", "tail", "wc", "jq", "sed", "awk", "sort", "uniq", "find", "diff", "echo", "test", "mkdir", "tee"]
 
@@ -159,6 +163,7 @@ safe-outputs:
             PR_NUMBER: ${{ github.event.inputs.pr_number }}
             HEAD_SHA: ${{ github.event.inputs.head_sha }}
           with:
+            retries: 3
             script: |
               const output = JSON.parse(require('fs').readFileSync(process.env.GH_AW_AGENT_OUTPUT, 'utf8'));
               const item = (output.items || []).filter(i => i.type === 'readiness_verdict').pop();
@@ -224,7 +229,8 @@ Call `readiness_verdict` exactly once:
 - `incomplete`: only when your own work couldn't finish (for example the evidence file is missing entirely).
   Missing logs for one failure are not `incomplete`; judge it from what you have and say what was missing.
 
-`summary` is the PR comment. Start with one sentence on the outcome, then a table:
+`summary` is the PR comment. Start with one sentence on the outcome (it is shown as the comment's headline;
+the rest goes in a collapsed section), then a blank line and a table:
 
 | Failure | Sol | Second opinion | Verdict | Evidence |
 |---|---|---|---|---|
@@ -235,10 +241,10 @@ author should look at. Don't @-mention anyone.
 ## agent: `readiness-second-opinion`
 ---
 description: Independent second opinion on which failing tests a PR causes, for the Autopilot readiness gate.
-model: gpt-6.1-sol
+model: gpt-6.2-sol
 ---
 
-You are the second of two models triaging the failing tests of one PR for the MAUI Autopilot readiness gate.
+You are the second of two independent passes triaging the failing tests of one PR for the MAUI Autopilot readiness gate.
 For each failure in `/tmp/gh-aw/readiness/failures.md`, read the evidence in `/tmp/gh-aw/readiness/test-failures.md`
 and the PR change in `/tmp/gh-aw/readiness/pr.diff`, and decide independently: `related` (this PR causes it),
 `unrelated` (infrastructure, a known flaky test, or already broken on the base branch or other PRs, for example a

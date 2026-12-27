@@ -21,9 +21,11 @@ namespace Microsoft.Maui.Controls.Internals
 												where TItem : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Name"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty NameProperty = BindableProperty<string>.CreateCompatible(nameof(Name), typeof(TemplatedItemsList<TView, TItem>), null);
 
 		/// <summary>Bindable property for <see cref="ShortName"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty ShortNameProperty = BindableProperty<string>.CreateCompatible(nameof(ShortName), typeof(TemplatedItemsList<TView, TItem>), null);
 
 		static readonly BindablePropertyKey HeaderContentPropertyKey = BindableProperty<TItem>.CreateReadOnlyCompatible(nameof(HeaderContent), typeof(TemplatedItemsList<TView, TItem>), null);
@@ -33,6 +35,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		static readonly BindableProperty GroupProperty = BindableProperty<TemplatedItemsList<TView, TItem>>.CreateCompatible("Group", typeof(TItem), null);
 
+		[BindableProperty<int>]
 		static readonly BindableProperty IndexProperty = BindableProperty<int>.CreateCompatible("Index", typeof(TItem), -1);
 
 #pragma warning disable CS0618 // Type or member is obsolete

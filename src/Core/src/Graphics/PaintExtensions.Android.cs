@@ -80,44 +80,26 @@ namespace Microsoft.Maui.Graphics
 		internal static bool IsValid(this GradientPaint? gradientPaint) =>
 			gradientPaint?.GradientStops?.Length > 0;
 
-		// Stable insertion sort instead of LINQ OrderBy, which keeps the ordered-iterator machinery alive.
-		static PaintGradientStop[] SortByOffset(PaintGradientStop[] stops)
+		// Sort directly into the output arrays. Equal offsets retain their source order.
+		static void PopulateGradientData(PaintGradientStop[] stops, GradientData data, float? alphaOverride)
 		{
-			var sorted = new PaintGradientStop[stops.Length];
+			var colors = data.Colors;
+			var offsets = data.Offsets;
 			for (int i = 0; i < stops.Length; i++)
 			{
 				var stop = stops[i];
-				var j = i - 1;
-				while (j >= 0 && sorted[j].Offset > stop.Offset)
+				var color = stop.Color ?? Colors.Transparent;
+				var offset = stop.Offset;
+				var j = i;
+				while (j > 0 && offsets[j - 1] > offset)
 				{
-					sorted[j + 1] = sorted[j];
+					colors[j] = colors[j - 1];
+					offsets[j] = offsets[j - 1];
 					j--;
 				}
-				sorted[j + 1] = stop;
+				colors[j] = (alphaOverride is float alpha ? color.ToPlatformWithAlpha(alpha) : color.ToPlatform()).ToArgb();
+				offsets[j] = offset;
 			}
-
-			return sorted;
-		}
-
-		internal static GradientData GetGradientData(this GradientPaint gradientPaint, float? alphaOverride)
-		{
-			var orderStops = gradientPaint.GradientStops;
-
-			var data = new GradientData(orderStops.Length);
-
-			int count = 0;
-			foreach (var orderStop in SortByOffset(orderStops))
-			{
-				var color = orderStop.Color ?? Colors.Transparent;
-				if (alphaOverride.HasValue)
-					color = color.WithAlpha(alphaOverride.Value);
-
-				data.Colors[count] = color.ToPlatform().ToArgb();
-				data.Offsets[count] = orderStop.Offset;
-				count++;
-			}
-
-			return data;
 		}
 
 		internal static LinearGradientData GetGradientData(this LinearGradientPaint linearGradientPaint, float? alphaOverride)
@@ -130,8 +112,9 @@ namespace Microsoft.Maui.Graphics
 			var x2 = (float)p2.X;
 			var y2 = (float)p2.Y;
 
-			var data = ((GradientPaint)linearGradientPaint).GetGradientData(alphaOverride);
-			var linearData = new LinearGradientData(data, x1, y1, x2, y2);
+			var stops = linearGradientPaint.GradientStops;
+			var linearData = new LinearGradientData(new int[stops.Length], new float[stops.Length], x1, y1, x2, y2);
+			PopulateGradientData(stops, linearData, alphaOverride);
 
 			return linearData;
 		}
@@ -144,8 +127,9 @@ namespace Microsoft.Maui.Graphics
 
 			float radius = (float)radialGradientPaint.Radius;
 
-			var data = ((GradientPaint)radialGradientPaint).GetGradientData(alphaOverride);
-			var radialData = new RadialGradientData(data.Colors, data.Offsets, centerX, centerY, radius);
+			var stops = radialGradientPaint.GradientStops;
+			var radialData = new RadialGradientData(new int[stops.Length], new float[stops.Length], centerX, centerY, radius);
+			PopulateGradientData(stops, radialData, alphaOverride);
 
 			return radialData;
 		}
@@ -193,7 +177,7 @@ namespace Microsoft.Maui.Graphics
 			else if (paint is LinearGradientPaint linearGradientBrush)
 			{
 				var data = linearGradientBrush.GetGradientData(null);
-				var angle = data.GetGradientNearestAngle();
+				var angle = linearGradientBrush.GetNearestOrientationAngle();
 				gradientDrawable.SetGradientType(GradientType.LinearGradient);
 				gradientDrawable.SetGradientOrientation(angle);
 				if (OperatingSystem.IsAndroidVersionAtLeast(29))
@@ -214,22 +198,22 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
-		private static double GetGradientNearestAngle(this LinearGradientData data)
+		internal static int GetNearestOrientationAngle(this LinearGradientPaint paint)
 		{
 			const double Rad2Deg = 180.0 / Math.PI;
 
-			float xDiff = data.X2 - data.X1;
-			float yDiff = data.Y2 - data.Y1;
+			float xDiff = (float)paint.EndPoint.X - (float)paint.StartPoint.X;
+			float yDiff = (float)paint.EndPoint.Y - (float)paint.StartPoint.Y;
 
 			double angle = Math.Atan2(yDiff, xDiff) * Rad2Deg;
 
 			if (angle < 0)
 				angle += 360;
 
-			return angle;
+			return angle % 45 == 0 ? (int)angle : 0;
 		}
 
-		internal static void SetGradientOrientation(this GradientDrawable drawable, double angle)
+		internal static void SetGradientOrientation(this GradientDrawable drawable, int angle)
 		{
 			AOrientation? orientation = AOrientation.LeftRight;
 

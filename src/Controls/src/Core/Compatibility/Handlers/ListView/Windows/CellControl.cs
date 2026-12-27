@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public static readonly DependencyProperty IsGroupHeaderProperty = DependencyProperty.Register("IsGroupHeader", typeof(bool), typeof(CellControl), null);
 
 #pragma warning disable CS0618 // Type or member is obsolete
+		[BindableProperty<double>]
 		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty<double>.CreateCompatible("MeasuredEstimate", typeof(ListView), -1d);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -43,7 +44,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
 		readonly DispatcherQueue _dispatcher;
-		bool _useRenderHeight;
 		bool _renderHeightOverridden;
 		WBinding _renderHeightBinding;
 		WBrush _defaultOnColor;
@@ -111,6 +111,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			get { return (bool)GetValue(IsGroupHeaderProperty); }
 			set { SetValue(IsGroupHeaderProperty, value); }
 		}
+
+		// The default CellTemplate names its root instead of setting an attached property:
+		// WinUI XAML fails to assign literal values to MAUI's internal attached properties.
+		bool UsesRenderHeight => Name == "RenderHeightCell";
 
 		protected FrameworkElement CellContent
 		{
@@ -559,15 +563,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			return new FrameworkElementAutomationPeer(this);
 		}
 
-		internal void SetUseRenderHeight(bool value)
-		{
-			_useRenderHeight = value;
-			UpdateHeight();
-		}
-
 		void UpdateHeight()
 		{
-			if (!_useRenderHeight || IsGroupHeader || _renderHeightOverridden)
+			if (!UsesRenderHeight || IsGroupHeader || _renderHeightOverridden)
 				return;
 
 			var currentBinding = GetBindingExpression(HeightProperty)?.ParentBinding;
@@ -600,16 +598,5 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			this.UpdateFlowDirection(newCell.Parent as VisualElement);
 		}
-	}
-
-	internal sealed partial class CellTemplateSizing : DependencyObject
-	{
-		public static readonly DependencyProperty UseRenderHeightProperty =
-			DependencyProperty.RegisterAttached("UseRenderHeight", typeof(bool), typeof(CellTemplateSizing),
-				new PropertyMetadata(false, (target, args) => ((CellControl)target).SetUseRenderHeight((bool)args.NewValue)));
-
-		public static bool GetUseRenderHeight(DependencyObject target) => (bool)target.GetValue(UseRenderHeightProperty);
-
-		public static void SetUseRenderHeight(DependencyObject target, bool value) => target.SetValue(UseRenderHeightProperty, value);
 	}
 }

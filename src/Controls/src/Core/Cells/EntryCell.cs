@@ -18,24 +18,31 @@ namespace Microsoft.Maui.Controls
 	public partial class EntryCell : Cell, ITextAlignmentElement, IEntryCellController, ITextAlignment
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(EntryCell), null, BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Label"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty LabelProperty = BindableProperty<string>.CreateCompatible(nameof(Label), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="Placeholder"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty PlaceholderProperty = BindableProperty<string>.CreateCompatible(nameof(Placeholder), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="LabelColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty LabelColorProperty = BindableProperty<Color>.CreateCompatible(nameof(LabelColor), typeof(EntryCell), null);
 
 		/// <summary>Bindable property for <see cref="Keyboard"/>.</summary>
+		[BindableProperty<Keyboard>]
 		public static readonly BindableProperty KeyboardProperty = BindableProperty<Keyboard>.CreateCompatible(nameof(Keyboard), typeof(EntryCell), Keyboard.Default);
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
+		[BindableProperty<TextAlignment>]
 		public static readonly BindableProperty VerticalTextAlignmentProperty = TextAlignmentElement.VerticalTextAlignmentProperty;
 
 		/// <summary>Gets or sets the horizontal alignement of the Text property. This is a bindable property.</summary>

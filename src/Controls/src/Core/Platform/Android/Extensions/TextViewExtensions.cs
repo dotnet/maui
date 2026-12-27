@@ -11,17 +11,16 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		public static void UpdateText(this TextView textView, Label label)
 		{
-			string text = TextTransformUtilities.GetTransformedText(label.Text, label.TextTransform);
 			switch (label.TextType)
 			{
 				case TextType.Text:
 					if (label.FormattedText != null)
-						textView.TextFormatted = label.ToSpannableString();
+						textView.UpdateFormattedText(label);
 					else
-						textView.Text = text;
+						textView.Text = TextTransformUtilities.GetTransformedText(label.Text, label.TextTransform);
 					break;
 				case TextType.Html:
-					textView.UpdateTextHtml(text);
+					textView.UpdateTextHtml(TextTransformUtilities.GetTransformedText(label.Text, label.TextTransform));
 					break;
 			}
 		}

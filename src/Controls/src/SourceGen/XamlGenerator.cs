@@ -135,6 +135,11 @@ public class XamlGenerator : IIncrementalGenerator
 			.Combine(xmlnsDefinitionsProviderForIC, compilationWithCodeBehindProvider.Select(GetTypeCache), compilationWithCodeBehindProvider)
 			.WithTrackingName(TrackingNames.XamlSourceProviderForIC);
 
+		initContext.RegisterSourceOutput(xamlProjectItemProviderForIC.Collect()
+			.Combine(xmlnsDefinitionsProviderForIC)
+			.Combine(compilationWithCodeBehindProvider.Combine(initContext.CompilationProvider)),
+			static (context, input) => StaticResourceDiagnosticAnalyzer.Analyze(context, input.Left.Left, input.Left.Right, input.Right.Left, input.Right.Right));
+
 		// Register the XAML pipeline for CodeBehind
 		initContext.RegisterSourceOutput(xamlSourceProviderForCB, static (sourceProductionContext, provider) =>
 		{

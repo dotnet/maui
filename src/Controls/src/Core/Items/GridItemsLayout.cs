@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls
 	public class GridItemsLayout : ItemsLayout
 	{
 		/// <summary>Bindable property for <see cref="Span"/>.</summary>
+		[BindableProperty<int>]
 		public static readonly BindableProperty SpanProperty =
 			BindableProperty<int>.CreateCompatible(nameof(Span), typeof(GridItemsLayout), 1,
 				validateValue: (bindable, value) => value >= 1);
@@ -51,6 +52,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="VerticalItemSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty VerticalItemSpacingProperty =
 			BindableProperty<double>.CreateCompatible(nameof(VerticalItemSpacing), typeof(GridItemsLayout), default(double),
 				validateValue: (bindable, value) => value >= 0);
@@ -66,6 +68,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="HorizontalItemSpacing"/>.</summary>
+		[BindableProperty<double>]
 		public static readonly BindableProperty HorizontalItemSpacingProperty =
 			BindableProperty<double>.CreateCompatible(nameof(HorizontalItemSpacing), typeof(GridItemsLayout), default(double),
 				validateValue: (bindable, value) => value >= 0);

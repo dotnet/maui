@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>
 		/// Sets a value that controls whether it is preferred that the status bar is shown, hidden, or relies on the system default.
 		/// </summary>
+		[BindableProperty<StatusBarHiddenMode>]
 		public static readonly BindableProperty PrefersStatusBarHiddenProperty =
 			BindableProperty<StatusBarHiddenMode>.CreateCompatible("PrefersStatusBarHidden", typeof(Page), StatusBarHiddenMode.Default);
 
@@ -70,6 +71,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>
 		/// Backing store for the attached property that controls whether the preferred animation style to use when updating the status bar is <c>None</c>, <c>Slide</c>, or <c>Fade</c>.
 		/// </summary>
+		[BindableProperty<UIStatusBarAnimation>]
 		public static readonly BindableProperty PreferredStatusBarUpdateAnimationProperty =
 			BindableProperty<UIStatusBarAnimation>.CreateCompatible("PreferredStatusBarUpdateAnimation", typeof(Page), UIStatusBarAnimation.None);
 
@@ -128,8 +130,10 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// </remarks>
 		[System.Obsolete("Use SafeAreaEdges attached property instead for per-edge safe area control.")]
 #if MACCATALYST
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), true);
 #else
+		[BindableProperty<bool>]
 		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), false);
 #endif
 
@@ -192,6 +196,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="LargeTitleDisplay"/>.</summary>
+		[BindableProperty<LargeTitleDisplayMode>]
 		public static readonly BindableProperty LargeTitleDisplayProperty = BindableProperty<LargeTitleDisplayMode>.CreateCompatible(nameof(LargeTitleDisplay), typeof(Page), LargeTitleDisplayMode.Automatic);
 
 		/// <summary>
@@ -241,6 +246,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>
 		/// Backing store for the attached property that represents the safe area insets.
 		/// </summary>
+		[BindableProperty<Thickness>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty SafeAreaInsetsProperty = SafeAreaInsetsPropertyKey.BindableProperty;
 
 		/// <summary>
@@ -284,18 +290,21 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <summary>
 		/// Defines the modal presentation style of the <see cref="Page"/>.
 		/// </summary>
+		[BindableProperty<UIModalPresentationStyle>]
 		public static readonly BindableProperty ModalPresentationStyleProperty =
 			BindableProperty<UIModalPresentationStyle>.CreateCompatible(nameof(ModalPresentationStyle), typeof(Page), UIModalPresentationStyle.FullScreen);
 
 		/// <summary>
 		/// Defines the popover source of the modal <see cref="Page"/>.
 		/// </summary>
+		[BindableProperty<View>]
 		public static readonly BindableProperty ModalPopoverSourceViewProperty =
 			BindableProperty<View>.CreateCompatible(nameof(ModalPopoverSourceView), typeof(Page), null);
 
 		/// <summary>
 		/// Defines the rect within the popover source of the modal <see cref="Page"/>.
 		/// </summary>
+		[BindableProperty<System.Drawing.Rectangle>]
 		public static readonly BindableProperty ModalPopoverRectProperty =
 			BindableProperty<System.Drawing.Rectangle>.CreateCompatible(nameof(ModalPopoverRect), typeof(Page), System.Drawing.Rectangle.Empty);
 
@@ -426,6 +435,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="PrefersHomeIndicatorAutoHidden"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty PrefersHomeIndicatorAutoHiddenProperty =
 			BindableProperty<bool>.CreateCompatible(nameof(PrefersHomeIndicatorAutoHidden), typeof(Page), false);
 
@@ -475,6 +485,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// Defines whether a page presented as a <see cref="Maui.Controls.BottomSheet"/> stays attached to the bottom edge in compact height
 		/// (iPhone landscape) instead of covering the screen. Maps to <c>UISheetPresentationController.prefersEdgeAttachedInCompactHeight</c>.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty BottomSheetPrefersEdgeAttachedInCompactHeightProperty =
 			BindableProperty<bool>.CreateCompatible("BottomSheetPrefersEdgeAttachedInCompactHeight", typeof(Page), false);
 
@@ -482,6 +493,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// Defines whether scrolling to the edge of a scroll view in a page presented as a <see cref="Maui.Controls.BottomSheet"/> expands the sheet
 		/// to its next detent rather than scrolling. Maps to <c>UISheetPresentationController.prefersScrollingExpandsWhenScrolledToEdge</c>.
 		/// </summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty BottomSheetPrefersScrollingExpandsWhenScrolledToEdgeProperty =
 			BindableProperty<bool>.CreateCompatible("BottomSheetPrefersScrollingExpandsWhenScrolledToEdge", typeof(Page), true);
 

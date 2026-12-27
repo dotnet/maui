@@ -25,6 +25,7 @@ MAUIG2045 | XamlInflation | Warning | BindingPropertyNotFound
 MAUIG2046 | XamlInflation | Warning | BindingSourceNotWritable
 MAUIG2047 | XamlInflation | Info | TemplateDataTypeMismatch
 MAUIG2064 | XamlInflation | Error | NamescopeDuplicate
+MAUIG2065 | XamlInflation | Warning | StaticResourceNotFound
 MAUIX2007 | XamlParsing | Warning | AmbiguousExpressionOrMarkup
 MAUIX2008 | XamlParsing | Error | AmbiguousMemberExpression
 MAUIX2009 | XamlParsing | Error | MemberNotFound

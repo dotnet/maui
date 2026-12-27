@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 	public partial class SwitchCell : Cell
 	{
 		/// <summary>Bindable property for <see cref="On"/>.</summary>
+		[BindableProperty<bool>(DefaultBindingMode = BindingMode.TwoWay)]
 		public static readonly BindableProperty OnProperty = BindableProperty<bool>.CreateCompatible(nameof(On), typeof(SwitchCell), false, propertyChanged: (obj, oldValue, newValue) =>
 		{
 			var switchCell = (SwitchCell)obj;
@@ -25,9 +26,11 @@ namespace Microsoft.Maui.Controls
 		}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(SwitchCell), default(string));
 
 		/// <summary>Bindable property for <see cref="OnColor"/>.</summary>
+		[BindableProperty<Color>]
 		public static readonly BindableProperty OnColorProperty = BindableProperty<Color>.CreateCompatible(nameof(OnColor), typeof(SwitchCell), null);
 
 		/// <summary>Gets or sets the color of the switch when it is in the "On" position. This is a bindable property.</summary>

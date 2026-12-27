@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	public static class Application
 	{
 		/// <summary>Bindable property for <see cref="WindowSoftInputModeAdjust"/>.</summary>
+		[BindableProperty<WindowSoftInputModeAdjust>]
 		public static readonly BindableProperty WindowSoftInputModeAdjustProperty =
 			BindableProperty<WindowSoftInputModeAdjust>.CreateCompatible("WindowSoftInputModeAdjust", typeof(Application), WindowSoftInputModeAdjust.Pan);
 

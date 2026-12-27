@@ -17,18 +17,23 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty TitleProperty = BindableProperty<string>.CreateCompatible(nameof(Title), typeof(AppLinkEntry), default(string));
 
 		/// <summary>Bindable property for <see cref="Description"/>.</summary>
+		[BindableProperty<string>]
 		public static readonly BindableProperty DescriptionProperty = BindableProperty<string>.CreateCompatible(nameof(Description), typeof(AppLinkEntry), default(string));
 
 		/// <summary>Bindable property for <see cref="Thumbnail"/>.</summary>
+		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty ThumbnailProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(Thumbnail), typeof(AppLinkEntry), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="AppLinkUri"/>.</summary>
+		[BindableProperty<Uri>]
 		public static readonly BindableProperty AppLinkUriProperty = BindableProperty<Uri>.CreateCompatible(nameof(AppLinkUri), typeof(AppLinkEntry), null);
 
 		/// <summary>Bindable property for <see cref="IsLinkActive"/>.</summary>
+		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLinkActiveProperty = BindableProperty<bool>.CreateCompatible(nameof(IsLinkActive), typeof(AppLinkEntry), false);
 
 		/// <summary>Gets or sets an application-specific URI that uniquely describes content within an app. This is a bindable property.</summary>

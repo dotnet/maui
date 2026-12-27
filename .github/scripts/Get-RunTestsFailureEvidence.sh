@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Collects the evidence for the failing tests of a /review run-tests comment: failed Azure DevOps jobs and
 # tasks with their error lines, every failed test with its message, comparison logs of other builds that
-# failed with the same trim diagnostic, the recent history of each failed test on main, and UI test screenshots.
+# failed with the same trim diagnostic, the recent history of each failed test on the PR's base branch, and UI test
+# screenshots.
 # The agentic workflows that triage failures can't reach Azure DevOps themselves, so this runs before them.
 # Best effort: missing evidence never fails the caller.
 #
 # Environment: PR_NUMBER, HEAD_SHA, GH_TOKEN, GITHUB_REPOSITORY, OUT (markdown file to write),
-# SHOTS (directory for downloaded screenshots). Run it from a trusted checkout of the repository.
+# SHOTS (directory for downloaded screenshots), BASE_BRANCH (the PR's base branch whose builds the history compares
+# with, default main), HISTORY_ONLY (true: write only the failed test history, without job logs or screenshots).
+# Run it from a trusted checkout of the repository.
 set +e -uo pipefail
 OUT="${OUT:?OUT is required}"
+BASE_BRANCH="${BASE_BRANCH:-main}"
+HISTORY_ONLY="${HISTORY_ONLY:-false}"
 mkdir -p "$(dirname "${OUT}")"
 API=https://dev.azure.com/dnceng-public/public/_apis/build/builds
 # <definition id>\t<failed test name>, one line per failed test of this PR's builds.
@@ -49,7 +54,9 @@ for BUILD in $(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u);
   printf '\n## Build %s: %s\n\nhttps://dev.azure.com/dnceng-public/public/_build/results?buildId=%s\n' "${BUILD}" "${RESULT}" "${BUILD}" >> "${OUT}"
   jq -r '.records[] | select(.result == "failed" and (.type == "Job" or .type == "Task")) |
     "- \(.type) **\(.name)**: \([.issues[]?.message] | join(" / ") | .[0:400])"' <<< "${TIMELINE}" >> "${OUT}"
-  for LOG in $(jq -r '.records[] | select(.result == "failed" and .type == "Task" and .log.id != null) | .log.id' <<< "${TIMELINE}" | sed -n 1,8p); do
+  LOGS="$(jq -r '.records[] | select(.result == "failed" and .type == "Task" and .log.id != null) | .log.id' <<< "${TIMELINE}" | sed -n 1,8p)"
+  [ "${HISTORY_ONLY}" = "true" ] && LOGS=""
+  for LOG in ${LOGS}; do
     printf '\n### Log %s: error lines\n\n```\n' "${LOG}" >> "${OUT}"
     # The agent can't fetch logs itself, so keep the lines that explain the failure: compiler and test errors,
     # the task's own ##[error] lines, and test-run summaries (a filter that matched nothing reports "Zero tests
@@ -90,8 +97,8 @@ for BUILD in $(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u);
     done <<< "${FAILED}"
   fi
 done
-# History of each failed test: did it also fail in the latest builds of the same pipeline on main, or in other
-# PRs' builds? A test failing on main or on unrelated PRs is evidence the failure is not this PR's. The
+# History of each failed test: did it also fail in the latest builds of the same pipeline on the PR's base branch, or
+# in other PRs' builds? A test failing on the base branch or on unrelated PRs is evidence the failure is not this PR's. The
 # resultsbybuild index is used as-is here; it is a signal for triage, not proof.
 history_names() {
   curl -fsSL --max-time 30 "https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=$1&outcomes=Failed&api-version=7.1-preview.1" |
@@ -101,11 +108,11 @@ if [ -s "${NAMES}" ]; then
   HISTORY="$(mktemp -d)"
   ROWS=""
   for DEF in $(cut -f1 "${NAMES}" | grep -E '^[0-9]+$' | sort -u); do
-    MAIN="$(curl -fsSL --max-time 15 "${API}?definitions=${DEF}&branchName=refs/heads/main&statusFilter=completed&queryOrder=finishTimeDescending&\$top=5&api-version=7.1" |
+    MAIN="$(curl -fsSL --max-time 15 "${API}?definitions=${DEF}&branchName=refs/heads/${BASE_BRANCH}&statusFilter=completed&queryOrder=finishTimeDescending&\$top=5&api-version=7.1" |
       jq -r '.value[]? | .id')"
     OTHERS="$(curl -fsSL --max-time 15 "${API}?definitions=${DEF}&statusFilter=completed&resultFilter=failed&queryOrder=finishTimeDescending&\$top=25&api-version=7.1" |
-      jq -r --arg pr "${PR_NUMBER}" '.value[]? | select((.sourceBranch | startswith("refs/heads/run-tests/pr" + $pr + "-") or startswith("refs/heads/run-devicetests/pr" + $pr + "-") or startswith("refs/pull/" + $pr + "/")) | not)
-        | select(.sourceBranch != "refs/heads/main") | .id' | sed -n 1,10p)"
+      jq -r --arg pr "${PR_NUMBER}" --arg base "refs/heads/${BASE_BRANCH}" '.value[]? | select((.sourceBranch | startswith("refs/heads/run-tests/pr" + $pr + "-") or startswith("refs/heads/run-devicetests/pr" + $pr + "-") or startswith("refs/pull/" + $pr + "/")) | not)
+        | select(.sourceBranch != $base) | .id' | sed -n 1,10p)"
     for B in ${MAIN}; do history_names "${B}" > "${HISTORY}/main-${B}"; done
     for B in ${OTHERS}; do history_names "${B}" > "${HISTORY}/other-${B}"; done
     while IFS= read -r NAME; do
@@ -123,7 +130,7 @@ if [ -s "${NAMES}" ]; then
     done < <(awk -F'\t' -v d="${DEF}" '$1 == d { print $2 }' "${NAMES}" | sort -u | sed -n 1,60p)
   done
   if [ -n "${ROWS}" ]; then
-    printf '\n## Failed test history\n\nHow often each failed test also failed in the latest completed builds of the same pipeline on `main`, and in the latest failed builds of other PRs.\n\n| Test | Pipeline | Failed on main | Failed on other PRs |\n|---|---|---|---|\n%s' "${ROWS}" >> "${OUT}"
+    printf '\n## Failed test history\n\nHow often each failed test also failed in the latest completed builds of the same pipeline on `%s`, and in the latest failed builds of other PRs.\n\n| Test | Pipeline | Failed on %s | Failed on other PRs |\n|---|---|---|---|\n%s' "${BASE_BRANCH}" "${BASE_BRANCH}" "${ROWS}" >> "${OUT}"
   fi
   rm -rf "${HISTORY}"
 fi
@@ -133,7 +140,9 @@ rm -f "${NAMES}"
 SHOTS="${SHOTS:-$(dirname "${OUT}")/screenshots}"
 mkdir -p "${SHOTS}"
 ROWS=""
-for BUILD in $(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u); do
+SHOT_BUILDS="$(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u)"
+[ "${HISTORY_ONLY}" = "true" ] && SHOT_BUILDS=""
+for BUILD in ${SHOT_BUILDS}; do
   for ART in $(curl -fsSL "${API}/${BUILD}/artifacts?api-version=7.1" | jq -r '.value[]?.name | select(startswith("uitest-snapshot-results-"))' | sed -n 1,20p); do
     URL="$(curl -fsSL "${API}/${BUILD}/artifacts?artifactName=${ART}&api-version=7.1" | jq -r '.resource.downloadUrl // empty')"
     [ -n "${URL}" ] || continue

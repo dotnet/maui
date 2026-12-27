@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				VirtualView is not null &&
 				Context is not null)
 			{
-				var measure = pvh.MeasureVirtualView(widthMeasureSpec, heightMeasureSpec, cpl.CrossPlatformMeasure);
+				var measure = pvh.MeasureVirtualView(widthMeasureSpec, heightMeasureSpec, cpl);
 				SetMeasuredDimension((int)measure.Width, (int)measure.Height);
 			}
 			else
@@ -174,7 +174,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (Element.Handler is IPlatformViewHandler pvh &&
 				Element is ICrossPlatformLayout cv)
 			{
-				pvh.LayoutVirtualView(l, t, r, b, cv.CrossPlatformArrange);
+				pvh.LayoutVirtualView(l, t, r, b, cv);
 			}
 			else
 				base.OnLayout(changed, l, t, r, b);
@@ -394,7 +394,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		AView? IPlatformViewHandler.ContainerView => _wrapperView;
 
 		void IViewHandler.PlatformArrange(Graphics.Rect rect) =>
-			this.PlatformArrangeHandler(rect);
+			this.PlatformArrangeHandler(rect, GetType() == typeof(FrameRenderer) ? _viewHandlerWrapper._commandMapper : null);
 
 		void IElementHandler.SetMauiContext(IMauiContext mauiContext) =>
 			_mauiContext = mauiContext;
@@ -409,7 +409,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Element != null)
 			{
-				OnElementPropertyChanged(Element, new PropertyChangedEventArgs(property));
+				OnElementPropertyChanged(Element, BindableProperty.GetCachedPropertyChangedEventArgs(property));
 			}
 		}
 

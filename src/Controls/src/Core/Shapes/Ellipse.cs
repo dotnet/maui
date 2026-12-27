@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// A shape that draws an ellipse or circle.
 	/// </summary>
-	[ElementHandler(typeof(ShapeViewHandler))]
+	[ElementHandler<ShapeViewHandler>]
 	public sealed partial class Ellipse : Shape, IShape, INativeShape
 	{
 		/// <summary>
@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		private protected override Stretch DefaultAspect => Stretch.Fill;
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

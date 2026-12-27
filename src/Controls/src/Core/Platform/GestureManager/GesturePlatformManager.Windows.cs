@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Platform
 		VisualElement? _element;
 		TappedEventHandler? _tappedEventHandler;
 		DoubleTappedEventHandler? _doubleTappedEventHandler;
+		PointerEventHandler? _pgrPointerWheelChangedHandler;
 
 		// Text input controls and selectable text mark Tapped/DoubleTapped as handled, so listen for handled events too.
 		bool ReceivesHandledTapEvents => _control is TextBox || (_control is TextBlock && Element is Label { IsTextSelectable: true });
@@ -400,6 +401,12 @@ namespace Microsoft.Maui.Controls.Platform
 					_container.PointerMoved -= OnPgrPointerMoved;
 					_container.PointerPressed -= OnPgrPointerPressed;
 					_container.PointerReleased -= OnPgrPointerReleased;
+
+					if (_pgrPointerWheelChangedHandler is not null)
+					{
+						_container.RemoveHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler);
+						_pgrPointerWheelChangedHandler = null;
+					}
 				}
 
 				if ((_subscriptionFlags & SubscriptionFlags.ContainerManipulationAndPointerEventsSubscribed) != 0)
@@ -738,6 +745,34 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnPgrPointerReleased(object sender, PointerRoutedEventArgs e)
 			=> HandlePgrPointerButtonAction(sender, e, false);
+
+		void OnPgrPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+		{
+			if (!ElementGestureRecognizers.HasAnyGesturesFor<PointerGestureRecognizer>(static recognizer => recognizer.HasPointerWheelChangedSubscribers))
+			{
+				return;
+			}
+
+			var properties = e.GetCurrentPoint(sender as UIElement ?? _container)?.Properties;
+			if (properties is null || properties.MouseWheelDelta == 0)
+			{
+				return;
+			}
+
+			double delta = properties.MouseWheelDelta;
+			double deltaX = properties.IsHorizontalMouseWheel ? delta : 0;
+			double deltaY = properties.IsHorizontalMouseWheel ? 0 : delta;
+
+			bool handled = false;
+			HandlePgrPointerEvent(e, (view, recognizer)
+				=> handled |= recognizer.SendPointerWheelChanged(view, (relativeTo)
+					=> GetPosition(relativeTo, e), _control is null ? null : new PlatformPointerEventArgs(_control, e), deltaX, deltaY));
+
+			if (handled)
+			{
+				e.Handled = true;
+			}
+		}
 
 		void HandlePgrPointerButtonAction(object sender, PointerRoutedEventArgs e, bool isPressed)
 		{
@@ -1249,6 +1284,10 @@ namespace Microsoft.Maui.Controls.Platform
 			container.PointerMoved += OnPgrPointerMoved;
 			container.PointerPressed += OnPgrPointerPressed;
 			container.PointerReleased += OnPgrPointerReleased;
+
+			// Scrollable controls can mark wheel input as handled before it reaches instance handlers.
+			_pgrPointerWheelChangedHandler ??= OnPgrPointerWheelChanged;
+			container.AddHandler(UIElement.PointerWheelChangedEvent, _pgrPointerWheelChangedHandler, true);
 		}
 
 		void HandleTapped(object sender, TappedRoutedEventArgs tappedRoutedEventArgs)
