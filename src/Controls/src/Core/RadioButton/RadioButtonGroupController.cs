@@ -46,7 +46,12 @@ namespace Microsoft.Maui.Controls
 
 		internal void HandleRadioButtonGroupSelectionChanged(RadioButton radioButton)
 		{
-			if (_reconcileAfterBindingContextPropagation || radioButton.GroupName != _groupName)
+			if (radioButton.GroupName != _groupName)
+				return;
+
+			// Don't publish a check from an incoming binding, but honor choices made by child event handlers.
+			if (_reconcileAfterBindingContextPropagation &&
+				(_layout.IsApplyingBindingContext || radioButton.IsApplyingBindingContext))
 			{
 				return;
 			}
