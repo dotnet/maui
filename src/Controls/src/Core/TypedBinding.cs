@@ -167,7 +167,6 @@ namespace Microsoft.Maui.Controls.Internals
 		BindableProperty _targetProperty;
 		List<WeakReference<Element>> _ancestryChain;
 		bool _isBindingContextRelativeSource;
-		bool _refreshBeforeRadioGroupReconciliation;
 		BindingMode _cachedMode;
 		Type _lastReportedSourceType;
 		object _cachedDefaultValue; // cached default value
@@ -541,8 +540,6 @@ namespace Microsoft.Maui.Controls.Internals
 			if (chain == null)
 				return;
 			_isBindingContextRelativeSource = includeBindingContext;
-			_refreshBeforeRadioGroupReconciliation = includeBindingContext && _weakTarget?.TryGetTarget(out var target) == true &&
-				RadioButtonGroup.IsRadioSelectionBinding(target, _targetProperty);
 			_ancestryChain = new List<WeakReference<Element>>();
 			for (int i = 0; i < chain.Count; i++)
 			{
@@ -550,9 +547,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (i != chain.Count - 1 || !rootIsSource)
 					// don't care about a successfully resolved source's parents
 					elem.ParentSet += OnElementParentSet;
-				if (_refreshBeforeRadioGroupReconciliation)
-					elem.AncestorBindingContextChanged += OnElementBindingContextChanged;
-				else if (_isBindingContextRelativeSource)
+				if (_isBindingContextRelativeSource)
 					elem.BindingContextChanged += OnElementBindingContextChanged;
 				_ancestryChain.Add(new WeakReference<Element>(elem));
 			}
@@ -570,9 +565,7 @@ namespace Microsoft.Maui.Controls.Internals
 				if (weakElement.TryGetTarget(out elem))
 				{
 					elem.ParentSet -= OnElementParentSet;
-					if (_refreshBeforeRadioGroupReconciliation)
-						elem.AncestorBindingContextChanged -= OnElementBindingContextChanged;
-					else if (_isBindingContextRelativeSource)
+					if (_isBindingContextRelativeSource)
 						elem.BindingContextChanged -= OnElementBindingContextChanged;
 				}
 				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
@@ -593,6 +586,12 @@ namespace Microsoft.Maui.Controls.Internals
 					return i;
 			}
 			return -1;
+		}
+
+		internal override void RefreshAncestorBindingContext(Element ancestor)
+		{
+			if (_isBindingContextRelativeSource && _ancestryChain is not null && FindAncestryIndex(ancestor) >= 0)
+				OnElementBindingContextChanged(ancestor, EventArgs.Empty);
 		}
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)

@@ -253,5 +253,8 @@ namespace Microsoft.Maui.Controls
 
 			_expression?.Unapply();
 		}
+
+		internal override void RefreshAncestorBindingContext(Element ancestor) =>
+			_expression?.RefreshAncestorBindingContext(ancestor);
 	}
 }

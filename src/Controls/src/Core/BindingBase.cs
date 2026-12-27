@@ -250,6 +250,10 @@ namespace Microsoft.Maui.Controls
 
 		internal abstract BindingBase Clone();
 
+		internal virtual void RefreshAncestorBindingContext(Element ancestor)
+		{
+		}
+
 		internal virtual object GetSourceValue(object value, Type targetPropertyType)
 		{
 			// A converter returning Binding.DoNothing means "leave the target untouched" (#11740)

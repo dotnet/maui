@@ -325,6 +325,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(dog.IsChecked);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorBoundRadioJoinsNewGroupBeforeChecking(bool useTypedBinding)
+		{
+			var layout = new VerticalStackLayout
+			{
+				BindingContext = new SelectionModel { GroupName = "old" }
+			};
+			var dog = new RadioButton { BindingContext = new object() };
+			var cat = new RadioButton { GroupName = "new", IsChecked = true };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(SelectionModel));
+			if (useTypedBinding)
+			{
+				dog.SetBinding(RadioButton.GroupNameProperty, Internals.TypedBinding.ForSingleNestingLevel(
+					nameof(SelectionModel.GroupName), static (SelectionModel model) => model.GroupName, source: source));
+				dog.SetBinding(RadioButton.IsCheckedProperty, Internals.TypedBinding.ForSingleNestingLevel(
+					nameof(SelectionModel.DogIsChecked), static (SelectionModel model) => model.DogIsChecked, source: source));
+			}
+			else
+			{
+				dog.SetBinding(RadioButton.GroupNameProperty, new Binding(nameof(SelectionModel.GroupName), source: source));
+				dog.SetBinding(RadioButton.IsCheckedProperty, new Binding(nameof(SelectionModel.DogIsChecked), source: source));
+			}
+			layout.Children.Add(dog);
+			layout.Children.Add(cat);
+			Assert.Equal("old", dog.GroupName);
+			Assert.False(dog.IsChecked);
+
+			layout.BindingContext = new SelectionModel { GroupName = "new", DogIsChecked = true };
+
+			Assert.Equal("new", dog.GroupName);
+			Assert.True(dog.IsChecked);
+			Assert.False(cat.IsChecked);
+		}
+
+		[Fact]
+		public void AncestorBoundRadioInExistingGroupReadsAfterEarlierSubscriber()
+		{
+			var layout = new VerticalStackLayout { BindingContext = new SelectionModel() };
+			RadioButtonGroup.SetGroupName(layout, "animals");
+			layout.BindingContextChanged += (_, _) => ((SelectionModel)layout.BindingContext).DogIsChecked = false;
+			var dog = new RadioButton { BindingContext = new object() };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(SelectionModel));
+			dog.SetBinding(RadioButton.IsCheckedProperty, new Binding(nameof(SelectionModel.DogIsChecked), source: source));
+			var cat = new RadioButton { IsChecked = true };
+			layout.Children.Add(dog);
+			layout.Children.Add(cat);
+
+			layout.BindingContext = new SelectionModel { DogIsChecked = true };
+
+			Assert.False(dog.IsChecked);
+			Assert.True(cat.IsChecked);
+		}
+
 		class SelectionModel : BindableObject
 		{
 			string _selectedValue;

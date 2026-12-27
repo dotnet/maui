@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		private object _selectedValue;
 		bool _reconcileAfterBindingContextPropagation;
 		bool _applySelectionAfterBindingContextPropagation;
+		bool _isRefreshingAncestorBindings;
 
 		internal Element Layout => _layout;
 
@@ -51,7 +52,7 @@ namespace Microsoft.Maui.Controls
 
 			// Don't publish a check from an incoming binding, but honor choices made by child event handlers.
 			if (_reconcileAfterBindingContextPropagation &&
-				(_layout.IsApplyingBindingContext || radioButton.IsApplyingBindingContext || _layout.IsRefreshingAncestorBindings))
+				(_layout.IsApplyingBindingContext || radioButton.IsApplyingBindingContext || _isRefreshingAncestorBindings))
 			{
 				return;
 			}
@@ -219,8 +220,34 @@ namespace Microsoft.Maui.Controls
 
 		internal void OnLayoutBindingContextPropagated()
 		{
-			if (_layout.IsApplyingBindingContext)
+			if (_layout.IsApplyingBindingContext || _isRefreshingAncestorBindings ||
+				!(_reconcileAfterBindingContextPropagation || _applySelectionAfterBindingContextPropagation))
 				return;
+
+			// Only the group with pending selection needs to read ancestor bindings before app handlers.
+			_isRefreshingAncestorBindings = true;
+			try
+			{
+				foreach (var child in _layout.Descendants())
+				{
+					if (child is not RadioButton button || button.GroupName != _groupName)
+						continue;
+
+					if (GetGroupController(button) is { } controller && controller != this)
+						continue;
+
+					RefreshAncestorBinding(button, RadioButton.GroupNameProperty);
+					if (button.GroupName != _groupName)
+						continue;
+
+					RefreshAncestorBinding(button, RadioButton.ValueProperty);
+					RefreshAncestorBinding(button, RadioButton.IsCheckedProperty);
+				}
+			}
+			finally
+			{
+				_isRefreshingAncestorBindings = false;
+			}
 
 			var reconcileLateGroupName = _reconcileAfterBindingContextPropagation;
 			var applySelection = _applySelectionAfterBindingContextPropagation;
@@ -232,6 +259,9 @@ namespace Microsoft.Maui.Controls
 			else if (applySelection)
 				ApplySelectedValue(_selectedValue);
 		}
+
+		void RefreshAncestorBinding(RadioButton button, BindableProperty property) =>
+			button.GetContext(property)?.Bindings.GetValue()?.RefreshAncestorBindingContext(_layout);
 
 		void ReconcileLateGroupName()
 		{
