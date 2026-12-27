@@ -166,6 +166,47 @@ public class PlatformInterop {
     }
 
     /**
+     * Writes the system bars, display cutout and IME insets to result (12 values) as left, top,
+     * right and bottom of each type, without exposing the Insets to .NET.
+     */
+    public static void getSafeAreaInsets(@NonNull androidx.core.view.WindowInsetsCompat insets, @NonNull int[] result) {
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()), result, 0);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()), result, 4);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()), result, 8);
+    }
+
+    private static void writeInsets(@NonNull androidx.core.graphics.Insets value, @NonNull int[] result, int offset) {
+        result[offset] = value.left;
+        result[offset + 1] = value.top;
+        result[offset + 2] = value.right;
+        result[offset + 3] = value.bottom;
+    }
+
+    /**
+     * Builds new window insets from the given ones with the system bars and display cutout
+     * insets replaced, and, when setImeBottom is true, the IME insets replaced by imeBottom.
+     * Mirrors WindowInsetsCompat.Builder usage without exposing the builder or Insets to .NET.
+     * Always returns a new instance, like Builder.build().
+     */
+    @NonNull
+    public static androidx.core.view.WindowInsetsCompat replaceSafeAreaInsets(
+            @NonNull androidx.core.view.WindowInsetsCompat insets,
+            int systemBarsLeft, int systemBarsTop, int systemBarsRight, int systemBarsBottom,
+            int displayCutoutLeft, int displayCutoutTop, int displayCutoutRight, int displayCutoutBottom,
+            boolean setImeBottom, int imeBottom) {
+        androidx.core.view.WindowInsetsCompat.Builder builder = new androidx.core.view.WindowInsetsCompat.Builder(insets);
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(),
+            androidx.core.graphics.Insets.of(systemBarsLeft, systemBarsTop, systemBarsRight, systemBarsBottom));
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            androidx.core.graphics.Insets.of(displayCutoutLeft, displayCutoutTop, displayCutoutRight, displayCutoutBottom));
+        if (setImeBottom) {
+            builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, imeBottom));
+        }
+
+        return builder.build();
+    }
+
+    /**
      * Gets whether the text of the TextView is anything other than a plain String, without
      * exposing the CharSequence to .NET.
      */
