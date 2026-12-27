@@ -106,7 +106,7 @@ namespace Microsoft.Maui
 			var context = viewHandler.MauiContext?.Context;
 			var mauiContext = viewHandler.MauiContext;
 
-			if (platformView == null || mauiContext == null || context == null)
+			if (!platformView.IsAlive() || mauiContext == null || context == null)
 			{
 				return;
 			}
