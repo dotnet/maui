@@ -397,6 +397,12 @@ namespace Microsoft.Maui.Controls
 		public void SendScrolled(ScrolledEventArgs args)
 			=> Scrolled?.Invoke(this, args);
 
+		/// <summary>
+		/// Whether <see cref="Scrolled"/> has subscribers. <see cref="SendScrolled"/> only raises that event,
+		/// so platform code can skip building <see cref="ScrolledEventArgs"/> when this is <see langword="false"/>.
+		/// </summary>
+		internal bool HasScrolledObservers => Scrolled is not null;
+
 		/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		[EditorBrowsable(EditorBrowsableState.Never)]

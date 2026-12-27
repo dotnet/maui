@@ -149,8 +149,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			var scrollViewer = GetScrollViewer();
 			scrollViewer?.RegisterPropertyChangedCallback(ScrollViewer.VerticalOffsetProperty, (o, dp) =>
 			{
-				var args = new ScrolledEventArgs(0, _scrollViewer.VerticalOffset);
-				Element?.SendScrolled(args);
+				var element = Element;
+				if (element is null || !element.HasScrolledObservers)
+					return;
+
+				element.SendScrolled(new ScrolledEventArgs(0, _scrollViewer.VerticalOffset));
 			});
 		}
 
