@@ -100,6 +100,9 @@ namespace Microsoft.Maui.Controls
 		{
 			UpdateGroupName(radioButton, _groupName);
 
+			if (radioButton.GroupName != _groupName)
+				return;
+
 			if (radioButton.IsChecked)
 			{
 				_layout.SetValue(RadioButtonGroup.SelectedValueProperty, radioButton.Value);
