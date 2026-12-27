@@ -220,8 +220,16 @@ namespace Microsoft.Maui.Handlers
 				view.IsChecked = isChecked;
 		}
 
-		sealed class MauiCheckBox(Context context) : MaterialCheckBox(context), CompoundButton.IOnCheckedChangeListener
+		sealed class MauiCheckBox(Context context) : MaterialCheckBox(context), CompoundButton.IOnCheckedChangeListener, IReportsFocusChanges
 		{
+			protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+			{
+				var notifyAfterNative = PlatformFocusTracker.OnFocusChangedBeforeNativeCallbacks(this, gainFocus);
+				base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+				if (notifyAfterNative)
+					PlatformFocusTracker.OnFocusChangedAfterNativeCallbacks(this, gainFocus);
+			}
+
 			WeakReference<CheckBoxHandler>? _handler;
 			CompoundButton.IOnCheckedChangeListener? _appListener;
 

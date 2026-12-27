@@ -708,3 +708,4 @@ Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> Microsoft.Maui.CornerRad
 *REMOVED*Microsoft.Maui.Controls.ImageButton.CornerRadius.get -> int
 Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> Microsoft.Maui.CornerRadius
 *REMOVED*Microsoft.Maui.Controls.RadioButton.CornerRadius.get -> int
+~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect previouslyFocusedRect) -> void
