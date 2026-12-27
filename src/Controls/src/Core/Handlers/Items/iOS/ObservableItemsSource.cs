@@ -181,18 +181,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 						: default;
 					// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() =>
-					{
-						try
+					// The callback is static so that the synchronous path below doesn't allocate a closure.
+					MainThreadDispatch.BeginInvokeOnMainRunLoop(
+						(Source: this, Args: args, SnapshotVersion: snapshotVersion, Captured: captured, Deferred: deferred),
+						static state =>
 						{
-							CollectionChanged(args, snapshotVersion, captured);
-						}
-						finally
-						{
-							if (deferred)
-								Interlocked.Decrement(ref _queuedDeferredChanges);
-						}
-					});
+							try
+							{
+								state.Source.CollectionChanged(state.Args, state.SnapshotVersion, state.Captured);
+							}
+							finally
+							{
+								if (state.Deferred)
+									Interlocked.Decrement(ref state.Source._queuedDeferredChanges);
+							}
+						});
 					dispatched = true;
 				}
 				finally
@@ -521,7 +524,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionViewUpdated?.Invoke(this, args));
+				MainThreadDispatch.BeginInvokeOnMainThread((Source: this, Args: args),
+					static state => state.Source.CollectionViewUpdated?.Invoke(state.Source, state.Args));
 			}
 			else
 			{

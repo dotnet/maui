@@ -399,7 +399,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// The child adapters must be reconciled against the sections this edit produced.
 					var groups = new ArrayList(_liveGroupSource);
 					// Queue later UI-thread edits behind snapshots already awaiting dispatch.
-					NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups, snapshotVersion));
+					// The callback is static so that the synchronous path below doesn't allocate a closure.
+					MainThreadDispatch.BeginInvokeOnMainRunLoop((Source: this, Args: args, Groups: groups, SnapshotVersion: snapshotVersion),
+						static state => state.Source.ApplyDispatchedChange(state.Args, state.Groups, state.SnapshotVersion));
 					dispatched = true;
 				}
 				finally
