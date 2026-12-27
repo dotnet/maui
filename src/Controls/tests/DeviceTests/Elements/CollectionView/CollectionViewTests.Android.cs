@@ -5747,6 +5747,297 @@ namespace Microsoft.Maui.DeviceTests
 			return references;
 		}
 
+		[Fact(DisplayName = "Mapping a CollectionView for the first time builds its adapter once")]
+		public async Task InitialMappingKeepsTheItemsSourceAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "first", "second" },
+					ItemTemplate = new DataTemplate(() => new Label()),
+					ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+					ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+					Header = "Header",
+					Footer = "Footer",
+					SelectionMode = SelectionMode.Single,
+					CanReorderItems = true,
+				};
+
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var adapter = Assert.Single(handler.CreatedAdapters);
+					Assert.Same(adapter, recycler.GetAdapter());
+
+					// The header, the two items and the footer
+					Assert.Equal(4, adapter.ItemCount);
+
+					// Mappings the app appends to the framework's see the adapter that stays in use
+					Assert.Equal(AdapterTrackingCollectionViewHandler.TrackedKeys.Length, handler.AdaptersSeenByAppMappings.Count);
+					Assert.All(handler.AdaptersSeenByAppMappings, seen => Assert.Same(adapter, seen.Adapter));
+
+					// After connecting, changes replace the adapter as before
+					view.Footer = "Changed footer";
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					view.ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems;
+					Assert.Equal(3, handler.CreatedAdapters.Count);
+					view.ItemsLayout = LinearItemsLayout.Horizontal;
+					Assert.Equal(4, handler.CreatedAdapters.Count);
+					view.ItemsSource = new[] { "one", "two", "three" };
+					Assert.Equal(5, handler.CreatedAdapters.Count);
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Equal(5, recycler.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Mapping a grouped CollectionView for the first time builds its grouped adapter once")]
+		public async Task InitialMappingKeepsTheGroupedItemsSourceAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { new NamedGroup("A") { "a1", "a2" }, new NamedGroup("B") { "b1" } },
+					ItemTemplate = new DataTemplate(() => new Label()),
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				};
+
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(view);
+				try
+				{
+					var adapter = Assert.Single(handler.CreatedAdapters);
+					Assert.Same(adapter, handler.PlatformView.GetAdapter());
+
+					// Two groups with a header and a footer each, and three items
+					Assert.Equal(7, adapter.ItemCount);
+					Assert.All(handler.AdaptersSeenByAppMappings, seen => Assert.Same(adapter, seen.Adapter));
+
+					view.IsGrouped = false;
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					Assert.Equal(2, handler.PlatformView.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A property changed while a CollectionView is mapped for the first time rebuilds its adapter")]
+		public async Task PropertyChangedWhileConnectingRebuildsAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "old" }, ItemTemplate = new DataTemplate(() => new Label()) };
+				var replacementSource = new[] { "first", "second", "third" };
+				var replacementTemplate = new DataTemplate(() => new Label());
+				var handler = CreateConfiguredHandler<AdapterTrackingCollectionViewHandler>(view, h => h.WhenItemsSourceMapped = _ =>
+				{
+					// Once, from an app mapping, while the remaining properties are still to be mapped
+					h.WhenItemsSourceMapped = null;
+					view.ItemsSource = replacementSource;
+					view.ItemTemplate = replacementTemplate;
+				});
+
+				try
+				{
+					var recycler = handler.PlatformView;
+					Assert.True(handler.CreatedAdapters.Count > 1);
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+					Assert.Same(recycler.GetAdapter(), handler.AdaptersSeenByAppMappings[^1].Adapter);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A mapping that asks for a new CollectionView adapter while connecting gets one")]
+		public async Task ExplicitAdapterUpdateWhileConnectingRebuildsAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "first", "second" } };
+				var handler = CreateConfiguredHandler<AdapterTrackingCollectionViewHandler>(view, h => h.CustomOptionOnMapping = 42);
+				try
+				{
+					// The app's own mapping changed what its adapter is built from and asked for a new one
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					Assert.Same(handler.CreatedAdapters[^1], handler.PlatformView.GetAdapter());
+					Assert.Equal(42, handler.CustomOptionOfLastAdapter);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A reused CollectionView handler builds an adapter for its new view")]
+		public async Task ReusedHandlerBuildsAdapterForNewView()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new CollectionView { ItemsSource = new[] { "old" } };
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(first);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var oldAdapter = recycler.GetAdapter();
+					var replacement = new CollectionView
+					{
+						ItemsSource = new[] { "first", "second" },
+						ItemTemplate = new DataTemplate(() => new Label()),
+						Header = "Header",
+					};
+
+					((IElementHandler)handler).SetVirtualView(replacement);
+
+					Assert.Same(recycler, handler.PlatformView);
+					Assert.NotSame(oldAdapter, recycler.GetAdapter());
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Same(recycler.GetAdapter(), handler.AdaptersSeenByAppMappings[^1].Adapter);
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A CollectionView doesn't keep an items source it replaced after connecting alive")]
+		public async Task ReplacedItemsSourceIsCollected()
+		{
+			SetupBuilder();
+
+			var (view, handler, oldItemsSource) = await InvokeOnMainThreadAsync(ConnectAndReplaceItemsSource);
+			try
+			{
+				await AssertionExtensions.WaitForGC(oldItemsSource);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() => ((IElementHandler)handler).DisconnectHandler());
+			}
+
+			System.GC.KeepAlive(view);
+		}
+
+		// Keeps the replaced items source out of the test method's frame
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		(CollectionView View, CollectionViewHandler Handler, System.WeakReference OldItemsSource) ConnectAndReplaceItemsSource()
+		{
+			var oldItemsSource = new[] { "old" };
+			var view = new CollectionView { ItemsSource = oldItemsSource, ItemTemplate = new DataTemplate(() => new Label()) };
+			var handler = CreateHandler<CollectionViewHandler>(view);
+			var oldAdapter = handler.PlatformView.GetAdapter();
+
+			view.ItemsSource = new[] { "first", "second" };
+
+			Assert.NotSame(oldAdapter, handler.PlatformView.GetAdapter());
+			Assert.Equal(2, handler.PlatformView.GetAdapter().ItemCount);
+			return (view, handler, new System.WeakReference(oldItemsSource));
+		}
+
+		THandler CreateConfiguredHandler<THandler>(CollectionView view, System.Action<THandler> configure)
+			where THandler : IElementHandler, new()
+		{
+			var handler = new THandler();
+			configure(handler);
+			InitializeViewHandler(view, handler, MauiContext);
+			return handler;
+		}
+
+		class AdapterTrackingCollectionViewHandler : CollectionViewHandler
+		{
+			internal static readonly string[] TrackedKeys =
+			{
+				ItemsView.ItemsSourceProperty.PropertyName,
+				ItemsView.ItemTemplateProperty.PropertyName,
+				StructuredItemsView.HeaderProperty.PropertyName,
+				StructuredItemsView.FooterProperty.PropertyName,
+				StructuredItemsView.ItemsLayoutProperty.PropertyName,
+				StructuredItemsView.ItemSizingStrategyProperty.PropertyName,
+				SelectableItemsView.SelectionModeProperty.PropertyName,
+				GroupableItemsView.IsGroupedProperty.PropertyName,
+				GroupableItemsView.GroupHeaderTemplateProperty.PropertyName,
+				GroupableItemsView.GroupFooterTemplateProperty.PropertyName,
+				ReorderableItemsView.CanReorderItemsProperty.PropertyName,
+			};
+
+			static readonly PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler> AppMapper = CreateAppMapper();
+
+			static PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler> CreateAppMapper()
+			{
+				var mapper = new PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler>(Mapper)
+				{
+					["CustomAdapterOption"] = (handler, _) =>
+					{
+						if (handler.CustomOptionOnMapping is int option)
+						{
+							handler._customOption = option;
+							((IMauiRecyclerView<ReorderableItemsView>)handler.PlatformView).UpdateAdapter();
+						}
+					},
+				};
+
+				foreach (var key in TrackedKeys)
+				{
+					mapper.AppendToMapping(key, (handler, view) =>
+					{
+						handler.AdaptersSeenByAppMappings.Add((key, handler.PlatformView.GetAdapter()));
+						if (key == ItemsView.ItemsSourceProperty.PropertyName)
+						{
+							handler.WhenItemsSourceMapped?.Invoke(view);
+						}
+					});
+				}
+
+				return mapper;
+			}
+
+			int _customOption;
+
+			public AdapterTrackingCollectionViewHandler() : base(AppMapper)
+			{
+			}
+
+			public List<(string Key, RecyclerView.Adapter Adapter)> AdaptersSeenByAppMappings { get; } = new();
+
+			public List<RecyclerView.Adapter> CreatedAdapters { get; } = new();
+
+			public System.Action<CollectionView> WhenItemsSourceMapped { get; set; }
+
+			public int? CustomOptionOnMapping { get; set; }
+
+			public int CustomOptionOfLastAdapter { get; private set; }
+
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter()
+			{
+				var adapter = base.CreateAdapter();
+				CreatedAdapters.Add(adapter);
+				CustomOptionOfLastAdapter = _customOption;
+				return adapter;
+			}
+		}
+
 		[Fact(DisplayName = "CollectionView header content update preserves adapter")]
 		public async Task HeaderContentUpdatePreservesAdapter()
 		{
