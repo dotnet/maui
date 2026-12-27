@@ -39,6 +39,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// We need to keep track of the old views to update the visual states
 		// if this is null we are not attached to the window
 		List<View> _oldViews;
+		// UpdateVisualStates runs on every scroll-driven layout pass, so the outermost call recycles the previous
+		// _oldViews list instead of allocating a new one each time. Nested calls (e.g. from a VisibleViews or
+		// PositionChanged handler) allocate as before, because an outer call may still be enumerating these lists.
+		// If a call throws, the depth stays raised and later calls simply allocate.
+		List<View> _spareViews;
+		int _visualStatesUpdateDepth;
 		Items.ILoopItemsViewSource LoopItemsSource => ItemsSource as Items.ILoopItemsViewSource;
 
 		public CarouselViewController2(CarouselView itemsView, UICollectionViewLayout layout) : base(itemsView, layout)
@@ -919,7 +925,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			});
 		}
 
-		void UpdateVisualStates()
+		internal void UpdateVisualStates()
 		{
 			if (ItemsView is not CarouselView carousel)
 			{
@@ -934,7 +940,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var cells = CollectionView.VisibleCells;
 
-			var newViews = new List<View>();
+			List<View> newViews;
+			if (_visualStatesUpdateDepth == 0 && _spareViews is not null)
+			{
+				newViews = _spareViews;
+				_spareViews = null;
+			}
+			else
+			{
+				newViews = new List<View>();
+			}
+
+			_visualStatesUpdateDepth++;
 
 			var carouselPosition = carousel.Position;
 			var previousPosition = carouselPosition - 1;
@@ -944,11 +961,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (!((cell as TemplatedCell2)?.PlatformHandler?.VirtualView is View itemView))
 				{
+					_visualStatesUpdateDepth--;
 					return;
 				}
 
 				var item = itemView.BindingContext;
-				var pos = GetIndexForItem(item).Row;
+				var pos = GetVisualStateIndexForItem(item);
 
 				if (pos == carouselPosition)
 				{
@@ -975,7 +993,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			foreach (var itemView in _oldViews)
+			var oldViews = _oldViews;
+			foreach (var itemView in oldViews)
 			{
 				if (!newViews.Contains(itemView))
 				{
@@ -988,6 +1007,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			_oldViews = newViews;
+
+			if (--_visualStatesUpdateDepth == 0)
+			{
+				oldViews.Clear();
+				_spareViews = oldViews;
+			}
+		}
+
+		// Returns GetIndexForItem(item).Row without allocating an NSIndexPath for every visible cell on every layout pass.
+		// GetIndexForItem is public virtual, so it is only bypassed when it cannot have been overridden.
+		int GetVisualStateIndexForItem(object item)
+		{
+			if (GetType() == typeof(CarouselViewController2))
+			{
+				if (ItemsSource is Items.ListSource listSource)
+				{
+					return listSource.IndexOfItem(item);
+				}
+
+				if (ItemsSource is Items.ObservableItemsSource observableSource)
+				{
+					return observableSource.IndexOfItem(item);
+				}
+			}
+
+			return (int)GetIndexForItem(item).Row;
 		}
 
 		internal protected override void UpdateVisibility()

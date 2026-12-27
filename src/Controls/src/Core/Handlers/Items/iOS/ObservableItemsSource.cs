@@ -122,9 +122,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
-			int index = _deferredItems?.IndexOf(item) ?? ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
+			int index = IndexOfItem(item);
 			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(_section, index);
 		}
+
+		/// <summary>
+		/// Returns the row <see cref="GetIndexForItem(object)"/> would report, or -1, without allocating an <see cref="NSIndexPath"/>.
+		/// </summary>
+		internal int IndexOfItem(object item) =>
+			_deferredItems?.IndexOf(item) ?? ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
 
 		public int GroupCount => 1;
 
