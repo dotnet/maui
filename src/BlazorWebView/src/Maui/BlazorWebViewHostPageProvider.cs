@@ -38,13 +38,14 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// unless a later request or <see cref="Reset"/> supersedes it. An equal pending request is reused.
 		/// </summary>
 		/// <param name="request">The current host page inputs.</param>
-		/// <param name="start">Starts the web view and returns <see langword="true"/>, unless the handler no longer matches the request.</param>
-		public void Request(BlazorWebViewHostPageRequest request, Func<BlazorWebViewHostPageRequest, BlazorWebViewHostPage, bool> start)
+		/// <param name="isCurrent">Checks the handler's current inputs and requests a new render if they changed.</param>
+		/// <param name="start">Starts the web view.</param>
+		public void Request(BlazorWebViewHostPageRequest request, Func<BlazorWebViewHostPageRequest, bool> isCurrent, Action<BlazorWebViewHostPageRequest, BlazorWebViewHostPage> start)
 		{
 			if (request.AppType is not { } appType)
 			{
 				_pending = null;
-				if (request.HostPage is { } hostPage)
+				if (request.HostPage is { } hostPage && isCurrent(request))
 					Start(request, BlazorWebViewHostPage.FromFile(hostPage), start);
 				return;
 			}
@@ -57,7 +58,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			var dispatcher = services.GetRequiredService<IDispatcher>();
 			var logger = services.GetService<ILogger<BlazorWebViewHostPageProvider>>() ?? NullLogger<BlazorWebViewHostPageProvider>.Instance;
 			var render = Task.Run(() => RenderedHostPage.RenderAsync(appType, services, request.AppOrigin, request.StartPath, request.RootElementId, logger));
-			_ = StartWhenRenderedAsync(request, render, dispatcher, logger, start).ObserveExceptionsAsync(logger, nameof(StartWhenRenderedAsync));
+			_ = StartWhenRenderedAsync(request, render, dispatcher, logger, isCurrent, start).ObserveExceptionsAsync(logger, nameof(StartWhenRenderedAsync));
 		}
 
 		/// <summary>Abandons a pending render, for example on disconnect.</summary>
@@ -67,10 +68,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			StartedPage = null;
 		}
 
-		private void Start(BlazorWebViewHostPageRequest request, BlazorWebViewHostPage page, Func<BlazorWebViewHostPageRequest, BlazorWebViewHostPage, bool> start)
+		private void Start(BlazorWebViewHostPageRequest request, BlazorWebViewHostPage page, Action<BlazorWebViewHostPageRequest, BlazorWebViewHostPage> start)
 		{
-			if (start(request, page))
-				StartedPage = page;
+			start(request, page);
+			StartedPage = page;
 		}
 
 		private async Task StartWhenRenderedAsync(
@@ -78,7 +79,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			Task<BlazorWebViewHostPage> render,
 			IDispatcher dispatcher,
 			ILogger logger,
-			Func<BlazorWebViewHostPageRequest, BlazorWebViewHostPage, bool> start)
+			Func<BlazorWebViewHostPageRequest, bool> isCurrent,
+			Action<BlazorWebViewHostPageRequest, BlazorWebViewHostPage> start)
 		{
 			await ((Task)render).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 			var applied = false;
@@ -88,6 +90,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					return;
 
 				_pending = null;
+				if (!isCurrent(request))
+					return;
+
 				applied = true;
 				// A render failure surfaces here. AppType never falls back to HostPage.
 				Start(request, render.GetAwaiter().GetResult(), start);

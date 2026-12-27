@@ -119,7 +119,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return;
 
 			_hostPageProvider ??= request.Services.GetService<BlazorWebViewHostPageProvider>() ?? new();
-			_hostPageProvider.Request(request, TryStartWebViewCore);
+			_hostPageProvider.Request(request, IsCurrentHostPageRequest, StartCurrentHostPage);
 		}
 
 		[UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Source-generated XAML and SetAppType preserve the host type. Runtime XAML and dynamic assignments must preserve it as documented.")]
@@ -140,7 +140,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return HostPage is null ? null : new(HostPage, null, null, view.StartPath, HostOrigin, services);
 		}
 
-		private bool TryStartWebViewCore(BlazorWebViewHostPageRequest request, BlazorWebViewHostPage hostPage)
+		private bool IsCurrentHostPageRequest(BlazorWebViewHostPageRequest request)
 		{
 			// The handler may have disconnected or started while an AppType rendered.
 			if (IsWebViewStarted || PlatformView is null || VirtualView?.Handler != this)
@@ -153,9 +153,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return false;
 			}
 
+			return true;
+		}
+
+		private void StartCurrentHostPage(BlazorWebViewHostPageRequest request, BlazorWebViewHostPage hostPage)
+		{
 			hostPage.ValidateRootComponents(RootComponents);
 			StartWebViewCore(request.Services, hostPage);
-			return true;
 		}
 
 		private IFileProvider CreateStartupFileProvider(BlazorWebViewHostPage hostPage) =>

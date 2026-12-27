@@ -125,6 +125,39 @@ public partial class BlazorWebViewTests
 		});
 	}
 
+	[Fact]
+	public async Task FailedObsoleteAppTypeRenderRetriesWithCurrentStartPath()
+	{
+		var gate = new AppTypeRenderGate();
+		EnsureHandlerCreated(additionalCreationActions: builder =>
+			builder.Services.AddMauiBlazorWebView().Services.AddSingleton(gate));
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var view = new BlazorWebView { AppType = typeof(GatedHostApp) };
+			var handler = CreateHandler<BlazorWebViewHandler>(view);
+			try
+			{
+				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				view.StartPath = "/orders";
+				var obsolete = gate.Release;
+				gate.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+				gate.Release.SetResult();
+				obsolete.SetException(new InvalidOperationException("Obsolete host initialization failed."));
+
+				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				await WebViewHelpers.WaitForControlDiv(handler.PlatformView, controlValueToWaitFor: "0");
+				await WebViewHelpers.WaitForCondition(handler.PlatformView, "location.pathname === '/orders'");
+				Assert.Equal(2, gate.Starts);
+			}
+			finally
+			{
+				gate.Release.TrySetResult();
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
+	}
+
 	internal sealed class AppTypeRenderGate
 	{
 		public int Starts { get; private set; }
