@@ -179,6 +179,28 @@ namespace Microsoft.Maui.Controls
 			var oldName = _groupName;
 			_groupName = groupName;
 			UpdateGroupNames(_layout, _groupName, oldName);
+
+			if (string.IsNullOrEmpty(_groupName) || !string.IsNullOrEmpty(oldName))
+				return;
+
+			// A bound group name can arrive after the layout already contains its buttons.
+			foreach (var child in _layout.Descendants())
+			{
+				if (child is not RadioButton button || button.GroupName != _groupName)
+					continue;
+
+				if (_selectedValue is not null && object.Equals(button.Value, _selectedValue))
+				{
+					button.SetValue(RadioButton.IsCheckedProperty, true, specificity: SetterSpecificity.FromHandler);
+					break;
+				}
+
+				if (_selectedValue is null && button.IsChecked)
+				{
+					HandleRadioButtonGroupSelectionChanged(button);
+					break;
+				}
+			}
 		}
 	}
 }
