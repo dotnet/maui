@@ -35,6 +35,24 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal((expected.WidthPixels, expected.HeightPixels), actual.Value);
 			});
 
+		[Fact]
+		public Task RealScreenSizeIsNullWithoutAWindowManager() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new NoWindowServiceContext(MauiProgram.DefaultContext);
+
+				Assert.Null(SafeAreaExtensions.GetRealScreenSize(context));
+			});
+
+		[Fact]
+		public Task RealScreenSizeThrowsWhenTheWindowServiceIsNotAWindowManager() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var context = new NonWindowManagerWindowServiceContext(MauiProgram.DefaultContext);
+
+				Assert.Throws<InvalidCastException>(() => SafeAreaExtensions.GetRealScreenSize(context));
+			});
+
 		[Theory]
 		[InlineData(0, true, TopInset, false)]
 		[InlineData(1, true, TopInset, false)]
@@ -285,6 +303,18 @@ namespace Microsoft.Maui.DeviceTests
 				outLocation[0] = 0;
 				outLocation[1] = _top;
 			}
+		}
+
+		class NoWindowServiceContext(Context context) : ContextWrapper(context)
+		{
+			public override Java.Lang.Object GetSystemService(string name) =>
+				name == WindowService ? null : base.GetSystemService(name);
+		}
+
+		class NonWindowManagerWindowServiceContext(Context context) : ContextWrapper(context)
+		{
+			public override Java.Lang.Object GetSystemService(string name) =>
+				name == WindowService ? new Java.Lang.String("not a window manager") : base.GetSystemService(name);
 		}
 
 		class WindowServiceCountingContext(Context context) : ContextWrapper(context)

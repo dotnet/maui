@@ -363,6 +363,19 @@ internal static class SafeAreaExtensions
 
 	internal static (int Width, int Height)? GetRealScreenSize(Context context)
 	{
+		var size = PlatformInterop.GetContextDisplayRealSize(context);
+		if (size == -1L)
+			return null;
+
+		// The window service is not a WindowManager: keep the previous JavaCast behaviour (and exception).
+		if (size == -2L)
+			return GetRealScreenSizeFromWindowService(context);
+
+		return Unpack(size);
+	}
+
+	static (int Width, int Height)? GetRealScreenSizeFromWindowService(Context context)
+	{
 		if (context.GetSystemService(Context.WindowService)?.JavaCast<IWindowManager>()?.DefaultDisplay is not { } display)
 			return null;
 
@@ -371,9 +384,10 @@ internal static class SafeAreaExtensions
 
 	internal static (int Width, int Height) GetRealScreenSize(Display display)
 	{
-		var size = PlatformInterop.GetDisplayRealSize(display);
-		return ((int)(size >> 32), (int)(size & 0xffffffffL));
+		return Unpack(PlatformInterop.GetDisplayRealSize(display));
 	}
+
+	static (int Width, int Height) Unpack(long size) => ((int)(size >> 32), (int)(size & 0xffffffffL));
 
 	internal struct AnimatedSoftInputInsets(WindowInsetsCompat insets, int keyboardBottom, bool isImeOpening)
 	{

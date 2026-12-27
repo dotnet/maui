@@ -1041,6 +1041,31 @@ public class PlatformInterop {
         return ((long)metrics.widthPixels << 32) | (metrics.heightPixels & 0xffffffffL);
     }
 
+    /**
+     * Gets the real size of the default display of the context's window manager, packed like
+     * getDisplayRealSize. Returns -1 when the context has no window service or the window manager
+     * has no default display, and -2 when the window service is not a WindowManager so the caller
+     * can report that the same way it did before. Done in Java to avoid exposing the window
+     * manager and display to .NET.
+     */
+    @SuppressWarnings("deprecation")
+    public static long getContextDisplayRealSize(@NonNull Context context) {
+        Object service = context.getSystemService(Context.WINDOW_SERVICE);
+        if (service == null) {
+            return -1L;
+        }
+        if (!(service instanceof android.view.WindowManager)) {
+            return -2L;
+        }
+
+        Display display = ((android.view.WindowManager) service).getDefaultDisplay();
+        if (display == null) {
+            return -1L;
+        }
+
+        return getDisplayRealSize(display);
+    }
+
     public static long getGridLayoutSpans(View view) {
         ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
         if (!(layoutParams instanceof GridLayoutManager.LayoutParams)) {
