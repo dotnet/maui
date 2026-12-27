@@ -7,8 +7,13 @@ namespace Microsoft.Maui.Platform
 	{
 		internal static Rect GetWindowFrame(this Activity activity)
 		{
-			var bounds = PlatformInterop.GetCurrentWindowMetrics(activity);
-			return activity.FromPixels(bounds);
+			var bounds = new int[4];
+			PlatformInterop.GetCurrentWindowBounds(activity, bounds);
+			return new Rect(
+				activity.FromPixels(bounds[0]),
+				activity.FromPixels(bounds[1]),
+				activity.FromPixels(bounds[2] - bounds[0]),
+				activity.FromPixels(bounds[3] - bounds[1]));
 		}
 
 		internal static void UpdateX(this Activity activity, IWindow window) =>

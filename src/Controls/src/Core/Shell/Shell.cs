@@ -1095,7 +1095,7 @@ namespace Microsoft.Maui.Controls
 			=> ShellNavigationManager.GetNavigationState(shellItem, shellSection, shellContent, includeStack ? shellSection.Stack.ToList() : null, includeStack ? shellSection.Navigation.ModalStack.ToList() : null);
 
 		void OnFlyoutItemSelected(Element element, bool platformInitiated) =>
-			OnFlyoutItemSelectedAsync(element, platformInitiated).FireAndForget();
+			OnFlyoutItemSelectedAsync(element, platformInitiated).FireAndForget(Handler);
 
 		void IShellController.OnFlyoutItemSelected(Element element) =>
 			OnFlyoutItemSelected(element, true);
@@ -1578,7 +1578,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (CurrentItem != null)
 				SetCurrentItem()
-					.FireAndForget();
+					.FireAndForget(Handler);
 
 			((ShellElementCollection)Items).VisibleItemsChangedInternal += async (s, e) =>
 			{

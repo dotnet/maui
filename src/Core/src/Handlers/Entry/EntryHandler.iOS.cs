@@ -53,10 +53,14 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is not MauiTextField platformView)
 				return;
 
+			// A custom IInputBorder draws the background itself, clipped to the border.
+			if (platformView.UpdateInputBorder(entry))
+				return;
+
 			if (entry.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider)
+				platformView.UpdateInputBackgroundImageSourceAsync(image.ImageSource, provider)
 					.FireAndForget(handler);
 				return;
 			}

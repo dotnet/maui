@@ -242,12 +242,18 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void RaiseReadingChanged(GyroscopeData data)
 		{
+			if (ReadingChanged is null)
+				return;
+
 			var args = new GyroscopeChangedEventArgs(data);
 
 			if (UseSyncContext)
-				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
+				DispatchReadingChanged(args);
 			else
 				ReadingChanged?.Invoke(null, args);
 		}
+
+		void DispatchReadingChanged(GyroscopeChangedEventArgs args) =>
+			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
 	}
 }

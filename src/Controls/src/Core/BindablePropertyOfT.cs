@@ -140,8 +140,12 @@ namespace Microsoft.Maui.Controls
 		// reachable through the typed APIs, while object writes keep converting exactly as before (binary and behavioral compatibility).
 		internal static BindableProperty<T> CreateCompatible(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue = default,
 			BindingMode defaultBindingMode = BindingMode.OneWay, ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null,
-			BindingPropertyChangingDelegate<T> propertyChanging = null, CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null)
-			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: false);
+			BindingPropertyChangingDelegate<T> propertyChanging = null, CoerceValueDelegate<T> coerceValue = null, CreateDefaultValueDelegate<BindableObject, T> defaultValueCreator = null,
+			bool compareByReference = false)
+			=> new BindableProperty<T>(propertyName, declaringType, defaultValue, defaultBindingMode, validateValue, propertyChanged, propertyChanging, coerceValue, defaultValueCreator, isReadOnly: false, isStrict: false)
+			{
+				CompareByReference = compareByReference,
+			};
 
 		internal static BindablePropertyKey CreateReadOnlyCompatible(string propertyName, [DynamicallyAccessedMembers(DeclaringTypeMembers)] Type declaringType, T defaultValue,
 			BindingMode defaultBindingMode = BindingMode.OneWayToSource, ValidateValueDelegate<T> validateValue = null, BindingPropertyChangedDelegate<T> propertyChanged = null,

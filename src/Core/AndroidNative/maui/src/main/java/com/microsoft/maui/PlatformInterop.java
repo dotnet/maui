@@ -34,6 +34,7 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -154,6 +155,55 @@ public class PlatformInterop {
         }
 
         view.layout(left, top, right, bottom);
+    }
+
+    /**
+     * Gets a hash of the context's configuration (night mode, density, font scale, locale, size...), without
+     * exposing the Resources or the Configuration to .NET.
+     */
+    public static int getConfigurationHashCode(@NonNull Context context) {
+        return context.getResources().getConfiguration().hashCode();
+    }
+
+    /**
+     * Writes the system bars, display cutout and IME insets to result (12 values) as left, top,
+     * right and bottom of each type, without exposing the Insets to .NET.
+     */
+    public static void getSafeAreaInsets(@NonNull androidx.core.view.WindowInsetsCompat insets, @NonNull int[] result) {
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()), result, 0);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()), result, 4);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()), result, 8);
+    }
+
+    private static void writeInsets(@NonNull androidx.core.graphics.Insets value, @NonNull int[] result, int offset) {
+        result[offset] = value.left;
+        result[offset + 1] = value.top;
+        result[offset + 2] = value.right;
+        result[offset + 3] = value.bottom;
+    }
+
+    /**
+     * Builds new window insets from the given ones with the system bars and display cutout
+     * insets replaced, and, when setImeBottom is true, the IME insets replaced by imeBottom.
+     * Mirrors WindowInsetsCompat.Builder usage without exposing the builder or Insets to .NET.
+     * Always returns a new instance, like Builder.build().
+     */
+    @NonNull
+    public static androidx.core.view.WindowInsetsCompat replaceSafeAreaInsets(
+            @NonNull androidx.core.view.WindowInsetsCompat insets,
+            int systemBarsLeft, int systemBarsTop, int systemBarsRight, int systemBarsBottom,
+            int displayCutoutLeft, int displayCutoutTop, int displayCutoutRight, int displayCutoutBottom,
+            boolean setImeBottom, int imeBottom) {
+        androidx.core.view.WindowInsetsCompat.Builder builder = new androidx.core.view.WindowInsetsCompat.Builder(insets);
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(),
+            androidx.core.graphics.Insets.of(systemBarsLeft, systemBarsTop, systemBarsRight, systemBarsBottom));
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            androidx.core.graphics.Insets.of(displayCutoutLeft, displayCutoutTop, displayCutoutRight, displayCutoutBottom));
+        if (setImeBottom) {
+            builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, imeBottom));
+        }
+
+        return builder.build();
     }
 
     /**
@@ -1033,6 +1083,38 @@ public class PlatformInterop {
         return ((long)width << 32) | (height & 0xffffffffL);
     }
 
+    @SuppressWarnings("deprecation") // Preserve the full display size, including system decorations.
+    public static long getDisplayRealSize(@NonNull Display display) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        return ((long)metrics.widthPixels << 32) | (metrics.heightPixels & 0xffffffffL);
+    }
+
+    /**
+     * Gets the real size of the default display of the context's window manager, packed like
+     * getDisplayRealSize. Returns -1 when the context has no window service or the window manager
+     * has no default display, and -2 when the window service is not a WindowManager so the caller
+     * can report that the same way it did before. Done in Java to avoid exposing the window
+     * manager and display to .NET.
+     */
+    @SuppressWarnings("deprecation")
+    public static long getContextDisplayRealSize(@NonNull Context context) {
+        Object service = context.getSystemService(Context.WINDOW_SERVICE);
+        if (service == null) {
+            return -1L;
+        }
+        if (!(service instanceof android.view.WindowManager)) {
+            return -2L;
+        }
+
+        Display display = ((android.view.WindowManager) service).getDefaultDisplay();
+        if (display == null) {
+            return -1L;
+        }
+
+        return getDisplayRealSize(display);
+    }
+
     public static long getGridLayoutSpans(View view) {
         ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
         if (!(layoutParams instanceof GridLayoutManager.LayoutParams)) {
@@ -1318,6 +1400,18 @@ public class PlatformInterop {
             .getOrCreate()
             .computeCurrentWindowMetrics(activity)
             .getBounds();
+    }
+
+    /**
+     * Writes the current window bounds to result as left, top, right and bottom, without
+     * exposing the Rect to .NET.
+     */
+    public static void getCurrentWindowBounds(@NonNull Activity activity, @NonNull int[] result) {
+        Rect bounds = getCurrentWindowMetrics(activity);
+        result[0] = bounds.left;
+        result[1] = bounds.top;
+        result[2] = bounds.right;
+        result[3] = bounds.bottom;
     }
 
     /**

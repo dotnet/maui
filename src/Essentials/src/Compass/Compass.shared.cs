@@ -307,12 +307,18 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		internal void RaiseReadingChanged(CompassData data)
 		{
+			if (ReadingChanged is null)
+				return;
+
 			var args = new CompassChangedEventArgs(data);
 
 			if (UseSyncContext)
-				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
+				DispatchReadingChanged(args);
 			else
 				ReadingChanged?.Invoke(null, args);
 		}
+
+		void DispatchReadingChanged(CompassChangedEventArgs args) =>
+			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
 	}
 }

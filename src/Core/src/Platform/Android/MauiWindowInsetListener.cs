@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Android.Content;
 using Android.Views;
-using AndroidX.Core.Graphics;
 using AndroidX.Core.View;
 using AndroidX.Core.Widget;
 using AndroidX.RecyclerView.Widget;
@@ -334,13 +333,12 @@ namespace Microsoft.Maui.Platform
 
 		static WindowInsetsCompat? ApplyDefaultWindowInsets(AView v, WindowInsetsCompat insets)
 		{
-			var systemBars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars());
-			var displayCutout = insets.GetInsets(WindowInsetsCompat.Type.DisplayCutout());
+			var (systemBars, displayCutout, _) = SafeAreaInsets.Read(insets);
 
 			// Handle MaterialToolbar special case early
 			if (v is MaterialToolbar)
 			{
-				v.SetPadding(displayCutout?.Left ?? 0, 0, displayCutout?.Right ?? 0, 0);
+				v.SetPadding(displayCutout.Left, 0, displayCutout.Right, 0);
 				return WindowInsetsCompat.Consumed;
 			}
 
@@ -378,8 +376,8 @@ namespace Microsoft.Maui.Platform
 			{
 				if (appBarHasContent)
 				{
-					var topInset = Math.Max(systemBars?.Top ?? 0, displayCutout?.Top ?? 0);
-					appBarLayout.SetPadding(systemBars?.Left ?? 0, topInset, systemBars?.Right ?? 0, 0);
+					var topInset = Math.Max(systemBars.Top, displayCutout.Top);
+					appBarLayout.SetPadding(systemBars.Left, topInset, systemBars.Right, 0);
 				}
 				else
 				{
@@ -393,7 +391,7 @@ namespace Microsoft.Maui.Platform
 
 			if (hasBottomNav)
 			{
-				var bottomInset = Math.Max(systemBars?.Bottom ?? 0, displayCutout?.Bottom ?? 0);
+				var bottomInset = Math.Max(systemBars.Bottom, displayCutout.Bottom);
 
 				// Only pad the bottom of contentView to prevent content from sliding under the
 				// BottomNavigationView + system navigation bar. Left/right are intentionally
@@ -411,22 +409,18 @@ namespace Microsoft.Maui.Platform
 			// views must not receive a top inset or SafeAreaExtensions will double-apply it.
 			// Bottom inset is passed through unconsumed so BottomNavigationView can extend its
 			// background into the system navigation bar area (issue #33344).
-			var newSystemBars = Insets.Of(
-				systemBars?.Left ?? 0,
-				appBarHasContent ? 0 : systemBars?.Top ?? 0,
-				systemBars?.Right ?? 0,
-				systemBars?.Bottom ?? 0) ?? Insets.None;
-
-			var newDisplayCutout = Insets.Of(
-				displayCutout?.Left ?? 0,
-				appBarHasContent ? 0 : displayCutout?.Top ?? 0,
-				displayCutout?.Right ?? 0,
-				displayCutout?.Bottom ?? 0) ?? Insets.None;
-
-			return new WindowInsetsCompat.Builder(insets)
-				?.SetInsets(WindowInsetsCompat.Type.SystemBars(), newSystemBars)
-				?.SetInsets(WindowInsetsCompat.Type.DisplayCutout(), newDisplayCutout)
-				?.Build() ?? insets;
+			return PlatformInterop.ReplaceSafeAreaInsets(
+				insets,
+				systemBars.Left,
+				appBarHasContent ? 0 : systemBars.Top,
+				systemBars.Right,
+				systemBars.Bottom,
+				displayCutout.Left,
+				appBarHasContent ? 0 : displayCutout.Top,
+				displayCutout.Right,
+				displayCutout.Bottom,
+				false,
+				0);
 		}
 
 		public void TrackView(AView view)

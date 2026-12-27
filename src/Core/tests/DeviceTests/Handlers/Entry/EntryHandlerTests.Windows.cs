@@ -19,6 +19,79 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		const string NativeStrokeKey = "TextControlBorderBrushFocused";
+		const string NativeThicknessKey = "TextControlBorderThemeThicknessFocused";
+		const string UnsetStrokeKey = "TextControlBorderBrushDisabled";
+
+		[Fact]
+		public Task InputBorderGradientSkipsUnresolvedStops() => InvokeOnMainThreadAsync(() =>
+		{
+			var entry = new EntryStub
+			{
+				Stroke = new LinearGradientPaint(
+					[new(0, Colors.Red), new(0.5f, null), new(1, Colors.Blue)],
+					new Point(0, 0), new Point(1, 0))
+			};
+			var native = CreateHandler<EntryHandler>(entry).PlatformView;
+
+			var brush = Assert.IsType<LinearGradientBrush>(native.Resources[NativeStrokeKey]);
+			Assert.Collection(brush.GradientStops,
+				stop => Assert.Equal(Colors.Red.ToWindowsColor(), stop.Color),
+				stop => Assert.Equal(Colors.Blue.ToWindowsColor(), stop.Color));
+		});
+
+		[Fact]
+		public Task InputBorderPreservesAndRestoresNativeResourcesAndRadius() => InvokeOnMainThreadAsync(() =>
+		{
+			var entry = new EntryStub();
+			var handler = CreateHandler<NativeBorderEntryHandler>(entry);
+			var native = handler.PlatformView;
+			var resources = native.Resources;
+			var originalBrush = handler.OriginalBrush;
+			AssertNativeBorder();
+
+			entry.Stroke = new SolidPaint(Colors.Red);
+			entry.StrokeThickness = 4;
+			entry.CornerRadius = 8;
+			handler.UpdateValue(nameof(IInputBorder.Stroke));
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			handler.UpdateValue(nameof(IInputBorder.CornerRadius));
+			Assert.NotSame(originalBrush, resources[NativeStrokeKey]);
+			Assert.True(resources.TryGetValue(UnsetStrokeKey, out _));
+			Assert.Equal(new UI.Xaml.Thickness(4), Assert.IsType<UI.Xaml.Thickness>(resources[NativeThicknessKey]));
+			Assert.Equal(new UI.Xaml.CornerRadius(8), native.CornerRadius);
+
+			entry.Stroke = null;
+			entry.StrokeThickness = null;
+			entry.CornerRadius = null;
+			handler.UpdateValue(nameof(IInputBorder.Stroke));
+			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
+			handler.UpdateValue(nameof(IInputBorder.CornerRadius));
+			AssertNativeBorder();
+
+			void AssertNativeBorder()
+			{
+				Assert.Same(originalBrush, resources[NativeStrokeKey]);
+				Assert.False(resources.TryGetValue(UnsetStrokeKey, out _));
+				Assert.Equal(new UI.Xaml.Thickness(1, 2, 3, 4), Assert.IsType<UI.Xaml.Thickness>(resources[NativeThicknessKey]));
+				Assert.Equal(new UI.Xaml.CornerRadius(2, 3, 4, 5), native.CornerRadius);
+			}
+		});
+
+		sealed class NativeBorderEntryHandler : EntryHandler
+		{
+			public SolidColorBrush OriginalBrush { get; } = new(Colors.Blue.ToWindowsColor());
+
+			protected override TextBox CreatePlatformView()
+			{
+				var native = base.CreatePlatformView();
+				native.Resources[NativeStrokeKey] = OriginalBrush;
+				native.Resources[NativeThicknessKey] = new UI.Xaml.Thickness(1, 2, 3, 4);
+				native.CornerRadius = new UI.Xaml.CornerRadius(2, 3, 4, 5);
+				return native;
+			}
+		}
+
 		[Fact]
 		public async Task ReenablingEntryDeleteButtonExpandsZeroWidthColumn()
 		{

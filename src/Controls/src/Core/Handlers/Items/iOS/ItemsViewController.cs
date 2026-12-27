@@ -103,6 +103,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_realizedTemplatedCells[n].TryGetTarget(out var templatedCell))
 				{
+					templatedCell.IsRealizedInItemsViewController = false;
+
 					if (templatedCell.PlatformHandler?.VirtualView is View view)
 					{
 						templatedCell.Unbind();
@@ -169,7 +171,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override nint GetItemsCount(UICollectionView collectionView, nint section)
 		{
-			CheckForEmptySource();
+			// UIKit asks for NumberOfSections, which checks for an empty source, before it asks for
+			// the item count of each section. A grouped source has one section per group, so checking
+			// again here would scan the groups once per section on every reload.
+			if (ItemsSource is not ObservableGroupedSource)
+			{
+				CheckForEmptySource();
+			}
 
 			return ItemsSource.ItemCountInGroup(section);
 		}
@@ -179,8 +187,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var wasEmpty = _isEmpty;
 			var hadNoItems = _hasNoItems;
 
-			_hasNoItems = ItemsSource.ItemCount == 0;
-			_isEmpty = IsEmptySource();
+			_hasNoItems = ItemsSource.HasNoItems();
+			// Same result as IsEmptySource(), without counting the items a second time.
+			_isEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				? ItemsSource.GroupCount == 0
+				: _hasNoItems;
 
 			if (_hasNoItems)
 			{
@@ -566,15 +577,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void UpdateTemplatedCell(TemplatedCell cell, NSIndexPath indexPath)
 		{
-			cell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
-
 			var bindingContext = ItemsSource[indexPath];
 
 			// If we've already created a cell for this index path (for measurement), re-use the content
 			if (_measurementCells != null && _measurementCells.TryGetValue(bindingContext, out TemplatedCell measurementCell))
 			{
 				_measurementCells.Remove(bindingContext);
-				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				UnsubscribeFromLayoutAttributesChanged(measurementCell);
 				cell.UseContent(measurementCell);
 				cell.UpdateAccessibilityTraits(ItemsView);
 			}
@@ -584,35 +593,54 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			RegisterRealizedTemplatedCell(cell);
-			cell.LayoutAttributesChanged += CellLayoutAttributesChanged;
+
+			// A recycled cell is usually still subscribed from its previous bind. Re-subscribing would
+			// allocate two delegates and a weak subscription on every bind while scrolling, so only
+			// subscribe cells that aren't subscribed yet.
+			if (!cell.IsSubscribedToItemsViewController)
+			{
+				cell.LayoutAttributesChanged += CellLayoutAttributesChanged;
+				cell.IsSubscribedToItemsViewController = true;
+			}
 
 			ItemsViewLayout.PrepareCellForLayout(cell);
 		}
 
+		void UnsubscribeFromLayoutAttributesChanged(TemplatedCell cell)
+		{
+			if (cell.IsSubscribedToItemsViewController)
+			{
+				cell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				cell.IsSubscribedToItemsViewController = false;
+			}
+		}
+
 		void RegisterRealizedTemplatedCell(TemplatedCell cell)
 		{
+			if (cell.IsRealizedInItemsViewController)
+			{
+				return;
+			}
+
+			// Only newly realized cells get here, so pruning collected cells now keeps the list bounded
+			// without scanning it on every bind.
 			for (int n = _realizedTemplatedCells.Count - 1; n >= 0; n--)
 			{
-				if (!_realizedTemplatedCells[n].TryGetTarget(out var existingCell))
+				if (!_realizedTemplatedCells[n].TryGetTarget(out _))
 				{
 					_realizedTemplatedCells.RemoveAt(n);
-					continue;
-				}
-
-				if (ReferenceEquals(existingCell, cell))
-				{
-					return;
 				}
 			}
 
 			_realizedTemplatedCells.Add(new WeakReference<TemplatedCell>(cell));
+			cell.IsRealizedInItemsViewController = true;
 		}
 
 		void ClearMeasurementCells()
 		{
 			foreach (var measurementCell in _measurementCells.Values)
 			{
-				measurementCell.LayoutAttributesChanged -= CellLayoutAttributesChanged;
+				UnsubscribeFromLayoutAttributesChanged(measurementCell);
 				measurementCell.Unbind();
 
 				// Discarded measurement cells are never reused and have no other strong references,

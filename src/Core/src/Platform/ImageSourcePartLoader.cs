@@ -176,7 +176,7 @@ namespace Microsoft.Maui.Platform
 				{
 					placeholderCancellation = CancellationTokenSource.CreateLinkedTokenSource(GetFallbackToken());
 					ShowFallbackAsync(placeholderSource, platformView, fallbackGeneration, placeholderCancellation.Token, load, loadTask)
-						.FireAndForget();
+						.FireAndForget(handler);
 				}
 
 				var result = await loadTask;
@@ -297,7 +297,7 @@ namespace Microsoft.Maui.Platform
 				if (errorSource is null)
 					loader.ShowNothing(generation);
 				else
-					loader.ShowFallbackAsync(errorSource, platformView, generation, loader.GetFallbackToken()).FireAndForget();
+					loader.ShowFallbackAsync(errorSource, platformView, generation, loader.GetFallbackToken()).FireAndForget(loader.Setter.Handler);
 			}
 
 			// Source cancellation keeps the previous image if requested, but never a placeholder.
@@ -600,7 +600,7 @@ namespace Microsoft.Maui.Platform
 				FromCacheOnly = true,
 				ContentVersion = decodedFor.ContentVersion,
 			};
-			RedecodeAsync(source, density, options).FireAndForget();
+			RedecodeAsync(source, density, options).FireAndForget(handler);
 		}
 
 		async Task RedecodeAsync(IImageSource source, float density, ImageDecodeOptions options)

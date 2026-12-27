@@ -26,7 +26,7 @@ namespace Microsoft.Maui
 		// Like a field-like event, adding and removing handlers is thread-safe: the delegate state and the
 		// transitions between states are updated with compare-and-swap, and a list is only mutated while
 		// holding its lock after checking that it is still the current state. A list stops being the current
-		// state only under its own lock, when its last handler is removed.
+		// state only under its own lock, when it has fewer than two handlers left.
 		object? _handlers;
 
 		internal object? Handlers => Volatile.Read(ref _handlers);
@@ -118,6 +118,8 @@ namespace Microsoft.Maui
 							RemoveFromList(list, value);
 							if (list.Count == 0)
 								Volatile.Write(ref _handlers, null);
+							else if (list.Count == 1)
+								Volatile.Write(ref _handlers, list[0]);
 							return;
 						}
 				}
@@ -128,10 +130,11 @@ namespace Microsoft.Maui
 		{
 			if (value.HasSingleTarget)
 			{
+				var target = value.Target;
 				for (var i = list.Count - 1; i >= 0; i--)
 				{
 					var item = list[i];
-					if (ReferenceEquals(item, value) || item.Equals(value))
+					if (ReferenceEquals(item, value) || (ReferenceEquals(item.Target, target) && item.Equals(value)))
 					{
 						list.RemoveAt(i);
 						return;
@@ -244,7 +247,7 @@ namespace Microsoft.Maui
 
 		// Handlers often unsubscribe or resubscribe while the event is raised; invoke a snapshot.
 		// Taken under the list's lock, so it can't observe a concurrent Add or Remove half done.
-		static T[] RentSnapshot<T>(List<T> list, out int count)
+		internal static T[] RentSnapshot<T>(List<T> list, out int count)
 		{
 			lock (list)
 			{
@@ -255,7 +258,7 @@ namespace Microsoft.Maui
 			}
 		}
 
-		static void ReturnSnapshot<T>(T[] snapshot, int count)
+		internal static void ReturnSnapshot<T>(T[] snapshot, int count)
 		{
 			Array.Clear(snapshot, 0, count);
 			ArrayPool<T>.Shared.Return(snapshot);

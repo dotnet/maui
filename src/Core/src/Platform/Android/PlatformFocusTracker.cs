@@ -7,6 +7,14 @@ using AView = Android.Views.View;
 namespace Microsoft.Maui.Platform
 {
 	/// <summary>
+	/// A platform view that reports its focus changes to <see cref="PlatformFocusTracker"/> from its
+	/// <c>View.OnFocusChanged</c> override, so that it doesn't need a focus listener.
+	/// </summary>
+	internal interface IReportsFocusChanges
+	{
+	}
+
+	/// <summary>
 	/// Keeps <see cref="IView.IsFocused"/> in sync with the platform focus using a global focus listener per window
 	/// and early focus callbacks from MAUI platform views.
 	/// </summary>
@@ -24,7 +32,7 @@ namespace Microsoft.Maui.Platform
 	/// subscription if the app has not already installed a listener; otherwise they rely on the global listener.
 	/// Set <c>Microsoft.Maui.Platform.Android.UseLegacyNativeBlurOrder</c> to <see langword="true"/> to run
 	/// native blur callbacks (including overrides) before MAUI's Unfocused on window-observed ContentView, Layout,
-	/// Label and fallback views such as CheckBox.
+	/// Label and fallback views such as Switch.
 	/// </remarks>
 	internal static class PlatformFocusTracker
 	{
@@ -109,7 +117,27 @@ namespace Microsoft.Maui.Platform
 		}
 
 		static bool HasEarlyFocusCallback(AView view) =>
-			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or MauiFrameworkTextView or ContentViewGroup or LayoutViewGroup;
+			view is MauiMaterialButton or MauiShapeableImageView or MauiTextView or MauiFrameworkTextView or ContentViewGroup or LayoutViewGroup or IReportsFocusChanges;
+
+		/// <summary>
+		/// Reports a focus change of a platform view that has no focus listener of its own, from its
+		/// <c>View.OnFocusChanged</c> override, in the order that a focus listener would.
+		/// </summary>
+		/// <returns>Whether to report the change again after the base call, using <see cref="OnFocusChangedAfterNativeCallbacks"/>.</returns>
+		internal static bool OnFocusChangedBeforeNativeCallbacks(AView view, bool gainFocus)
+		{
+			if (!NotifyBeforeNativeFocusCallback(gainFocus))
+				return true;
+
+			OnFocusChanged(view, gainFocus);
+			return false;
+		}
+
+		internal static void OnFocusChangedAfterNativeCallbacks(AView view, bool gainFocus)
+		{
+			if (!HasWindowFocusObserver(view))
+				OnFocusChanged(view, gainFocus);
+		}
 
 		static void OnViewFocusChange(object? sender, AView.FocusChangeEventArgs e)
 		{

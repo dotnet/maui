@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
 		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
-		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+		internal void TrackWeakEventProxy(IWeakEventProxy proxy)
 			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
 
 		/// <summary>Stops tracking a proxy that this element discarded.</summary>
@@ -651,14 +651,15 @@ namespace Microsoft.Maui.Controls
 					return;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
-						effect?.SendDetached();
+					for (int i = 0; i < _effects.Count; i++)
+						_effects[i]?.SendDetached();
 				}
 				_effectControlProvider = value;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
+					for (int i = 0; i < _effects.Count; i++)
 					{
+						Effect effect = _effects[i];
 						if (effect != null)
 							AttachEffect(effect);
 					}
@@ -912,9 +913,9 @@ namespace Microsoft.Maui.Controls
 			if (_effects?.Count > 0)
 			{
 				var args = ChangedEventArgsFor(propertyName);
-				foreach (Effect effect in _effects)
+				for (int i = 0; i < _effects.Count; i++)
 				{
-					effect?.SendOnElementPropertyChanged(args);
+					_effects[i]?.SendOnElementPropertyChanged(args);
 				}
 			}
 
@@ -1763,9 +1764,9 @@ namespace Microsoft.Maui.Controls
 
 		void EffectsOnClearing(object sender, EventArgs eventArgs)
 		{
-			foreach (Effect effect in _effects)
+			for (int i = 0; i < _effects.Count; i++)
 			{
-				effect?.ClearEffect();
+				_effects[i]?.ClearEffect();
 			}
 		}
 

@@ -34,6 +34,9 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IDatePicker.MinimumDate)] = MapMinimumDate,
 			[nameof(IDatePicker.TextColor)] = MapTextColor,
 			[nameof(IDatePicker.IsOpen)] = MapIsOpen,
+			[nameof(IInputBorder.Stroke)] = MapStroke,
+			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
+			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
 		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IPicker, IDatePickerHandler> CommandMapper = new(ViewCommandMapper)
@@ -134,5 +137,29 @@ namespace Microsoft.Maui.Handlers
 		/// This method is responsible for ensuring that opening and closing the date picker is correctly handled across different platforms.
 		/// </remarks>
 		internal static partial void MapIsOpen(IDatePickerHandler handler, IDatePicker datePicker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="datePicker">The associated <see cref="IDatePicker"/> instance.</param>
+		public static void MapStroke(IDatePickerHandler handler, IDatePicker datePicker) =>
+			InputBorderMapping.MapStroke(handler, datePicker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="datePicker">The associated <see cref="IDatePicker"/> instance.</param>
+		public static void MapStrokeThickness(IDatePickerHandler handler, IDatePicker datePicker) =>
+			InputBorderMapping.MapStrokeThickness(handler, datePicker);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="datePicker">The associated <see cref="IDatePicker"/> instance.</param>
+		public static void MapCornerRadius(IDatePickerHandler handler, IDatePicker datePicker) =>
+			InputBorderMapping.MapCornerRadius(handler, datePicker);
 	}
 }
