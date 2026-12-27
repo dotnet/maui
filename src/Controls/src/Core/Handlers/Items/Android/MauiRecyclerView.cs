@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected Func<TAdapter> CreateAdapter;
 
 		SnapManager _snapManager;
+		long _gcInteraction;
 		ScrollHelper _scrollHelper;
 		protected RecyclerView.OnScrollListener RecyclerViewScrollListener;
 
@@ -190,6 +191,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void OnDetachedFromWindow()
 		{
 			_groupHeaderScroller = null;
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 
 			// Clean up AppBar listener while the ViewTreeObserver is still valid.
 			if (RuntimeFeature.IsMaterial3Enabled)
@@ -1185,6 +1187,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_scrollAnchor?.ScrollStateChanged(state);
+
+			// Defer collections from the start of a drag or animated scroll until it settles.
+			if (state == ScrollStateIdle)
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+			}
+			else if (_gcInteraction == 0)
+			{
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
+			}
 		}
 
 		void IScrollAnchorRecyclerView.StopRequestedScroll()
