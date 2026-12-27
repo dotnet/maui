@@ -37,10 +37,7 @@ public static class DatePickerExtensions
 
 		if (textColor is null)
 		{
-			if (defaultTextColor is not null)
-			{
-				platformDatePicker.TextColor = defaultTextColor;
-			}
+			platformDatePicker.TextColor = defaultTextColor ?? ColorExtensions.LabelColor;
 		}
 		else
 		{
