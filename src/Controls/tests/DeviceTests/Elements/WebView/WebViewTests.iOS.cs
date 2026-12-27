@@ -1596,6 +1596,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task BackFromRefreshNavigatingSupersedesLegacyHeaderRefresh()
+		{
+			if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
+				return;
+
+			SetupBuilder();
+			var pendingRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var finishPending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var server = new LoopbackHttpServer(async (request, token) =>
+			{
+				if (request.Path == "/pending")
+				{
+					pendingRequested.TrySetResult();
+					await finishPending.Task.WaitAsync(token);
+				}
+				return LoopbackHttpResponse.Html(request.Path);
+			});
+			var backUrl = $"{server.Origin}/back";
+			var currentUrl = $"{server.Origin}/current";
+			var webView = CreateWebViewWithHeaders(backUrl);
+			var source = (UrlWebViewSource)webView.Source;
+			var first = WaitForNavigatedAsync(webView, backUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await first;
+				var current = WaitForNavigatedAsync(webView, currentUrl);
+				source.Url = currentUrl;
+				await current;
+				Assert.True(handler.PlatformView.CanGoBack);
+
+				source.Url = $"{server.Origin}/pending";
+				await pendingRequested.Task.WaitAsync(RequestHeadersTimeout);
+
+				var back = WaitForNavigatedAsync(webView, backUrl);
+				var refreshCount = 0;
+				webView.Navigating += (_, args) =>
+				{
+					if (args.NavigationEvent == WebNavigationEvent.Refresh)
+					{
+						refreshCount++;
+						webView.GoBack();
+					}
+				};
+
+				webView.Reload();
+				await back;
+				Assert.Equal(1, refreshCount);
+				await AssertPageTextAsync(webView, "/back");
+				Assert.Single(server.RequestsFor("/current"));
+			});
+		}
+
+		[Fact]
 		public async Task ReplacementSourceKeepsHeadersBeforeFirstPolicy()
 		{
 			SetupBuilder();

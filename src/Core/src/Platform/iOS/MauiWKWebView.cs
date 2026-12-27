@@ -354,7 +354,9 @@ namespace Microsoft.Maui.Platform
 				if (HasLegacyProvisionalHeaderLoad && policy.GetType() == typeof(MauiWebViewNavigationDelegate))
 				{
 					var navigationEvent = isReload ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
-					if (!policy.ApproveReplacement(this, request, navigationEvent))
+					var reloadVersion = _reloadVersion;
+					if (!policy.ApproveReplacement(this, request, navigationEvent) ||
+						(isReload && !IsCurrentReload(reloadVersion)))
 						return;
 
 					approvedEvent = navigationEvent;
