@@ -603,7 +603,7 @@ namespace Microsoft.Maui.Handlers
 				HttpOnly = nativeCookie.Cookie.IsHttpOnly,
 				Expires = GetCookieExpiration(nativeCookie.Cookie),
 			};
-			if (nativeCookie.Domain.StartsWith('.'))
+			if (nativeCookie.Domain.Length != 0 && nativeCookie.Domain[0] == '.')
 				cookie.Domain = nativeCookie.Domain;
 
 			// Preload also imports cookies for paths other than the one about to load.
@@ -645,7 +645,7 @@ namespace Microsoft.Maui.Handlers
 
 		static bool CookieMatchesPath(string cookiePath, string path) =>
 			path.StartsWith(cookiePath, StringComparison.Ordinal) &&
-			(path.Length == cookiePath.Length || cookiePath.EndsWith('/') || path[cookiePath.Length] == '/');
+			(path.Length == cookiePath.Length || (cookiePath.Length != 0 && cookiePath[^1] == '/') || path[cookiePath.Length] == '/');
 
 		internal static bool CookieMatchesHost(string domain, string host)
 		{
