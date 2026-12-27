@@ -197,58 +197,66 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcher = _container.Dispatcher;
 			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
 			{
-				var positionsChange = deferred &&
-					(args.Action != NotifyCollectionChangedAction.Replace || IsUnequalReplace(args));
-				if (deferred)
-					Interlocked.Increment(ref _queuedDeferredChanges);
-				if (positionsChange)
-					Interlocked.Increment(ref _queuedDeferredPositionChanges);
-				var dispatched = false;
-				try
-				{
-					var overlappingSnapshot = CaptureOverlappingSnapshot(subscription, args);
-					var captured = overlappingSnapshot is null && _deferredItems is not null
-						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
-						: default;
-					dispatched = dispatcher.Dispatch(() =>
-					{
-						try
-						{
-							if (!_disposed && snapshotVersion == _snapshotVersion)
-								CollectionChanged(args, captured, overlappingSnapshot);
-							else if (!_disposed && Volatile.Read(ref _queuedDeferredChanges) == 1)
-								_notifier.NotifyDataSetChanged();
-						}
-						finally
-						{
-							if (positionsChange)
-								Interlocked.Decrement(ref _queuedDeferredPositionChanges);
-							if (deferred)
-								Interlocked.Decrement(ref _queuedDeferredChanges);
-						}
+				DispatchCollectionChanged(dispatcher, subscription, args, snapshotVersion, deferred);
+			}
+			else
+			{
+				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(subscription, args));
+			}
+		}
 
-						if (deferred && !HasQueuedDeferredChanges && !_disposed)
-						{
-							DeferredChangesDrained?.Invoke();
-							if (_notifier is ObservableGroupedSource grouped)
-								grouped.OnChildDeferredChangesDrained(this);
-						}
-					});
-				}
-				finally
+		// Kept separate from CollectionChanged: the closure below captures the parameters, and the compiler
+		// allocates it on entry to the method that declares them, even on the synchronous path.
+		void DispatchCollectionChanged(Microsoft.Maui.Dispatching.IDispatcher dispatcher, ChangeSubscription subscription,
+			NotifyCollectionChangedEventArgs args, int snapshotVersion, bool deferred)
+		{
+			var positionsChange = deferred &&
+				(args.Action != NotifyCollectionChangedAction.Replace || IsUnequalReplace(args));
+			if (deferred)
+				Interlocked.Increment(ref _queuedDeferredChanges);
+			if (positionsChange)
+				Interlocked.Increment(ref _queuedDeferredPositionChanges);
+			var dispatched = false;
+			try
+			{
+				var overlappingSnapshot = CaptureOverlappingSnapshot(subscription, args);
+				var captured = overlappingSnapshot is null && _deferredItems is not null
+					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+					: default;
+				dispatched = dispatcher.Dispatch(() =>
 				{
-					if (!dispatched)
+					try
+					{
+						if (!_disposed && snapshotVersion == _snapshotVersion)
+							CollectionChanged(args, captured, overlappingSnapshot);
+						else if (!_disposed && Volatile.Read(ref _queuedDeferredChanges) == 1)
+							_notifier.NotifyDataSetChanged();
+					}
+					finally
 					{
 						if (positionsChange)
 							Interlocked.Decrement(ref _queuedDeferredPositionChanges);
 						if (deferred)
 							Interlocked.Decrement(ref _queuedDeferredChanges);
 					}
-				}
+
+					if (deferred && !HasQueuedDeferredChanges && !_disposed)
+					{
+						DeferredChangesDrained?.Invoke();
+						if (_notifier is ObservableGroupedSource grouped)
+							grouped.OnChildDeferredChangesDrained(this);
+					}
+				});
 			}
-			else
+			finally
 			{
-				CollectionChanged(args, overlappingSnapshot: CaptureOverlappingSnapshot(subscription, args));
+				if (!dispatched)
+				{
+					if (positionsChange)
+						Interlocked.Decrement(ref _queuedDeferredPositionChanges);
+					if (deferred)
+						Interlocked.Decrement(ref _queuedDeferredChanges);
+				}
 			}
 		}
 

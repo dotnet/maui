@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Controls
 				args = new ResetNotifyCollectionChangedEventArgs(items);
 			}
 
-			_dispatcher.DispatchIfRequired(() => ApplyOrDeferChange(args));
+			_dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.ApplyOrDeferChange(state.Args));
 		}
 
 		void ApplyOrDeferChange(NotifyCollectionChangedEventArgs args)
