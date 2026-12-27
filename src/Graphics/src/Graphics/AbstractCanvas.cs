@@ -96,6 +96,9 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
+				if (_currentState.StrokeSize != size && _currentState.StrokeDashPattern != null)
+					_strokeDashPatternDirty = true;
+
 				_currentState.StrokeSize = size;
 				PlatformStrokeSize = size;
 			}
@@ -121,9 +124,11 @@ namespace Microsoft.Maui.Graphics
 		{
 			set
 			{
-				var dashOffset = value;
-
-				_currentState.StrokeDashOffset = dashOffset;
+				if (_currentState.StrokeDashOffset != value)
+				{
+					_currentState.StrokeDashOffset = value;
+					_strokeDashPatternDirty = true;
+				}
 			}
 		}
 

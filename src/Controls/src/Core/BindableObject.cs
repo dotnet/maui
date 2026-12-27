@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls
 		internal Dictionary<TriggerBase, SetterSpecificity> _triggerSpecificity;
 		readonly Dictionary<int, BindablePropertyContext> _properties = new(4);
 		bool _applying;
+		BindableProperty _applyingBindingWritebackProperty;
 		WeakReference _inheritedContext;
 
 		/// <summary>Bindable property for <see cref="BindingContext"/>.</summary>
@@ -364,7 +365,7 @@ namespace Microsoft.Maui.Controls
 
 			targetProperty.BindingChanging?.Invoke(this, oldBinding, binding);
 
-			binding.Apply(BindingContext, this, targetProperty, false, specificity);
+			ApplyBindingToTarget(binding, BindingContext, targetProperty, false, specificity);
 		}
 
 		/// <summary>
@@ -579,6 +580,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		internal bool IsApplyingBindingWriteback(BindableProperty property) =>
+			ReferenceEquals(_applyingBindingWritebackProperty, property);
+
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;
@@ -718,6 +722,17 @@ namespace Microsoft.Maui.Controls
 			=> SetValueCore(property, value, attributes, privateAttributes, new SetterSpecificity());
 
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+			=> SetValueCore(property, value, attributes, privateAttributes, specificity, fromBinding: false);
+
+		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false)
+			=> SetValueCore(property, value, SetValueFlags.ClearDynamicResource,
+				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
+				specificity, fromBinding: true, writeBack);
+
+		private protected virtual object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+			=> property.CoerceValue(this, value);
+
+		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -737,7 +752,29 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property.CoerceValue != null)
-				value = property.CoerceValue(this, value);
+			{
+				object coerced;
+				if ((privateAttributes & SetValuePrivateFlags.BindingSourceChanged) != 0 && IsApplyingBindingWriteback(property))
+				{
+					_applyingBindingWritebackProperty = null;
+					try
+					{
+						coerced = CoerceValueForSet(property, value, specificity);
+					}
+					finally
+					{
+						_applyingBindingWritebackProperty = property;
+					}
+				}
+				else
+				{
+					coerced = CoerceValueForSet(property, value, specificity);
+				}
+
+				if (writeBack.Binding != null && IsSameValue(property, coerced, value))
+					writeBack = default;
+				value = coerced;
+			}
 
 			BindablePropertyContext context = GetOrCreateContext(property);
 
@@ -749,7 +786,7 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, fromBinding, writeBack));
 			}
 			else
 			{
@@ -757,7 +794,7 @@ namespace Microsoft.Maui.Controls
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
 				try
 				{
-					SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
+					SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
 
 					Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 					if (delayQueue != null)
@@ -766,7 +803,7 @@ namespace Microsoft.Maui.Controls
 						{
 							SetValueArgs s = delayQueue.Dequeue();
 							if (s != null)
-								SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+								SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
 						}
 					}
 				}
@@ -779,7 +816,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool fromBinding, BindingWriteBack writeBack)
 		{
 			var specificityAndValue = context.Values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
@@ -836,16 +873,25 @@ namespace Microsoft.Maui.Controls
 
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
-				if (binding != null && !currentlyApplying)
+				// A coerced value can only be written back through its original binding and before a newer update.
+				if (binding != null && !currentlyApplying &&
+					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) && !HasQueuedBindingUpdate(context.DelayedSetters, specificity))))
 				{
+					var previousApplying = _applying;
+					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
 					_applying = true;
+					_applyingBindingWritebackProperty = property;
 					try
 					{
-						binding.Apply(true);
+						if (fromBinding)
+							writeBack.Apply();
+						else
+							binding.Apply(true);
 					}
 					finally
 					{
-						_applying = false;
+						_applyingBindingWritebackProperty = previousApplyingBindingWritebackProperty;
+						_applying = previousApplying;
 					}
 				}
 
@@ -866,6 +912,18 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		static bool HasQueuedBindingUpdate(Queue<SetValueArgs> delayedSetters, SetterSpecificity specificity)
+		{
+			if (delayedSetters != null)
+			{
+				foreach (var setter in delayedSetters)
+					if (setter.FromBinding && setter.Specificity == specificity)
+						return true;
+			}
+
+			return false;
+		}
+
 		private protected virtual void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{
 			if (willFirePropertyChanged)
@@ -878,18 +936,39 @@ namespace Microsoft.Maui.Controls
 		void ApplyBindings(bool fromBindingContextChanged)
 		{
 			var prop = _properties.Values.ToArray();
+			var wasApplyingBindingContext = IsApplyingBindingContext;
+			IsApplyingBindingContext = fromBindingContextChanged;
 
-			for (int i = 0, propLength = prop.Length; i < propLength; i++)
+			try
 			{
-				BindablePropertyContext context = prop[i];
-				if (ReferenceEquals(context.Property, BindingContextProperty))
+				for (int i = 0, propLength = prop.Length; i < propLength; i++)
 				{
-					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
-					continue;
-				}
+					BindablePropertyContext context = prop[i];
+					if (ReferenceEquals(context.Property, BindingContextProperty))
+					{
+						// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
+						continue;
+					}
 
-				ApplyBinding(context, fromBindingContextChanged);
+					ApplyBinding(context, fromBindingContextChanged);
+				}
 			}
+			finally
+			{
+				IsApplyingBindingContext = wasApplyingBindingContext;
+			}
+
+			if (fromBindingContextChanged)
+				OnBindingContextApplied();
+		}
+
+		// True while the bindings move to a new BindingContext, one property at a time: some properties have the
+		// new context's values and others still the old one's.
+		private protected bool IsApplyingBindingContext { get; private set; }
+
+		// Called when all bindings have moved to the new BindingContext, before OnBindingContextChanged
+		private protected virtual void OnBindingContextApplied()
+		{
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -915,7 +994,27 @@ namespace Microsoft.Maui.Controls
 			var sourceContext = fromBindingContextChanged && ReferenceEquals(context.Property, BindingContextProperty)
 				? binding.Context
 				: BindingContext;
-			binding.Apply(sourceContext, this, context.Property, fromBindingContextChanged, specificity);
+			ApplyBindingToTarget(binding, sourceContext, context.Property, fromBindingContextChanged, specificity);
+		}
+
+		void ApplyBindingToTarget(BindingBase binding, object sourceContext, BindableProperty property, bool fromBindingContextChanged, SetterSpecificity specificity)
+		{
+			if (!IsApplyingBindingWriteback(property))
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+				return;
+			}
+
+			// A fresh binding application can read a replacement source, not an echo from the old setter.
+			_applyingBindingWritebackProperty = null;
+			try
+			{
+				binding.Apply(sourceContext, this, property, fromBindingContextChanged, specificity);
+			}
+			finally
+			{
+				_applyingBindingWritebackProperty = property;
+			}
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)
@@ -990,7 +1089,8 @@ namespace Microsoft.Maui.Controls
 
 				property.BindingChanging?.Invoke(this, binding, currentbinding);
 
-				currentbinding?.Apply(BindingContext, this, property, false, context.Bindings.GetClearedSpecificity());
+				if (currentbinding != null)
+					ApplyBindingToTarget(currentbinding, BindingContext, property, false, context.Bindings.GetClearedSpecificity());
 			}
 
 			context.Bindings.Remove(specificity);
@@ -1073,7 +1173,21 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			BindingSourceChanged = 1 << 5,
 			Default = None
+		}
+
+		internal readonly struct BindingWriteBack(BindingBase binding, object source, object owner, BindingExpression expression = null, object sourceValue = null)
+		{
+			public readonly BindingBase Binding = binding;
+
+			public void Apply()
+			{
+				if (expression != null)
+					expression.ApplyCoercedValue(source, owner);
+				else if (Binding is TypedBindingBase typed)
+					typed.ApplyCoercedValue(source, owner, sourceValue);
+			}
 		}
 
 		internal sealed class SetValueArgs
@@ -1084,8 +1198,10 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
+			public readonly bool FromBinding;
+			public readonly BindingWriteBack WriteBack;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack)
 			{
 				Property = property;
 				Context = context;
@@ -1093,6 +1209,8 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				FromBinding = fromBinding;
+				WriteBack = writeBack;
 			}
 		}
 	}

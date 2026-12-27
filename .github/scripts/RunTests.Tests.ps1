@@ -518,9 +518,11 @@ Describe 'Resolve-RunTestsSelection with runnable categories' {
         $s.notes -join ' ' | Should -Match 'Windows was dropped'
     }
 
-    It 'never runs WebView on Windows, where the pipeline excludes it' {
+    It 'selects the WebView lane for a Windows-only run' {
         $s = Resolve-RunTestsSelection (New-Proposal @('windows') @('WebView')) $inventory -Runnable $runnable
-        $s.mode | Should -Be 'none'
+        $s.mode | Should -Be 'selected'
+        $s.platformCategories['windows'] | Should -Be @('WebView')
+        (Get-RunTestsTemplateParameters $s).uitest_WebView | Should -Be 'windows'
     }
 
     It 'runs nothing for categories without enabled tests' {

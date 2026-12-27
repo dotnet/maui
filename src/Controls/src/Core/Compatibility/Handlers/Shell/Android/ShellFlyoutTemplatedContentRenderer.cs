@@ -10,7 +10,6 @@ using AndroidX.Core.View;
 using AndroidX.DrawerLayout.Widget;
 using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Layouts;
 using AView = Android.Views.View;
 using LP = Android.Views.ViewGroup.LayoutParams;
@@ -35,6 +34,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		Drawable _defaultBackgroundColor;
 		Application _themeChangedSource;
 		ImageView _bgImage;
+		int _flyoutImageRequest;
+		IImageSourceServiceResult<Drawable> _flyoutImageResult;
 		AppBarLayout _appBar;
 		AView _flyoutContentView;
 		ShellViewRenderer _contentView;
@@ -634,7 +635,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateFlyoutBgImageAsync()
 		{
+			var request = ++_flyoutImageRequest;
 			var imageSource = _shellContext.Shell.FlyoutBackgroundImage;
+			_bgImage.Clear();
+			_flyoutImageResult?.Dispose();
+			_flyoutImageResult = null;
 
 			if (imageSource == null || !_shellContext.Shell.IsSet(Shell.FlyoutBackgroundImageProperty))
 			{
@@ -643,16 +648,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			var services = MauiContext.Services;
-			var provider = services.GetRequiredService<IImageSourceServiceProvider>();
-
-			_bgImage.Clear();
 			imageSource.LoadImage(MauiContext, result =>
 			{
-				_bgImage.SetImageDrawable(result?.Value);
-
-				if (!_rootView.IsAlive())
+				if (request != _flyoutImageRequest || _disposed || !_rootView.IsAlive() || !_bgImage.IsAlive() ||
+					!ReferenceEquals(imageSource, _shellContext?.Shell?.FlyoutBackgroundImage))
+				{
+					result?.Dispose();
 					return;
+				}
+
+				_flyoutImageResult = result;
+				_bgImage.SetImageDrawable(result?.Value);
 
 				if (result?.Value == null)
 				{
@@ -742,6 +748,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		internal void Disconnect()
 		{
+			_flyoutImageRequest++;
+			if (_bgImage.IsAlive())
+				_bgImage.Clear();
+			_flyoutImageResult?.Dispose();
+			_flyoutImageResult = null;
 
 			if (_rootView is CoordinatorLayout coordinator)
 			{

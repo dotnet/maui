@@ -1198,6 +1198,66 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(pageReference);
 		}
 
+		[Fact(DisplayName = "Shell And Window Do Not Leak When Page Is Shared Across Windows")]
+		public async Task ShellAndWindowDoNotLeakWhenPageIsSharedAcrossWindows()
+		{
+			SetupBuilder(builder => builder.Services.AddSingleton<SharedShellPage>());
+
+			var references = await RunSharedPageWindowsAsync();
+
+			await AssertionExtensions.WaitForGC([.. references]);
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		async Task<List<WeakReference>> RunSharedPageWindowsAsync()
+		{
+			var references = new List<WeakReference>();
+			Page sharedPage = null;
+
+			var firstShell = CreateSharedPageShell();
+			var firstWindow = new Window(firstShell);
+			await CreateHandlerAndAddToWindow(firstWindow, async () =>
+			{
+				sharedPage = firstShell.CurrentPage;
+				await OnLoadedAsync(sharedPage);
+				references.Add(new(firstShell));
+				references.Add(new(firstShell.Handler));
+				references.Add(new(firstWindow));
+				references.Add(new(firstWindow.Handler));
+#if !WINDOWS
+				((IWindow)firstWindow).Destroying();
+#endif
+			});
+
+			Assert.True(firstWindow.IsDestroyed);
+			firstShell = null;
+			firstWindow = null;
+
+			var secondShell = CreateSharedPageShell();
+			await CreateHandlerAndAddToWindow(new Window(secondShell), async () =>
+			{
+				Assert.Same(sharedPage, secondShell.CurrentPage);
+				await OnLoadedAsync(secondShell.CurrentPage);
+			});
+
+			return references;
+		}
+
+		static Shell CreateSharedPageShell()
+		{
+			var shell = new Shell { FlyoutBehavior = FlyoutBehavior.Disabled };
+			shell.Items.Add(new ShellContent { ContentTemplate = new DataTemplate(typeof(SharedShellPage)) });
+			return shell;
+		}
+
+		class SharedShellPage : ContentPage
+		{
+			public SharedShellPage()
+			{
+				Content = new Label { Text = "Shared" };
+			}
+		}
+
 		class LeakyShellPage : ContentPage
 		{
 			public LeakyShellPage()

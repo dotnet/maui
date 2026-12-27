@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using CoreGraphics;
+using CoreText;
 using Foundation;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics.Platform;
@@ -447,5 +448,31 @@ public class AttributedTextTests
 		(pixels[index] + pixels[index + 1] + pixels[index + 2]) / 3;
 
 	readonly record struct Bitmap(byte[] Pixels, int Width, int Height);
+
+	[Fact]
+	public void UnderlineRunPreservesOverlappingBoldFont()
+	{
+		var text = new MutableAttributedText("abcde");
+		text.AddRun(new AttributedTextRun(0, 5, new TextAttributes { [TextAttribute.Bold] = "True" }));
+		text.AddRun(new AttributedTextRun(2, 1, new TextAttributes { [TextAttribute.Underline] = "True" }));
+
+		using var nativeText = text.AsNSAttributedString(coreTextCompatible: true);
+		using var defaultFont = FontExtensions.GetDefaultCTFont(12);
+		using var boldFont = defaultFont.WithSymbolicTraits(12, CTFontSymbolicTraits.Bold, CTFontSymbolicTraits.Bold);
+		Assert.NotNull(boldFont);
+		var boldFontName = boldFont.PostScriptName;
+		Assert.False(string.IsNullOrEmpty(boldFontName));
+		Assert.NotEqual(defaultFont.PostScriptName, boldFontName);
+
+		for (var i = 0; i < text.Text.Length; i++)
+		{
+			using var dictionary = nativeText.GetAttributes(i, out _);
+			var attributes = new CTStringAttributes(dictionary);
+			using var font = attributes.Font;
+			Assert.NotNull(font);
+			Assert.Equal(boldFontName, font.PostScriptName);
+			Assert.Equal(i == 2, attributes.UnderlineStyle == CTUnderlineStyle.Single);
+		}
+	}
 }
 #endif

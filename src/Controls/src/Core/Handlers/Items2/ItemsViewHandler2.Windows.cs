@@ -687,6 +687,13 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// With no overflow, bringing an item into view only scrolls ancestor ScrollViewers.
+		if (_scrollViewer is null ||
+			(IsLayoutHorizontal ? _scrollViewer.ScrollableWidth : _scrollViewer.ScrollableHeight) <= 0)
+		{
+			return;
+		}
+
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
 			_isScrollingForItemsUpdate = true;

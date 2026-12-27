@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,33 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Fact]
+		public Task CaptureAsyncIncludesWebViewContent() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var webView = new WebViewStub { Width = 160, Height = 120 };
+				return AttachAndRun(webView, async handler =>
+				{
+					var navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+					webView.NavigatedDelegate = (_, _, result) => navigated.TrySetResult(result);
+					webView.Source = new HtmlWebViewSourceStub { Html = "<body style='background:lime'></body>" };
+					handler.UpdateValue(nameof(IWebView.Source));
+					Assert.Equal(WebNavigationResult.Success, await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+
+					var screenshot = await webView.CaptureAsync();
+					Assert.NotNull(screenshot);
+					using var stream = new MemoryStream();
+					await screenshot.CopyToAsync(stream);
+					stream.Position = 0;
+					using var input = stream.AsRandomAccessStream();
+					var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(input);
+					var pixels = (await decoder.GetPixelDataAsync()).DetachPixelData();
+					var center = 4 * (decoder.PixelHeight / 2 * decoder.PixelWidth + decoder.PixelWidth / 2);
+					Assert.True(pixels[center + 1] > 200 && pixels[center] < 50 && pixels[center + 2] < 50,
+						"Expected the green HTML background at the center of the screenshot.");
+				});
+			});
+
 		[Fact]
 		public Task ExplicitSizeCanExceedParentConstraints() =>
 			InvokeOnMainThreadAsync(() =>

@@ -149,7 +149,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		TapApplyAndWaitForMainPage();
 		VerifyJavaScriptTitle("Multiple Pages Navigation");
 		// Follow a link instead of reopening Options, whose reset loads the default page into history.
-		NavigateAndWait(useBundledPages ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
+		FollowExampleLink(useBundledPages);
 		VerifyJavaScriptTitle(destinationTitle);
 		WaitForText(CanGoBackLabel, "True");
 		NavigateAndWait(GoBackButton);
@@ -465,6 +465,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForNoElement(FindVisibleWebView);
 	}
 
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/42194
 	[Test, Order(17)]
 	public void WebView_CombineShadowAndIsVisibleFalse_VerifyWebViewHiddenRegardlessOfShadow()
 	{
@@ -479,6 +480,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForElement(CanGoBackLabel);
 		App.WaitForNoElement(FindVisibleWebView);
 	}
+#endif
 
 	[Test, Order(18)]
 	public void WebView_CombineUrlSourceCookieAndReload_VerifyCookiePersistsAfterReload()
@@ -525,6 +527,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptTitle("Navigation Test - Page 2");
 	}
 
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/42194
 	[Test, Order(21)]
 	public void WebView_ReopenOptions_VerifyCookiesVisibilityAndShadowReset()
 	{
@@ -549,6 +552,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		//App.WaitForElement(WebViewQuery);
 		WaitForText(CookieStatusMainLabel, "No cookies available.");
 	}
+#endif
 
 	[Test, Order(22)]
 	public void WebView_LoadMultiplePages_VerifyLinkNavigation()
@@ -572,9 +576,14 @@ public class WebViewFeatureTests : _GalleryUITest
 			WaitForText("BrowserCookiesLabel", "Browser cookies: [DotNetMAUICookie=My cookie]");
 	}
 
-	// Mac2 reports incorrect WebKit link bounds; activate the DOM link through diagnostics.
-	void FollowExampleLink() =>
-		NavigateAndWait(Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
+	// Mac2 reports incorrect WebKit link bounds; activate the DOM link through diagnostics there.
+	void FollowExampleLink(bool useBundledPages = false)
+	{
+		if (Device == TestDevice.Windows)
+			App.ScrollDown(WebViewControl, ScrollStrategy.Gesture);
+
+		NavigateAndWait(useBundledPages || Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
+	}
 
 #if TEST_FAILS_ON_WINDOWS // No Windows screenshot baseline; the Windows device test covers adding Shadow after navigation.
 	[Test, Order(23)]

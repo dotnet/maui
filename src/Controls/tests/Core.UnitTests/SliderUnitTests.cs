@@ -194,6 +194,143 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TwoWayBoundValueIsRestoredWhenMaximumIncreases()
+		{
+			var source = new Stepper
+			{
+				Maximum = 500,
+				Value = 150
+			};
+			var slider = new Slider();
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Stepper.Value), source: source));
+
+			Assert.Equal(1, source.Value);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(150, source.Value);
+			Assert.Equal(150, slider.Value);
+		}
+
+		[Fact]
+		public void MaximumIncreasePreservesReplacementBindingContextValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var replacement = new ValueBindingSource(1, 1);
+			var slider = new Slider { BindingContext = source };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 1)
+					slider.BindingContext = replacement;
+			};
+
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value)));
+
+			Assert.Equal(1, source.Value);
+			Assert.Same(replacement, slider.BindingContext);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(1, replacement.Value);
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, 150)]
+		[InlineData(true, 1)]
+		public void MaximumIncreaseDistinguishesAncestorBindingEchoFromReplacement(bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(0, 0);
+			var replacement = new ValueBindingSource(1, 1);
+			var slider = new Slider { BindingContext = new object() };
+			var ancestor = new StackLayout { BindingContext = source, Children = { slider } };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), source:
+				new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(ValueBindingSource))));
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 1)
+					ancestor.BindingContext = replacement;
+			};
+
+			source.Value = 150;
+
+			Assert.Equal(1, source.Value);
+			Assert.Same(replaceSource ? replacement : source, ancestor.BindingContext);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(expected, (replaceSource ? replacement : source).Value);
+			Assert.Equal(expected, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, 150)]
+		[InlineData(true, 1)]
+		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(150, 1);
+			var replacement = new ValueBindingSource(1, 1);
+			var viewModel = new ValueBindingSource(0, 0) { SelectedItem = source };
+			var slider = new Slider { BindingContext = viewModel };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 1)
+					viewModel.SelectedItem = replacement;
+			};
+
+			slider.SetBinding(Slider.ValueProperty, new Binding("SelectedItem.Value"));
+
+			Assert.Equal(1, source.Value);
+			Assert.Same(replaceSource ? replacement : source, viewModel.SelectedItem);
+			Assert.Equal(1, slider.Value);
+
+			slider.Maximum = 500;
+
+			Assert.Equal(expected, viewModel.SelectedItem.Value);
+			Assert.Equal(expected, slider.Value);
+		}
+
+		[Fact]
+		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var slider = new Slider
+			{
+				BindingContext = source
+			};
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+
+			Assert.Equal(1, slider.Value);
+
+			source.SetValueWithoutNotification(1);
+			slider.RefreshBindingFromContext(Slider.ValueProperty);
+			slider.Maximum = 500;
+
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
+		public void ValueChangeDuringAnotherPropertyWritebackRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 1);
+			var slider = new Slider
+			{
+				BindingContext = source
+			};
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+			slider.SetBinding(Slider.IsEnabledProperty, new Binding(nameof(ValueBindingSource.IsEnabled), mode: BindingMode.TwoWay));
+
+			slider.IsEnabled = false;
+			slider.Maximum = 500;
+
+			Assert.Equal(1, source.Value);
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
 		public void ValueClampedWhenOnlyRangeChanges()
 		{
 			var slider = new Slider(); // Value defaults to 0
@@ -326,6 +463,62 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			((ISliderController)slider).SendDragCompleted();
 
 			Assert.True(completed);
+		}
+
+		sealed class ValueBindingSource : BindableObject
+		{
+			readonly double _valueWhenDisabled;
+			bool _isEnabled = true;
+			double _value;
+			ValueBindingSource _selectedItem;
+
+			public ValueBindingSource(double value, double valueWhenDisabled)
+			{
+				_value = value;
+				_valueWhenDisabled = valueWhenDisabled;
+			}
+
+			public ValueBindingSource SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					_selectedItem = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public bool IsEnabled
+			{
+				get => _isEnabled;
+				set
+				{
+					if (_isEnabled == value)
+						return;
+
+					_isEnabled = value;
+					Value = _valueWhenDisabled;
+					OnPropertyChanged();
+				}
+			}
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					if (_value == value)
+						return;
+
+					_value = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public void SetValueWithoutNotification(double value)
+			{
+				_value = value;
+			}
 		}
 	}
 }

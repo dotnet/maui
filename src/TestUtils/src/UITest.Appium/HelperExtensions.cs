@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
 using System.Drawing;
+using System.Runtime.ExceptionServices;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Android;
@@ -705,6 +705,12 @@ namespace UITest.Appium
 				});
 			}
 		}
+
+		/// <summary>
+		/// Returns whether the configured driver can send pinch gestures.
+		/// </summary>
+		public static bool SupportsPinchToZoom(this IApp app) =>
+			app is not AppiumApp { UsesWinCore: true };
 
 		/// <summary>
 		/// Performs a pinch gestures on the matched element to zoom the view in. 
@@ -1767,6 +1773,7 @@ namespace UITest.Appium
 
 		/// <summary>
 		/// Performs a tap / touch gesture on the given coordinates.
+		/// On WinCore these coordinates are viewport-relative; use <see cref="TapElementCoordinates"/> for element bounds.
 		/// This API currently doesn't work on Catalyst https://github.com/dotnet/maui/issues/19754
 		/// For Catalyst you'll currently need to use Click instead. 
 		/// Tap is more mobile-specific and provides more flexibility than click. Click is more general and is 
@@ -1775,7 +1782,26 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		/// <param name="x">The x coordinate to tap.</param>
 		/// <param name="y">The y coordinate to tap.</param>
-		public static void TapCoordinates(this IApp app, float x, float y)
+		public static void TapCoordinates(this IApp app, float x, float y) =>
+			TapCoordinates(app, x, y, screenRelative: false);
+
+		/// <summary>
+		/// Taps a point from element bounds, which are viewport-relative on WinCore.
+		/// </summary>
+		public static void TapElementCoordinates(this IApp app, float x, float y) =>
+			TapCoordinates(app, x, y, screenRelative: false);
+
+		/// <summary>
+		/// Sends pointer input at the center of an element instead of invoking its accessibility click.
+		/// Use this for gestures that require pointer input, such as a MAUI TapGestureRecognizer on Android.
+		/// </summary>
+		public static void TapElement(this IApp app, string automationId)
+		{
+			var rect = app.WaitForElementAndGetRect(automationId);
+			app.TapElementCoordinates(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+		}
+
+		static void TapCoordinates(IApp app, float x, float y, bool screenRelative)
 		{
 			if (app is AppiumCatalystApp)
 			{
@@ -1786,7 +1812,8 @@ namespace UITest.Appium
 				app.CommandExecutor.Execute("tapCoordinates", new Dictionary<string, object>
 				{
 					{ "x", x },
-					{ "y", y }
+					{ "y", y },
+					{ "screenRelative", screenRelative },
 				});
 			}
 		}
@@ -1948,14 +1975,24 @@ namespace UITest.Appium
 		}
 
 		/// <summary>
-		/// Performs a continuous drag gesture between 2 points.
+		/// Performs a continuous drag gesture between 2 points from element bounds.
+		/// On WinCore these points are viewport-relative, just like <see cref="DragViewportCoordinates"/>.
 		/// </summary>
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		/// <param name="fromX">The x coordinate to start dragging from.</param>
 		/// <param name="fromY">The y coordinate to start dragging from.</param>
 		/// <param name="toX">The x coordinate to drag to.</param>
 		/// <param name="toY">The y coordinate to drag to.</param>
-		public static void DragCoordinates(this IApp app, float fromX, float fromY, float toX, float toY)
+		public static void DragCoordinates(this IApp app, float fromX, float fromY, float toX, float toY) =>
+			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: true);
+
+		/// <summary>
+		/// Performs a continuous drag gesture between two points relative to the viewport.
+		/// </summary>
+		public static void DragViewportCoordinates(this IApp app, float fromX, float fromY, float toX, float toY) =>
+			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: true);
+
+		static void DragCoordinates(IApp app, float fromX, float fromY, float toX, float toY, bool viewportRelative)
 		{
 			app.CommandExecutor.Execute("dragCoordinates", new Dictionary<string, object>
 			{
@@ -1963,6 +2000,7 @@ namespace UITest.Appium
 				{ "fromY", fromY },
 				{ "toX", toX },
 				{ "toY", toY },
+				{ "viewportRelative", viewportRelative },
 			});
 		}
 
@@ -2610,7 +2648,7 @@ namespace UITest.Appium
 
 			if (usingSwipe)
 			{
-				app.DragCoordinates(5, 500, 800, 500);
+				app.DragViewportCoordinates(5, 500, 800, 500);
 			}
 			else
 			{
@@ -2992,7 +3030,7 @@ namespace UITest.Appium
 				var searchBar = app.WaitForElement(AppiumQuery.ByAccessibilityId(automationId), timeout: timeout);
 				var rect = searchBar.GetRect();
 				app.Tap(automationId);
-				app.TapCoordinates(rect.Right - 84, rect.Y + rect.Height / 2);
+				app.TapElementCoordinates(rect.Right - 84, rect.Y + rect.Height / 2);
 			}
 		}
 

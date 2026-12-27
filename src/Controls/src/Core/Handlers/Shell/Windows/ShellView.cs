@@ -28,6 +28,8 @@ namespace Microsoft.Maui.Controls.Platform
 		IMauiContext MauiContext => Element.Handler.MauiContext;
 		ShellSplitView _shellSplitView;
 		Brush _flyoutBackdrop;
+		ShellItem _pendingShellItem;
+		EventHandler _pendingShellItemChanged;
 
 		public ShellView()
 		{
@@ -73,6 +75,7 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			Loaded -= OnLoaded;
 			SelectionChanged -= OnFlyoutSelectionChanged;
+			ClearPendingShellItem();
 			ShellController.RemoveAppearanceObserver(this);
 
 			// The item handler may already be disconnected (its typed PlatformView then throws); this
@@ -85,17 +88,11 @@ namespace Microsoft.Maui.Controls.Platform
 			// These nodes aren't IView, so DisconnectHandlers only disconnects their pages.
 			var elements = new List<IElement>();
 			foreach (var item in Element.Items)
-			{
-				elements.Add(item);
-				foreach (var section in item.Items)
-				{
-					elements.Add(section);
-					foreach (var content in section.Items)
-					{
-						elements.Add(content);
-					}
-				}
-			}
+				CollectItemElements(item);
+
+			if ((ItemRenderer as IElementHandler)?.VirtualView is ShellItem displayedItem &&
+				!Element.Items.Contains(displayedItem))
+				CollectItemElements(displayedItem);
 
 			foreach (var element in elements)
 			{
@@ -110,6 +107,19 @@ namespace Microsoft.Maui.Controls.Platform
 			ItemRenderer = null;
 			Content = null;
 			Element = null;
+
+			void CollectItemElements(ShellItem item)
+			{
+				elements.Add(item);
+				foreach (var section in item.Items)
+				{
+					elements.Add(section);
+					foreach (var content in section.Items)
+					{
+						elements.Add(content);
+					}
+				}
+			}
 		}
 
 		private protected override void OnApplyTemplateCore()
@@ -252,18 +262,63 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal void SwitchShellItem(ShellItem newItem, bool animate = true)
 		{
+			if (newItem is { CurrentItem: null } && newItem == _pendingShellItem)
+				return;
+
+			var wasPending = _pendingShellItem is not null;
+			ClearPendingShellItem();
+
 			if (newItem is null)
 				throw new InvalidOperationException("Active Shell Item not set. Have you added any Shell Items to your Shell?");
 
 			if (newItem.CurrentItem is null)
-				throw new InvalidOperationException($"Content not found for active {newItem}. Title: {newItem.Title}. Route: {newItem.Route}.");
+			{
+				_pendingShellItem = newItem;
+				ShellController.StructureChanged += _pendingShellItemChanged ??= OnShellStructureChanged;
+				// The retained content has no corresponding active Shell navigation stack.
+				if (Content is NavigationView navigationView)
+					navigationView.IsEnabled = false;
+				return;
+			}
 
 			UpdateFlyoutSelection(newItem);
 
+			var reselectingRetainedItem = wasPending && (ItemRenderer as IElementHandler)?.VirtualView == newItem;
 			var handler = CreateShellItemView();
 			if (handler.VirtualView != newItem)
 			{
 				handler.SetVirtualView(newItem);
+			}
+
+			if (reselectingRetainedItem)
+				handler.MapMenuItems();
+
+			if (wasPending && Element is { } shell && shell.CurrentItem == newItem && _pendingShellItem is null)
+			{
+				// A DI-created page can have been released while its section handler stayed bound.
+				if (shell.CurrentPage is null && newItem.CurrentItem is { CurrentItem: not null } section)
+					section.Handler?.UpdateValue(nameof(ShellSection.CurrentItem));
+
+				if (_pendingShellItem is null && shell.CurrentItem == newItem && Content is NavigationView navigationView)
+					navigationView.IsEnabled = true;
+			}
+		}
+
+		void OnShellStructureChanged(object sender, EventArgs args)
+		{
+			if (_pendingShellItem is { CurrentItem: not null } item &&
+				Element is { } shell && item == shell.CurrentItem)
+			{
+				shell.Handler?.UpdateValue(nameof(Shell.CurrentItem));
+			}
+		}
+
+		void ClearPendingShellItem()
+		{
+			if (_pendingShellItem is not null)
+			{
+				ShellController.StructureChanged -= _pendingShellItemChanged;
+				_pendingShellItem = null;
 			}
 		}
 

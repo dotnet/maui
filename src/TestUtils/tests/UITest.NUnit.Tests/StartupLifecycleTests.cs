@@ -197,6 +197,33 @@ public class StartupLifecycleTests
 		Assert.That(driver.LaunchedTargets, Is.Empty);
 	}
 
+	[Test]
+	public void WindowsResetUsesArgumentlessExtensionCommands()
+	{
+		var config = CreateConfig();
+		config.SetProperty("TestDevice", TestDevice.Windows);
+		config.SetProperty("DirectLaunch", false);
+		using var driver = new RecordingWindowsDriver();
+		using var app = new RecordingApp(driver, config);
+		var lifecycle = new AppiumLifecycleActions(app);
+
+		var result = lifecycle.Execute("resetApp", new Dictionary<string, object>());
+
+		Assert.That(result.Result, Is.EqualTo(CommandResponseResult.Success));
+		Assert.That(driver.Calls.Select(call => call.Script), Is.EqualTo(new[] { "windows: closeApp", "windows: launchApp" }));
+		Assert.That(driver.Calls.Select(call => call.Arguments), Has.All.Empty);
+	}
+
+	[Test]
+	public void WinCoreSessionInterpolatesTimedPointerMoves()
+	{
+		var config = CreateConfig();
+
+		var capabilities = AppiumWindowsApp.GetOptions(config).ToCapabilities();
+
+		Assert.That(capabilities.GetCapability("appium:smoothPointerMove"), Is.EqualTo("linear"));
+	}
+
 	[TestCase(@"C:\MAUI test output\Controls.TestCases.HostApp.exe", "Controls.TestCases.HostApp.exe")]
 	[TestCase(@"C:\MAUI test output\Custom Host.EXE", "Custom Host.EXE")]
 	[TestCase("Microsoft.Maui.Controls", "com.microsoft.maui.uitests.exe")]
@@ -295,6 +322,22 @@ public class StartupLifecycleTests
 	{
 		public ApplicationState State { get; set; } = ApplicationState.Running;
 		public override ApplicationState AppState => State;
+	}
+
+	sealed class RecordingWindowsDriver() : WindowsDriver(new Uri("http://127.0.0.1:1"), new AppiumOptions())
+	{
+		public List<(string Script, object[] Arguments)> Calls { get; } = new();
+
+		protected override Response Execute(string driverCommandToExecute, Dictionary<string, object> parameters)
+		{
+			if (driverCommandToExecute == DriverCommand.NewSession)
+				return new Response("recording", new Dictionary<string, object> { ["platformName"] = "Windows" }, WebDriverResult.Success);
+
+			if (parameters is not null && parameters.TryGetValue("script", out var script))
+				Calls.Add(((string)script, (object[])parameters["args"]));
+
+			return new Response("recording", null, WebDriverResult.Success);
+		}
 	}
 
 	sealed class DisconnectedWindowsDriver() : WindowsDriver(new Uri("http://127.0.0.1:1"), new AppiumOptions())

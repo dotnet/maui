@@ -246,6 +246,8 @@ namespace Microsoft.Maui.Layouts.Flex
 
 		internal bool HasNonFillMainAxisAlignment { get; set; }
 
+		internal bool LaidOutWithWrap { get; private set; }
+
 		internal bool UsesContentSizeOnWrappingMainAxis =>
 			Parent is { UseExplicitContentSize: true, Wrap: not Wrap.NoWrap } &&
 			Position != Position.Absolute && SelfSizing != null;
@@ -424,6 +426,18 @@ namespace Microsoft.Maui.Layouts.Flex
 			return child;
 		}
 
+		public new bool Remove(Item child)
+		{
+			if (!base.Remove(child))
+			{
+				return false;
+			}
+
+			// A nested FlexLayout reuses its item when reattached, and insertion requires it to have no parent.
+			child.Parent = null;
+			return true;
+		}
+
 		public Item Root
 		{
 			get
@@ -465,6 +479,7 @@ namespace Microsoft.Maui.Layouts.Flex
 
 			var layout = new flex_layout();
 			layout.init(item, width, height);
+			item.LaidOutWithWrap = layout.wrap;
 			layout.reset();
 
 			int last_layout_child = 0;

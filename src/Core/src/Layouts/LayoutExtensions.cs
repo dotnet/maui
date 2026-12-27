@@ -31,12 +31,15 @@ namespace Microsoft.Maui.Layouts
 				measureWithoutMargins.Height + margin.VerticalThickness);
 		}
 
-		public static Rect ComputeFrame(this IView view, Rect bounds)
+		public static Rect ComputeFrame(this IView view, Rect bounds) =>
+			view.ComputeFrame(bounds, view.DesiredSize);
+
+		internal static Rect ComputeFrame(this IView view, Rect bounds, Size desiredSize)
 		{
 			Thickness margin = view.Margin;
 
 			// We need to determine the width the element wants to consume; normally that's the element's DesiredSize.Width
-			var consumedWidth = view.DesiredSize.Width;
+			var consumedWidth = desiredSize.Width;
 
 			// But if the element is set to fill horizontally and it doesn't have an explicitly set width,
 			// then we want the minimum between its MaximumWidth and the bounds' width
@@ -50,7 +53,7 @@ namespace Microsoft.Maui.Layouts
 			var frameWidth = Math.Max(0, consumedWidth - margin.HorizontalThickness);
 
 			// We need to determine the height the element wants to consume; normally that's the element's DesiredSize.Height
-			var consumedHeight = view.DesiredSize.Height;
+			var consumedHeight = desiredSize.Height;
 
 			// But, if the element is set to fill vertically and it doesn't have an explicitly set height,
 			// then we want the minimum between its MaximumHeight  and the bounds' height
@@ -63,16 +66,15 @@ namespace Microsoft.Maui.Layouts
 			// And the actual frame height needs to subtract the margins
 			var frameHeight = Math.Max(0, consumedHeight - margin.VerticalThickness);
 
-			var frameX = AlignHorizontal(view, bounds, margin);
-			var frameY = AlignVertical(view, bounds, margin);
+			var frameX = AlignHorizontal(view, bounds, margin, desiredSize.Width);
+			var frameY = AlignVertical(view, bounds, margin, desiredSize.Height);
 
 			return new Rect(frameX, frameY, frameWidth, frameHeight);
 		}
 
-		static double AlignHorizontal(IView view, Rect bounds, Thickness margin)
+		static double AlignHorizontal(IView view, Rect bounds, Thickness margin, double desiredWidth)
 		{
 			var alignment = view.HorizontalLayoutAlignment;
-			var desiredWidth = view.DesiredSize.Width;
 
 			if (alignment == LayoutAlignment.Fill && (IsExplicitSet(view.Width) || !double.IsInfinity(view.MaximumWidth)))
 			{
@@ -116,10 +118,9 @@ namespace Microsoft.Maui.Layouts
 			return frameX;
 		}
 
-		static double AlignVertical(IView view, Rect bounds, Thickness margin)
+		static double AlignVertical(IView view, Rect bounds, Thickness margin, double desiredHeight)
 		{
 			var alignment = view.VerticalLayoutAlignment;
-			var desiredHeight = view.DesiredSize.Height;
 
 			if (alignment == LayoutAlignment.Fill && (IsExplicitSet(view.Height) || !double.IsInfinity(view.MaximumHeight)))
 			{
