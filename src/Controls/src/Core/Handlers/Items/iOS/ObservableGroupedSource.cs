@@ -148,7 +148,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public object Group(NSIndexPath indexPath)
 		{
-			return _groupSource[indexPath.Section];
+			return Group(indexPath.Section);
+		}
+
+		internal object Group(nint section)
+		{
+			return _groupSource[(int)section];
 		}
 
 		internal int IndexOfGroup(object group) => _groupSource.IndexOf(group);
