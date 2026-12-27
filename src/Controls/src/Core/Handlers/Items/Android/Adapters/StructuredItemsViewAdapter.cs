@@ -134,7 +134,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (IsFooter(position))
 			{
-				return ItemViewType.Footer;
+				return ItemsView is CollectionView { IsGrouped: false, FooterTemplate: null }
+					? ItemViewType.RebindableFooter
+					: ItemViewType.Footer;
 			}
 
 			return base.GetItemViewType(position);
@@ -149,11 +151,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return CreateHeaderFooterViewHolder(ItemsView.Header, ItemsView.HeaderTemplate, context);
 			}
 
+			if (viewType == ItemViewType.RebindableFooter)
+			{
+				return new RebindableFooterViewHolder(context);
+			}
+
 			if (viewType == ItemViewType.Footer)
 			{
-				if (ItemsView is CollectionView { IsGrouped: false, FooterTemplate: null })
-					return new RebindableFooterViewHolder(context);
-
 				return CreateHeaderFooterViewHolder(ItemsView.Footer, ItemsView.FooterTemplate, context);
 			}
 
@@ -192,7 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void BindTemplatedItemViewHolder(TemplatedItemViewHolder templatedItemViewHolder, object context)
 		{
 			var itemViewType = templatedItemViewHolder.ItemViewType;
-			if (ItemsView.ItemSizingStrategy == ItemSizingStrategy.MeasureFirstItem && itemViewType != ItemViewType.Header && itemViewType != ItemViewType.Footer && itemViewType != ItemViewType.GroupHeader && itemViewType != ItemViewType.GroupFooter)
+			if (ItemsView.ItemSizingStrategy == ItemSizingStrategy.MeasureFirstItem && itemViewType != ItemViewType.Header && !ItemViewType.IsFooter(itemViewType) && itemViewType != ItemViewType.GroupHeader && itemViewType != ItemViewType.GroupFooter)
  			{
  				templatedItemViewHolder.Bind(context, ItemsView, _reportMeasure, _size);
 

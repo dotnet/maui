@@ -92,7 +92,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recyclerView = handler.PlatformView;
 				var adapter = recyclerView.GetAdapter();
-				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(40));
+				Assert.True(ItemViewType.IsFooter(adapter.GetItemViewType(40)));
 
 				using var removals = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(removals);
@@ -105,7 +105,7 @@ namespace Microsoft.Maui.DeviceTests
 					var updatedAdapter = recyclerView.GetAdapter();
 					Assert.NotSame(adapter, updatedAdapter);
 					Assert.Equal(41, updatedAdapter.ItemCount);
-					Assert.NotEqual(ItemViewType.Footer, updatedAdapter.GetItemViewType(40));
+					Assert.False(ItemViewType.IsFooter(updatedAdapter.GetItemViewType(40)));
 				}
 				finally
 				{
@@ -134,7 +134,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				var adapter = recyclerView.GetAdapter();
 				Assert.Equal(41, adapter.ItemCount);
-				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(40));
+				Assert.True(ItemViewType.IsFooter(adapter.GetItemViewType(40)));
 
 				using var removals = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(removals);
@@ -147,7 +147,7 @@ namespace Microsoft.Maui.DeviceTests
 					var updatedAdapter = recyclerView.GetAdapter();
 					Assert.NotSame(adapter, updatedAdapter);
 					Assert.Equal(41, updatedAdapter.ItemCount);
-					Assert.NotEqual(ItemViewType.Footer, updatedAdapter.GetItemViewType(40));
+					Assert.False(ItemViewType.IsFooter(updatedAdapter.GetItemViewType(40)));
 				}
 				finally
 				{
@@ -192,7 +192,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var pool = recyclerView.GetRecycledViewPool();
 				pool.PutRecycledView(holder);
-				Assert.Same(holder, pool.GetRecycledView(ItemViewType.Footer));
+				Assert.Same(holder, pool.GetRecycledView(holder.ItemViewType));
 
 				collectionView.Footer = "Loading more";
 				Assert.Same(adapter, recyclerView.GetAdapter());
@@ -200,6 +200,57 @@ namespace Microsoft.Maui.DeviceTests
 				var host = Assert.IsAssignableFrom<global::Android.Views.ViewGroup>(holder.ItemView);
 				Assert.Equal("Loading more", Assert.IsType<TextView>(host.GetChildAt(0)).Text);
 				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		[Fact]
+		public async Task AddingPlainFooterDoesNotReuseRetiredTemplateHolder()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ObservableCollection<int> { 0 },
+				FooterTemplate = new DataTemplate(() => new Label { Text = "Templated footer" }),
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var adapter = recyclerView.GetAdapter();
+				var position = adapter.ItemCount - 1;
+				var templateType = adapter.GetItemViewType(position);
+				var templateHolder = Assert.IsType<TemplatedItemViewHolder>(adapter.CreateViewHolder(recyclerView, templateType));
+				adapter.BindViewHolder(templateHolder, position);
+				Assert.NotNull(templateHolder.View.Handler);
+
+				collectionView.FooterTemplate = null;
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				Assert.Equal(position, adapter.ItemCount);
+
+				adapter.OnViewRecycled(templateHolder);
+				var pool = recyclerView.GetRecycledViewPool();
+				pool.PutRecycledView(templateHolder);
+				Assert.True(pool.GetRecycledViewCount(templateType) > 0);
+
+				var footer = new Label { Text = "Plain footer" };
+				collectionView.Footer = footer;
+				Assert.Same(adapter, recyclerView.GetAdapter());
+				var footerType = adapter.GetItemViewType(position);
+				var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
+					pool.GetRecycledView(footerType) ?? adapter.CreateViewHolder(recyclerView, footerType));
+				try
+				{
+					adapter.BindViewHolder(holder, position);
+					Assert.Same(collectionView, footer.Parent);
+					var nativeFooter = Assert.IsAssignableFrom<TextView>(footer.Handler.PlatformView);
+					Assert.Equal("Plain footer", nativeFooter.Text);
+				}
+				finally
+				{
+					adapter.OnViewRecycled(holder);
+				}
 			});
 		}
 
@@ -217,9 +268,10 @@ namespace Microsoft.Maui.DeviceTests
 				var recyclerView = handler.PlatformView;
 				var adapter = recyclerView.GetAdapter();
 				var position = adapter.ItemCount - 1;
-				Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(position));
+				var viewType = adapter.GetItemViewType(position);
+				Assert.True(ItemViewType.IsFooter(viewType));
 				using var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
-					adapter.CreateViewHolder(recyclerView, ItemViewType.Footer));
+					adapter.CreateViewHolder(recyclerView, viewType));
 				adapter.BindViewHolder(holder, position);
 				Assert.Same(collectionView, footer.Parent);
 
@@ -295,9 +347,10 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.Footer = footer;
 					Assert.Same(adapter, recyclerView.GetAdapter());
 					var position = adapter.ItemCount - 1;
-					Assert.Equal(ItemViewType.Footer, adapter.GetItemViewType(position));
+					var viewType = adapter.GetItemViewType(position);
+					Assert.True(ItemViewType.IsFooter(viewType));
 					var holder = Assert.IsAssignableFrom<RecyclerView.ViewHolder>(
-						adapter.CreateViewHolder(recyclerView, ItemViewType.Footer));
+						adapter.CreateViewHolder(recyclerView, viewType));
 					adapter.BindViewHolder(holder, position);
 					Assert.Same(collectionView, footer.Parent);
 					return holder;

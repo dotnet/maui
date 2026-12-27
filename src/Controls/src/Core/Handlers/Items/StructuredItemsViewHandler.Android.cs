@@ -126,7 +126,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			try
 			{
-				return adapter.GetItemViewType(position) == expectedViewType;
+				var viewType = adapter.GetItemViewType(position);
+				return expectedViewType == ItemViewType.Footer ? ItemViewType.IsFooter(viewType) : viewType == expectedViewType;
 			}
 			catch
 			{
