@@ -434,7 +434,7 @@ namespace Microsoft.Maui.Platform
 			var x2 = (float)p2.X;
 			var y2 = (float)p2.Y;
 
-			var data = GetGradientPaintData(linearGradientPaint);
+			var data = linearGradientPaint.GetGradientData(null);
 			var shader = new LinearGradientData(data.Colors, data.Offsets, x1, y1, x2, y2);
 			if (_width == 0 && _height == 0)
 				return;
@@ -461,7 +461,7 @@ namespace Microsoft.Maui.Platform
 			float centerY = (float)center.Y;
 			float radius = (float)radialGradientPaint.Radius;
 
-			var gradientData = GetGradientPaintData(radialGradientPaint);
+			var gradientData = radialGradientPaint.GetGradientData(null);
 			var radialGradientData = new RadialGradientData(gradientData.Colors, gradientData.Offsets, centerX, centerY, radius);
 
 			if (_width == 0 && _height == 0)
@@ -479,23 +479,6 @@ namespace Microsoft.Maui.Platform
 				Shader.TileMode.Clamp!);
 
 			platformPaint.SetShader(radialGradient);
-		}
-
-		static GradientData GetGradientPaintData(GradientPaint gradientPaint)
-		{
-			var orderStops = gradientPaint.GradientStops;
-
-			var data = new GradientData(orderStops.Length);
-
-			int count = 0;
-			foreach (var orderStop in orderStops)
-			{
-				data.Colors[count] = orderStop.Color.ToPlatform().ToArgb();
-				data.Offsets[count] = orderStop.Offset;
-				count++;
-			}
-
-			return data;
 		}
 
 		PathF GetPath(float width, float height, CornerRadius cornerRadius, float strokeThickness)

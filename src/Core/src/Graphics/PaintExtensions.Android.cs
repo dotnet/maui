@@ -84,7 +84,8 @@ namespace Microsoft.Maui.Graphics
 		{
 			var orderStops = gradientPaint.GradientStops;
 
-			var data = new GradientData(orderStops.Length);
+			// Android shaders require at least two colors. A single stop fills the entire gradient.
+			var data = new GradientData(Math.Max(2, orderStops.Length));
 
 			int count = 0;
 			foreach (var orderStop in orderStops.OrderBy(s => s.Offset))
@@ -96,6 +97,13 @@ namespace Microsoft.Maui.Graphics
 				data.Colors[count] = color.ToPlatform().ToArgb();
 				data.Offsets[count] = orderStop.Offset;
 				count++;
+			}
+
+			if (count == 1)
+			{
+				data.Colors[1] = data.Colors[0];
+				data.Offsets[0] = 0;
+				data.Offsets[1] = 1;
 			}
 
 			return data;
