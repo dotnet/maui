@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -14,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TViewController : ItemsViewController2<TItemsView>
 	{
 		readonly WeakReference<TViewController> _viewController;
+		long _gcInteraction;
 		bool _notifyingThreshold;
 		int? _notifyingScrolledRequest;
 
@@ -152,6 +154,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			// The user takes over: an animated scroll a drag stops never reports ending, so nothing waits for it to.
 			ViewController?.ScrollingToEdge(null);
+
+			BeginUserScroll();
 		}
 
 		public override void DraggingEnded(UIScrollView scrollView, bool willDecelerate)
@@ -160,6 +164,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				ViewController?.ScrollAnchor?.UserScrollEnded(collectionView);
 			}
+
+			EndDragging(willDecelerate);
 		}
 
 		public override void DecelerationEnded(UIScrollView scrollView)
@@ -168,6 +174,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				ViewController?.ScrollAnchor?.UserScrollEnded(collectionView);
 			}
+
+			EndUserScroll();
+		}
+
+		// Collections are deferred from the start of a drag until the collection view stops moving.
+		// Derived delegators that override the dragging callbacks without calling base call these.
+		internal void BeginUserScroll()
+		{
+			if (_gcInteraction == 0)
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
+		}
+
+		internal void EndDragging(bool willDecelerate)
+		{
+			if (!willDecelerate)
+				EndUserScroll();
+		}
+
+		internal void EndUserScroll() =>
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
+
+		protected override void Dispose(bool disposing)
+		{
+			EndUserScroll();
+			base.Dispose(disposing);
 		}
 
 		public override UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout,

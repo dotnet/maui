@@ -27,6 +27,9 @@ namespace Microsoft.Maui.Platform
 		ScrollBarVisibility _horizontalScrollVisibility;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
+		bool _isTouchScrolling;
+		bool _isFlinging;
+		long _gcInteraction;
 		Java.Lang.IRunnable? _setAppBarLiftTargetRunnable;
 		ALayoutDirection _prevLayoutDirection = ALayoutDirection.Ltr;
 		bool _checkedForRtlScroll;
@@ -109,6 +112,10 @@ namespace Microsoft.Maui.Platform
 			{
 				ClearAppBarLiftTargetAndPendingPost();
 			}
+
+			_isTouchScrolling = false;
+			_isFlinging = false;
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 
 			base.OnDetachedFromWindow();
 			if (_isInsetListenerSet)
@@ -403,6 +410,39 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return base.OnTouchEvent(ev);
+		}
+
+		// NestedScrollView starts and stops a touch-type nested scroll for each touch sequence and a
+		// non-touch one for each fling, so together they span the whole interaction.
+		public override bool StartNestedScroll(ScrollAxis axes, int type)
+		{
+			var result = base.StartNestedScroll(axes, type);
+			SetNestedScrolling(type, true);
+			return result;
+		}
+
+		public override void StopNestedScroll(int type)
+		{
+			base.StopNestedScroll(type);
+			SetNestedScrolling(type, false);
+		}
+
+		void SetNestedScrolling(int type, bool scrolling)
+		{
+			if (type == ViewCompat.TypeTouch)
+				_isTouchScrolling = scrolling;
+			else
+				_isFlinging = scrolling;
+
+			if (_isTouchScrolling || _isFlinging)
+			{
+				if (_gcInteraction == 0)
+					_gcInteraction = InteractionGCRegion.BeginInteraction();
+			}
+			else
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+			}
 		}
 
 		void IScrollBarView.AwakenScrollBars()
