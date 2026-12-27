@@ -1870,21 +1870,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Grouped CollectionView Reload Does Not Count Every Group Per Section")]
-		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection()
+		[Theory(DisplayName = "Grouped CollectionView Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection(bool emptyGroups, bool itemTapped)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
-			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler>();
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler>(emptyGroups, itemTapped);
 #pragma warning restore CS0618
 		}
 
-		[Fact(DisplayName = "CollectionViewHandler2 Grouped Reload Does Not Count Every Group Per Section")]
-		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection2()
+		[Theory(DisplayName = "CollectionViewHandler2 Grouped Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection2(bool emptyGroups, bool itemTapped)
 		{
-			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler2>();
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler2>(emptyGroups, itemTapped);
 		}
 
-		async Task VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>()
+		async Task VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(bool emptyGroups, bool itemTapped)
 			where THandler : class, IElementHandler
 		{
 			EnsureHandlerCreated(builder =>
@@ -1897,10 +1903,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			const int groupCount = 100;
-			var enumerations = new StrongBox<int>();
-			var groups = new List<CountingGroup>();
+			// Counts enumerations of IEnumerable groups, or Count reads of IList groups. When taps are tracked,
+			// IEnumerable groups are read once into snapshots, so the list groups show the repeated counting.
+			var reads = new StrongBox<int>();
+			var groups = new List<IEnumerable>();
 			for (var i = 0; i < groupCount; i++)
-				groups.Add(new CountingGroup(enumerations, $"Item {i}"));
+			{
+				var items = emptyGroups ? Array.Empty<string>() : new[] { $"Item {i}" };
+				groups.Add(itemTapped ? new CountingListGroup(reads, items) : new CountingGroup(reads, items));
+			}
 
 			var collectionView = new CollectionView
 			{
@@ -1909,6 +1920,11 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label()),
 				HeightRequest = 200
 			};
+			if (itemTapped)
+			{
+				// Reading groups has side effects when taps are tracked, so the empty check counts every item.
+				collectionView.ItemTapped += (_, _) => { };
+			}
 			var frame = collectionView.Frame;
 
 			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
@@ -1921,15 +1937,31 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(nativeCollectionView);
 				await AssertEventually(() => nativeCollectionView.NumberOfSections() == groupCount);
 
-				enumerations.Value = 0;
+				reads.Value = 0;
 				nativeCollectionView.ReloadData();
 				Assert.Equal(groupCount, (int)nativeCollectionView.NumberOfSections());
 				nativeCollectionView.LayoutIfNeeded();
 
 				// UIKit asks for the item count of every section on reload. Before, each of those
-				// calls also counted the items of every group (groupCount * groupCount enumerations).
-				Assert.InRange(enumerations.Value, groupCount, groupCount * 10);
+				// calls also checked every group for items (up to groupCount * groupCount reads).
+				Assert.InRange(reads.Value, groupCount, groupCount * 10);
 			});
+		}
+
+		sealed class CountingListGroup : ArrayList
+		{
+			readonly StrongBox<int> _reads;
+
+			public CountingListGroup(StrongBox<int> reads, string[] items) : base(items) => _reads = reads;
+
+			public override int Count
+			{
+				get
+				{
+					_reads.Value++;
+					return base.Count;
+				}
+			}
 		}
 
 		sealed class CountingGroup : IEnumerable

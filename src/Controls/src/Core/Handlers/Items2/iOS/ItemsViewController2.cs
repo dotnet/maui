@@ -180,7 +180,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override nint GetItemsCount(UICollectionView collectionView, nint section)
 		{
-			CheckForEmptySource();
+			// UIKit asks for NumberOfSections, which checks for an empty source, before it asks for
+			// the item count of each section. A grouped source has one section per group, so checking
+			// again here would scan the groups once per section on every reload.
+			if (ItemsSource is not Items.ObservableGroupedSource)
+			{
+				CheckForEmptySource();
+			}
 
 			return ItemsSource.ItemCountInGroup(section);
 		}
