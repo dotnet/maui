@@ -1,8 +1,8 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Specialized;
-using System.Linq;
 using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
@@ -265,8 +265,12 @@ namespace Microsoft.Maui.Controls
 		});
 
 		readonly WeakReference<IBindableLayout> _layoutWeakReference;
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
+		// Created on the first INotifyCollectionChanged items source, so a controller that never observes one allocates neither.
+		WeakNotifyCollectionChangedProxy _collectionChangedProxy;
+		NotifyCollectionChangedEventHandler _collectionChangedEventHandler;
+		// Unsubscribes _collectionChangedProxy once this controller is collected. It references only the proxy,
+		// so the controller itself is not finalizable and does not keep its items source and views alive for an extra GC.
+		WeakEventProxyFinalizer _proxyFinalizer;
 		IEnumerable _itemsSource;
 		DataTemplate _itemTemplate;
 		DataTemplateSelector _itemTemplateSelector;
@@ -285,10 +289,7 @@ namespace Microsoft.Maui.Controls
 		public BindableLayoutController(IBindableLayout layout)
 		{
 			_layoutWeakReference = new WeakReference<IBindableLayout>(layout);
-			_collectionChangedEventHandler = ItemsSourceCollectionChanged;
 		}
-
-		~BindableLayoutController() => _collectionChangedProxy.Unsubscribe();
 
 		internal void StartBatchUpdate()
 		{
@@ -305,13 +306,20 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_itemsSource is INotifyCollectionChanged)
 			{
-				_collectionChangedProxy.Unsubscribe();
+				_collectionChangedProxy?.Unsubscribe();
 			}
 
 			_itemsSource = itemsSource;
 
 			if (_itemsSource is INotifyCollectionChanged c)
 			{
+				if (_collectionChangedProxy is null)
+				{
+					_collectionChangedEventHandler = ItemsSourceCollectionChanged;
+					_collectionChangedProxy = new WeakNotifyCollectionChangedProxy();
+					WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _collectionChangedProxy);
+				}
+
 				_collectionChangedProxy.Subscribe(c, _collectionChangedEventHandler);
 			}
 
@@ -484,19 +492,41 @@ namespace Microsoft.Maui.Controls
 
 		void ClearChildren(IBindableLayout layout)
 		{
-			var layoutChildren = layout.Children.OfType<IView>().ToArray();
-			layout.Clear();
+			var children = layout.Children;
+			var count = children.Count;
+			var removedChildren = ArrayPool<IView>.Shared.Rent(count);
+			var removedCount = 0;
 
-			foreach (var child in layoutChildren)
+			try
 			{
-				// Disconnect platform view so when we clear binding context it doesn't run mappers
-				child.DisconnectHandlers();
-
-				// It's our responsibility to clear the manually-set BindingContext for the generated children
-				if (child is BindableObject bindable)
+				for (var i = 0; i < count; i++)
 				{
-					bindable.ClearValue(BindableObject.BindingContextProperty);
+					if (children[i] is IView view)
+					{
+						removedChildren[removedCount++] = view;
+					}
 				}
+
+				layout.Clear();
+
+				for (var i = 0; i < removedCount; i++)
+				{
+					var child = removedChildren[i];
+
+					// Disconnect platform view so when we clear binding context it doesn't run mappers
+					child.DisconnectHandlers();
+
+					// It's our responsibility to clear the manually-set BindingContext for the generated children
+					if (child is BindableObject bindable)
+					{
+						bindable.ClearValue(BindableObject.BindingContextProperty);
+					}
+				}
+			}
+			finally
+			{
+				Array.Clear(removedChildren, 0, removedCount);
+				ArrayPool<IView>.Shared.Return(removedChildren);
 			}
 		}
 
@@ -545,36 +575,93 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			e.Apply(
-				insert: (item, index, _) =>
-				{
-					var layoutChildren = layout.Children;
-					if (layoutChildren.Count == 1 && layoutChildren[0] == _currentEmptyView)
+			// Mirrors NotifyCollectionChangedEventArgsExtensions.Apply without allocating closures and delegates per change.
+			switch (e.Action)
+			{
+				case NotifyCollectionChangedAction.Add:
+					if (e.NewStartingIndex < 0)
 					{
-						layout.RemoveAt(0);
-						_currentEmptyView.DisconnectHandlers();
+						goto case NotifyCollectionChangedAction.Reset;
 					}
 
-					layout.Insert(CreateItemView(item, SelectTemplate(item, layout)), index);
-				},
-				removeAt: (item, index) =>
-				{
-					var child = (IView)layout.Children[index]!;
-					layout.RemoveAt(index);
-
-					// Disconnect platform view so when we clear binding context it doesn't run mappers
-					child.DisconnectHandlers();
-					// It's our responsibility to clear the BindingContext for the children
-					// Given that we've set them manually in CreateItemView
-					ClearBindingContext(child);
-
-					// If we removed the last item, we need to insert the empty view
-					if (layout.Children.Count == 0 && _currentEmptyView != null)
+					for (var i = 0; i < e.NewItems.Count; i++)
 					{
-						layout.Add(_currentEmptyView);
+						InsertItem(layout, e.NewItems[i], i + e.NewStartingIndex);
 					}
-				},
-				reset: CreateChildren);
+
+					break;
+
+				case NotifyCollectionChangedAction.Move:
+					if (e.NewStartingIndex < 0 || e.OldStartingIndex < 0)
+					{
+						goto case NotifyCollectionChangedAction.Reset;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						RemoveItemAt(layout, e.OldStartingIndex);
+					}
+
+					var insertIndex = e.NewStartingIndex;
+					if (e.OldStartingIndex < e.NewStartingIndex)
+					{
+						insertIndex -= e.OldItems.Count - 1;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						InsertItem(layout, e.OldItems[i], insertIndex + i);
+					}
+
+					break;
+
+				case NotifyCollectionChangedAction.Remove:
+					if (e.OldStartingIndex < 0)
+					{
+						goto case NotifyCollectionChangedAction.Reset;
+					}
+
+					for (var i = 0; i < e.OldItems.Count; i++)
+					{
+						RemoveItemAt(layout, e.OldStartingIndex);
+					}
+
+					break;
+
+				case NotifyCollectionChangedAction.Reset:
+					CreateChildren();
+					break;
+			}
+		}
+
+		void InsertItem(IBindableLayout layout, object item, int index)
+		{
+			var layoutChildren = layout.Children;
+			if (layoutChildren.Count == 1 && layoutChildren[0] == _currentEmptyView)
+			{
+				layout.RemoveAt(0);
+				_currentEmptyView.DisconnectHandlers();
+			}
+
+			layout.Insert(CreateItemView(item, SelectTemplate(item, layout)), index);
+		}
+
+		void RemoveItemAt(IBindableLayout layout, int index)
+		{
+			var child = (IView)layout.Children[index]!;
+			layout.RemoveAt(index);
+
+			// Disconnect platform view so when we clear binding context it doesn't run mappers
+			child.DisconnectHandlers();
+			// It's our responsibility to clear the BindingContext for the children
+			// Given that we've set them manually in CreateItemView
+			ClearBindingContext(child);
+
+			// If we removed the last item, we need to insert the empty view
+			if (layout.Children.Count == 0 && _currentEmptyView != null)
+			{
+				layout.Add(_currentEmptyView);
+			}
 		}
 
 		void ReplaceChild(object item, IBindableLayout layout, IList layoutChildren, int index)
