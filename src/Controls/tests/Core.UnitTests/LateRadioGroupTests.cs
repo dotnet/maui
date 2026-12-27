@@ -168,6 +168,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(newModel, contextWhenChecked);
 		}
 
+		[Fact]
+		public void LateGroupNamePreservesSelectionMadeInBindingContextChanged()
+		{
+			var oldModel = new SelectionModel();
+			var newModel = new SelectionModel { GroupName = "animals", SelectedValue = "Cat" };
+			var layout = new VerticalStackLayout { BindingContext = oldModel };
+			layout.SetBinding(RadioButtonGroup.GroupNameProperty, nameof(SelectionModel.GroupName));
+			layout.SetBinding(RadioButtonGroup.SelectedValueProperty, nameof(SelectionModel.SelectedValue));
+			var dog = new RadioButton { Value = "Dog" };
+			var cat = new RadioButton { Value = "Cat" };
+			layout.Children.Add(dog);
+			layout.Children.Add(cat);
+			var catWasCheckedInHandler = false;
+			layout.BindingContextChanged += (_, _) =>
+			{
+				catWasCheckedInHandler = cat.IsChecked;
+				dog.IsChecked = true;
+			};
+
+			layout.BindingContext = newModel;
+
+			Assert.Equal("Dog", newModel.SelectedValue);
+			Assert.True(catWasCheckedInHandler);
+			Assert.Equal("Dog", RadioButtonGroup.GetSelectedValue(layout));
+			Assert.True(dog.IsChecked);
+			Assert.False(cat.IsChecked);
+			Assert.Null(oldModel.SelectedValue);
+		}
+
 		class SelectionModel : BindableObject
 		{
 			string _selectedValue;

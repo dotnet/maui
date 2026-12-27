@@ -18,6 +18,12 @@ namespace Microsoft.Maui.Controls
 			return (RadioButtonGroupController)b.GetValue(RadioButtonGroupControllerProperty);
 		}
 
+		internal static void OnLayoutBindingContextPropagated(Element layout)
+		{
+			if (layout.GetContext(RadioButtonGroupControllerProperty)?.Values.GetValue() is RadioButtonGroupController controller)
+				controller.OnLayoutBindingContextPropagated();
+		}
+
 		/// <summary>Bindable property for attached property <c>GroupName</c>.</summary>
 		public static readonly BindableProperty GroupNameProperty =
 			BindableProperty.Create("GroupName", typeof(string), typeof(Maui.ILayout), null,

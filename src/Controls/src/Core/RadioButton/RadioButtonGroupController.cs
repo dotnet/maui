@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Controls
 		readonly Element _layout;
 		string _groupName;
 		private object _selectedValue;
-		bool _reconcileAfterBindingContextChange;
+		bool _reconcileAfterBindingContextPropagation;
 
 		internal Element Layout => _layout;
 
@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void HandleRadioButtonGroupSelectionChanged(RadioButton radioButton)
 		{
-			if (_reconcileAfterBindingContextChange || radioButton.GroupName != _groupName)
+			if (_reconcileAfterBindingContextPropagation || radioButton.GroupName != _groupName)
 			{
 				return;
 			}
@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void HandleRadioButtonValueChanged(RadioButton radioButton)
 		{
-			if (_reconcileAfterBindingContextChange || radioButton?.GroupName != _groupName)
+			if (_reconcileAfterBindingContextPropagation || radioButton?.GroupName != _groupName)
 			{
 				return;
 			}
@@ -156,7 +156,7 @@ namespace Microsoft.Maui.Controls
 
 			_selectedValue = radioButtonValue;
 
-			if (_reconcileAfterBindingContextChange)
+			if (_reconcileAfterBindingContextPropagation)
 				return;
 
 			foreach (var child in _layout.Descendants())
@@ -194,24 +194,19 @@ namespace Microsoft.Maui.Controls
 			// Child bindings still use the previous context, even when SelectedValue is not bound.
 			if (_layout.IsApplyingBindingContext)
 			{
-				if (!_reconcileAfterBindingContextChange)
-				{
-					_reconcileAfterBindingContextChange = true;
-					_layout.BindingContextChanged += OnLayoutBindingContextChanged;
-				}
+				_reconcileAfterBindingContextPropagation = true;
 				return;
 			}
 
 			ReconcileLateGroupName();
 		}
 
-		void OnLayoutBindingContextChanged(object sender, EventArgs e)
+		internal void OnLayoutBindingContextPropagated()
 		{
-			if (_layout.IsApplyingBindingContext)
+			if (!_reconcileAfterBindingContextPropagation || _layout.IsApplyingBindingContext)
 				return;
 
-			_layout.BindingContextChanged -= OnLayoutBindingContextChanged;
-			_reconcileAfterBindingContextChange = false;
+			_reconcileAfterBindingContextPropagation = false;
 			if (!string.IsNullOrEmpty(_groupName))
 				ReconcileLateGroupName();
 		}

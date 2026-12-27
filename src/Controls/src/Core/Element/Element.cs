@@ -641,6 +641,9 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			if (this is Maui.ILayout)
+				RadioButtonGroup.OnLayoutBindingContextPropagated(this);
+
 			base.OnBindingContextChanged();
 		}
 
