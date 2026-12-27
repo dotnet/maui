@@ -158,6 +158,14 @@ public class PlatformInterop {
     }
 
     /**
+     * Gets a hash of the context's configuration (night mode, density, font scale, locale, size...), without
+     * exposing the Resources or the Configuration to .NET.
+     */
+    public static int getConfigurationHashCode(@NonNull Context context) {
+        return context.getResources().getConfiguration().hashCode();
+    }
+
+    /**
      * Gets whether the text of the TextView is anything other than a plain String, without
      * exposing the CharSequence to .NET.
      */
