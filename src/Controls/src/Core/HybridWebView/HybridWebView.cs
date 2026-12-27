@@ -107,7 +107,12 @@ namespace Microsoft.Maui.Controls
 
 		void IHybridWebView.RawMessageReceived(string rawMessage)
 		{
-			RawMessageReceived?.Invoke(this, new HybridWebViewRawMessageReceivedEventArgs(rawMessage));
+			if (RawMessageReceived is null)
+				return;
+
+			// Android delivers bridge requests on a WebView worker thread.
+			Dispatcher.DispatchIfRequired(() =>
+				RawMessageReceived?.Invoke(this, new HybridWebViewRawMessageReceivedEventArgs(rawMessage)));
 		}
 
 		/// <summary>
