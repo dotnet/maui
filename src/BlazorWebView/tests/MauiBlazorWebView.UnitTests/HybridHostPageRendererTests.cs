@@ -9,6 +9,35 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests;
 public class HybridHostPageRendererTests
 {
 	[Fact]
+	public async Task ScopedDependencyUsesTheStaticHostNavigationContext()
+	{
+		var registrations = new ServiceCollection();
+		registrations.AddMauiBlazorWebView();
+		registrations.AddMauiBlazorWebView();
+		registrations.AddScoped<HostUrl>();
+		await using var services = registrations.BuildServiceProvider();
+
+		var page = await RenderedHostPage.RenderAsync(typeof(HostWithScopedUrl), services, new Uri("https://localhost/"), "/orders", null);
+
+		Assert.Equal("https://localhost/orders", page.Html);
+		await using var interactiveScope = services.CreateAsyncScope();
+		var interactiveNavigation = interactiveScope.ServiceProvider.GetRequiredService<NavigationManager>();
+		Assert.Throws<InvalidOperationException>(() => { _ = interactiveNavigation.Uri; });
+	}
+
+	private sealed class HostUrl(NavigationManager navigation)
+	{
+		public string Uri => navigation.Uri;
+	}
+
+	private sealed class HostWithScopedUrl : ComponentBase
+	{
+		[Inject] private HostUrl Url { get; set; } = null!;
+
+		protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Url.Uri);
+	}
+
+	[Fact]
 	public async Task CustomRenderModeCreatesMountAndRegistersBoundary()
 	{
 		using var services = new ServiceCollection().BuildServiceProvider();

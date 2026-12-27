@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -9,6 +10,27 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// <summary>Renders <see cref="BlazorWebView.AppType"/> to a host page.</summary>
 	internal static class RenderedHostPage
 	{
+		private static readonly object s_interactiveNavigationKey = new();
+
+		internal static void AddNavigationServices(IServiceCollection services)
+		{
+			if (services.Any(descriptor => ReferenceEquals(descriptor.ServiceKey, s_interactiveNavigationKey)))
+				return;
+
+			var navigation = services.Last(descriptor => descriptor.ServiceType == typeof(NavigationManager) && !descriptor.IsKeyedService);
+			var interactive = navigation.ImplementationType is { } type
+				? ServiceDescriptor.DescribeKeyed(navigation.ServiceType, s_interactiveNavigationKey, type, navigation.Lifetime)
+				: navigation.ImplementationFactory is { } factory
+					? ServiceDescriptor.DescribeKeyed(navigation.ServiceType, s_interactiveNavigationKey, (provider, _) => factory(provider), navigation.Lifetime)
+					: ServiceDescriptor.KeyedSingleton(navigation.ServiceType, s_interactiveNavigationKey, navigation.ImplementationInstance!);
+
+			services.Add(interactive);
+			services.AddScoped<HostNavigationContext>();
+			services[services.IndexOf(navigation)] = ServiceDescriptor.Scoped<NavigationManager>(static provider =>
+				provider.GetRequiredService<HostNavigationContext>().Navigation
+				?? provider.GetRequiredKeyedService<NavigationManager>(s_interactiveNavigationKey));
+		}
+
 		internal static async Task<BlazorWebViewHostPage> RenderAsync(
 			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type appType,
 			IServiceProvider services, Uri appOrigin, string startPath, string? rootElementId, ILogger? logger = null)
@@ -20,29 +42,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// A navigation outside the app has no corresponding Razor host document URL.
 			if (!appOrigin.IsBaseOf(startUri))
 				startUri = appOrigin;
-			var hostServices = new HostServices(scope.ServiceProvider, new HostNavigationManager(appOrigin, startUri));
-			var (html, roots) = await HybridHostPageRenderer.RenderAsync(hostServices, appType, manifest?.Assets, rootElementId).ConfigureAwait(false);
+			scope.ServiceProvider.GetRequiredService<HostNavigationContext>().Navigation = new HostNavigationManager(appOrigin, startUri);
+			var (html, roots) = await HybridHostPageRenderer.RenderAsync(scope.ServiceProvider, appType, manifest?.Assets, rootElementId).ConfigureAwait(false);
 			return BlazorWebViewHostPage.FromHtml(html, roots, manifest);
 		}
 
-		// The stock WebView NavigationManager isn't initialized until the interactive page attaches.
-		// Only the static renderer and its components get this read-only navigation context.
-		private sealed class HostServices(IServiceProvider scoped, NavigationManager navigation) : IKeyedServiceProvider
+		// Set before the renderer resolves components or their scoped dependencies.
+		private sealed class HostNavigationContext
 		{
-			public object? GetService(Type serviceType)
-			{
-				if (serviceType == typeof(NavigationManager))
-					return navigation;
-				if (serviceType == typeof(IServiceProvider))
-					return this;
-				return scoped.GetService(serviceType);
-			}
-
-			public object? GetKeyedService(Type serviceType, object? serviceKey) =>
-				(scoped as IKeyedServiceProvider)?.GetKeyedService(serviceType, serviceKey);
-
-			public object GetRequiredKeyedService(Type serviceType, object? serviceKey) =>
-				scoped.GetRequiredKeyedService(serviceType, serviceKey);
+			public NavigationManager? Navigation { get; set; }
 		}
 
 		private sealed class HostNavigationManager : NavigationManager
