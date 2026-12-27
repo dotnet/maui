@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -441,6 +443,270 @@ namespace Microsoft.Maui.DeviceTests
 			// Verify the handler was collected
 			Assert.False(weakHandler.IsAlive, "CarouselViewHandler2 should have been garbage collected");
 		}
+
+#pragma warning disable CS0618 // The Items (v1) handler is obsolete on iOS but still ships.
+		// Pins when the carousel visual states and VisibleViews update, for both iOS handlers. Equal items take the
+		// state of the first matching index, which is what GetIndexForItem reports.
+		[Theory]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		[InlineData(false, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task CarouselVisualStatesFollowPositionAndVisibleCells(bool items2, bool loop, bool observable)
+		{
+			var items = CreateVisualStateItems(observable);
+
+			await RunWithVisualStateCarousel(items2, loop, items, async (carousel, collectionView, updateVisualStates) =>
+			{
+				foreach (var position in new[] { 0, 1, 2, 3, 4, 1 })
+				{
+					carousel.Position = position;
+					await AssertVisualStatesEventually(carousel, collectionView, items, position);
+				}
+
+				// A layout pass re-applies the carousel state even when neither Position nor the visible cells changed.
+				var view = carousel.VisibleViews[0];
+				var expectedState = GetCarouselVisualState(view);
+				var otherState = expectedState == CarouselView.DefaultItemVisualState ? CarouselView.CurrentItemVisualState : CarouselView.DefaultItemVisualState;
+				VisualStateManager.GoToState(view, otherState);
+				Assert.Equal(otherState, GetCarouselVisualState(view));
+				LayoutCollectionView(collectionView);
+				Assert.Equal(expectedState, GetCarouselVisualState(view));
+
+				// So does a direct update after an app removes a view from VisibleViews.
+				carousel.VisibleViews.Remove(view);
+				updateVisualStates();
+				Assert.Contains(view, carousel.VisibleViews);
+				Assert.Null(GetVisualStateMismatch(carousel, collectionView, items));
+			});
+		}
+
+		// VisibleViews handlers can run UpdateVisualStates again while an outer call is still enumerating its lists.
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task CarouselVisualStatesSupportNestedUpdatesFromVisibleViewsHandlers(bool items2)
+		{
+			var items = CreateVisualStateItems(observable: false);
+
+			await RunWithVisualStateCarousel(items2, loop: false, items, async (carousel, collectionView, updateVisualStates) =>
+			{
+				await AssertVisualStatesEventually(carousel, collectionView, items, 0);
+
+				int nestedUpdates = 0;
+				void OnVisibleViewsChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+				{
+					nestedUpdates++;
+					updateVisualStates();
+				}
+
+				carousel.VisibleViews.CollectionChanged += OnVisibleViewsChanged;
+				try
+				{
+					foreach (var position in new[] { 2, 4, 1 })
+					{
+						carousel.Position = position;
+						await AssertVisualStatesEventually(carousel, collectionView, items, position);
+					}
+
+					carousel.VisibleViews.Clear();
+					updateVisualStates();
+				}
+				finally
+				{
+					carousel.VisibleViews.CollectionChanged -= OnVisibleViewsChanged;
+				}
+
+				Assert.True(nestedUpdates > 0);
+				Assert.Null(GetVisualStateMismatch(carousel, collectionView, items));
+			});
+		}
+
+		// UpdateVisualStates runs on every scroll-driven layout pass. Apart from the VisibleCells array it has to read,
+		// it must not allocate (it used to allocate a List and an NSIndexPath per visible cell on every pass).
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task CarouselUpdateVisualStatesOnlyAllocatesTheVisibleCellsArray(bool items2, bool observable)
+		{
+			var items = CreateVisualStateItems(observable);
+
+			await RunWithVisualStateCarousel(items2, loop: false, items, async (carousel, collectionView, updateVisualStates) =>
+			{
+				carousel.Position = 1;
+				await AssertVisualStatesEventually(carousel, collectionView, items, 1);
+				Assert.True(collectionView.VisibleCells.Length >= 2, "More than one item should be visible.");
+
+				updateVisualStates();
+				long visibleCellsBytes = MinAllocatedBytes(() => _ = collectionView.VisibleCells);
+				long updateBytes = MinAllocatedBytes(updateVisualStates);
+
+				Assert.True(updateBytes <= visibleCellsBytes,
+					$"100 UpdateVisualStates calls allocated {updateBytes} bytes; reading VisibleCells 100 times allocates {visibleCellsBytes} bytes.");
+				Assert.Null(GetVisualStateMismatch(carousel, collectionView, items));
+				GC.KeepAlive(carousel);
+			});
+
+			static long MinAllocatedBytes(Action action)
+			{
+				long min = long.MaxValue;
+				for (int attempt = 0; attempt < 5; attempt++)
+				{
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+					{
+						action();
+					}
+					min = Math.Min(min, GC.GetAllocatedBytesForCurrentThread() - before);
+				}
+				return min;
+			}
+		}
+
+		// "A" appears twice so that equal items are covered.
+		static IList<string> CreateVisualStateItems(bool observable)
+		{
+			var items = new[] { "A", "B", "A", "C", "D" };
+			return observable ? new ObservableCollection<string>(items) : new List<string>(items);
+		}
+
+		async Task RunWithVisualStateCarousel(bool items2, bool loop, IList<string> items, Func<CarouselView, UICollectionView, Action, Task> test)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					if (items2)
+					{
+						handlers.AddHandler<CarouselView, CarouselViewHandler2>();
+					}
+					else
+					{
+						handlers.AddHandler<CarouselView, Microsoft.Maui.Controls.Handlers.Items.CarouselViewHandler>();
+					}
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var carousel = new CarouselView
+			{
+				Loop = loop,
+				HeightRequest = 200,
+				WidthRequest = 300,
+				// Peeking keeps the previous and next items visible next to the current one.
+				PeekAreaInsets = new Thickness(60, 0),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					var group = new VisualStateGroup { Name = "CommonStates" };
+					group.States.Add(new VisualState { Name = CarouselView.CurrentItemVisualState });
+					group.States.Add(new VisualState { Name = CarouselView.PreviousItemVisualState });
+					group.States.Add(new VisualState { Name = CarouselView.NextItemVisualState });
+					group.States.Add(new VisualState { Name = CarouselView.DefaultItemVisualState });
+					VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList { group });
+					return label;
+				})
+			};
+
+			if (items2)
+			{
+				await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, handler =>
+				{
+					var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+					return RunAndSettle(test(carousel, controller.CollectionView, controller.UpdateVisualStates));
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<Microsoft.Maui.Controls.Handlers.Items.CarouselViewHandler>(carousel, handler =>
+				{
+					var controller = Assert.IsType<Microsoft.Maui.Controls.Handlers.Items.CarouselViewController>(handler.Controller);
+					return RunAndSettle(test(carousel, controller.CollectionView, controller.UpdateVisualStates));
+				});
+			}
+		}
+
+		// Position changes queue delayed scroll corrections; let them run before the handler's MauiContext is disposed.
+		static async Task RunAndSettle(Task test)
+		{
+			try
+			{
+				await test;
+			}
+			finally
+			{
+				await Task.Delay(1000);
+			}
+		}
+
+		static async Task AssertVisualStatesEventually(CarouselView carousel, UICollectionView collectionView, IList<string> items, int position)
+		{
+			string mismatch = null;
+			await AssertEventually(() =>
+			{
+				// Let UIKit run a layout pass, as it does on every scroll frame.
+				LayoutCollectionView(collectionView);
+				mismatch = carousel.Position == position ? GetVisualStateMismatch(carousel, collectionView, items) : $"Position is {carousel.Position}";
+				return mismatch is null;
+			}, timeout: 5000, message: $"Visual states did not settle at Position {position}: {mismatch}");
+		}
+
+		static void LayoutCollectionView(UICollectionView collectionView)
+		{
+			collectionView.SetNeedsLayout();
+			collectionView.LayoutIfNeeded();
+		}
+
+		static string GetVisualStateMismatch(CarouselView carousel, UICollectionView collectionView, IList<string> items)
+		{
+			var visibleViews = new List<View>();
+			foreach (var cell in collectionView.VisibleCells)
+			{
+				var view = ((cell as TemplatedCell2)?.PlatformHandler ?? (cell as Microsoft.Maui.Controls.Handlers.Items.TemplatedCell)?.PlatformHandler)?.VirtualView as View;
+				if (view is null)
+				{
+					return "A visible cell has no view.";
+				}
+
+				visibleViews.Add(view);
+
+				var index = items.IndexOf((string)view.BindingContext);
+				var position = carousel.Position;
+				var expected = index == position ? CarouselView.CurrentItemVisualState
+					: index == position - 1 ? CarouselView.PreviousItemVisualState
+					: index == position + 1 ? CarouselView.NextItemVisualState
+					: CarouselView.DefaultItemVisualState;
+				var actual = GetCarouselVisualState(view);
+				if (actual != expected)
+				{
+					return $"'{view.BindingContext}' (first index {index}) is in state {actual ?? "<none>"}, expected {expected}.";
+				}
+			}
+
+			if (visibleViews.Count < 2)
+			{
+				return $"Only {visibleViews.Count} cell(s) are visible.";
+			}
+
+			if (carousel.VisibleViews.Count != visibleViews.Count || !visibleViews.All(carousel.VisibleViews.Contains))
+			{
+				return $"VisibleViews has {carousel.VisibleViews.Count} view(s), which do not match the {visibleViews.Count} visible cells.";
+			}
+
+			return null;
+		}
+
+		static string GetCarouselVisualState(View view) =>
+			VisualStateManager.GetVisualStateGroups(view)[0].CurrentState?.Name;
+#pragma warning restore CS0618
 
 		[Fact(DisplayName = "IsEnabled Updates Native Interaction State On Both Container And CollectionView")]
 		public async Task IsEnabledUpdatesNativeInteractionStateOnBothContainerAndCollectionView()

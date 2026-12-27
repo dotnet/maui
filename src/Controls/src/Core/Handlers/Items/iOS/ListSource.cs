@@ -79,15 +79,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
+			int index = IndexOfItem(item);
+			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(0, index);
+		}
+
+		/// <summary>
+		/// Returns the row <see cref="GetIndexForItem(object)"/> would report, or -1, without allocating an <see cref="NSIndexPath"/>.
+		/// </summary>
+		internal int IndexOfItem(object item)
+		{
 			for (int n = 0; n < _itemsSource.Count; n++)
 			{
 				if (Equals(_itemsSource[n], item))
 				{
-					return NSIndexPath.Create(0, n);
+					return n;
 				}
 			}
 
-			return NSIndexPath.Create(-1, -1);
+			return -1;
 		}
 
 		public object Group(NSIndexPath indexPath)
