@@ -108,7 +108,7 @@ public partial class BlazorWebViewTests
 				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 				gate.Release.SetException(new InvalidOperationException("Host initialization failed."));
 				using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
-				while (!logs.GetEvents().Any(entry => entry.LogLevel == LogLevel.Error && entry.Message.Contains("RenderAppTypeThenStartAsync", StringComparison.Ordinal)))
+				while (!logs.GetEvents().Any(entry => entry.LogLevel == LogLevel.Error && entry.Message.Contains("StartWhenRenderedAsync", StringComparison.Ordinal)))
 					await Task.Delay(20, timeout.Token);
 
 				Assert.False(handler.IsWebViewStarted);
