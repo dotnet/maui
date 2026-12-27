@@ -1,6 +1,5 @@
 ﻿#nullable disable
 using System;
-using System.Linq;
 using Android.Graphics.Drawables;
 using Android.Util;
 using AndroidX.Core.Content;
@@ -11,6 +10,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public abstract class SelectableViewHolder : RecyclerView.ViewHolder, global::Android.Views.View.IOnClickListener
 	{
+		static readonly int[] s_activatedState = [global::Android.Resource.Attribute.StateActivated];
+
 		bool _isSelected;
 		// Whether the item view and its content show _isSelected; see UpdateIsSelected.
 		bool _isSelectionApplied;
@@ -232,8 +233,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var colorDrawable = new ColorDrawable(color.ToPlatform());
 
 				var stateListDrawable = new StateListDrawable();
-				stateListDrawable.AddState(new[] { global::Android.Resource.Attribute.StateActivated }, colorDrawable);
-				stateListDrawable.AddState(StateSet.WildCard.ToArray(), null);
+				stateListDrawable.AddState(s_activatedState, colorDrawable);
+				// Android's wildcard state is an empty state specification.
+				stateListDrawable.AddState(Array.Empty<int>(), null);
 
 				return stateListDrawable;
 			}

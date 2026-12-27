@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
@@ -8,6 +9,7 @@ using Android.Content;
 using Android.Widget;
 using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
+using Java.Interop;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Dispatching;
@@ -4800,6 +4802,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							var state = VisualStateManager.GetVisualStateGroups(holder.View)[0].CurrentState;
 							Assert.Equal(isSelected ? VisualStateManager.CommonStates.Selected : VisualStateManager.CommonStates.Normal, state?.Name);
+							Assert.Equal(isSelected ? Colors.Orange : null, holder.View.BackgroundColor);
 						}
 					}
 				}
@@ -4871,6 +4874,85 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Far fewer rows were created than items were shown, so the checks covered recycled rows.
 				Assert.True(rowsBound.Count < 30, $"Expected recycled rows, but {rowsBound.Count} rows were created");
+			});
+		}
+
+		[Fact]
+		public Task SelectionKeepsAllocationBudget()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int iterations = 100;
+				// Only the selection path runs here, so unrelated bind-path changes do not count against the budget.
+				const int reselectBudget = 216;
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "Selected", "Unselected" },
+					SelectionMode = SelectionMode.Single,
+					SelectedItem = "Selected"
+				};
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				var adapter = recycler.GetAdapter();
+				var holder = (SelectableViewHolder)LayoutAndGetViewHolder(recycler);
+
+				double Measure(string scenario, Action prepare, Action operation)
+				{
+					for (var i = 0; i < iterations; i++)
+					{
+						prepare();
+						operation();
+					}
+
+					long minAllocated = long.MaxValue;
+					for (var sample = 0; sample < 3; sample++)
+					{
+						long allocated = 0;
+						long refs = 0;
+						for (var i = 0; i < iterations; i++)
+						{
+							prepare();
+							var refsBefore = JniRuntime.CurrentRuntime.GlobalReferenceCount;
+							var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+							operation();
+							allocated += GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+							refs += JniRuntime.CurrentRuntime.GlobalReferenceCount - refsBefore;
+						}
+
+						minAllocated = Math.Min(minAllocated, allocated);
+						global::Android.Util.Log.Info("SelectionAllocations", $"{scenario}: {allocated / (double)iterations} B/op; {refs / (double)iterations} net JNI global refs/op");
+					}
+
+					return minAllocated / (double)iterations;
+				}
+
+				try
+				{
+					Assert.True(holder.IsSelected);
+					holder.UpdateIsSelected(false);
+					Assert.False(holder.ItemView.Activated);
+					Assert.Null(holder.ItemView.Background);
+					holder.UpdateIsSelected(true);
+					Assert.True(holder.ItemView.Activated);
+					var background = Assert.IsType<global::Android.Graphics.Drawables.StateListDrawable>(holder.ItemView.Background);
+					Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(background.Current);
+
+					var bytesPerReselect = Measure("deselect/reselect", static () => { }, () =>
+					{
+						holder.UpdateIsSelected(false);
+						holder.UpdateIsSelected(true);
+					});
+					Measure("bind selected", () => adapter.OnBindViewHolder(holder, 1), () => adapter.OnBindViewHolder(holder, 0));
+					Assert.True(holder.IsSelected);
+					Assert.NotNull(holder.ItemView.Background);
+					Assert.True(bytesPerReselect <= reselectBudget, $"Deselecting and reselecting a row allocated {bytesPerReselect} B/op.");
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
