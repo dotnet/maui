@@ -76,6 +76,8 @@ namespace Microsoft.Maui.Controls
 
 		IList<Element> _internalChildren;
 
+		internal bool IsPropagatingBindingContext { get; private set; }
+
 		/// <summary>Gets or sets a value that allows the automation framework to find and interact with this element.</summary>
 		/// <value>A value that the automation framework can use to find and interact with this element.</value>
 		/// <remarks>This value may only be set once on an element.</remarks>
@@ -627,21 +629,30 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Implementors must call the base method.</remarks>
 		protected override void OnBindingContextChanged()
 		{
-			var logicalChildren = LogicalChildrenInternal;
-			if (logicalChildren.Count > 0)
+			var wasPropagating = IsPropagatingBindingContext;
+			IsPropagatingBindingContext = true;
+			try
 			{
-				this.PropagateBindingContext(LogicalChildrenInternal, SetLogicalChildBindingContext);
-			}
-
-			if (_bindableResources is not null)
-			{
-				foreach (BindableObject item in _bindableResources)
+				var logicalChildren = LogicalChildrenInternal;
+				if (logicalChildren.Count > 0)
 				{
-					SetInheritedBindingContext(item, BindingContext);
+					this.PropagateBindingContext(logicalChildren, SetLogicalChildBindingContext);
+				}
+
+				if (_bindableResources is not null)
+				{
+					foreach (BindableObject item in _bindableResources)
+					{
+						SetInheritedBindingContext(item, BindingContext);
+					}
 				}
 			}
+			finally
+			{
+				IsPropagatingBindingContext = wasPropagating;
+			}
 
-			if (this is Maui.ILayout)
+			if (!wasPropagating && this is Maui.ILayout)
 				RadioButtonGroup.OnLayoutBindingContextPropagated(this);
 
 			base.OnBindingContextChanged();
