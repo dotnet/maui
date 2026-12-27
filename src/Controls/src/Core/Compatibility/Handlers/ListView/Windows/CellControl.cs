@@ -49,6 +49,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		WBrush _defaultOnColor;
 
 		IList<MenuItem> _contextActions;
+		RightTappedEventHandler _rightTappedHandler;
+		FrameworkElement _contextMenuContent;
+		bool _isUnloaded;
 		Microsoft.UI.Xaml.DataTemplate _currentTemplate;
 		bool _isListViewRealized;
 		object _newValue;
@@ -70,6 +73,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnLoaded(object sender, RoutedEventArgs e)
 		{
+			_isUnloaded = false;
 			if (Cell == null)
 				return;
 
@@ -77,12 +81,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
 			Cell.PropertyChanged += _propertyChangedHandler;
+			SetupContextMenu();
 			UpdateHeight();
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
 		{
-			if (IsLoaded || Cell == null)
+			if (IsLoaded)
+				return;
+
+			_isUnloaded = true;
+			ClearContextMenu();
+			if (Cell == null)
 				return;
 
 			Cell.SendDisappearing();
@@ -308,6 +318,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnContextActionsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (!ReferenceEquals(sender, _contextActions))
+				return;
+
 			var flyout = GetAttachedFlyout();
 			if (flyout != null)
 			{
@@ -367,9 +380,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var flyout = new WMenuFlyout();
 				SetupMenuItems(flyout);
 
-				((INotifyCollectionChanged)Cell.ContextActions).CollectionChanged += OnContextActionsChanged;
-
-				_contextActions = Cell.ContextActions;
+				if (_contextActions == null)
+				{
+					_contextActions = Cell.ContextActions;
+					((INotifyCollectionChanged)_contextActions).CollectionChanged += OnContextActionsChanged;
+				}
 				WFlyoutBase.SetAttachedFlyout(CellContent, flyout);
 			}
 
@@ -504,6 +519,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newCell.PropertyChanged -= _propertyChangedHandler;
 				newCell.PropertyChanged += _propertyChangedHandler;
 			}
+			else
+			{
+				ClearContextMenu();
+			}
 
 			UpdateHeight();
 		}
@@ -511,23 +530,55 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetupContextMenu()
 		{
-			if (CellContent == null || Cell == null)
-				return;
-
-			if (!Cell.HasContextActions)
+			if (_isUnloaded || Cell?.HasContextActions != true)
 			{
-				CellContent.RightTapped -= OnCellContentRightTapped;
-				if (_contextActions != null)
-				{
-					((INotifyCollectionChanged)_contextActions).CollectionChanged -= OnContextActionsChanged;
-					_contextActions = null;
-				}
-
-				WFlyoutBase.SetAttachedFlyout(CellContent, null);
+				ClearContextMenu();
 				return;
 			}
 
-			CellContent.RightTapped += OnCellContentRightTapped;
+			if (_rightTappedHandler == null)
+			{
+				_rightTappedHandler = OnCellContentRightTapped;
+				RegisterPropertyChangedCallback(ContentProperty, OnContentPropertyChanged);
+			}
+
+			if (Content is not FrameworkElement content)
+				return;
+
+			if (_contextMenuContent != content)
+			{
+				content.RightTapped += _rightTappedHandler;
+				_contextMenuContent = content;
+			}
+
+			if (_contextActions != null && !ReferenceEquals(_contextActions, Cell.ContextActionsIfCreated))
+				ClearContextFlyout();
+		}
+
+		void OnContentPropertyChanged(DependencyObject sender, DependencyProperty property)
+		{
+			ClearContextMenu();
+			SetupContextMenu();
+		}
+
+		void ClearContextMenu()
+		{
+			if (_contextMenuContent == null)
+				return;
+
+			_contextMenuContent.RightTapped -= _rightTappedHandler;
+			ClearContextFlyout();
+			_contextMenuContent = null;
+		}
+
+		void ClearContextFlyout()
+		{
+			if (_contextActions == null)
+				return;
+
+			((INotifyCollectionChanged)_contextActions).CollectionChanged -= OnContextActionsChanged;
+			_contextActions = null;
+			WFlyoutBase.SetAttachedFlyout(_contextMenuContent, null);
 		}
 
 		void SetupMenuItems(WMenuFlyout flyout)
