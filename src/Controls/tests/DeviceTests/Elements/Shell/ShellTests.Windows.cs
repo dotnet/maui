@@ -362,7 +362,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task ReturningToRetainedTabBarRecreatesServicePage()
 		{
 			SetupBuilder(builder => builder.Services.AddTransient<ContentPage>());
-			var content = new ShellContent { ContentTemplate = new DataTemplate(typeof(ContentPage)) };
+			var content = new ShellContent { ContentTemplate = new Controls.DataTemplate(typeof(ContentPage)) };
 			var original = new TabBar { Items = { new Tab { Items = { content } } } };
 			var pending = new TabBar();
 			var shell = await CreateShellAsync(shell => shell.Items.Add(original));
