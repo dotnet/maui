@@ -171,7 +171,7 @@ stages:
                   platform: ios
                   skipProvisioning: ${{ parameters.skipProvisioning }}
 
-- ${{ if and(containsValue(parameters.selectedPlatforms, 'windows'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(replace(join('', parameters.selectedCategories), 'Material3', ''), 'WebView', ''), '')), contains(join(',', parameters.selectedCategories), 'windows:'))) }}:
+- ${{ if and(containsValue(parameters.selectedPlatforms, 'windows'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(join('', parameters.selectedCategories), 'Material3', ''), '')), contains(join(',', parameters.selectedCategories), 'windows:'))) }}:
   - stage: build_ui_tests_windows
     displayName: Build UITests Windows Sample App
     dependsOn: []
@@ -501,7 +501,7 @@ stages:
                         headless: ${{ parameters.headless }}
                         skipProvisioning: ${{ parameters.skipProvisioning }}
 
-- ${{ if and(containsValue(parameters.selectedPlatforms, 'windows'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(replace(join('', parameters.selectedCategories), 'Material3', ''), 'WebView', ''), '')), contains(join(',', parameters.selectedCategories), 'windows:'))) }}:
+- ${{ if and(containsValue(parameters.selectedPlatforms, 'windows'), or(eq(length(parameters.selectedCategories), 0), and(not(contains(join(',', parameters.selectedCategories), ':')), ne(replace(join('', parameters.selectedCategories), 'Material3', ''), '')), contains(join(',', parameters.selectedCategories), 'windows:'))) }}:
   - stage: winui_ui_tests
     displayName: WinUI UITests
     dependsOn: build_ui_tests_windows
@@ -511,16 +511,13 @@ stages:
               - job: winui_ui_tests_${{ project.name }}
                 strategy:
                   matrix:
-                    # WebView is excluded on Windows: Appium driver cannot attach to WebView2
-                    # (appium/appium#22217 / dotnet/maui#35334). Remove this filter once fixed.
                     ${{ each categoryGroup in parameters.categoryGroupsToTest }}:
                       ${{ if eq(length(parameters.selectedCategories), 0) }}:
-                        ${{ if ne(categoryGroup, 'WebView') }}:
-                          ${{ categoryGroup }}:
-                            CATEGORYGROUP: ${{ categoryGroup }}
+                        ${{ categoryGroup }}:
+                          CATEGORYGROUP: ${{ categoryGroup }}
                       ${{ else }}:
                         ${{ each category in split(categoryGroup, ',') }}:
-                          ${{ if and(ne(category, 'WebView'), or(containsValue(parameters.selectedCategories, category), containsValue(parameters.selectedCategories, format('windows:{0}', category)), and(startsWith(category, 'CollectionView'), containsValue(parameters.selectedCategories, 'CollectionView')), and(startsWith(category, 'Shell'), containsValue(parameters.selectedCategories, 'Shell')))) }}:
+                          ${{ if or(containsValue(parameters.selectedCategories, category), containsValue(parameters.selectedCategories, format('windows:{0}', category)), and(startsWith(category, 'CollectionView'), containsValue(parameters.selectedCategories, 'CollectionView')), and(startsWith(category, 'Shell'), containsValue(parameters.selectedCategories, 'Shell'))) }}:
                             ${{ category }}:
                               CATEGORYGROUP: ${{ category }}
                 timeoutInMinutes: ${{ parameters.timeoutInMinutes }} # how long to run the job before automatically cancelling

@@ -176,6 +176,11 @@
     <!-- Appium -->
     <AppiumVersion>2.17.1</AppiumVersion>
     <AppiumWindowsDriverVersion>3.1.1</AppiumWindowsDriverVersion>
+    <AppiumWinCoreServerVersion>3.9.1</AppiumWinCoreServerVersion>
+    <AppiumWinCoreDriverVersion>3.3.2</AppiumWinCoreDriverVersion>
+    <AppiumWindowsNodeVersion>24.24.0</AppiumWindowsNodeVersion>
+    <AppiumWindowsNodeX64Sha256>97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc</AppiumWindowsNodeX64Sha256>
+    <AppiumWindowsNodeArm64Sha256>e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f</AppiumWindowsNodeArm64Sha256>
     <AppiumXCUITestDriverVersion>7.32.0</AppiumXCUITestDriverVersion>
     <AppiumMac2DriverVersion>1.20.3</AppiumMac2DriverVersion>
     <AppiumUIAutomator2DriverVersion>4.2.1</AppiumUIAutomator2DriverVersion>
