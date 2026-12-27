@@ -1329,6 +1329,18 @@ public class PlatformInterop {
     }
 
     /**
+     * Writes the current window bounds to result as left, top, right and bottom, without
+     * exposing the Rect to .NET.
+     */
+    public static void getCurrentWindowBounds(@NonNull Activity activity, @NonNull int[] result) {
+        Rect bounds = getCurrentWindowMetrics(activity);
+        result[0] = bounds.left;
+        result[1] = bounds.top;
+        result[2] = bounds.right;
+        result[3] = bounds.bottom;
+    }
+
+    /**
      * Gets font metrics based on the given context and default font size
      * @param context
      * @param defaultFontSize
