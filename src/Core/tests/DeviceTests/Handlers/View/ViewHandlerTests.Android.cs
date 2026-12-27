@@ -9,6 +9,7 @@ using AndroidX.Core.View;
 using AndroidX.Core.View.Accessibility;
 using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
@@ -19,6 +20,19 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ViewHandlerTests
 	{
+		[Fact]
+		public Task PlatformArrangeSkipsDisposedView()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<StubBaseHandler>(new StubBase());
+				handler.PlatformView.Dispose();
+				Assert.Equal(IntPtr.Zero, handler.PlatformView.Handle);
+
+				handler.PlatformArrange(new Rect(0, 0, 100, 100));
+			});
+		}
+
 		[Fact]
 		public async Task SemanticsShareOneDelegateThatReadsEachViewsCurrentValues()
 		{
