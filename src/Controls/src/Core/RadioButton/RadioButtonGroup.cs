@@ -24,6 +24,9 @@ namespace Microsoft.Maui.Controls
 				controller.OnLayoutBindingContextPropagated();
 		}
 
+		internal static bool IsRadioSelectionBinding(BindableObject target, BindableProperty property) =>
+			target is RadioButton && (property == RadioButton.IsCheckedProperty || property == RadioButton.ValueProperty);
+
 		/// <summary>Bindable property for attached property <c>GroupName</c>.</summary>
 		public static readonly BindableProperty GroupNameProperty =
 			BindableProperty.Create("GroupName", typeof(string), typeof(Maui.ILayout), null,

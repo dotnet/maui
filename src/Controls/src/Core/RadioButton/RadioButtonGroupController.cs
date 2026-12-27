@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls
 
 			// Don't publish a check from an incoming binding, but honor choices made by child event handlers.
 			if (_reconcileAfterBindingContextPropagation &&
-				(_layout.IsApplyingBindingContext || radioButton.IsApplyingBindingContext))
+				(_layout.IsApplyingBindingContext || radioButton.IsApplyingBindingContext || _layout.IsRefreshingAncestorBindings))
 			{
 				return;
 			}

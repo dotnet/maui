@@ -77,6 +77,7 @@ namespace Microsoft.Maui.Controls
 		IList<Element> _internalChildren;
 
 		internal bool IsPropagatingBindingContext { get; private set; }
+		internal bool IsRefreshingAncestorBindings { get; private set; }
 
 		/// <summary>Gets or sets a value that allows the automation framework to find and interact with this element.</summary>
 		/// <value>A value that the automation framework can use to find and interact with this element.</value>
@@ -646,6 +647,21 @@ namespace Microsoft.Maui.Controls
 						SetInheritedBindingContext(item, BindingContext);
 					}
 				}
+
+				// Refresh radio selection bindings before reconciling the group or notifying app handlers.
+				if (AncestorBindingContextChanged is { } refreshBindings)
+				{
+					var wasRefreshing = IsRefreshingAncestorBindings;
+					IsRefreshingAncestorBindings = true;
+					try
+					{
+						refreshBindings(this, EventArgs.Empty);
+					}
+					finally
+					{
+						IsRefreshingAncestorBindings = wasRefreshing;
+					}
+				}
 			}
 			finally
 			{
@@ -995,6 +1011,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal event EventHandler ParentSet;
+		internal event EventHandler AncestorBindingContextChanged;
 
 		internal virtual void SetChildInheritedBindingContext(Element child, object context)
 		{
