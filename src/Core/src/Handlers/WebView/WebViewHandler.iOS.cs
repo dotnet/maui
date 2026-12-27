@@ -500,7 +500,7 @@ namespace Microsoft.Maui.Handlers
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
-				// Do not delete a native spelling that the managed jar cannot represent separately.
+				// Do not delete a native name spelling that the managed jar cannot represent separately.
 				if (FindManagedCookie(cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
 					continue;
 
@@ -586,9 +586,10 @@ namespace Microsoft.Maui.Handlers
 			return null;
 		}
 
+		// WebKit's leading dot distinguishes a domain cookie from a host-only cookie.
 		static bool CookieIdentityMatches(Cookie cookie, NativeCookieEntry nativeCookie, StringComparison nameComparison) =>
 			string.Equals(cookie.Name, nativeCookie.Name, nameComparison) &&
-			cookie.Domain.AsSpan().TrimStart('.').Equals(nativeCookie.Domain.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
+			string.Equals(cookie.Domain, nativeCookie.Domain, StringComparison.OrdinalIgnoreCase) &&
 			string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal);
 
 		static DateTime GetCookieExpiration(NSHttpCookie cookie) =>

@@ -74,6 +74,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AppleResponseCookieKeepsHostOnlyScopeWhenDomainCookieIsGone()
+		{
+			SetupBuilder();
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var uri = new Uri($"https://{domain}/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("scope", "domain", "/", $".{domain}"));
+			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var hostOnly = new NSHttpCookie(new Cookie("scope", "host", "/", domain));
+				await store.SetCookieAsync(hostOnly);
+				try
+				{
+					Assert.Contains(await store.GetAllCookiesAsync(), cookie => cookie.Name == "scope" && cookie.Domain == domain);
+					await handler.SyncPlatformCookiesToVirtualViewAsync(uri.AbsoluteUri);
+
+					var managedCookies = jar.GetCookies(uri);
+					Assert.Single(managedCookies);
+					var managed = managedCookies[0];
+					Assert.Equal("host", managed.Value);
+					Assert.Equal(domain, managed.Domain);
+					Assert.Empty(jar.GetCookies(new Uri($"https://child.{domain}/")));
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(hostOnly);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ClearingSourceUrlDoesNotCancelAcceptedLink()
 		{
 			SetupBuilder();
