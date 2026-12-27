@@ -175,14 +175,15 @@ namespace Microsoft.Maui.Handlers
 		void NavigationSucceeded(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
 		{
 			var uri = sender.Source;
+			var view = VirtualView;
+			var platformView = PlatformView;
 
 			if (uri is not null)
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Success);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Success).FireAndForget(this);
 
-			if (VirtualView is null)
-				return;
-
-			PlatformView?.UpdateCanGoBackForward(VirtualView);
+			if (_canSyncCookies && view is not null && ReferenceEquals(VirtualView, view) &&
+				ReferenceEquals(PlatformView, platformView))
+				platformView?.UpdateCanGoBackForward(view);
 		}
 
 		void NavigationFailed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -190,7 +191,7 @@ namespace Microsoft.Maui.Handlers
 			var uri = sender.Source;
 
 			if (!string.IsNullOrEmpty(uri))
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Failure);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Failure).FireAndForget(this);
 		}
 
 		// ProcessFailed is raised when a WebView process ends unexpectedly or becomes unresponsive.
@@ -199,17 +200,36 @@ namespace Microsoft.Maui.Handlers
 			SendProcessFailed(args);
 		}
 
-		async void SendNavigated(string url, WebNavigationEvent evnt, WebNavigationResult result)
+		internal async Task SendNavigatedAsync(string url, WebNavigationEvent evnt, WebNavigationResult result)
 		{
-			if (VirtualView is not null)
-			{
-				await SyncPlatformCookiesToVirtualView(url);
+			IElementHandler handler = this;
+			if (!_canSyncCookies || handler.VirtualView is not IWebView view ||
+				handler.PlatformView is not WebView2 { CoreWebView2: { } core } platformView)
+				return;
 
-				VirtualView.Navigated(evnt, url, result);
-				PlatformView?.UpdateCanGoBackForward(VirtualView);
+			var cancellationToken = view.Cookies is null ? CancellationToken.None : (_cookieSyncLifetime ??= new()).Token;
+			bool OwnsAttachment() => !cancellationToken.IsCancellationRequested && _canSyncCookies &&
+				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
+				ReferenceEquals(platformView.CoreWebView2, core);
+
+			try
+			{
+				await SyncPlatformCookiesToVirtualView(url, view, core, cancellationToken, OwnsAttachment);
+			}
+			catch (OperationCanceledException ex) when (ex.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+			{
+				return;
 			}
 
-			CurrentNavigationEvent = WebNavigationEvent.NewPage;
+			if (!OwnsAttachment())
+				return;
+
+			view.Navigated(evnt, url, result);
+			if (OwnsAttachment())
+			{
+				platformView.UpdateCanGoBackForward(view);
+				CurrentNavigationEvent = WebNavigationEvent.NewPage;
+			}
 		}
 
 		void SendProcessFailed(CoreWebView2ProcessFailedEventArgs args)
@@ -217,9 +237,10 @@ namespace Microsoft.Maui.Handlers
 			VirtualView?.ProcessTerminated(new WebProcessTerminatedEventArgs(PlatformView.CoreWebView2, args));
 		}
 
-		async Task SyncPlatformCookiesToVirtualView(string url)
+		async Task SyncPlatformCookiesToVirtualView(string url, IWebView view, CoreWebView2 core,
+			CancellationToken cancellationToken, Func<bool> ownsAttachment)
 		{
-			var myCookieJar = VirtualView.Cookies;
+			var myCookieJar = view.Cookies;
 
 			if (myCookieJar is null)
 				return;
@@ -230,22 +251,25 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			var platformCookies = await core.CookieManager.GetCookiesAsync(uri.AbsoluteUri).AsTask().WaitAsync(cancellationToken);
+			if (!ownsAttachment())
+				return;
 
-			var platformCookies = await PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(uri.AbsoluteUri);
-
-			foreach (Cookie cookie in cookies)
+			if (ReferenceEquals(view.Cookies, myCookieJar))
 			{
-				var httpCookie = platformCookies
-					.FirstOrDefault(x => x.Name == cookie.Name);
+				foreach (Cookie cookie in cookies)
+				{
+					var httpCookie = platformCookies
+						.FirstOrDefault(x => x.Name == cookie.Name);
 
-				if (httpCookie is null)
-					cookie.Expired = true;
-				else
-					cookie.Value = httpCookie.Value;
+					if (httpCookie is null)
+						cookie.Expired = true;
+					else
+						cookie.Value = httpCookie.Value;
+				}
 			}
 
-			await SyncPlatformCookies(url);
+			await SyncPlatformCookies(url, ownsAttachment);
 		}
 
 		internal async Task SyncPlatformCookies(string url, Func<bool>? isCurrentLoad = null)
@@ -324,11 +348,6 @@ namespace Microsoft.Maui.Handlers
 							Secure = cookie.IsSecure,
 						}.ToString());
 			}
-		}
-
-		Task<IReadOnlyList<CoreWebView2Cookie>> GetCookiesFromPlatformStore(string url)
-		{
-			return PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url).AsTask();
 		}
 
 		static Uri? CreateUriForCookies(string url)

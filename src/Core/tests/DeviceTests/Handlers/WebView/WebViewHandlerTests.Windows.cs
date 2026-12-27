@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,34 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("https://example.com/index.html", false)]    // external host
 		public void IsLocalAppDirUrlClassifiesCorrectly(string url, bool expected) =>
 			Assert.Equal(expected, MauiWebView.IsLocalAppDirUrl(url));
+
+		[Fact]
+		public async Task DisconnectCancelsPendingNavigatedNotification()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string url = "https://example.test/";
+				var webView = new WebViewStub { Cookies = new CookieContainer() };
+				var handler = CreateHandler(webView);
+				await AttachAndRun(webView, async _ =>
+				{
+					await handler.PlatformView.EnsureCoreWebView2Async();
+					var notifications = 0;
+					webView.NavigatedDelegate = (_, _, _) => notifications++;
+
+					await handler.SendNavigatedAsync(url, WebNavigationEvent.NewPage, WebNavigationResult.Success)
+						.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Equal(1, notifications);
+
+					var pending = handler.SendNavigatedAsync(url, WebNavigationEvent.NewPage, WebNavigationResult.Success);
+					Assert.False(pending.IsCompleted);
+					((IElementHandler)handler).DisconnectHandler();
+
+					await pending.WaitAsync(TimeSpan.FromSeconds(10));
+					Assert.Equal(1, notifications);
+				});
+			});
+		}
 
 		[Fact]
 		public async Task SourceReplacementDuringInitializationWins()
