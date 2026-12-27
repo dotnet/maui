@@ -21,6 +21,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected float PreviousHorizontalOffset, PreviousVerticalOffset;
 
+		// Only known delegators without visible-item overrides can skip the virtual hooks.
+		internal virtual bool CanSkipVisibleItems => GetType() == typeof(ItemsViewDelegator<TItemsView, TViewController>);
+
 		public ItemsViewDelegator(ItemsViewLayout itemsViewLayout, TViewController itemsViewController)
 		{
 			ItemsViewLayout = itemsViewLayout;
@@ -35,22 +38,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void Scrolled(UIScrollView scrollView)
 		{
+			if (TrackScrollWithoutVisibleItems(scrollView))
+				return;
+
 			var (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex) = GetVisibleItemsIndex();
 
 			var contentInset = scrollView.ContentInset;
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
-
-			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
-			{
-				HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
-				VerticalDelta = contentOffsetY - PreviousVerticalOffset,
-				HorizontalOffset = contentOffsetX,
-				VerticalOffset = contentOffsetY,
-				FirstVisibleItemIndex = firstVisibleItemIndex,
-				CenterItemIndex = centerItemIndex,
-				LastVisibleItemIndex = lastVisibleItemIndex
-			};
 
 			var viewController = ViewController;
 			if (viewController is null)
@@ -58,7 +53,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var itemsView = viewController.ItemsView;
 			var source = viewController.ItemsSource;
-			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			if (itemsView.HasScrolledObservers)
+			{
+				itemsView.SendScrolled(new ItemsViewScrolledEventArgs
+				{
+					HorizontalDelta = contentOffsetX - PreviousHorizontalOffset,
+					VerticalDelta = contentOffsetY - PreviousVerticalOffset,
+					HorizontalOffset = contentOffsetX,
+					VerticalOffset = contentOffsetY,
+					FirstVisibleItemIndex = firstVisibleItemIndex,
+					CenterItemIndex = centerItemIndex,
+					LastVisibleItemIndex = lastVisibleItemIndex
+				});
+			}
 
 			PreviousHorizontalOffset = (float)contentOffsetX;
 			PreviousVerticalOffset = (float)contentOffsetY;
@@ -81,6 +88,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						itemsView.SendRemainingItemsThresholdReached();
 					break;
 			}
+		}
+
+		// Finding the visible items on every scroll is expensive, and only the Scrolled event (its handlers and overrides of
+		// ItemsView.OnScrolled) and the remaining items threshold use them in built-in delegators. When neither does,
+		// Scrolled skips them and only tracks the offsets that the deltas of the next Scrolled event are measured from.
+		bool TrackScrollWithoutVisibleItems(UIScrollView scrollView)
+		{
+			if (!CanSkipVisibleItems
+				|| ViewController is not { ItemsView: { } itemsView } viewController
+				|| itemsView.RemainingItemsThreshold != -1 || itemsView.HasScrolledObservers)
+			{
+				return false;
+			}
+
+			// Scrolled reports offsets of 0 while no item is visible. UIKit's visible index paths are those of its visible
+			// cells, which already have managed peers, unlike the index paths.
+			bool visibleItems = viewController.CollectionView is { } collectionView && collectionView.VisibleCells.Length > 0;
+			var contentInset = scrollView.ContentInset;
+			var contentOffset = scrollView.ContentOffset;
+			PreviousHorizontalOffset = !visibleItems ? 0 : (float)(contentOffset.X + contentInset.Left);
+			PreviousVerticalOffset = !visibleItems ? 0 : (float)(contentOffset.Y + contentInset.Top);
+			return true;
 		}
 
 		public override UIEdgeInsets GetInsetForSection(UICollectionView collectionView, UICollectionViewLayout layout,
