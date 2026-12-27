@@ -87,7 +87,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					var route = NormalizePath(url);
 					var physical = NormalizePath(label);
 					if (!string.Equals(route, physical, StringComparison.OrdinalIgnoreCase))
+					{
+						if (physical.Length == 0 || physical.AsSpan().IndexOfAny(':', '\0') >= 0 || !FileSystemUtils.IsValidRelativePath(physical))
+							throw new InvalidDataException($"Static web asset '{url}' has an invalid physical path.");
+
+						foreach (var segment in physical.Split('/'))
+						{
+							// Windows can normalize away trailing spaces in a path segment.
+							if (segment.AsSpan().TrimEnd(' ') is "..")
+								throw new InvalidDataException($"Static web asset '{url}' has an invalid physical path.");
+						}
+
 						routeToPhysical.TryAdd(route, physical);
+					}
 				}
 			}
 

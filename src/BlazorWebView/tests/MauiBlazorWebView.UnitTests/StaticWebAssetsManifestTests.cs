@@ -183,6 +183,16 @@ namespace Microsoft.Maui.MauiBlazorWebView.UnitTests
 			Assert.Equal("app.css", physical);
 		}
 
+		[Theory]
+		[InlineData("")]
+		[InlineData("C:/asset.css")]
+		[InlineData("css/../asset.css")]
+		[InlineData("css/.. /asset.css")]
+		public void ManifestRejectsInvalidPhysicalPaths(string label)
+		{
+			Assert.Throws<InvalidDataException>(() => Parse(Manifest(Entry("app.abc123.css", ("label", label)))));
+		}
+
 		[Fact]
 		public void ResourceAssetCollectionExposesUrlLabelAndIntegrity()
 		{
