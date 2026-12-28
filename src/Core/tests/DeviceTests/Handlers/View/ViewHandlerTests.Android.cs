@@ -254,6 +254,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ConnectingViewWithoutSemanticsSkipsAccessibilityDelegateLookup()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new StubBase();
+				var handler = CreateHandler<StubBaseHandler, CountingAccessibilityDelegateHandler>(view, MauiContext);
+				var platformView = Assert.IsType<CountingAccessibilityDelegateView>(handler.PlatformView);
+
+				Assert.Equal(0, platformView.AccessibilityDelegateQueries);
+				Assert.Null(ViewCompat.GetAccessibilityDelegate(platformView));
+
+				// Semantics set after the handler is connected still install the delegate.
+				view.Semantics.Description = "Description";
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.IsType<SemanticAccessibilityDelegate>(ViewCompat.GetAccessibilityDelegate(platformView));
+
+				// Clearing semantics after connect still removes the delegate.
+				view.Semantics.Description = null;
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.False(ViewCompat.GetAccessibilityDelegate(platformView) is SemanticAccessibilityDelegate);
+				using (var info = platformView.CreateAccessibilityNodeInfo())
+					Assert.Null(info.ContentDescription);
+
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
+		sealed class CountingAccessibilityDelegateHandler : StubBaseHandler
+		{
+			protected override StubPlatformView CreatePlatformView() =>
+				new CountingAccessibilityDelegateView(MauiContext!);
+		}
+
+		sealed class CountingAccessibilityDelegateView : StubPlatformView
+		{
+			public CountingAccessibilityDelegateView(IMauiContext mauiContext) : base(mauiContext)
+			{
+			}
+
+			public int AccessibilityDelegateQueries { get; private set; }
+
+			public override AView.AccessibilityDelegate? GetAccessibilityDelegate()
+			{
+				AccessibilityDelegateQueries++;
+				return base.GetAccessibilityDelegate();
+			}
+		}
+
 		class InvalidationCountingWrapperView : WrapperView
 		{
 			public InvalidationCountingWrapperView(Context context) : base(context)
