@@ -1653,6 +1653,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(((IShellItemController)tabBar).ShowTabs);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ActiveShellContentRefreshesTabBarWhenDeferredVisibilityEndsWithoutChangingPageValue(bool clearOverride)
+		{
+			var page = new ContentPage();
+			Shell.SetTabBarIsVisible(page, !clearOverride);
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { new ShellContent { Content = new ContentPage() }, content } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			Shell.SetTabBarIsVisible(content, clearOverride);
+			tabBar.CurrentItem = (ShellSection)content.Parent;
+			Assert.Same(page, shell.GetCurrentShellPage());
+			Assert.Equal(clearOverride, ((IShellItemController)tabBar).ShowTabs);
+
+			var updates = new List<bool>();
+			tabBar.Handler = new TabBarVisibilityHandler(updates);
+			if (clearOverride)
+				content.ClearValue(Shell.TabBarIsVisibleProperty);
+			else
+				Shell.SetTabBarIsVisible(content, true);
+
+			Assert.Equal(new[] { !clearOverride }, updates);
+			Assert.Equal(!clearOverride, Shell.GetTabBarIsVisible(page));
+		}
+
 		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub
 		{
 			public override void UpdateValue(string property)

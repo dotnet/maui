@@ -298,10 +298,14 @@ namespace Microsoft.Maui.Controls
 						}
 						else
 						{
+							var wasDeferred = shellContent.HasDeferredTabBarVisibility;
 							shellContent.HasDeferredTabBarVisibility = false;
 							var shellContentValue = Shell.GetTabBarIsVisible(shellContent);
-							if (shellContentValue != Shell.GetTabBarIsVisible(page))
+							if ((!wasDeferred || shellContent.IsSet(Shell.TabBarIsVisibleProperty)) &&
+								shellContentValue != Shell.GetTabBarIsVisible(page))
 								Shell.SetTabBarIsVisible(page, shellContentValue);
+							else if (wasDeferred)
+								shell.CurrentItem?.Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 						}
 					}
 				}
