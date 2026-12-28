@@ -42,9 +42,9 @@ the scenario and looked at the result yourself.
 - Prefer videos (drag .mp4/.mov files into this box). Use screenshots only when
   a video is not possible.
 - Add a row for every platform you changed or tested.
-- Only for changes with no visual surface (build, pipeline, documentation,
-  test-only or non-UI API work), replace the table with "N/A" and explain why,
-  then include the test command and its output that proves the behavior.
+- There are no exceptions and "N/A" is not accepted. If the change has no UI,
+  capture the observable before and after behavior instead (for example the
+  app, terminal, build or test output).
 -->
 
 | Platform / device | Before | After |

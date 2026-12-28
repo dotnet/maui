@@ -129,7 +129,7 @@ Examples:
 PR description should:
 1. Include the base sections from `.github/PULL_REQUEST_TEMPLATE.md` ("Description of Change", "Issues Fixed" and "Before / After Visual Comparison"). The skill adds additional structured fields (Root cause, Fix, Key insight, etc.) as recommended enhancements for better agent context.
 2. Match the actual implementation
-3. Contain real before/after media (videos preferred, otherwise screenshots) for each affected platform. Flag a missing, empty or placeholder comparison as **blocking**; never generate or describe media yourself. Only PRs with no visual surface (build, pipeline, documentation, test-only or non-UI API work) may use "N/A" with a reason and test output.
+3. Contain real before/after media (videos preferred, otherwise screenshots) for each affected platform. Flag a missing, empty or placeholder comparison as **blocking**; never generate or describe media yourself. There are no exceptions: "N/A" also counts as missing. For changes without UI, the media must show the observable before/after behavior (app, terminal, build or test output).
 
 ```markdown
 ### Description of Change

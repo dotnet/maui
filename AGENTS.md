@@ -39,7 +39,7 @@ Agents must actually run the scenario and capture this evidence themselves.
 Never fabricate, reuse or describe media you did not capture, and never claim
 the issue was reproduced or fixed without it. If you cannot run the affected
 platform, say so in the PR and leave it for a human to supply the comparison;
-do not mark the PR ready until the evidence is present. Only changes with no
-visual surface (build, pipeline, documentation, test-only or non-UI API work)
-may state "N/A" with the reason and the test command plus output instead. See
+do not mark the PR ready until the evidence is present. There are no
+exceptions and "N/A" is not accepted; for a change without UI, capture the
+observable before and after behavior (app, terminal, build or test output). See
 [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md#before--after-visual-evidence-required).

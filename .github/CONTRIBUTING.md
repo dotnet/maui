@@ -83,9 +83,9 @@ pushing generated code you have not looked at.
   possible, provide screenshots.
 - Show every platform you changed or tested, side by side in the template's
   **Before / After Visual Comparison** table.
-- Changes with no visual surface (build, pipeline, documentation, test-only or
-  non-UI API work) must state "N/A" with the reason, and include the test
-  command and output that demonstrates the behavior instead.
+- There are no exceptions, and "N/A" is not accepted. If a change has no UI,
+  capture the observable before and after behavior instead, for example a
+  recording or screenshots of the app, terminal, build or test output.
 
 Please check the "Allow edits from maintainers" checkbox on your pull request. This allows us to quickly make minor fixes and resolve conflicts for you.
 

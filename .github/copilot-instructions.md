@@ -404,8 +404,8 @@ running it, not only generated and pushed.
 - Never fabricate, reuse or describe media you did not capture. If you cannot run the
   affected platform, state that explicitly, ask a human to supply the comparison, and
   keep the PR in draft until it is present.
-- Only changes with no visual surface (build, pipeline, documentation, test-only or
-  non-UI API work) may write "N/A" with the reason, plus the test command and its output.
+- There are no exceptions and "N/A" is not accepted. For a change without UI, capture
+  the observable before and after behavior (app, terminal, build or test output).
 
 
 
