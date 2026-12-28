@@ -12,12 +12,36 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using ABitmap = Android.Graphics.Bitmap;
+using ACanvas = Android.Graphics.Canvas;
+using AColor = Android.Graphics.Color;
 using PaintFlags = Android.Graphics.PaintFlags;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class LabelTests
 	{
+		[Theory]
+		[InlineData(null)]
+		[InlineData(0.5)]
+		[InlineData(0.0)]
+		public Task SingleStopGradientBackgroundRendersUniformly(double? radialRadius) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var stops = new GradientStopCollection { new GradientStop(Colors.Red, 0.4f) };
+				var label = new Label { Background = radialRadius is double radius ? new RadialGradientBrush(stops, radius) : new LinearGradientBrush(stops) };
+				var handler = CreateHandler<LabelHandler>(label);
+				var drawable = Assert.IsType<MauiDrawable>(handler.PlatformView.Background);
+				drawable.SetBounds(0, 0, 40, 40);
+
+				using var bitmap = ABitmap.CreateBitmap(40, 40, ABitmap.Config.Argb8888!);
+				using var canvas = new ACanvas(bitmap);
+				drawable.Draw(canvas);
+
+				Assert.Equal(AColor.Red.ToArgb(), bitmap.GetPixel(10, 10));
+				Assert.Equal(AColor.Red.ToArgb(), bitmap.GetPixel(30, 30));
+			});
+
 		[Fact(DisplayName = "Html Text Initializes Correctly")]
 		public async Task HtmlTextInitializesCorrectly()
 		{
