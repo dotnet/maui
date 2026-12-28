@@ -82,7 +82,7 @@ namespace Microsoft.Maui.UnitTests
 				get
 				{
 					// Access private members:
-					// Dictionary<string, List<Subscription>> eventHandlers = WeakEventManager._eventHandlers;
+					// Dictionary<string, SubscriptionList> eventHandlers = WeakEventManager._eventHandlers;
 					var flags = BindingFlags.NonPublic | BindingFlags.Instance;
 					var eventHandlers = _weakEventManager.GetType().GetField("_eventHandlers", flags)?.GetValue(_weakEventManager) as IDictionary;
 					Assert.NotNull(eventHandlers);
@@ -395,6 +395,43 @@ namespace Microsoft.Maui.UnitTests
 			Assert.Contains(nameof(ThrowingSubscriber.OnEvent), exception.StackTrace, StringComparison.Ordinal);
 			Assert.Equal(1, subscriber.CallCount);
 			GC.KeepAlive(subscriber);
+		}
+
+		[Fact]
+		public void AddingHandlersBoundsCollectedSubscriptions()
+		{
+			var source = new TestEventSource();
+
+			for (int batch = 0; batch < 6; batch++)
+			{
+				var references = SubscribeCollectableHandlers(source);
+				Assert.True(source.EventHandlerCount >= references.Length);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.All(references, reference => Assert.False(reference.IsAlive));
+				Assert.InRange(source.EventHandlerCount, 1, 64);
+			}
+
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] SubscribeCollectableHandlers(TestEventSource source)
+		{
+			var subscribers = new TestSubscriber[16];
+			var references = new WeakReference[subscribers.Length];
+			for (int i = 0; i < subscribers.Length; i++)
+			{
+				subscribers[i] = new TestSubscriber();
+				subscribers[i].Subscribe(source);
+				references[i] = new WeakReference(subscribers[i]);
+			}
+
+			GC.KeepAlive(subscribers);
+			return references;
 		}
 
 		[Fact]
