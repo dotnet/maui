@@ -422,18 +422,20 @@ namespace Microsoft.Maui.Handlers
 			if (!IsCurrentLoad())
 				return;
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: true);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: false);
 			if (!IsCurrentLoad())
 				return;
 
+			// A response can set a cookie for another path on the same host.
+			var managedCookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(cookies, nscookie, StringComparison.Ordinal) is not null)
+				if (FindManagedCookie(managedCookies, nscookie, StringComparison.Ordinal) is not null)
 					continue;
 
 				// CookieContainer cannot hold names that differ only by case. Keep its
 				// existing spelling if that exact cookie still exists in WebKit.
-				var alias = FindManagedCookie(cookies, nscookie, StringComparison.OrdinalIgnoreCase);
+				var alias = FindManagedCookie(managedCookies, nscookie, StringComparison.OrdinalIgnoreCase);
 				if (alias is null || FindNativeCookie(retrieveCurrentWebCookies, alias) is null)
 					ImportCookie(myCookieJar, uri, nscookie);
 			}

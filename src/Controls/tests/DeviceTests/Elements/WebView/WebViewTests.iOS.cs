@@ -231,6 +231,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AppleResponseCookieForAnotherPathSurvivesNextLoad()
+		{
+			SetupBuilder();
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var login = new Uri($"https://{domain}/login");
+			var account = new Uri($"https://{domain}/account");
+			var jar = new CookieContainer();
+			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var session = new NSHttpCookie(new Cookie("session", "signed-in", "/account", domain));
+				Assert.True(await handler.SyncPlatformCookiesAsync(login.AbsoluteUri));
+				await store.SetCookieAsync(session);
+				try
+				{
+					await handler.SyncPlatformCookiesToVirtualViewAsync(login.AbsoluteUri);
+
+					Assert.Null(jar.GetCookies(login)["session"]);
+					Assert.Equal("signed-in", jar.GetCookies(account)["session"]?.Value);
+					Assert.True(await handler.SyncPlatformCookiesAsync(account.AbsoluteUri));
+					Assert.Contains(await store.GetAllCookiesAsync(),
+						cookie => cookie.Domain == domain && cookie.Path == "/account" && cookie.Value == "signed-in");
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(session);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task AppleResponseCookieUpdatesFlagsAndExpiryOnExistingManagedCookie()
 		{
 			SetupBuilder();
