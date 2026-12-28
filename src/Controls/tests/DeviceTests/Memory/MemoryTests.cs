@@ -452,6 +452,52 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 #endif
 
+	[Fact]
+	public async Task CachedEmptyItemsDoNotRetainShellSection()
+	{
+		var (section, items) = await InvokeOnMainThreadAsync(CreateShellSectionWithCachedItems);
+
+		await AssertionExtensions.WaitForGC(section);
+		GC.KeepAlive(items);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Section, IList<ShellContent> Items) CreateShellSectionWithCachedItems()
+	{
+		var section = new ShellSection();
+		var items = section.Items;
+		items.Clear();
+		Assert.Empty(items);
+		return (new WeakReference(section), items);
+	}
+
+	[Fact]
+	public async Task ShellSectionTracksVisibleItemsAfterClearAndCollection()
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var section = new ShellSection();
+			var items = section.Items;
+			items.Clear();
+			await AssertionExtensions.Collect();
+
+			var content = new ShellContent { IsVisible = false };
+			items.Add(content);
+			Assert.Same(section, content.Parent);
+			Assert.Null(section.CurrentItem);
+
+			content.IsVisible = true;
+			Assert.Same(content, section.CurrentItem);
+
+			content.IsVisible = false;
+			Assert.Null(section.CurrentItem);
+
+			items.Remove(content);
+			Assert.Null(content.Parent);
+			GC.KeepAlive(section);
+		});
+	}
+
 	[Theory("Polygon and Polyline Points Replacement Does Not Leak Handler")]
 	[InlineData(typeof(Polygon))]
 	[InlineData(typeof(Polyline))]
