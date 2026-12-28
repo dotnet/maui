@@ -1580,6 +1580,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task PageTabBarIsVisibleWinsOverTabBar(bool tabBarValue)
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			Shell.SetTabBarIsVisible(page, !tabBarValue);
+
+			var tabBar = new TabBar();
+			Shell.SetTabBarIsVisible(tabBar, tabBarValue);
+			tabBar.Items.Add(new ShellContent { Title = "Tab 1", Icon = "red.png", Content = page });
+			tabBar.Items.Add(new ShellContent { Title = "Tab 2", Icon = "red.png", Content = new ContentPage() });
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var shellContext = (IShellContext)shell.Handler;
+				var drawer = GetDrawerLayout(shellContext);
+				var tabBarShown = !tabBarValue;
+
+				await AssertEventually(() =>
+				{
+					var bottomView = drawer.GetFirstChildOfType<BottomNavigationView>();
+					var visible = bottomView is not null && bottomView.Visibility == ViewStates.Visible;
+					return visible == tabBarShown;
+				});
+			});
+		}
+
 		[Fact]
 		public async Task RemovingBottomTabDoesntRecreateMenu()
 		{

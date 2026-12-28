@@ -285,24 +285,28 @@ namespace Microsoft.Maui.Controls
 			// When dynamically updating TabBarIsVisible through ShellContent
 			else if (e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
 			{
-				if (sender is ShellContent shellContent)
+				if (sender is ShellContent shellContent && !shellContent.IsPropagatingFromParent)
 				{
 					var shell = shellContent.FindParentOfType<Shell>();
 					if (shell is not null)
 					{
-						var displayedPage = shell.GetCurrentShellPage();
-
-						// Check whether the displayed page is in the current ShellContent
-						if (displayedPage is not null && shellContent is IShellContentController contentController && contentController.Page == displayedPage)
+						var page = ((IShellContentController)shellContent).Page;
+						if (page is null || page != shell.GetCurrentShellPage())
 						{
-							var shellContentValue = (bool)shellContent.GetValue(Shell.TabBarIsVisibleProperty);
-							var pageValue = (bool)displayedPage.GetValue(Shell.TabBarIsVisibleProperty);
-
-							if (shellContentValue != pageValue)
-							{
-								// Update the value to the page through SetTabBarIsVisible
-								Shell.SetTabBarIsVisible(displayedPage, shellContentValue);
-							}
+							// Record the change without creating or changing an inactive page.
+							shellContent.HasDeferredTabBarVisibility = shellContent.IsSet(Shell.TabBarIsVisibleProperty);
+						}
+						else
+						{
+							shellContent.HasDeferredTabBarVisibility = false;
+							var shellContentValue = Shell.GetTabBarIsVisible(shellContent);
+							// Keep container settings out of pages that did not supply their own override.
+							if (shellContent.IsSet(Shell.TabBarIsVisibleProperty) &&
+								ShellItem.HasTabBarVisibilityOverride(page.GetContext(Shell.TabBarIsVisibleProperty)?.Values.GetSpecificity()) &&
+								shellContentValue != Shell.GetTabBarIsVisible(page))
+								Shell.SetTabBarIsVisible(page, shellContentValue);
+							else
+								shell.CurrentItem?.RefreshTabBarVisibility();
 						}
 					}
 				}

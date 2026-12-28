@@ -138,7 +138,9 @@ namespace Microsoft.Maui.Controls
 
 			var newValue = bpcontext.Values.GetClearedValue(specificity);
 			var changed = !IsSameValue(property, original.Value, newValue);
-			if (changed)
+			var notify = changed || (bpcontext.Values.GetSpecificity() == specificity &&
+				ShouldNotifyTabBarVisibilitySourceChange(property, specificity, bpcontext.Values.GetClearedSpecificity()));
+			if (notify)
 			{
 				property.PropertyChanging?.Invoke(this, original.Value, newValue);
 				NotifyPropertyChanging(property);
@@ -150,7 +152,22 @@ namespace Microsoft.Maui.Controls
 			if (property.CoerceValue != null)
 				property.CoerceValue(this, newValue);
 
-			OnBindablePropertySet(property, original.Value, newValue, changed, changed);
+			OnBindablePropertySet(property, original.Value, newValue, changed, notify);
+		}
+
+		bool ShouldNotifyTabBarVisibilitySourceChange(BindableProperty property, SetterSpecificity from, SetterSpecificity to)
+		{
+			if (from == to)
+				return false;
+
+			// Tab bar visibility can change when an explicit value starts or stops taking precedence.
+			if (this is Page)
+				return property == Shell.TabBarIsVisibleProperty &&
+					ShellItem.HasTabBarVisibilityOverride(from) != ShellItem.HasTabBarVisibilityOverride(to);
+
+			return this is ShellContent { Parent: ShellSection, IsPropagatingFromParent: false } &&
+				(from == SetterSpecificity.DefaultValue || to == SetterSpecificity.DefaultValue) &&
+				property == Shell.TabBarIsVisibleProperty;
 		}
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
@@ -840,14 +857,14 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			bool raiseOnEqual = (attributes & SetValueFlags.RaiseOnEqual) != 0;
-
 			bool clearDynamicResources = (attributes & SetValueFlags.ClearDynamicResource) != 0;
 			// bool clearOneWayBindings = (attributes & SetValueFlags.ClearOneWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
 			bool sameValue = IsSameValue(context.Property, value, original);
-			if (!silent && (!sameValue || raiseOnEqual))
+			bool notify = !silent && (!sameValue || (attributes & SetValueFlags.RaiseOnEqual) != 0 ||
+				ShouldNotifyTabBarVisibilitySourceChange(property, specificityAndValue.Key, specificity));
+			if (notify)
 			{
 				property.PropertyChanging?.Invoke(this, original, value);
 
@@ -866,7 +883,7 @@ namespace Microsoft.Maui.Controls
 
 			BindingBase binding = context.Bindings.GetValue();
 
-			if (!silent && (!sameValue || raiseOnEqual))
+			if (notify)
 			{
 				// A coerced value can only be written back through its original binding and before a newer update.
 				if (binding != null && !currentlyApplying &&

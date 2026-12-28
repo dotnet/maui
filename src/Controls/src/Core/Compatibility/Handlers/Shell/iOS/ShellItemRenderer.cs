@@ -417,6 +417,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				GoTo(ShellItem.CurrentItem);
 			}
+			else if (e.PropertyName == nameof(IShellItemController.ShowTabs))
+			{
+				UpdateTabBarHidden();
+			}
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The ShellItemController.ItemsCollectionChanged subscription is removed in Disconnect before the shell item is released.")]
