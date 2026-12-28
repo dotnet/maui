@@ -331,7 +331,6 @@ namespace Microsoft.Maui.Controls
 			{
 				HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
 				VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top,
-				Margin = new Microsoft.UI.Xaml.Thickness(0, -4, -4, 0),
 			};
 
 			public WGrid? Host { get; set; }
