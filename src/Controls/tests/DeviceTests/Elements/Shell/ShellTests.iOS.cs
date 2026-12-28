@@ -1053,10 +1053,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task RecreatedNativeTabBarItemStaysDisabled()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RecreatedNativeTabBarItemStaysDisabled(bool useShellHandler)
 		{
-			SetupShellHandlerHierarchy();
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
 			var icon = new FontImageSource { Glyph = "A" };
 			var disabledTab = new Tab { Title = "Disabled", Icon = icon, Items = { new ShellContent { Content = new ContentPage() } } };
 			var shell = await CreateShellAsync(shell =>
@@ -1068,11 +1074,29 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
-			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			if (useShellHandler)
 			{
-				await OnLoadedAsync(shell.CurrentPage);
-				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(disabledTab.Handler);
-				var controller = sectionHandler._navigationController;
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(disabledTab.Handler);
+					await VerifyReplacement(sectionHandler._navigationController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var itemRenderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					var sectionRenderer = Assert.Single(itemRenderer.ViewControllers.OfType<ShellSectionRenderer>(),
+						renderer => ReferenceEquals(renderer.ShellSection, disabledTab));
+					await VerifyReplacement(sectionRenderer);
+				});
+			}
+
+			async Task VerifyReplacement(UIViewController controller)
+			{
 				await AssertEventually(() => controller.TabBarItem.Image is not null);
 				disabledTab.IsEnabled = false;
 				var originalItem = controller.TabBarItem;
@@ -1084,7 +1108,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => controller.TabBarItem.Handle != originalItem.Handle);
 				Assert.False(controller.TabBarItem.Enabled);
 				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, controller.TabBarItem.Image.RenderingMode);
-			});
+			}
 		}
 
 		void SetupShellHandlerHierarchy() =>

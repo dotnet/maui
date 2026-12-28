@@ -283,15 +283,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			for (int i = 0; i < visibleTabs; i++)
 			{
 				if (!items[i].IsEnabled)
-					UpdateTabBarItemEnabled(TabBar.Items[i], false);
+					UpdateTabBarItemEnabled(TabBar.Items[i], false, _context.Shell);
 			}
 		}
 
-		void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled)
+		internal static void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled, Shell shell)
 		{
 			tabBarItem.Enabled = isEnabled;
 
-			var disabledColor = Shell.GetTabBarDisabledColor(_context.Shell)?.ToPlatform();
+			var disabledColor = Shell.GetTabBarDisabledColor(shell)?.ToPlatform();
 			if (disabledColor is null)
 				return;
 
@@ -308,7 +308,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		UIImage CreateTintedImage(UIImage image, UIColor color)
+		static UIImage CreateTintedImage(UIImage image, UIColor color)
 		{
 			var renderer = new UIGraphicsImageRenderer(image.Size, new UIGraphicsImageRendererFormat { Opaque = false, Scale = image.CurrentScale });
 			return renderer.CreateImage(ctx =>
@@ -510,7 +510,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var renderer = RendererForShellContent(shellSection);
 				var index = ViewControllers.ToList().IndexOf(renderer.ViewController);
 				if (TabBar.Items is not null && index >= 0 && index < TabBar.Items.Length)
-					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled);
+					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled, _context.Shell);
 			}
 			else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
 					 e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||
