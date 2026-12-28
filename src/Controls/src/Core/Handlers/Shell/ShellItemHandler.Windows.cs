@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WApp = Microsoft.UI.Xaml.Application;
-using WBrush = Microsoft.UI.Xaml.Media.Brush;
 
 namespace Microsoft.Maui.Controls.Handlers
 {
@@ -476,21 +475,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void UpdateTabIcon(BaseShellItem item, NavigationViewItemViewModel vm)
 		{
-			var iconSource = item.Icon?.ToIconSource(MauiContext!);
-			if (iconSource is not null)
-			{
-				if (vm.Foreground is not null)
-				{
-					iconSource.Foreground = vm.Foreground;
-				}
-				else if (PlatformView.Resources.TryGetValue("NavigationViewItemForeground", out object nviForeground) &&
-					nviForeground is WBrush brush)
-				{
-					iconSource.Foreground = brush;
-				}
-			}
-
-			vm.Icon = iconSource?.CreateIconElement();
+			var source = item.Icon;
+			var iconSource = source?.ToIconSource(MauiContext!);
+			vm.SetIcon(iconSource?.CreateIconElement(), source is IFontImageSource { Color: not null } ? iconSource?.Foreground : null);
 		}
 
 		void TrackBadgeSections()

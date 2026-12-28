@@ -102,6 +102,7 @@ namespace Microsoft.Maui.Platform
 		WBrush? _unselectedForeground;
 		WBrush? _disabledForeground;
 		WBrush? _iconColor;
+		WBrush? _sourceIconForeground;
 		ObservableCollection<NavigationViewItemViewModel>? _menuItemsSource;
 		WIconElement? _icon;
 		WeakReference<object>? _data;
@@ -121,12 +122,16 @@ namespace Microsoft.Maui.Platform
 		public WIconElement? Icon
 		{
 			get { return _icon; }
-			set
+			set => SetIcon(value, null);
+		}
+
+		internal void SetIcon(WIconElement? icon, WBrush? sourceForeground)
+		{
+			var sourceForegroundChanged = !ReferenceEquals(_sourceIconForeground, sourceForeground);
+			_sourceIconForeground = sourceForeground;
+			if (this.SetProperty(ref _icon, icon, OnPropertyChanged, nameof(Icon)) || sourceForegroundChanged)
 			{
-				if (this.SetProperty(ref _icon, value, OnPropertyChanged))
-				{
-					UpdateForeground();
-				}
+				UpdateForeground();
 			}
 		}
 
@@ -259,13 +264,16 @@ namespace Microsoft.Maui.Platform
 
 			if (Icon is WIconElement bi)
 			{
-				if (Foreground is null)
+				var foreground = IsEnabled || DisabledForeground is null
+					? _sourceIconForeground ?? Foreground
+					: Foreground;
+				if (foreground is null)
 				{
 					bi.ClearValue(WIconElement.ForegroundProperty);
 				}
 				else
 				{
-					bi.Foreground = Foreground;
+					bi.Foreground = foreground;
 				}
 			}
 		}

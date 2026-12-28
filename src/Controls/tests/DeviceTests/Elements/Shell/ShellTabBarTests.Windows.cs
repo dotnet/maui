@@ -24,18 +24,22 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task TabBarUpdatesNativeGlyphOnThemeChange(bool implicitTab)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TabBarUpdatesNativeIconOnThemeChange(bool implicitTab, bool themedGlyph)
 		{
 			SetupBuilder();
-			var icon = new FontImageSource();
+			var icon = new FontImageSource { Glyph = "A" };
 			var content = new ShellContent { Title = "Themed", Content = new ContentPage() };
 			ShellSection section = implicitTab ? content : new Tab { Title = "Themed", Items = { content } };
 			BaseShellItem iconOwner = implicitTab ? (BaseShellItem)content : section;
 			var shell = await CreateShellAsync(shell =>
 			{
-				icon.SetAppTheme(FontImageSource.GlyphProperty, "A", "B");
+				if (themedGlyph)
+					icon.SetAppTheme(FontImageSource.GlyphProperty, "A", "B");
+				icon.SetAppThemeColor(FontImageSource.ColorProperty, Colors.Black, Colors.White);
 				iconOwner.Icon = icon;
 				shell.Items.Add(new TabBar
 				{
@@ -50,18 +54,20 @@ namespace Microsoft.Maui.DeviceTests
 				var previousTheme = app.UserAppTheme;
 				var navView = GetTabBarItems(section);
 
-				string NativeGlyph() =>
-					(navView.GetChildren<WNavigationViewItem>()
+				bool HasNativeIcon(string glyph, Color color) =>
+					navView.GetChildren<WNavigationViewItem>()
 						.FirstOrDefault(item => item.DataContext is NavigationViewItemViewModel model &&
-							ReferenceEquals(model.Data, iconOwner))?.Icon as UI.Xaml.Controls.FontIcon)?.Glyph;
+							ReferenceEquals(model.Data, iconOwner))?.Icon is UI.Xaml.Controls.FontIcon nativeIcon &&
+					nativeIcon.Glyph == glyph &&
+					HasColor(nativeIcon.Foreground, color);
 
 				try
 				{
 					Application.Current = app;
 					app.UserAppTheme = ApplicationModel.AppTheme.Light;
-					await AssertEventually(() => NativeGlyph() == "A");
+					await AssertEventually(() => HasNativeIcon("A", Colors.Black));
 					app.UserAppTheme = ApplicationModel.AppTheme.Dark;
-					await AssertEventually(() => NativeGlyph() == "B");
+					await AssertEventually(() => HasNativeIcon(themedGlyph ? "B" : "A", Colors.White));
 				}
 				finally
 				{
