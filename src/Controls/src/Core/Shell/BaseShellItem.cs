@@ -77,15 +77,20 @@ namespace Microsoft.Maui.Controls
 
 		public BaseShellItem()
 		{
+			// DeclaredChildren backs the public Items collection, which can outlive its owner.
+			var owner = new WeakReference<BaseShellItem>(this);
 			DeclaredChildren.CollectionChanged += (_, args) =>
 			{
+				if (!owner.TryGetTarget(out var shellItem))
+					return;
+
 				if (args.NewItems != null)
 					foreach (Element element in args.NewItems)
-						AddLogicalChild(element);
+						shellItem.AddLogicalChild(element);
 
 				if (args.OldItems != null)
 					foreach (Element element in args.OldItems)
-						RemoveLogicalChild(element);
+						shellItem.RemoveLogicalChild(element);
 			};
 		}
 

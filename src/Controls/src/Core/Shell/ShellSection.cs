@@ -222,13 +222,18 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellSection()
 		{
+			// The public Items collection can outlive its section.
+			var owner = new WeakReference<ShellSection>(this);
 			((ShellElementCollection)Items).VisibleItemsChangedInternal += (_, args) =>
 			{
+				if (!owner.TryGetTarget(out var section))
+					return;
+
 				if (args.OldItems != null)
 				{
 					foreach (Element item in args.OldItems)
 					{
-						OnVisibleChildRemoved(item);
+						section.OnVisibleChildRemoved(item);
 					}
 				}
 
@@ -236,11 +241,11 @@ namespace Microsoft.Maui.Controls
 				{
 					foreach (Element item in args.NewItems)
 					{
-						OnVisibleChildAdded(item);
+						section.OnVisibleChildAdded(item);
 					}
 				}
 
-				SendStructureChanged();
+				section.SendStructureChanged();
 			};
 
 			Navigation = new NavigationImpl(this);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -10,6 +11,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class ShellElementCollection : ShellTestBase
 	{
+		[Fact, Category(TestCategory.Memory)]
+		public async Task CachedEmptyItemsDoNotRetainShellSection()
+		{
+			var cache = new List<IList<ShellContent>>();
+			var sections = CreateSections(cache);
+
+			await TestHelpers.Collect();
+
+			Assert.Equal(0, sections.Count(section => section.IsAlive));
+			GC.KeepAlive(cache);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference[] CreateSections(List<IList<ShellContent>> cache)
+		{
+			var sections = new WeakReference[20];
+			for (int i = 0; i < sections.Length; i++)
+			{
+				var section = new ShellSection();
+				section.Items.Clear();
+				Assert.Empty(section.Items);
+				cache.Add(section.Items);
+				sections[i] = new WeakReference(section);
+			}
+
+			return sections;
+		}
+
+		[Fact]
+		public async Task ShellSectionTracksVisibleItemsAfterClearAndCollection()
+		{
+			var section = new ShellSection();
+			var items = section.Items;
+			items.Clear();
+			await TestHelpers.Collect();
+
+			var content = new ShellContent { IsVisible = false };
+			items.Add(content);
+			Assert.Same(section, content.Parent);
+			Assert.Null(section.CurrentItem);
+
+			content.IsVisible = true;
+			Assert.Same(content, section.CurrentItem);
+
+			content.IsVisible = false;
+			Assert.Null(section.CurrentItem);
+
+			items.Remove(content);
+			Assert.Null(content.Parent);
+			GC.KeepAlive(section);
+		}
+
 		[Fact]
 		public void ClearFiresOnlyOneRemovedEvent()
 		{
