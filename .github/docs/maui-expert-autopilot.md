@@ -203,7 +203,9 @@ The items come from:
   new switches, and later reviews found edge cases in the new opt-in paths (on #39495, 7 new feature switches),
 - **UI test screenshots**: for a screenshot failure (`Baseline snapshot not yet created` or `Snapshot different than
   baseline`) the round downloads the new screenshot from the build's `uitest-snapshot-results-*` artifact. If the PR
-  causes the visual change, it commits the screenshot as the baseline,
+  causes the visual change, it commits the screenshot as the baseline. A new screenshot test has no baseline until
+  that run, so the reviewer doesn't report it as missing, and a fix round before the tests answers such a finding
+  and moves on instead of stopping (#42635 stopped there),
 - failing tests the PR causes. Before fixing anything, GPT-6.2 Sol judges every failure as `related`, `unrelated`
   (infrastructure, flaky, or already broken on the base branch) or `unsure`, using the failed jobs and error lines
   collected from Azure DevOps. An `unsure` with a credible link to the PR counts as `related`. Only related failures
