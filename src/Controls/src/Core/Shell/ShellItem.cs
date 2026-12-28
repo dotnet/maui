@@ -143,8 +143,7 @@ namespace Microsoft.Maui.Controls
 
 				var property = Shell.TabBarIsVisibleProperty;
 				var pageSpecificity = displayedPage?.GetContext(property)?.Values.GetSpecificity();
-				var pageOverrides = pageSpecificity.HasValue && pageSpecificity.Value != SetterSpecificity.DefaultValue &&
-					pageSpecificity.Value != SetterSpecificity.ShellTabBarPropagation;
+				var pageOverrides = HasTabBarVisibilityOverride(pageSpecificity);
 				if (shellContent is not null && shellContent.IsSet(property) &&
 					(!pageOverrides || (shellContent.HasDeferredTabBarVisibility && displayedPage == ((IShellContentController)shellContent).Page)))
 				{
@@ -160,6 +159,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		#endregion IShellItemController
+
+		internal static bool HasTabBarVisibilityOverride(SetterSpecificity? specificity) =>
+			specificity.HasValue && specificity.Value != SetterSpecificity.DefaultValue &&
+			specificity.Value != SetterSpecificity.ShellTabBarPropagation;
 
 		internal void RefreshTabBarVisibility()
 		{

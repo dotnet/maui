@@ -1687,6 +1687,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(!clearOverride, Shell.GetTabBarIsVisible(page));
 		}
 
+		[Fact]
+		public void ClearingDeferredShellContentVisibilityDoesNotLeaveLocalPageValue()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			var firstTab = tabBar.CurrentItem;
+			var secondTab = tabBar.Items[1];
+			Assert.Same(page, shell.GetCurrentShellPage());
+
+			Shell.SetTabBarIsVisible(content, false);
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+			tabBar.CurrentItem = secondTab;
+			Shell.SetTabBarIsVisible(content, true);
+			Shell.SetTabBarIsVisible(content, false);
+			tabBar.CurrentItem = firstTab;
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			Assert.False(page.IsSet(Shell.TabBarIsVisibleProperty));
+		}
+
 		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub
 		{
 			public override void UpdateValue(string property)
