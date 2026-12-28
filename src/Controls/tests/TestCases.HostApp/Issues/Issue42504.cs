@@ -1,13 +1,17 @@
 namespace Maui.Controls.Sample.Issues;
 
 [Issue(IssueTracker.Github, 42504, "Font toolbar icon badges are clipped on Windows", PlatformAffected.UWP)]
-public class Issue42504 : ContentPage
+public class Issue42504 : NavigationPage
 {
-	public Issue42504()
+	public Issue42504() : base(CreatePage())
 	{
-		Title = "Badges";
+	}
 
-		ToolbarItems.Add(new ToolbarItem
+	static ContentPage CreatePage()
+	{
+		var page = new ContentPage { Title = "Badges" };
+
+		page.ToolbarItems.Add(new ToolbarItem
 		{
 			Text = "Notes",
 			AutomationId = "NotesToolbarItem",
@@ -23,11 +27,13 @@ public class Issue42504 : ContentPage
 			BadgeTextColor = Colors.White
 		});
 
-		Content = new Label
+		page.Content = new Label
 		{
 			Padding = 20,
 			Text = "The numeric toolbar badge should be fully visible.",
 			AutomationId = "NumericBadgesReady"
 		};
+
+		return page;
 	}
 }
