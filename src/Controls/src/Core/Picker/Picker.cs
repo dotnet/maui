@@ -579,7 +579,14 @@ namespace Microsoft.Maui.Controls
 				// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
 				// when it can't be found yet; select it now that the items are loaded
 				if (index < 0 && SelectedItem is not null)
+				{
+					// Attaching the handler can reset an empty source before the saved item arrives.
+					// Clamping -1 would write null back through a TwoWay binding.
+					if (Items.Count == 0)
+						return;
+
 					index = ItemsSource.IndexOf(SelectedItem);
+				}
 
 				ClampSelectedIndex(index);
 			}
