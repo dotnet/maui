@@ -49,6 +49,7 @@ head and does the next step:
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run), last review was a re-review | Request one full expert review of the whole PR |
 | Tests passed (or nothing to run), last review was full | Done: comment, remove the label |
+| Review or tests needed, but a run for this PR is already reviewing it, or selecting or queuing the tests | Wait for that run; it continues the loop, so nothing is requested twice |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
 | Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |

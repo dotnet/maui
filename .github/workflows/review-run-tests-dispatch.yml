@@ -12,6 +12,8 @@
 # follows the run, and the PR comment. See .github/scripts/Invoke-RunTests.ps1.
 
 name: Review run-tests dispatch
+# maui-expert-autopilot finds a PR's active run by this name.
+run-name: "Review run-tests dispatch #${{ inputs.pr_number }}"
 
 on:
   workflow_dispatch:
