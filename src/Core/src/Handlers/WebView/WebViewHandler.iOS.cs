@@ -430,8 +430,14 @@ namespace Microsoft.Maui.Handlers
 			var managedCookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(managedCookies, nscookie, StringComparison.Ordinal) is not null)
+				if (FindManagedCookie(managedCookies, nscookie, StringComparison.Ordinal) is { } cookie)
+				{
+					cookie.Value = nscookie.Cookie.Value;
+					cookie.HttpOnly = nscookie.Cookie.IsHttpOnly;
+					cookie.Secure = nscookie.Cookie.IsSecure;
+					cookie.Expires = GetCookieExpiration(nscookie.Cookie);
 					continue;
+				}
 
 				// CookieContainer cannot hold names that differ only by case. Keep its
 				// existing spelling if that exact cookie still exists in WebKit.
@@ -442,15 +448,8 @@ namespace Microsoft.Maui.Handlers
 
 			foreach (Cookie cookie in cookies)
 			{
-				if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is not { } nativeCookie)
+				if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is null)
 					cookie.Expired = true;
-				else
-				{
-					cookie.Value = nativeCookie.Value;
-					cookie.HttpOnly = nativeCookie.IsHttpOnly;
-					cookie.Secure = nativeCookie.IsSecure;
-					cookie.Expires = GetCookieExpiration(nativeCookie);
-				}
 			}
 
 			await SyncPlatformCookiesAsync(url, IsCurrentLoad);
