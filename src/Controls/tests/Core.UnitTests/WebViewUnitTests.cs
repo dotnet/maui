@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific;
 using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
@@ -91,6 +93,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(("https://example.org", "current"), Assert.Single(requests));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NotifyingAllBoundPropertiesLoadsUrlAndHeadersTogether(bool compiled)
+		{
+			var model = new ViewModel { Headers = new Dictionary<string, string> { ["X-Test"] = "previous" } };
+			var source = new UrlWebViewSource();
+			if (compiled)
+			{
+				source.SetBinding(UrlWebViewSource.UrlProperty, new OneWayBindingSlim<ViewModel, string>(
+					static model => model.URL, 1, static (ViewModel model, ref TypedBindingListeners listeners) =>
+						listeners.Listen(model, nameof(ViewModel.URL))));
+				source.SetBinding(UrlWebViewSource.HeadersProperty, new OneWayBindingSlim<ViewModel, IDictionary<string, string>>(
+					static model => model.Headers, 1, static (ViewModel model, ref TypedBindingListeners listeners) =>
+						listeners.Listen(model, nameof(ViewModel.Headers))));
+			}
+			else
+			{
+				source.SetBinding(UrlWebViewSource.UrlProperty, nameof(ViewModel.URL));
+				source.SetBinding(UrlWebViewSource.HeadersProperty, nameof(ViewModel.Headers));
+			}
+			var webView = new WebView { BindingContext = model, Source = source, Handler = new HandlerStub() };
+			var requests = new List<(string Url, string Header)>();
+			webView.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(WebView.Source))
+				{
+					var loader = new RecordingWebViewDelegate();
+					source.Load(loader);
+					requests.Add((loader.RequestUrl, loader.RequestHeaders["X-Test"]));
+				}
+			};
+
+			model.URL = "https://example.org";
+			model.Headers = new Dictionary<string, string> { ["X-Test"] = "current" };
+			model.NotifyAll();
+
+			Assert.Equal(("https://example.org", "current"), Assert.Single(requests));
+		}
+
 		[Fact]
 		public void UrlSourceWithHeadersLoadsThroughRequestDelegate()
 		{
@@ -167,8 +209,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(signaled);
 		}
 
-		class ViewModel
+		class ViewModel : INotifyPropertyChanged
 		{
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void NotifyAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+
 			public string HTML { get; set; } = "<html><body><p>This is a WebView!</p></body></html>";
 
 			public string URL { get; set; } = "http://xamarin.com";

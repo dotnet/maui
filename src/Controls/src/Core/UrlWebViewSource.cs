@@ -15,19 +15,41 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Url"/>.</summary>
 		[BindableProperty<string>]
 		public static readonly BindableProperty UrlProperty = BindableProperty<string>.CreateCompatible(nameof(Url), typeof(UrlWebViewSource), default(string),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
+			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged(UrlProperty, HeadersProperty));
 
 		/// <summary>Bindable property for <see cref="Headers"/>.</summary>
 		[BindableProperty<IDictionary<string, string>>]
 		public static readonly BindableProperty HeadersProperty = BindableProperty<IDictionary<string, string>>.CreateCompatible(nameof(Headers), typeof(UrlWebViewSource), default(IDictionary<string, string>),
-			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
+			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged(HeadersProperty, UrlProperty));
 
-		void OnRequestChanged()
+		void OnRequestChanged(BindableProperty changedProperty, BindableProperty pairedProperty)
 		{
 			if (_applyingBindings)
+			{
 				_sourceChanged = true;
-			else
-				OnSourceChanged();
+				return;
+			}
+
+			var changed = GetContext(changedProperty);
+			if (changed?.Bindings.Count > 0 && changed.Values.GetSpecificity() == changed.Bindings.GetSpecificity() &&
+				GetContext(pairedProperty)?.Bindings.GetValue() is { } paired &&
+				paired.GetRealizedMode(pairedProperty) is BindingMode.OneWay or BindingMode.TwoWay)
+			{
+				// A model can publish both values with one notification, but the bindings receive it individually.
+				// Read the other binding before letting the handler dispatch the request.
+				_applyingBindings = true;
+				try
+				{
+					ForceBindingApply(pairedProperty);
+				}
+				finally
+				{
+					_applyingBindings = false;
+					_sourceChanged = false;
+				}
+			}
+
+			OnSourceChanged();
 		}
 
 		private protected override void ApplyBindings(bool fromBindingContextChanged)
