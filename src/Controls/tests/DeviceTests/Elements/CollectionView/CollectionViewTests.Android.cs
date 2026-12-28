@@ -1035,6 +1035,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ScrolledDoesNotFireWhenDeferredFirstLayoutCompletes()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			const int itemCount = 50;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 60 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var scrolledCount = 0;
+			collectionView.Scrolled += (_, _) => scrolledCount++;
+
+			// A vertical stack measures the list with an unbounded height, so its first layout realizes only the visible part.
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { collectionView } } };
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+
+				Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				Assert.Equal(0, scrolledCount);
+			});
+		}
+
+		[Fact]
 		public async Task Issue40308EmptyViewDoesNotLogImproperRequestLayoutWhenSiblingChanges()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

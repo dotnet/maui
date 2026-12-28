@@ -45,7 +45,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Prevent the Scrolled event from firing on the very first layout callback only.
 			// This is the initial OnScrolled(0,0) call when the view is first laid out.
 			// After that, layout is marked as complete and all subsequent scroll events are allowed.
-			if (!_hasCompletedFirstLayout && !recyclerView.IsLaidOut && dx == 0 && dy == 0)
+			// A first layout that realized only the visible part of the list (see ItemsViewHandler.TryMeasureFirstScreen)
+			// is completed by a second layout pass, whose OnScrolled(0,0) is part of the initial load too.
+			if (!_hasCompletedFirstLayout && dx == 0 && dy == 0
+				&& (!recyclerView.IsLaidOut || recyclerView is IFirstLayoutDeferralTarget { IsCompletingDeferredFirstLayout: true }))
 			{
 				return;
 			}
