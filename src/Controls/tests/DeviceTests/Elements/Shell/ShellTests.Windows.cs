@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -408,6 +409,61 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(((IElementHandler)sectionHandler).VirtualView);
 				return Task.CompletedTask;
 			});
+		}
+
+		[Fact]
+		public async Task CachedItemsDoNotRetainRemovedDisplayedTabAfterShellDisconnects()
+		{
+			SetupBuilder();
+
+			var (tab, items) = await RemoveDisplayedTabAndDisconnectShellAsync();
+
+			await AssertionExtensions.WaitForGC(tab);
+			GC.KeepAlive(items);
+		}
+
+		async Task<(WeakReference Tab, IList<ShellContent> Items)> RemoveDisplayedTabAndDisconnectShellAsync()
+		{
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.Items.Add(new TabBar
+				{
+					Items = { new Tab { Items = { new ShellContent { Content = new ContentPage() } } } }
+				});
+			});
+
+			(WeakReference Tab, IList<ShellContent> Items) result = default;
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, handler =>
+			{
+				result = RemoveDisplayedTabAndDisconnectShell(handler, shell);
+				return Task.CompletedTask;
+			});
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference Tab, IList<ShellContent> Items) RemoveDisplayedTabAndDisconnectShell(ShellHandler handler, Shell shell)
+		{
+			var tabBar = Assert.IsType<TabBar>(shell.CurrentItem);
+			var tab = Assert.IsType<Tab>(tabBar.CurrentItem);
+			var items = tab.Items;
+			var sectionHandler = Assert.IsType<ShellSectionHandler>(tab.Handler);
+
+			var pending = new TabBar();
+			shell.Items.Add(pending);
+			shell.CurrentItem = pending;
+			Assert.Same(pending, shell.CurrentItem);
+			items.Clear();
+			Assert.Empty(items);
+			Assert.True(tabBar.Items.Remove(tab));
+			Assert.Null(tab.Parent);
+			Assert.Null(tabBar.CurrentItem);
+			Assert.Same(tab, ((IElementHandler)sectionHandler).VirtualView);
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			Assert.Null(((IElementHandler)sectionHandler).VirtualView);
+			return (new WeakReference(tab), items);
 		}
 
 		[Fact]

@@ -161,6 +161,14 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			_trackedShellSections.Clear();
+
+			// ShellView disconnects declared sections, but the retained handler can still be bound to a removed one.
+			var sectionHandler = (IElementHandler?)_shellSectionHandler;
+			if (sectionHandler?.VirtualView is ShellSection { Parent: null })
+			{
+				_shellSectionHandler = null;
+				sectionHandler.DisconnectHandler();
+			}
 		}
 
 		public override void SetVirtualView(Maui.IElement view)
