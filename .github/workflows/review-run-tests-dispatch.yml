@@ -48,7 +48,7 @@ jobs:
     # Credentialed dispatch only from the trusted default branch.
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    # Up to three dispatches (UI tests, device tests and, for the readiness gate, maui-pr), each waiting up to
+    # Up to three dispatches (UI tests, device tests and, for the readiness gate and Autopilot, maui-pr), each waiting up to
     # 10 minutes for its build.
     timeout-minutes: 50
     permissions:

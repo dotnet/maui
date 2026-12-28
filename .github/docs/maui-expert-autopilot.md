@@ -44,7 +44,7 @@ head and does the next step:
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
 | Expert review assessed none of its dimensions (`Source assessment incomplete (0/N dimensions)`) | It reviewed nothing, so it isn't clean: request the review again. A second such review on the same head stops the loop for a maintainer |
 | Expert review has blocking findings | **Fix round**. After 6 fix rounds the loop **stops** with `s/autopilot-needs-maintainer-decision`: its comment says what is left (blocking findings, failing tests or unanswered threads) and links the review, the test run and each open thread. Rounds count from the last `/review autopilot` or the previous loop's result, so a loop that resumes (for example after the readiness gate's test run fails) gets its own 6 rounds. Every expert review with blocking findings and every failed test run counts as a round (and a round for unanswered threads), so tests rounds after a non-blocking review are capped too |
-| Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
+| Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests`. The whole `maui-pr` pipeline runs too, so failures in its unit tests and builds reach the fix rounds |
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run), last review was a re-review | Request one full expert review of the whole PR |
@@ -389,7 +389,7 @@ flowchart TD
   so the first fix round starts without a new run, and the gate's triage comment is added to the fix round's evidence.
   The fixer still judges every failure itself: only failures this PR causes are fixed; unrelated, flaky and base
   branch failures are never "fixed" in the PR (a base break uses the usual unblock-PR path).
-- **Each re-run also runs the whole `maui-pr` pipeline** (`origin: fix-tests`), like the readiness gate, so a
+- **Each re-run also runs the whole `maui-pr` pipeline** (`origin: autopilot`), like the readiness gate and the full loop, so a
   failure in a unit test or build that only `maui-pr` covers is verified too.
 - **Up to 6 fix rounds**, counted from the command (or the loop's last result): branch updates, retries and test
   runs don't count. Tests still failing after the sixth round stop the loop with `s/autopilot-needs-maintainer-decision`.
