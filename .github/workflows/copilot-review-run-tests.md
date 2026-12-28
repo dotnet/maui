@@ -380,6 +380,8 @@ network:
 concurrency:
   group: review-run-tests-${{ github.event.issue.number || inputs.pr_number || github.run_id }}
   cancel-in-progress: false
+  # Every PR comment starts a run in this group; without this, a later comment replaces a command that is still waiting.
+  queue: max
 
 timeout-minutes: 20
 max-ai-credits: 500
