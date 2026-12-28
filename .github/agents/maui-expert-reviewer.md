@@ -128,6 +128,7 @@ Every bug fix needs a regression test. Modified code must be checked against git
 - CHECK: If `regression-check/risks.json` exists and contains `REVERT` entries, list the affected fix PRs/issues and require author acknowledgment that the reverted fix is intentional. The regression cross-reference script (`Find-RegressionRisks.ps1`) detects when a PR deletes lines that were previously added by a labeled bug-fix PR.
 - CHECK: UI tests run on all applicable platforms unless there is a specific technical limitation
 - CHECK: Snapshot baselines updated across all platforms when changing background color, font, or layout
+- CHECK: Never report a missing baseline for a screenshot test the PR adds. Baselines can only be captured by running the test in CI: the run fails with `Baseline snapshot not yet created` and uploads the screenshot, which is then committed. Still report a test that wouldn't show the bug, or an existing baseline the PR makes stale
 - CHECK: Screenshot size matches capture method — a size mismatch means the capture changed, not the rendering
 - CHECK: Use `VerifyScreenshot(retryTimeout:)` instead of `Task.Delay` — built-in retry handles animations
 - CHECK: Test labels are visible even when content is clipped — position a sentinel element inside the clip boundary to prove content was drawn

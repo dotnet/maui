@@ -1980,6 +1980,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        the round, the loop lists the finding in a `Behavioral changes` section of the PR description; the change is
        then disclosed, so the next review reports it as a suggestion and doesn't block on it.
      If the finding is wrong (the behavior doesn't change), answer `❌ Not changed` with why, as for any finding.
+   - **A missing screenshot baseline is not work for this round** (a finding that a new `VerifyScreenshot` test has no
+     baseline). Only the test run can capture it, and it runs after this round. Unless `test-failures.md` already lists
+     the new screenshot, answer `❌ Not changed. The UI test run captures this baseline, and the round after it commits it.`,
+     leave the thread open and go on with the other items. Never create the image yourself, and never report
+     `MAUI_AUTOPILOT_INCOMPLETE` for it. The tests round that commits the baseline answers the thread and resolves it.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
