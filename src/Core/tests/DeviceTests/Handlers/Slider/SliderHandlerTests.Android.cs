@@ -13,6 +13,52 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderHandlerTests
 	{
+		[Fact]
+		public Task ClearingMaterialSliderColorsRestoresTheme() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new Google.Android.Material.Slider.Slider(
+					MauiMaterialContextThemeWrapper.Create(MauiContext.Context, true));
+				var active = native.TrackActiveTintList;
+				var inactive = native.TrackInactiveTintList;
+				var thumb = native.ThumbTintList;
+				var slider = new SliderStub { MinimumTrackColor = Colors.Red, MaximumTrackColor = Colors.Red, ThumbColor = Colors.Red };
+				void Apply()
+				{
+					native.UpdateMinimumTrackColor(slider);
+					native.UpdateMaximumTrackColor(slider);
+					native.UpdateThumbColor(slider);
+				}
+
+				Apply();
+				Assert.Equal(unchecked((int)0xffff0000), native.ThumbTintList.DefaultColor);
+				slider.MinimumTrackColor = slider.MaximumTrackColor = slider.ThumbColor = null;
+				Apply();
+				Assert.Equal(active, native.TrackActiveTintList);
+				Assert.Equal(inactive, native.TrackInactiveTintList);
+				Assert.Equal(thumb, native.ThumbTintList);
+			});
+
+		[Fact]
+		public Task ClearingSeekBarColorsRestoresTheme() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new SeekBar(MauiContext.Context);
+				var active = native.ProgressTintList;
+				var inactive = native.ProgressBackgroundTintList;
+				var slider = new SliderStub { MinimumTrackColor = Colors.Red, MaximumTrackColor = Colors.Red, ThumbColor = Colors.Red };
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				native.UpdateThumbColor(slider);
+				slider.MinimumTrackColor = slider.MaximumTrackColor = slider.ThumbColor = null;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				native.UpdateThumbColor(slider);
+				Assert.Equal(active, native.ProgressTintList);
+				Assert.Equal(inactive, native.ProgressBackgroundTintList);
+				Assert.Null(native.Thumb!.ColorFilter);
+			});
+
 		[Fact(DisplayName = "Thumb Color Initializes Correctly")]
 		public async Task ThumbColorInitializesCorrectly()
 		{
