@@ -472,6 +472,32 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task CachedEmptyTabItemsDoNotRetainTabOrTabBar()
+	{
+		var (tab, tabBar, items) = await InvokeOnMainThreadAsync(CreateDeclaredTabWithCachedItems);
+
+		await AssertionExtensions.WaitForGC(tab, tabBar);
+		GC.KeepAlive(items);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Tab, WeakReference TabBar, IList<ShellContent> Items) CreateDeclaredTabWithCachedItems()
+	{
+		var tab = new Tab();
+		var items = tab.Items;
+		items.Add(new ShellContent());
+		var tabBar = new TabBar { Items = { tab } };
+		var visibleTabs = ((IShellItemController)tabBar).GetItems();
+		Assert.Same(tab, Assert.Single(visibleTabs));
+
+		items.Clear();
+		Assert.Empty(items);
+		Assert.Empty(visibleTabs);
+		Assert.Same(tab, Assert.Single(tabBar.Items));
+		return (new WeakReference(tab), new WeakReference(tabBar), items);
+	}
+
+	[Fact]
 	public async Task ShellSectionTracksVisibleItemsAfterClearAndCollection()
 	{
 		await InvokeOnMainThreadAsync(async () =>
