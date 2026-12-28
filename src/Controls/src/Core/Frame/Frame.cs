@@ -29,13 +29,12 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty CornerRadiusProperty = BindableProperty<float>.CreateCompatible(nameof(CornerRadius), typeof(Frame), -1.0f,
 									validateValue: (bindable, value) => value == -1.0f || value >= 0f);
 
-		readonly Lazy<PlatformConfigurationRegistry<Frame>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Frame> _platformConfigurationRegistry;
 
 		/// <summary>Initializes a new instance of the Frame class.</summary>
 		/// <remarks>A Frame has a default <see cref="Microsoft.Maui.Controls.Layout.Padding"/> of 20.</remarks>
 		public Frame()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Frame>>(() => new PlatformConfigurationRegistry<Frame>(this));
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator()
@@ -77,7 +76,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Frame> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Frame>(this)).On<T>();
 		}
 
 		void IBorderElement.OnBorderColorPropertyChanged(Color oldValue, Color newValue)

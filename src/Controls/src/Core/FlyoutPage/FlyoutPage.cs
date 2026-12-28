@@ -336,18 +336,17 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the <see cref="FlyoutPage"/> class.</summary>
 		public FlyoutPage()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<FlyoutPage>>(() => new PlatformConfigurationRegistry<FlyoutPage>(this));
 			(this as IControlsVisualElement).WindowChanged += OnWindowOrHandlerChanged;
 			HandlerChanged += OnWindowOrHandlerChanged;
 			this.SizeChanged += OnSizeChanged;
 		}
 
-		readonly Lazy<PlatformConfigurationRegistry<FlyoutPage>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<FlyoutPage> _platformConfigurationRegistry;
 
 		/// <inheritdoc/>
 		public new IPlatformElementConfiguration<T, FlyoutPage> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<FlyoutPage>(this)).On<T>();
 		}
 
 		void OnSizeChanged(object sender, EventArgs e)

@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<bool>]
 		public static readonly BindableProperty HasUnevenRowsProperty = BindableProperty<bool>.CreateCompatible(nameof(HasUnevenRows), typeof(TableView), false);
 
-		readonly Lazy<PlatformConfigurationRegistry<TableView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<TableView> _platformConfigurationRegistry;
 
 		readonly TableSectionModel _tableModel;
 
@@ -55,7 +55,6 @@ namespace Microsoft.Maui.Controls
 			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
 #pragma warning restore CS0618 // Type or member is obsolete
 			Model = _tableModel = new TableSectionModel(this, root);
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<TableView>>(() => new PlatformConfigurationRegistry<TableView>(this));
 		}
 
 		/// <summary>
@@ -168,7 +167,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, TableView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<TableView>(this)).On<T>();
 		}
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)

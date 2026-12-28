@@ -115,7 +115,6 @@ namespace Microsoft.Maui.Controls
 		internal NavigationPage(bool setforMaui, Page root = null)
 		{
 			_setForMaui = setforMaui;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<NavigationPage>>(() => new PlatformConfigurationRegistry<NavigationPage>(this));
 
 			if (setforMaui)
 				Navigation = new MauiNavigationImpl(this);
@@ -537,12 +536,12 @@ namespace Microsoft.Maui.Controls
 			});
 		}
 
-		readonly Lazy<PlatformConfigurationRegistry<NavigationPage>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<NavigationPage> _platformConfigurationRegistry;
 
 		/// <inheritdoc/>
 		public new IPlatformElementConfiguration<T, NavigationPage> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<NavigationPage>(this)).On<T>();
 		}
 
 		// If the user is making overlapping navigation requests this is used to fire once all navigation 

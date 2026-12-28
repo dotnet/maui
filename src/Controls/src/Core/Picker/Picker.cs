@@ -152,7 +152,7 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateCompatible(nameof(IPicker.IsOpen), typeof(Picker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
-		readonly Lazy<PlatformConfigurationRegistry<Picker>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Picker> _platformConfigurationRegistry;
 		readonly NotifyCollectionChangedEventHandler _itemsSourceCollectionChangedEventHandler;
 
 		/// <summary>Initializes a new instance of the Picker class.</summary>
@@ -160,7 +160,6 @@ namespace Microsoft.Maui.Controls
 		{
 			Items = new LockableObservableListWrapper(OnItemsCollectionChanged);
 			_itemsSourceCollectionChangedEventHandler = CollectionChanged;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Picker>>(() => new PlatformConfigurationRegistry<Picker>(this));
 		}
 		/// <summary>Gets a value that indicates whether the font for the searchbar text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
@@ -776,7 +775,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Picker> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Picker>(this)).On<T>();
 		}
 
 		void ITextElement.OnTextColorPropertyChanged(Color oldValue, Color newValue)

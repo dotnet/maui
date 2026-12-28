@@ -234,7 +234,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
-		readonly Lazy<PlatformConfigurationRegistry<Button>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Button> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Gets or sets a color that describes the border stroke color of the button. This is a bindable property.
@@ -449,13 +449,12 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public Button()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Button>>(() => new PlatformConfigurationRegistry<Button>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Button> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Button>(this)).On<T>();
 		}
 
 		protected internal override void ChangeVisualState()

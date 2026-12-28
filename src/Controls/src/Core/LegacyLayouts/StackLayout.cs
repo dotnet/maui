@@ -21,19 +21,17 @@ namespace Microsoft.Maui.Controls.Compatibility
 			propertyChanged: (bindable, oldvalue, newvalue) => ((StackLayout)bindable).InvalidateLayout());
 
 		LayoutInformation _layoutInformation = new LayoutInformation();
-		readonly Lazy<PlatformConfigurationRegistry<StackLayout>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<StackLayout> _platformConfigurationRegistry;
 
 		public StackLayout()
 		{
 			Hosting.CompatibilityCheck.CheckForCompatibility();
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<StackLayout>>(() =>
-				new PlatformConfigurationRegistry<StackLayout>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, StackLayout> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<StackLayout>(this)).On<T>();
 		}
 
 		public StackOrientation Orientation

@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler<RefreshViewHandler>]
 	public partial class RefreshView : ContentView, IElementConfiguration<RefreshView>, IRefreshView, ICommandElement
 	{
-		readonly Lazy<PlatformConfigurationRegistry<RefreshView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<RefreshView> _platformConfigurationRegistry;
 		public event EventHandler Refreshing;
 
 		/// <summary>
@@ -29,8 +29,6 @@ namespace Microsoft.Maui.Controls
 #pragma warning disable CS0618 // Type or member is obsolete
 			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
 #pragma warning restore CS0618 // Type or member is obsolete
-
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<RefreshView>>(() => new PlatformConfigurationRegistry<RefreshView>(this));
 		}
 
 		/// <summary>Bindable property for <see cref="IsRefreshing"/>.</summary>
@@ -167,7 +165,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, RefreshView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<RefreshView>(this)).On<T>();
 		}
 
 		bool IRefreshView.IsRefreshEnabled => IsRefreshEnabled;
