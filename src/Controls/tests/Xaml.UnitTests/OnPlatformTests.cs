@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 			layout = new ContentPage().LoadFromXaml(xaml);
 			Assert.Equal(new Thickness(0, 0, 10, 0), layout.Padding);
 
-			mockDeviceInfo.Platform = DevicePlatform.UWP;
+			mockDeviceInfo.Platform = DevicePlatform.WinUI;
 			layout = new ContentPage().LoadFromXaml(xaml);
 			Assert.Equal(new Thickness(0, 20, 0, 20), layout.Padding);
 		}

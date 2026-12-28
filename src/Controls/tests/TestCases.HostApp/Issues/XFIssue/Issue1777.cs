@@ -35,14 +35,14 @@ public class Issue1777 : TestContentPage
 
 		ContentView contentView = new ContentView();
 #pragma warning disable CS0618 // Type or member is obsolete
-		contentView.HorizontalOptions = LayoutOptions.FillAndExpand;
+		contentView.HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 		viewCell.View = contentView;
 
 		_pickerTable = new Picker();
 		_pickerTable.AutomationId = _pickerTableId;
 #pragma warning disable CS0618 // Type or member is obsolete
-		_pickerTable.HorizontalOptions = LayoutOptions.FillAndExpand;
+		_pickerTable.HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 		contentView.Content = _pickerTable;
 

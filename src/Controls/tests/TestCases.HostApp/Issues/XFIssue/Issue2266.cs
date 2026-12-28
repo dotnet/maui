@@ -18,7 +18,7 @@ public class Issue2266 : TestContentPage
 			FontSize = 30,
 			FontAttributes = FontAttributes.Bold,
 			VerticalOptions = LayoutOptions.Center,
-			HorizontalOptions = LayoutOptions.CenterAndExpand
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 		};
 #pragma warning restore CS0618 // Type or member is obsolete
 

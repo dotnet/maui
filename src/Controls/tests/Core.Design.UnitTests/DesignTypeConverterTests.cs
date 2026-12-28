@@ -1,4 +1,5 @@
-﻿using Microsoft.Maui.Controls.Design;
+﻿using System.Linq;
+using Microsoft.Maui.Controls.Design;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -11,6 +12,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("1")]
 		[InlineData("Sta")]
 		[InlineData("START")]
+		[InlineData("StartAndExpand")]
+		[InlineData("CenterAndExpand")]
+		[InlineData("EndAndExpand")]
+		[InlineData("FillAndExpand")]
 		public void LayoutOptionsDesignTypeConverter_Invalid(string value)
 		{
 			LayoutOptionsDesignTypeConverter converter = new LayoutOptionsDesignTypeConverter();
@@ -20,13 +25,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData("Start")]
+		[InlineData("Center")]
 		[InlineData("End")]
-		[InlineData("FillAndExpand")]
+		[InlineData("Fill")]
 		public void LayoutOptionsDesignTypeConverter_Valid(string value)
 		{
 			LayoutOptionsDesignTypeConverter converter = new LayoutOptionsDesignTypeConverter();
 			bool actual = converter.IsValid(value);
 			Assert.True(actual);
+		}
+
+		[Fact]
+		public void LayoutOptionsDesignTypeConverter_StandardValues()
+		{
+			var converter = new LayoutOptionsDesignTypeConverter();
+			Assert.Equal(new[] { "Start", "Center", "End", "Fill" }, converter.GetStandardValues().Cast<string>());
 		}
 
 		[Theory]

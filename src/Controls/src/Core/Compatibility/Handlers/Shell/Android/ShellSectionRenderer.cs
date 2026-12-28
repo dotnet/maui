@@ -187,23 +187,34 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void OnShellContentPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName == ShellContent.TitleProperty.PropertyName && sender is ShellContent shellContent)
+			if (sender is not ShellContent shellContent)
+				return;
+
+			if (e.PropertyName == ShellContent.TitleProperty.PropertyName)
 			{
 				UpdateTabTitle(shellContent);
 			}
-			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName && sender is ShellContent changedContent)
+			else if (AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+			{
+				shellContent.Dispatcher.DispatchIfRequired(() =>
+				{
+					if (AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(shellContent, e))
+						UpdateTabAccessibility(shellContent);
+				});
+			}
+			else if (e.PropertyName == ShellContent.ContentProperty.PropertyName)
 			{
 				// The page inside this ShellContent changed — force ViewPager2 to recreate the
 				// fragment so it picks up the new content.
 				if (_viewPager?.Adapter is ShellFragmentStateAdapter adapter)
 				{
-					adapter.InvalidateShellContent(changedContent);
+					adapter.InvalidateShellContent(shellContent);
 					SafeNotifyDataSetChanged();
 
 					// Keep toolbar state in sync when the active tab's content page is replaced.
-					if (ShellSection?.CurrentItem == changedContent && _toolbarTracker is not null)
+					if (ShellSection?.CurrentItem == shellContent && _toolbarTracker is not null)
 					{
-						var page = ((IShellContentController)changedContent).GetOrCreateContent();
+						var page = ((IShellContentController)shellContent).GetOrCreateContent();
 						if (page is not null)
 						{
 							_toolbarTracker.Page = page;
@@ -224,6 +235,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var tab = _tablayout.GetTabAt(index);
 				tab?.SetText(new string(shellContent.Title));
 			}
+		}
+
+		void UpdateTabAccessibility(ShellContent shellContent)
+		{
+			if (_disposed || _tablayout is null)
+				return;
+
+			var index = SectionController.GetItems().IndexOf(shellContent);
+			if (index >= 0 && _tablayout.GetTabAt(index)?.View is AView tabView)
+				AutomationPropertiesProvider.SetBasicContentDescription(tabView, shellContent, string.Empty);
 		}
 
 		void OnTabLayoutChange(object sender, AView.LayoutChangeEventArgs e)

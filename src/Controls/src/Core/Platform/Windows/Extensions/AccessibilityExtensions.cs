@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = (string)Element.GetValue(AutomationProperties.NameProperty);
+			var elemValue = (string)Element.GetValue(AutomationProperties.LegacyNameProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			string newValue = !string.IsNullOrWhiteSpace(elemValue) ? elemValue : _defaultAutomationPropertiesName;
@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = (string)Element.GetValue(AutomationProperties.HelpTextProperty);
+			var elemValue = (string)Element.GetValue(AutomationProperties.LegacyHelpTextProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			string newValue = !string.IsNullOrWhiteSpace(elemValue) ? elemValue : _defaultAutomationPropertiesHelpText;
@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Controls.Platform
 				_defaultAutomationPropertiesLabeledBy = currentValue = (UIElement)Control.GetValue(NativeAutomationProperties.LabeledByProperty);
 			}
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = (VisualElement)Element.GetValue(AutomationProperties.LabeledByProperty);
+			var elemValue = (VisualElement)Element.GetValue(AutomationProperties.LegacyLabeledByProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 			FrameworkElement? nativeElement = null;
 
@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (currentValue is null || newValue != currentValue)
 			{
 #pragma warning disable CS0618 // Type or member is obsolete
-				Control.SetValue(AutomationProperties.LabeledByProperty, newValue);
+				Control.SetValue(AutomationProperties.LegacyLabeledByProperty, newValue);
 #pragma warning restore CS0618 // Type or member is obsolete
 			}
 
@@ -162,9 +162,9 @@ namespace Microsoft.Maui.Controls.Platform
 		static string ConcatenateNameAndHint(Element Element)
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
-			var name = (string)Element.GetValue(AutomationProperties.NameProperty);
+			var name = (string)Element.GetValue(AutomationProperties.LegacyNameProperty);
 
-			var hint = (string)Element.GetValue(AutomationProperties.HelpTextProperty);
+			var hint = (string)Element.GetValue(AutomationProperties.LegacyHelpTextProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			string separator = string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(hint) ? "" : ". ";

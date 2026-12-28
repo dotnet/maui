@@ -16,7 +16,7 @@
 								<MenuItem Text="Context Action" />
 							</Cell.ContextActions>
 							<StackLayout Orientation="Horizontal">
-								<Label Text="{Binding Text}" HorizontalOptions="FillAndExpand"
+								<Label Text="{Binding Text}" HorizontalOptions="Fill"
 										VerticalOptions="Fill" VerticalTextAlignment="Center" Margin="10"/>
 								<Label Text="{Binding ActionText}" VerticalOptions="Fill" 
 										VerticalTextAlignment="Center" Margin="10" BackgroundColor="CornflowerBlue">

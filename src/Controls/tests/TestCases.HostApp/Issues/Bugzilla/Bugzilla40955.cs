@@ -56,7 +56,7 @@ public class Bugzilla40955 : TestFlyoutPage
 		{
 			Title = "Menu";
 #pragma warning disable CS0618 // Type or member is obsolete
-			ListView = new ListView { VerticalOptions = LayoutOptions.FillAndExpand, SeparatorVisibility = SeparatorVisibility.None };
+			ListView = new ListView { VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true), SeparatorVisibility = SeparatorVisibility.None };
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			ListView.ItemTemplate = new DataTemplate(() =>

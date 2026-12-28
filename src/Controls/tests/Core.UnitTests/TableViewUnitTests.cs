@@ -16,8 +16,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var table = new TableView();
 
 			Assert.False(table.Root.Any());
-			Assert.Equal(LayoutOptions.FillAndExpand, table.HorizontalOptions);
-			Assert.Equal(LayoutOptions.FillAndExpand, table.VerticalOptions);
+			Assert.Equal(new LayoutOptions(LayoutAlignment.Fill, true), table.HorizontalOptions);
+			Assert.Equal(new LayoutOptions(LayoutAlignment.Fill, true), table.VerticalOptions);
 		}
 
 		[Fact]

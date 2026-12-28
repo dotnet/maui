@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls.Xaml
 		/// <param name="info">Serialization info.</param>
 		/// <param name="context">Streaming context.</param>
 #if !NETSTANDARD
-		[ObsoleteAttribute("This API supports obsolete formatter-based serialization. It should not be called or extended by application code.", DiagnosticId = "SYSLIB0051", UrlFormat = "https://aka.ms/dotnet-warnings/{0}")]
+		[ObsoleteAttribute("This API supports obsolete formatter-based serialization. It should not be called or extended by application code. See https://github.com/dotnet/maui/issues/41007", true, DiagnosticId = "SYSLIB0051", UrlFormat = "https://aka.ms/dotnet-warnings/{0}")]
 #endif
 		protected XamlParseException(global::System.Runtime.Serialization.SerializationInfo info, global::System.Runtime.Serialization.StreamingContext context)
 			: base(info, context)

@@ -58,6 +58,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			UpdateLabelColor(tvc, entryCell);
 			UpdateHorizontalTextAlignment(tvc, entryCell);
 			UpdateIsEnabled(tvc, entryCell);
+			SetAccessibility(tvc, item);
 
 			return tvc;
 		}

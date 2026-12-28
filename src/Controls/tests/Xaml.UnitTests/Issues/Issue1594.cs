@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests
 			button = new Button().LoadFromXaml(xaml);
 			Assert.Equal(44, button.HeightRequest);
 
-			mockDeviceInfo.Platform = DevicePlatform.UWP;
+			mockDeviceInfo.Platform = DevicePlatform.WinUI;
 			button = new Button().LoadFromXaml(xaml);
 			Assert.Equal(44, button.HeightRequest);
 		}

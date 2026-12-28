@@ -82,9 +82,9 @@ namespace Maui.Controls.Sample.Issues
 
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-			Device.StartTimer(TimeSpan.FromMilliseconds(300), () =>
+			Dispatcher.StartTimer(TimeSpan.FromMilliseconds(300), () =>
 			{
-				Device.BeginInvokeOnMainThread(() =>
+				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 				{
 					Source1.Add(new Item { Text = Success1 });
 					Source2.Add(new Item { Text = Success2 });

@@ -1,4 +1,7 @@
-﻿namespace Maui.Controls.Sample.Pages
+﻿using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+
+namespace Maui.Controls.Sample.Pages
 {
 	public partial class AndExpandPage
 	{
@@ -11,32 +14,30 @@
 			Toggle.Clicked += (sender, args) =>
 			{
 
-#pragma warning disable CS0618 // Type or member is obsolete
 				switch (_counter % 5)
 				{
 					case 1:
-						ExpandLabel.VerticalOptions = Microsoft.Maui.Controls.LayoutOptions.CenterAndExpand;
-						ExpandLabel.Text = "Expanded Label with CenterAndExpand";
+						ExpandLabel.VerticalOptions = LayoutOptions.Center;
+						ExpandLabel.Text = "Expanded row with Center alignment";
 						break;
 					case 2:
-						ExpandLabel.VerticalOptions = Microsoft.Maui.Controls.LayoutOptions.StartAndExpand;
-						ExpandLabel.Text = "Expanded Label with StartAndExpand";
+						ExpandLabel.VerticalOptions = LayoutOptions.Start;
+						ExpandLabel.Text = "Expanded row with Start alignment";
 						break;
 					case 3:
-						ExpandLabel.VerticalOptions = Microsoft.Maui.Controls.LayoutOptions.EndAndExpand;
-						ExpandLabel.Text = "Expanded Label with EndAndExpand";
+						ExpandLabel.VerticalOptions = LayoutOptions.End;
+						ExpandLabel.Text = "Expanded row with End alignment";
 						break;
 					case 4:
-						ExpandLabel.VerticalOptions = Microsoft.Maui.Controls.LayoutOptions.FillAndExpand;
-						ExpandLabel.Text = "Expanded Label with FillAndExpand";
+						ExpandLabel.VerticalOptions = LayoutOptions.Fill;
+						ExpandLabel.Text = "Expanded row with Fill alignment";
 						break;
 					default:
-						ExpandLabel.VerticalOptions = Microsoft.Maui.Controls.LayoutOptions.Center;
+						ExpandLabel.VerticalOptions = LayoutOptions.Center;
 						ExpandLabel.Text = "Not Expanded";
 						break;
 				}
-#pragma warning restore CS0618 // Type or member is obsolete
-
+				LayoutGrid.RowDefinitions[2].Height = _counter % 5 == 0 ? GridLength.Auto : GridLength.Star;
 				_counter += 1;
 			};
 		}

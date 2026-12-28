@@ -29,7 +29,7 @@
             </Slider>
             <Label Text="Minimum (5) and Maximum (15)" Style="{StaticResource Headline}"/>
             <Slider x:Name="MinMaxSlider" Maximum="15" Minimum="5" ValueChanged="OnValueChanged"/>
-            <Label FontSize="Micro" Text="{Binding Source={x:Reference MinMaxSlider}, Path=Value}"/>
+            <Label FontSize="10" Text="{Binding Source={x:Reference MinMaxSlider}, Path=Value}"/>
             
             <Label Text="Disabled" Style="{StaticResource Headline}"/>
             <Slider IsEnabled="False"/>

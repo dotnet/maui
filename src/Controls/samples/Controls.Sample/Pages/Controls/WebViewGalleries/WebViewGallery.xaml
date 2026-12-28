@@ -14,7 +14,7 @@
                 <WebView 
                     x:Name="HtmlSourceWebView"
                     HeightRequest="150"
-                    HorizontalOptions="FillAndExpand">
+                    HorizontalOptions="Fill">
                     <WebView.Source>
                         <HtmlWebViewSource>
                             <HtmlWebViewSource.Html>
@@ -41,7 +41,7 @@
                 <WebView 
                     x:Name="FileWebView" 
                     HeightRequest="150"
-                    HorizontalOptions="FillAndExpand">
+                    HorizontalOptions="Fill">
                     <WebView.Source>
                         <HtmlWebViewSource>
                             <HtmlWebViewSource.Html>
@@ -90,7 +90,7 @@
                     x:Name="MauiWebView"
                     Source="https://github.com/dotnet/maui"
                     HeightRequest="200"
-                    HorizontalOptions="FillAndExpand" />
+                    HorizontalOptions="Fill" />
                 <Label
                     Text="Go Back"
                     Style="{StaticResource Headline}"/>

@@ -4,9 +4,9 @@
              x:Class="Maui.Controls.Sample.Issues.Issue19214_2"
              Title="Issue19214_2">
     <Grid RowDefinitions="50, 50, *, 50" Margin="30">
-        <Entry Text="Content before" AutomationId="EntryBefore" FontSize="Large" ReturnType="Next" BackgroundColor="Aquamarine" Grid.Row="0" />
-        <Label x:Name="CursorHeightTracker" Text="0" AutomationId="CursorHeightTracker" FontSize="Large" BackgroundColor="Aquamarine" Grid.Row="1" />
-        <Editor x:Name="editor" AutomationId="IssueEditor" FontSize="Large" BackgroundColor="Orange" Grid.Row="2" TextChanged="Editor_TextChanged" />
+        <Entry Text="Content before" AutomationId="EntryBefore" FontSize="18" ReturnType="Next" BackgroundColor="Aquamarine" Grid.Row="0" />
+        <Label x:Name="CursorHeightTracker" Text="0" AutomationId="CursorHeightTracker" FontSize="18" BackgroundColor="Aquamarine" Grid.Row="1" />
+        <Editor x:Name="editor" AutomationId="IssueEditor" FontSize="18" BackgroundColor="Orange" Grid.Row="2" TextChanged="Editor_TextChanged" />
         <Button Text="Erase" Clicked="Button_Clicked" Grid.Row="3"/>
     </Grid>
 </ContentPage>

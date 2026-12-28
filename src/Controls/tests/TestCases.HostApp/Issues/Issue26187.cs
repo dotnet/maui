@@ -33,7 +33,7 @@ namespace Maui.Controls.Sample.Issues
 					var label = new Label
 					{
 						FontSize = 24,
-						HorizontalOptions = LayoutOptions.FillAndExpand,
+						HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 						VerticalOptions = LayoutOptions.Center,
 						AutomationId = "lblItem"
 					};

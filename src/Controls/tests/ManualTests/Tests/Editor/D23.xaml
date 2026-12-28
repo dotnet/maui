@@ -24,7 +24,7 @@
               RowDefinitions="*,Auto">
             <CollectionView x:Name="listViewMessages"
                             Margin="0,10,0,10"
-                            VerticalOptions="FillAndExpand">
+                            VerticalOptions="Fill">
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
                         <Label Margin="4"

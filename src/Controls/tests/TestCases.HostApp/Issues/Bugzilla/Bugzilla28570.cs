@@ -60,7 +60,7 @@ namespace Maui.Controls.Sample.Issues
 			};
 
 #pragma warning disable CS0612 // Type or member is obsolete
-			lab1.FontSize = Device.GetNamedSize(NamedSize.Small, typeof(Label));
+			lab1.FontSize = 12;
 #pragma warning restore CS0612 // Type or member is obsolete
 
 
@@ -91,7 +91,7 @@ namespace Maui.Controls.Sample.Issues
 			makeBig.Clicked += (object sender, EventArgs e) =>
 			{
 #pragma warning disable CS0612 // Type or member is obsolete
-				lab1.FontSize = Device.GetNamedSize(NamedSize.Large, typeof(Label));
+				lab1.FontSize = 18;
 #pragma warning restore CS0612 // Type or member is obsolete
 				Debug.WriteLine("******** scrollView.Height= {0}", lab1.Height); // this shows the same updated size on all clicks, so this is not the problem.
 				ScrollView.ScrollToAsync(0, lab1.Bounds.Bottom, false);

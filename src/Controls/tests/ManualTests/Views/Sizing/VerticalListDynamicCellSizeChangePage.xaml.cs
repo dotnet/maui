@@ -11,7 +11,7 @@ namespace Microsoft.Maui.ManualTests.Views
 			BindingContext = this;
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-			Device.StartTimer(TimeSpan.FromSeconds(3), () =>
+			Dispatcher.StartTimer(TimeSpan.FromSeconds(3), () =>
 			{
 				UpdateStuff();
 				return false;

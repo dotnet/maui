@@ -59,7 +59,7 @@ public class Bugzilla34912 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		Content = new StackLayout
 		{
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			Children = { btnDisable, list }
 		};
 #pragma warning restore CS0618 // Type or member is obsolete

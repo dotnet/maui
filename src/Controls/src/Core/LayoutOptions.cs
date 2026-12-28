@@ -19,19 +19,19 @@ namespace Microsoft.Maui.Controls
 		public static readonly LayoutOptions Fill = new LayoutOptions(LayoutAlignment.Fill, false);
 
 		/// <summary>A <see cref="Microsoft.Maui.Controls.LayoutOptions"/> structure that describes an element that appears at the start of its parent and expands.</summary>
-		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead.")]
+		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly LayoutOptions StartAndExpand = new LayoutOptions(LayoutAlignment.Start, true);
 
 		/// <summary>A <see cref="Microsoft.Maui.Controls.LayoutOptions"/> structure that describes an element that is centered and expands.</summary>
-		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead.")]
+		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly LayoutOptions CenterAndExpand = new LayoutOptions(LayoutAlignment.Center, true);
 
 		/// <summary>A <see cref="Microsoft.Maui.Controls.LayoutOptions"/> object that describes an element that appears at the end of its parent and expands.</summary>
-		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead.")]
+		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly LayoutOptions EndAndExpand = new LayoutOptions(LayoutAlignment.End, true);
 
 		/// <summary>A <see cref="Microsoft.Maui.Controls.LayoutOptions"/> structure that describes an element that has no padding around itself and expands.</summary>
-		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead.")]
+		[Obsolete("The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static readonly LayoutOptions FillAndExpand = new LayoutOptions(LayoutAlignment.Fill, true);
 
 		/// <summary>Creates a new <see cref="Microsoft.Maui.Controls.LayoutOptions"/> object with <paramref name="alignment"/> and <paramref name="expands"/>.</summary>

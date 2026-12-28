@@ -56,7 +56,7 @@ public partial class Issue2659 : ContentPage
 		void AssertStyleApplied(Button button)
 		{
 			Assert.Equal(LayoutOptions.Center, button.HorizontalOptions);
-			Assert.Equal(LayoutOptions.CenterAndExpand, button.VerticalOptions);
+			Assert.Equal(LayoutOptions.Center, button.VerticalOptions);
 			Assert.Equal(16, button.FontSize);
 			Assert.Equal(Colors.Blue, button.TextColor);
 			Assert.Equal(FontAttributes.Italic, button.FontAttributes);

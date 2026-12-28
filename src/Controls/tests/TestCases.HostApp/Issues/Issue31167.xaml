@@ -26,7 +26,7 @@
       x:Name="DateEntry"
       AutomationId="DateEntry"
       Placeholder="Enter date (e.g., 12/24/2024)"
-      HorizontalOptions="FillAndExpand" />
+      HorizontalOptions="Fill" />
 
     <Button 
       Text="Set Date"

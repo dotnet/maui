@@ -47,7 +47,7 @@ namespace Maui.Controls.Sample.Issues
 			{
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-				Device.BeginInvokeOnMainThread(() => BuildLogin());
+				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => BuildLogin());
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 			}

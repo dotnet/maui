@@ -6,7 +6,7 @@
         <Label Text="Single Selection" />
         <CollectionView
                 ItemsSource="{Binding SingleSelectionItems}"
-                VerticalOptions="FillAndExpand"
+                VerticalOptions="Fill"
                 SelectionMode="Single"
                 ItemSizingStrategy="MeasureFirstItem"
                 EmptyView="No items defined">
@@ -27,7 +27,7 @@
                                     RowDefinitions="Auto" ColumnDefinitions="*,*">
                             <Label Text="{Binding ItemName}" Grid.Column="0"
                                     LineBreakMode="NoWrap" 
-                                    FontSize="Large" />
+                                    FontSize="18" />
                         </Grid>
                     </Grid>
                 </DataTemplate>
@@ -37,7 +37,7 @@
         <Label Text="Multi Selection" />
         <CollectionView
                 ItemsSource="{Binding MultiSelectionItems}"
-                VerticalOptions="FillAndExpand"
+                VerticalOptions="Fill"
                 SelectionMode="Multiple"
                 ItemSizingStrategy="MeasureFirstItem"
                 EmptyView="No items defined">
@@ -58,7 +58,7 @@
                                     RowDefinitions="Auto" ColumnDefinitions="*,*">
                             <Label Text="{Binding ItemName}" Grid.Column="0"
                                     LineBreakMode="NoWrap" 
-                                    FontSize="Large" />
+                                    FontSize="18" />
                         </Grid>
                     </Grid>
                 </DataTemplate>

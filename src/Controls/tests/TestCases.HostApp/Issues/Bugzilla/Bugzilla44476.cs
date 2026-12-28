@@ -34,13 +34,13 @@
 						Title = "Detail",
 						Content = new StackLayout
 						{
-							VerticalOptions = LayoutOptions.FillAndExpand,
+							VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 							Children =
 						{
 							new Label { Text = "Detail Page" },
 							new StackLayout
 							{
-								VerticalOptions = LayoutOptions.EndAndExpand,
+								VerticalOptions = new LayoutOptions(LayoutAlignment.End, true),
 								Children =
 								{
 									new Label { Text = "This should be visible." }

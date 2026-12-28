@@ -15,13 +15,13 @@
     <ShellContent.ContentTemplate>
       <DataTemplate>
         <ContentPage>
-          <StackLayout>
+          <Grid>
             <Button Text="Change State"
                     AutomationId="ChangeState"
                     Clicked="ChangeStateClicked"
-                    VerticalOptions="CenterAndExpand"
-                    HorizontalOptions="CenterAndExpand" />
-          </StackLayout>
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center" />
+          </Grid>
         </ContentPage>
       </DataTemplate>
     </ShellContent.ContentTemplate>

@@ -518,7 +518,7 @@ $$"""
 		}
 	}
 
-	internal static void PrepareTree(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
+	internal static void PrepareTree(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false, bool validateOnPlatformLiterals = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
 		XDataTypeResolver.Precompute(rootnode, visitorContext);
@@ -527,14 +527,15 @@ $$"""
 		if (useDesignProperties)
 			rootnode.Accept(new RemoveDuplicateDesignNodes(), null);
 		rootnode.Accept(new SimplifyTypeExtensionVisitor(), null);
-		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
-			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
+		if (validateOnPlatformLiterals)
+			OnPlatformLiteralValidation.SimplifyAndValidate(rootnode, visitorContext);
+		else if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
+			rootnode.Accept(XmlTypeExtensions.CreateOnPlatformSimplifier(visitorContext.ProjectItem.TargetFramework, visitorContext.Compilation, visitorContext.XmlnsCache, visitorContext.TypeCache), null);
 	}
 
 	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
-		PrepareTree(rootnode, visitorContext, useDesignProperties);
-		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
+		PrepareTree(rootnode, visitorContext, useDesignProperties, validateOnPlatformLiterals: true);
 		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
 		if (visitorContext.ProjectItem.TrimmableStyles)
 			rootnode.Accept(new ValidateStyleTargetTypesVisitor(visitorContext), null);

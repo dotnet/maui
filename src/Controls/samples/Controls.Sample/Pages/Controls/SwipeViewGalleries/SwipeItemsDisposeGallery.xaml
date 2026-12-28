@@ -36,15 +36,15 @@
                                      Orientation="Horizontal">
                                      <Label
                                          Text="Swipe to Left"
-                                         FontSize="Subtitle"
+                                         FontSize="16"
                                          LineBreakMode="WordWrap" />
                                  </StackLayout>
                                  <Label
                                      Text="{Binding Title}"
-                                     FontSize="Micro" />
+                                     FontSize="10" />
                                  <Label
                                      Text="{Binding SubTitle}"
-                                     FontSize="Micro" />
+                                     FontSize="10" />
                              </StackLayout>
                      </SwipeView>
                  </DataTemplate>

@@ -17,31 +17,31 @@
 					{
 						AutomationId = "Button1",
 						Text = "BeginInvokeOnMainThread",
-						Command = new Command(() => Device.BeginInvokeOnMainThread(() => stack.Children.Add(new Label { Text = "1" })))
+						Command = new Command(() => Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => stack.Children.Add(new Label { Text = "1" })))
 					},
 					new Button
 					{
 						AutomationId = "Button2",
 						Text = "InvokeOnMainThreadAsync Action",
-						Command = new Command(async () => await Device.InvokeOnMainThreadAsync(() => stack.Children.Add(new Label { Text = "2" })))
+						Command = new Command(async () => await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() => stack.Children.Add(new Label { Text = "2" })))
 					},
 					new Button
 					{
 						AutomationId = "Button3",
 						Text = "InvokeOnMainThreadAsync Func<Task>",
-						Command = new Command(async () => await Device.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "3" }); return Task.CompletedTask; }))
+						Command = new Command(async () => await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "3" }); return Task.CompletedTask; }))
 					},
 					new Button
 					{
 						AutomationId = "Button4",
 						Text = "InvokeOnMainThreadAsync Func<int>",
-						Command = new Command(async () => await Device.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "4" }); return 4; }))
+						Command = new Command(async () => await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "4" }); return 4; }))
 					},
 					new Button
 					{
 						AutomationId = "Button5",
 						Text = "InvokeOnMainThreadAsync Func<Task<int>>",
-						Command = new Command(async () => await Device.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "5" }); return Task.FromResult(5); }))
+						Command = new Command(async () => await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() => { stack.Children.Add(new Label { Text = "5" }); return Task.FromResult(5); }))
 					},
 				}
 			};

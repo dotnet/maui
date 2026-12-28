@@ -70,10 +70,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public PriorityRegistrarTests()
 		{
 
-			Internals.Registrar.RegisterAll(new[] {
+			Internals.Registrar.RegisterAll(new[] { typeof(TestHandlerAttribute).Assembly }, null, new[] {
 				typeof (TestHandlerAttribute),
 				typeof (TestHandlerLowerPriority)
-			});
+			}, default, null);
 
 		}
 
@@ -92,9 +92,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public VisualRegistrarTests()
 		{
 
-			Internals.Registrar.RegisterAll(new[] {
-				typeof (TestHandlerAttribute)
-			});
+			Internals.Registrar.RegisterAll(new[] { typeof(TestHandlerAttribute).Assembly }, null,
+				new[] { typeof(TestHandlerAttribute) }, default, null);
 
 		}
 
@@ -185,7 +184,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public RegistrarTests()
 		{
 
-			Internals.Registrar.RegisterAll(new[] { typeof(TestHandlerAttribute) });
+			Internals.Registrar.RegisterAll(new[] { typeof(TestHandlerAttribute).Assembly }, null,
+				new[] { typeof(TestHandlerAttribute) }, default, null);
 		}
 
 		[Fact]

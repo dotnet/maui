@@ -32,7 +32,7 @@ public class Issue5159 : TestContentPage
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-			Device.BeginInvokeOnMainThread(() =>
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 			{
 				if (datePicker.IsFocused)
 					datePicker.Unfocus();
@@ -59,7 +59,7 @@ public class Issue5159 : TestContentPage
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-			Device.BeginInvokeOnMainThread(() =>
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 			{
 				if (timePicker.IsFocused)
 					timePicker.Unfocus();
@@ -87,7 +87,7 @@ public class Issue5159 : TestContentPage
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-			Device.BeginInvokeOnMainThread(() =>
+			Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 			{
 				if (picker.IsFocused)
 					picker.Unfocus();

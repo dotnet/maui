@@ -20,7 +20,7 @@
         <Label Text="3. Attempt to scroll the editor below up and down." />
         <Label Text="4. The test fails if you are not able to scroll the editor." />
         <ScrollView Orientation="Vertical"
-                    VerticalOptions="FillAndExpand">
+                    VerticalOptions="Fill">
             <Editor AutoSize="TextChanges"
                     BackgroundColor="Blue"
                     FontAutoScalingEnabled="False"

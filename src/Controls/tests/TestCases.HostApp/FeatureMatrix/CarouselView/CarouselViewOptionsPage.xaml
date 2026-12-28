@@ -190,7 +190,7 @@
                                           Completed="OnPeekAreaInsetsEntryCompleted"
                                           MaxLength="3"
                                           AutomationId="PeekAreaInsetsEntry"
-                                          HorizontalOptions="FillAndExpand"/>
+                                          HorizontalOptions="Fill"/>
                             </StackLayout>
 
                             <!-- Position Control -->
@@ -204,7 +204,7 @@
                                           Completed="OnPositionEntryCompleted"
                                           MaxLength="1"
                                           AutomationId="PositionEntry"
-                                          HorizontalOptions="FillAndExpand"/>
+                                          HorizontalOptions="Fill"/>
                             </StackLayout>
 
                             <!-- Flow Direction -->

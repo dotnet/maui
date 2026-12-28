@@ -23,7 +23,7 @@
 							Text = t.groupHeader, HorizontalTextAlignment = TextAlignment.Center,
 							TextColor = Color.FromUint(0xff5a5a5a), FontSize = 10
 						}, 0, 21.1, 310, AbsoluteLayout.AutoSize) },
-					HorizontalOptions = LayoutOptions.FillAndExpand,
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 					VerticalOptions = LayoutOptions.Start,
 					HeightRequest = 46
 				};
@@ -39,7 +39,7 @@
 
 							WithBounds(new Label { Text = item.ToString(), TextColor = Color.FromUint(0xff5a5a5a), FontSize = 10 }, 58, 18.2, AbsoluteLayout.AutoSize, AbsoluteLayout.AutoSize)
 						},
-						HorizontalOptions = LayoutOptions.FillAndExpand,
+						HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 						VerticalOptions = LayoutOptions.Start,
 						HeightRequest = 49.7
 					};

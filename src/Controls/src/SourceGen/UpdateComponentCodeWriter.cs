@@ -336,7 +336,7 @@ static class UpdateComponentCodeWriter
 				}), null);
 				snapshot.Accept(new PruneIgnoredNodesVisitor(false), null);
 				if (!string.IsNullOrEmpty(projectItem?.TargetFramework))
-					snapshot.Accept(new SimplifyOnPlatformVisitor(projectItem!.TargetFramework!), null);
+					snapshot.Accept(XmlTypeExtensions.CreateOnPlatformSimplifier(projectItem!.TargetFramework!, compilation, xmlnsCache, typeCache), null);
 				snapshot.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null);
 
 				var localNames = names.Count > 0 ? CollectLocalResourceNames(snapshot, snapshot) : null;
@@ -1951,7 +1951,7 @@ static class UpdateComponentCodeWriter
 				clone.Accept(new PruneIgnoredNodesVisitor(), null);
 				clone.Accept(new SimplifyTypeExtensionVisitor(), null);
 				if (!string.IsNullOrEmpty(context.ProjectItem.TargetFramework))
-					clone.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), null);
+					clone.Accept(XmlTypeExtensions.CreateOnPlatformSimplifier(context.ProjectItem.TargetFramework, context.Compilation, context.XmlnsCache, context.TypeCache), null);
 				clone.Accept(new InferOnIdiomTypeArgumentsVisitor(context), null);
 				return clone;
 			}
@@ -2153,7 +2153,7 @@ static class UpdateComponentCodeWriter
 			node.Accept(new PruneIgnoredNodesVisitor(false), dictionary);
 			node.Accept(new SimplifyTypeExtensionVisitor(), dictionary);
 			if (!string.IsNullOrEmpty(context.ProjectItem.TargetFramework))
-				node.Accept(new SimplifyOnPlatformVisitor(context.ProjectItem.TargetFramework), dictionary);
+				node.Accept(XmlTypeExtensions.CreateOnPlatformSimplifier(context.ProjectItem.TargetFramework, context.Compilation, context.XmlnsCache, context.TypeCache), dictionary);
 			node = (ElementNode)dictionary.CollectionItems[0];
 			var targetType = key == null ? SetPropertyHelpers.GetStyleTargetTypeExpression(node, context) : null;
 			var legacyTarget = key is null && targetType is null && node.IsStyle(context)

@@ -18,7 +18,7 @@
                 <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Y, StringFormat='Y: {0:N}'}" />
                 <Label Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Z, StringFormat='Z: {0:N}'}" />
 
-                <Picker Grid.Row="4" Grid.ColumnSpan="2" HorizontalOptions="FillAndExpand"
+                <Picker Grid.Row="4" Grid.ColumnSpan="2" HorizontalOptions="Fill"
                         ItemsSource="{Binding Speeds}" 
                         SelectedIndex="{Binding Speed, Mode=TwoWay}"
                         IsEnabled="{Binding IsActive, Converter={StaticResource NegativeConverter}}" />

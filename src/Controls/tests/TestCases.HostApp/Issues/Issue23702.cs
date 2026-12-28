@@ -20,7 +20,7 @@ public class Issue23702 : ContentPage
 			FontAttributes = FontAttributes.Bold,
 			BackgroundColor = Colors.Yellow,
 			Padding = new Thickness(10),
-			HorizontalOptions = LayoutOptions.FillAndExpand
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 		};
 
 		var labelContainer = new Border
@@ -44,7 +44,7 @@ public class Issue23702 : ContentPage
 				var stackLayout = new StackLayout 
 				{ 
 					HeightRequest = 80,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 					Orientation = StackOrientation.Horizontal,
 					Padding = new Thickness(5)
 				};
@@ -52,8 +52,8 @@ public class Issue23702 : ContentPage
 				var label = new Label
 				{
 					BackgroundColor = Colors.LightGray,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
-					VerticalOptions = LayoutOptions.CenterAndExpand
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+					VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 				};
 				label.SetBinding(Label.TextProperty, ".");
 				
@@ -62,7 +62,7 @@ public class Issue23702 : ContentPage
 					Stroke = Colors.Red,
 					StrokeThickness = 2,
 					Content = label,
-					HorizontalOptions = LayoutOptions.FillAndExpand
+					HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true)
 				};
 
 				label.PropertyChanged += (sender, e) =>

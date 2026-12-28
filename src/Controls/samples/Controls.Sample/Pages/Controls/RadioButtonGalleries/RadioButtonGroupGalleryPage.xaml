@@ -117,7 +117,7 @@
                         </x:Array>
                     </ListView.ItemsSource>
                 </ListView>
-                <Label FontSize="Small" Text="RadioButton with a Semantic Description and Semantic Hint"/>
+                <Label FontSize="12" Text="RadioButton with a Semantic Description and Semantic Hint"/>
                 <RadioButton
                     Content="RadioButton, Group=null"
                     SemanticProperties.Description="Semantic description"

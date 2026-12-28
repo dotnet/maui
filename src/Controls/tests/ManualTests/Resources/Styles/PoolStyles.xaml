@@ -272,7 +272,7 @@
 		</Style>
 
 		<Style x:Key="Button" TargetType="Button">
-			<Setter Property="HorizontalOptions" Value="FillAndExpand" />
+			<Setter Property="HorizontalOptions" Value="Fill" />
 			<Setter Property="FontFamily" Value="DefaultStrong" />
 			<Setter Property="CornerRadius" Value="8" />
 			<Setter Property="TextColor" Value="White" />
@@ -300,7 +300,7 @@
 
 		<Style x:Key="Separator" TargetType="Border">
 			<Setter Property="HeightRequest" Value="1" />
-			<Setter Property="HorizontalOptions" Value="FillAndExpand" />
+			<Setter Property="HorizontalOptions" Value="Fill" />
 			<Setter Property="Background" Value="{DynamicResource DividerColor}" />
 			<Setter Property="VerticalOptions" Value="Center" />
 			<Setter Property="Margin" Value="0,6,0,6" />

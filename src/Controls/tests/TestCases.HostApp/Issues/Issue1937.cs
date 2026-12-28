@@ -36,7 +36,7 @@ namespace Maui.Controls.Sample.Issues
 				stopwatch.Start();
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-				Device.StartTimer(TimeSpan.FromMilliseconds(20), () =>
+				Dispatcher.StartTimer(TimeSpan.FromMilliseconds(20), () =>
 				{
 					timerTicks++;
 					if (stopwatch.ElapsedMilliseconds < 1000)
@@ -63,7 +63,7 @@ namespace Maui.Controls.Sample.Issues
 				stopwatch.Start();
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-				Device.StartTimer(TimeSpan.FromMilliseconds(100), () =>
+				Dispatcher.StartTimer(TimeSpan.FromMilliseconds(100), () =>
 				{
 					timerTicks++;
 					if (stopwatch.ElapsedMilliseconds < 1000)

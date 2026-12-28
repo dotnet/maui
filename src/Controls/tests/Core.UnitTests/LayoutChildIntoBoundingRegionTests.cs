@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.CenterAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -193,7 +193,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.CenterAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.Center, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -286,7 +286,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.EndAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.End, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -317,7 +317,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.EndAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.End, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -410,7 +410,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.StartAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -441,7 +441,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { HorizontalOptions = LayoutOptions.StartAndExpand };
+			var view = new MockView(margin) { HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -536,7 +536,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.CenterAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -567,7 +567,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.CenterAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -660,7 +660,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.EndAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.End, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -691,7 +691,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.EndAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.End, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -784,7 +784,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout();
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.StartAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.Start, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);
@@ -815,7 +815,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var layout = new StackLayout { FlowDirection = FlowDirection.RightToLeft };
 			layout.MockBounds(new Rect(0, 0, Layout_Width, double.PositiveInfinity));
-			var view = new MockView(margin) { VerticalOptions = LayoutOptions.StartAndExpand };
+			var view = new MockView(margin) { VerticalOptions = new LayoutOptions(LayoutAlignment.Start, true) };
 
 			layout.Children.Add(view);
 			var region = new Rect(Region_X, Region_Y, Region_Width, Region_Height);

@@ -23,7 +23,7 @@
                 <Entry Text="{Binding Subject}" />
 
                 <StackLayout Orientation="Horizontal">
-                    <Label Text="Text" HorizontalOptions="StartAndExpand" VerticalOptions="End" />
+                    <Label Text="Text" HorizontalOptions="Start" VerticalOptions="End" />
                     <Switch HorizontalOptions="End" IsToggled="{Binding ShareText}" VerticalOptions="End" />
                 </StackLayout>
 
@@ -31,20 +31,20 @@
                         Keyboard="Chat" AutoSize="TextChanges" />
 
                 <StackLayout Orientation="Horizontal">
-                    <Label Text="URI" HorizontalOptions="StartAndExpand" VerticalOptions="End" />
+                    <Label Text="URI" HorizontalOptions="Start" VerticalOptions="End" />
                     <Switch HorizontalOptions="End" IsToggled="{Binding ShareUri}" VerticalOptions="End" />
                 </StackLayout>
 
                 <Entry Text="{Binding Uri}" Placeholder="Enter URI to share here." />
 
                 <StackLayout Orientation="Horizontal">
-                    <Label Text="Preview image (screenshot)" HorizontalOptions="StartAndExpand" VerticalOptions="End" />
+                    <Label Text="Preview image (screenshot)" HorizontalOptions="Start" VerticalOptions="End" />
                     <Switch HorizontalOptions="End" IsToggled="{Binding SharePreviewImage}" VerticalOptions="End" />
                 </StackLayout>
 
                 <Button Text="Share Text" Command="{Binding RequestCommand}" CommandParameter="{Binding Source={RelativeSource Self}}" />
 
-                <BoxView Margin="0,4,0,4" HeightRequest="1" BackgroundColor="Gray" HorizontalOptions="FillAndExpand" />
+                <BoxView Margin="0,4,0,4" HeightRequest="1" BackgroundColor="Gray" HorizontalOptions="Fill" />
 
                 <Label Text="Share File" FontAttributes="Bold" Margin="0,6,0,0" />
 
@@ -59,7 +59,7 @@
 
                 <Button Text="Share File" Command="{Binding RequestFileCommand}" CommandParameter="{Binding Source={RelativeSource Self}}" />
 
-                <BoxView Margin="0,4,0,4" HeightRequest="1" BackgroundColor="Gray" HorizontalOptions="FillAndExpand" />
+                <BoxView Margin="0,4,0,4" HeightRequest="1" BackgroundColor="Gray" HorizontalOptions="Fill" />
 
                 <Label Text="Share Files" FontAttributes="Bold" Margin="0,6,0,0" />
 

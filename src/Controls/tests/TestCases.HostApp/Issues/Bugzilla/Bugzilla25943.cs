@@ -47,7 +47,7 @@ namespace Maui.Controls.Sample.Issues
 						Text = "inner label",
 						FontSize = 20,
 						HorizontalOptions = LayoutOptions.Center,
-						VerticalOptions = LayoutOptions.CenterAndExpand
+						VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 					}
 				}
 			};

@@ -33,8 +33,8 @@ public class Bugzilla31114 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		Content = new StackLayout
 		{
-			VerticalOptions = LayoutOptions.FillAndExpand,
-			HorizontalOptions = LayoutOptions.FillAndExpand,
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			Children = {
 				_listView,_btbLoad
 			}
@@ -63,7 +63,7 @@ public class Bugzilla31114 : TestContentPage
 	{
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-		Device.BeginInvokeOnMainThread(() =>
+		Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 			{
 				LoadItemsFromCommand();
 			});
@@ -242,14 +242,14 @@ public class Bugzilla31114 : TestContentPage
 			_secondaryLabel.SetBinding(Label.TextProperty, "SecondaryLabelText");
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			_distanceLabel = new Label() { HorizontalTextAlignment = TextAlignment.End, HorizontalOptions = LayoutOptions.EndAndExpand, FontSize = 11, LineBreakMode = LineBreakMode.NoWrap };
+			_distanceLabel = new Label() { HorizontalTextAlignment = TextAlignment.End, HorizontalOptions = new LayoutOptions(LayoutAlignment.End, true), FontSize = 11, LineBreakMode = LineBreakMode.NoWrap };
 #pragma warning restore CS0618 // Type or member is obsolete
 			_distanceLabel.SetBinding(Label.TextProperty, "OtherLabelText");
 
 #pragma warning disable CS0618 // Type or member is obsolete
 			_statusCircle = new Label()
 			{
-				HorizontalOptions = LayoutOptions.EndAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.End, true),
 				FontSize = 30,
 				TranslationY = 0,
 			};
@@ -258,7 +258,7 @@ public class Bugzilla31114 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 			_primaryContent = new StackLayout()
 			{
-				HorizontalOptions = LayoutOptions.StartAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true),
 				Orientation = StackOrientation.Vertical,
 				Children =
 				{
@@ -273,7 +273,7 @@ public class Bugzilla31114 : TestContentPage
 			_secondaryContent = new StackLayout()
 			{
 				MinimumWidthRequest = 50,
-				HorizontalOptions = LayoutOptions.EndAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.End, true),
 				Children =
 				{
 					_distanceLabel,

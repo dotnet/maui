@@ -24,7 +24,7 @@
 				//Commented out due to tap does not perform while automation on the Mac platform when setting VerticalOptions.				
 				// BackgroundColor = Colors.Black,
 				// TextColor = Colors.White,
-				// VerticalOptions = LayoutOptions.EndAndExpand
+				// VerticalOptions = new LayoutOptions(LayoutAlignment.End, true)
 			};
 
 			button.Clicked += AnimateButton_Clicked;

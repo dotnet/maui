@@ -24,7 +24,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="Large"
+              FontSize="18"
               Text="This Is A Header" />
       </CollectionView.Header>
 
@@ -42,7 +42,7 @@
           <Label
               Padding="10"
               FontAttributes="Bold"
-              FontSize="Large"
+              FontSize="18"
               Text="This Is A Footer" />
       </CollectionView.Footer>
 

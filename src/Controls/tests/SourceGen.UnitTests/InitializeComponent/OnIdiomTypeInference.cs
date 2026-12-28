@@ -167,7 +167,6 @@ public class CustomValueView : View
 	}
 
 	[Theory]
-	[InlineData("<Label FontSize=\"{OnIdiom Medium, Desktop=Large}\" />")]
 	[InlineData("<Label FontSize=\"{OnIdiom Default='', Desktop=20}\" />")]
 	[InlineData("<Button CommandParameter=\"{OnIdiom Default=Default, Desktop=Desktop}\" />")]
 	[InlineData("<local:NumericView ConvertedDoubleValue=\"{OnIdiom Default=10, Desktop=20}\" />")]

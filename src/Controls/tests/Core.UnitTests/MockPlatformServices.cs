@@ -22,7 +22,7 @@ using NSubstitute.Extensions;
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	[Obsolete]
-	internal sealed class MockResourcesProvider : ISystemResourcesProvider, IDeviceStylesResourcesProvider
+	internal sealed class MockResourcesProvider : ISystemResourcesProvider, IPlatformSystemResourcesProvider, IDeviceStylesResourcesProvider
 	{
 		public Internals.IResourceDictionary GetSystemResources()
 		{
