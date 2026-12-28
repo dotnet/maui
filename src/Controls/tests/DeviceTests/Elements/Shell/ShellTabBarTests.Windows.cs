@@ -23,6 +23,54 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarUpdatesNativeGlyphOnThemeChange(bool implicitTab)
+		{
+			SetupBuilder();
+			var icon = new FontImageSource();
+			var content = new ShellContent { Title = "Themed", Content = new ContentPage() };
+			ShellSection section = implicitTab ? content : new Tab { Title = "Themed", Items = { content } };
+			BaseShellItem iconOwner = implicitTab ? (BaseShellItem)content : section;
+			var shell = await CreateShellAsync(shell =>
+			{
+				icon.SetAppTheme(FontImageSource.GlyphProperty, "A", "B");
+				iconOwner.Icon = icon;
+				shell.Items.Add(new TabBar
+				{
+					Items = { section, new ShellContent { Title = "Other", Content = new ContentPage() } }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				var app = Assert.IsAssignableFrom<Application>(shell.Window.Parent);
+				var previousApp = Application.Current;
+				var previousTheme = app.UserAppTheme;
+				var navView = GetTabBarItems(section);
+
+				string NativeGlyph() =>
+					(navView.GetChildren<WNavigationViewItem>()
+						.FirstOrDefault(item => item.DataContext is NavigationViewItemViewModel model &&
+							ReferenceEquals(model.Data, iconOwner))?.Icon as UI.Xaml.Controls.FontIcon)?.Glyph;
+
+				try
+				{
+					Application.Current = app;
+					app.UserAppTheme = ApplicationModel.AppTheme.Light;
+					await AssertEventually(() => NativeGlyph() == "A");
+					app.UserAppTheme = ApplicationModel.AppTheme.Dark;
+					await AssertEventually(() => NativeGlyph() == "B");
+				}
+				finally
+				{
+					Application.Current = previousApp;
+					app.UserAppTheme = previousTheme;
+				}
+			});
+		}
+
 		[Fact]
 		public Task TabSelectionBeforeLoadedIsPreserved() => InvokeOnMainThreadAsync(async () =>
 		{

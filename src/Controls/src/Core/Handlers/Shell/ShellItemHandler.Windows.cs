@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		Shell? _observedShell;
 		SearchHandler? _currentSearchHandler;
 		IShellAppearanceElement? _shellAppearanceElement;
-		readonly HashSet<ShellSection> _trackedShellSections = new();
+		readonly HashSet<BaseShellItem> _trackedShellItems = new();
 		ItemsRepeater? _overflowMenuItemsHost;
 		ItemsSourceView? _overflowItemsSourceView;
 		long _overflowItemsSourceCallbackToken;
@@ -155,12 +155,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				shellItemController.ItemsCollectionChanged -= OnItemsChanged;
 			}
 
-			foreach (var item in _trackedShellSections)
-			{
-				item.PropertyChanged -= OnShellItemPropertyChanged;
-			}
-
-			_trackedShellSections.Clear();
+			UntrackShellItems();
 		}
 
 		public override void SetVirtualView(Maui.IElement view)
@@ -371,22 +366,14 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		internal void MapMenuItems()
 		{
-			// Unsubscribe from previously tracked sections to prevent duplicate PropertyChanged subscriptions
-			// when MapMenuItems is called multiple times (e.g. after ShellContent.Title changes).
-			foreach (var tracked in _trackedShellSections)
-			{
-				tracked.PropertyChanged -= OnShellItemPropertyChanged;
-			}
-
-			_trackedShellSections.Clear();
+			UntrackShellItems();
 
 			IShellItemController shellItemController = VirtualView;
 			var items = new List<BaseShellItem>();
 
 			foreach (var item in shellItemController.GetItems())
 			{
-				item.PropertyChanged += OnShellItemPropertyChanged;
-				_trackedShellSections.Add(item);
+				TrackShellItem(item);
 				if (Routing.IsImplicit(item))
 					items.Add(item.CurrentItem);
 				else
@@ -437,6 +424,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 				void SetValues(BaseShellItem bsi, NavigationViewItemViewModel vm)
 				{
+					TrackShellItem(bsi);
 					vm.AutomationId = VirtualView is TabBar &&
 						((IShellItemController)VirtualView).ShowTabs
 						? bsi is ShellSection shellSection
@@ -448,22 +436,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 					vm.IsEnabled = bsi.IsEnabled;
 
-					var iconSource = bsi.Icon?.ToIconSource(MauiContext!);
-
-					if (iconSource != null)
-					{
-						if (vm.Foreground != null)
-						{
-							iconSource.Foreground = vm.Foreground;
-						}
-						else if (PlatformView.Resources.TryGetValue("NavigationViewItemForeground", out object nviForeground) &&
-							nviForeground is WBrush brush)
-						{
-							iconSource.Foreground = brush;
-						}
-					}
-
-					vm.Icon = iconSource?.CreateIconElement();
+					UpdateTabIcon(bsi, vm);
 					vm.BadgeText = bsi.BadgeText;
 					vm.BadgeBackground = bsi.BadgeColor?.ToPlatform();
 					vm.BadgeForeground = bsi.BadgeTextColor?.ToPlatform();
@@ -485,6 +458,39 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 			TrackBadgeSections();
+		}
+
+		void TrackShellItem(BaseShellItem item)
+		{
+			if (_trackedShellItems.Add(item))
+				item.PropertyChanged += OnShellItemPropertyChanged;
+		}
+
+		void UntrackShellItems()
+		{
+			foreach (var item in _trackedShellItems)
+				item.PropertyChanged -= OnShellItemPropertyChanged;
+
+			_trackedShellItems.Clear();
+		}
+
+		void UpdateTabIcon(BaseShellItem item, NavigationViewItemViewModel vm)
+		{
+			var iconSource = item.Icon?.ToIconSource(MauiContext!);
+			if (iconSource is not null)
+			{
+				if (vm.Foreground is not null)
+				{
+					iconSource.Foreground = vm.Foreground;
+				}
+				else if (PlatformView.Resources.TryGetValue("NavigationViewItemForeground", out object nviForeground) &&
+					nviForeground is WBrush brush)
+				{
+					iconSource.Foreground = brush;
+				}
+			}
+
+			vm.Icon = iconSource?.CreateIconElement();
 		}
 
 		void TrackBadgeSections()
@@ -754,8 +760,24 @@ namespace Microsoft.Maui.Controls.Handlers
 				return;
 			}
 
+			if (shellItem is ShellContent && e.PropertyName != nameof(BaseShellItem.Icon))
+				return;
+
 			for (int i = 0; i < _mainLevelTabs.Count; i++)
 			{
+				if (e.PropertyName == nameof(BaseShellItem.Icon) &&
+					_mainLevelTabs[i].MenuItemsSource is { } subItems)
+				{
+					foreach (var subItem in subItems)
+					{
+						if (ReferenceEquals(subItem.Data, shellItem))
+						{
+							UpdateTabIcon(shellItem, subItem);
+							return;
+						}
+					}
+				}
+
 				if (_mainLevelTabs[i].Data != sender)
 				{
 					continue;
@@ -763,6 +785,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
 				switch (e.PropertyName)
 				{
+					case nameof(BaseShellItem.Icon):
+						UpdateTabIcon(shellItem, _mainLevelTabs[i]);
+						break;
 					case nameof(BaseShellItem.IsEnabled):
 						_mainLevelTabs[i].IsEnabled = shellItem.IsEnabled;
 						break;
