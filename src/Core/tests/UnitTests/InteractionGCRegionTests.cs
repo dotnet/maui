@@ -8,13 +8,14 @@ namespace Microsoft.Maui.UnitTests
 	public class InteractionGCRegionTests
 	{
 		const long Budget = 32L * 1024 * 1024;
+		const long LohBudget = 4L * 1024 * 1024;
 		static readonly TimeSpan RegionTimeout = TimeSpan.FromSeconds(5);
 
 		[Fact]
 		public void OverlappingInteractionsShareOneRegion()
 		{
 			var runtime = new FakeRuntime();
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var scroll = region.Begin();
 			var animation = region.Begin();
@@ -22,6 +23,7 @@ namespace Microsoft.Maui.UnitTests
 
 			Assert.Equal(1, runtime.Starts);
 			Assert.Equal(Budget, runtime.LastBudget);
+			Assert.Equal(LohBudget, runtime.LastLohBudget);
 			Assert.True(runtime.IsActive);
 
 			region.End(animation);
@@ -34,7 +36,7 @@ namespace Microsoft.Maui.UnitTests
 		public void DoesNotStartOrEndAnotherOwnersRegion()
 		{
 			var runtime = new FakeRuntime { IsActive = true };
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			region.End(region.Begin());
 
@@ -47,7 +49,7 @@ namespace Microsoft.Maui.UnitTests
 		public void DoesNotEndARegionTheRuntimeAlreadyEnded()
 		{
 			var runtime = new FakeRuntime();
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var token = region.Begin();
 			// The interaction allocated more than the budget, so the runtime collected and left the region.
@@ -62,7 +64,7 @@ namespace Microsoft.Maui.UnitTests
 		{
 			var runtime = new FakeRuntime();
 			var time = new ManualTimeProvider();
-			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
 
 			var stale = region.Begin();
 			time.Fire();
@@ -86,7 +88,7 @@ namespace Microsoft.Maui.UnitTests
 		{
 			var runtime = new FakeRuntime();
 			var time = new ManualTimeProvider();
-			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
 
 			region.End(region.Begin());
 			Assert.Equal(Timeout.InfiniteTimeSpan, time.DueTime);
@@ -99,7 +101,7 @@ namespace Microsoft.Maui.UnitTests
 		public void FailedStartStillTracksTheInteraction()
 		{
 			var runtime = new FakeRuntime { StartSucceeds = false };
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var first = region.Begin();
 			runtime.StartSucceeds = true;
@@ -120,11 +122,13 @@ namespace Microsoft.Maui.UnitTests
 			public int Starts { get; private set; }
 			public int Ends { get; private set; }
 			public long LastBudget { get; private set; }
+			public long LastLohBudget { get; private set; }
 
-			public bool TryStart(long budget)
+			public bool TryStart(long budget, long lohBudget)
 			{
 				Starts++;
 				LastBudget = budget;
+				LastLohBudget = lohBudget;
 				IsActive = StartSucceeds;
 				return StartSucceeds;
 			}
