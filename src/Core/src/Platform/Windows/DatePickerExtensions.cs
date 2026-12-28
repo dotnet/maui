@@ -31,7 +31,8 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateDate(this CalendarDatePicker platformDatePicker, DateTime dateTime)
 		{
-			platformDatePicker.Date = dateTime;
+			// A DatePicker represents a calendar day, independent of the source time zone.
+			platformDatePicker.Date = DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified);
 		}
 
 		public static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker)
