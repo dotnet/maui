@@ -538,16 +538,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void HandleScroll(ScrollViewer scrollViewer)
 		{
+			var horizontalOffset = scrollViewer.HorizontalOffset;
+			var verticalOffset = scrollViewer.VerticalOffset;
+			var horizontalDelta = horizontalOffset - _previousHorizontalOffset;
+			var verticalDelta = verticalOffset - _previousVerticalOffset;
+
+			// Keep tracking the offsets so the deltas of the first Scrolled event after subscribing are correct.
+			_previousHorizontalOffset = horizontalOffset;
+			_previousVerticalOffset = verticalOffset;
+
+			// Finding the visible items walks the visual tree, so skip it while nothing uses them. App subclasses
+			// can override ComputeVisibleIndexes, so keep calling it for them.
+			if (!Element.NeedsVisibleItemsOnScroll && FrameworkHandlerTypes.IsDeclaredInControls(this))
+			{
+				return;
+			}
+
 			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
-				HorizontalOffset = scrollViewer.HorizontalOffset,
-				HorizontalDelta = scrollViewer.HorizontalOffset - _previousHorizontalOffset,
-				VerticalOffset = scrollViewer.VerticalOffset,
-				VerticalDelta = scrollViewer.VerticalOffset - _previousVerticalOffset,
+				HorizontalOffset = horizontalOffset,
+				HorizontalDelta = horizontalDelta,
+				VerticalOffset = verticalOffset,
+				VerticalDelta = verticalDelta,
 			};
-
-			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
-			_previousVerticalOffset = scrollViewer.VerticalOffset;
 
 			var layoutOrientaton = ItemsLayoutOrientation.Vertical;
 			bool advancing = true;
