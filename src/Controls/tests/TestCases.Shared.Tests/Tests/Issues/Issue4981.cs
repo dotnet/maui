@@ -59,7 +59,10 @@ public class Issue4981 : _IssuesUITest
 
 		try
 		{
-			VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+			// Without a preselection, the prompt shows a blinking caret (about 500 ms on, 500 ms off).
+			// The default 500 ms retry delay plus the capture time can keep every retry in the
+			// same blink phase, so retry without the extra delay to sample different phases.
+			VerifyScreenshot(tolerance: 0.5, retryDelay: TimeSpan.Zero, retryTimeout: TimeSpan.FromSeconds(3));
 		}
 		finally
 		{
