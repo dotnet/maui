@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
 
 		/// <summary>Bindable property for <see cref="Headers"/>.</summary>
+		[BindableProperty<IDictionary<string, string>>]
 		public static readonly BindableProperty HeadersProperty = BindableProperty<IDictionary<string, string>>.CreateCompatible(nameof(Headers), typeof(UrlWebViewSource), default(IDictionary<string, string>),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((UrlWebViewSource)bindable).OnRequestChanged());
 
