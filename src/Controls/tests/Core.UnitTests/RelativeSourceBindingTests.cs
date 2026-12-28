@@ -785,6 +785,64 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedAncestorBindingFindsNearerContextSetDuringValueChanged()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(true));
+			Assert.Equal(10, slider.Value);
+
+			var nearer = new VolumeViewModel { Volume = 30 };
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+					row.BindingContext = nearer;
+			};
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+
+			Assert.Equal(30, slider.Value);
+			slider.Value = 40;
+			Assert.Equal(40, nearer.Volume);
+		}
+
+		[Fact]
+		public void TypedAncestorBindingRemovedDuringValueChangedDoesNotReapply()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(true, BindingMode.OneWay) });
+			var inactive = new VisualState { Name = "Inactive" };
+			inactive.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 30d });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { inactive, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+					VisualStateManager.GoToState(slider, "Inactive");
+			};
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+			Assert.Equal(30, slider.Value);
+
+			row.BindingContext = new object();
+			Assert.Equal(30, slider.Value);
+		}
+
+		[Fact]
 		public void RemovedTypedAncestorBindingDoesNotOverrideNextVisualState()
 		{
 			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
