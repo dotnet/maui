@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<CookieContainer>]
 		public static readonly BindableProperty CookiesProperty = BindableProperty<CookieContainer>.CreateCompatible(nameof(Cookies), typeof(WebView), null);
 
-		readonly Lazy<PlatformConfigurationRegistry<WebView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<WebView> _platformConfigurationRegistry;
 
 		bool _canGoBack;
 		bool _canGoForward;
@@ -73,7 +73,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public WebView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<WebView>>(() => new PlatformConfigurationRegistry<WebView>(this));
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -351,7 +350,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, WebView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<WebView>(this)).On<T>();
 		}
 
 		/// <inheritdoc/>

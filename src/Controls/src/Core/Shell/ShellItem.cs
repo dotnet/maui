@@ -249,7 +249,7 @@ namespace Microsoft.Maui.Controls
 
 		[BindableProperty<ShellSectionCollection>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ItemsProperty = ItemsPropertyKey.BindableProperty;
-		Lazy<PlatformConfigurationRegistry<ShellItem>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ShellItem> _platformConfigurationRegistry;
 
 		/// <summary>Initializes a new instance of the <see cref="ShellItem"/> class.</summary>
 		public ShellItem()
@@ -276,8 +276,6 @@ namespace Microsoft.Maui.Controls
 			};
 
 			(Items as INotifyCollectionChanged).CollectionChanged += ItemsCollectionChanged;
-
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<ShellItem>>(() => new PlatformConfigurationRegistry<ShellItem>(this));
 		}
 
 		/// <summary>Gets or sets the currently selected <see cref="ShellSection"/>. This is a bindable property.</summary>
@@ -349,7 +347,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, ShellItem> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ShellItem>(this)).On<T>();
 		}
 
 		protected override void OnChildAdded(Element child)

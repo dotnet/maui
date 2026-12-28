@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<ImageSource>]
 		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(Page), default(ImageSource), propertyChanged: OnImageSourceChanged);
 
-		readonly Lazy<PlatformConfigurationRegistry<Page>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Page> _platformConfigurationRegistry;
 
 		bool _hasAppeared;
 		private protected bool HasAppeared => _hasAppeared;
@@ -95,7 +95,6 @@ namespace Microsoft.Maui.Controls
 				InternalChildrenOnCollectionChanged(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, InternalChildren));
 
 			InternalChildren.CollectionChanged += InternalChildrenOnCollectionChanged;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Page>>(() => new PlatformConfigurationRegistry<Page>(this));
 			this.NavigatedTo += FlushPendingActions;
 		}
 
@@ -877,7 +876,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Page> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Page>(this)).On<T>();
 		}
 
 		internal void SetTitleView(View oldTitleView, View newTitleView)

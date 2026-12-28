@@ -228,14 +228,13 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<ICommand>]
 		public static readonly BindableProperty DragCompletedCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragCompletedCommand), typeof(Slider), default(ICommand));
 
-		readonly Lazy<PlatformConfigurationRegistry<Slider>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Slider> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Slider"/> class with default minimum (0) and maximum (1) values.
 		/// </summary>
 		public Slider()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Slider>>(() => new PlatformConfigurationRegistry<Slider>(this));
 		}
 
 		/// <summary>
@@ -413,7 +412,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Slider> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Slider>(this)).On<T>();
 		}
 
 		IImageSource ISlider.ThumbImageSource => ThumbImageSource;

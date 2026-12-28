@@ -157,7 +157,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty TextTypeProperty = BindableProperty<TextType>.CreateCompatible(nameof(TextType), typeof(Label), TextType.Text,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((Label)bindable).InvalidateMeasureIfLabelSizeable());
 
-		readonly Lazy<PlatformConfigurationRegistry<Label>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Label> _platformConfigurationRegistry;
 
 		// Proxy-based weak subscriptions for FormattedString PropertyChanging/PropertyChanged.
 		// Proxies hold WeakReferences to the handler delegates (which are stored as fields below),
@@ -196,7 +196,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the Label class.</summary>
 		public Label()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Label>>(() => new PlatformConfigurationRegistry<Label>(this));
 		}
 
 		[Flags]
@@ -567,7 +566,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Label> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Label>(this)).On<T>();
 		}
 
 		void ITextElement.OnTextColorPropertyChanged(Color oldValue, Color newValue)

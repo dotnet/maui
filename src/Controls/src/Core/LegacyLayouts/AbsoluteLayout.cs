@@ -23,20 +23,18 @@ namespace Microsoft.Maui.Controls.Compatibility
 		public static readonly BindableProperty LayoutBoundsProperty = BindableProperty<Rect>.CreateCompatible("LayoutBounds", typeof(AbsoluteLayout), new Rect(0, 0, AutoSize, AutoSize));
 
 		readonly AbsoluteElementCollection _children;
-		readonly Lazy<PlatformConfigurationRegistry<AbsoluteLayout>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<AbsoluteLayout> _platformConfigurationRegistry;
 
 		public AbsoluteLayout()
 		{
 			Hosting.CompatibilityCheck.CheckForCompatibility();
 			_children = new AbsoluteElementCollection(InternalChildren, this);
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<AbsoluteLayout>>(() =>
-				new PlatformConfigurationRegistry<AbsoluteLayout>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, AbsoluteLayout> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<AbsoluteLayout>(this)).On<T>();
 		}
 
 		public static double AutoSize => -1;

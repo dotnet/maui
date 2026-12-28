@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 	[ElementHandler<SwipeViewHandler>]
 	public partial class SwipeView : ContentView, IElementConfiguration<SwipeView>, ISwipeViewController, ISwipeView, IVisualTreeElement
 	{
-		readonly Lazy<PlatformConfigurationRegistry<SwipeView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<SwipeView> _platformConfigurationRegistry;
 
 		readonly List<ISwipeItem> _swipeItems = new List<ISwipeItem>();
 
@@ -31,8 +31,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SwipeView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<SwipeView>>(() => new PlatformConfigurationRegistry<SwipeView>(this));
-
 			// This just disables any of the legacy layout code from running
 			DisableLayout = true;
 
@@ -239,7 +237,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, SwipeView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<SwipeView>(this)).On<T>();
 		}
 
 #nullable enable

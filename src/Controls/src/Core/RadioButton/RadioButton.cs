@@ -92,7 +92,7 @@ namespace Microsoft.Maui.Controls
 
 		static ControlTemplate s_defaultTemplate;
 
-		readonly Lazy<PlatformConfigurationRegistry<RadioButton>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<RadioButton> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Occurs when the <see cref="IsChecked"/> property changes.
@@ -335,14 +335,12 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public RadioButton()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<RadioButton>>(() =>
-				new PlatformConfigurationRegistry<RadioButton>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, RadioButton> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<RadioButton>(this)).On<T>();
 		}
 
 		/// <summary>

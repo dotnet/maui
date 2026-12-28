@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty BadgeTextColorProperty =
 			BindableProperty<Color>.CreateCompatible("BadgeTextColor", typeof(TabbedPage), null);
 
-		readonly Lazy<PlatformConfigurationRegistry<TabbedPage>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<TabbedPage> _platformConfigurationRegistry;
 
 		// Stores the collection change args from OnPagesChanged so MapItemsSource
 		// can handle Add/Remove incrementally instead of full rebuild.
@@ -169,13 +169,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Initializes a new instance of the <see cref="TabbedPage"/> class.</summary>
 		public TabbedPage()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<TabbedPage>>(() => new PlatformConfigurationRegistry<TabbedPage>(this));
 		}
 
 		/// <inheritdoc/>
 		public new IPlatformElementConfiguration<T, TabbedPage> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<TabbedPage>(this)).On<T>();
 		}
 
 		[Obsolete("Use ArrangeOverride instead")]

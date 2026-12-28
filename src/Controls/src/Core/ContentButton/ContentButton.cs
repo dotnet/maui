@@ -49,13 +49,12 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<bool>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty IsPressedProperty = IsPressedPropertyKey.BindableProperty;
 
-		readonly Lazy<PlatformConfigurationRegistry<ContentButton>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ContentButton>? _platformConfigurationRegistry;
 		WeakCommandSubscription? _commandSubscription;
 
 		/// <summary>Creates a content button.</summary>
 		public ContentButton()
 		{
-			_platformConfigurationRegistry = new(() => new PlatformConfigurationRegistry<ContentButton>(this));
 		}
 
 		/// <summary>Gets or sets the command invoked when the button is activated.</summary>
@@ -113,7 +112,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, ContentButton> On<T>() where T : IConfigPlatform =>
-			_platformConfigurationRegistry.Value.On<T>();
+			(_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ContentButton>(this)).On<T>();
 
 		/// <inheritdoc/>
 		protected override bool IsEnabledCore => base.IsEnabledCore && CommandElement.GetCanExecute(this, CommandProperty);

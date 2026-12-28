@@ -48,14 +48,13 @@ namespace Microsoft.Maui.Controls
 					}
 				});
 
-		readonly Lazy<PlatformConfigurationRegistry<BoxView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<BoxView> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the BoxView class.
 		/// </summary>
 		public BoxView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<BoxView>>(() => new PlatformConfigurationRegistry<BoxView>(this));
 		}
 
 		/// <summary>
@@ -95,7 +94,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, BoxView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<BoxView>(this)).On<T>();
 		}
 
 		/// <summary>

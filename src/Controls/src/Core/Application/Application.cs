@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 	public partial class Application : Element, IResourcesProvider, IApplicationController, IElementConfiguration<Application>, IVisualTreeElement, IApplication
 	{
 		readonly WeakEventManager _weakEventManager = new WeakEventManager();
-		readonly Lazy<PlatformConfigurationRegistry<Application>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Application>? _platformConfigurationRegistry;
 
 #pragma warning disable CS0612 // Type or member is obsolete
 		readonly Lazy<IResourceDictionary?> _systemResources;
@@ -58,8 +58,6 @@ namespace Microsoft.Maui.Controls
 				return systemResources;
 			});
 #pragma warning restore CS0612 // Type or member is obsolete
-
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Application>>(() => new PlatformConfigurationRegistry<Application>(this));
 
 			_platformAppTheme = AppInfo.RequestedTheme;
 			_lastAppTheme = _platformAppTheme;
@@ -421,7 +419,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Application> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Application>(this)).On<T>();
 		}
 
 		protected virtual void OnAppLinkRequestReceived(Uri uri)
