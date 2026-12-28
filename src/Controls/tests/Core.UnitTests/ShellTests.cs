@@ -1521,6 +1521,75 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False((shellItem as IShellItemController).ShowTabs);
 		}
 
+		[Theory]
+		[InlineData("Shell", true)]
+		[InlineData("TabBar", true)]
+		[InlineData("Tab", true)]
+		[InlineData("ShellContent", true)]
+		[InlineData("Shell", false)]
+		[InlineData("TabBar", false)]
+		[InlineData("Tab", false)]
+		[InlineData("ShellContent", false)]
+		public void TabBarIsVisibleOnPageWinsOverAncestors(string owner, bool ancestorValue)
+		{
+			var page = new ContentPage();
+			var content = new ShellContent();
+			var tab = new Tab();
+			var tabBar = new TabBar();
+			var shell = new Shell();
+
+			BindableObject target = owner switch
+			{
+				"Shell" => shell,
+				"TabBar" => tabBar,
+				"Tab" => tab,
+				_ => content
+			};
+
+			Shell.SetTabBarIsVisible(target, ancestorValue);
+			Shell.SetTabBarIsVisible(page, !ancestorValue);
+
+			content.Content = page;
+			tab.Items.Add(content);
+			tabBar.Items.Add(tab);
+			shell.Items.Add(tabBar);
+
+			Assert.Equal(!ancestorValue, ((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Fact]
+		public void TabBarIsVisibleOnShellContentStillAppliesWhenPageHasNoValue()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content } };
+			var shell = new Shell { Items = { tabBar } };
+
+			Shell.SetTabBarIsVisible(content, false);
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+		}
+
+		[Fact]
+		public void TabBarIsVisibleChangedOnShellContentUpdatesDisplayedPage()
+		{
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tabBar = new TabBar { Items = { content, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+
+			Shell.SetTabBarIsVisible(page, true);
+			Shell.SetTabBarIsVisible(content, false);
+
+			Assert.False(Shell.GetTabBarIsVisible(page));
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+
+			Shell.SetTabBarIsVisible(content, true);
+
+			Assert.True(Shell.GetTabBarIsVisible(page));
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+		}
+
 		[Fact]
 		public void SendStructureChangedFiresWhenAddingItems()
 		{

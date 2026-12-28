@@ -285,15 +285,12 @@ namespace Microsoft.Maui.Controls
 			// When dynamically updating TabBarIsVisible through ShellContent
 			else if (e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
 			{
-				if (sender is ShellContent shellContent)
+				if (sender is ShellContent shellContent && !shellContent.IsPropagatingFromParent)
 				{
 					var shell = shellContent.FindParentOfType<Shell>();
 					if (shell is not null)
 					{
-						var displayedPage = shell.GetCurrentShellPage();
-
-						// Check whether the displayed page is in the current ShellContent
-						if (displayedPage is not null && shellContent is IShellContentController contentController && contentController.Page == displayedPage)
+						if (((IShellContentController)shellContent).Page is Page displayedPage)
 						{
 							var shellContentValue = (bool)shellContent.GetValue(Shell.TabBarIsVisibleProperty);
 							var pageValue = (bool)displayedPage.GetValue(Shell.TabBarIsVisibleProperty);

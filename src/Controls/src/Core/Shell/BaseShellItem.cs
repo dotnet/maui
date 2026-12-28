@@ -347,8 +347,26 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (from.IsSet(property) && !to.IsSet(property))
-				to.SetValue(property, from.GetValue(property));
+			{
+				var item = to as BaseShellItem;
+				if (item is not null)
+					item._isPropagatingFromParent = true;
+
+				try
+				{
+					to.SetValue(property, from.GetValue(property));
+				}
+				finally
+				{
+					if (item is not null)
+						item._isPropagatingFromParent = false;
+				}
+			}
 		}
+
+		bool _isPropagatingFromParent;
+
+		internal bool IsPropagatingFromParent => _isPropagatingFromParent;
 
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
 		{
