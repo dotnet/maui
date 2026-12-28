@@ -1,5 +1,8 @@
 using System;
+using System.ComponentModel;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
@@ -282,6 +285,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			icon.SetAppThemeColor(FontImageSource.ColorProperty, Colors.Black, Colors.White);
 			return icon;
 		}
+
+		[Fact]
+		public void SharedShadowBrushDoesNotAccumulateStrongSubscriptions()
+		{
+			var brush = new SolidColorBrush(Colors.Black);
+			var propertyChanged = typeof(BindableObject).GetField(nameof(BindableObject.PropertyChanged), BindingFlags.Instance | BindingFlags.NonPublic);
+			var liveShadow = new Shadow { Brush = brush };
+			var originalCount = SubscriberCount();
+			var updates = 0;
+			liveShadow.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Shadow.Brush))
+					updates++;
+			};
+
+			WeakReference collectedShadow = null;
+			for (var batch = 0; batch < 4; batch++)
+			{
+				for (var i = 0; i < 32; i++)
+					collectedShadow = AttachCollectableShadow(brush);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+				Assert.False(collectedShadow.IsAlive);
+			}
+
+			Assert.Equal(originalCount, SubscriberCount());
+			brush.Color = Colors.White;
+			Assert.Equal(1, updates);
+			GC.KeepAlive(liveShadow);
+
+			int SubscriberCount() => (propertyChanged.GetValue(brush) as PropertyChangedEventHandler)?.GetInvocationList().Length ?? 0;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AttachCollectableShadow(SolidColorBrush brush)
+			=> new(new Shadow { Brush = brush });
 
 		[Theory]
 		[InlineData(false)]

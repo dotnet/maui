@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Controls
 
 		internal readonly MergedStyle _mergedStyle;
 		Brush _observedBrush;
-		WeakBrushChangedProxy _brushProxy;
 		EventHandler _brushChanged;
 
 		public Shadow()
@@ -53,14 +52,14 @@ namespace Microsoft.Maui.Controls
 			if (_observedBrush is not null)
 			{
 				RemoveOwnedThemeListener(_observedBrush);
-				_brushProxy?.Unsubscribe();
+				_observedBrush.BrushChanged -= _brushChanged;
 			}
 
 			_observedBrush = mutableBrush;
 			if (mutableBrush is not null)
 			{
 				_brushChanged ??= OnBrushChanged;
-				(_brushProxy ??= new()).Subscribe(mutableBrush, _brushChanged);
+				mutableBrush.BrushChanged += _brushChanged;
 				AddOwnedThemeListener(mutableBrush);
 			}
 		}

@@ -249,6 +249,7 @@ namespace Microsoft.Maui.Controls
 		void Invalidate()
 		{
 			InvalidateGradientBrushRequested?.Invoke(this, EventArgs.Empty);
+			NotifyBrushChanged();
 		}
 
 		// Reference-identity comparer usable on every Controls.Core TFM (netstandard2.0/2.1 lack the

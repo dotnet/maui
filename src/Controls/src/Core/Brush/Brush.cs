@@ -1,4 +1,6 @@
 ﻿#nullable disable
+using System;
+using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using GraphicsGradientStop = Microsoft.Maui.Graphics.PaintGradientStop;
@@ -13,6 +15,27 @@ namespace Microsoft.Maui.Controls
 	public abstract partial class Brush : Element
 	{
 		static readonly ICache<Color, ImmutableBrush> _cache = new Lru64ColorVectorInlineBrushCache(64);
+		WeakEventManager _brushChangedEvents;
+
+		internal event EventHandler BrushChanged
+		{
+			add
+			{
+				if (_brushChangedEvents is null)
+				{
+					_brushChangedEvents = new();
+					PropertyChanged += OnBrushPropertyChanged;
+				}
+
+				_brushChangedEvents.AddEventHandler(value);
+			}
+			remove => _brushChangedEvents?.RemoveEventHandler(value);
+		}
+
+		void OnBrushPropertyChanged(object sender, PropertyChangedEventArgs args) => NotifyBrushChanged();
+
+		internal void NotifyBrushChanged()
+			=> _brushChangedEvents?.HandleEvent(this, EventArgs.Empty, nameof(BrushChanged));
 
 		public static implicit operator Brush(Paint paint)
 		{
