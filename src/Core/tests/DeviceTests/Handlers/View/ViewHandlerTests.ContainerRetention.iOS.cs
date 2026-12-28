@@ -71,6 +71,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingShadowPaintClearsLayerWithoutRemovingShadow()
+		{
+			var view = new StubBase();
+			var handler = await CreateHandlerAsync(view);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var shadow = CreateShadow();
+				SetShadow(handler, view, shadow);
+				var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.True(wrapper.Layer.ShadowOpacity > 0);
+
+				shadow.Paint = null;
+				SetShadow(handler, view, shadow);
+
+				Assert.Same(wrapper, handler.ContainerView);
+				Assert.Equal(0, wrapper.Layer.ShadowOpacity);
+
+				shadow.Paint = new SolidPaint(Colors.Black);
+				SetShadow(handler, view, shadow);
+				Assert.True(wrapper.Layer.ShadowOpacity > 0);
+			});
+		}
+
+		[Fact]
 		public async Task OptInRetainsIdleWrapperAcrossClipAndShadowToggles()
 		{
 			await RunWithIdleWrapperRetention(true, async () =>

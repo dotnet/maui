@@ -10,9 +10,6 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void SetShadow(this UIView platformView, IShadow? shadow)
 		{
-			if (shadow == null || shadow.Paint == null)
-				return;
-
 			var layer = platformView.Layer;
 			layer?.SetShadow(shadow);
 		}
@@ -20,7 +17,10 @@ namespace Microsoft.Maui.Platform
 		public static void SetShadow(this CALayer layer, IShadow? shadow)
 		{
 			if (shadow?.Paint?.ToColor() is not { } paintColor)
+			{
+				layer.ClearShadow();
 				return;
+			}
 
 			var radius = shadow.Radius;
 			var opacity = shadow.Opacity;
