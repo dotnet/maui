@@ -170,12 +170,12 @@ internal class ObservableItemTemplateCollection2 : ObservableCollection<ItemTemp
 			return;
 		}
 
-		container.Dispatcher.DispatchIfRequired(() =>
+		container.Dispatcher.DispatchIfRequired((Collection: this, Args: args), static state =>
 		{
-			if (!_observeChanges)
+			if (!state.Collection._observeChanges)
 				return;
 
-			InnerCollectionChanged(args);
+			state.Collection.InnerCollectionChanged(state.Args);
 		});
 	}
 
