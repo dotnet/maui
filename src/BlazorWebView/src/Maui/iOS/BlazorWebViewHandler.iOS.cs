@@ -312,10 +312,24 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					throw new ArgumentNullException(nameof(message));
 				}
 
-				if (_webViewHandler.TryGetTarget(out var webViewHandler))
+				if (!_webViewHandler.TryGetTarget(out var webViewHandler))
 				{
-					webViewHandler.MessageReceived(AppOriginUri, ((NSString)message.Body).ToString());
+					return;
 				}
+
+				var frameInfo = message.FrameInfo;
+				if (!frameInfo.MainFrame ||
+					!string.Equals(frameInfo.SecurityOrigin.Protocol, AppOriginUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+					!string.Equals(frameInfo.SecurityOrigin.Host, AppOriginUri.Host, StringComparison.OrdinalIgnoreCase) ||
+					frameInfo.Request.Url?.AbsoluteString is not string sourceUrl ||
+					!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
+					!AppOriginUri.IsBaseOf(sourceUri))
+				{
+					webViewHandler.Logger.LogDebug("Ignoring web message from a non-main frame or unrecognized source.");
+					return;
+				}
+
+				webViewHandler.MessageReceived(sourceUri, ((NSString)message.Body).ToString());
 			}
 		}
 
