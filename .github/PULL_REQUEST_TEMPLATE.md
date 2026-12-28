@@ -30,6 +30,29 @@ individual fixes directly into `net11`; agents must not retarget or merge.
 
 Fixes #
 
+### Before / After Visual Comparison
+
+<!--
+REQUIRED. PRs without this comparison will not be accepted. This applies whether
+the change was written by hand or with an AI assistant: it proves that you ran
+the scenario and looked at the result yourself.
+
+- Record the same repro on the same device, simulator or emulator before and
+  after the fix.
+- Prefer videos (drag .mp4/.mov files into this box). Use screenshots only when
+  a video is not possible.
+- Add a row for every platform you changed or tested.
+- Only for changes with no visual surface (build, pipeline, documentation,
+  test-only or non-UI API work), replace the table with "N/A" and explain why,
+  then include the test command and its output that proves the behavior.
+-->
+
+| Platform / device | Before | After |
+| --- | --- | --- |
+| e.g. iOS 18 iPhone 16 simulator | <!-- video or screenshot --> | <!-- video or screenshot --> |
+
+- [ ] I personally reproduced the issue before the change and verified the fix after it, on the platforms listed above.
+
 ### Let AI finish this PR
 
 - [x] **Let the MAUI agent address review feedback and fix remaining issues on this PR.** Maintainers still decide whether it is merged. For PRs from forks, keep "Allow edits by maintainers" on so the agent can push to your branch; otherwise it opens a follow-up PR that keeps your commits.

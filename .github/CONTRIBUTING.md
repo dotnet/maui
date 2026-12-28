@@ -68,6 +68,25 @@ for the actual SDK required at that point in the transition.
 
 Please refer to our [Pull Request template](/.github/PULL_REQUEST_TEMPLATE.md).
 
+#### Before / after visual evidence (required)
+
+Every pull request must include a visual comparison of how the app behaved
+before the change and how it behaves after it. Pull requests without this
+comparison will not be accepted. This applies equally to changes written with
+AI assistants (GitHub Copilot, coding agents and similar tools): the comparison
+shows that you ran the scenario and reviewed the result yourself, rather than
+pushing generated code you have not looked at.
+
+- Record the same reproduction steps on the same device, simulator or emulator
+  before and after the change.
+- Videos from a simulator, emulator or device are preferred. If a video is not
+  possible, provide screenshots.
+- Show every platform you changed or tested, side by side in the template's
+  **Before / After Visual Comparison** table.
+- Changes with no visual surface (build, pipeline, documentation, test-only or
+  non-UI API work) must state "N/A" with the reason, and include the test
+  command and output that demonstrates the behavior instead.
+
 Please check the "Allow edits from maintainers" checkbox on your pull request. This allows us to quickly make minor fixes and resolve conflicts for you.
 
 ### Performance-related Changes
