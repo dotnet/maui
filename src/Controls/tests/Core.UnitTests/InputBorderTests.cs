@@ -499,6 +499,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var navigation = new TestNavigationPage(true, new ContentPage());
 			var window = new TestWindow(navigation);
+			await navigation.NavigatingTask;
 			var brush = new SolidColorBrush(Colors.Red);
 			navigation.Resources["Stroke"] = brush;
 			var source = new { Theme = new object() };
@@ -532,6 +533,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var navigation = new TestNavigationPage(true, new ContentPage());
 			var window = new TestWindow(navigation);
+			await navigation.NavigatingTask;
 			var brush = new SolidColorBrush(Colors.Red);
 			brush.SetBinding(BindableObject.BindingContextProperty, "Theme");
 			navigation.Resources["Stroke"] = brush;
