@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Controls.Internals;
 
@@ -377,6 +378,32 @@ namespace Microsoft.Maui.Controls
 			_changeHandlers ??= new List<Action<object, ResourcesChangedEventArgs>>(2);
 			_changeHandlers.Add(onchanged);
 		}
+
+		// These property values can be shared. Forward the theme without changing their parent or resource lookup.
+		internal void AddOwnedThemeListener(Element value)
+		{
+			((IElementDefinition)this).AddResourcesChangedListener(value.OnOwnerThemeResourcesChanged);
+
+			if (this.TryGetResource(AppThemeBinding.AppThemeResource, out var resource) && resource is AppTheme theme)
+			{
+				value.ApplyOwnerTheme(theme);
+			}
+		}
+
+		internal void RemoveOwnedThemeListener(Element value)
+			=> ((IElementDefinition)this).RemoveResourcesChangedListener(value.OnOwnerThemeResourcesChanged);
+
+		void OnOwnerThemeResourcesChanged(object sender, ResourcesChangedEventArgs e)
+		{
+			if (e.Keys?.Contains(AppThemeBinding.AppThemeResource) == true &&
+				e.ResolveValue(AppThemeBinding.AppThemeResource) is AppTheme theme)
+			{
+				ApplyOwnerTheme(theme);
+			}
+		}
+
+		void ApplyOwnerTheme(AppTheme theme)
+			=> OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, theme)]);
 
 		/// <summary>Gets or sets the parent <see cref="Element"/> of this element.</summary>
 		/// <value>The <see cref="Element"/> which should be the parent of this element.</value>

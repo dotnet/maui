@@ -1,4 +1,5 @@
 #nullable disable
+using System;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
@@ -20,10 +21,56 @@ namespace Microsoft.Maui.Controls
 		Paint IShadow.Paint => Brush;
 
 		internal readonly MergedStyle _mergedStyle;
+		Brush _observedBrush;
+		WeakBrushChangedProxy _brushProxy;
+		EventHandler _brushChanged;
 
 		public Shadow()
 		{
 			_mergedStyle = new MergedStyle(GetType(), this);
+		}
+
+		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
+		{
+			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+
+			// Distinct brushes with the same color compare equal but still need separate subscriptions.
+			if (property == BrushProperty)
+			{
+				UpdateBrushSubscription();
+			}
+		}
+
+		void UpdateBrushSubscription()
+		{
+			var brush = Brush;
+			var mutableBrush = brush is ImmutableBrush ? null : brush;
+			if (ReferenceEquals(_observedBrush, mutableBrush))
+			{
+				return;
+			}
+
+			if (_observedBrush is not null)
+			{
+				RemoveOwnedThemeListener(_observedBrush);
+				_brushProxy?.Unsubscribe();
+			}
+
+			_observedBrush = mutableBrush;
+			if (mutableBrush is not null)
+			{
+				_brushChanged ??= OnBrushChanged;
+				(_brushProxy ??= new()).Subscribe(mutableBrush, _brushChanged);
+				AddOwnedThemeListener(mutableBrush);
+			}
+		}
+
+		void OnBrushChanged(object sender, EventArgs e)
+		{
+			if (ReferenceEquals(sender, Brush))
+			{
+				OnPropertyChanged(nameof(Brush));
+			}
 		}
 
 		public float Radius

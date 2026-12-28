@@ -302,11 +302,21 @@ namespace Microsoft.Maui.Controls
 
 		static void OnIconChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			if (newValue == null || bindable.IsSet(FlyoutIconProperty))
-				return;
-
 			var shellItem = (BaseShellItem)bindable;
-			shellItem.FlyoutIcon = (ImageSource)newValue;
+			if (newValue is ImageSource icon && !shellItem.IsSet(FlyoutIconProperty))
+			{
+				shellItem.FlyoutIcon = icon;
+			}
+
+			ImageSource.UpdateOwner(shellItem, oldValue, newValue, shellItem.OnIconSourceChanged);
+		}
+
+		void OnIconSourceChanged(object sender, EventArgs e)
+		{
+			if (ReferenceEquals(sender, Icon))
+			{
+				OnPropertyChanged(nameof(Icon));
+			}
 		}
 
 		static void OnFlyoutItemIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)

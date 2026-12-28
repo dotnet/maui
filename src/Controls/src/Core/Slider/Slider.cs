@@ -87,7 +87,20 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty ThumbColorProperty = BindableProperty.Create(nameof(ThumbColor), typeof(Color), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="ThumbImageSource"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ThumbImageSourceProperty = BindableProperty.Create(nameof(ThumbImageSource), typeof(ImageSource), typeof(Slider), default(ImageSource));
+		public static readonly BindableProperty ThumbImageSourceProperty = BindableProperty.Create(nameof(ThumbImageSource), typeof(ImageSource), typeof(Slider), default(ImageSource),
+			propertyChanged: static (bindable, oldValue, newValue) =>
+			{
+				var slider = (Slider)bindable;
+				ImageSource.UpdateOwner(slider, oldValue, newValue, slider.OnThumbImageSourceChanged);
+			});
+
+		void OnThumbImageSourceChanged(object sender, EventArgs e)
+		{
+			if (ReferenceEquals(sender, ThumbImageSource))
+			{
+				OnPropertyChanged(nameof(ThumbImageSource));
+			}
+		}
 
 		/// <summary>Bindable property for <see cref="DragStartedCommand"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty DragStartedCommandProperty = BindableProperty.Create(nameof(DragStartedCommand), typeof(ICommand), typeof(Slider), default(ICommand));

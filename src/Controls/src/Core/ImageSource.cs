@@ -193,6 +193,26 @@ namespace Microsoft.Maui.Controls
 			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
 		}
 
+		internal static void UpdateOwner(Element owner, object oldValue, object newValue, EventHandler onSourceChanged)
+		{
+			if (ReferenceEquals(oldValue, newValue))
+			{
+				return;
+			}
+
+			if (oldValue is ImageSource oldSource)
+			{
+				owner.RemoveOwnedThemeListener(oldSource);
+				oldSource.SourceChanged -= onSourceChanged;
+			}
+
+			if (newValue is ImageSource newSource)
+			{
+				newSource.SourceChanged += onSourceChanged;
+				owner.AddOwnedThemeListener(newSource);
+			}
+		}
+
 		internal event EventHandler SourceChanged
 		{
 			add { _weakEventManager.AddEventHandler(value); }

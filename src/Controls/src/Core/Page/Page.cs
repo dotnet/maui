@@ -56,7 +56,12 @@ namespace Microsoft.Maui.Controls
 		internal static readonly BindableProperty IgnoresContainerAreaProperty = BindableProperty.Create(nameof(IgnoresContainerArea), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
 
 		/// <summary>Bindable property for <see cref="BackgroundImageSource"/>.</summary>
-		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty.Create(nameof(BackgroundImageSource), typeof(ImageSource), typeof(Page), default(ImageSource));
+		public static readonly BindableProperty BackgroundImageSourceProperty = BindableProperty.Create(nameof(BackgroundImageSource), typeof(ImageSource), typeof(Page), default(ImageSource),
+			propertyChanged: static (bindable, oldValue, newValue) =>
+			{
+				var page = (Page)bindable;
+				ImageSource.UpdateOwner(page, oldValue, newValue, page.OnBackgroundImageSourceChanged);
+			});
 
 		/// <summary>Bindable property for <see cref="IsBusy"/>.</summary>
 		[Obsolete("Page.IsBusy is obsolete and has no replacement. Remove usage. This property will be removed in a future release.")]
@@ -1041,16 +1046,24 @@ namespace Microsoft.Maui.Controls
 
 		static void OnImageSourceChanged(BindableObject bindable, object oldvalue, object newValue)
 		{
-			if (oldvalue is ImageSource oldImageSource)
-				oldImageSource.SourceChanged -= ((Page)bindable).OnImageSourceSourceChanged;
-
-			if (newValue is ImageSource newImageSource)
-				newImageSource.SourceChanged += ((Page)bindable).OnImageSourceSourceChanged;
+			var page = (Page)bindable;
+			ImageSource.UpdateOwner(page, oldvalue, newValue, page.OnImageSourceSourceChanged);
 		}
 
 		void OnImageSourceSourceChanged(object sender, EventArgs e)
 		{
-			OnPropertyChanged(IconImageSourceProperty.PropertyName);
+			if (ReferenceEquals(sender, IconImageSource))
+			{
+				OnPropertyChanged(nameof(IconImageSource));
+			}
+		}
+
+		void OnBackgroundImageSourceChanged(object sender, EventArgs e)
+		{
+			if (ReferenceEquals(sender, BackgroundImageSource))
+			{
+				OnPropertyChanged(nameof(BackgroundImageSource));
+			}
 		}
 
 		/// <summary>

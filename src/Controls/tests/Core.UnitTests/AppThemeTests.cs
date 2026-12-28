@@ -150,6 +150,140 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ShellIconThemeChangeNotifiesContentAndImplicitSection()
+		{
+			var icon = CreateThemedIcon();
+			var content = new ShellContent { Content = new ContentPage(), Icon = icon };
+			ShellSection section = content;
+			var shell = new Shell { Items = { new TabBar { Items = { section } } } };
+			app.LoadPage(shell);
+
+			var contentUpdates = 0;
+			var sectionUpdates = 0;
+			content.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(BaseShellItem.Icon)) contentUpdates++; };
+			section.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(BaseShellItem.Icon)) sectionUpdates++; };
+
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.Equal(Colors.White, icon.Color);
+			Assert.Same(icon, section.Icon);
+			Assert.Null(icon.Parent);
+			Assert.Equal(1, contentUpdates);
+			Assert.Equal(1, sectionUpdates);
+		}
+
+		[Fact]
+		public void SharedShellIconKeepsFollowingThemeUntilLastOwnerIsCleared()
+		{
+			var icon = CreateThemedIcon();
+			var firstTab = new Tab { Icon = icon, Items = { new ShellContent { Content = new ContentPage() } } };
+			var secondTab = new Tab { Icon = icon, Items = { new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { new TabBar { Items = { firstTab, secondTab } } } };
+			app.LoadPage(shell);
+
+			firstTab.ClearValue(BaseShellItem.IconProperty);
+			var clearedTabUpdates = 0;
+			firstTab.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(BaseShellItem.Icon))
+					clearedTabUpdates++;
+			};
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.White, icon.Color);
+			Assert.Equal(0, clearedTabUpdates);
+
+			secondTab.ClearValue(BaseShellItem.IconProperty);
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.White, icon.Color);
+
+			firstTab.Icon = icon;
+			Assert.Equal(Colors.Black, icon.Color);
+		}
+
+		[Fact]
+		public void SharedPageAndSliderImageKeepsFollowingThemeUntilLastOwnerIsCleared()
+		{
+			var icon = CreateThemedIcon();
+			var slider = new Slider { ThumbImageSource = icon };
+			var page = new ContentPage { Content = slider, IconImageSource = icon, BackgroundImageSource = icon };
+			app.LoadPage(page);
+
+			var iconUpdates = 0;
+			var backgroundUpdates = 0;
+			var thumbUpdates = 0;
+			page.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Page.IconImageSource))
+					iconUpdates++;
+				else if (args.PropertyName == nameof(Page.BackgroundImageSource))
+					backgroundUpdates++;
+			};
+			slider.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Slider.ThumbImageSource))
+					thumbUpdates++;
+			};
+
+			SetAppTheme(AppTheme.Dark);
+			Assert.Equal(Colors.White, icon.Color);
+			Assert.Equal(1, iconUpdates);
+			Assert.Equal(1, backgroundUpdates);
+			Assert.Equal(1, thumbUpdates);
+
+			page.ClearValue(Page.IconImageSourceProperty);
+			slider.ClearValue(Slider.ThumbImageSourceProperty);
+			iconUpdates = backgroundUpdates = thumbUpdates = 0;
+			SetAppTheme(AppTheme.Light);
+			Assert.Equal(Colors.Black, icon.Color);
+			Assert.Equal(0, iconUpdates);
+			Assert.Equal(1, backgroundUpdates);
+			Assert.Equal(0, thumbUpdates);
+
+			page.ClearValue(Page.BackgroundImageSourceProperty);
+			SetAppTheme(AppTheme.Dark);
+			Assert.Equal(Colors.Black, icon.Color);
+
+			slider.ThumbImageSource = icon;
+			Assert.Equal(Colors.White, icon.Color);
+		}
+
+		[Fact]
+		public void ShadowTracksThemeAndDetachesWhenReplacedByEqualColorBrush()
+		{
+			var brush = new SolidColorBrush();
+			brush.SetAppThemeColor(SolidColorBrush.ColorProperty, Colors.Black, Colors.White);
+			var shadow = new Shadow { Brush = brush };
+			var view = new Border { Shadow = shadow };
+			app.LoadPage(new ContentPage { Content = view });
+
+			var updates = 0;
+			view.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.Shadow))
+					updates++;
+			};
+
+			SetAppTheme(AppTheme.Dark);
+			Assert.Equal(Colors.White, brush.Color);
+			Assert.Equal(1, updates);
+
+			shadow.Brush = Brush.White;
+			updates = 0;
+			SetAppTheme(AppTheme.Light);
+			Assert.Equal(Colors.White, brush.Color);
+			brush.Color = Colors.Red;
+			Assert.Equal(0, updates);
+		}
+
+		static FontImageSource CreateThemedIcon()
+		{
+			var icon = new FontImageSource { Glyph = "A" };
+			icon.SetAppThemeColor(FontImageSource.ColorProperty, Colors.Black, Colors.White);
+			return icon;
+		}
+
+		[Fact]
 		public void InitialThemeIsCorrect()
 		{
 			var changed = 0;
