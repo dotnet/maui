@@ -430,7 +430,7 @@ namespace Microsoft.Maui.Handlers
 			var managedCookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(managedCookies, nscookie, StringComparison.Ordinal) is { } cookie)
+				if (FindManagedCookie(myCookieJar, managedCookies, nscookie, StringComparison.Ordinal) is { } cookie)
 				{
 					cookie.Value = nscookie.Cookie.Value;
 					cookie.HttpOnly = nscookie.Cookie.IsHttpOnly;
@@ -441,14 +441,14 @@ namespace Microsoft.Maui.Handlers
 
 				// CookieContainer cannot hold names that differ only by case. Keep its
 				// existing spelling if that exact cookie still exists in WebKit.
-				var alias = FindManagedCookie(managedCookies, nscookie, StringComparison.OrdinalIgnoreCase);
-				if (alias is null || FindNativeCookie(retrieveCurrentWebCookies, alias) is null)
+				var alias = FindManagedCookie(myCookieJar, managedCookies, nscookie, StringComparison.OrdinalIgnoreCase);
+				if (alias is null || FindNativeCookie(retrieveCurrentWebCookies, alias, GetNativeCookieDomain(myCookieJar, alias)) is null)
 					ImportCookie(myCookieJar, uri, nscookie);
 			}
 
 			foreach (Cookie cookie in cookies)
 			{
-				if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is null)
+				if (FindNativeCookie(retrieveCurrentWebCookies, cookie, GetNativeCookieDomain(myCookieJar, cookie)) is null)
 					cookie.Expired = true;
 			}
 
@@ -502,7 +502,7 @@ namespace Microsoft.Maui.Handlers
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
 				// Do not delete a native name spelling that the managed jar cannot represent separately.
-				if (FindManagedCookie(cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
+				if (FindManagedCookie(myCookieJar, cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
 					continue;
 
 				deleteCookies.Add(cookie.Cookie);
@@ -512,6 +512,7 @@ namespace Microsoft.Maui.Handlers
 			foreach (Cookie cookie in cookies)
 			{
 				bool changeCookie = true;
+				var domain = GetNativeCookieDomain(myCookieJar, cookie);
 
 				// This code is used to only push updates to cookies that have changed.
 				// This doesn't quite work on on iOS 10 if we have to delete any cookies.
@@ -522,7 +523,7 @@ namespace Microsoft.Maui.Handlers
 				// all the cookies
 				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst() || deleteCookies.Count == 0)
 				{
-					if (FindNativeCookie(retrieveCurrentWebCookies, cookie) is { } nsCookie &&
+					if (FindNativeCookie(retrieveCurrentWebCookies, cookie, domain) is { } nsCookie &&
 						nsCookie.Value == cookie.Value && nsCookie.IsSecure == cookie.Secure && nsCookie.IsHttpOnly == cookie.HttpOnly)
 					{
 						changeCookie = false;
@@ -530,7 +531,12 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				if (changeCookie)
-					cookiesToSet.Add(cookie);
+					cookiesToSet.Add(domain == cookie.Domain ? cookie : new Cookie(cookie.Name, cookie.Value, cookie.Path, domain)
+					{
+						Expires = cookie.Expires,
+						Secure = cookie.Secure,
+						HttpOnly = cookie.HttpOnly,
+					});
 			}
 
 			await SetCookie(platformView, cookiesToSet, IsCurrentLoad);
@@ -557,41 +563,69 @@ namespace Microsoft.Maui.Handlers
 			var cookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in existingCookies)
 			{
-				if (FindManagedCookie(cookies, nscookie, StringComparison.OrdinalIgnoreCase) is null)
+				if (FindManagedCookie(myCookieJar, cookies, nscookie, StringComparison.OrdinalIgnoreCase) is null)
 					ImportCookie(myCookieJar, uri, nscookie);
 			}
 		}
 
 		readonly record struct NativeCookieEntry(NSHttpCookie Cookie, string Name, string Domain, string Path);
 
-		static Cookie? FindManagedCookie(CookieCollection cookies, NativeCookieEntry nativeCookie, StringComparison nameComparison)
+		static Cookie? FindManagedCookie(CookieContainer jar, CookieCollection cookies, NativeCookieEntry nativeCookie, StringComparison nameComparison)
 		{
 			for (var i = 0; i < cookies.Count; i++)
 			{
-				if (CookieIdentityMatches(cookies[i], nativeCookie, nameComparison))
-					return cookies[i];
+				var cookie = cookies[i];
+				if (string.Equals(cookie.Name, nativeCookie.Name, nameComparison) &&
+					string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal) &&
+					cookie.Domain.AsSpan().TrimStart('.').Equals(nativeCookie.Domain.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
+					string.Equals(GetNativeCookieDomain(jar, cookie), nativeCookie.Domain, StringComparison.OrdinalIgnoreCase))
+					return cookie;
 			}
 
 			return null;
 		}
 
-		static NSHttpCookie? FindNativeCookie(List<NativeCookieEntry> cookies, Cookie managedCookie)
+		static NSHttpCookie? FindNativeCookie(List<NativeCookieEntry> cookies, Cookie managedCookie, string domain)
 		{
 			for (var i = 0; i < cookies.Count; i++)
 			{
 				var nativeCookie = cookies[i];
-				if (CookieIdentityMatches(managedCookie, nativeCookie, StringComparison.Ordinal))
+				if (string.Equals(managedCookie.Name, nativeCookie.Name, StringComparison.Ordinal) &&
+					string.Equals(domain, nativeCookie.Domain, StringComparison.OrdinalIgnoreCase) &&
+					string.Equals(managedCookie.Path, nativeCookie.Path, StringComparison.Ordinal))
 					return nativeCookie.Cookie;
 			}
 
 			return null;
 		}
 
-		// WebKit's leading dot distinguishes a domain cookie from a host-only cookie.
-		static bool CookieIdentityMatches(Cookie cookie, NativeCookieEntry nativeCookie, StringComparison nameComparison) =>
-			string.Equals(cookie.Name, nativeCookie.Name, nameComparison) &&
-			string.Equals(cookie.Domain, nativeCookie.Domain, StringComparison.OrdinalIgnoreCase) &&
-			string.Equals(cookie.Path, nativeCookie.Path, StringComparison.Ordinal);
+		static string GetNativeCookieDomain(CookieContainer jar, Cookie cookie)
+		{
+			var domain = cookie.Domain;
+			if (Uri.CheckHostName(domain) != UriHostNameType.Dns || domain[0] == '.')
+				return domain;
+
+			// Cookie.Domain retains its original spelling. The container's lookup is
+			// what distinguishes an implicit host from an explicit domain without a dot.
+			var port = -1;
+			if (cookie.Port.AsSpan().Trim('"').Trim() is { IsEmpty: false } ports)
+			{
+				var separator = ports.IndexOfAny(',', ' ');
+				var firstPort = separator < 0 ? ports : ports[..separator];
+				if (int.TryParse(firstPort, out var parsedPort) && parsedPort is >= 0 and <= 65535)
+					port = parsedPort;
+			}
+
+			var childUri = new UriBuilder(Uri.UriSchemeHttps, $"maui-cookie-scope.{domain}", port, cookie.Path.Trim('"')).Uri;
+			var matches = jar.GetCookies(childUri);
+			for (var i = 0; i < matches.Count; i++)
+			{
+				if (ReferenceEquals(matches[i], cookie))
+					return $".{domain}";
+			}
+
+			return domain;
+		}
 
 		static DateTime GetCookieExpiration(NSHttpCookie cookie) =>
 			cookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue;

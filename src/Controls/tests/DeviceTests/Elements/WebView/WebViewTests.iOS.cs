@@ -73,14 +73,18 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AppleResponseCookieKeepsHostOnlyScopeWhenDomainCookieIsGone()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppleResponseCookieKeepsHostOnlyScopeWhenDomainCookieIsGone(bool leadingDot)
 		{
 			SetupBuilder();
 			var domain = $"{Guid.NewGuid():N}.example.test";
 			var uri = new Uri($"https://{domain}/");
 			var jar = new CookieContainer();
-			jar.Add(uri, new Cookie("scope", "domain", "/", $".{domain}"));
+			jar.Add(uri, new Cookie("scope", "domain", "/", leadingDot ? $".{domain}" : domain));
+			var childUri = new Uri($"https://child.{domain}/");
+			Assert.Equal("domain", jar.GetCookies(childUri)["scope"]?.Value);
 			var webView = new WebView { Cookies = jar, WidthRequest = 100, HeightRequest = 100 };
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
@@ -98,7 +102,7 @@ namespace Microsoft.Maui.DeviceTests
 					var managed = managedCookies[0];
 					Assert.Equal("host", managed.Value);
 					Assert.Equal(domain, managed.Domain);
-					Assert.Empty(jar.GetCookies(new Uri($"https://child.{domain}/")));
+					Assert.Empty(jar.GetCookies(childUri));
 				}
 				finally
 				{
