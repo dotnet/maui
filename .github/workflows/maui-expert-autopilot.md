@@ -118,7 +118,7 @@ on:
 
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
           - Fix: GPT-6.2 Sol, for up to 6 rounds, until the review has no blocking findings and relevant tests pass
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -166,7 +166,7 @@ on:
 
           - Fix: GPT-6.2 Sol, for up to 6 rounds on the failing tests, then up to 6 rounds in the full loop
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -175,7 +175,7 @@ on:
           | Label | Meaning |
           |---|---|
           | `s/autopilot-fixing` | Fixing failing tests, then blocking review findings |
-          | `s/autopilot-testing` | Running the relevant UI and device tests (and `maui-pr` while fixing the readiness failures) |
+          | `s/autopilot-testing` | Running the relevant UI and device tests and `maui-pr` |
           | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR, once the tests pass |
           | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass (or fail only for reasons unrelated to this PR) |
           | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
@@ -518,8 +518,6 @@ jobs:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           FULL_REVIEW: ${{ needs.pre_activation.outputs.autopilot_full_review }}
-          # fix-tests mode also runs the whole maui-pr pipeline, as the readiness gate did.
-          MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
         with:
           retries: 3
           script: |
@@ -532,7 +530,8 @@ jobs:
                 ? { pr_number: process.env.PR_NUMBER, requested_by: process.env.REQUESTED_BY,
                   ...(process.env.FULL_REVIEW === 'true' ? { full_review: 'true' } : {}) }
                 : { pr_number: process.env.PR_NUMBER, suite: 'all', requested_by: process.env.REQUESTED_BY,
-                  ...(process.env.MODE === 'fix-tests' ? { origin: 'fix-tests' } : {}) },
+                  // Also runs the whole maui-pr pipeline: its unit tests and builds are in no other suite.
+                  origin: 'autopilot' },
             });
             core.info(`#${process.env.PR_NUMBER}: requested ${review ? 'a MAUI expert review' : '/review run-tests'}.`);
       - name: Run the fix round as a dispatch
