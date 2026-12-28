@@ -1591,6 +1591,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PushedPageTabBarVisibilityDistinguishesInheritedAndExplicitValues()
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			Shell.SetTabBarIsVisible(content, false);
+			var tab = new Tab { Items = { content } };
+			Shell.SetTabBarIsVisible(tab, true);
+			var shell = new TestShell(tab);
+			var page = new ContentPage();
+
+			await shell.CurrentSection.Navigation.PushAsync(page);
+
+			Assert.True(Shell.GetTabBarIsVisible(page));
+			Assert.False(((IShellItemController)shell.CurrentItem).ShowTabs);
+
+			bool notified = false;
+			page.PropertyChanged += (_, e) => notified |= e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName;
+			Shell.SetTabBarIsVisible(page, true);
+
+			Assert.True(notified);
+			Assert.True(((IShellItemController)shell.CurrentItem).ShowTabs);
+		}
+
+		[Fact]
 		public void SendStructureChangedFiresWhenAddingItems()
 		{
 			Shell shell = new Shell();

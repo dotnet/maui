@@ -141,13 +141,20 @@ namespace Microsoft.Maui.Controls
 				var shellContent = CurrentItem?.CurrentItem;
 				Element currentPage = displayedPage;
 
-				// If TabBarIsVisible is set on ShellContent, then pass the ShellContent
-				if (shellContent is not null && shellContent.IsSet(Shell.TabBarIsVisibleProperty) && displayedPage?.IsSet(Shell.TabBarIsVisibleProperty) != true)
+				var property = Shell.TabBarIsVisibleProperty;
+				var pageSpecificity = displayedPage?.GetContext(property)?.Values.GetSpecificity();
+				var pageOverrides = pageSpecificity.HasValue && pageSpecificity.Value != SetterSpecificity.DefaultValue &&
+					pageSpecificity.Value != SetterSpecificity.ShellTabBarPropagation;
+				if (shellContent is not null && shellContent.IsSet(property) && !pageOverrides)
 				{
 					currentPage = shellContent;
 				}
+				else if (pageSpecificity == SetterSpecificity.ShellTabBarPropagation)
+				{
+					currentPage = displayedPage.Parent;
+				}
 
-				return shell.GetEffectiveValue<bool>(Shell.TabBarIsVisibleProperty, () => defaultShowTabs, null, currentPage);
+				return shell.GetEffectiveValue<bool>(property, () => defaultShowTabs, null, currentPage);
 			}
 		}
 

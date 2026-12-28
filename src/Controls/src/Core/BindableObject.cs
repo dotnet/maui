@@ -840,7 +840,8 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			bool raiseOnEqual = (attributes & SetValueFlags.RaiseOnEqual) != 0;
+			bool raiseOnEqual = (attributes & SetValueFlags.RaiseOnEqual) != 0 ||
+				(originalSpecificity == SetterSpecificity.ShellTabBarPropagation && specificity != originalSpecificity);
 
 			bool clearDynamicResources = (attributes & SetValueFlags.ClearDynamicResource) != 0;
 			// bool clearOneWayBindings = (attributes & SetValueFlags.ClearOneWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;

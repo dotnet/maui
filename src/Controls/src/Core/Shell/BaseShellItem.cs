@@ -348,6 +348,13 @@ namespace Microsoft.Maui.Controls
 
 			if (from.IsSet(property) && !to.IsSet(property))
 			{
+				if (property == Shell.TabBarIsVisibleProperty && to is Page)
+				{
+					to.SetValueCore(property, from.GetValue(property), SetValueFlags.None,
+						BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.ShellTabBarPropagation);
+					return;
+				}
+
 				var item = to as BaseShellItem;
 				if (item is not null)
 					item._isPropagatingFromParent = true;
