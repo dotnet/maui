@@ -12,6 +12,26 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
+		[Fact]
+		public async Task ClearingHtmlReplacesPreviousDocument()
+		{
+			SetupBuilder();
+			var source = new HtmlWebViewSource { Html = "<html><body>Previous</body></html>" };
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100, Source = source };
+			var navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+			webView.Navigated += (_, e) => navigated.TrySetResult(e.Result);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				Assert.Equal(WebNavigationResult.Success, await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+				Assert.Equal("Previous", await webView.EvaluateJavaScriptAsync("document.body.textContent"));
+				navigated = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+				source.Html = null;
+				Assert.Equal(WebNavigationResult.Success, await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+				Assert.Equal(string.Empty, await webView.EvaluateJavaScriptAsync("document.body.textContent"));
+			});
+		}
+
 		[Fact(DisplayName = "HTML content is restored after the web content process terminates")]
 		public async Task HtmlContentIsRestoredAfterWebContentProcessTerminates()
 		{
