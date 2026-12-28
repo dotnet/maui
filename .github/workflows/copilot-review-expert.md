@@ -802,8 +802,10 @@ finding fields and at most 17 prioritized candidates. Finding headers accept
 only `critical`, `major`, `moderate`, and `minor`, never `medium`, `high`, or `low`;
 read back and validate every header while preserving per-dimension severity caps.
 Keep `complete: false`
-when unable to finish the source/history pass. Unavailable device, test or
-build execution alone is not incomplete: runtime execution is outside this
+when unable to finish the source pass. Missing or truncated `history.json` entries
+alone are not incomplete: finish the pass from source, and don't make a claim that
+depends on the missing history. Unavailable device, test or
+build execution alone is not incomplete either: runtime execution is outside this
 lane. Assess reproduction paths and test adequacy from source, and never claim
 tests passed. Validate your JSON with the built-in read tool, not a dependency
 on shell/Python/jq approval. Use a changed `path:1` for file-level concerns; return a
