@@ -1617,16 +1617,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void InactiveShellContentTabBarVisibilityDoesNotDependOnPageCreation(bool createPageEarly)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void InactiveShellContentTabBarVisibilityDoesNotDependOnPageCreation(bool createPageEarly, bool initiallySet)
 		{
 			var page = new ContentPage();
 			Shell.SetTabBarIsVisible(page, false);
 			var content = new ShellContent { ContentTemplate = new DataTemplate(() => page) };
-			Shell.SetTabBarIsVisible(content, false);
+			if (initiallySet)
+				Shell.SetTabBarIsVisible(content, false);
 			var tabBar = new TabBar { Items = { new ShellContent { Content = new ContentPage() }, content } };
 			var shell = new Shell { Items = { tabBar } };
+			var firstTab = tabBar.CurrentItem;
+			var contentTab = (ShellSection)content.Parent;
 			var controller = (IShellContentController)content;
 			if (createPageEarly)
 				controller.GetOrCreateContent();
@@ -1635,11 +1640,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Shell.SetTabBarIsVisible(content, true);
 			controller.GetOrCreateContent();
-			tabBar.CurrentItem = (ShellSection)content.Parent;
+			tabBar.CurrentItem = contentTab;
 
 			Assert.Same(page, shell.GetCurrentShellPage());
 			Assert.True(((IShellItemController)tabBar).ShowTabs);
 			Assert.False(Shell.GetTabBarIsVisible(page));
+
+			tabBar.CurrentItem = firstTab;
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+			Assert.False(content.HasDeferredTabBarVisibility);
+			tabBar.CurrentItem = contentTab;
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
 		}
 
 		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub

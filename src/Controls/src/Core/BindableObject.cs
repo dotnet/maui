@@ -169,7 +169,9 @@ namespace Microsoft.Maui.Controls
 				return HasOverride(from) != HasOverride(to) && property == Shell.TabBarIsVisibleProperty;
 			}
 
-			return false;
+			return this is ShellContent { Parent: ShellSection, IsPropagatingFromParent: false } content &&
+				(from == SetterSpecificity.DefaultValue || (to == SetterSpecificity.DefaultValue && content.HasDeferredTabBarVisibility)) &&
+				property == Shell.TabBarIsVisibleProperty;
 		}
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
