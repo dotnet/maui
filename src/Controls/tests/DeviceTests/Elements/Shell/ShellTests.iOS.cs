@@ -1053,6 +1053,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RecreatedNativeTabBarItemStaysDisabled()
+		{
+			SetupShellHandlerHierarchy();
+			var icon = new FontImageSource { Glyph = "A" };
+			var disabledTab = new Tab { Title = "Disabled", Icon = icon, Items = { new ShellContent { Content = new ContentPage() } } };
+			var shell = await CreateShellAsync(shell =>
+			{
+				Shell.SetTabBarDisabledColor(shell, Colors.Red);
+				shell.Items.Add(new TabBar
+				{
+					Items = { new ShellContent { Title = "Other", Content = new ContentPage() }, disabledTab }
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(disabledTab.Handler);
+				var controller = sectionHandler._navigationController;
+				await AssertEventually(() => controller.TabBarItem.Image is not null);
+				disabledTab.IsEnabled = false;
+				var originalItem = controller.TabBarItem;
+				Assert.False(originalItem.Enabled);
+				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, originalItem.Image.RenderingMode);
+
+				icon.Glyph = "B";
+
+				await AssertEventually(() => controller.TabBarItem.Handle != originalItem.Handle);
+				Assert.False(controller.TabBarItem.Enabled);
+				Assert.Equal(UIImageRenderingMode.AlwaysOriginal, controller.TabBarItem.Image.RenderingMode);
+			});
+		}
+
 		void SetupShellHandlerHierarchy() =>
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{

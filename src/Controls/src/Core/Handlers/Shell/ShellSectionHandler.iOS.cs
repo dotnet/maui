@@ -1305,11 +1305,16 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     image = TabbedViewExtensions.AutoResizeTabBarImage(_navigationController.TraitCollection, icon.Value);
                 }
-                _navigationController.TabBarItem = new UITabBarItem(section.Title, image, null);
+                var tabBarItem = new UITabBarItem(section.Title, image, null);
+                if (!section.IsEnabled)
+                {
+                    ShellItemHandler.UpdateTabBarItemEnabled(tabBarItem, false, _shellContext?.Shell);
+                }
+                _navigationController.TabBarItem = tabBarItem;
                 UpdateTabBarItemAutomationId(section);
 
                 // Reapply badge state after recreating UITabBarItem.
-                ShellItemHandler.UpdateTabBarItemBadge(_navigationController.TabBarItem, section);
+                ShellItemHandler.UpdateTabBarItemBadge(tabBarItem, section);
             });
         }
 

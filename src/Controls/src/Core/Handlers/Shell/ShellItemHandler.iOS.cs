@@ -469,7 +469,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 var tabBarItem = renderer?.ViewController?.TabBarItem;
                 if (tabBarItem is not null)
                 {
-                    UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
+                    UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled, _shellContext?.Shell);
                 }
             }
             else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
@@ -790,11 +790,11 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         // Reassign per-item title/icon state on every enable change; global disabled appearance does not repaint reliably.
-        void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled)
+        internal static void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled, Shell? shell)
         {
             tabBarItem.Enabled = isEnabled;
 
-            var disabledColor = _shellContext?.Shell is null ? null : Shell.GetTabBarDisabledColor(_shellContext.Shell)?.ToPlatform();
+            var disabledColor = shell is null ? null : Shell.GetTabBarDisabledColor(shell)?.ToPlatform();
             if (disabledColor is null)
             {
                 return;
@@ -848,7 +848,7 @@ namespace Microsoft.Maui.Controls.Handlers
                     continue;
                 }
 
-                UpdateTabBarItemEnabled(tabBarItem, items[tabIndex].IsEnabled);
+                UpdateTabBarItemEnabled(tabBarItem, items[tabIndex].IsEnabled, _shellContext?.Shell);
                 UpdateTabBarItemBadge(tabBarItem, items[tabIndex]);
             }
         }
