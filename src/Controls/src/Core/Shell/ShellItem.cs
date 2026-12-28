@@ -145,7 +145,8 @@ namespace Microsoft.Maui.Controls
 				var pageSpecificity = displayedPage?.GetContext(property)?.Values.GetSpecificity();
 				var pageOverrides = pageSpecificity.HasValue && pageSpecificity.Value != SetterSpecificity.DefaultValue &&
 					pageSpecificity.Value != SetterSpecificity.ShellTabBarPropagation;
-				if (shellContent is not null && shellContent.IsSet(property) && !pageOverrides)
+				if (shellContent is not null && shellContent.IsSet(property) &&
+					(!pageOverrides || (shellContent.HasDeferredTabBarVisibility && displayedPage == ((IShellContentController)shellContent).Page)))
 				{
 					currentPage = shellContent;
 				}

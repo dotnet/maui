@@ -1613,6 +1613,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(((IShellItemController)shell.CurrentItem).ShowTabs);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void InactiveShellContentTabBarVisibilityDoesNotDependOnPageCreation(bool createPageEarly)
+		{
+			var page = new ContentPage();
+			Shell.SetTabBarIsVisible(page, false);
+			var content = new ShellContent { ContentTemplate = new DataTemplate(() => page) };
+			Shell.SetTabBarIsVisible(content, false);
+			var tabBar = new TabBar { Items = { new ShellContent { Content = new ContentPage() }, content } };
+			var shell = new Shell { Items = { tabBar } };
+			var controller = (IShellContentController)content;
+			if (createPageEarly)
+				controller.GetOrCreateContent();
+			else
+				Assert.Null(controller.Page);
+
+			Shell.SetTabBarIsVisible(content, true);
+			controller.GetOrCreateContent();
+			tabBar.CurrentItem = (ShellSection)content.Parent;
+
+			Assert.Same(page, shell.GetCurrentShellPage());
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			Assert.False(Shell.GetTabBarIsVisible(page));
+		}
+
+		[Fact]
+		public void ClearingInactiveShellContentTabBarVisibilityPreservesPageDynamicResource()
+		{
+			const string key = "TabBarVisible";
+			var page = new ContentPage { Resources = { [key] = false } };
+			page.SetDynamicResource(Shell.TabBarIsVisibleProperty, key);
+			var content = new ShellContent { ContentTemplate = new DataTemplate(() => page) };
+			var first = new ShellContent { Content = new ContentPage() };
+			var tabBar = new TabBar { Items = { first, content } };
+			var shell = new Shell { Items = { tabBar } };
+			((IShellContentController)content).GetOrCreateContent();
+			Assert.False(Shell.GetTabBarIsVisible(page));
+
+			Shell.SetTabBarIsVisible(content, false);
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+			tabBar.CurrentItem = (ShellSection)content.Parent;
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+
+			page.Resources[key] = true;
+
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+			page.Resources[key] = false;
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+		}
+
 		[Fact]
 		public void SendStructureChangedFiresWhenAddingItems()
 		{

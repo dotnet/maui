@@ -290,16 +290,18 @@ namespace Microsoft.Maui.Controls
 					var shell = shellContent.FindParentOfType<Shell>();
 					if (shell is not null)
 					{
-						if (((IShellContentController)shellContent).Page is Page displayedPage)
+						var page = ((IShellContentController)shellContent).Page;
+						if (page is null || page != shell.GetCurrentShellPage())
 						{
-							var shellContentValue = (bool)shellContent.GetValue(Shell.TabBarIsVisibleProperty);
-							var pageValue = (bool)displayedPage.GetValue(Shell.TabBarIsVisibleProperty);
-
-							if (shellContentValue != pageValue)
-							{
-								// Update the value to the page through SetTabBarIsVisible
-								Shell.SetTabBarIsVisible(displayedPage, shellContentValue);
-							}
+							// Record the change without creating or changing an inactive page.
+							shellContent.HasDeferredTabBarVisibility = shellContent.IsSet(Shell.TabBarIsVisibleProperty);
+						}
+						else
+						{
+							shellContent.HasDeferredTabBarVisibility = false;
+							var shellContentValue = Shell.GetTabBarIsVisible(shellContent);
+							if (shellContentValue != Shell.GetTabBarIsVisible(page))
+								Shell.SetTabBarIsVisible(page, shellContentValue);
 						}
 					}
 				}

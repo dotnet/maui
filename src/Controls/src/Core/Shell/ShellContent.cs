@@ -212,6 +212,8 @@ namespace Microsoft.Maui.Controls
 				Navigation?.ModalStack?.Count == 0
 			);
 
+		internal bool HasDeferredTabBarVisibility { get; set; }
+
 		bool IsSelectedContent =>
 			Parent is ShellSection shellSection &&
 			shellSection.IsVisibleSection &&
