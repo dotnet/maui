@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific;
 using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
@@ -43,6 +45,154 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SettingHeadersPropagatesSourceChanged()
+		{
+			var source = new UrlWebViewSource { Url = "https://example.com" };
+			var web = new WebView { Source = source };
+			bool signaled = false;
+			web.PropertyChanged += (sender, args) =>
+			{
+				if (args.PropertyName == WebView.SourceProperty.PropertyName)
+					signaled = true;
+			};
+
+			source.Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" };
+
+			Assert.True(signaled);
+		}
+
+		[Fact]
+		public void RebindingWebViewSourceLoadsUrlAndHeadersTogether()
+		{
+			var source = new UrlWebViewSource();
+			source.SetBinding(UrlWebViewSource.UrlProperty, nameof(ViewModel.URL));
+			source.SetBinding(UrlWebViewSource.HeadersProperty, nameof(ViewModel.Headers));
+			var webView = new WebView
+			{
+				BindingContext = new ViewModel { Headers = new Dictionary<string, string> { ["X-Test"] = "previous" } },
+				Source = source,
+				Handler = new HandlerStub(),
+			};
+			var requests = new List<(string Url, string Header)>();
+			webView.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(WebView.Source))
+				{
+					var loader = new RecordingWebViewDelegate();
+					source.Load(loader);
+					requests.Add((loader.RequestUrl, loader.RequestHeaders["X-Test"]));
+				}
+			};
+
+			webView.BindingContext = new ViewModel
+			{
+				URL = "https://example.org",
+				Headers = new Dictionary<string, string> { ["X-Test"] = "current" },
+			};
+
+			Assert.Equal(("https://example.org", "current"), Assert.Single(requests));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NotifyingAllBoundPropertiesLoadsUrlAndHeadersTogether(bool compiled)
+		{
+			var model = new ViewModel { Headers = new Dictionary<string, string> { ["X-Test"] = "previous" } };
+			var source = new UrlWebViewSource();
+			if (compiled)
+			{
+				source.SetBinding(UrlWebViewSource.UrlProperty, new OneWayBindingSlim<ViewModel, string>(
+					static model => model.URL, 1, static (ViewModel model, ref TypedBindingListeners listeners) =>
+						listeners.Listen(model, nameof(ViewModel.URL))));
+				source.SetBinding(UrlWebViewSource.HeadersProperty, new OneWayBindingSlim<ViewModel, IDictionary<string, string>>(
+					static model => model.Headers, 1, static (ViewModel model, ref TypedBindingListeners listeners) =>
+						listeners.Listen(model, nameof(ViewModel.Headers))));
+			}
+			else
+			{
+				source.SetBinding(UrlWebViewSource.UrlProperty, nameof(ViewModel.URL));
+				source.SetBinding(UrlWebViewSource.HeadersProperty, nameof(ViewModel.Headers));
+			}
+			var webView = new WebView { BindingContext = model, Source = source, Handler = new HandlerStub() };
+			var requests = new List<(string Url, string Header)>();
+			webView.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(WebView.Source))
+				{
+					var loader = new RecordingWebViewDelegate();
+					source.Load(loader);
+					requests.Add((loader.RequestUrl, loader.RequestHeaders["X-Test"]));
+				}
+			};
+
+			model.URL = "https://example.org";
+			model.Headers = new Dictionary<string, string> { ["X-Test"] = "current" };
+			model.NotifyAll();
+
+			Assert.Equal(("https://example.org", "current"), Assert.Single(requests));
+		}
+
+		[Fact]
+		public void UrlSourceWithHeadersLoadsThroughRequestDelegate()
+		{
+			var headers = new Dictionary<string, string> { ["Authorization"] = "Bearer token" };
+			var source = new UrlWebViewSource { Url = "https://example.com", Headers = headers };
+			var loader = new RecordingWebViewDelegate();
+
+			source.Load(loader);
+			headers["Authorization"] = "changed later";
+
+			Assert.Null(loader.PlainUrl);
+			Assert.Equal("https://example.com", loader.RequestUrl);
+			Assert.Equal("Bearer token", loader.RequestHeaders["Authorization"]);
+		}
+
+		[Fact]
+		public void UrlSourceWithoutHeadersLoadsAsBefore()
+		{
+			var loader = new RecordingWebViewDelegate();
+
+			new UrlWebViewSource { Url = "https://example.com" }.Load(loader);
+			new UrlWebViewSource { Url = "https://example.org", Headers = new Dictionary<string, string>() }.Load(loader);
+
+			Assert.Equal("https://example.org", loader.PlainUrl);
+			Assert.Null(loader.RequestUrl);
+		}
+
+		[Fact]
+		public void UrlSourceWithHeadersFallsBackWhenDelegateHasNoRequestSupport()
+		{
+			var loader = new PlainWebViewDelegate();
+
+			new UrlWebViewSource { Url = "https://example.com", Headers = new Dictionary<string, string> { ["X-Test"] = "1" } }.Load(loader);
+
+			Assert.Equal("https://example.com", loader.PlainUrl);
+		}
+
+		class PlainWebViewDelegate : IWebViewDelegate
+		{
+			public string PlainUrl { get; private set; }
+
+			public void LoadHtml(string html, string baseUrl) { }
+
+			public void LoadUrl(string url) => PlainUrl = url;
+		}
+
+		class RecordingWebViewDelegate : PlainWebViewDelegate, IWebViewRequestDelegate
+		{
+			public string RequestUrl { get; private set; }
+
+			public IReadOnlyDictionary<string, string> RequestHeaders { get; private set; }
+
+			void IWebViewRequestDelegate.LoadUrl(string url, IReadOnlyDictionary<string, string> headers)
+			{
+				RequestUrl = url;
+				RequestHeaders = headers;
+			}
+		}
+
+		[Fact]
 		public void TestSourceDisconnected()
 		{
 			var source = new UrlWebViewSource { Url = "http://www.google.com" };
@@ -59,12 +209,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(signaled);
 		}
 
-		class ViewModel
+		class ViewModel : INotifyPropertyChanged
 		{
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void NotifyAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+
 			public string HTML { get; set; } = "<html><body><p>This is a WebView!</p></body></html>";
 
 			public string URL { get; set; } = "http://xamarin.com";
 
+			public IDictionary<string, string> Headers { get; set; }
 		}
 
 		[Fact]
