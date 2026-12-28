@@ -785,6 +785,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedAncestorBindingToBindingContextDoesNotRefreshItself()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var label = new Label();
+			page.Content = label;
+			var reads = 0;
+			var binding = new TypedBinding<VolumeViewModel, DayOfWeek>(
+				// Bound the number of reads so the regression fails without hanging the runner.
+				vm => (vm.Volume == 10 ? DayOfWeek.Monday : DayOfWeek.Tuesday, ++reads <= 3), null, null)
+			{
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(VolumeViewModel), 1)
+			};
+
+			label.SetBinding(BindableObject.BindingContextProperty, binding);
+
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+			Assert.Equal(1, reads);
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+
+			Assert.Equal(DayOfWeek.Tuesday, label.BindingContext);
+			Assert.Equal(2, reads);
+		}
+
+		[Fact]
 		public void TypedAncestorBindingFindsNearerContextSetDuringValueChanged()
 		{
 			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
