@@ -219,6 +219,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Only the height changes from the limited to the real size; the realized items' measures stay valid.
 				recyclerView.KeepItemMeasuresOnNextHeightChange();
+				recyclerView.CompleteDeferredFirstLayoutOnNextLayout();
 			}
 
 			_firstScreenLimitedView = null;
