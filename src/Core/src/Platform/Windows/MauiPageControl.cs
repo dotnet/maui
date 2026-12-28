@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Platform
 		const int DefaultPadding = 4;
 		WBrush? _selectedColor;
 		WBrush? _fillColor;
+		Color? _selectedColorSource;
+		Color? _fillColorSource;
+		int _selectedIndex = -1;
 		ObservableCollection<WShape>? _dots;
 
 		internal bool UseShapeIndicator => _indicatorView == null || (_indicatorView is ITemplatedIndicatorView templatedView && templatedView.IndicatorsLayoutOverride != null);
@@ -43,17 +46,56 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+			var brushesChanged = false;
 			if (_indicatorView?.IndicatorColor is SolidPaint solidPaint)
-				_fillColor = solidPaint?.ToPlatform();
+				brushesChanged |= UpdateBrush(solidPaint, ref _fillColor, ref _fillColorSource);
 			if (_indicatorView?.SelectedIndicatorColor is SolidPaint selectedSolidPaint)
-				_selectedColor = selectedSolidPaint.ToPlatform();
+				brushesChanged |= UpdateBrush(selectedSolidPaint, ref _selectedColor, ref _selectedColorSource);
+
 			var position = GetIndexFromPosition();
+
+			// When the brushes are unchanged and the dots are the ones created by CreateIndicators,
+			// every dot except the previously selected one already has the fill brush, so only the
+			// previously and newly selected dots need a new Fill.
+			if (!brushesChanged && _dots is not null && ReferenceEquals(ItemsSource, _dots))
+			{
+				if (position != _selectedIndex)
+				{
+					SetFill(_selectedIndex, _fillColor);
+					SetFill(position, _selectedColor);
+					_selectedIndex = position;
+				}
+
+				return;
+			}
+
 			int i = 0;
 			foreach (var item in Items)
 			{
 				((WShape)item).Fill = i == position ? _selectedColor : _fillColor;
 				i++;
 			}
+
+			_selectedIndex = position;
+		}
+
+		// Reuses the cached brush while the color is unchanged. A null color keeps the previous
+		// behavior of always converting the paint.
+		static bool UpdateBrush(SolidPaint paint, ref WBrush? brush, ref Color? source)
+		{
+			var color = paint.Color;
+			if (color is not null && brush is not null && color.Equals(source))
+				return false;
+
+			brush = paint.ToPlatform();
+			source = color;
+			return true;
+		}
+
+		void SetFill(int index, WBrush? brush)
+		{
+			if (_dots is not null && (uint)index < (uint)_dots.Count)
+				_dots[index].Fill = brush;
 		}
 
 		internal void CreateIndicators()
@@ -81,6 +123,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			_dots = new ObservableCollection<WShape>(indicators);
+			_selectedIndex = position;
 			ItemsSource = _dots;
 		}
 
