@@ -48,7 +48,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var handler = CreateHandler(indicatorView);
 
-				Windows.UI.Color[] GetColors() =>
+				global::Windows.UI.Color[] GetColors() =>
 					handler.PlatformView.Items
 						.Cast<WShape>()
 						.Select(shape => Assert.IsType<SolidColorBrush>(shape.Fill).Color)
