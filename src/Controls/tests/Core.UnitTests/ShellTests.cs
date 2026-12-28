@@ -1671,12 +1671,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var updates = new List<bool>();
 			tabBar.Handler = new TabBarVisibilityHandler(updates);
+			var rendererUpdates = new List<bool>();
+			tabBar.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(IShellItemController.ShowTabs))
+					rendererUpdates.Add(((IShellItemController)tabBar).ShowTabs);
+			};
 			if (clearOverride)
 				content.ClearValue(Shell.TabBarIsVisibleProperty);
 			else
 				Shell.SetTabBarIsVisible(content, true);
 
 			Assert.Equal(new[] { !clearOverride }, updates);
+			Assert.Equal(new[] { !clearOverride }, rendererUpdates);
 			Assert.Equal(!clearOverride, Shell.GetTabBarIsVisible(page));
 		}
 

@@ -305,7 +305,7 @@ namespace Microsoft.Maui.Controls
 								shellContentValue != Shell.GetTabBarIsVisible(page))
 								Shell.SetTabBarIsVisible(page, shellContentValue);
 							else if (wasDeferred)
-								shell.CurrentItem?.Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+								shell.CurrentItem?.RefreshTabBarVisibility();
 						}
 					}
 				}

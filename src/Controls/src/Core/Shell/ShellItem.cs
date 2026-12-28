@@ -161,6 +161,12 @@ namespace Microsoft.Maui.Controls
 
 		#endregion IShellItemController
 
+		internal void RefreshTabBarVisibility()
+		{
+			Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+			OnPropertyChanged(nameof(IShellItemController.ShowTabs));
+		}
+
 		#region IPropertyPropagationController
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
 		{
