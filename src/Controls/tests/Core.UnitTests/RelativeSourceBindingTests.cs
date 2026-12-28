@@ -783,6 +783,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(70, slider.Value);
 		}
+
+		[Fact]
+		public void RemovedTypedAncestorBindingDoesNotOverrideNextVisualState()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(true, BindingMode.OneWay) });
+			var inactive = new VisualState { Name = "Inactive" };
+			inactive.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 20d });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { inactive, active } }
+			});
+
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			Assert.True(VisualStateManager.GoToState(slider, "Inactive"));
+			Assert.Equal(20, slider.Value);
+
+			row.BindingContext = new object();
+
+			Assert.Equal(20, slider.Value);
+		}
 	}
 
 	public class CustomControl : ContentView

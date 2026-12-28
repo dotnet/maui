@@ -345,10 +345,14 @@ namespace Microsoft.Maui.Controls.Internals
 			_skipConvert = false;
 			_lastReportedSourceType = null;
 
-#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
+#if DO_NOT_CHECK_FOR_BINDING_REUSE
+			if (_ancestryChain is not { Count: > 0 })
+				return;
+#endif
+
 			_weakSource.SetTarget(null);
 			_weakTarget.SetTarget(null);
-#endif
+			ClearAncestryChangeSubscriptions();
 		}
 
 		// ApplyCore is as slim as it should be:
