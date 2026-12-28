@@ -522,19 +522,20 @@ jobs:
           retries: 3
           script: |
             const review = process.env.STAGE === 'review';
-            // A test run for this PR that hasn't posted its comment yet continues the loop when it ends: don't start a second.
+            // A review or test request for this PR that hasn't posted its result yet continues the loop when it ends: don't start a second.
             const active = async () => {
-              for (const workflow_id of ['copilot-review-run-tests.lock.yml', 'copilot-review-run-tests-mai.lock.yml', 'review-run-tests-dispatch.yml']) {
+              for (const workflow_id of review ? ['copilot-review-expert.lock.yml']
+                : ['copilot-review-run-tests.lock.yml', 'copilot-review-run-tests-mai.lock.yml', 'review-run-tests-dispatch.yml']) {
                 const { data } = await github.rest.actions.listWorkflowRuns({ ...context.repo, workflow_id, event: 'workflow_dispatch', per_page: 50 });
                 const run = data.workflow_runs.find(r => r.status !== 'completed' && (r.display_title || '').endsWith(` #${process.env.PR_NUMBER}`));
                 if (run) return run;
               }
             };
-            if (!review && await active()) {
+            if (await active()) {
               // The run that started this step may still be finishing.
               await new Promise(r => setTimeout(r, 45000));
               const run = await active();
-              if (run) return core.info(`#${process.env.PR_NUMBER}: ${run.html_url} is already selecting or queuing the tests; it continues the loop.`);
+              if (run) return core.info(`#${process.env.PR_NUMBER}: ${run.html_url} is already ${review ? 'reviewing the PR' : 'selecting or queuing the tests'}; it continues the loop.`);
             }
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo,
