@@ -1103,6 +1103,112 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, exitAction.InvokeCount);
 		}
 
+		[Fact]
+		public void ReplacingStyleClassDoesNotAllocatePerClassName()
+		{
+			var label = new Label();
+			new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label)) { Class = "accent", Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } } },
+					new Style(typeof(Label)) { Class = "big", Setters = { new Setter { Property = Label.FontSizeProperty, Value = 30d } } },
+				},
+				Content = label
+			};
+			var first = new[] { "accent", "big", "missing" };
+			var second = new[] { "accent", "big", "missing" };
+			label.StyleClass = first;
+			label.StyleClass = second;
+
+			const int iterations = 100;
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 3; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < iterations; i++)
+					label.StyleClass = (i & 1) == 0 ? first : second;
+				allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			// Each assignment snapshots its class names in one small array and resolves the merged class
+			// list of each resolved class; it must not create a BindableProperty, closure or resource key
+			// per class name.
+			Assert.True(allocated <= iterations * 256, $"Allocated {allocated} bytes for {iterations} StyleClass assignments");
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(30d, label.FontSize);
+		}
+
+		[Fact]
+		public void AlternatingStyleClassNamesDoesNotAccumulatePerElement()
+		{
+			var label = new Label();
+			var first = new[] { "first" };
+			var second = new[] { "second" };
+			label.StyleClass = first;
+			label.StyleClass = second;
+
+			// Every replaced class must be unregistered, so later assignments cost no more than earlier ones.
+			const int iterations = 100;
+			long Measure()
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < iterations; i++)
+					label.StyleClass = (i & 1) == 0 ? first : second;
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			Measure();
+			var allocated = Math.Min(Measure(), Measure());
+
+			Assert.True(allocated <= iterations * 64, $"Allocated {allocated} bytes for {iterations} StyleClass assignments");
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReusedStyleClassDoesNotKeepStyleFromPreviousScope(bool retainClass)
+		{
+			var label = new Label();
+			var styledScope = new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label)) { Class = "accent", Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } } },
+				},
+				Content = label
+			};
+
+			label.StyleClass = new[] { "accent" };
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			if (!retainClass)
+				label.StyleClass = null;
+			styledScope.Content = null;
+			new ContentView { Content = label };
+			label.StyleClass = new[] { "accent", "other" };
+
+			Assert.Null(label.TextColor);
+		}
+
+		[Fact]
+		public void NullStyleClassEntryIsIgnored()
+		{
+			var label = new Label();
+			new ContentView
+			{
+				Resources = new ResourceDictionary
+				{
+					new Style(typeof(Label)) { Class = "accent", Setters = { new Setter { Property = Label.TextColorProperty, Value = Colors.Red } } },
+				},
+				Content = label
+			};
+
+			label.StyleClass = new List<string> { null, "accent" };
+
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
