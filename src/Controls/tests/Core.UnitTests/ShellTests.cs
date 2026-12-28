@@ -1590,13 +1590,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(((IShellItemController)tabBar).ShowTabs);
 		}
 
-		[Fact]
-		public async Task PushedPageTabBarVisibilityDistinguishesInheritedAndExplicitValues()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PushedPageTabBarVisibilityDistinguishesInheritedAndExplicitValues(bool propagateFromTab)
 		{
 			var content = new ShellContent { Content = new ContentPage() };
 			Shell.SetTabBarIsVisible(content, false);
 			var tab = new Tab { Items = { content } };
-			Shell.SetTabBarIsVisible(tab, true);
+			if (propagateFromTab)
+				Shell.SetTabBarIsVisible(tab, true);
 			var shell = new TestShell(tab);
 			var page = new ContentPage();
 
@@ -1605,12 +1608,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(Shell.GetTabBarIsVisible(page));
 			Assert.False(((IShellItemController)shell.CurrentItem).ShowTabs);
 
-			bool notified = false;
-			page.PropertyChanged += (_, e) => notified |= e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName;
+			var updates = new List<bool>();
+			shell.CurrentItem.Handler = new TabBarVisibilityHandler(updates);
 			Shell.SetTabBarIsVisible(page, true);
+			page.ClearValue(Shell.TabBarIsVisibleProperty);
 
-			Assert.True(notified);
-			Assert.True(((IShellItemController)shell.CurrentItem).ShowTabs);
+			Assert.Equal(new[] { true, false }, updates);
 		}
 
 		[Theory]
@@ -1637,6 +1640,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(page, shell.GetCurrentShellPage());
 			Assert.True(((IShellItemController)tabBar).ShowTabs);
 			Assert.False(Shell.GetTabBarIsVisible(page));
+		}
+
+		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub
+		{
+			public override void UpdateValue(string property)
+			{
+				if (property == Shell.TabBarIsVisibleProperty.PropertyName)
+					updates.Add(((IShellItemController)VirtualView).ShowTabs);
+			}
 		}
 
 		[Fact]
