@@ -474,6 +474,9 @@ flowchart TD
   latest commit now, skipping the fork check.
 - **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
 - **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
+- **Not queued:** when every suite that ran `PASSED` and another could not be queued (for example, its pipeline is
+  disabled), the PR gets `s/readiness-incomplete` without a retry, because a retry would run the passed suites again.
+  Other runs that end without results are retried once.
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
   `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest builds of the PR's base branch (`BASE_BRANCH`, default `main`) and

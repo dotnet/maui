@@ -315,6 +315,13 @@ module.exports = async ({ github, context, core, getOctokit }) => {
         details: 'Each failure is compared with this PR\'s changes, the same test on `main` and on other PRs, and known build breaks. A failure counts as unrelated only when both models agree.',
       });
     }
+    // Everything that could run passed, and another suite couldn't be queued (for example, its pipeline is disabled).
+    // A retry would rebase the PR and run the passed suites again, holding an in-flight slot for hours.
+    if (tests.results.includes('PASSED') && tests.results.every(r => ['PASSED', 'NOTHING TO RUN', 'NOT QUEUED'].includes(r)))
+      return finish(number, pr, record, 'incomplete', {
+        headline: 'Every test that ran passed, but at least one suite could not be queued. A maintainer can start `/review autopilot`, or comment `/review readiness` to run all the tests again.',
+        testsUrl: tests.comment.html_url,
+      });
     return retryOrGiveUp(number, pr, record, `the test run ended as ${tests.results.join(', ')}`);
   };
 
