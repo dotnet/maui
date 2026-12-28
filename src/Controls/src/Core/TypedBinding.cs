@@ -455,7 +455,8 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 				}
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(coercionOwner);
-				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged,
+					queuedBinding: _ancestryChain is { Count: > 0 } ? this : null);
 				return;
 			}
 

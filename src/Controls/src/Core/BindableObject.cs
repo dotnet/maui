@@ -741,15 +741,15 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 			=> SetValueCore(property, value, attributes, privateAttributes, specificity, fromBinding: false);
 
-		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false)
+		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false, BindingBase queuedBinding = null)
 			=> SetValueCore(property, value, SetValueFlags.ClearDynamicResource,
 				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
-				specificity, fromBinding: true, writeBack);
+				specificity, fromBinding: true, writeBack, queuedBinding);
 
 		private protected virtual object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
 			=> property.CoerceValue(this, value);
 
-		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default)
+		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default, BindingBase queuedBinding = null)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -803,7 +803,7 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, fromBinding, writeBack));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, fromBinding, writeBack, queuedBinding));
 			}
 			else
 			{
@@ -817,7 +817,7 @@ namespace Microsoft.Maui.Controls
 					while (delayQueue.Count > 0)
 					{
 						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
+						if (s.CanApply())
 							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
 					}
 
@@ -929,7 +929,7 @@ namespace Microsoft.Maui.Controls
 			if (delayedSetters != null)
 			{
 				foreach (var setter in delayedSetters)
-					if (setter.FromBinding && setter.Specificity == specificity)
+					if (setter.FromBinding && setter.Specificity == specificity && setter.CanApply())
 						return true;
 			}
 
@@ -1212,8 +1212,9 @@ namespace Microsoft.Maui.Controls
 			public readonly SetterSpecificity Specificity;
 			public readonly bool FromBinding;
 			public readonly BindingWriteBack WriteBack;
+			readonly BindingBase _binding;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack, BindingBase binding)
 			{
 				Property = property;
 				Context = context;
@@ -1223,7 +1224,11 @@ namespace Microsoft.Maui.Controls
 				Specificity = specificity;
 				FromBinding = fromBinding;
 				WriteBack = writeBack;
+				_binding = binding;
 			}
+
+			// A reentrant state change can remove the binding before its queued value is consumed.
+			public bool CanApply() => _binding == null || ReferenceEquals(_binding, Context.Bindings.GetValue());
 		}
 	}
 
