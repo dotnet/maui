@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Offset"/>.</summary>
 		public static readonly BindableProperty OffsetProperty = BindableProperty.Create(nameof(Offset), typeof(Point), typeof(Shadow), null);
 
-		Paint IShadow.Paint => Brush;
+		Paint IShadow.Paint => Brush is { IsEmpty: false } brush ? (Paint)brush : null;
 
 		internal readonly MergedStyle _mergedStyle;
 		Brush _observedBrush;

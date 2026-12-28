@@ -283,6 +283,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return icon;
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingShadowBrushContentsRemapsToNoPaint(bool gradient)
+		{
+			Brush brush = gradient
+				? new LinearGradientBrush { GradientStops = { new GradientStop(Colors.Black, 0), new GradientStop(Colors.White, 1) } }
+				: new SolidColorBrush(Colors.Black);
+			var shadow = new Shadow { Brush = brush };
+			var view = new Border { Shadow = shadow };
+			Assert.NotNull(((IShadow)shadow).Paint);
+
+			var remapped = false;
+			view.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(VisualElement.Shadow))
+				{
+					Assert.Null(((IShadow)shadow).Paint);
+					remapped = true;
+				}
+			};
+
+			if (brush is GradientBrush gradientBrush)
+				gradientBrush.GradientStops = null;
+			else
+				brush.ClearValue(SolidColorBrush.ColorProperty);
+
+			Assert.True(remapped);
+		}
+
 		[Fact]
 		public void InitialThemeIsCorrect()
 		{
