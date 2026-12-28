@@ -1794,32 +1794,31 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// GetElementIndex returns -1 for unrealized elements; those are skipped.
 		var repeater = (PlatformView as MauiItemsView)?.ItemsRepeaterControl;
 
-		foreach (var container in PlatformView.GetChildren<ItemContainer>())
-		{
-			if (container is null)
+		var visible = (Handler: this, Repeater: repeater, Horizontal: isHorizontal, First: -1, Last: -1);
+		PlatformView.VisitChildren<ItemContainer, (ItemsViewHandler2<TItemsView> Handler, ItemsRepeater? Repeater, bool Horizontal, int First, int Last)>(
+			ref visible, static (container, ref state) =>
 			{
-				continue;
-			}
-
-			int index = repeater?.GetElementIndex(container) ?? -1;
-			if (index < 0)
-			{
-				continue;
-			}
-
-			if (IsElementVisibleInScrollViewer(container, _scrollViewer, isHorizontal))
-			{
-				if (firstVisibleItemIndex == -1 || index < firstVisibleItemIndex)
+				int index = state.Repeater?.GetElementIndex(container) ?? -1;
+				if (index < 0)
 				{
-					firstVisibleItemIndex = index;
+					return;
 				}
 
-				if (index > lastVisibleItemIndex)
+				if (IsElementVisibleInScrollViewer(container, state.Handler._scrollViewer!, state.Horizontal))
 				{
-					lastVisibleItemIndex = index;
+					if (state.First == -1 || index < state.First)
+					{
+						state.First = index;
+					}
+
+					if (index > state.Last)
+					{
+						state.Last = index;
+					}
 				}
-			}
-		}
+			});
+		firstVisibleItemIndex = visible.First;
+		lastVisibleItemIndex = visible.Last;
 
 		double center = (lastVisibleItemIndex + firstVisibleItemIndex) / 2.0;
 		int centerItemIndex = advancing ? (int)Math.Ceiling(center) : (int)Math.Floor(center);
