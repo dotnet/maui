@@ -162,15 +162,11 @@ namespace Microsoft.Maui.Controls
 
 			// Tab bar visibility can change when an explicit value starts or stops taking precedence.
 			if (this is Page)
-			{
-				static bool HasOverride(SetterSpecificity source) =>
-					source != SetterSpecificity.DefaultValue && source != SetterSpecificity.ShellTabBarPropagation;
+				return property == Shell.TabBarIsVisibleProperty &&
+					ShellItem.HasTabBarVisibilityOverride(from) != ShellItem.HasTabBarVisibilityOverride(to);
 
-				return HasOverride(from) != HasOverride(to) && property == Shell.TabBarIsVisibleProperty;
-			}
-
-			return this is ShellContent { Parent: ShellSection, IsPropagatingFromParent: false } content &&
-				(from == SetterSpecificity.DefaultValue || (to == SetterSpecificity.DefaultValue && content.HasDeferredTabBarVisibility)) &&
+			return this is ShellContent { Parent: ShellSection, IsPropagatingFromParent: false } &&
+				(from == SetterSpecificity.DefaultValue || to == SetterSpecificity.DefaultValue) &&
 				property == Shell.TabBarIsVisibleProperty;
 		}
 

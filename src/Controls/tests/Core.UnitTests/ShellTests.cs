@@ -1711,6 +1711,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(page.IsSet(Shell.TabBarIsVisibleProperty));
 		}
 
+		[Fact]
+		public void ClearingDefaultValuedShellContentVisibilityRefreshesTabFallback()
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			Shell.SetTabBarIsVisible(content, true);
+			var tab = new Tab { Items = { content } };
+			Shell.SetTabBarIsVisible(tab, false);
+			var tabBar = new TabBar { Items = { tab, new ShellContent { Content = new ContentPage() } } };
+			var shell = new Shell { Items = { tabBar } };
+			Assert.Same(((IShellContentController)content).GetOrCreateContent(), shell.GetCurrentShellPage());
+			Assert.True(((IShellItemController)tabBar).ShowTabs);
+
+			var updates = new List<bool>();
+			tabBar.Handler = new TabBarVisibilityHandler(updates);
+
+			content.ClearValue(Shell.TabBarIsVisibleProperty);
+
+			Assert.False(((IShellItemController)tabBar).ShowTabs);
+			Assert.Equal(new[] { false }, updates);
+		}
+
 		sealed class TabBarVisibilityHandler(List<bool> updates) : ElementHandlerStub
 		{
 			public override void UpdateValue(string property)
