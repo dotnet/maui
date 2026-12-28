@@ -607,6 +607,182 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public string Name { get; set; }
 		}
+
+		sealed class VolumeViewModel : INotifyPropertyChanged
+		{
+			double _volume;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Volume
+			{
+				get => _volume;
+				set
+				{
+					_volume = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Volume)));
+				}
+			}
+		}
+
+		static BindingBase CreateAncestorVolumeBinding(bool typed, BindingMode mode = BindingMode.TwoWay)
+		{
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(VolumeViewModel), 1);
+
+			if (typed)
+			{
+				return new TypedBinding<VolumeViewModel, double>(
+					vm => (vm.Volume, true),
+					(vm, value) => vm.Volume = value,
+					new[] { new Tuple<Func<VolumeViewModel, object>, string>(vm => vm, nameof(VolumeViewModel.Volume)) })
+				{
+					Mode = mode,
+					Source = source
+				};
+			}
+
+			return new Binding(nameof(VolumeViewModel.Volume), mode, source: source);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterEditWhenRowGetsItsBindingContext(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+
+			row.BindingContext = new object();
+
+			((ISlider)slider).Value = 40;
+			Assert.Equal(40, viewModel.Volume);
+
+			viewModel.Volume = 70;
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterEditWhenPageGetsBindingContextLate(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage();
+			var slider = new Slider(0, 100, 0);
+			page.Content = slider;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+
+			page.BindingContext = viewModel;
+			Assert.Equal(10, slider.Value);
+
+			slider.Value = 40;
+			Assert.Equal(40, viewModel.Volume);
+
+			viewModel.Volume = 70;
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterValueSetFromCodeInRow(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+			row.BindingContext = new object();
+
+			slider.Value = 40;
+			viewModel.Volume = 70;
+
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(false, BindingMode.OneTime)]
+		[InlineData(true, BindingMode.OneTime)]
+		[InlineData(false, BindingMode.OneWayToSource)]
+		[InlineData(true, BindingMode.OneWayToSource)]
+		public void NonTwoWayAncestorBindingsKeepTheirBehaviorWhenBindingContextChanges(bool typed, BindingMode mode)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed, mode));
+
+			row.BindingContext = new object();
+
+			switch (mode)
+			{
+				case BindingMode.OneWay:
+					viewModel.Volume = 70;
+					Assert.Equal(70, slider.Value);
+					break;
+				case BindingMode.OneTime:
+					viewModel.Volume = 70;
+					Assert.Equal(10, slider.Value);
+					break;
+				case BindingMode.OneWayToSource:
+					slider.Value = 40;
+					Assert.Equal(40, viewModel.Volume);
+					viewModel.Volume = 70;
+					Assert.Equal(40, slider.Value);
+					break;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void AncestorBindingInVisualStateSetterShowsSourceValue(bool typed, bool pageGetsBindingContextLate)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage();
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+
+			var state = new VisualState { Name = "Active" };
+			state.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(typed, BindingMode.OneWay) });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, state } }
+			});
+
+			if (!pageGetsBindingContextLate)
+				page.BindingContext = viewModel;
+
+			page.Content = row;
+			VisualStateManager.GoToState(slider, "Inactive");
+			VisualStateManager.GoToState(slider, "Active");
+
+			if (pageGetsBindingContextLate)
+				page.BindingContext = viewModel;
+
+			row.BindingContext = new object();
+
+			Assert.Equal(10, slider.Value);
+
+			viewModel.Volume = 70;
+
+			Assert.Equal(70, slider.Value);
+		}
 	}
 
 	public class CustomControl : ContentView

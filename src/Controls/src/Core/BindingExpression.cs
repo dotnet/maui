@@ -615,7 +615,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			binding.Unapply();
-			binding.Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
+			binding.Apply(null, target, _targetProperty, false, _specificity);
 		}
 
 		void OnElementParentSet(object sender, EventArgs e)

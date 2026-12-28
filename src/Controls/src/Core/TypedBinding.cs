@@ -608,7 +608,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			Unapply();
-			Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
+			Apply(null, target, _targetProperty, false, _specificity);
 		}
 
 		void OnElementParentSet(object sender, EventArgs e)
