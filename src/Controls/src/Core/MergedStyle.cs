@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -22,7 +23,13 @@ namespace Microsoft.Maui.Controls
 		// The implicit style properties only depend on the target type, so every instance of a type shares them.
 		static readonly ConditionalWeakTable<Type, DynamicResourceRegistrations.Registration[]> s_implicitStyleLevels = new();
 
-		IList<BindableProperty> _classStyleProperties;
+		// Class style properties only depend on the class name, so every element shares them. The cache is
+		// bounded by the class names the app uses.
+		static readonly ConcurrentDictionary<string, ClassStyleResource> s_classStyleResources = new(StringComparer.Ordinal);
+
+		ClassStyleResource[] _classStyleResources;
+
+		bool _isUpdatingStyleClass;
 
 		IList<Style> _classStyles;
 
@@ -97,34 +104,53 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				if (_styleClass != null && _classStyleProperties != null)
+				var oldResources = _classStyleResources;
+				var count = value?.Count ?? 0;
+				var newResources = count == 0 ? null : new ClassStyleResource[count];
+				for (var i = 0; i < count; i++)
+					newResources[i] = GetClassStyleResource(value[i]);
+
+				// Recompute the class styles once, after all classes are registered.
+				_isUpdatingStyleClass = true;
+				try
 				{
-					foreach (var classStyleProperty in _classStyleProperties)
+					if (oldResources != null)
 					{
-						Target.RemoveDynamicResource(classStyleProperty);
+						foreach (var oldResource in oldResources)
+						{
+							if (newResources != null && Array.IndexOf(newResources, oldResource) >= 0)
+								continue;
+
+							// The property is shared by every element using the class name, so a stale value
+							// must not apply if the class is used again and its resource no longer resolves.
+							Target.RemoveDynamicResource(oldResource.Property, SetterSpecificity.DefaultValue);
+							Target.ClearValue(oldResource.Property, SetterSpecificity.DefaultValue);
+						}
+					}
+
+					_styleClass = value;
+					_classStyleResources = newResources;
+					if (newResources != null)
+					{
+						foreach (var resource in newResources)
+						{
+							// Like a new registration, a retained class must not keep a style from a scope it left.
+							if (oldResources != null && Array.IndexOf(oldResources, resource) >= 0
+								&& Target is Element element && !element.TryGetResource(resource.Key, out _))
+							{
+								Target.ClearValue(resource.Property, SetterSpecificity.DefaultValue);
+							}
+
+							Target.OnSetDynamicResource(resource.Property, resource.Key, SetterSpecificity.DefaultValue);
+						}
 					}
 				}
-
-				_styleClass = value;
-				_classStyleProperties = new List<BindableProperty>();
-				var previousClassStyles = ClassStyles;
-
-				if (_styleClass != null)
+				finally
 				{
-					foreach (var styleClass in _styleClass)
-					{
-						var classStyleProperty = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
-							propertyChanged: (bindable, oldvalue, newvalue) => OnClassStyleChanged());
-						_classStyleProperties.Add(classStyleProperty);
-						Target.OnSetDynamicResource(classStyleProperty, Maui.Controls.Style.StyleClassPrefix + styleClass, SetterSpecificity.DefaultValue);
-					}
+					_isUpdatingStyleClass = false;
 				}
 
-				// Only recalculate if resource registration did not already notify.
-				if (ClassStyles == previousClassStyles)
-				{
-					OnClassStyleChanged();
-				}
+				OnClassStyleChanged();
 
 				if (Target is Element targetelement)
 				{
@@ -267,14 +293,79 @@ namespace Microsoft.Maui.Controls
 
 		void OnClassStyleChanged()
 		{
-			var classStyles = _classStyleProperties
-				.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(_targetType)))
-				.Where(style => style != null)
-				.ToList();
-			if (!classStyles.SequenceEqual(ClassStyles ?? Array.Empty<Style>()))
+			var resources = _classStyleResources;
+			var current = _classStyles;
+			var currentCount = current?.Count ?? 0;
+			var matched = 0;
+			var changed = false;
+			if (resources != null)
 			{
-				ClassStyles = classStyles;
+				foreach (var resource in resources)
+				{
+					var style = FindClassStyle(resource.Property);
+					if (style is null)
+						continue;
+					if (matched == currentCount || current[matched] != style)
+					{
+						changed = true;
+						break;
+					}
+					matched++;
+				}
 			}
+
+			if (!changed && matched == currentCount)
+				return;
+
+			var classStyles = new List<Style>(resources?.Length ?? 0);
+			if (resources != null)
+			{
+				foreach (var resource in resources)
+				{
+					if (FindClassStyle(resource.Property) is Style style)
+						classStyles.Add(style);
+				}
+			}
+			ClassStyles = classStyles;
+		}
+
+		Style FindClassStyle(BindableProperty property)
+		{
+			if (Target.GetValue(property) is not IList<Style> styles)
+				return null;
+
+			for (var i = 0; i < styles.Count; i++)
+			{
+				var style = styles[i];
+				if (style.CanBeAppliedTo(_targetType))
+					return style;
+			}
+
+			return null;
+		}
+
+		static void OnClassStylePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		{
+			if (Get(bindable) is { _isUpdatingStyleClass: false } mergedStyle)
+				mergedStyle.OnClassStyleChanged();
+		}
+
+		// A null class name keeps the key the old concatenation produced ("prefix" + null).
+		static ClassStyleResource GetClassStyleResource(string styleClass)
+			=> s_classStyleResources.GetOrAdd(styleClass ?? string.Empty, static name => new ClassStyleResource(name));
+
+		sealed class ClassStyleResource
+		{
+			public ClassStyleResource(string styleClass)
+			{
+				Key = Maui.Controls.Style.StyleClassPrefix + styleClass;
+				Property = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
+					propertyChanged: OnClassStylePropertyChanged);
+			}
+
+			public string Key { get; }
+
+			public BindableProperty Property { get; }
 		}
 
 		static void OnImplicitStylePropertyChanged(BindableObject bindable, object oldValue, object newValue)
