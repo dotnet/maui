@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Handlers
 	public partial class WebViewHandler : ViewHandler<IWebView, WKWebView>
 	{
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
+		(WeakReference<CookieContainer> Jar, string Host, List<NativeCookieEntry> Cookies)? _nativeCookiesBeforeNavigation;
 
 		internal int SourceVersion { get; private set; }
 
@@ -33,6 +34,7 @@ namespace Microsoft.Maui.Handlers
 			_lastCleanedUrl = null;
 			_headerRetryUrl = null;
 			_headerRetryInterruptPending = false;
+			_nativeCookiesBeforeNavigation = null;
 			base.OnDisconnecting();
 		}
 
@@ -422,15 +424,27 @@ namespace Microsoft.Maui.Handlers
 			if (!IsCurrentLoad())
 				return;
 			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: false);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri.Host);
 			if (!IsCurrentLoad())
 				return;
+
+			var previousCookies = _nativeCookiesBeforeNavigation is { } snapshot &&
+				snapshot.Jar.TryGetTarget(out var previousJar) && ReferenceEquals(previousJar, myCookieJar) &&
+				string.Equals(snapshot.Host, uri.Host, StringComparison.OrdinalIgnoreCase)
+				? snapshot.Cookies : null;
 
 			// A response can set a cookie for another path on the same host.
 			var managedCookies = myCookieJar.GetAllCookies();
 			foreach (var nscookie in retrieveCurrentWebCookies)
 			{
-				if (FindManagedCookie(myCookieJar, managedCookies, nscookie, StringComparison.Ordinal) is { } cookie)
+				var cookie = FindManagedCookie(myCookieJar, managedCookies, nscookie, StringComparison.Ordinal);
+				// Outbound sync did not publish managed cookies outside the request's path or scheme.
+				// Only a native change should replace one of those managed values.
+				if (!CookieAppliesToRequest(nscookie, uri) &&
+					(previousCookies is not null ? CookieWasUnchanged(previousCookies, nscookie) : cookie is not null))
+					continue;
+
+				if (cookie is not null)
 				{
 					cookie.Value = nscookie.Cookie.Value;
 					cookie.HttpOnly = nscookie.Cookie.IsHttpOnly;
@@ -486,23 +500,19 @@ namespace Microsoft.Maui.Handlers
 			if (!IsCurrentLoad())
 				return false;
 
-			await InitialCookiePreloadIfNecessary(platformView, myCookieJar, uri, IsCurrentLoad);
+			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri.Host);
 			if (!IsCurrentLoad())
 				return false;
 
+			InitialCookiePreloadIfNecessary(myCookieJar, uri, retrieveCurrentWebCookies);
 			var cookies = myCookieJar.GetCookies(uri);
-			if (cookies == null)
-				return true;
-
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: true);
-			if (!IsCurrentLoad())
-				return false;
 
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
 				// Do not delete a native name spelling that the managed jar cannot represent separately.
-				if (FindManagedCookie(myCookieJar, cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
+				if (!CookieAppliesToRequest(cookie, uri) ||
+					FindManagedCookie(myCookieJar, cookies, cookie, StringComparison.OrdinalIgnoreCase) is not null)
 					continue;
 
 				deleteCookies.Add(cookie.Cookie);
@@ -544,20 +554,27 @@ namespace Microsoft.Maui.Handlers
 				return false;
 
 			await DeleteCookies(platformView, deleteCookies, IsCurrentLoad);
-			return IsCurrentLoad();
+			if (!IsCurrentLoad())
+				return false;
+
+			if (cookiesToSet.Count != 0 || deleteCookies.Count != 0)
+				retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, uri.Host);
+			if (!IsCurrentLoad())
+				return false;
+
+			var jarReference = _nativeCookiesBeforeNavigation?.Jar ?? new WeakReference<CookieContainer>(myCookieJar);
+			jarReference.SetTarget(myCookieJar);
+			_nativeCookiesBeforeNavigation = (jarReference, uri.Host, retrieveCurrentWebCookies);
+			return true;
 		}
 
-		async Task InitialCookiePreloadIfNecessary(WKWebView platformView, CookieContainer myCookieJar, Uri uri, Func<bool> isCurrentLoad)
+		void InitialCookiePreloadIfNecessary(CookieContainer myCookieJar, Uri uri, List<NativeCookieEntry> existingCookies)
 		{
-			if (_loadedCookies.Contains(uri.Host))
-				return;
-
 			// Pre ios 11 we sync cookies after navigated
 			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
 				return;
 
-			var existingCookies = await GetCookiesFromPlatformStore(platformView, uri, applicableOnly: false);
-			if (!isCurrentLoad() || !_loadedCookies.Add(uri.Host))
+			if (!_loadedCookies.Add(uri.Host))
 				return;
 
 			var cookies = myCookieJar.GetAllCookies();
@@ -630,6 +647,24 @@ namespace Microsoft.Maui.Handlers
 		static DateTime GetCookieExpiration(NSHttpCookie cookie) =>
 			cookie.ExpiresDate is { } expires ? (DateTime)expires : DateTime.MinValue;
 
+		static bool CookieWasUnchanged(List<NativeCookieEntry> previousCookies, NativeCookieEntry current)
+		{
+			foreach (var previous in previousCookies)
+			{
+				if (string.Equals(previous.Name, current.Name, StringComparison.Ordinal) &&
+					string.Equals(previous.Domain, current.Domain, StringComparison.OrdinalIgnoreCase) &&
+					string.Equals(previous.Path, current.Path, StringComparison.Ordinal))
+				{
+					return previous.Cookie.Value == current.Cookie.Value &&
+						previous.Cookie.IsHttpOnly == current.Cookie.IsHttpOnly &&
+						previous.Cookie.IsSecure == current.Cookie.IsSecure &&
+						GetCookieExpiration(previous.Cookie) == GetCookieExpiration(current.Cookie);
+				}
+			}
+
+			return false;
+		}
+
 		static void ImportCookie(CookieContainer jar, Uri uri, NativeCookieEntry nativeCookie)
 		{
 			var cookie = new Cookie(nativeCookie.Name, nativeCookie.Cookie.Value, nativeCookie.Path)
@@ -646,7 +681,7 @@ namespace Microsoft.Maui.Handlers
 			jar.Add(cookieUri, cookie);
 		}
 
-		static async Task<List<NativeCookieEntry>> GetCookiesFromPlatformStore(WKWebView platformView, Uri uri, bool applicableOnly)
+		static async Task<List<NativeCookieEntry>> GetCookiesFromPlatformStore(WKWebView platformView, string host)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
@@ -666,17 +701,15 @@ namespace Microsoft.Maui.Handlers
 			foreach (var cookie in _initialCookiesLoaded)
 			{
 				var domain = cookie.Domain;
-				if (!CookieMatchesHost(domain, uri.Host))
-					continue;
-
-				var path = cookie.Path;
-				if (!applicableOnly ||
-					((!cookie.IsSecure || uri.Scheme == Uri.UriSchemeHttps) && CookieMatchesPath(path, uri.AbsolutePath)))
-					existingCookies.Add(new(cookie, cookie.Name, domain, path));
+				if (CookieMatchesHost(domain, host))
+					existingCookies.Add(new(cookie, cookie.Name, domain, cookie.Path));
 			}
 
 			return existingCookies;
 		}
+
+		static bool CookieAppliesToRequest(NativeCookieEntry cookie, Uri uri) =>
+			(!cookie.Cookie.IsSecure || uri.Scheme == Uri.UriSchemeHttps) && CookieMatchesPath(cookie.Path, uri.AbsolutePath);
 
 		static bool CookieMatchesPath(string cookiePath, string path) =>
 			path.StartsWith(cookiePath, StringComparison.Ordinal) &&

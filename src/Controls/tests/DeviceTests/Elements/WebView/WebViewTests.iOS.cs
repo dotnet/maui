@@ -252,12 +252,18 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var oldSession = new NSHttpCookie(new Cookie("session", "old", "/account", domain));
 				using var session = new NSHttpCookie(new Cookie("session", "signed-in", "/account", domain));
-				using var preference = new NSHttpCookie(new Cookie("preference", "dark", "/account", domain));
-				Assert.True(await handler.SyncPlatformCookiesAsync(login.AbsoluteUri));
-				await store.SetCookieAsync(session);
+				using var preference = new NSHttpCookie(new Cookie("preference", "light", "/account", domain));
 				try
 				{
+					if (alreadyManaged)
+						await store.SetCookieAsync(oldSession);
+					await store.SetCookieAsync(preference);
+					Assert.True(await handler.SyncPlatformCookiesAsync(login.AbsoluteUri));
+					Assert.Contains(await store.GetAllCookiesAsync(),
+						cookie => cookie.Domain == domain && cookie.Name == "preference" && cookie.Value == "light");
+					await store.SetCookieAsync(session);
 					await handler.SyncPlatformCookiesToVirtualViewAsync(login.AbsoluteUri);
 
 					Assert.Null(jar.GetCookies(login)["session"]);
@@ -266,6 +272,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(await handler.SyncPlatformCookiesAsync(account.AbsoluteUri));
 					Assert.Contains(await store.GetAllCookiesAsync(),
 						cookie => cookie.Domain == domain && cookie.Path == "/account" && cookie.Value == "signed-in");
+					Assert.Contains(await store.GetAllCookiesAsync(),
+						cookie => cookie.Domain == domain && cookie.Name == "preference" && cookie.Value == "dark");
 				}
 				finally
 				{
