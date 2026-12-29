@@ -169,7 +169,7 @@ namespace Microsoft.Maui.Controls
 
 				if (part.NextPart != null && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay)
 					&& current is INotifyPropertyChanged inpc)
-					part.Subscribe(inpc);
+					part.Subscribe(inpc, target, property);
 			}
 
 			Debug.Assert(part != null, "There should always be at least the self part in the expression.");
@@ -679,6 +679,8 @@ namespace Microsoft.Maui.Controls
 
 		internal sealed class WeakPropertyChangedProxy : WeakEventProxy<INotifyPropertyChanged, PropertyChangedEventHandler>
 		{
+			DateRangeBindingGroup _dateRangeGroup;
+
 			public WeakPropertyChangedProxy() { }
 
 			public WeakPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler listener)
@@ -697,8 +699,32 @@ namespace Microsoft.Maui.Controls
 				base.Subscribe(source, listener);
 			}
 
+			internal void Subscribe(INotifyPropertyChanged source, PropertyChangedEventHandler listener, BindableObject target, BindableProperty property)
+			{
+				if (target is DatePicker picker && DatePicker.IsDateRangeProperty(property))
+				{
+					base.Subscribe(source, listener);
+					_dateRangeGroup = picker.GetDateRangeBindingGroup(source);
+					_dateRangeGroup.Add(this, source);
+				}
+				else
+				{
+					Subscribe(source, listener);
+				}
+			}
+
+			internal bool IsGrouped => _dateRangeGroup != null;
+
 			public override void Unsubscribe()
 			{
+				if (_dateRangeGroup is { } group)
+				{
+					_dateRangeGroup = null;
+					group.Remove(this);
+					base.Unsubscribe();
+					return;
+				}
+
 				if (TryGetSource(out var source))
 					source.PropertyChanged -= OnPropertyChanged;
 				if (source is BindableObject bo)
@@ -718,6 +744,53 @@ namespace Microsoft.Maui.Controls
 			void OnBCChanged(object sender, EventArgs e)
 			{
 				OnPropertyChanged(sender, new PropertyChangedEventArgs(nameof(BindableObject.BindingContext)));
+			}
+
+			// One weak subscription per source allows all three range bindings to see the same notification.
+			internal sealed class DateRangeBindingGroup(DatePicker target)
+			{
+				readonly List<WeakPropertyChangedProxy> _listeners = new();
+				readonly WeakPropertyChangedProxy _proxy = new();
+				PropertyChangedEventHandler _handler;
+
+				internal void Add(WeakPropertyChangedProxy listener, INotifyPropertyChanged source)
+				{
+					lock (_listeners)
+					{
+						_listeners.Add(listener);
+						if (_listeners.Count == 1)
+							_proxy.Subscribe(source, _handler ??= OnPropertyChanged);
+					}
+				}
+
+				internal void Remove(WeakPropertyChangedProxy listener)
+				{
+					lock (_listeners)
+					{
+						_listeners.Remove(listener);
+						if (_listeners.Count == 0)
+							_proxy.Unsubscribe();
+					}
+				}
+
+				void OnPropertyChanged(object sender, PropertyChangedEventArgs args)
+				{
+					target.Dispatcher.DispatchIfRequired(() =>
+					{
+						WeakPropertyChangedProxy[] listeners;
+						lock (_listeners)
+							listeners = _listeners.ToArray();
+
+						target.ApplyDateRangeBindings(() =>
+						{
+							foreach (var listener in listeners)
+							{
+								if (ReferenceEquals(listener._dateRangeGroup, this))
+									listener.OnPropertyChanged(sender, args);
+							}
+						});
+					});
+				}
 			}
 		}
 
@@ -739,7 +812,7 @@ namespace Microsoft.Maui.Controls
 				_changeHandler = PropertyChanged;
 			}
 
-			public void Subscribe(INotifyPropertyChanged handler)
+			public void Subscribe(INotifyPropertyChanged handler, BindableObject target, BindableProperty property)
 			{
 				INotifyPropertyChanged source;
 				if (_listener != null && _listener.TryGetSource(out source) && ReferenceEquals(handler, source))
@@ -749,7 +822,8 @@ namespace Microsoft.Maui.Controls
 				// Clear out the old subscription if necessary
 				Unsubscribe();
 
-				_listener = new WeakPropertyChangedProxy(handler, _changeHandler);
+				_listener = new WeakPropertyChangedProxy();
+				_listener.Subscribe(handler, _changeHandler, target, property);
 			}
 
 			public void Unsubscribe()
@@ -808,7 +882,7 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
-				if (_expression._weakTarget is not null && _expression._weakTarget.TryGetTarget(out BindableObject obj))
+				if (_listener?.IsGrouped != true && _expression._weakTarget is not null && _expression._weakTarget.TryGetTarget(out BindableObject obj))
 					obj.Dispatcher.DispatchIfRequired(() => _expression.Apply());
 				else
 					_expression.Apply();

@@ -752,7 +752,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 			=> SetValueCore(property, value, attributes, privateAttributes, specificity, fromBinding: false);
 
-		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false, BindingBase queuedBinding = null)
+		internal virtual void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false, BindingBase queuedBinding = null)
 			=> SetValueCore(property, value, SetValueFlags.ClearDynamicResource,
 				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
 				specificity, fromBinding: true, writeBack, queuedBinding);
@@ -985,7 +985,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ApplyBindings(bool fromBindingContextChanged)
+		private protected virtual void ApplyBindings(bool fromBindingContextChanged)
 		{
 			var prop = _properties.Values.ToArray();
 			var wasApplyingBindingContext = IsApplyingBindingContext;

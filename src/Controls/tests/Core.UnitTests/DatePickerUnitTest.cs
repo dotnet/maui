@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -137,6 +138,136 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.Date = new DateTime(2500, 1, 1);
 
 			Assert.Equal(picker.MaximumDate, picker.Date);
+		}
+
+		[Theory]
+		[InlineData("MinimumDate", false)]
+		[InlineData("MinimumDate", true)]
+		[InlineData("MaximumDate", false)]
+		[InlineData("MaximumDate", true)]
+		[InlineData("Both", false)]
+		[InlineData("Both", true)]
+		public void SwitchingBindingContextKeepsBoundDates(string limits, bool dateFirst)
+		{
+			var picker = new DatePicker();
+			if (dateFirst)
+				picker.SetBinding(DatePicker.DateProperty, nameof(DateRange.Date));
+			if (limits != "MaximumDate")
+				picker.SetBinding(DatePicker.MinimumDateProperty, nameof(DateRange.Start));
+			if (limits != "MinimumDate")
+				picker.SetBinding(DatePicker.MaximumDateProperty, nameof(DateRange.End));
+			if (!dateFirst)
+				picker.SetBinding(DatePicker.DateProperty, nameof(DateRange.Date));
+
+			var january = new DateRange(1);
+			var june = new DateRange(6);
+			foreach (var item in new[] { january, june, january })
+			{
+				picker.BindingContext = item;
+
+				Assert.Equal(0, january.DateWrites);
+				Assert.Equal(0, june.DateWrites);
+				Assert.Equal(item.Date, picker.Date);
+				if (limits != "MaximumDate")
+					Assert.Equal(item.Start, picker.MinimumDate);
+				if (limits != "MinimumDate")
+					Assert.Equal(item.End, picker.MaximumDate);
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ReplacingBoundDateRangeKeepsBoundDates(bool compiled, bool dateFirst)
+		{
+			var picker = new DatePicker();
+			var date = compiled ? Binding.Create(static (DateRangeSource source) => source.SelectedRange.Date, BindingMode.TwoWay)
+				: new Binding("SelectedRange.Date");
+			if (dateFirst)
+				picker.SetBinding(DatePicker.DateProperty, date);
+			picker.SetBinding(DatePicker.MinimumDateProperty, compiled
+				? Binding.Create(static (DateRangeSource source) => source.SelectedRange.Start) : new Binding("SelectedRange.Start"));
+			picker.SetBinding(DatePicker.MaximumDateProperty, compiled
+				? Binding.Create(static (DateRangeSource source) => source.SelectedRange.End) : new Binding("SelectedRange.End"));
+			if (!dateFirst)
+				picker.SetBinding(DatePicker.DateProperty, date);
+
+			var january = new DateRange(1);
+			var june = new DateRange(6);
+			var source = new DateRangeSource { SelectedRange = january };
+			picker.BindingContext = source;
+
+			foreach (var item in new[] { june, january })
+			{
+				source.SelectedRange = item;
+
+				Assert.Equal(0, january.DateWrites);
+				Assert.Equal(0, june.DateWrites);
+				Assert.Equal(item.Start, picker.MinimumDate);
+				Assert.Equal(item.End, picker.MaximumDate);
+				Assert.Equal(item.Date, picker.Date);
+			}
+
+			picker.Date = january.Start.Value.AddDays(1);
+			Assert.Equal(picker.Date, january.Date);
+			Assert.Equal(1, january.DateWrites);
+		}
+
+		[Fact]
+		public void ReplacingBoundDateRangeStillClampsAnInvalidDate()
+		{
+			var january = new DateRange(1);
+			var june = new DateRange(6, day: 15);
+			var source = new DateRangeSource { SelectedRange = january };
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.DateProperty, "SelectedRange.Date");
+			picker.SetBinding(DatePicker.MinimumDateProperty, "SelectedRange.Start");
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.BindingContext = source;
+
+			source.SelectedRange = june;
+
+			Assert.Equal(june.End, picker.Date);
+			Assert.Equal(june.End, june.Date);
+			Assert.Equal(1, june.DateWrites);
+			Assert.Equal(0, january.DateWrites);
+		}
+
+		internal class DateRange(int month, int day = 5)
+		{
+			DateTime? _date = new DateTime(2026, month, day);
+
+			public DateTime? Start { get; } = new DateTime(2026, month, 1);
+			public DateTime? End { get; } = new DateTime(2026, month, 10);
+			public int DateWrites { get; private set; }
+
+			public DateTime? Date
+			{
+				get => _date;
+				set
+				{
+					_date = value;
+					DateWrites++;
+				}
+			}
+		}
+
+		internal class DateRangeSource : INotifyPropertyChanged
+		{
+			DateRange _selectedRange;
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public DateRange SelectedRange
+			{
+				get => _selectedRange;
+				set
+				{
+					_selectedRange = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRange)));
+				}
+			}
 		}
 
 		[Fact]

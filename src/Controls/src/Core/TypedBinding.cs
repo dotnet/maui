@@ -395,7 +395,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (expectedOwner == null && isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
 			{
 				// The last handler resolves the object that owns the bound property.
-				owner = Subscribe((TSource)sourceObject, sourceObject);
+				owner = Subscribe((TSource)sourceObject, sourceObject, target, property);
 			}
 
 			if (needsGetter)
@@ -664,28 +664,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			~PropertyChangedProxy() => Listener?.Unsubscribe();
 
-			public INotifyPropertyChanged Part
+			public void SetPart(INotifyPropertyChanged part, BindableObject target, BindableProperty property)
 			{
-				get
-				{
-					if (Listener != null && Listener.TryGetSource(out var target))
-						return target;
-					return null;
-				}
-				set
-				{
-					if (Listener != null)
-					{
-						//Already subscribed
-						if (Listener.TryGetSource(out var source) && ReferenceEquals(value, source))
-							return;
+				if (Listener.TryGetSource(out var source) && ReferenceEquals(part, source))
+					return;
 
-						//clear out previous subscription
-						Listener.Unsubscribe();
-						if (value != null)
-							Listener.Subscribe(value, handler);
-					}
-				}
+				Listener.Unsubscribe();
+				if (part != null)
+					Listener.Subscribe(part, handler, target, property);
 			}
 
 			public PropertyChangedProxy(Func<TSource, object> partGetter, string propertyName, BindingBase binding)
@@ -707,6 +693,12 @@ namespace Microsoft.Maui.Controls.Internals
 				if (!string.IsNullOrEmpty(e.PropertyName) && string.CompareOrdinal(e.PropertyName, PropertyName) != 0)
 					return;
 
+				if (Listener.IsGrouped)
+				{
+					_applyAction();
+					return;
+				}
+
 				// Note: sender is typically a ViewModel (INotifyPropertyChanged), not a BindableObject,
 				// so (sender as BindableObject)?.Dispatcher usually returns null.
 				// DispatchIfRequired handles null dispatcher via EnsureDispatcher fallback.
@@ -715,7 +707,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		object Subscribe(TSource sourceObject, object owner)
+		object Subscribe(TSource sourceObject, object owner, BindableObject target, BindableProperty property)
 		{
 			for (var i = 0; i < _handlers.Length; i++)
 			{
@@ -728,7 +720,7 @@ namespace Microsoft.Maui.Controls.Internals
 					Unsubscribe(i);
 					return null;
 				}
-				_handlers[i].Part = part as INotifyPropertyChanged;
+				_handlers[i].SetPart(part as INotifyPropertyChanged, target, property);
 				owner = part;
 			}
 			return owner;

@@ -1,7 +1,9 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -13,6 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>
 	/// The DatePicker displays a date selection interface. Users can select a date within the range 
 	/// specified by <see cref="MinimumDate"/> and <see cref="MaximumDate"/>. The selected date is stored in the <see cref="Date"/> property.
+	/// When the bounds and date are updated together by a binding, the date is checked against the new range.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public partial class DatePicker : View, IFontElement, ITextElement, IElementConfiguration<DatePicker>, IDatePicker
@@ -232,6 +235,110 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<DatePickerOpenedEventArgs> Opened;
 		public event EventHandler<DatePickerClosedEventArgs> Closed;
 
+		ConditionalWeakTable<INotifyPropertyChanged, BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup> _dateRangeBindingGroups;
+		List<DateRangeBindingUpdate> _pendingDateRangeBindings;
+		bool _applyingDateRange;
+
+		internal static bool IsDateRangeProperty(BindableProperty property) =>
+			property == DateProperty || property == MinimumDateProperty || property == MaximumDateProperty;
+
+		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
+			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
+
+		private protected override void ApplyBindings(bool fromBindingContextChanged)
+		{
+			if (fromBindingContextChanged && (GetIsBound(MinimumDateProperty) || GetIsBound(MaximumDateProperty)))
+				ApplyDateRangeBindings(() => base.ApplyBindings(fromBindingContextChanged));
+			else
+				base.ApplyBindings(fromBindingContextChanged);
+		}
+
+		internal override void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack, bool sourceChanged, BindingBase queuedBinding)
+		{
+			if (_pendingDateRangeBindings != null && IsDateRangeProperty(property))
+				_pendingDateRangeBindings.Add(new(property, (DateTime?)value, specificity, writeBack, sourceChanged, queuedBinding));
+			else
+				base.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
+		}
+
+		internal void ApplyDateRangeBindings(Action apply)
+		{
+			if (_pendingDateRangeBindings != null)
+			{
+				apply();
+				return;
+			}
+
+			var updates = new List<DateRangeBindingUpdate>(3);
+			_pendingDateRangeBindings = updates;
+			try
+			{
+				apply();
+			}
+			finally
+			{
+				_pendingDateRangeBindings = null;
+			}
+
+			if (updates.Count == 1)
+			{
+				ApplyDateRangeBinding(updates[0]);
+				return;
+			}
+			if (updates.Count == 0)
+				return;
+
+			var minimum = MinimumDate;
+			var maximum = MaximumDate;
+			var wasApplyingDateRange = _applyingDateRange;
+			_applyingDateRange = true;
+			try
+			{
+				// For disjoint ranges, expand the side that would otherwise reject the opposite bound.
+				var newMinimum = updates.FindLast(update => update.Property == MinimumDateProperty).Value;
+				if (newMinimum?.Date > maximum)
+				{
+					ApplyUpdates(MaximumDateProperty);
+					ApplyUpdates(MinimumDateProperty);
+				}
+				else
+				{
+					ApplyUpdates(MinimumDateProperty);
+					ApplyUpdates(MaximumDateProperty);
+				}
+
+				ApplyUpdates(DateProperty);
+				if (minimum != MinimumDate || maximum != MaximumDate)
+				{
+					var date = Date;
+					var coerced = (DateTime?)CoerceDate(this, date);
+					if (coerced != date)
+						Date = coerced;
+				}
+			}
+			finally
+			{
+				_applyingDateRange = wasApplyingDateRange;
+			}
+
+			void ApplyUpdates(BindableProperty property)
+			{
+				foreach (var update in updates)
+				{
+					if (update.Property == property)
+						ApplyDateRangeBinding(update);
+				}
+			}
+		}
+
+		void ApplyDateRangeBinding(DateRangeBindingUpdate update)
+		{
+			if (update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue()))
+				base.SetValueFromBinding(update.Property, update.Value, update.Specificity, update.WriteBack, update.SourceChanged, update.QueuedBinding);
+		}
+
+		readonly record struct DateRangeBindingUpdate(BindableProperty Property, DateTime? Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
+
 		static object CoerceDate(BindableObject bindable, object value)
 		{
 			var picker = (DatePicker)bindable;
@@ -255,7 +362,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = ((DateTime?)value)?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (picker.Date > dateValue)
+			if (!picker._applyingDateRange && picker.Date > dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -268,7 +375,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = ((DateTime?)value)?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (picker.Date < dateValue)
+			if (!picker._applyingDateRange && picker.Date < dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -333,7 +440,12 @@ namespace Microsoft.Maui.Controls
 		DateTime? IDatePicker.Date
 		{
 			get => Date;
-			set => SetValue(DateProperty, value, SetterSpecificity.FromHandler);
+			set
+			{
+				// Native pickers can change their selection while the new limits are being applied.
+				if (!_applyingDateRange)
+					SetValue(DateProperty, value, SetterSpecificity.FromHandler);
+			}
 		}
 
 		string IDatePicker.Format
