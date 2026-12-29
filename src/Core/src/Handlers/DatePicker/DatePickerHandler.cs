@@ -27,11 +27,18 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IDatePicker.FlowDirection)] = MapFlowDirection,
 #endif
 			[nameof(IDatePicker.CharacterSpacing)] = MapCharacterSpacing,
+#if WINDOWS
+			// WinUI coerces the selected date against its current limits during assignment.
+			[nameof(IDatePicker.MaximumDate)] = MapMaximumDate,
+			[nameof(IDatePicker.MinimumDate)] = MapMinimumDate,
+#endif
 			[nameof(IDatePicker.Date)] = MapDate,
 			[nameof(IDatePicker.Font)] = MapFont,
 			[nameof(IDatePicker.Format)] = MapFormat,
+#if !WINDOWS
 			[nameof(IDatePicker.MaximumDate)] = MapMaximumDate,
 			[nameof(IDatePicker.MinimumDate)] = MapMinimumDate,
+#endif
 			[nameof(IDatePicker.TextColor)] = MapTextColor,
 			[nameof(IDatePicker.IsOpen)] = MapIsOpen,
 		};
