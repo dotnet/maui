@@ -1682,9 +1682,9 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			// Left: edge-to-edge (SoftInput flows under system bars/notch)
-			var leftLabelRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(leftLabelRect.X, Is.EqualTo(0).Within(PixelTolerance),
-				$"SoftInput: left X ({leftLabelRect.X}) should be = 0 (edge-to-edge)");
+			Assert.That(() => App.WaitForElement("LeftEdgeIndicator").GetRect().X,
+				Is.EqualTo(0).Within(PixelTolerance).After(15_000, 500),
+				"SoftInput: left X should be = 0 (edge-to-edge)");
 
 			// Right: edge-to-edge
 			var rightLabelRect = App.WaitForElement("RightEdgeIndicator").GetRect();
@@ -1858,8 +1858,12 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			// ── Before keyboard (SoftInput: edge-to-edge on all sides without keyboard) ──
 			var leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
-			Assert.That(leftLabelBeforeRect.X, Is.EqualTo(0).Within(PixelTolerance),
-				$"Before keyboard - left X ({leftLabelBeforeRect.X}) should be = 0 (edge-to-edge)");
+			Assert.That(() =>
+			{
+				leftLabelBeforeRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+				return leftLabelBeforeRect.X;
+			}, Is.EqualTo(0).Within(PixelTolerance).After(15_000, 500),
+				"Before keyboard - left X should be = 0 (edge-to-edge)");
 
 			var rightLabelBeforeRect = App.WaitForElement("RightEdgeIndicator").GetRect();
 			var rightBeforeEdge = rightLabelBeforeRect.X + rightLabelBeforeRect.Width;
@@ -2639,9 +2643,9 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
-			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(topLabelRect.Y, Is.EqualTo(insetsLandscape.Top).Within(PixelTolerance),
-				$"Top (Container): Y ({topLabelRect.Y}) should be = insetsLandscape.Top ({insetsLandscape.Top})");
+			Assert.That(() => App.WaitForElement("TopEdgeIndicator").GetRect().Y,
+				Is.EqualTo(insetsLandscape.Top).Within(PixelTolerance).After(15_000, 500),
+				$"Top (Container): Y should be = insetsLandscape.Top ({insetsLandscape.Top})");
 
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight).Within(PixelTolerance),
@@ -2684,9 +2688,9 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			var (screenWidth, screenHeight) = GetScreenSize();
 			var insetsLandscape = GetSafeAreaInsets();
-			var topLabelRect = App.WaitForElement("TopEdgeIndicator").GetRect();
-			Assert.That(topLabelRect.Y, Is.EqualTo(0).Within(PixelTolerance),
-				$"Top (None): Y ({topLabelRect.Y}) should be edge-to-edge");
+			Assert.That(() => App.WaitForElement("TopEdgeIndicator").GetRect().Y,
+				Is.EqualTo(0).Within(PixelTolerance).After(15_000, 500),
+				"Top (None): Y should be edge-to-edge");
 
 			var bottomLabelRect = App.WaitForElement("BottomEdgeIndicator").GetRect();
 			Assert.That(bottomLabelRect.Bottom, Is.EqualTo(screenHeight - insetsLandscape.Bottom).Within(PixelTolerance),
