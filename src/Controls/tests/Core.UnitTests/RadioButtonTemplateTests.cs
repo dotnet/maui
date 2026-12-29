@@ -12,6 +12,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	[Category("RadioButton")]
 	public class RadioButtonTemplateTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(5, "5")]
+		[InlineData(DayOfWeek.Saturday, "Saturday")]
+		public void DefaultTemplateDisplaysNonViewContentAsText(object content, string expectedText)
+		{
+			var radioButton = new RadioButton
+			{
+				Content = content,
+				ControlTemplate = RadioButton.DefaultTemplate
+			};
+			var presenter = Assert.Single(radioButton.GetVisualTreeDescendants().OfType<ContentPresenter>());
+
+			Assert.Equal(expectedText, Assert.IsAssignableFrom<Label>(presenter.Content).Text);
+			Assert.Same(content, radioButton.Content);
+
+			radioButton.Content = null;
+
+			Assert.Null(presenter.Content);
+		}
+
 		public class BorderStyleCases : IEnumerable<object[]>
 		{
 			public IEnumerator<object[]> GetEnumerator()
