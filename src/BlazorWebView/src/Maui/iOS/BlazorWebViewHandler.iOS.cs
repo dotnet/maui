@@ -29,6 +29,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private readonly StaticContentResponseCache _staticContentResponseCache = new();
 		private WebViewScriptMessageHandler? _webViewScriptMessageHandler;
 		private bool _scriptMessageHandlerRegistered;
+		private Action<Uri, WKScriptMessage>? _dispatchScriptMessage;
 
 		internal static string AppOrigin { get; } = "app://" + BlazorWebView.AppHostAddress + "/";
 		internal static Uri AppOriginUri { get; } = new(AppOrigin);
@@ -177,9 +178,26 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_scriptMessageHandlerRegistered = register;
 		}
 
-		private void MessageReceived(Uri uri, string message)
+		private void MessageReceived(Uri uri, WKScriptMessage message)
 		{
-			_webviewManager?.MessageReceivedInternal(uri, message);
+			var body = ((NSString)message.Body).ToString();
+			_webviewManager?.MessageReceivedInternal(uri, body);
+		}
+
+		internal static bool TryDispatchScriptMessage<TMessage>(
+			bool isMainFrame, string? protocol, string? host, string? sourceUrl, TMessage message, Action<Uri, TMessage> dispatch)
+		{
+			if (!isMainFrame ||
+				!string.Equals(protocol, AppOriginUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+				!string.Equals(host, AppOriginUri.Host, StringComparison.OrdinalIgnoreCase) ||
+				!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
+				!AppOriginUri.IsBaseOf(sourceUri))
+			{
+				return false;
+			}
+
+			dispatch(sourceUri, message);
+			return true;
 		}
 
 		/// <inheritdoc />
@@ -312,9 +330,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					throw new ArgumentNullException(nameof(message));
 				}
 
-				if (_webViewHandler.TryGetTarget(out var webViewHandler))
+				if (!_webViewHandler.TryGetTarget(out var webViewHandler))
 				{
-					webViewHandler.MessageReceived(AppOriginUri, ((NSString)message.Body).ToString());
+					return;
+				}
+
+				var frameInfo = message.FrameInfo;
+				var isMainFrame = frameInfo.MainFrame;
+				var origin = isMainFrame ? frameInfo.SecurityOrigin : null;
+				if (!TryDispatchScriptMessage(
+					isMainFrame, origin?.Protocol, origin?.Host, isMainFrame ? frameInfo.Request.Url?.AbsoluteString : null,
+					message, webViewHandler._dispatchScriptMessage ??= webViewHandler.MessageReceived))
+				{
+					webViewHandler.Logger.LogDebug("Ignoring web message from a non-main frame or unrecognized source.");
 				}
 			}
 		}
