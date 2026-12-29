@@ -84,6 +84,44 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void StaleTimeoutCallbackDoesNotEndANewerInteraction()
+		{
+			var runtime = new FakeRuntime();
+			var time = new ManualTimeProvider();
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
+
+			var first = region.Begin();
+			time.Advance(RegionTimeout); // the first interaction's timer is due, its callback is queued
+			region.End(first);
+			Assert.False(runtime.IsActive);
+
+			var second = region.Begin();
+			var endsBeforeStale = runtime.Ends;
+			Assert.True(runtime.IsActive);
+
+			// The queued callback from the first interaction runs after the second Begin.
+			time.Advance(TimeSpan.FromMilliseconds(300));
+			time.DeliverQueuedCallback();
+
+			Assert.True(runtime.IsActive);
+			Assert.Equal(endsBeforeStale, runtime.Ends);
+			Assert.Equal(TimeSpan.FromMilliseconds(4700), time.DueTime);
+
+			var nested = region.Begin();
+			region.End(nested);
+			Assert.True(runtime.IsActive);
+
+			time.Fire();
+
+			Assert.False(runtime.IsActive);
+			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
+			Assert.Equal(2, runtime.Starts);
+
+			region.End(second);
+			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
+		}
+
+		[Fact]
 		public void EndingTheLastInteractionDisarmsTheTimeout()
 		{
 			var runtime = new FakeRuntime();
@@ -144,17 +182,41 @@ namespace Microsoft.Maui.UnitTests
 		{
 			TimerCallback _callback;
 			object _state;
+			TimeSpan _now;
+			TimeSpan _dueAt;
 
 			public TimeSpan DueTime { get; private set; } = Timeout.InfiniteTimeSpan;
 
-			public void Fire() => _callback(_state);
+			public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+			public override long GetTimestamp() => _now.Ticks;
+
+			public void Advance(TimeSpan by) => _now += by;
+
+			// Moves the clock to the timer's due time (when armed) and delivers its callback.
+			public void Fire()
+			{
+				if (DueTime != Timeout.InfiniteTimeSpan)
+					_now = _dueAt;
+				_callback(_state);
+			}
+
+			// Delivers a callback the timer had already scheduled before it was re-armed, without moving the clock.
+			public void DeliverQueuedCallback() => _callback(_state);
 
 			public override ITimer CreateTimer(TimerCallback callback, object state, TimeSpan dueTime, TimeSpan period)
 			{
 				_callback = callback;
 				_state = state;
-				DueTime = dueTime;
+				SetDueTime(dueTime);
 				return new ManualTimer(this);
+			}
+
+			void SetDueTime(TimeSpan dueTime)
+			{
+				DueTime = dueTime;
+				if (dueTime != Timeout.InfiniteTimeSpan)
+					_dueAt = _now + dueTime;
 			}
 
 			sealed class ManualTimer : ITimer
@@ -165,7 +227,7 @@ namespace Microsoft.Maui.UnitTests
 
 				public bool Change(TimeSpan dueTime, TimeSpan period)
 				{
-					_owner.DueTime = dueTime;
+					_owner.SetDueTime(dueTime);
 					return true;
 				}
 

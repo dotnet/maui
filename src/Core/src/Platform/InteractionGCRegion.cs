@@ -49,6 +49,7 @@ namespace Microsoft.Maui.Platform
 		ITimer? _timer;
 		int _count;
 		long _generation = 1;
+		long _armedAt;
 		bool _ownsRegion;
 
 		internal InteractionGCRegion(INoGCRegionRuntime runtime, TimeProvider timeProvider, TimeSpan timeout, long budget, long lohBudget)
@@ -91,6 +92,7 @@ namespace Microsoft.Maui.Platform
 					_ownsRegion = !_runtime.IsActive && _runtime.TryStart(_budget, _lohBudget);
 
 					_timer ??= _timeProvider.CreateTimer(static state => ((InteractionGCRegion)state!).OnTimeout(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+					_armedAt = _timeProvider.GetTimestamp();
 					_timer.Change(_timeout, Timeout.InfiniteTimeSpan);
 				}
 
@@ -117,6 +119,14 @@ namespace Microsoft.Maui.Platform
 			{
 				if (_count == 0)
 					return;
+
+				// A callback from a previous interaction may already be queued.
+				var remaining = _timeout - _timeProvider.GetElapsedTime(_armedAt);
+				if (remaining > TimeSpan.Zero)
+				{
+					_timer?.Change(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+					return;
+				}
 
 				_count = 0;
 				Release();
