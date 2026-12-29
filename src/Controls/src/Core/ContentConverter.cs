@@ -16,12 +16,12 @@ namespace Microsoft.Maui.Controls
 				return ConfigureView(view, presenter);
 			}
 
-			if (value is string textContent)
+			if (value is null || ReferenceEquals(value, MultiBinding.DoNothing) || ReferenceEquals(value, BindableProperty.UnsetValue))
 			{
-				return ConvertToLabel(textContent, presenter);
+				return value;
 			}
 
-			return value;
+			return ConvertToLabel(value.ToString(), presenter);
 		}
 
 		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
