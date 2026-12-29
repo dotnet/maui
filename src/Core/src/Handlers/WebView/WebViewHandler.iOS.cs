@@ -242,7 +242,7 @@ namespace Microsoft.Maui.Handlers
 
 				foreach (var nscookie in retrieveCurrentWebCookies)
 				{
-					if (cookies[nscookie.Name] == null)
+					if (cookies[nscookie.Name] is not { Expired: false } && !_cookieSyncState.WasSynced(nscookie.Domain, nscookie.Name))
 					{
 						string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
 
@@ -252,6 +252,9 @@ namespace Microsoft.Maui.Handlers
 
 				foreach (Cookie cookie in cookies)
 				{
+					if (cookie.Expired)
+						continue;
+
 					var nSHttpCookie = FindPlatformCookie(retrieveCurrentWebCookies, cookie);
 
 					switch (_cookieSyncState.ResolveContainerCookie(cookie, nSHttpCookie != null))
@@ -315,7 +318,7 @@ namespace Microsoft.Maui.Handlers
 			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
 			foreach (var cookie in retrieveCurrentWebCookies)
 			{
-				if (cookies[cookie.Name] != null)
+				if (cookies[cookie.Name] is { Expired: false })
 					continue;
 
 				if (_cookieSyncState.ShouldDeleteFromPlatform(cookie.Domain, cookie.Name))
@@ -325,6 +328,9 @@ namespace Microsoft.Maui.Handlers
 			List<Cookie> cookiesToSet = new List<Cookie>();
 			foreach (Cookie cookie in cookies)
 			{
+				if (cookie.Expired)
+					continue;
+
 				bool changeCookie = true;
 
 				// This code is used to only push updates to cookies that have changed.
@@ -357,7 +363,7 @@ namespace Microsoft.Maui.Handlers
 
 			foreach (var current in await GetCookiesFromPlatformStore(url))
 			{
-				if (cookies[current.Name] is { } match && match.Value == current.Value)
+				if (cookies[current.Name] is { Expired: false } match && match.Value == current.Value)
 					_cookieSyncState.Record(current.Domain, current.Name, current.Value);
 			}
 		}
