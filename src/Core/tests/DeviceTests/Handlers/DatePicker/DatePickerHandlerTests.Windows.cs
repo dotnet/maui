@@ -34,6 +34,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(exception);
 			});
 
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(24, 23)]
+		public Task MinimumDateSupportsEarliestDayInPositiveUtcOffset(int localHours, int expectedUtcHours) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var offset = TimeSpan.FromHours(1);
+				var timeZone = TimeZoneInfo.CreateCustomTimeZone("UTC+01", offset, "UTC+01", "UTC+01");
+				var picker = new CalendarDatePicker();
+				var stub = new DatePickerStub { MinimumDate = DateTime.MinValue.AddHours(localHours) };
+
+				picker.UpdateMinimumDate(stub, timeZone);
+
+				Assert.Equal(DateTime.MinValue.AddHours(expectedUtcHours), picker.MinDate.UtcDateTime);
+			});
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]

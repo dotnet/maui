@@ -43,11 +43,25 @@ namespace Microsoft.Maui.Platform
 			platformDatePicker.Date = new DateTimeOffset(wallTime, offset);
 		}
 
-		public static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker)
+		static DateTimeOffset ToDateTimeOffset(DateTime date, TimeZoneInfo timeZone)
+		{
+			var offset = date.Kind == DateTimeKind.Utc ? TimeSpan.Zero : timeZone.GetUtcOffset(date);
+
+			// Local midnight on the first day can precede the earliest representable UTC instant.
+			if (date.Ticks < offset.Ticks)
+				return DateTimeOffset.MinValue;
+
+			return new DateTimeOffset(date.Ticks, offset);
+		}
+
+		public static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker) =>
+			platformDatePicker.UpdateMinimumDate(datePicker, TimeZoneInfo.Local);
+
+		internal static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker, TimeZoneInfo timeZone)
 		{
 			if (datePicker?.MinimumDate is not null)
 			{
-				platformDatePicker.MinDate = datePicker.MinimumDate.Value;
+				platformDatePicker.MinDate = ToDateTimeOffset(datePicker.MinimumDate.Value, timeZone);
 			}
 			else
 			{
