@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -17,6 +18,59 @@ namespace Microsoft.Maui.DeviceTests;
 [Category(TestCategory.TimePicker)]
 public class TimePickerTests : ControlsHandlerTestBase
 {
+	[Fact]
+	public async Task ProgrammaticOpenWorksAgainAfterNativeDismissal()
+	{
+		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			handlers.AddHandler<Controls.TimePicker, TimePickerHandler>()));
+
+		var timePicker = new Controls.TimePicker
+		{
+			Time = TimeSpan.FromHours(10),
+			WidthRequest = 200,
+			HeightRequest = 50
+		};
+
+		await CreateHandlerAndAddToWindow<TimePickerHandler>(timePicker, async handler =>
+		{
+			var platformView = handler.PlatformView;
+			int closedCount = 0;
+			timePicker.Closed += (_, _) => closedCount++;
+
+			var xamlRoot = platformView.XamlRoot;
+			try
+			{
+				timePicker.IsOpen = true;
+				await AssertEventually(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot)
+					.Any(popup => popup.Child is TimePickerFlyoutPresenter && popup.IsOpen));
+
+				var popup = Assert.Single(VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot),
+					popup => popup.Child is TimePickerFlyoutPresenter && popup.IsOpen);
+				var presenter = Assert.IsType<TimePickerFlyoutPresenter>(popup.Child);
+				presenter.ApplyTemplate();
+				var dismissButton = presenter.GetDescendantByName<Microsoft.UI.Xaml.Controls.Button>("DismissButton");
+				Assert.NotNull(dismissButton);
+				var peer = new ButtonAutomationPeer(dismissButton);
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+
+				await AssertEventually(() => !popup.IsOpen && !timePicker.IsOpen && closedCount > 0);
+				Assert.Equal(1, closedCount);
+
+				timePicker.IsOpen = true;
+				await AssertEventually(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot)
+					.Any(popup => popup.Child is TimePickerFlyoutPresenter && popup.IsOpen));
+			}
+			finally
+			{
+				foreach (var openPopup in VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot))
+				{
+					if (openPopup.Child is TimePickerFlyoutPresenter)
+						openPopup.IsOpen = false;
+				}
+			}
+		});
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
