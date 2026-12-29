@@ -416,6 +416,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, source.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void QueuedMultiBindingDateOnlyAppliesWhileBindingIsCurrent(bool replaceBinding)
+		{
+			var first = new DateRange(1);
+			var next = new DateRange(1, day: 7, endDay: 12);
+			var replacement = new DateRange(1, day: 8);
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.DateProperty, new MultiBinding
+			{
+				Bindings = [new Binding(nameof(DateRange.Date))],
+				Converter = new FirstDateConverter()
+			});
+			picker.SetBinding(DatePicker.MaximumDateProperty, nameof(DateRange.End));
+			picker.BindingContext = first;
+			if (replaceBinding)
+			{
+				picker.PropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(DatePicker.MaximumDate))
+						picker.SetBinding(DatePicker.DateProperty, new Binding(nameof(DateRange.Date), source: replacement));
+				};
+			}
+
+			picker.BindingContext = next;
+
+			Assert.Equal(replaceBinding ? replacement.Date : next.Date, picker.Date);
+			var updated = new DateTime(2026, 1, 9);
+			next.NotifyDateChanged(updated);
+			Assert.Equal(replaceBinding ? replacement.Date : updated, picker.Date);
+			Assert.Equal(0, replacement.DateWrites);
+		}
+
+		sealed class FirstDateConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) => values[0];
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+		}
+
 		sealed class DatePickerOpeningHandler(List<(DateTime? Date, DateTime? Maximum)> opened)
 			: ViewHandler<DatePicker, object>(new PropertyMapper<DatePicker, DatePickerOpeningHandler>(ViewHandler.ViewMapper)
 			{

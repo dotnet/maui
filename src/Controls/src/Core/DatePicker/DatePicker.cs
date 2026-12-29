@@ -289,8 +289,10 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
+		// A MultiBinding's child-triggered writes use manual value precedence, not its registration specificity.
 		bool IsCurrentDateRangeBinding(DateRangeBindingUpdate update) =>
-			update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity));
+			update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(
+				update.QueuedBinding is MultiBinding multiBinding ? multiBinding.BindingSpecificity : update.Specificity));
 
 		internal void ApplyDateRangeBindings(Action apply)
 		{
@@ -331,8 +333,7 @@ namespace Microsoft.Maui.Controls
 				{
 					for (var i = updates.Count - 1; i >= 0; i--)
 					{
-						var update = updates[i];
-						if (update.QueuedBinding != null && !ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity)))
+						if (!IsCurrentDateRangeBinding(updates[i]))
 							updates.RemoveAt(i);
 					}
 

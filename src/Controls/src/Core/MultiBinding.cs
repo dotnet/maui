@@ -107,6 +107,12 @@ namespace Microsoft.Maui.Controls
 
 		internal static readonly object DoNothing = new object(); // this object instance must be the same as Binding.DoNothing
 
+		internal SetterSpecificity BindingSpecificity => _specificity;
+
+		void SetTargetValue(BindableObject target, object value, SetterSpecificity specificity) =>
+			target.SetValueFromBinding(_targetProperty, value, specificity,
+				queuedBinding: target is DatePicker picker && picker.IsCollectingDateRangeBinding(_targetProperty) ? this : null);
+
 		internal override void Apply(bool fromTarget)
 		{
 			if (_applying)
@@ -141,7 +147,7 @@ namespace Microsoft.Maui.Controls
 					// BindingContext is the exception: a ManualValueSetter value there would stop the inherited
 					// binding context from flowing in (see BindableObject.SetInheritedBindingContext, #10792).
 					var specificity = ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty) ? _specificity : SetterSpecificity.ManualValueSetter;
-					targetObject.SetValueFromBinding(_targetProperty, value, specificity);
+					SetTargetValue(targetObject, value, specificity);
 					_applying = false;
 				}
 			}
@@ -239,7 +245,7 @@ namespace Microsoft.Maui.Controls
 					BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
-				targetObject.SetValueFromBinding(_targetProperty, value, specificity);
+				SetTargetValue(targetObject, value, specificity);
 				_applying = false;
 			}
 		}
