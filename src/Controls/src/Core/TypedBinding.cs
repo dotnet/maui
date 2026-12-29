@@ -345,10 +345,14 @@ namespace Microsoft.Maui.Controls.Internals
 			_skipConvert = false;
 			_lastReportedSourceType = null;
 
-#if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
+#if DO_NOT_CHECK_FOR_BINDING_REUSE
+			if (_ancestryChain is not { Count: > 0 })
+				return;
+#endif
+
 			_weakSource.SetTarget(null);
 			_weakTarget.SetTarget(null);
-#endif
+			ClearAncestryChangeSubscriptions();
 		}
 
 		// ApplyCore is as slim as it should be:
@@ -451,7 +455,8 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 				}
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(coercionOwner);
-				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged,
+					queuedBinding: _ancestryChain is { Count: > 0 } ? this : null);
 				return;
 			}
 
@@ -597,6 +602,10 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
+			// A binding that sets its own target's context must not refresh in response to that write.
+			if (ReferenceEquals(elem, target) && _targetProperty == BindableObject.BindingContextProperty)
+				return;
+
 			object currentSource = null;
 			if (_weakSource?.TryGetTarget(out currentSource) == true)
 			{
@@ -608,7 +617,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			Unapply();
-			Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
+			Apply(null, target, _targetProperty, false, _specificity);
 		}
 
 		void OnElementParentSet(object sender, EventArgs e)

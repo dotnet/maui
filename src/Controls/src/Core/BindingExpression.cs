@@ -201,7 +201,11 @@ namespace Microsoft.Maui.Controls
 					? new BindableObject.BindingWriteBack(Binding, sourceObject, current, this)
 					: default;
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current);
-				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
+				// The ancestor chain may not be subscribed yet when a refresh queues a write.
+				var queuedBinding = Binding is Binding { Source: RelativeBindingSource source }
+					&& source.Mode is RelativeBindingSourceMode.FindAncestor or RelativeBindingSourceMode.FindAncestorBindingContext
+					? Binding : null;
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
@@ -604,6 +608,10 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
+			// A binding that sets its own target's context must not refresh in response to that write.
+			if (ReferenceEquals(elem, target) && _targetProperty == BindableObject.BindingContextProperty)
+				return;
+
 			object currentSource = null;
 			if (_weakSource?.TryGetTarget(out currentSource) == true)
 			{
@@ -615,7 +623,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			binding.Unapply();
-			binding.Apply(null, target, _targetProperty, false, SetterSpecificity.FromBinding);
+			binding.Apply(null, target, _targetProperty, false, _specificity);
 		}
 
 		void OnElementParentSet(object sender, EventArgs e)
