@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -295,6 +296,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, june.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void OpeningBoundPickerMapsTheNewDateAndLimitsFirst(bool replaceSelection)
+		{
+			var picker = new DatePicker();
+			var january = new DateRange(1);
+			var source = new DateRangeSource { SelectedRange = january };
+			if (replaceSelection)
+			{
+				picker.SetBinding(DatePicker.IsOpenProperty, "SelectedRange.Open");
+				picker.SetBinding(DatePicker.DateProperty, "SelectedRange.Date");
+				picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+				picker.BindingContext = source;
+			}
+			else
+			{
+				picker.SetBinding(DatePicker.DateProperty, nameof(DateRange.Date));
+				picker.SetBinding(DatePicker.MaximumDateProperty, nameof(DateRange.End));
+				picker.SetBinding(DatePicker.IsOpenProperty, nameof(DateRange.Open));
+				picker.BindingContext = january;
+			}
+			var june = new DateRange(6) { Open = true };
+			var opened = new List<(DateTime? Date, DateTime? Maximum)>();
+			picker.Handler = new DatePickerOpeningHandler(opened);
+
+			if (replaceSelection)
+				source.SelectedRange = june;
+			else
+				picker.BindingContext = june;
+
+			Assert.Equal((june.Date, june.End), Assert.Single(opened));
+		}
+
 		[Fact]
 		public void ReentrantBoundMaximumReturningToOriginalValueStillClampsDate()
 		{
@@ -361,6 +396,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.DateWrites);
 		}
 
+		sealed class DatePickerOpeningHandler(List<(DateTime? Date, DateTime? Maximum)> opened)
+			: ViewHandler<DatePicker, object>(new PropertyMapper<DatePicker, DatePickerOpeningHandler>(ViewHandler.ViewMapper)
+			{
+				[nameof(DatePicker.IsOpen)] = (handler, picker) =>
+				{
+					if (picker.IsOpen)
+						handler.RecordOpen(picker);
+				}
+			})
+		{
+			protected override object CreatePlatformView() => new();
+
+			void RecordOpen(DatePicker picker) => opened.Add((picker.Date, picker.MaximumDate));
+		}
+
 		internal class DateRange(int month, int day = 5, int endDay = 10) : INotifyPropertyChanged
 		{
 			DateTime? _date = new DateTime(2026, month, day);
@@ -377,6 +427,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 			}
 
+			public bool Open { get; init; }
 			public int DateWrites { get; private set; }
 			public event PropertyChangedEventHandler PropertyChanged;
 

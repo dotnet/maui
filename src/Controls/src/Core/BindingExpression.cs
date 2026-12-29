@@ -551,7 +551,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			_isBindingContextRelativeSource = includeBindingContext;
 			_ancestryChain = new List<WeakReference<Element>>();
-			var picker = includeBindingContext && target is DatePicker datePicker && DatePicker.IsDateRangeProperty(_targetProperty)
+			var picker = includeBindingContext && target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty)
 				? datePicker : null;
 			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
 			for (int i = 0; i < chain.Count; i++)
@@ -576,7 +576,7 @@ namespace Microsoft.Maui.Controls
 			if (_ancestryChain == null || _ancestryChain.Count == 0)
 				return;
 			var picker = _isBindingContextRelativeSource && _weakTarget?.TryGetTarget(out var target) == true
-				&& target is DatePicker datePicker && DatePicker.IsDateRangeProperty(_targetProperty) ? datePicker : null;
+				&& target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty) ? datePicker : null;
 			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
 			int count = _ancestryChain.Count;
 			for (int i = beginningWith; i < count; i++)
@@ -717,7 +717,7 @@ namespace Microsoft.Maui.Controls
 
 			internal void Subscribe(INotifyPropertyChanged source, PropertyChangedEventHandler listener, BindableObject target, BindableProperty property)
 			{
-				if (target is DatePicker picker && DatePicker.IsDateRangeProperty(property))
+				if (target is DatePicker picker && DatePicker.IsDateRangeBindingProperty(property))
 				{
 					base.Subscribe(source, listener);
 					_dateRangeGroup = picker.GetDateRangeBindingGroup(source);

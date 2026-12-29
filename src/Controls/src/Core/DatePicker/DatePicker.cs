@@ -241,11 +241,11 @@ namespace Microsoft.Maui.Controls
 		List<DateRangeBindingUpdate> _dateRangeBindingsToApply;
 		bool _applyingDateRange;
 
-		internal static bool IsDateRangeProperty(BindableProperty property) =>
-			property == DateProperty || property == MinimumDateProperty || property == MaximumDateProperty;
+		internal static bool IsDateRangeBindingProperty(BindableProperty property) =>
+			property == DateProperty || property == MinimumDateProperty || property == MaximumDateProperty || property == IsOpenProperty;
 
 		internal bool IsCollectingDateRangeBinding(BindableProperty property) =>
-			_pendingDateRangeBindings != null && IsDateRangeProperty(property);
+			_pendingDateRangeBindings != null && IsDateRangeBindingProperty(property);
 
 		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
 			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
@@ -270,7 +270,7 @@ namespace Microsoft.Maui.Controls
 		internal override void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack, bool sourceChanged, BindingBase queuedBinding)
 		{
 			if (IsCollectingDateRangeBinding(property))
-				_pendingDateRangeBindings.Add(new(property, (DateTime?)value, specificity, writeBack, sourceChanged, queuedBinding));
+				_pendingDateRangeBindings.Add(new(property, value, specificity, writeBack, sourceChanged, queuedBinding));
 			else
 				base.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
 		}
@@ -310,26 +310,43 @@ namespace Microsoft.Maui.Controls
 			_dateRangeBindingsToApply = updates;
 			try
 			{
-				do
+				while (true)
 				{
-					while (updates.Count != 0)
+					for (var i = updates.Count - 1; i >= 0; i--)
 					{
-						_applyingDateRange |= updates.Count > 1;
-						var index = GetNextDateRangeBindingIndex(updates);
-						var update = updates[index];
-						updates.RemoveAt(index);
-						ApplyDateRangeBinding(update);
+						var update = updates[i];
+						if (update.QueuedBinding != null && !ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity)))
+							updates.RemoveAt(i);
 					}
 
-					if (_applyingDateRange)
+					var index = GetNextDateRangeBindingIndex(updates);
+					if (index >= 0 && updates[index].Property != IsOpenProperty)
 					{
+						_applyingDateRange = _applyingDateRange || updates.FindIndex(static update => update.Property != IsOpenProperty) !=
+							updates.FindLastIndex(static update => update.Property != IsOpenProperty);
+					}
+					else if (_applyingDateRange)
+					{
+						// Bounds can return to their starting values while the selected date changes.
 						var date = Date;
 						var coerced = (DateTime?)CoerceDate(this, date);
 						if (coerced != date)
+						{
 							Date = coerced;
+							_applyingDateRange = false;
+							continue;
+						}
+
+						_applyingDateRange = false;
 					}
+
+					if (index < 0)
+						break;
+
+					var next = updates[index];
+					updates.RemoveAt(index);
+					base.SetValueFromBinding(next.Property, next.Value, next.Specificity, next.WriteBack, next.SourceChanged, next.QueuedBinding);
 				}
-				while (updates.Count != 0);
 			}
 			finally
 			{
@@ -340,29 +357,27 @@ namespace Microsoft.Maui.Controls
 
 		int GetNextDateRangeBindingIndex(List<DateRangeBindingUpdate> updates)
 		{
-			if (updates.Count == 1)
-				return 0;
+			if (updates.Count <= 1)
+				return updates.Count - 1;
 
-			var minimum = updates.FindIndex(update => update.Property == MinimumDateProperty);
-			var maximum = updates.FindIndex(update => update.Property == MaximumDateProperty);
+			var minimum = updates.FindIndex(static update => update.Property == MinimumDateProperty);
+			var maximum = updates.FindIndex(static update => update.Property == MaximumDateProperty);
 
 			// For disjoint ranges, expand the side that would otherwise reject the opposite bound.
-			if (minimum >= 0 && maximum >= 0 && updates[minimum].Value?.Date > MaximumDate)
+			if (minimum >= 0 && maximum >= 0 && ((DateTime?)updates[minimum].Value)?.Date > MaximumDate)
 				return maximum;
 
 			if (minimum >= 0)
 				return minimum;
 
-			return maximum >= 0 ? maximum : 0;
+			if (maximum >= 0)
+				return maximum;
+
+			var date = updates.FindIndex(static update => update.Property == DateProperty);
+			return date >= 0 ? date : 0;
 		}
 
-		void ApplyDateRangeBinding(DateRangeBindingUpdate update)
-		{
-			if (update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity)))
-				base.SetValueFromBinding(update.Property, update.Value, update.Specificity, update.WriteBack, update.SourceChanged, update.QueuedBinding);
-		}
-
-		readonly record struct DateRangeBindingUpdate(BindableProperty Property, DateTime? Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
+		readonly record struct DateRangeBindingUpdate(BindableProperty Property, object Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
 
 		sealed class AncestorContextBindingGroup
 		{
