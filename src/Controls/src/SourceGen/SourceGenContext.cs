@@ -2,6 +2,7 @@ using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
@@ -137,7 +138,26 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 		}
 	}
 
+	public IReadOnlyList<(ITypeSymbol Type, int MemberTypes)> TypeDependencies
+		=> ParentContext?.TypeDependencies ?? _typeDependencies;
+
+	public void AddTypeDependency(ITypeSymbol type, int memberTypes)
+	{
+		if (ParentContext is not null)
+		{
+			ParentContext.AddTypeDependency(type, memberTypes);
+			return;
+		}
+
+		if (!_typeDependencies.Any(dependency =>
+			SymbolEqualityComparer.Default.Equals(dependency.Type, type) && dependency.MemberTypes == memberTypes))
+		{
+			_typeDependencies.Add((type, memberTypes));
+		}
+	}
+
 	readonly HashSet<string> _emittedTemplateMethods = new HashSet<string>();
+	readonly List<(ITypeSymbol Type, int MemberTypes)> _typeDependencies = new();
 
 	// Reserves a generated DataTemplate LoadTemplate method name once per compilation unit, so a
 	// template whose value is set more than once in the same scope (e.g. a `required` property set

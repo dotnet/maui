@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.SourceGen;
 static class InitializeComponentCodeWriter
 {
 	static readonly string NewLine = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "\r\n" : "\n";
+	const string TypeDependencyPlaceholder = "/*__MAUI_XAML_TYPE_DEPENDENCIES__*/";
 
 	public static string GeneratedCodeAttribute => $"[global::System.CodeDom.Compiler.GeneratedCodeAttribute(\"{typeof(InitializeComponentCodeWriter).Assembly.FullName}\", \"{typeof(InitializeComponentCodeWriter).Assembly.GetName().Version}\")]";
 
@@ -26,6 +27,7 @@ static class InitializeComponentCodeWriter
 				diagnosticObserver(diagnostic);
 				sourceProductionContext.ReportDiagnostic(diagnostic);
 			};
+		SourceGenContext? sgcontext = null;
 
 		using (var codeWriter = new IndentedTextWriter(new StringWriter(CultureInfo.InvariantCulture), "\t") { NewLine = NewLine })
 		{
@@ -101,9 +103,10 @@ static class InitializeComponentCodeWriter
 					codeWriter.WriteLine($"static global::System.Uri? {NodeSGExtensions.SourceInfoUriFieldName};");
 					codeWriter.InnerWriter.WriteLine();
 				}
+				codeWriter.InnerWriter.Write(TypeDependencyPlaceholder + NewLine);
 				codeWriter.WriteLine($"private partial void {methodName}()");
 				root!.XmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var baseType);
-				var sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
+				sgcontext = new SourceGenContext(codeWriter, compilation, sourceProductionContext, xmlnsCache, typeCache, rootType!, baseType, xamlItem.ProjectItem, reportDiagnostic);
 
 				// Compute stable node IDs before Visit() mutates the tree (markup expansion etc.)
 				// Use cached effective IDs (from state) if available, to stay consistent with UC patches.
@@ -230,7 +233,11 @@ $$"""
 			}
 		exit:
 			codeWriter.Flush();
-			return GeneratorHelpers.LiftFallbackUsings(codeWriter.InnerWriter.ToString(), NewLine);
+			var generatedCode = codeWriter.InnerWriter.ToString();
+			var dependencies = string.Join(NewLine, sgcontext?.TypeDependencies.Select(dependency =>
+				$"\t[global::System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute((global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)({dependency.MemberTypes}), typeof({dependency.Type.ToFQDisplayString()}))]") ?? Enumerable.Empty<string>());
+			generatedCode = generatedCode.Replace(TypeDependencyPlaceholder + NewLine, dependencies.Length == 0 ? string.Empty : dependencies + NewLine);
+			return GeneratorHelpers.LiftFallbackUsings(generatedCode, NewLine);
 		}
 	}
 
