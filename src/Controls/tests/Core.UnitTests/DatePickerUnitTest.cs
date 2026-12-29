@@ -396,6 +396,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.DateWrites);
 		}
 
+		[Fact]
+		public void CorrectingCoercedBoundDateDuringPropertyChangingKeepsSourceCorrection()
+		{
+			var source = new DateRange(1);
+			var picker = new DatePicker { BindingContext = source, MaximumDate = source.End };
+			picker.SetBinding(DatePicker.DateProperty, nameof(DateRange.Date));
+			var corrected = new DateTime(2026, 1, 8);
+			picker.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DatePicker.Date) && source.Date > source.End)
+					source.NotifyDateChanged(corrected);
+			};
+
+			source.NotifyDateChanged(new DateTime(2026, 1, 15));
+
+			Assert.Equal(corrected, source.Date);
+			Assert.Equal(corrected, picker.Date);
+			Assert.Equal(0, source.DateWrites);
+		}
+
 		sealed class DatePickerOpeningHandler(List<(DateTime? Date, DateTime? Maximum)> opened)
 			: ViewHandler<DatePicker, object>(new PropertyMapper<DatePicker, DatePickerOpeningHandler>(ViewHandler.ViewMapper)
 			{
@@ -430,6 +450,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public bool Open { get; init; }
 			public int DateWrites { get; private set; }
 			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void NotifyDateChanged(DateTime? date)
+			{
+				_date = date;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Date)));
+			}
 
 			public DateTime? Date
 			{

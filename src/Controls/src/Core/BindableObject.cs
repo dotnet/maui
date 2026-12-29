@@ -765,6 +765,8 @@ namespace Microsoft.Maui.Controls
 
 		private protected virtual bool PreserveHandlerValueForMaskedBinding(BindableProperty property) => false;
 
+		private protected virtual bool HasPendingBindingUpdate(BindableProperty property, SetterSpecificity specificity) => false;
+
 		private protected bool CanSetEffectiveValue(BindableProperty property, SetterSpecificity specificity)
 		{
 			if (specificity.IsHandler)
@@ -927,7 +929,8 @@ namespace Microsoft.Maui.Controls
 			{
 				// A coerced value can only be written back through its original binding and before a newer update.
 				if (binding != null && !currentlyApplying &&
-					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) && !HasQueuedBindingUpdate(context.DelayedSetters, specificity))))
+					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) &&
+						!HasQueuedBindingUpdate(context.DelayedSetters, specificity) && !HasPendingBindingUpdate(property, specificity))))
 				{
 					var previousApplying = _applying;
 					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;

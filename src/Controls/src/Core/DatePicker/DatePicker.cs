@@ -275,6 +275,23 @@ namespace Microsoft.Maui.Controls
 				base.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
 		}
 
+		private protected override bool HasPendingBindingUpdate(BindableProperty property, SetterSpecificity specificity)
+		{
+			if (_dateRangeBindingsToApply is { } updates)
+			{
+				foreach (var update in updates)
+				{
+					if (update.Property == property && update.Specificity == specificity && IsCurrentDateRangeBinding(update))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool IsCurrentDateRangeBinding(DateRangeBindingUpdate update) =>
+			update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity));
+
 		internal void ApplyDateRangeBindings(Action apply)
 		{
 			if (_pendingDateRangeBindings != null)
