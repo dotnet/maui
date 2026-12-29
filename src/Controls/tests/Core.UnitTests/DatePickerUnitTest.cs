@@ -334,6 +334,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(june.Start, picker.Date);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingDateBindingDuringMaximumDateChangeDiscardsTheOldValue(bool compiled)
+		{
+			var replacement = new DateRange(1, day: 8);
+			var source = new DateRangeSource { SelectedRange = new DateRange(1) };
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.DateProperty, compiled
+				? Binding.Create(static (DateRangeSource item) => item.SelectedRange.Date, BindingMode.TwoWay)
+				: new Binding("SelectedRange.Date"));
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.BindingContext = source;
+			var next = new DateRange(1, day: 7, endDay: 12);
+			picker.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DatePicker.MaximumDate) && picker.MaximumDate == next.End)
+					picker.SetBinding(DatePicker.DateProperty, new Binding(nameof(DateRange.Date), source: replacement));
+			};
+
+			source.SelectedRange = next;
+
+			Assert.Equal(replacement.Date, picker.Date);
+			Assert.Equal(0, replacement.DateWrites);
+			Assert.Equal(0, next.DateWrites);
+		}
+
 		internal class DateRange(int month, int day = 5, int endDay = 10) : INotifyPropertyChanged
 		{
 			DateTime? _date = new DateTime(2026, month, day);

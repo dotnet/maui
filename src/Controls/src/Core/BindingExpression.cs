@@ -201,8 +201,9 @@ namespace Microsoft.Maui.Controls
 					: default;
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current);
 				// The ancestor chain may not be subscribed yet when a refresh queues a write.
-				var queuedBinding = Binding is Binding { Source: RelativeBindingSource source }
-					&& source.Mode is RelativeBindingSourceMode.FindAncestor or RelativeBindingSourceMode.FindAncestorBindingContext
+				var queuedBinding = (target is DatePicker picker && picker.IsCollectingDateRangeBinding(property))
+					|| (Binding is Binding { Source: RelativeBindingSource source }
+						&& source.Mode is RelativeBindingSourceMode.FindAncestor or RelativeBindingSourceMode.FindAncestorBindingContext)
 					? Binding : null;
 				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
 			}

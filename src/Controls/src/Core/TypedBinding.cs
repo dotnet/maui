@@ -456,7 +456,8 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(coercionOwner);
 				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged,
-					queuedBinding: _ancestryChain is { Count: > 0 } ? this : null);
+					queuedBinding: _ancestryChain is { Count: > 0 } ||
+						(target is DatePicker picker && picker.IsCollectingDateRangeBinding(property)) ? this : null);
 				return;
 			}
 

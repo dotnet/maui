@@ -244,6 +244,9 @@ namespace Microsoft.Maui.Controls
 		internal static bool IsDateRangeProperty(BindableProperty property) =>
 			property == DateProperty || property == MinimumDateProperty || property == MaximumDateProperty;
 
+		internal bool IsCollectingDateRangeBinding(BindableProperty property) =>
+			_pendingDateRangeBindings != null && IsDateRangeProperty(property);
+
 		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
 			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
 
@@ -266,7 +269,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack, bool sourceChanged, BindingBase queuedBinding)
 		{
-			if (_pendingDateRangeBindings != null && IsDateRangeProperty(property))
+			if (IsCollectingDateRangeBinding(property))
 				_pendingDateRangeBindings.Add(new(property, (DateTime?)value, specificity, writeBack, sourceChanged, queuedBinding));
 			else
 				base.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
@@ -355,7 +358,7 @@ namespace Microsoft.Maui.Controls
 
 		void ApplyDateRangeBinding(DateRangeBindingUpdate update)
 		{
-			if (update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue()))
+			if (update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(update.Specificity)))
 				base.SetValueFromBinding(update.Property, update.Value, update.Specificity, update.WriteBack, update.SourceChanged, update.QueuedBinding);
 		}
 
