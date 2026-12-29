@@ -237,6 +237,7 @@ namespace Microsoft.Maui.Controls
 
 		ConditionalWeakTable<INotifyPropertyChanged, BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup> _dateRangeBindingGroups;
 		List<DateRangeBindingUpdate> _pendingDateRangeBindings;
+		List<DateRangeBindingUpdate> _dateRangeBindingsToApply;
 		bool _applyingDateRange;
 
 		internal static bool IsDateRangeProperty(BindableProperty property) =>
@@ -280,55 +281,68 @@ namespace Microsoft.Maui.Controls
 				_pendingDateRangeBindings = null;
 			}
 
-			if (updates.Count == 1)
-			{
-				ApplyDateRangeBinding(updates[0]);
-				return;
-			}
 			if (updates.Count == 0)
 				return;
 
+			if (_dateRangeBindingsToApply is { } pending)
+			{
+				// A property notification can select another item. Replace superseded values, but let
+				// the active setter finish before applying its replacement and checking the new date.
+				foreach (var update in updates)
+					pending.RemoveAll(older => older.Property == update.Property);
+				pending.AddRange(updates);
+				return;
+			}
+
 			var minimum = MinimumDate;
 			var maximum = MaximumDate;
-			var wasApplyingDateRange = _applyingDateRange;
-			_applyingDateRange = true;
+			_dateRangeBindingsToApply = updates;
 			try
 			{
-				// For disjoint ranges, expand the side that would otherwise reject the opposite bound.
-				var newMinimum = updates.FindLast(update => update.Property == MinimumDateProperty).Value;
-				if (newMinimum?.Date > maximum)
+				do
 				{
-					ApplyUpdates(MaximumDateProperty);
-					ApplyUpdates(MinimumDateProperty);
-				}
-				else
-				{
-					ApplyUpdates(MinimumDateProperty);
-					ApplyUpdates(MaximumDateProperty);
-				}
+					while (updates.Count != 0)
+					{
+						_applyingDateRange |= updates.Count > 1;
+						var index = GetNextDateRangeBindingIndex(updates);
+						var update = updates[index];
+						updates.RemoveAt(index);
+						ApplyDateRangeBinding(update);
+					}
 
-				ApplyUpdates(DateProperty);
-				if (minimum != MinimumDate || maximum != MaximumDate)
-				{
-					var date = Date;
-					var coerced = (DateTime?)CoerceDate(this, date);
-					if (coerced != date)
-						Date = coerced;
+					if (_applyingDateRange && (minimum != MinimumDate || maximum != MaximumDate))
+					{
+						var date = Date;
+						var coerced = (DateTime?)CoerceDate(this, date);
+						if (coerced != date)
+							Date = coerced;
+					}
 				}
+				while (updates.Count != 0);
 			}
 			finally
 			{
-				_applyingDateRange = wasApplyingDateRange;
+				_applyingDateRange = false;
+				_dateRangeBindingsToApply = null;
 			}
+		}
 
-			void ApplyUpdates(BindableProperty property)
-			{
-				foreach (var update in updates)
-				{
-					if (update.Property == property)
-						ApplyDateRangeBinding(update);
-				}
-			}
+		int GetNextDateRangeBindingIndex(List<DateRangeBindingUpdate> updates)
+		{
+			if (updates.Count == 1)
+				return 0;
+
+			var minimum = updates.FindIndex(update => update.Property == MinimumDateProperty);
+			var maximum = updates.FindIndex(update => update.Property == MaximumDateProperty);
+
+			// For disjoint ranges, expand the side that would otherwise reject the opposite bound.
+			if (minimum >= 0 && maximum >= 0 && updates[minimum].Value?.Date > MaximumDate)
+				return maximum;
+
+			if (minimum >= 0)
+				return minimum;
+
+			return maximum >= 0 ? maximum : 0;
 		}
 
 		void ApplyDateRangeBinding(DateRangeBindingUpdate update)

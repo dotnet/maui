@@ -215,6 +215,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, january.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(7)]
+		[InlineData(12)]
+		public void ReplacingBoundDateRangeDuringMaximumDateChangeKeepsLatestSelection(int latestDay)
+		{
+			var first = new DateRange(1, day: 5, endDay: 10);
+			var second = new DateRange(1, day: 6, endDay: 11);
+			var latest = new DateRange(1, day: latestDay, endDay: 12);
+			var source = new DateRangeSource { SelectedRange = first };
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.DateProperty, "SelectedRange.Date");
+			picker.SetBinding(DatePicker.MinimumDateProperty, "SelectedRange.Start");
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.BindingContext = source;
+
+			picker.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DatePicker.MaximumDate) && picker.MaximumDate == second.End)
+					source.SelectedRange = latest;
+			};
+
+			source.SelectedRange = second;
+
+			Assert.Same(latest, source.SelectedRange);
+			Assert.Equal(latest.End, picker.MaximumDate);
+			Assert.Equal(new DateTime(2026, 1, latestDay), picker.Date);
+			Assert.Equal(0, first.DateWrites);
+			Assert.Equal(0, second.DateWrites);
+			Assert.Equal(0, latest.DateWrites);
+		}
+
 		[Fact]
 		public void ReplacingBoundDateRangeStillClampsAnInvalidDate()
 		{
@@ -235,12 +266,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, january.DateWrites);
 		}
 
-		internal class DateRange(int month, int day = 5)
+		internal class DateRange(int month, int day = 5, int endDay = 10)
 		{
 			DateTime? _date = new DateTime(2026, month, day);
 
 			public DateTime? Start { get; } = new DateTime(2026, month, 1);
-			public DateTime? End { get; } = new DateTime(2026, month, 10);
+			public DateTime? End { get; } = new DateTime(2026, month, endDay);
 			public int DateWrites { get; private set; }
 
 			public DateTime? Date
