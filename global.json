@@ -1,6 +1,6 @@
 {
   "tools": {
-    "dotnet": "11.0.102-servicing.26613.109"
+    "dotnet": "11.0.103-servicing.26627.115"
   },
   "sdk": {
     "paths": [
