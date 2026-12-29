@@ -201,7 +201,11 @@ namespace Microsoft.Maui.Controls
 					? new BindableObject.BindingWriteBack(Binding, sourceObject, current, this)
 					: default;
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && Binding.IsReplacementWritebackOwner(current);
-				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged);
+				// The ancestor chain may not be subscribed yet when a refresh queues a write.
+				var queuedBinding = Binding is Binding { Source: RelativeBindingSource source }
+					&& source.Mode is RelativeBindingSourceMode.FindAncestor or RelativeBindingSourceMode.FindAncestorBindingContext
+					? Binding : null;
+				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{

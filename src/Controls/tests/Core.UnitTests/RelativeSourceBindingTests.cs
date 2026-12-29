@@ -888,6 +888,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void QueuedStringPathAncestorBindingValueDoesNotSurviveVisualStateExit()
+		{
+			var model = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = model };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0) { BindingContext = new object() };
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(false, BindingMode.OneWay) });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			var nearer = new VolumeViewModel { Volume = 30 };
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+				{
+					row.BindingContext = nearer;
+					VisualStateManager.GoToState(slider, "Inactive");
+				}
+			};
+
+			model.Volume = 20;
+
+			Assert.Equal("Inactive", VisualStateManager.GetVisualStateGroups(slider)[0].CurrentState.Name);
+			Assert.Same(nearer, row.BindingContext);
+			Assert.Equal(0, slider.Value);
+		}
+
+		[Fact]
 		public void TypedAncestorBindingFindsNearerContextSetDuringValueChanged()
 		{
 			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
