@@ -20,6 +20,20 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(TimeSpan.Zero, picker.Date.Value.TimeOfDay);
 			});
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task UtcDateAtRangeBoundaryCanBeAssigned(bool minimum) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new CalendarDatePicker();
+				var boundary = minimum ? DateTime.MinValue : DateTime.MaxValue;
+
+				var exception = Record.Exception(() => picker.UpdateDate(DateTime.SpecifyKind(boundary, DateTimeKind.Utc)));
+
+				Assert.Null(exception);
+			});
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]
