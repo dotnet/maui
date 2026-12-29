@@ -236,6 +236,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<DatePickerClosedEventArgs> Closed;
 
 		ConditionalWeakTable<INotifyPropertyChanged, BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup> _dateRangeBindingGroups;
+		ConditionalWeakTable<Element, AncestorContextBindingGroup> _ancestorContextBindingGroups;
 		List<DateRangeBindingUpdate> _pendingDateRangeBindings;
 		List<DateRangeBindingUpdate> _dateRangeBindingsToApply;
 		bool _applyingDateRange;
@@ -245,6 +246,15 @@ namespace Microsoft.Maui.Controls
 
 		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
 			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
+
+		internal void AddAncestorContextBinding(Element ancestor, EventHandler refresh) =>
+			(_ancestorContextBindingGroups ??= new()).GetValue(ancestor, static _ => new()).Add(ancestor, this, refresh);
+
+		internal void RemoveAncestorContextBinding(Element ancestor, EventHandler refresh)
+		{
+			if (_ancestorContextBindingGroups?.TryGetValue(ancestor, out var group) == true)
+				group.Remove(refresh);
+		}
 
 		private protected override void ApplyBindings(bool fromBindingContextChanged)
 		{
@@ -352,6 +362,67 @@ namespace Microsoft.Maui.Controls
 		}
 
 		readonly record struct DateRangeBindingUpdate(BindableProperty Property, DateTime? Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
+
+		sealed class AncestorContextBindingGroup
+		{
+			readonly AncestorSubscription _subscription = new();
+			EventHandler _onContextChanged;
+			EventHandler _refresh;
+
+			internal void Add(Element ancestor, DatePicker picker, EventHandler refresh)
+			{
+				if (_refresh == null)
+				{
+					_onContextChanged ??= (sender, args) =>
+					{
+						var listeners = _refresh;
+						if (listeners != null)
+							picker.ApplyDateRangeBindings(() => listeners(sender, args));
+					};
+					_subscription.Proxy.Subscribe(ancestor, _onContextChanged);
+				}
+
+				_refresh += refresh;
+			}
+
+			internal void Remove(EventHandler refresh)
+			{
+				_refresh -= refresh;
+				if (_refresh == null)
+					_subscription.Proxy.Unsubscribe();
+			}
+
+			sealed class AncestorSubscription
+			{
+				internal readonly WeakBindingContextChangedProxy Proxy = new();
+
+				~AncestorSubscription() => Proxy.Unsubscribe();
+			}
+
+			sealed class WeakBindingContextChangedProxy : WeakEventProxy<Element, EventHandler>
+			{
+				public override void Subscribe(Element source, EventHandler handler)
+				{
+					base.Subscribe(source, handler);
+					source.BindingContextChanged += OnBindingContextChanged;
+				}
+
+				public override void Unsubscribe()
+				{
+					if (TryGetSource(out var source))
+						source.BindingContextChanged -= OnBindingContextChanged;
+					base.Unsubscribe();
+				}
+
+				void OnBindingContextChanged(object sender, EventArgs args)
+				{
+					if (TryGetHandler(out var handler))
+						handler(sender, args);
+					else
+						Unsubscribe();
+				}
+			}
+		}
 
 		static object CoerceDate(BindableObject bindable, object value)
 		{

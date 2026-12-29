@@ -122,10 +122,9 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			ClearAncestryChangeSubscriptions();
 			_weakSource = null;
 			_weakTarget = null;
-
-			ClearAncestryChangeSubscriptions();
 		}
 
 		/// <summary>
@@ -544,13 +543,16 @@ namespace Microsoft.Maui.Controls
 		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
 		// there has been an ancestry change requiring re-applying the binding, and to minimize
 		// re-applications especially during visual tree building.
-		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
+		internal void SubscribeToAncestryChanges(BindableObject target, List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
 			ClearAncestryChangeSubscriptions();
 			if (chain == null)
 				return;
 			_isBindingContextRelativeSource = includeBindingContext;
 			_ancestryChain = new List<WeakReference<Element>>();
+			var picker = includeBindingContext && target is DatePicker datePicker && DatePicker.IsDateRangeProperty(_targetProperty)
+				? datePicker : null;
+			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
 			for (int i = 0; i < chain.Count; i++)
 			{
 				var elem = chain[i];
@@ -558,7 +560,12 @@ namespace Microsoft.Maui.Controls
 					// don't care about a successfully resolved source's parents
 					elem.ParentSet += OnElementParentSet;
 				if (_isBindingContextRelativeSource)
-					elem.BindingContextChanged += OnElementBindingContextChanged;
+				{
+					if (picker != null)
+						picker.AddAncestorContextBinding(elem, groupedRefresh);
+					else
+						elem.BindingContextChanged += OnElementBindingContextChanged;
+				}
 				_ancestryChain.Add(new WeakReference<Element>(elem));
 			}
 		}
@@ -567,6 +574,9 @@ namespace Microsoft.Maui.Controls
 		{
 			if (_ancestryChain == null || _ancestryChain.Count == 0)
 				return;
+			var picker = _isBindingContextRelativeSource && _weakTarget?.TryGetTarget(out var target) == true
+				&& target is DatePicker datePicker && DatePicker.IsDateRangeProperty(_targetProperty) ? datePicker : null;
+			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
 			int count = _ancestryChain.Count;
 			for (int i = beginningWith; i < count; i++)
 			{
@@ -576,7 +586,12 @@ namespace Microsoft.Maui.Controls
 				{
 					elem.ParentSet -= OnElementParentSet;
 					if (_isBindingContextRelativeSource)
-						elem.BindingContextChanged -= OnElementBindingContextChanged;
+					{
+						if (picker != null)
+							picker.RemoveAncestorContextBinding(elem, groupedRefresh);
+						else
+							elem.BindingContextChanged -= OnElementBindingContextChanged;
+					}
 				}
 				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
 			}

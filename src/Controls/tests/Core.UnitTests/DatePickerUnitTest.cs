@@ -266,6 +266,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, january.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SwitchingAncestorBindingContextKeepsBoundDate(bool compiled)
+		{
+			var january = new DateRange(1);
+			var june = new DateRange(6);
+			var picker = new DatePicker { BindingContext = new object() };
+			var form = new ContentView { BindingContext = january, Content = picker };
+			var relative = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(DateRange));
+			if (compiled)
+			{
+				picker.SetBinding(DatePicker.DateProperty, static (DateRange item) => item.Date, mode: BindingMode.TwoWay, source: relative);
+				picker.SetBinding(DatePicker.MaximumDateProperty, static (DateRange item) => item.End, source: relative);
+			}
+			else
+			{
+				picker.SetBinding(DatePicker.DateProperty, new Binding(nameof(DateRange.Date), source: relative));
+				picker.SetBinding(DatePicker.MaximumDateProperty, new Binding(nameof(DateRange.End), source: relative));
+			}
+			Assert.Equal(january.Date, picker.Date);
+
+			form.BindingContext = june;
+
+			Assert.Equal(june.End, picker.MaximumDate);
+			Assert.Equal(new DateTime(2026, 6, 5), picker.Date);
+			Assert.Equal(0, june.DateWrites);
+		}
+
 		internal class DateRange(int month, int day = 5, int endDay = 10)
 		{
 			DateTime? _date = new DateTime(2026, month, day);
