@@ -809,6 +809,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, reads);
 		}
 
+		sealed class DayViewModel : INotifyPropertyChanged
+		{
+			public event PropertyChangedEventHandler PropertyChanged;
+			public DayOfWeek Day { get; private set; } = DayOfWeek.Monday;
+
+			public void SelectDay(DayOfWeek day)
+			{
+				Day = day;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Day)));
+			}
+		}
+
+		[Fact]
+		public void StringPathAncestorBindingToBindingContextDoesNotRefreshItself()
+		{
+			var model = new DayViewModel();
+			var label = new Label();
+			var page = new ContentPage { BindingContext = model, Content = label };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(DayViewModel), 1);
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = BindableObject.BindingContextProperty, Value = new Binding(nameof(DayViewModel.Day), source: source) });
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(label, "Active"));
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+
+			var notifications = 0;
+			label.BindingContextChanged += (_, _) =>
+			{
+				// Stop the binding if it loops so the regression fails without hanging.
+				if (label.BindingContext is DayOfWeek && ++notifications == 3)
+					VisualStateManager.GoToState(label, "Inactive");
+			};
+
+			model.SelectDay(DayOfWeek.Tuesday);
+
+			Assert.Equal(1, notifications);
+			Assert.Equal(DayOfWeek.Tuesday, label.BindingContext);
+			page.BindingContext = new DayViewModel();
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+		}
+
 		[Fact]
 		public void QueuedTypedAncestorBindingValueDoesNotSurviveVisualStateExit()
 		{

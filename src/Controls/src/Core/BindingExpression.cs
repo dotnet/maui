@@ -604,6 +604,10 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
+			// A binding that sets its own target's context must not refresh in response to that write.
+			if (ReferenceEquals(elem, target) && _targetProperty == BindableObject.BindingContextProperty)
+				return;
+
 			object currentSource = null;
 			if (_weakSource?.TryGetTarget(out currentSource) == true)
 			{
