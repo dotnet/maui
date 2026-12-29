@@ -25,10 +25,15 @@ namespace Microsoft.Maui.Platform
 		static readonly ConditionalWeakTable<SeekBar, SeekBarTints> s_seekBarTints = new();
 		static readonly ConditionalWeakTable<Slider, MaterialTints> s_materialTints = new();
 
-		sealed class SeekBarTints(SeekBar bar)
+		sealed class SeekBarTints
 		{
-			public ColorStateList? MinimumTrack { get; } = bar.ProgressTintList;
-			public ColorStateList? MaximumTrack { get; } = bar.ProgressBackgroundTintList;
+			public SeekBarTrackTint? MinimumTrack;
+			public SeekBarTrackTint? MaximumTrack;
+		}
+
+		readonly struct SeekBarTrackTint(ColorStateList? color)
+		{
+			public ColorStateList? Color { get; } = color;
 		}
 
 		sealed class MaterialTints(Slider slider)
@@ -72,14 +77,19 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimumTrackColor(this SeekBar seekBar, ISlider slider)
 		{
-			var defaults = s_seekBarTints.GetValue(seekBar, static view => new SeekBarTints(view));
-			if (slider.MinimumTrackColor is not null)
+			if (slider.MinimumTrackColor is { } color)
 			{
-				seekBar.ProgressTintList = ColorStateList.ValueOf(slider.MinimumTrackColor.ToPlatform());
+				var defaults = s_seekBarTints.GetValue(seekBar, static _ => new SeekBarTints());
+				defaults.MinimumTrack ??= new SeekBarTrackTint(seekBar.ProgressTintList);
+				seekBar.ProgressTintList = ColorStateList.ValueOf(color.ToPlatform());
 				seekBar.ProgressTintMode = PorterDuff.Mode.SrcIn;
 			}
-			else
-				seekBar.ProgressTintList = defaults.MinimumTrack;
+			else if (s_seekBarTints.TryGetValue(seekBar, out var saved) && saved.MinimumTrack is { } tint)
+			{
+				// Assigning even a null native tint can change the drawable's appearance.
+				seekBar.ProgressTintList = tint.Color;
+				saved.MinimumTrack = null;
+			}
 		}
 
 		public static void UpdateMinimumTrackColor(this Slider mSlider, ISlider slider)
@@ -95,14 +105,18 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMaximumTrackColor(this SeekBar seekBar, ISlider slider)
 		{
-			var defaults = s_seekBarTints.GetValue(seekBar, static view => new SeekBarTints(view));
-			if (slider.MaximumTrackColor is not null)
+			if (slider.MaximumTrackColor is { } color)
 			{
-				seekBar.ProgressBackgroundTintList = ColorStateList.ValueOf(slider.MaximumTrackColor.ToPlatform());
+				var defaults = s_seekBarTints.GetValue(seekBar, static _ => new SeekBarTints());
+				defaults.MaximumTrack ??= new SeekBarTrackTint(seekBar.ProgressBackgroundTintList);
+				seekBar.ProgressBackgroundTintList = ColorStateList.ValueOf(color.ToPlatform());
 				seekBar.ProgressBackgroundTintMode = PorterDuff.Mode.SrcIn;
 			}
-			else
-				seekBar.ProgressBackgroundTintList = defaults.MaximumTrack;
+			else if (s_seekBarTints.TryGetValue(seekBar, out var saved) && saved.MaximumTrack is { } tint)
+			{
+				seekBar.ProgressBackgroundTintList = tint.Color;
+				saved.MaximumTrack = null;
+			}
 		}
 
 		public static void UpdateMaximumTrackColor(this Slider mSlider, ISlider slider)

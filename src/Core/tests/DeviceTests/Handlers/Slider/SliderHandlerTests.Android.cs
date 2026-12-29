@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using Android.Content;
+using Android.Content.Res;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -58,6 +60,60 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(inactive, native.ProgressBackgroundTintList);
 				Assert.Null(native.Thumb!.ColorFilter);
 			});
+
+		[Fact]
+		public Task UnsetSeekBarTrackColorsDoNotOverwriteNativeTints() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new TintTrackingSeekBar(MauiContext.Context);
+				var slider = new SliderStub();
+				int initialMinimumWrites = native.MinimumTintWrites;
+				int initialMaximumWrites = native.MaximumTintWrites;
+
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites, native.MinimumTintWrites);
+				Assert.Equal(initialMaximumWrites, native.MaximumTintWrites);
+
+				slider.MinimumTrackColor = Colors.Red;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites + 1, native.MinimumTintWrites);
+				Assert.Equal(initialMaximumWrites, native.MaximumTintWrites);
+
+				slider.MinimumTrackColor = null;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMinimumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites + 2, native.MinimumTintWrites);
+			});
+
+#nullable enable
+		sealed class TintTrackingSeekBar(Context context) : SeekBar(context)
+		{
+			public int MinimumTintWrites { get; private set; }
+			public int MaximumTintWrites { get; private set; }
+
+			public override ColorStateList? ProgressTintList
+			{
+				get => base.ProgressTintList;
+				set
+				{
+					MinimumTintWrites++;
+					base.ProgressTintList = value;
+				}
+			}
+
+			public override ColorStateList? ProgressBackgroundTintList
+			{
+				get => base.ProgressBackgroundTintList;
+				set
+				{
+					MaximumTintWrites++;
+					base.ProgressBackgroundTintList = value;
+				}
+			}
+		}
+#nullable restore
 
 		[Fact(DisplayName = "Thumb Color Initializes Correctly")]
 		public async Task ThumbColorInitializesCorrectly()
