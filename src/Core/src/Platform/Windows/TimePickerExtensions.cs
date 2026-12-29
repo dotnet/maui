@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.UI.ViewManagement.Core;
 
 namespace Microsoft.Maui.Platform;
@@ -165,12 +164,6 @@ public static class TimePickerExtensions
 					return;
 				}
 			}
-		}
-		else
-		{
-			// Lost the WinUI TimePicker focus.
-			var parent = VisualTreeHelper.GetParent(platformTimePicker) as UIElement;
-			parent?.Focus(FocusState.Programmatic);
 		}
 	}
 }
