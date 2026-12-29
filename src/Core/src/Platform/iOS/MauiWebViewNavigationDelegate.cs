@@ -1,5 +1,7 @@
 ﻿using System;
 using Foundation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using WebKit;
 
@@ -148,20 +150,47 @@ namespace Microsoft.Maui.Platform
 			bool cancel = virtualView.Navigating(navEvent, lastUrl);
 			platformView.UpdateCanGoBackForward(virtualView);
 
-			// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
-			if (navigationAction.TargetFrame == null)
+			void Decide()
 			{
-				// If navigation was not cancelled, load the request in the same WebView
-				if (!cancel)
-					webView?.LoadRequest(navigationAction.Request);
+				// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
+				if (navigationAction.TargetFrame == null)
+				{
+					// If navigation was not cancelled, load the request in the same WebView
+					if (!cancel)
+						webView?.LoadRequest(navigationAction.Request);
 
-				// Always cancel the original navigation since we're handling it ourselves
-				decisionHandler(WKNavigationActionPolicy.Cancel);
+					// Always cancel the original navigation since we're handling it ourselves
+					decisionHandler(WKNavigationActionPolicy.Cancel);
+				}
+				else
+				{
+					decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
+				}
 			}
-			else
+
+			if (!cancel && handler is WebViewHandler webViewHandler && virtualView.Cookies is not null &&
+				(navigationAction.TargetFrame?.MainFrame ?? true) &&
+				request.Url?.Scheme is "http" or "https" && request.Url.AbsoluteString is { } requestUrl)
 			{
-				decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
+				SyncCookiesThenDecide(webViewHandler, requestUrl, Decide);
+				return;
 			}
+
+			Decide();
+		}
+
+		static async void SyncCookiesThenDecide(WebViewHandler handler, string url, Action decide)
+		{
+			try
+			{
+				await handler.SyncPlatformCookiesToVirtualViewAsync(url);
+			}
+			catch (Exception exc)
+			{
+				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Failed to Sync Cookies");
+			}
+
+			decide();
 		}
 
 		// Implementing this turns off WebKit's own reload, which leaves HTML sources blank; UpdateReload restores them.

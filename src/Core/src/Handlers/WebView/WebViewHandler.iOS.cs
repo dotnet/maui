@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,8 @@ namespace Microsoft.Maui.Handlers
 	public partial class WebViewHandler : ViewHandler<IWebView, WKWebView>
 	{
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
+		readonly WebViewCookieSyncState _cookieSyncState = new();
+		readonly SemaphoreSlim _cookieSyncLock = new(1, 1);
 
 		protected virtual float MinimumSize => 44f;
 
@@ -230,39 +233,64 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			await _cookieSyncLock.WaitAsync();
 
-			foreach (var nscookie in retrieveCurrentWebCookies)
+			try
 			{
-				if (cookies[nscookie.Name] == null)
+				var cookies = myCookieJar.GetCookies(uri);
+				var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+
+				foreach (var nscookie in retrieveCurrentWebCookies)
 				{
-					string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
-
-					myCookieJar.SetCookies(uri, cookieH);
-				}
-			}
-
-			foreach (Cookie cookie in cookies)
-			{
-				NSHttpCookie? nSHttpCookie = null;
-
-				foreach (var findCookie in retrieveCurrentWebCookies)
-				{
-					if (findCookie.Name == cookie.Name)
+					if (cookies[nscookie.Name] == null)
 					{
-						nSHttpCookie = findCookie;
-						break;
+						string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
+
+						myCookieJar.SetCookies(uri, cookieH);
 					}
 				}
 
-				if (nSHttpCookie == null)
-					cookie.Expired = true;
-				else
-					cookie.Value = nSHttpCookie.Value;
+				foreach (Cookie cookie in cookies)
+				{
+					var nSHttpCookie = FindPlatformCookie(retrieveCurrentWebCookies, cookie);
+
+					switch (_cookieSyncState.ResolveContainerCookie(cookie, nSHttpCookie != null))
+					{
+						case CookieSyncResult.Expire:
+							cookie.Expired = true;
+							_cookieSyncState.Forget(cookie.Domain, cookie.Name);
+							break;
+						case CookieSyncResult.TakePlatformValue:
+							cookie.Value = nSHttpCookie!.Value;
+							break;
+					}
+				}
+
+				await SyncPlatformCookiesAsync(url);
+			}
+			finally
+			{
+				_cookieSyncLock.Release();
+			}
+		}
+
+		static NSHttpCookie? FindPlatformCookie(List<NSHttpCookie> platformCookies, Cookie cookie)
+		{
+			NSHttpCookie? byName = null;
+			var domain = cookie.Domain.TrimStart('.');
+
+			foreach (var findCookie in platformCookies)
+			{
+				if (findCookie.Name != cookie.Name)
+					continue;
+
+				if (string.Equals(findCookie.Domain.TrimStart('.'), domain, StringComparison.OrdinalIgnoreCase))
+					return findCookie;
+
+				byName ??= findCookie;
 			}
 
-			await SyncPlatformCookiesAsync(url);
+			return byName;
 		}
 
 		internal async Task SyncPlatformCookiesAsync(string url)
@@ -290,7 +318,8 @@ namespace Microsoft.Maui.Handlers
 				if (cookies[cookie.Name] != null)
 					continue;
 
-				deleteCookies.Add(cookie);
+				if (_cookieSyncState.ShouldDeleteFromPlatform(cookie.Domain, cookie.Name))
+					deleteCookies.Add(cookie);
 			}
 
 			List<Cookie> cookiesToSet = new List<Cookie>();
@@ -307,17 +336,13 @@ namespace Microsoft.Maui.Handlers
 				// all the cookies
 				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || deleteCookies.Count == 0)
 				{
-					foreach (var nsCookie in retrieveCurrentWebCookies)
-					{
-						// if the cookie value hasn't changed don't set it again
-						if (nsCookie.Domain == cookie.Domain &&
-							nsCookie.Name == cookie.Name &&
-							nsCookie.Value == cookie.Value)
-						{
-							changeCookie = false;
-							break;
-						}
-					}
+					var nsCookie = FindPlatformCookie(retrieveCurrentWebCookies, cookie);
+
+					// if the cookie value hasn't changed, or the website changed it since the last sync, don't set it again
+					if (nsCookie != null &&
+						string.Equals(nsCookie.Domain.TrimStart('.'), cookie.Domain.TrimStart('.'), StringComparison.OrdinalIgnoreCase) &&
+						!_cookieSyncState.ShouldPushToPlatform(cookie, nsCookie.Value))
+						changeCookie = false;
 				}
 
 				if (changeCookie)
@@ -326,6 +351,15 @@ namespace Microsoft.Maui.Handlers
 
 			await SetCookie(cookiesToSet);
 			await DeleteCookies(deleteCookies);
+
+			foreach (var deleted in deleteCookies)
+				_cookieSyncState.Forget(deleted.Domain, deleted.Name);
+
+			foreach (var current in await GetCookiesFromPlatformStore(url))
+			{
+				if (cookies[current.Name] is { } match && match.Value == current.Value)
+					_cookieSyncState.Record(current.Domain, current.Name, current.Value);
+			}
 		}
 
 		async Task InitialCookiePreloadIfNecessary(string url)
