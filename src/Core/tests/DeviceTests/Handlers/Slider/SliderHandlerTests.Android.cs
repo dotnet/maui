@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using Android.Content;
+using Android.Content.Res;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
@@ -13,6 +15,106 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderHandlerTests
 	{
+		[Fact]
+		public Task ClearingMaterialSliderColorsRestoresTheme() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new Google.Android.Material.Slider.Slider(
+					MauiMaterialContextThemeWrapper.Create(MauiContext.Context, true));
+				var active = native.TrackActiveTintList;
+				var inactive = native.TrackInactiveTintList;
+				var thumb = native.ThumbTintList;
+				var slider = new SliderStub { MinimumTrackColor = Colors.Red, MaximumTrackColor = Colors.Red, ThumbColor = Colors.Red };
+				void Apply()
+				{
+					native.UpdateMinimumTrackColor(slider);
+					native.UpdateMaximumTrackColor(slider);
+					native.UpdateThumbColor(slider);
+				}
+
+				Apply();
+				Assert.Equal(unchecked((int)0xffff0000), native.ThumbTintList.DefaultColor);
+				slider.MinimumTrackColor = slider.MaximumTrackColor = slider.ThumbColor = null;
+				Apply();
+				Assert.Equal(active, native.TrackActiveTintList);
+				Assert.Equal(inactive, native.TrackInactiveTintList);
+				Assert.Equal(thumb, native.ThumbTintList);
+			});
+
+		[Fact]
+		public Task ClearingSeekBarColorsRestoresTheme() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new SeekBar(MauiContext.Context);
+				var active = native.ProgressTintList;
+				var inactive = native.ProgressBackgroundTintList;
+				var slider = new SliderStub { MinimumTrackColor = Colors.Red, MaximumTrackColor = Colors.Red, ThumbColor = Colors.Red };
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				native.UpdateThumbColor(slider);
+				slider.MinimumTrackColor = slider.MaximumTrackColor = slider.ThumbColor = null;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				native.UpdateThumbColor(slider);
+				Assert.Equal(active, native.ProgressTintList);
+				Assert.Equal(inactive, native.ProgressBackgroundTintList);
+				Assert.Null(native.Thumb!.ColorFilter);
+			});
+
+		[Fact]
+		public Task UnsetSeekBarTrackColorsDoNotOverwriteNativeTints() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new TintTrackingSeekBar(MauiContext.Context);
+				var slider = new SliderStub();
+				int initialMinimumWrites = native.MinimumTintWrites;
+				int initialMaximumWrites = native.MaximumTintWrites;
+
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites, native.MinimumTintWrites);
+				Assert.Equal(initialMaximumWrites, native.MaximumTintWrites);
+
+				slider.MinimumTrackColor = Colors.Red;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMaximumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites + 1, native.MinimumTintWrites);
+				Assert.Equal(initialMaximumWrites, native.MaximumTintWrites);
+
+				slider.MinimumTrackColor = null;
+				native.UpdateMinimumTrackColor(slider);
+				native.UpdateMinimumTrackColor(slider);
+				Assert.Equal(initialMinimumWrites + 2, native.MinimumTintWrites);
+			});
+
+#nullable enable
+		sealed class TintTrackingSeekBar(Context context) : SeekBar(context)
+		{
+			public int MinimumTintWrites { get; private set; }
+			public int MaximumTintWrites { get; private set; }
+
+			public override ColorStateList? ProgressTintList
+			{
+				get => base.ProgressTintList;
+				set
+				{
+					MinimumTintWrites++;
+					base.ProgressTintList = value;
+				}
+			}
+
+			public override ColorStateList? ProgressBackgroundTintList
+			{
+				get => base.ProgressBackgroundTintList;
+				set
+				{
+					MaximumTintWrites++;
+					base.ProgressBackgroundTintList = value;
+				}
+			}
+		}
+#nullable restore
+
 		[Fact(DisplayName = "Thumb Color Initializes Correctly")]
 		public async Task ThumbColorInitializesCorrectly()
 		{
