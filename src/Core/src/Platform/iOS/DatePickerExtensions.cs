@@ -106,7 +106,10 @@ public static class DatePickerExtensions
 		}
 		else if (format.Contains('/', StringComparison.Ordinal))
 		{
-			platformDatePicker.Text = datePicker.Date?.ToString(format, CultureInfo.InvariantCulture) ?? string.Empty;
+			var dateFormat = format.Contains("ddd", StringComparison.Ordinal) || format.Contains("MMM", StringComparison.Ordinal)
+				? GetLocalizedGregorianDateFormat()
+				: DateTimeFormatInfo.InvariantInfo;
+			platformDatePicker.Text = datePicker.Date?.ToString(format, dateFormat) ?? string.Empty;
 		}
 		else
 		{
@@ -114,6 +117,34 @@ public static class DatePickerExtensions
 		}
 
 		platformDatePicker.UpdateCharacterSpacing(datePicker);
+	}
+
+	static DateTimeFormatInfo GetLocalizedGregorianDateFormat()
+	{
+		var culture = CultureInfo.CurrentCulture;
+		var localized = culture.DateTimeFormat;
+		// Keep the existing Gregorian date, separators, and other format symbols.
+		var format = (DateTimeFormatInfo)DateTimeFormatInfo.InvariantInfo.Clone();
+		format.DayNames = localized.DayNames;
+		format.AbbreviatedDayNames = localized.AbbreviatedDayNames;
+
+		if (localized.Calendar is not GregorianCalendar)
+		{
+			var gregorianCalendar = Array.Find(culture.OptionalCalendars, calendar => calendar is GregorianCalendar);
+			if (gregorianCalendar is null)
+			{
+				return format; // Month names from another calendar may not match Gregorian months.
+			}
+
+			localized = (DateTimeFormatInfo)localized.Clone();
+			localized.Calendar = gregorianCalendar;
+		}
+
+		format.MonthNames = localized.MonthNames;
+		format.AbbreviatedMonthNames = localized.AbbreviatedMonthNames;
+		format.MonthGenitiveNames = localized.MonthGenitiveNames;
+		format.AbbreviatedMonthGenitiveNames = localized.AbbreviatedMonthGenitiveNames;
+		return format;
 	}
 
 	public static void UpdateMinimumDate(this MauiDatePicker platformDatePicker, IDatePicker datePicker)
