@@ -50,6 +50,25 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(DateTime.MinValue.AddHours(expectedUtcHours), picker.MinDate.UtcDateTime);
 			});
 
+		[Theory]
+		[InlineData(1900)]
+		[InlineData(1920)]
+		public async Task InitialDateRespectsConfiguredRange(int year)
+		{
+			var date = new DateTime(year, 1, 1);
+			var picker = new DatePickerStub
+			{
+				MinimumDate = new DateTime(1900, 1, 1),
+				MaximumDate = new DateTime(2100, 12, 31),
+				Date = date,
+			};
+			await AttachAndRun<DatePickerHandler>(picker, handler =>
+			{
+				Assert.Equal(date, handler.PlatformView.Date!.Value.Date);
+				Assert.Equal(date, picker.Date);
+			});
+		}
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]
