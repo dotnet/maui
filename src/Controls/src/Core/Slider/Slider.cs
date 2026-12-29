@@ -52,24 +52,48 @@ namespace Microsoft.Maui.Controls
 				slider._requestedValue = original;
 				slider._userSetValue = true;
 			}
-			var coerced = original.Clamp(slider.Minimum, slider.Maximum);
-			return coerced == original ? value : (object)coerced;
+			return slider.ClampValue(value);
 		}, propertyChanged: (bindable, oldValue, newValue) =>
 		{
 			var slider = (Slider)bindable;
 			slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs((double)oldValue, (double)newValue));
 		});
 
+		private protected override object CoerceValueForClear(BindableProperty property, object value)
+			=> property == ValueProperty ? ClampValue(value) : base.CoerceValueForClear(property, value);
+
+		private protected override object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+			=> property == ValueProperty && !CanSetEffectiveValue(property, specificity)
+				? ClampValue(value)
+				: base.CoerceValueForSet(property, value, specificity);
+
+		private protected override object GetValueForMaskedSet(BindableProperty property, object requestedValue, object coercedValue)
+			=> property == ValueProperty ? requestedValue : base.GetValueForMaskedSet(property, requestedValue, coercedValue);
+
+		private protected override bool PreserveHandlerValueForMaskedBinding(BindableProperty property)
+			=> property == ValueProperty;
+
+		object ClampValue(object value)
+		{
+			var original = (double)value;
+			var coerced = original.Clamp(Minimum, Maximum);
+			return coerced == original ? value : (object)coerced;
+		}
+
 		void RecoerceValue()
 		{
 			_isRecoercing = true;
 			try
 			{
+				var specificity = GetContext(ValueProperty)?.Values.GetSpecificity() ?? SetterSpecificity.DefaultValue;
+				if (specificity == SetterSpecificity.DefaultValue)
+					specificity = SetterSpecificity.FromHandler;
+
 				// If the user explicitly set Value, try to restore the requested value within the new range
 				if (_userSetValue)
-					Value = _requestedValue;
+					SetValue(ValueProperty, _requestedValue, specificity);
 				else
-					Value = Value.Clamp(Minimum, Maximum);
+					SetValue(ValueProperty, Value.Clamp(Minimum, Maximum), specificity);
 			}
 			finally
 			{
@@ -229,6 +253,22 @@ namespace Microsoft.Maui.Controls
 		{
 			get { return (double)GetValue(ValueProperty); }
 			set { SetValue(ValueProperty, value); }
+		}
+
+		double IRange.Value
+		{
+			get => Value;
+			set
+			{
+				var context = GetContext(ValueProperty);
+				var specificity = context?.Values.GetSpecificity();
+				var binding = context?.Bindings.GetValue();
+				// Keep TwoWay write-back and unbound resource selections above ordinary style writes.
+				var useLocalValue = (specificity is { IsHandler: false } current && current >= SetterSpecificity.ManualValueSetter)
+					|| binding?.GetRealizedMode(ValueProperty) == BindingMode.TwoWay
+					|| (binding == null && HasDynamicResourceRegistration(ValueProperty));
+				SetValue(ValueProperty, value, useLocalValue ? SetterSpecificity.ManualValueSetter : SetterSpecificity.FromHandler);
+			}
 		}
 
 		/// <summary>

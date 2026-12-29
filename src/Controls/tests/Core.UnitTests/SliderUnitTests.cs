@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -519,6 +521,310 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				_value = value;
 			}
+		}
+
+		[Fact]
+		public void StyleDoesNotOverwriteTwoWaySourceAfterNativeInput()
+		{
+			var viewModel = new NonNotifyingValueSource { Position = 0.4 };
+			var slider = new Slider { BindingContext = viewModel };
+			slider.SetBinding(Slider.ValueProperty, nameof(NonNotifyingValueSource.Position), BindingMode.TwoWay);
+			((ISlider)slider).Value = 0.6;
+			Assert.Equal(0.6, slider.Value);
+			Assert.Equal(0.6, viewModel.Position);
+
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 0.2d } }
+			};
+
+			Assert.Equal(0.6, viewModel.Position);
+			Assert.Equal(0.6, slider.Value);
+		}
+
+		sealed class NonNotifyingValueSource
+		{
+			public double Position { get; set; }
+		}
+
+		sealed class OneWayViewModel : INotifyPropertyChanged
+		{
+			double _position;
+			double _duration = 100;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Position
+			{
+				get => _position;
+				set
+				{
+					_position = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Position)));
+				}
+			}
+
+			public double Duration
+			{
+				get => _duration;
+				set
+				{
+					_duration = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Duration)));
+				}
+			}
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMaximumIsBound()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider();
+			slider.SetBinding(Slider.MaximumProperty, nameof(OneWayViewModel.Duration));
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			slider.BindingContext = viewModel;
+
+			Assert.Equal(40, slider.Value);
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, slider.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMaximumChanges()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider { BindingContext = viewModel };
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			slider.SetBinding(Slider.MaximumProperty, nameof(OneWayViewModel.Duration));
+
+			viewModel.Duration = 200;
+			viewModel.Position = 60;
+
+			Assert.Equal(60, slider.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMinimumChanges()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider { BindingContext = viewModel };
+			slider.Maximum = 100;
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			slider.Minimum = 10;
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, slider.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterUserInput()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider { BindingContext = viewModel };
+			slider.Maximum = 100;
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			((ISlider)slider).Value = 55;
+
+			Assert.Equal(55, slider.Value);
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, slider.Value);
+		}
+
+		[Fact]
+		public void LowerPriorityStyleDoesNotRestoreUnclampedOneWayValue()
+		{
+			var viewModel = new OneWayViewModel { Position = 80 };
+			var slider = new Slider { BindingContext = viewModel, Maximum = 100 };
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			((ISlider)slider).Value = 60;
+			slider.Maximum = 50;
+			Assert.Equal(50, slider.Value);
+			int valueChanges = 0;
+			slider.ValueChanged += (_, _) => valueChanges++;
+
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 20d } }
+			};
+
+			Assert.Equal(50, slider.Value);
+			Assert.Equal(0, valueChanges);
+			viewModel.Position = 30;
+			Assert.Equal(30, slider.Value);
+			Assert.Equal(1, valueChanges);
+		}
+
+		[Fact]
+		public void ValueSetByHandRemainsAboveOneWayBinding()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider { BindingContext = viewModel };
+			slider.Maximum = 100;
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			slider.Value = 55;
+			viewModel.Position = 60;
+
+			Assert.Equal(55, slider.Value);
+		}
+
+		[Fact]
+		public void RemovingStyledValueKeepsValueAtOrAboveMinimum()
+		{
+			var slider = new Slider { Maximum = 100 };
+			var style = new Style(typeof(Slider));
+			style.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 10d });
+			slider.Style = style;
+			Assert.Equal(10, slider.Value);
+
+			slider.Minimum = 20;
+			Assert.Equal(20, slider.Value);
+			slider.ValueChanged += (_, args) => Assert.InRange(args.NewValue, slider.Minimum, slider.Maximum);
+			slider.Style = null;
+
+			Assert.Equal(20, slider.Value);
+		}
+
+		[Fact]
+		public void OneWaySourceDoesNotRestoreStaleLocalValueAfterUserInputAndClamp()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var slider = new Slider { BindingContext = viewModel, Maximum = 100 };
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			slider.Value = 80;
+			((ISlider)slider).Value = 60;
+			Assert.Equal(60, slider.Value);
+
+			slider.Maximum = 50;
+			Assert.Equal(50, slider.Value);
+			viewModel.Position = 30;
+
+			Assert.Equal(50, slider.Value);
+		}
+
+		[Fact]
+		public void ClearValueDoesNotReplaceDefaultWithTemporaryMinimum()
+		{
+			var slider = new Slider { Maximum = 100, Minimum = 20, Value = 40 };
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(20, slider.Value);
+
+			slider.Minimum = 0;
+			slider.Value = 30;
+			slider.ClearValue(Slider.ValueProperty);
+
+			Assert.Equal(0, slider.Value);
+		}
+
+		[Fact]
+		public void RangeChangePreservesTriggerValueWhenOneWaySourceUpdates()
+		{
+			var viewModel = new OneWayViewModel { Position = 10 };
+			var slider = new Slider { Maximum = 100, BindingContext = viewModel };
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			slider.Triggers.Add(new Trigger(typeof(Slider))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = false,
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 30d } }
+			});
+			slider.IsEnabled = false;
+			viewModel.Position = 40;
+			Assert.Equal(30, slider.Value);
+
+			slider.Maximum = 200;
+			Assert.Equal(30, slider.Value);
+
+			slider.IsEnabled = true;
+			Assert.Equal(40, slider.Value);
+		}
+
+		[Fact]
+		public void TriggerRemovalRestoresMaskedOneWayValueAgainstCurrentRange()
+		{
+			var viewModel = new OneWayViewModel { Position = 10 };
+			var slider = new Slider { Maximum = 50, BindingContext = viewModel };
+			slider.SetBinding(Slider.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			slider.Triggers.Add(new Trigger(typeof(Slider))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = false,
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 30d } }
+			});
+			slider.IsEnabled = false;
+			viewModel.Position = 80;
+			slider.Maximum = 100;
+			Assert.Equal(30, slider.Value);
+
+			slider.IsEnabled = true;
+
+			Assert.Equal(80, slider.Value);
+		}
+
+		[Fact]
+		public void NativeValueDoesNotOverrideActiveTrigger()
+		{
+			var slider = new Slider { Maximum = 100 };
+			slider.Triggers.Add(new Trigger(typeof(Slider))
+			{
+				Property = VisualElement.OpacityProperty,
+				Value = 0.5d,
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 30d } }
+			});
+			slider.Opacity = 0.5;
+			Assert.Equal(30, slider.Value);
+			int valueChanges = 0;
+			slider.ValueChanged += (_, _) => valueChanges++;
+
+			((ISlider)slider).Value = 50;
+			Assert.Equal(30, slider.Value);
+			Assert.Equal(0, valueChanges);
+
+			slider.Opacity = 1;
+			Assert.Equal(50, slider.Value);
+			Assert.Equal(1, valueChanges);
+		}
+
+		[Fact]
+		public void StyledResourceRefreshDoesNotReplaceNativeValue()
+		{
+			var slider = new Slider { Maximum = 100 };
+			slider.Resources["InitialLevel"] = 20d;
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = new DynamicResource("InitialLevel") } }
+			};
+			Assert.Equal(20, slider.Value);
+
+			((ISlider)slider).Value = 60;
+			Assert.Equal(60, slider.Value);
+
+			slider.Resources["InitialLevel"] = 30d;
+
+			Assert.Equal(60, slider.Value);
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(30, slider.Value);
+		}
+
+		[Fact]
+		public void StyleAppliedAfterRangeChangeKeepsValueInsideRange()
+		{
+			var slider = new Slider();
+			slider.Maximum = 10;
+
+			var style = new Style(typeof(Slider));
+			style.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 500d });
+			style.Setters.Add(new Setter { Property = Slider.MaximumProperty, Value = 1000d });
+			slider.Style = style;
+
+			Assert.True(slider.Value <= slider.Maximum);
 		}
 	}
 }
