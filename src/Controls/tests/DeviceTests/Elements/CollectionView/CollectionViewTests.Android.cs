@@ -28,6 +28,145 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RemainingItemsThresholdAndScrolledIndexesUseDataItems(bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int itemCount = 100;
+				var view = new CollectionView
+				{
+					ItemsSource = Enumerable.Range(0, itemCount).ToArray(),
+					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+					Header = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+					Footer = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+				};
+				int thresholdEvents = 0;
+				view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				try
+				{
+					var layout = Assert.IsType<LinearLayoutManager>(recycler.GetLayoutManager());
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+					ItemsViewScrolledEventArgs scrolled = null;
+					void OnScrolled(object sender, ItemsViewScrolledEventArgs args) => scrolled = args;
+
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(hasHeaderAndFooter ? 0 : -1, scrolled.LastVisibleItemIndex);
+					view.Scrolled -= OnScrolled;
+
+					int rowHeight = LayoutAndGetViewHolder(recycler).ItemView.Height;
+					Assert.True(rowHeight > 0);
+
+					int headerOffset = hasHeaderAndFooter ? 1 : 0;
+					int lastBeforeScroll = layout.FindLastVisibleItemPosition() - headerOffset;
+					view.RemainingItemsThreshold = itemCount - 2 - lastBeforeScroll;
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(0, thresholdEvents);
+
+					recycler.ScrollBy(0, rowHeight);
+					int lastAtThreshold = layout.FindLastVisibleItemPosition() - headerOffset;
+					Assert.Equal(lastBeforeScroll + 1, lastAtThreshold);
+					listener.OnScrolled(recycler, 0, rowHeight);
+					Assert.Equal(0, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, thresholdEvents);
+
+					int first = layout.FindFirstVisibleItemPosition();
+					var centerView = recycler.FindChildViewUnder(recycler.Left, recycler.Height / 2);
+					Assert.NotNull(centerView);
+					int center = recycler.GetChildAdapterPosition(centerView!);
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(Math.Max(0, first - headerOffset), scrolled.FirstVisibleItemIndex);
+					Assert.Equal(center, scrolled.CenterItemIndex);
+					Assert.Equal(lastAtThreshold, scrolled.LastVisibleItemIndex);
+
+					view.Scrolled -= OnScrolled;
+					view.RemainingItemsThreshold = 0;
+					recycler.ScrollBy(0, rowHeight * itemCount);
+					Assert.Equal(adapter.ItemCount - 1, layout.FindLastVisibleItemPosition());
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.Equal(1, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(2, thresholdEvents);
+
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(itemCount - 1, scrolled.LastVisibleItemIndex);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public Task CustomLayoutManagerCanSubscribeDuringFirstVisibleItemLookup()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" }, RemainingItemsThreshold = 0 };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				using var layout = new SubscribingScrollLayoutManager(recycler.Context);
+				try
+				{
+					recycler.SetLayoutManager(layout);
+					LayoutAndGetViewHolder(recycler);
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+
+					int scrolledEvents = 0;
+					int thresholdEvents = 0;
+					view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+					layout.BeforeFirstVisibleItemLookup = () => view.Scrolled += (_, _) =>
+					{
+						scrolledEvents++;
+						view.RemainingItemsThreshold = -1;
+					};
+
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, scrolledEvents);
+					Assert.Equal(0, thresholdEvents);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					recycler.SetLayoutManager(null);
+				}
+			});
+		}
+
+		sealed class SubscribingScrollLayoutManager(Context context) : LinearLayoutManager(context)
+		{
+			public Action BeforeFirstVisibleItemLookup { get; set; }
+
+			public override int FindFirstVisibleItemPosition()
+			{
+				var beforeLookup = BeforeFirstVisibleItemLookup;
+				BeforeFirstVisibleItemLookup = null;
+				beforeLookup?.Invoke();
+				return base.FindFirstVisibleItemPosition();
+			}
+		}
+
 		[Fact]
 		public async Task MovesDuringItemBindingKeepOrderAfterLayout()
 		{
