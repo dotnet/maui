@@ -304,8 +304,6 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var minimum = MinimumDate;
-			var maximum = MaximumDate;
 			_dateRangeBindingsToApply = updates;
 			try
 			{
@@ -320,7 +318,7 @@ namespace Microsoft.Maui.Controls
 						ApplyDateRangeBinding(update);
 					}
 
-					if (_applyingDateRange && (minimum != MinimumDate || maximum != MaximumDate))
+					if (_applyingDateRange)
 					{
 						var date = Date;
 						var coerced = (DateTime?)CoerceDate(this, date);

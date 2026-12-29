@@ -295,13 +295,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, june.DateWrites);
 		}
 
-		internal class DateRange(int month, int day = 5, int endDay = 10)
+		[Fact]
+		public void ReentrantBoundMaximumReturningToOriginalValueStillClampsDate()
+		{
+			var original = new DateRange(1);
+			var expanded = new DateRange(1, day: 15, endDay: 20);
+			var source = new DateRangeSource { SelectedRange = original };
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.DateProperty, "SelectedRange.Date");
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.BindingContext = source;
+			picker.DateSelected += (_, e) =>
+			{
+				if (e.NewDate == new DateTime(2026, 1, 15))
+					expanded.End = original.End;
+			};
+
+			source.SelectedRange = expanded;
+
+			Assert.Equal(original.End, picker.MaximumDate);
+			Assert.Equal(original.End, picker.Date);
+			Assert.Equal(picker.Date, expanded.Date);
+		}
+
+		[Fact]
+		public void UpdatingOnlyBoundLimitsStillClampsLocalDate()
+		{
+			var january = new DateRange(1);
+			var june = new DateRange(6);
+			var source = new DateRangeSource { SelectedRange = january };
+			var picker = new DatePicker { Date = january.Date };
+			picker.SetBinding(DatePicker.MinimumDateProperty, "SelectedRange.Start");
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.BindingContext = source;
+
+			source.SelectedRange = june;
+
+			Assert.Equal(june.Start, picker.Date);
+		}
+
+		internal class DateRange(int month, int day = 5, int endDay = 10) : INotifyPropertyChanged
 		{
 			DateTime? _date = new DateTime(2026, month, day);
+			DateTime? _end = new DateTime(2026, month, endDay);
 
 			public DateTime? Start { get; } = new DateTime(2026, month, 1);
-			public DateTime? End { get; } = new DateTime(2026, month, endDay);
+			public DateTime? End
+			{
+				get => _end;
+				set
+				{
+					_end = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(End)));
+				}
+			}
+
 			public int DateWrites { get; private set; }
+			public event PropertyChangedEventHandler PropertyChanged;
 
 			public DateTime? Date
 			{
