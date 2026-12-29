@@ -752,7 +752,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
 			=> SetValueCore(property, value, attributes, privateAttributes, specificity, fromBinding: false);
 
-		internal void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false, BindingBase queuedBinding = null)
+		internal virtual void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack = default, bool sourceChanged = false, BindingBase queuedBinding = null)
 			=> SetValueCore(property, value, SetValueFlags.ClearDynamicResource,
 				SetValuePrivateFlags.Converted | (sourceChanged ? SetValuePrivateFlags.BindingSourceChanged : SetValuePrivateFlags.None),
 				specificity, fromBinding: true, writeBack, queuedBinding);
@@ -764,6 +764,8 @@ namespace Microsoft.Maui.Controls
 			=> coercedValue;
 
 		private protected virtual bool PreserveHandlerValueForMaskedBinding(BindableProperty property) => false;
+
+		private protected virtual bool HasPendingBindingUpdate(BindableProperty property, SetterSpecificity specificity) => false;
 
 		private protected bool CanSetEffectiveValue(BindableProperty property, SetterSpecificity specificity)
 		{
@@ -927,7 +929,8 @@ namespace Microsoft.Maui.Controls
 			{
 				// A coerced value can only be written back through its original binding and before a newer update.
 				if (binding != null && !currentlyApplying &&
-					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) && !HasQueuedBindingUpdate(context.DelayedSetters, specificity))))
+					(!fromBinding || (ReferenceEquals(binding, writeBack.Binding) &&
+						!HasQueuedBindingUpdate(context.DelayedSetters, specificity) && !HasPendingBindingUpdate(property, specificity))))
 				{
 					var previousApplying = _applying;
 					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
@@ -985,7 +988,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ApplyBindings(bool fromBindingContextChanged)
+		private protected virtual void ApplyBindings(bool fromBindingContextChanged)
 		{
 			var prop = _properties.Values.ToArray();
 			var wasApplyingBindingContext = IsApplyingBindingContext;

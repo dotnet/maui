@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal abstract void ApplyToResolvedSource(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity);
 		internal abstract void ApplyCoercedValue(object source, object owner, object sourceValue);
-		internal abstract void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource);
+		internal abstract void SubscribeToAncestryChanges(BindableObject target, List<Element> chain, bool includeBindingContext, bool rootIsSource);
 	}
 
 	internal class TypedBinding
@@ -350,9 +350,9 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 #endif
 
+			ClearAncestryChangeSubscriptions();
 			_weakSource.SetTarget(null);
 			_weakTarget.SetTarget(null);
-			ClearAncestryChangeSubscriptions();
 		}
 
 		// ApplyCore is as slim as it should be:
@@ -395,7 +395,7 @@ namespace Microsoft.Maui.Controls.Internals
 			if (expectedOwner == null && isTSource && (mode == BindingMode.OneWay || mode == BindingMode.TwoWay) && _handlers != null)
 			{
 				// The last handler resolves the object that owns the bound property.
-				owner = Subscribe((TSource)sourceObject, sourceObject);
+				owner = Subscribe((TSource)sourceObject, sourceObject, target, property);
 			}
 
 			if (needsGetter)
@@ -446,7 +446,10 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				// The converter returned Binding.DoNothing: don't update the target
 				if (ReferenceEquals(value, MultiBinding.DoNothing))
+				{
+					(target as DatePicker)?.CancelPendingDateRangeBinding(property, this);
 					return;
+				}
 
 				// Skip TryConvert when types match and no converter
 				if (!_skipConvert && !BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
@@ -456,7 +459,8 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				bool sourceChanged = target.IsApplyingBindingWriteback(property) && IsReplacementWritebackOwner(coercionOwner);
 				target.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged,
-					queuedBinding: _ancestryChain is { Count: > 0 } ? this : null);
+					queuedBinding: _ancestryChain is { Count: > 0 } ||
+						(target is DatePicker picker && picker.IsCollectingDateRangeBinding(property)) ? this : null);
 				return;
 			}
 
@@ -539,21 +543,31 @@ namespace Microsoft.Maui.Controls.Internals
 		// OnElementParentSet are used with RelativeSource ancestor-type bindings, to detect when
 		// there has been an ancestry change requiring re-applying the binding, and to minimize
 		// re-applications especially during visual tree building.
-		internal override void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
+		internal override void SubscribeToAncestryChanges(BindableObject target, List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
 			ClearAncestryChangeSubscriptions();
 			if (chain == null)
 				return;
 			_isBindingContextRelativeSource = includeBindingContext;
 			_ancestryChain = new List<WeakReference<Element>>();
+			var picker = includeBindingContext && target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty)
+				? datePicker : null;
+			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
+			EventHandler groupedParentRefresh = picker == null ? null : OnElementParentSet;
 			for (int i = 0; i < chain.Count; i++)
 			{
 				var elem = chain[i];
-				if (i != chain.Count - 1 || !rootIsSource)
-					// don't care about a successfully resolved source's parents
-					elem.ParentSet += OnElementParentSet;
-				if (_isBindingContextRelativeSource)
-					elem.BindingContextChanged += OnElementBindingContextChanged;
+				// Don't observe a successfully resolved source's parents.
+				bool observeParent = i != chain.Count - 1 || !rootIsSource;
+				if (picker != null)
+					picker.AddAncestorBinding(elem, groupedRefresh, observeParent ? groupedParentRefresh : null);
+				else
+				{
+					if (observeParent)
+						elem.ParentSet += OnElementParentSet;
+					if (_isBindingContextRelativeSource)
+						elem.BindingContextChanged += OnElementBindingContextChanged;
+				}
 				_ancestryChain.Add(new WeakReference<Element>(elem));
 			}
 		}
@@ -562,6 +576,10 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			if (_ancestryChain == null || _ancestryChain.Count == 0)
 				return;
+			var picker = _isBindingContextRelativeSource && _weakTarget.TryGetTarget(out var target)
+				&& target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty) ? datePicker : null;
+			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
+			EventHandler groupedParentRefresh = picker == null ? null : OnElementParentSet;
 			int count = _ancestryChain.Count;
 			for (int i = beginningWith; i < count; i++)
 			{
@@ -569,9 +587,14 @@ namespace Microsoft.Maui.Controls.Internals
 				var weakElement = _ancestryChain.Last();
 				if (weakElement.TryGetTarget(out elem))
 				{
-					elem.ParentSet -= OnElementParentSet;
-					if (_isBindingContextRelativeSource)
-						elem.BindingContextChanged -= OnElementBindingContextChanged;
+					if (picker != null)
+						picker.RemoveAncestorBinding(elem, groupedRefresh, groupedParentRefresh);
+					else
+					{
+						elem.ParentSet -= OnElementParentSet;
+						if (_isBindingContextRelativeSource)
+							elem.BindingContextChanged -= OnElementBindingContextChanged;
+					}
 				}
 				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
 			}
@@ -664,28 +687,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			~PropertyChangedProxy() => Listener?.Unsubscribe();
 
-			public INotifyPropertyChanged Part
+			public void SetPart(INotifyPropertyChanged part, BindableObject target, BindableProperty property)
 			{
-				get
-				{
-					if (Listener != null && Listener.TryGetSource(out var target))
-						return target;
-					return null;
-				}
-				set
-				{
-					if (Listener != null)
-					{
-						//Already subscribed
-						if (Listener.TryGetSource(out var source) && ReferenceEquals(value, source))
-							return;
+				if (Listener.TryGetSource(out var source) && ReferenceEquals(part, source))
+					return;
 
-						//clear out previous subscription
-						Listener.Unsubscribe();
-						if (value != null)
-							Listener.Subscribe(value, handler);
-					}
-				}
+				Listener.Unsubscribe();
+				if (part != null)
+					Listener.Subscribe(part, handler, target, property);
 			}
 
 			public PropertyChangedProxy(Func<TSource, object> partGetter, string propertyName, BindingBase binding)
@@ -707,6 +716,12 @@ namespace Microsoft.Maui.Controls.Internals
 				if (!string.IsNullOrEmpty(e.PropertyName) && string.CompareOrdinal(e.PropertyName, PropertyName) != 0)
 					return;
 
+				if (Listener.IsGrouped)
+				{
+					_applyAction();
+					return;
+				}
+
 				// Note: sender is typically a ViewModel (INotifyPropertyChanged), not a BindableObject,
 				// so (sender as BindableObject)?.Dispatcher usually returns null.
 				// DispatchIfRequired handles null dispatcher via EnsureDispatcher fallback.
@@ -715,7 +730,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 		}
 
-		object Subscribe(TSource sourceObject, object owner)
+		object Subscribe(TSource sourceObject, object owner, BindableObject target, BindableProperty property)
 		{
 			for (var i = 0; i < _handlers.Length; i++)
 			{
@@ -728,7 +743,7 @@ namespace Microsoft.Maui.Controls.Internals
 					Unsubscribe(i);
 					return null;
 				}
-				_handlers[i].Part = part as INotifyPropertyChanged;
+				_handlers[i].SetPart(part as INotifyPropertyChanged, target, property);
 				owner = part;
 			}
 			return owner;

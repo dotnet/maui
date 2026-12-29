@@ -220,7 +220,7 @@ namespace Microsoft.Maui.Controls
 			{
 				expression.Apply(resolvedSource, target, property, specificity);
 				if (chain is not null)
-					expression.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource);
+					expression.SubscribeToAncestryChanges(target, chain, includeBindingContext, rootIsSource);
 			}
 		}
 
@@ -235,7 +235,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// Writing the target can synchronously change the ancestry or remove the binding.
 				if (chain is not null)
-					binding.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource);
+					binding.SubscribeToAncestryChanges(target, chain, includeBindingContext, rootIsSource);
 				binding.ApplyToResolvedSource(resolvedSource, target, property, false, specificity);
 			}
 		}
