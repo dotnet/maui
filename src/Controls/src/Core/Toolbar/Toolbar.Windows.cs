@@ -165,9 +165,6 @@ namespace Microsoft.Maui.Controls
 		static void UpdateToolbarItemBadge(AppBarButton button, ToolbarItem item)
 		{
 			Microsoft.UI.Xaml.UIElement? content = button.Content as Microsoft.UI.Xaml.UIElement;
-			if (content is null && item.IconImageSource.IsNullOrEmpty())
-				content = new TextBlock { Text = item.Text ?? string.Empty };
-
 			if (content is null)
 			{
 				UpdateNativeIconBadge(button, item);

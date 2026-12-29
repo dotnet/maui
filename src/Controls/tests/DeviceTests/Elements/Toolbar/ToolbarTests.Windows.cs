@@ -172,6 +172,31 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task TextOnlyToolbarBadgeUsesNativeLabel()
+		{
+			SetupBuilder();
+
+			var item = new ToolbarItem { Text = "Notes", BadgeText = "3" };
+			var navPage = new NavigationPage(new ContentPage { ToolbarItems = { item } });
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+			{
+				var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+				Assert.Equal("Notes", button.Label);
+				Assert.Null(button.Content);
+				await AssertionExtensions.AssertEventually(() =>
+					button.GetFirstDescendant<InfoBadge>() is { Value: 3, ActualWidth: > 0 });
+
+				item.BadgeText = null;
+				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
+				Assert.Equal("Notes", button.Label);
+			});
+		}
+
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]
 		public async Task ToolbarFontImageSourceIconIsShownWithText()
 		{
