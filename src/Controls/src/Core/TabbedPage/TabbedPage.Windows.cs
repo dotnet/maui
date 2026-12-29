@@ -316,11 +316,14 @@ namespace Microsoft.Maui.Controls
 			if (_displayedPage == page)
 				return;
 
+			CurrentPage = page;
+
 			// Detach content from old page to prevent "Element is already the child of another element" error
 			if (NavigationFrame.Content is WPage oldPage && oldPage.Content is WContentPresenter oldPresenter)
 				oldPresenter.Content = null;
 
-			CurrentPage = page;
+			// CurrentPage can update the old presenter through the SelectedItem mapping.
+			_displayedPage = null;
 			FrameNavigationOptions navOptions = new FrameNavigationOptions();
 			navOptions.IsNavigationStackEnabled = false;
 			NavigationFrame.NavigateToType(typeof(WPage), null, navOptions);
