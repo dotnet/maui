@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -15,7 +16,13 @@ public static class TimePickerExtensions
 	{
 		nativeTimePicker.SelectedTime = timePicker.Time;
 
-		if (timePicker.Format?.Contains('H', StringComparison.Ordinal) == true)
+		var format = timePicker.Format;
+		if (string.IsNullOrEmpty(format) || format == "t")
+			format = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern;
+		else if (format == "T")
+			format = CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern;
+
+		if (format.Contains('H', StringComparison.Ordinal))
 		{
 			nativeTimePicker.ClockIdentifier = "24HourClock";
 		}
