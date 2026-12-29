@@ -189,11 +189,25 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Notes", button.Label);
 				Assert.Null(button.Content);
 				await AssertionExtensions.AssertEventually(() =>
-					button.GetFirstDescendant<InfoBadge>() is { Value: 3, ActualWidth: > 0 });
+					button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { Value: 3, ActualWidth: > 0 });
 
 				item.BadgeText = null;
 				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
+
+				var unloaded = button.OnUnloadedAsync();
+				commandBar.PrimaryCommands.RemoveAt(0);
+				await unloaded;
+
+				var loaded = button.OnLoadedAsync();
+				commandBar.PrimaryCommands.Insert(0, button);
+				await loaded;
+
+				Assert.Null(button.GetFirstDescendant<InfoBadge>());
 				Assert.Equal("Notes", button.Label);
+
+				item.BadgeText = "7";
+				await AssertionExtensions.AssertEventually(() =>
+					button.GetFirstDescendant<InfoBadge>() is { Value: 7, ActualWidth: > 0 });
 			});
 		}
 
