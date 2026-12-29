@@ -142,6 +142,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ContentLabelFollowsFontAutoScalingEnabled()
+		{
+			var radioButton = new RadioButton
+			{
+				Content = "text",
+				FontAutoScalingEnabled = false,
+				ControlTemplate = RadioButton.DefaultTemplate
+			};
+			var label = radioButton.GetVisualTreeDescendants().OfType<Label>().Single();
+
+			Assert.False(label.FontAutoScalingEnabled);
+
+			radioButton.FontAutoScalingEnabled = true;
+
+			Assert.True(label.FontAutoScalingEnabled);
+		}
+
+		[Fact]
 		public void BorderSpecificRadioButtonStyleSetsPropertyOnTemplateRoot()
 		{
 			var borderColor = Colors.Magenta;

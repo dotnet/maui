@@ -101,6 +101,12 @@ namespace Microsoft.Maui.Controls
 			{
 				content.SetBinding(FontElement.FontFamilyProperty, static (IFontElement fe) => fe.FontFamily, source: source);
 			}
+
+			if (ShouldSetBinding(content, FontElement.FontAutoScalingEnabledProperty))
+			{
+				// Keep generated template content in sync with the parent's font scaling setting.
+				content.SetBinding(FontElement.FontAutoScalingEnabledProperty, static (IFontElement fe) => fe.FontAutoScalingEnabled, source: source);
+			}
 		}
 
 		static bool ShouldSetBinding(BindableObject content, BindableProperty property)
