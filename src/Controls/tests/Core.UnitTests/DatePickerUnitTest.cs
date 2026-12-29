@@ -484,10 +484,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReentrantDatelessSelectionDoesNotApplySupersededDate(bool compiled)
+		{
+			var first = new DateRange(1);
+			var next = new DateRange(1, day: 6, endDay: 11);
+			var latest = new DateRange(1, endDay: 12);
+			latest.NotifyDateChanged(null);
+			var source = new DateRangeSource { SelectedRange = first };
+			var converter = new IgnoreNullDateConverter();
+			var picker = new DatePicker();
+			picker.SetBinding(DatePicker.MaximumDateProperty, "SelectedRange.End");
+			picker.SetBinding(DatePicker.DateProperty, compiled
+				? Binding.Create(static (DateRangeSource item) => item.SelectedRange.Date, BindingMode.OneWay, converter: converter)
+				: new Binding("SelectedRange.Date", BindingMode.OneWay, converter: converter));
+			picker.BindingContext = source;
+			picker.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(DatePicker.MaximumDate) && picker.MaximumDate == next.End)
+					source.SelectedRange = latest;
+			};
+
+			source.SelectedRange = next;
+
+			Assert.Same(latest, source.SelectedRange);
+			Assert.Equal(latest.End, picker.MaximumDate);
+			Assert.Equal(first.Date, picker.Date);
+		}
+
 		sealed class FirstDateConverter : IMultiValueConverter
 		{
 			public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) => values[0];
 			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+		}
+
+		sealed class IgnoreNullDateConverter : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => value ?? Binding.DoNothing;
+			public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
 		}
 
 		sealed class DatePickerOpeningHandler(List<(DateTime? Date, DateTime? Maximum)> opened)

@@ -302,6 +302,27 @@ namespace Microsoft.Maui.Controls
 			update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(
 				update.QueuedBinding is MultiBinding multiBinding ? multiBinding.BindingSpecificity : update.Specificity));
 
+		internal void CancelPendingDateRangeBinding(BindableProperty property, BindingBase binding)
+		{
+			if (!IsCollectingDateRangeBinding(property))
+				return;
+
+			RemovePendingDateRangeBinding(_pendingDateRangeBindings, property, binding);
+			RemovePendingDateRangeBinding(_dateRangeBindingsToApply, property, binding);
+		}
+
+		static void RemovePendingDateRangeBinding(List<DateRangeBindingUpdate> updates, BindableProperty property, BindingBase binding)
+		{
+			if (updates == null)
+				return;
+
+			for (var i = updates.Count - 1; i >= 0; i--)
+			{
+				if (updates[i].Property == property && ReferenceEquals(updates[i].QueuedBinding, binding))
+					updates.RemoveAt(i);
+			}
+		}
+
 		internal void ApplyDateRangeBindings(Action apply)
 		{
 			if (_pendingDateRangeBindings != null)

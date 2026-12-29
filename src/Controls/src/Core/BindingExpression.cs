@@ -184,7 +184,10 @@ namespace Microsoft.Maui.Controls
 
 				// The converter returned Binding.DoNothing: don't update the target
 				if (ReferenceEquals(value, MultiBinding.DoNothing))
+				{
+					(target as DatePicker)?.CancelPendingDateRangeBinding(property, Binding);
 					return;
+				}
 
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{

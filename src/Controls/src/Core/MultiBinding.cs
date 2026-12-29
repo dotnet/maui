@@ -150,6 +150,8 @@ namespace Microsoft.Maui.Controls
 					SetTargetValue(targetObject, value, specificity);
 					_applying = false;
 				}
+				else
+					(targetObject as DatePicker)?.CancelPendingDateRangeBinding(_targetProperty, this);
 			}
 			else
 			{
@@ -248,6 +250,8 @@ namespace Microsoft.Maui.Controls
 				SetTargetValue(targetObject, value, specificity);
 				_applying = false;
 			}
+			else
+				(targetObject as DatePicker)?.CancelPendingDateRangeBinding(_targetProperty, this);
 		}
 
 		class ProxyElement : Element
