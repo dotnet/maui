@@ -19,6 +19,14 @@ public class PickerUpdateModeTests : ControlsHandlerTestBase
 	[InlineData(UpdateMode.WhenFinished)]
 	[Category(TestCategory.DatePicker)]
 	public Task DatePickerCommitsNativeSelection(UpdateMode mode) =>
+		VerifyDatePickerSelection(mode, callMapperDirectly: false);
+
+	[Fact]
+	[Category(TestCategory.DatePicker)]
+	public Task DatePickerCommitsNativeSelectionAfterDirectMapping() =>
+		VerifyDatePickerSelection(UpdateMode.WhenFinished, callMapperDirectly: true);
+
+	Task VerifyDatePickerSelection(UpdateMode mode, bool callMapperDirectly) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var initialDate = new DateTime(2026, 6, 15);
@@ -27,6 +35,9 @@ public class PickerUpdateModeTests : ControlsHandlerTestBase
 			picker.On<iOS>().SetUpdateMode(mode);
 
 			var handler = CreateHandler<DatePickerHandler>(picker);
+			if (callMapperDirectly)
+				DatePicker.MapUpdateMode(handler, picker);
+
 			handler.PlatformView.SetDate(selectedDate.ToNSDate(), false);
 			handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
 
@@ -37,6 +48,13 @@ public class PickerUpdateModeTests : ControlsHandlerTestBase
 	[InlineData(UpdateMode.Immediately)]
 	[InlineData(UpdateMode.WhenFinished)]
 	public Task TimePickerCommitsNativeSelection(UpdateMode mode) =>
+		VerifyTimePickerSelection(mode, callMapperDirectly: false);
+
+	[Fact]
+	public Task TimePickerCommitsNativeSelectionAfterDirectMapping() =>
+		VerifyTimePickerSelection(UpdateMode.WhenFinished, callMapperDirectly: true);
+
+	Task VerifyTimePickerSelection(UpdateMode mode, bool callMapperDirectly) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var selectedTime = new TimeSpan(14, 45, 0);
@@ -44,6 +62,9 @@ public class PickerUpdateModeTests : ControlsHandlerTestBase
 			picker.On<iOS>().SetUpdateMode(mode);
 
 			var handler = CreateHandler<TimePickerHandler>(picker);
+			if (callMapperDirectly)
+				TimePicker.MapUpdateMode(handler, picker);
+
 			handler.PlatformView.SetDate(new DateTime(2026, 6, 15).Add(selectedTime).ToNSDate(), false);
 			handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
 
