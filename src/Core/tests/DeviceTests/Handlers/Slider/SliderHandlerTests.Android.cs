@@ -115,6 +115,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #nullable restore
 
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(10, 10)]
+		[InlineData(5, 2)]
+		public Task MaterialSliderHandlesCollapsedRange(double minimum, double maximum) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var slider = new SliderStub { Minimum = minimum, Maximum = maximum, Value = minimum };
+				using var native = new Google.Android.Material.Slider.Slider(
+					MauiMaterialContextThemeWrapper.Create(MauiContext.Context, true));
+				native.UpdateMinimum(slider);
+				native.UpdateMaximum(slider);
+				native.UpdateValue(slider);
+				using var collapsed = await native.ToBitmap(MauiContext);
+				Assert.True(native.ValueFrom < native.ValueTo);
+				Assert.Equal((float)minimum, native.Value);
+
+				slider.Maximum = minimum + 10;
+				slider.Value = minimum + 5;
+				native.UpdateMaximum(slider);
+				native.UpdateValue(slider);
+				using var restored = await native.ToBitmap(MauiContext);
+				Assert.Equal((float)slider.Maximum, native.ValueTo);
+				Assert.Equal((float)slider.Value, native.Value);
+			});
+
 		[Fact(DisplayName = "Thumb Color Initializes Correctly")]
 		public async Task ThumbColorInitializesCorrectly()
 		{

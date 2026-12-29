@@ -51,9 +51,10 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     // Slider.ChangeEventArgs: P0 = slider (Slider), P1 = value (float), P2 = fromUser (bool)
     void OnChange(object? sender, Slider.ChangeEventArgs e)
     {
-        if (e.P2 && VirtualView is not null && (float)VirtualView.Value != e.P1)
+        // A collapsed native range has a synthetic upper bound, not a selectable value.
+        if (e.P2 && VirtualView is { } slider && (float)slider.Maximum > (float)slider.Minimum && (float)slider.Value != e.P1)
         {
-            VirtualView.Value = e.P1;
+            slider.Value = e.P1;
         }
     }
 
