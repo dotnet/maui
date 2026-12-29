@@ -9,6 +9,31 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class DatePickerHandlerTests
 	{
+		[Fact]
+		public Task UtcDatePreservesCalendarDay() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new CalendarDatePicker();
+				var date = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+				picker.UpdateDate(date);
+				Assert.Equal(date.Date, picker.Date!.Value.Date);
+				Assert.Equal(TimeSpan.Zero, picker.Date.Value.TimeOfDay);
+			});
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task UtcDateAtRangeBoundaryCanBeAssigned(bool minimum) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new CalendarDatePicker();
+				var boundary = minimum ? DateTime.MinValue : DateTime.MaxValue;
+
+				var exception = Record.Exception(() => picker.UpdateDate(DateTime.SpecifyKind(boundary, DateTimeKind.Utc)));
+
+				Assert.Null(exception);
+			});
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]
