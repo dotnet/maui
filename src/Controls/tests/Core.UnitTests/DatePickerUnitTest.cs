@@ -450,6 +450,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, replacement.DateWrites);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MovingBetweenFormsDoesNotWriteToPreviousAncestor(bool compiled)
+		{
+			var first = new DateRange(1);
+			var next = new DateRange(2);
+			var picker = new DatePicker { BindingContext = new object() };
+			var firstForm = new ContentView { BindingContext = first, Content = picker };
+			var nextForm = new ContentView { BindingContext = next };
+			var relative = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(DateRange));
+			var fallback = new DateTime(2026, 3, 1);
+			if (compiled)
+			{
+				picker.SetBinding(DatePicker.MaximumDateProperty, static (DateRange item) => item.End, source: relative);
+				picker.SetBinding(DatePicker.DateProperty, static (DateRange item) => item.Date, mode: BindingMode.TwoWay, source: relative, fallbackValue: fallback);
+			}
+			else
+			{
+				picker.SetBinding(DatePicker.MaximumDateProperty, new Binding(nameof(DateRange.End), source: relative));
+				picker.SetBinding(DatePicker.DateProperty, new Binding(nameof(DateRange.Date), source: relative) { FallbackValue = fallback });
+			}
+			Assert.Equal(first.Date, picker.Date);
+
+			firstForm.Content = null;
+			Assert.Equal(fallback, picker.Date);
+			nextForm.Content = picker;
+
+			Assert.Equal(next.End, picker.MaximumDate);
+			Assert.Equal(next.Date, picker.Date);
+			Assert.Equal(0, first.DateWrites);
+			Assert.Equal(0, next.DateWrites);
+		}
+
 		sealed class FirstDateConverter : IMultiValueConverter
 		{
 			public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture) => values[0];

@@ -236,7 +236,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<DatePickerClosedEventArgs> Closed;
 
 		ConditionalWeakTable<INotifyPropertyChanged, BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup> _dateRangeBindingGroups;
-		ConditionalWeakTable<Element, AncestorContextBindingGroup> _ancestorContextBindingGroups;
+		ConditionalWeakTable<Element, AncestorBindingGroup> _ancestorBindingGroups;
 		List<DateRangeBindingUpdate> _pendingDateRangeBindings;
 		List<DateRangeBindingUpdate> _dateRangeBindingsToApply;
 		bool _applyingDateRange;
@@ -250,13 +250,21 @@ namespace Microsoft.Maui.Controls
 		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
 			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
 
-		internal void AddAncestorContextBinding(Element ancestor, EventHandler refresh) =>
-			(_ancestorContextBindingGroups ??= new()).GetValue(ancestor, static _ => new()).Add(ancestor, this, refresh);
-
-		internal void RemoveAncestorContextBinding(Element ancestor, EventHandler refresh)
+		internal void AddAncestorBinding(Element ancestor, EventHandler contextRefresh, EventHandler parentRefresh)
 		{
-			if (_ancestorContextBindingGroups?.TryGetValue(ancestor, out var group) == true)
-				group.Remove(refresh);
+			var group = (_ancestorBindingGroups ??= new()).GetValue(ancestor, static _ => new());
+			group.Context.Add(ancestor, this, contextRefresh);
+			if (parentRefresh != null)
+				(group.Parent ??= new(parentSet: true)).Add(ancestor, this, parentRefresh);
+		}
+
+		internal void RemoveAncestorBinding(Element ancestor, EventHandler contextRefresh, EventHandler parentRefresh)
+		{
+			if (_ancestorBindingGroups?.TryGetValue(ancestor, out var group) == true)
+			{
+				group.Context.Remove(contextRefresh);
+				group.Parent?.Remove(parentRefresh);
+			}
 		}
 
 		private protected override void ApplyBindings(bool fromBindingContextChanged)
@@ -397,23 +405,29 @@ namespace Microsoft.Maui.Controls
 
 		readonly record struct DateRangeBindingUpdate(BindableProperty Property, object Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
 
-		sealed class AncestorContextBindingGroup
+		sealed class AncestorBindingGroup
 		{
-			readonly AncestorSubscription _subscription = new();
-			EventHandler _onContextChanged;
+			internal readonly AncestorBindingEvent Context = new(parentSet: false);
+			internal AncestorBindingEvent Parent;
+		}
+
+		sealed class AncestorBindingEvent(bool parentSet)
+		{
+			readonly AncestorSubscription _subscription = new(parentSet);
+			EventHandler _onChanged;
 			EventHandler _refresh;
 
 			internal void Add(Element ancestor, DatePicker picker, EventHandler refresh)
 			{
 				if (_refresh == null)
 				{
-					_onContextChanged ??= (sender, args) =>
+					_onChanged ??= (sender, args) =>
 					{
 						var listeners = _refresh;
 						if (listeners != null)
 							picker.ApplyDateRangeBindings(() => listeners(sender, args));
 					};
-					_subscription.Proxy.Subscribe(ancestor, _onContextChanged);
+					_subscription.Proxy.Subscribe(ancestor, _onChanged);
 				}
 
 				_refresh += refresh;
@@ -426,29 +440,46 @@ namespace Microsoft.Maui.Controls
 					_subscription.Proxy.Unsubscribe();
 			}
 
-			sealed class AncestorSubscription
+			sealed class AncestorSubscription(bool parentSet)
 			{
-				internal readonly WeakBindingContextChangedProxy Proxy = new();
+				internal readonly WeakAncestorChangedProxy Proxy = new(parentSet);
 
 				~AncestorSubscription() => Proxy.Unsubscribe();
 			}
 
-			sealed class WeakBindingContextChangedProxy : WeakEventProxy<Element, EventHandler>
+			sealed class WeakAncestorChangedProxy : WeakEventProxy<Element, EventHandler>
 			{
+				readonly bool _parentSet;
+				readonly EventHandler _handler;
+
+				internal WeakAncestorChangedProxy(bool parentSet)
+				{
+					_parentSet = parentSet;
+					_handler = OnChanged;
+				}
+
 				public override void Subscribe(Element source, EventHandler handler)
 				{
 					base.Subscribe(source, handler);
-					source.BindingContextChanged += OnBindingContextChanged;
+					if (_parentSet)
+						source.ParentSet += _handler;
+					else
+						source.BindingContextChanged += _handler;
 				}
 
 				public override void Unsubscribe()
 				{
 					if (TryGetSource(out var source))
-						source.BindingContextChanged -= OnBindingContextChanged;
+					{
+						if (_parentSet)
+							source.ParentSet -= _handler;
+						else
+							source.BindingContextChanged -= _handler;
+					}
 					base.Unsubscribe();
 				}
 
-				void OnBindingContextChanged(object sender, EventArgs args)
+				void OnChanged(object sender, EventArgs args)
 				{
 					if (TryGetHandler(out var handler))
 						handler(sender, args);

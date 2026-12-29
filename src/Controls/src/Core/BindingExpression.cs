@@ -554,17 +554,19 @@ namespace Microsoft.Maui.Controls
 			var picker = includeBindingContext && target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty)
 				? datePicker : null;
 			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
+			EventHandler groupedParentRefresh = picker == null ? null : OnElementParentSet;
 			for (int i = 0; i < chain.Count; i++)
 			{
 				var elem = chain[i];
-				if (i != chain.Count - 1 || !rootIsSource)
-					// don't care about a successfully resolved source's parents
-					elem.ParentSet += OnElementParentSet;
-				if (_isBindingContextRelativeSource)
+				// Don't observe a successfully resolved source's parents.
+				bool observeParent = i != chain.Count - 1 || !rootIsSource;
+				if (picker != null)
+					picker.AddAncestorBinding(elem, groupedRefresh, observeParent ? groupedParentRefresh : null);
+				else
 				{
-					if (picker != null)
-						picker.AddAncestorContextBinding(elem, groupedRefresh);
-					else
+					if (observeParent)
+						elem.ParentSet += OnElementParentSet;
+					if (_isBindingContextRelativeSource)
 						elem.BindingContextChanged += OnElementBindingContextChanged;
 				}
 				_ancestryChain.Add(new WeakReference<Element>(elem));
@@ -578,6 +580,7 @@ namespace Microsoft.Maui.Controls
 			var picker = _isBindingContextRelativeSource && _weakTarget?.TryGetTarget(out var target) == true
 				&& target is DatePicker datePicker && DatePicker.IsDateRangeBindingProperty(_targetProperty) ? datePicker : null;
 			EventHandler groupedRefresh = picker == null ? null : OnElementBindingContextChanged;
+			EventHandler groupedParentRefresh = picker == null ? null : OnElementParentSet;
 			int count = _ancestryChain.Count;
 			for (int i = beginningWith; i < count; i++)
 			{
@@ -585,12 +588,12 @@ namespace Microsoft.Maui.Controls
 				var weakElement = _ancestryChain.Last();
 				if (weakElement.TryGetTarget(out elem))
 				{
-					elem.ParentSet -= OnElementParentSet;
-					if (_isBindingContextRelativeSource)
+					if (picker != null)
+						picker.RemoveAncestorBinding(elem, groupedRefresh, groupedParentRefresh);
+					else
 					{
-						if (picker != null)
-							picker.RemoveAncestorContextBinding(elem, groupedRefresh);
-						else
+						elem.ParentSet -= OnElementParentSet;
+						if (_isBindingContextRelativeSource)
 							elem.BindingContextChanged -= OnElementBindingContextChanged;
 					}
 				}
