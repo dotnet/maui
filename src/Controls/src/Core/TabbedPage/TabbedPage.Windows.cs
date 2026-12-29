@@ -327,6 +327,10 @@ namespace Microsoft.Maui.Controls
 			FrameNavigationOptions navOptions = new FrameNavigationOptions();
 			navOptions.IsNavigationStackEnabled = false;
 			NavigationFrame.NavigateToType(typeof(WPage), null, navOptions);
+
+			// Cancellation leaves the existing page in place without raising Navigated.
+			if (_navigationFrame?.Content is WPage currentPage)
+				UpdateCurrentPageContent(currentPage);
 		}
 
 

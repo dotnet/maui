@@ -207,9 +207,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory(DisplayName = "Issue 42447 - ItemsSource Tabs Display Content After Native Selection")]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ItemsSourceTabsDisplayContentAfterNativeSelection(bool replaceItemsSource)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ItemsSourceTabsDisplayContentAfterNativeSelection(bool replaceItemsSource, bool cancelFirstNavigation)
 		{
 			SetupBuilder();
 
@@ -245,7 +247,34 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				var navigationItems = ((IEnumerable<NavigationViewItemViewModel>)navView.MenuItemsSource).ToList();
-				foreach (var index in new[] { 1, 2, 0, 2, 1, 0 })
+				if (cancelFirstNavigation)
+				{
+					var retainedPage = Assert.IsType<WPage>(frame.Content);
+					var retainedPresenter = Assert.IsType<WContentPresenter>(retainedPage.Content);
+					var navigationCancelled = false;
+					void CancelNavigation(object sender, UI.Xaml.Navigation.NavigatingCancelEventArgs args)
+					{
+						args.Cancel = true;
+						navigationCancelled = true;
+					}
+
+					frame.Navigating += CancelNavigation;
+					try
+					{
+						navView.SelectedItem = navigationItems[1];
+					}
+					finally
+					{
+						frame.Navigating -= CancelNavigation;
+					}
+
+					Assert.True(navigationCancelled);
+					Assert.Same(retainedPage, frame.Content);
+					Assert.Same(retainedPresenter, retainedPage.Content);
+					AssertCurrentPageContent(1);
+				}
+
+				foreach (var index in new[] { 2, 1, 0, 2, 1, 0 })
 				{
 					var oldPage = Assert.IsType<WPage>(frame.Content);
 					var oldPresenter = Assert.IsType<WContentPresenter>(oldPage.Content);
@@ -254,6 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 					navView.SelectedItem = navigationItems[index];
 
 					AssertCurrentPageContent(index);
+					Assert.NotSame(oldPage, frame.Content);
 					Assert.Null(oldPresenter.Content);
 				}
 
