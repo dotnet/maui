@@ -240,6 +240,12 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TimeProperty, value, SetterSpecificity.FromHandler);
 		}
 
+		bool ITimePicker.IsOpen
+		{
+			get => IsOpen;
+			set => SetValue(IsOpenProperty, value, SetterSpecificity.FromHandler);
+		}
+
 		static void TimePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (bindable is TimePicker timePicker)
