@@ -48,14 +48,23 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueFrom = (float)slider.Minimum;
+			UpdateRange(mSlider, slider);
 		}
 
 		public static void UpdateMaximum(this SeekBar seekBar, ISlider slider) => UpdateValue(seekBar, slider);
 
 		public static void UpdateMaximum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueTo = (float)slider.Maximum;
+			UpdateRange(mSlider, slider);
+		}
+
+		static void UpdateRange(Slider mSlider, ISlider slider)
+		{
+			// Material validates the bounds during layout and requires a strictly positive range.
+			var minimum = (float)slider.Minimum;
+			mSlider.ValueFrom = minimum;
+			mSlider.ValueTo = MathF.Max((float)slider.Maximum, MathF.BitIncrement(minimum));
+			mSlider.UpdateValue(slider);
 		}
 
 		public static void UpdateValue(this SeekBar seekBar, ISlider slider)
@@ -69,9 +78,10 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateValue(this Slider mSlider, ISlider slider)
 		{
-			if ((float)slider.Value != mSlider.Value)
+			var value = slider.Maximum <= slider.Minimum ? (float)slider.Minimum : (float)slider.Value;
+			if (value != mSlider.Value)
 			{
-				mSlider.Value = (float)slider.Value;
+				mSlider.Value = value;
 			}
 		}
 
