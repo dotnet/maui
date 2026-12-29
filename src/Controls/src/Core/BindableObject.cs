@@ -136,7 +136,8 @@ namespace Microsoft.Maui.Controls
 				bpcontext.Values.Remove(SetterSpecificity.FromHandler);
 			}
 
-			var newValue = bpcontext.Values.GetClearedValue(specificity);
+			var fallback = bpcontext.Values.GetClearedValue(specificity);
+			var newValue = CoerceValueForClear(property, fallback);
 			var changed = !IsSameValue(property, original.Value, newValue);
 			var notify = changed || (bpcontext.Values.GetSpecificity() == specificity &&
 				ShouldNotifyTabBarVisibilitySourceChange(property, specificity, bpcontext.Values.GetClearedSpecificity()));
@@ -148,9 +149,16 @@ namespace Microsoft.Maui.Controls
 
 			bpcontext.Values.Remove(specificity);
 
+			if (!ReferenceEquals(newValue, fallback) && ReferenceEquals(bpcontext.Values.GetValue(), fallback))
+			{
+				var fallbackSpecificity = bpcontext.Values.GetSpecificity();
+				// Keep the raw default available for later clears and range changes.
+				bpcontext.Values.SetValue(fallbackSpecificity.IsDefault ? SetterSpecificity.FromHandler : fallbackSpecificity, newValue);
+			}
+
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			if (property.CoerceValue != null)
-				property.CoerceValue(this, newValue);
+				property.CoerceValue(this, fallback);
 
 			OnBindablePropertySet(property, original.Value, newValue, changed, notify);
 		}
@@ -169,6 +177,9 @@ namespace Microsoft.Maui.Controls
 				(from == SetterSpecificity.DefaultValue || to == SetterSpecificity.DefaultValue) &&
 				property == Shell.TabBarIsVisibleProperty;
 		}
+
+		// Computes the effective fallback before notifications, without the side effects of the property's coercer.
+		private protected virtual object CoerceValueForClear(BindableProperty property, object value) => value;
 
 		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
 		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
@@ -749,6 +760,32 @@ namespace Microsoft.Maui.Controls
 		private protected virtual object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
 			=> property.CoerceValue(this, value);
 
+		private protected virtual object GetValueForMaskedSet(BindableProperty property, object requestedValue, object coercedValue)
+			=> coercedValue;
+
+		private protected virtual bool PreserveHandlerValueForMaskedBinding(BindableProperty property) => false;
+
+		private protected bool CanSetEffectiveValue(BindableProperty property, SetterSpecificity specificity)
+		{
+			if (specificity.IsHandler)
+				return true;
+
+			var context = GetContext(property);
+			if (context == null)
+				return true;
+
+			var current = context.Values.GetSpecificity();
+			if (current.IsHandler)
+				current = context.Values.GetClearedSpecificity();
+
+			return specificity >= current || ReplacesManualValueWithDynamicResource(context, specificity, current);
+		}
+
+		static bool ReplacesManualValueWithDynamicResource(BindablePropertyContext context, SetterSpecificity incoming, SetterSpecificity current)
+			=> incoming == SetterSpecificity.DynamicResourceSetter &&
+				(context.Attributes & BindableContextAttributes.IsDynamicResource) != 0 &&
+				current == SetterSpecificity.ManualValueSetter;
+
 		void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack = default, BindingBase queuedBinding = null)
 		{
 			if (property == null)
@@ -768,6 +805,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var requestedValue = value;
 			if (property.CoerceValue != null)
 			{
 				object coerced;
@@ -803,13 +841,13 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, fromBinding, writeBack, queuedBinding));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, requestedValue, currentlyApplying, attributes, specificity, fromBinding, writeBack, queuedBinding));
 			}
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
+				SetValueActual(property, context, value, requestedValue, currentlyApplying, attributes, specificity, silent, fromBinding, writeBack);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -818,7 +856,7 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s.CanApply())
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
+							SetValueActual(s.Property, s.Context, s.Value, s.RequestedValue, s.CurrentlyApplying, s.Attributes, s.Specificity, silent, s.FromBinding, s.WriteBack);
 					}
 
 					context.DelayedSetters = null;
@@ -828,23 +866,22 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool fromBinding, BindingWriteBack writeBack)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, object requestedValue, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, bool fromBinding, BindingWriteBack writeBack)
 		{
 			var specificityAndValue = context.Values.GetSpecificityAndValue();
 			var original = specificityAndValue.Value;
 			var originalSpecificity = specificityAndValue.Key;
 
-			//if the last value was set from handler, override it
+			// A masked write must not expose the stale binding value beneath a range control's native value.
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.Values.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = context.Values.GetSpecificity();
+				originalSpecificity = context.Values.GetClearedSpecificity();
+				if (specificity >= originalSpecificity || !originalSpecificity.IsBinding || !PreserveHandlerValueForMaskedBinding(property))
+					context.Values.Remove(SetterSpecificity.FromHandler);
 			}
 
-			if (specificity == SetterSpecificity.DynamicResourceSetter
-				&& (context.Attributes & BindableContextAttributes.IsDynamicResource) != 0
-				&& originalSpecificity == SetterSpecificity.ManualValueSetter)
+			if (ReplacesManualValueWithDynamicResource(context, specificity, originalSpecificity))
 			{
 				context.Values.Remove(SetterSpecificity.ManualValueSetter);
 				originalSpecificity = context.Values.GetSpecificity();
@@ -853,6 +890,9 @@ namespace Microsoft.Maui.Controls
 			//We keep setter of lower specificity so we can unapply
 			if (specificity < originalSpecificity)
 			{
+				if (!ReferenceEquals(requestedValue, value))
+					value = GetValueForMaskedSet(property, requestedValue, value);
+
 				context.Values.SetValue(specificity, value);
 				return;
 			}
@@ -1209,16 +1249,18 @@ namespace Microsoft.Maui.Controls
 			public readonly bool CurrentlyApplying;
 			public readonly BindableProperty Property;
 			public readonly object Value;
+			public readonly object RequestedValue;
 			public readonly SetterSpecificity Specificity;
 			public readonly bool FromBinding;
 			public readonly BindingWriteBack WriteBack;
 			readonly BindingBase _binding;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack, BindingBase binding)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, object requestedValue, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool fromBinding, BindingWriteBack writeBack, BindingBase binding)
 			{
 				Property = property;
 				Context = context;
 				Value = value;
+				RequestedValue = requestedValue;
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
