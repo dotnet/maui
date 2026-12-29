@@ -100,6 +100,10 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadHtml(string? html, string? baseUrl)
 		{
+			// Clearing an existing source must replace the previous document.
+			if (Url is not null)
+				html ??= string.Empty;
+
 			if (html != null)
 			{
 				// Use the provided baseUrl, or fall back to the app bundle path so that
