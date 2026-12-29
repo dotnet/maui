@@ -1,4 +1,5 @@
 ﻿#nullable disable
+using System;
 using AndroidX.RecyclerView.Widget;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -57,14 +58,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_hasCompletedFirstLayout = true;
 
 			// Derived listeners can override GetVisibleItemsIndex, so keep calling it for them.
-			if (GetType() == typeof(RecyclerViewScrollListener<TItemsView, TItemsViewSource>)
-				&& _itemsView.RemainingItemsThreshold == -1 && !_itemsView.HasScrolledObservers)
+			bool lastIndexOnly = GetType() == typeof(RecyclerViewScrollListener<TItemsView, TItemsViewSource>) &&
+				!_itemsView.HasScrolledObservers;
+			if (lastIndexOnly && _itemsView.RemainingItemsThreshold == -1)
 			{
 				_pendingRemainingItemsThresholdReached = false;
 				return;
 			}
 
-			var (First, Center, Last) = GetVisibleItemsIndex(recyclerView);
+			var (First, Center, Last) = lastIndexOnly && HasBuiltInRecyclerViewType(recyclerView)
+				? GetVisibleItemsIndex(recyclerView, includeScrolledIndexes: false)
+				: GetVisibleItemsIndex(recyclerView);
 			if (_itemsView.HasScrolledObservers)
 			{
 				_itemsView.SendScrolled(new ItemsViewScrolledEventArgs
@@ -141,7 +145,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingRemainingItemsThresholdReached = true;
 		}
 
+		static bool HasBuiltInRecyclerViewType(RecyclerView recyclerView)
+		{
+			var type = recyclerView.GetType();
+			return type == typeof(RecyclerView) ||
+				type == typeof(MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>);
+		}
+
 		protected virtual (int First, int Center, int Last) GetVisibleItemsIndex(RecyclerView recyclerView)
+			=> GetVisibleItemsIndex(recyclerView, includeScrolledIndexes: true);
+
+		(int First, int Center, int Last) GetVisibleItemsIndex(RecyclerView recyclerView, bool includeScrolledIndexes)
 		{
 			var firstVisibleItemIndex = -1;
 			var lastVisibleItemIndex = -1;
@@ -149,68 +163,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager)
 			{
-				firstVisibleItemIndex = linearLayoutManager.FindFirstVisibleItemPosition();
+				// Custom views and layout managers can run app code during index lookup.
+				if (!includeScrolledIndexes)
+				{
+					var layoutType = linearLayoutManager.GetType();
+					includeScrolledIndexes = layoutType != typeof(LinearLayoutManager) && layoutType != typeof(GridLayoutManager);
+				}
+
+				if (includeScrolledIndexes)
+					firstVisibleItemIndex = linearLayoutManager.FindFirstVisibleItemPosition();
+
 				lastVisibleItemIndex = linearLayoutManager.FindLastVisibleItemPosition();
-				centerItemIndex = recyclerView.CalculateCenterItemIndex(firstVisibleItemIndex, linearLayoutManager, _getCenteredItemOnXAndY);
+				if (includeScrolledIndexes)
+					centerItemIndex = recyclerView.CalculateCenterItemIndex(firstVisibleItemIndex, linearLayoutManager, _getCenteredItemOnXAndY);
 			}
 
 			bool hasHeader = ItemsViewAdapter.ItemsSource.HasHeader;
 			bool hasFooter = ItemsViewAdapter.ItemsSource.HasFooter;
 			int itemsCount = ItemsViewAdapter.ItemCount;
 
+			// Adapter reads can also reach app code and add a Scrolled subscriber.
+			if (!includeScrolledIndexes && _itemsView.HasScrolledObservers)
+				return GetVisibleItemsIndex(recyclerView);
+
+
 			if (!hasHeader && !hasFooter)
-			{
 				return (firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
-			}
 
-			if (firstVisibleItemIndex == 0 && lastVisibleItemIndex == itemsCount - 1)
-			{
-				lastVisibleItemIndex -= hasHeader && hasFooter ? 2 : 1;
-			}
-			else
-			{
-				if (hasHeader && !hasFooter)
-				{
-					lastVisibleItemIndex -= 1;
-					firstVisibleItemIndex -= 1;
-				}
-				else if (!hasHeader && hasFooter)
-				{
-					if (lastVisibleItemIndex == itemsCount - 1)
-					{
-						lastVisibleItemIndex -= 1;
-					}
-				}
-				else if (hasHeader && hasFooter)
-				{
-					if (firstVisibleItemIndex == 0)
-					{
-						lastVisibleItemIndex -= 1;
-					}
-					else if (lastVisibleItemIndex != itemsCount - 1)
-					{
-						firstVisibleItemIndex -= 1;
-						lastVisibleItemIndex -= 1;
-					}
-					else
-					{
-						firstVisibleItemIndex -= 1;
-						lastVisibleItemIndex -= 2;
-					}
-				}
-			}
+			if (hasFooter && lastVisibleItemIndex == itemsCount - 1)
+				lastVisibleItemIndex--;
 
-			if (firstVisibleItemIndex < 0)
-			{
-				firstVisibleItemIndex = 0;
-			}
-
-			if (lastVisibleItemIndex < 0)
-			{
-				lastVisibleItemIndex = 0;
-			}
-
-			return (firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex);
+			int headerOffset = hasHeader ? 1 : 0;
+			return (includeScrolledIndexes ? Math.Max(0, firstVisibleItemIndex - headerOffset) : -1,
+				centerItemIndex, Math.Max(0, lastVisibleItemIndex - headerOffset));
 		}
 
 		protected override void Dispose(bool disposing)
