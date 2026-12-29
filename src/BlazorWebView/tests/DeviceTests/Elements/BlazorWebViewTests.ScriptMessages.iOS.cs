@@ -21,7 +21,7 @@ public partial class BlazorWebViewTests
 		bool isMainFrame, string? protocol, string? host, string? source, bool shouldDispatch)
 	{
 		var appOrigin = BlazorWebViewHandler.AppOriginUri;
-		var sourceUrl = source?.StartsWith('/') == true ? new Uri(appOrigin, source).AbsoluteUri : source;
+		var sourceUrl = source?.StartsWith('/', StringComparison.Ordinal) == true ? new Uri(appOrigin, source).AbsoluteUri : source;
 		var calls = new List<(Uri Source, string Message)>();
 
 		var dispatched = BlazorWebViewHandler.TryDispatchScriptMessage(
