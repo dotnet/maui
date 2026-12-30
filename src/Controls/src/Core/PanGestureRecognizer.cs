@@ -2,7 +2,6 @@
 using System;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Controls
 {
@@ -13,17 +12,14 @@ namespace Microsoft.Maui.Controls
 		public static AutoId CurrentId { get; } = new();
 
 		/// <summary>Bindable property for <see cref="TouchPoints"/>.</summary>
-		[BindableProperty<int>]
-		public static readonly BindableProperty TouchPointsProperty = BindableProperty<int>.CreateCompatible(nameof(TouchPoints), typeof(PanGestureRecognizer), 1);
+		public static readonly BindableProperty TouchPointsProperty = BindableProperty.Create(nameof(TouchPoints), typeof(int), typeof(PanGestureRecognizer), 1);
 
 		/// <summary>Gets or sets the number of touch points in the gesture. This is a bindable property.</summary>
 		public int TouchPoints
 		{
-			get { return GetValue((BindableProperty<int>)TouchPointsProperty); }
-			set { SetValue((BindableProperty<int>)TouchPointsProperty, value); }
+			get { return (int)GetValue(TouchPointsProperty); }
+			set { SetValue(TouchPointsProperty, value); }
 		}
-
-		long _gcInteraction;
 
 		void IPanGestureController.SendPan(Element sender, double totalX, double totalY, int gestureId)
 		{
@@ -32,21 +28,16 @@ namespace Microsoft.Maui.Controls
 
 		void IPanGestureController.SendPanCanceled(Element sender, int gestureId)
 		{
-			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 			PanUpdated?.Invoke(sender, new PanUpdatedEventArgs(GestureStatus.Canceled, gestureId));
 		}
 
 		void IPanGestureController.SendPanCompleted(Element sender, int gestureId)
 		{
-			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 			PanUpdated?.Invoke(sender, new PanUpdatedEventArgs(GestureStatus.Completed, gestureId));
 		}
 
 		void IPanGestureController.SendPanStarted(Element sender, int gestureId)
 		{
-			// Defer collections while the user drags; a spring-back animation started on completion holds its own interaction.
-			if (_gcInteraction == 0)
-				_gcInteraction = InteractionGCRegion.BeginInteraction();
 			PanUpdated?.Invoke(sender, new PanUpdatedEventArgs(GestureStatus.Started, gestureId));
 		}
 

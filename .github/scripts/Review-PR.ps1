@@ -97,7 +97,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'shared/XunitMtp.ps1')
-. (Join-Path $PSScriptRoot 'shared/Test-MauiBuildTasksReady.ps1')
 
 if ($LogFile) {
     # When running with -Phase, each phase is a separate process writing to the same log.
@@ -2723,7 +2722,9 @@ try {
     if (Test-Path -LiteralPath $rawBuildTasks) {
         try {
             Copy-Item -LiteralPath $rawBuildTasks -Destination $candidateBuildTasks -Recurse -Force -ErrorAction Stop
-            $prPlusBuildTasksReady = Test-MauiBuildTasksReady -BuildTasksPath $candidateBuildTasks -RepoRoot $prPlusSandboxRoot
+            $prPlusBuildTasksReady =
+                (Test-Path -LiteralPath (Join-Path $candidateBuildTasks 'Microsoft.Maui.Controls.Build.Tasks.dll')) -and
+                (Test-Path -LiteralPath (Join-Path $candidateBuildTasks 'Microsoft.Maui.Resizetizer.dll'))
         } catch {
             Write-Host "  ⚠️ Could not seed candidate .buildtasks; candidate setup must rebuild them if needed: $($_.Exception.Message)" -ForegroundColor Yellow
         }
