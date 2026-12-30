@@ -2378,7 +2378,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var controller = handler.Controller;
 				var nativeView = Assert.IsType<MauiCollectionView>(controller.CollectionView);
-				using var secondRow = NSIndexPath.FromItemSection(1, 0);
+				var secondRow = NSIndexPath.FromItemSection(1, 0);
 				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 { MeasureInvalidated: false });
 				Assert.Equal(12, (int)nativeView.NumberOfItemsInSection(0));
 
