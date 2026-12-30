@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Controls.Platform
 	internal partial class ModalNavigationManager
 	{
 		ViewGroup? _modalParentView;
-		AAnimation? _dismissAnimation;
 		bool _platformActivated;
 
 		readonly Stack<string> _modals = [];
@@ -116,15 +115,19 @@ namespace Microsoft.Maui.Controls.Platform
 				await dialogFragment.AnimationTask;
 			}
 
-			var source = new TaskCompletionSource<Page>(TaskCreationOptions.RunContinuationsAsynchronously);
+			if (!dialogFragment.IsAdded)
+			{
+				return modal;
+			}
 
 			if (animated && dialogFragment.View is not null)
 			{
-				_dismissAnimation ??= AnimationUtils.LoadAnimation(WindowMauiContext.Context, Resource.Animation.nav_modal_default_exit_anim)!;
-
-				_dismissAnimation.AnimationEnd += OnAnimationEnded;
-
-				dialogFragment.View.StartAnimation(_dismissAnimation);
+				// If the view is destroyed first (e.g. activity recreation), the fragment
+				// lifecycle has already dismissed it and it no longer has a FragmentManager.
+				if (await dialogFragment.AnimateDismissAsync() && dialogFragment.IsAdded)
+				{
+					dialogFragment.Dismiss();
+				}
 			}
 			else
 			{
@@ -138,24 +141,9 @@ namespace Microsoft.Maui.Controls.Platform
 					dialogFragment.DismissNow();
 				else
 					dialogFragment.Dismiss();
-
-				source.TrySetResult(modal);
 			}
 
-			return await source.Task;
-
-			void OnAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
-			{
-				if (sender is not AAnimation animation)
-				{
-					return;
-				}
-
-				animation.AnimationEnd -= OnAnimationEnded;
-				dialogFragment.Dismiss();
-				source.TrySetResult(modal);
-				_dismissAnimation = null;
-			}
+			return modal;
 		}
 
 		// The CurrentPage doesn't represent the root of the platform hierarchy.
@@ -230,6 +218,7 @@ namespace Microsoft.Maui.Controls.Platform
 			NavigationRootManager? _navigationRootManager;
 			static readonly ColorDrawable TransparentColorDrawable = new(AColor.Transparent);
 			readonly TaskCompletionSource<bool> _animationCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool>? _dismissAnimationSource;
 			bool _pendingNavigation = true;
 
 			internal Task AnimationTask => _animationCompletionSource.Task;
@@ -436,8 +425,39 @@ namespace Microsoft.Maui.Controls.Platform
 					_windowPage.PropertyChanged += OnFlowDirectionChanged;
 			}
 
+			/// <summary>
+			/// Plays the exit animation. Returns <see langword="true"/> when the animation ends,
+			/// or <see langword="false"/> when the view is destroyed before it can end.
+			/// </summary>
+			internal Task<bool> AnimateDismissAsync()
+			{
+				if (_dismissAnimationSource is not null)
+					return _dismissAnimationSource.Task;
+
+				var source = _dismissAnimationSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				if (View is not { } view)
+				{
+					source.TrySetResult(false);
+					return source.Task;
+				}
+
+				var animation = AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_exit_anim)!;
+				animation.AnimationEnd += OnDismissAnimationEnded;
+				view.StartAnimation(animation);
+				return source.Task;
+
+				void OnDismissAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
+				{
+					animation.AnimationEnd -= OnDismissAnimationEnded;
+					source.TrySetResult(true);
+				}
+			}
+
 			public override void OnDestroyView()
 			{
+				// A detached view never raises AnimationEnd.
+				_dismissAnimationSource?.TrySetResult(false);
 				_window.PropertyChanged -= OnWindowPropertyChanged;
 				if (_windowPage is not null)
 					_windowPage.PropertyChanged -= OnFlowDirectionChanged;
