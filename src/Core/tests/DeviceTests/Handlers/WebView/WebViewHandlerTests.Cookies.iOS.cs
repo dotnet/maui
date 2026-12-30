@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
 
@@ -92,6 +93,40 @@ namespace Microsoft.Maui.DeviceTests
 					// The navigation assertions report the timeout if the linked request never arrives.
 				}
 			}
+		}
+
+		[Fact]
+		public async Task WebsiteCookieRenewalUpdatesTheManagedExpiration()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var url = new Uri($"https://cookies-{Guid.NewGuid():N}.example.com/");
+				const string name = "token";
+				var initialExpiry = DateTime.UtcNow.Date.AddDays(1);
+				var renewedExpiry = initialExpiry.AddDays(1);
+				var webView = new WebViewStub { Cookies = new CookieContainer() };
+
+				await AttachAndRun(webView, async handler =>
+				{
+					var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+					using var initial = new NSHttpCookie(new Cookie(name, "site", "/", url.Host) { Expires = initialExpiry });
+					using var renewed = new NSHttpCookie(new Cookie(name, "site", "/", url.Host) { Expires = renewedExpiry });
+					try
+					{
+						await store.SetCookieAsync(initial);
+						await handler.SyncPlatformCookiesToVirtualViewAsync(url.AbsoluteUri);
+						Assert.Equal(initialExpiry, webView.Cookies.GetCookies(url)[name]?.Expires.ToUniversalTime());
+
+						await store.SetCookieAsync(renewed);
+						await handler.SyncPlatformCookiesToVirtualViewAsync(url.AbsoluteUri);
+						Assert.Equal(renewedExpiry, webView.Cookies.GetCookies(url)[name]?.Expires.ToUniversalTime());
+					}
+					finally
+					{
+						await store.DeleteCookieAsync(renewed);
+					}
+				});
+			});
 		}
 
 		[Fact]

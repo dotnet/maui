@@ -285,6 +285,7 @@ namespace Microsoft.Maui.Handlers
 							{
 								Secure = native.IsSecure,
 								HttpOnly = native.IsHttpOnly,
+								Expires = GetCookieExpiration(native),
 							};
 							if (native.Domain.StartsWith(".", StringComparison.Ordinal))
 								cookie.Domain = native.Domain;
@@ -312,6 +313,7 @@ namespace Microsoft.Maui.Handlers
 								continue;
 							case CookieSyncResult.TakePlatformValue:
 								cookie.Value = native!.Value;
+								cookie.Expires = nativeExpires;
 								break;
 						}
 					}
