@@ -96,6 +96,7 @@ namespace Microsoft.Maui.UnitTests
 			Assert.False(runtime.IsActive);
 
 			var second = region.Begin();
+			var started = time.GetTimestamp();
 			var endsBeforeStale = runtime.Ends;
 			Assert.True(runtime.IsActive);
 
@@ -110,15 +111,44 @@ namespace Microsoft.Maui.UnitTests
 			var nested = region.Begin();
 			region.End(nested);
 			Assert.True(runtime.IsActive);
+			Assert.Equal(TimeSpan.FromMilliseconds(4700), time.DueTime);
 
 			time.Fire();
 
+			Assert.Equal(RegionTimeout, time.GetElapsedTime(started));
 			Assert.False(runtime.IsActive);
 			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
 			Assert.Equal(2, runtime.Starts);
 
 			region.End(second);
 			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
+		}
+
+		[Fact]
+		public void EarlyCallbackWithFractionalMillisecondLeft()
+		{
+			var runtime = new FakeRuntime();
+			var time = new ManualTimeProvider();
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
+
+			var first = region.Begin();
+			time.Advance(RegionTimeout);
+			region.End(first);
+
+			var second = region.Begin();
+			// 0.25 ms before the second interaction's deadline.
+			time.Advance(RegionTimeout - TimeSpan.FromTicks(2500));
+			time.DeliverQueuedCallback();
+
+			Assert.True(runtime.IsActive);
+			Assert.Equal(TimeSpan.FromMilliseconds(1), time.DueTime);
+
+			time.Fire();
+
+			Assert.False(runtime.IsActive);
+			Assert.Equal(2, runtime.Ends);
+
+			region.End(second);
 		}
 
 		[Fact]
