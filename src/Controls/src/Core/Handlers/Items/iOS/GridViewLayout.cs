@@ -1,6 +1,5 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using CoreGraphics;
 using Foundation;
@@ -9,11 +8,6 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	internal interface IDeferredGroupSnapshotReconciler
-	{
-		void ReconcileDeferredGroups();
-	}
-
 	[Obsolete("This type is obsolete on iOS and Mac Catalyst. Use the Items2 handler implementation with UIKit.UICollectionViewLayout instead.")]
 	public class GridViewLayout : ItemsViewLayout
 	{
@@ -33,7 +27,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ConstrainTo(CollectionView.Frame.Size);
 
 				// And force the UICollectionView to reload everything with the new span
-				(CollectionView.DataSource as IDeferredGroupSnapshotReconciler)?.ReconcileDeferredGroups();
 				CollectionView.ReloadData();
 			}
 
@@ -104,8 +97,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			get
 			{
-				var (_, partialColumnItemCount, _) = GetPartialColumn(ScrollDirection);
-				if (partialColumnItemCount == 0)
+				if (!NeedsPartialColumnAdjustment())
 				{
 					return base.CollectionViewContentSize;
 				}
@@ -122,9 +114,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override UICollectionViewLayoutAttributes[] LayoutAttributesForElementsInRect(CGRect rect)
 		{
 			var layoutAttributesForRectElements = base.LayoutAttributesForElementsInRect(rect);
-			var scrollDirection = ScrollDirection;
 
-			if (scrollDirection == UICollectionViewScrollDirection.Vertical && NeedsSingleItemHorizontalAlignmentAdjustment(layoutAttributesForRectElements))
+			if (ScrollDirection == UICollectionViewScrollDirection.Vertical && NeedsSingleItemHorizontalAlignmentAdjustment(layoutAttributesForRectElements))
 			{
 				// If there's exactly one item in a vertically scrolling grid, for some reason UICollectionViewFlowLayout
 				// tries to center it. This corrects that issue.
@@ -133,7 +124,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				currentFrame.Top, currentFrame.Width, currentFrame.Height);
 				layoutAttributesForRectElements[0].Frame = newFrame;
 			}
-			else if (scrollDirection == UICollectionViewScrollDirection.Horizontal && layoutAttributesForRectElements.Length == 1)
+			else if (ScrollDirection == UICollectionViewScrollDirection.Horizontal && layoutAttributesForRectElements.Length == 1)
 			{
 				// Adjusts alignment for a single item in a horizontally scrolling grid to prevent centering the item
 				var currentFrame = layoutAttributesForRectElements[0].Frame;
@@ -142,64 +133,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				layoutAttributesForRectElements[0].Frame = newFrame;
 			}
 
-			var (itemCount, partialColumnItemCount, hasMultipleSections) = GetPartialColumn(scrollDirection);
-			if (partialColumnItemCount == 0 || layoutAttributesForRectElements.Length == itemCount)
+			if (!NeedsPartialColumnAdjustment())
 			{
 				return layoutAttributesForRectElements;
 			}
 
-			if (!hasMultipleSections && _itemsLayout.SnapPointsType == SnapPointsType.None)
+			// When we implement Groups, we'll have to iterate over all of them to adjust and this will
+			// be a lot more complicated. But until then, we only have to worry about section 0
+			var section = 0;
+
+			var itemCount = CollectionView.NumberOfItemsInSection(section);
+
+			if (layoutAttributesForRectElements.Length == itemCount)
 			{
-				return IncludePartialColumnInRect(rect, layoutAttributesForRectElements, itemCount - partialColumnItemCount, itemCount);
+				return layoutAttributesForRectElements;
 			}
 
-			// Keep the original result for multiple sections and snapping, which can use offscreen entries.
 			var layoutAttributesForAllCells = new UICollectionViewLayoutAttributes[itemCount];
 
 			layoutAttributesForRectElements.CopyTo(layoutAttributesForAllCells, 0);
 
 			for (int i = layoutAttributesForRectElements.Length; i < layoutAttributesForAllCells.Length; i++)
 			{
-				layoutAttributesForAllCells[i] = LayoutAttributesForItem(NSIndexPath.FromItemSection(i, 0));
+				layoutAttributesForAllCells[i] = LayoutAttributesForItem(NSIndexPath.FromItemSection(i, section));
 			}
 
 			return layoutAttributesForAllCells;
-		}
-
-		UICollectionViewLayoutAttributes[] IncludePartialColumnInRect(CGRect rect, UICollectionViewLayoutAttributes[] attributesInRect, nint firstItem, nint itemCount)
-		{
-			List<UICollectionViewLayoutAttributes> missing = null;
-			for (var item = firstItem; item < itemCount; item++)
-			{
-				var attributes = LayoutAttributesForItem(NSIndexPath.FromItemSection(item, 0));
-				if (attributes != null && rect.IntersectsWith(attributes.Frame) && !ContainsCell(attributesInRect, item))
-				{
-					(missing ??= new()).Add(attributes);
-				}
-			}
-
-			if (missing != null)
-			{
-				var existingCount = attributesInRect.Length;
-				Array.Resize(ref attributesInRect, existingCount + missing.Count);
-				missing.CopyTo(attributesInRect, existingCount);
-			}
-
-			return attributesInRect;
-		}
-
-		static bool ContainsCell(UICollectionViewLayoutAttributes[] attributesInRect, nint item)
-		{
-			foreach (var attributes in attributesInRect)
-			{
-				// Supplementary elements may have the same index path as a cell.
-				if (attributes.RepresentedElementCategory == UICollectionElementCategory.Cell && attributes.IndexPath.Item == item)
-				{
-					return true;
-				}
-			}
-
-			return false;
 		}
 
 		public override UICollectionViewLayoutInvalidationContext GetInvalidationContext(UICollectionViewLayoutAttributes preferredAttributes, UICollectionViewLayoutAttributes originalAttributes)
@@ -297,21 +256,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		(nint ItemCount, nint PartialColumnItemCount, bool HasMultipleSections) GetPartialColumn(UICollectionViewScrollDirection scrollDirection)
+		bool NeedsPartialColumnAdjustment(int section = 0)
 		{
-			if (scrollDirection != UICollectionViewScrollDirection.Horizontal || EstimatedItemSize.IsEmpty)
-				return default;
+			if (ScrollDirection == UICollectionViewScrollDirection.Vertical)
+			{
+				// The bug only occurs with Horizontal scrolling
+				return false;
+			}
 
-			var collectionView = CollectionView;
-			var sectionCount = collectionView.NumberOfSections();
-			if (sectionCount == 0)
-				return default;
+			if (CollectionView.NumberOfSections() == 0)
+			{
+				// And it only happens if there are items
+				return false;
+			}
 
-			var itemCount = collectionView.NumberOfItemsInSection(0);
-			var span = _itemsLayout.Span;
+			if (EstimatedItemSize.IsEmpty)
+			{
+				// The bug only occurs when using Autolayout; with a set ItemSize, we don't have to worry about it
+				return false;
+			}
 
-			// A single partial column does not need the workaround.
-			return itemCount < span ? default : (itemCount, itemCount % span, sectionCount > 1);
+			if (CollectionView.NumberOfSections() == 0)
+				return false;
+
+			var itemCount = CollectionView.NumberOfItemsInSection(section);
+
+			if (itemCount < _itemsLayout.Span)
+			{
+				// If there is just one partial column, no problem; UICollectionViewFlowLayout gets it right
+				return false;
+			}
+
+			if (itemCount % _itemsLayout.Span == 0)
+			{
+				// All of the columns are full; the bug only occurs when we have a partial column
+				return false;
+			}
+
+			return true;
 		}
 
 		static nfloat ReduceSpacingToFitIfNeeded(nfloat available, nfloat requestedSpacing, int span)

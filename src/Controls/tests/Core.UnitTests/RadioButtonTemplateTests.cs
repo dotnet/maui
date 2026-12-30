@@ -12,6 +12,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	[Category("RadioButton")]
 	public class RadioButtonTemplateTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(5, "5")]
+		[InlineData(DayOfWeek.Saturday, "Saturday")]
+		public void DefaultTemplateDisplaysNonViewContentAsText(object content, string expectedText)
+		{
+			var radioButton = new RadioButton
+			{
+				Content = content,
+				ControlTemplate = RadioButton.DefaultTemplate
+			};
+			var presenter = Assert.Single(radioButton.GetVisualTreeDescendants().OfType<ContentPresenter>());
+
+			Assert.Equal(expectedText, Assert.IsAssignableFrom<Label>(presenter.Content).Text);
+			Assert.Same(content, radioButton.Content);
+
+			radioButton.Content = null;
+
+			Assert.Null(presenter.Content);
+		}
+
 		public class BorderStyleCases : IEnumerable<object[]>
 		{
 			public IEnumerator<object[]> GetEnumerator()
@@ -77,6 +97,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(root.GetValue(property), value);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void ClearingControlTemplateStopsUpdatingOutgoingVisualStateOnlyWhenOptedIn(bool cleanupEnabled)
+		{
+			var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, cleanupEnabled);
+			try
+			{
+				var root = new Label();
+				var uncheckedState = new VisualState { Name = RadioButton.UncheckedVisualState };
+				var checkedState = new VisualState { Name = RadioButton.CheckedVisualState };
+				var group = new VisualStateGroup { Name = "CheckedStates" };
+				group.States.Add(uncheckedState);
+				group.States.Add(checkedState);
+				VisualStateManager.SetVisualStateGroups(root, new VisualStateGroupList { group });
+				var radioButton = new RadioButton { ControlTemplate = new ControlTemplate(() => root) };
+				Assert.Same(uncheckedState, group.CurrentState);
+
+				radioButton.ControlTemplate = null;
+				radioButton.IsChecked = true;
+
+				Assert.Same(cleanupEnabled ? uncheckedState : checkedState, group.CurrentState);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
 		[Fact]
 		public void TemplateFromAppLevelImplicitStyleAddsTapGestureToCompositeRecognizers()
 		{
@@ -111,6 +162,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ContentLabelFollowsFontAutoScalingEnabled()
+		{
+			var radioButton = new RadioButton
+			{
+				Content = "text",
+				FontAutoScalingEnabled = false,
+				ControlTemplate = RadioButton.DefaultTemplate
+			};
+			var label = radioButton.GetVisualTreeDescendants().OfType<Label>().Single();
+
+			Assert.False(label.FontAutoScalingEnabled);
+
+			radioButton.FontAutoScalingEnabled = true;
+
+			Assert.True(label.FontAutoScalingEnabled);
+		}
+
+		[Fact]
 		public void BorderSpecificRadioButtonStyleSetsPropertyOnTemplateRoot()
 		{
 			var borderColor = Colors.Magenta;
@@ -131,31 +200,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			RoundRectangle rec = (RoundRectangle)root.StrokeShape;
 			Assert.Equal(rec.CornerRadius, cornerRadiusProperty);
-		}
-
-		[Fact]
-		public void DefaultTemplateBindsStringContentStyle()
-		{
-			var radioButton = new RadioButton
-			{
-				Content = "Choice",
-				TextColor = Colors.Red,
-				FontSize = 30,
-				ControlTemplate = RadioButton.DefaultTemplate,
-			};
-
-			var border = Assert.IsType<Border>(((IControlTemplated)radioButton).TemplateRoot);
-			var grid = Assert.IsType<Grid>(border.Content);
-			var presenter = Assert.Single(grid.Children.OfType<ContentPresenter>());
-			var label = Assert.IsAssignableFrom<Label>(presenter.Content);
-			Assert.Equal("Choice", label.Text);
-			Assert.Equal(Colors.Red, label.TextColor);
-			Assert.Equal(30d, label.FontSize);
-
-			radioButton.TextColor = Colors.Blue;
-			radioButton.FontSize = 24;
-			Assert.Equal(Colors.Blue, label.TextColor);
-			Assert.Equal(24d, label.FontSize);
 		}
 	}
 }

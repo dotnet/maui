@@ -56,6 +56,7 @@ public partial class DynamicFlexLayoutControlPage : ContentPage
 	{
 		return new Label
 		{
+			AutomationId = $"FlexLabel{index}",
 			Text = $"Label {index}",
 			FontSize = 18,
 			Padding = new Thickness(10),
