@@ -2365,6 +2365,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InitiallyHiddenCollectionViewDisplaysItemsAddedBeforeItsParentIsShown()
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var hiddenParent = new Grid { IsVisible = false, Children = { collectionView } };
+			var host = new Grid
+			{
+				RowDefinitions = { new RowDefinition { Height = GridLength.Auto } },
+				Children = { hiddenParent }
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+				var nativeView = handler.Controller.CollectionView;
+				Assert.True(nativeView.Hidden);
+
+				const string item = "Loaded while hidden";
+				items.Add(item);
+				hiddenParent.IsVisible = true;
+
+				var firstRow = NSIndexPath.FromItemSection(0, 0);
+				await AssertEventually(() =>
+					!nativeView.Hidden &&
+					nativeView.CellForItem(firstRow) is TemplatedCell2 cell &&
+					cell.PlatformHandler?.PlatformView is UILabel { Hidden: false, Text: item } label &&
+					label.Window is not null && !label.Bounds.IsEmpty);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

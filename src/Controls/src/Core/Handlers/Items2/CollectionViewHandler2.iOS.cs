@@ -98,15 +98,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		static void MapEffectiveVisibility(CollectionViewHandler2 handler, CollectionView itemsView)
 		{
+			Items.MauiCollectionView collectionViewToRelayout = null;
 			if (itemsView is not null && ((IView)itemsView).Visibility == Visibility.Visible &&
 				handler.Controller is { CollectionView: Items.MauiCollectionView { Hidden: true } collectionView } controller)
 			{
 				// Reload replaces pending cell reconfiguration against the old item count.
 				collectionView.NeedsCellLayout = false;
-				controller.ReloadData();
+				controller.ReloadDataForVisibility();
+				collectionViewToRelayout = collectionView;
 			}
 
 			ItemsViewMapper.UpdateProperty(handler, itemsView, nameof(IView.Visibility));
+
+			// The collection can still have the layout of its empty, collapsed state.
+			if (collectionViewToRelayout is { Hidden: false } &&
+				ReferenceEquals(handler.VirtualView, itemsView) &&
+				ReferenceEquals(handler.PlatformView, collectionViewToRelayout))
+			{
+				collectionViewToRelayout.CollectionViewLayout.InvalidateLayout();
+			}
 		}
 
 		public static void MapCanReorderItems(CollectionViewHandler2 handler, ReorderableItemsView itemsView)

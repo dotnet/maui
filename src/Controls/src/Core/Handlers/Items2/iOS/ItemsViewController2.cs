@@ -395,6 +395,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView.ReloadData();
 		}
 
+		internal void ReloadDataForVisibility()
+		{
+			ReloadData();
+			// UIKit can defer data-source callbacks while the collection has zero bounds.
+			CheckForEmptySource();
+		}
+
 		internal void DisposeItemsSource()
 		{
 			ItemsSource?.Dispose();
