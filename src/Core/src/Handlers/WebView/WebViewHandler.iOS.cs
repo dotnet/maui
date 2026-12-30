@@ -289,7 +289,7 @@ namespace Microsoft.Maui.Handlers
 								HttpOnly = native.IsHttpOnly,
 								Expires = GetCookieExpiration(native),
 							};
-							if (native.Domain.StartsWith('.'))
+							if (native.Domain.Length > 0 && native.Domain[0] == '.')
 								cookie.Domain = native.Domain;
 							container.Add(uri, cookie);
 						}
