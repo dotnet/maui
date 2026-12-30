@@ -14,9 +14,7 @@ namespace Microsoft.Maui.Platform
 
 		public static MeasureSpecMode GetMode(this int measureSpec)
 		{
-			// Same as MeasureSpec.getMode, without a JNI call
-			const int modeMask = 0x3 << 30;
-			return (MeasureSpecMode)(measureSpec & modeMask);
+			return MeasureSpec.GetMode(measureSpec);
 		}
 
 		public static int MakeMeasureSpec(this MeasureSpecMode mode, int size)
