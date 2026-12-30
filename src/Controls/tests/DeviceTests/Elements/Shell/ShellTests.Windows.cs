@@ -447,6 +447,8 @@ namespace Microsoft.Maui.DeviceTests
 			var tabBar = Assert.IsType<TabBar>(shell.CurrentItem);
 			var tab = Assert.IsType<Tab>(tabBar.CurrentItem);
 			var items = tab.Items;
+			var content = Assert.Single(items);
+			var page = Assert.IsType<ContentPage>(content.Content);
 			var sectionHandler = Assert.IsType<ShellSectionHandler>(tab.Handler);
 
 			var pending = new TabBar();
@@ -459,10 +461,14 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Null(tab.Parent);
 			Assert.Null(tabBar.CurrentItem);
 			Assert.Same(tab, ((IElementHandler)sectionHandler).VirtualView);
+			Assert.NotNull(page.Handler);
+			Assert.Same(tab, content.Parent);
 
 			((IElementHandler)handler).DisconnectHandler();
 
 			Assert.Null(((IElementHandler)sectionHandler).VirtualView);
+			Assert.Null(page.Handler);
+			Assert.Null(content.Parent);
 			return (new WeakReference(tab), items);
 		}
 
