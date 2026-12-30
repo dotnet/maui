@@ -1,7 +1,10 @@
 #nullable enable
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+using AndroidX.Core.View;
 using AndroidX.Lifecycle;
+using AndroidX.ViewPager2.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -9,6 +12,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -107,6 +111,173 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, first.CreationCount);
 				Assert.Equal(1, second.CreationCount);
 				Assert.Equal(0, contents[2][0].CreationCount);
+			});
+		}
+
+		[Theory(DisplayName = "42640: Cached Shell tabs receive current native window insets when visible")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WindowInsetsDoNotReachOffscreenCachedTabPages(bool animatePastCachedTab)
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+				return;
+
+			SetupBuilder();
+			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() =>
+			{
+				var result = CreateShell(animatePastCachedTab ? 5 : 3, 1);
+				// Let status-bar insets reach the pages rather than the shared toolbar.
+				Shell.SetNavBarIsVisible(result.Shell, false);
+				return result;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				await WaitForPage(contents[0][0], contents[0][0].CreatedPage!);
+				Assert.All(contents.Skip(1), section => Assert.Equal(0, section[0].CreationCount));
+
+				for (int i = 1; i < tabs.Items.Count; i++)
+				{
+					tabs.CurrentItem = tabs.Items[i];
+					var content = contents[i][0];
+					await AssertEventually(() => content.CreatedPage is not null);
+					await WaitForPage(content, content.CreatedPage!);
+				}
+
+				Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
+				foreach (var section in contents)
+					section[0].CreatedPage!.SafeAreaEdges = SafeAreaEdges.Container;
+
+				var pager = Assert.IsType<ShellItemHandler>(tabs.Handler)._viewPager!;
+				var sectionRoots = tabs.Items.Select(section =>
+					Assert.IsAssignableFrom<AView>(section.Handler!.PlatformView)).ToArray();
+				var pageRoots = contents.Select(section =>
+					Assert.IsAssignableFrom<AView>(section[0].CreatedPage!.Handler!.PlatformView)).ToArray();
+
+				async Task WaitForSettledTab(int selectedIndex)
+				{
+					var content = contents[selectedIndex][0];
+					await WaitForPage(content, content.CreatedPage!);
+					await AssertEventually(() =>
+					{
+						if (pager.CurrentItem != selectedIndex || pager.ScrollState != ViewPager2.ScrollStateIdle)
+							return false;
+
+						using var visibleRect = new global::Android.Graphics.Rect();
+						for (int i = 0; i < sectionRoots.Length; i++)
+						{
+							if (!sectionRoots[i].IsAttachedToWindow || !sectionRoots[i].IsLaidOut ||
+								!pageRoots[i].IsAttachedToWindow || !pageRoots[i].IsLaidOut ||
+								pageRoots[i].Width <= 0 || pageRoots[i].Height <= 0 ||
+								sectionRoots[i].GetGlobalVisibleRect(visibleRect) != (i == selectedIndex))
+								return false;
+						}
+						return true;
+					}, message: "Cached Shell tabs did not settle with only the selected section visible.");
+				}
+
+				await WaitForSettledTab(tabs.Items.Count - 1);
+				const int initialTopInset = 24;
+				const int latestTopInset = 48;
+				using var initialInsets = CreateStatusBarInsets(initialTopInset);
+				using var latestInsets = CreateStatusBarInsets(latestTopInset);
+				using var insetSource = new PagerInsetsSource(initialInsets);
+				var listeners = pageRoots.Select(root =>
+				{
+					var originalListener = MauiWindowInsetListener.FindListenerForView(root);
+					Assert.NotNull(originalListener);
+					var listener = new ReceivingWindowInsetsListener(originalListener);
+					ViewCompat.SetOnApplyWindowInsetsListener(root, listener);
+					return listener;
+				}).ToArray();
+				ViewCompat.SetOnApplyWindowInsetsListener(pager, insetSource);
+
+				try
+				{
+					// ViewPager2 jumps to tab 2 before animating from tab 1 to tab 5.
+					var cachedIndex = animatePastCachedTab ? 1 : 0;
+					var activeIndex = animatePastCachedTab ? 0 : 2;
+					var destinationIndex = animatePastCachedTab ? 4 : cachedIndex;
+					var cachedListener = listeners[cachedIndex];
+					var activeListener = listeners[activeIndex];
+
+					tabs.CurrentItem = tabs.Items[cachedIndex];
+					await WaitForSettledTab(cachedIndex);
+					ViewCompat.DispatchApplyWindowInsets(pager, initialInsets);
+					Assert.Equal(initialTopInset, cachedListener.LastReceivedTopInset);
+
+					tabs.CurrentItem = tabs.Items[activeIndex];
+					await WaitForSettledTab(activeIndex);
+					var counts = listeners.Select(listener => listener.InvocationCount).ToArray();
+					insetSource.Insets = latestInsets;
+					ViewCompat.DispatchApplyWindowInsets(pager, latestInsets);
+					Assert.True(activeListener.InvocationCount > counts[activeIndex]);
+					Assert.Equal(latestTopInset, activeListener.LastReceivedTopInset);
+					for (int i = 0; i < listeners.Length; i++)
+					{
+						if (i != activeIndex)
+							Assert.Equal(counts[i], listeners[i].InvocationCount);
+					}
+					Assert.Equal(initialTopInset, cachedListener.LastReceivedTopInset);
+
+					using var visibleRect = new global::Android.Graphics.Rect();
+					bool? hadLatestInsetsAtFirstDraw = null;
+					var drawObserver = pager.ViewTreeObserver;
+					Assert.NotNull(drawObserver);
+
+					void OnDraw(object? sender, EventArgs args)
+					{
+						if (hadLatestInsetsAtFirstDraw is null && pager.CurrentItem == destinationIndex &&
+							sectionRoots[cachedIndex].GetGlobalVisibleRect(visibleRect))
+						{
+							hadLatestInsetsAtFirstDraw = cachedListener.LastReceivedTopInset == latestTopInset;
+						}
+					}
+
+					if (animatePastCachedTab)
+					{
+						drawObserver.Draw += OnDraw;
+					}
+
+					// Leave delivery during navigation to Shell and the platform.
+					try
+					{
+						tabs.CurrentItem = tabs.Items[destinationIndex];
+						await WaitForSettledTab(destinationIndex);
+						if (animatePastCachedTab)
+						{
+							Assert.True(hadLatestInsetsAtFirstDraw.HasValue,
+								"The long jump did not draw the intermediate cached tab.");
+							Assert.True(hadLatestInsetsAtFirstDraw == true,
+								"The intermediate cached tab drew its first visible frame with stale insets.");
+						}
+						else
+						{
+							await AssertEventually(() => cachedListener.InvocationCount > counts[cachedIndex] &&
+								cachedListener.LastReceivedTopInset == latestTopInset, timeout: 3000,
+								message: "The reactivated cached tab did not receive the latest native window insets.");
+						}
+					}
+					finally
+					{
+						if (animatePastCachedTab)
+						{
+							drawObserver.Draw -= OnDraw;
+						}
+					}
+
+					Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
+				}
+				finally
+				{
+					ViewCompat.SetOnApplyWindowInsetsListener(pager, null);
+					for (int i = 0; i < pageRoots.Length; i++)
+					{
+						pageRoots[i].TrySetMauiWindowInsetListener(pageRoots[i].Context!);
+						listeners[i].Dispose();
+					}
+				}
 			});
 		}
 
@@ -485,6 +656,49 @@ namespace Microsoft.Maui.DeviceTests
 			}, timeout: 3000, message: "Selected Shell content did not finish native navigation.");
 			await OnLoadedAsync(page);
 			await OnFrameSetToNotEmpty(page);
+		}
+
+		sealed class ReceivingWindowInsetsListener : Java.Lang.Object, IOnApplyWindowInsetsListener
+		{
+			readonly MauiWindowInsetListener _innerListener;
+
+			public ReceivingWindowInsetsListener(MauiWindowInsetListener innerListener)
+			{
+				_innerListener = innerListener;
+			}
+
+			public int InvocationCount { get; private set; }
+			public int? LastReceivedTopInset { get; private set; }
+
+			public WindowInsetsCompat? OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets)
+			{
+				// Record delivery before the page consumes any safe-area insets.
+				if (insets is not null)
+				{
+					LastReceivedTopInset = insets.GetInsets(WindowInsetsCompat.Type.StatusBars())?.Top;
+					InvocationCount++;
+				}
+				return _innerListener.OnApplyWindowInsets(view, insets) ?? insets;
+			}
+		}
+
+		static WindowInsetsCompat CreateStatusBarInsets(int top)
+		{
+			using var builder = new WindowInsetsCompat.Builder();
+			var statusBars = WindowInsetsCompat.Type.StatusBars();
+			builder.SetInsets(statusBars, AndroidX.Core.Graphics.Insets.Of(0, top, 0, 0));
+			builder.SetVisible(statusBars, true);
+			var insets = builder.Build();
+			Assert.NotNull(insets);
+			return insets;
+		}
+
+		sealed class PagerInsetsSource(WindowInsetsCompat insets) : Java.Lang.Object, IOnApplyWindowInsetsListener
+		{
+			public WindowInsetsCompat Insets { get; set; } = insets;
+
+			// Keep the same input for platform-initiated redispatches during navigation.
+			public WindowInsetsCompat OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets) => Insets;
 		}
 
 		sealed class LazyContent : ShellContent
