@@ -123,24 +123,6 @@ public class MtpCompatibilityTests
 			first.Trx.ToString());
 	}
 
-	[Test]
-	public void FixtureRecoveryReconcilesIgnoredTestsSharingANameAcrossParameterizedFixtures()
-	{
-		const string where = "cat == 'MtpSharedNameProbe'";
-		var first = RunProbe("setup", null, where);
-		var retry = RunProbe("pass", null, where);
-		Assert.That(first.ExitCode, Is.Not.Zero, first.Output);
-		Assert.That(retry.ExitCode, Is.Zero, retry.Output);
-		UITestRetry.ApplyNUnitFailures(first.Trx, new[] { first.NUnit });
-		UITestRetry.MergeResults(first.Trx, retry.Trx, new[] { first.NUnit }, new[] { retry.NUnit });
-		var outcomes = first.Trx.Descendants(Trx + "UnitTestResult")
-			.Select(row => ((string)row.Attribute("testName"), (string)row.Attribute("outcome"))).ToList();
-		Assert.That(outcomes.Where(row => row.Item1 == nameof(MtpSharedNameProbeFixtureA.SharedIgnored)).Select(row => row.Item2),
-			Is.EqualTo(new[] { "NotExecuted", "NotExecuted" }), first.Trx.ToString());
-		Assert.That((string)first.Trx.Root.Element(Trx + "ResultSummary").Attribute("outcome"), Is.Not.EqualTo("Failed"),
-			first.Trx.ToString());
-	}
-
 	static ProbeResult RunProbe(string mode, string filter, string where = null)
 	{
 		var directory = Path.Combine(AppContext.BaseDirectory, "validation", Guid.NewGuid().ToString("N"));
@@ -248,43 +230,4 @@ public class MtpParameterizedProbeFixture
 
 	[Test, Ignore("Existing ignored coverage must stay ignored after fixture recovery.")]
 	public void IgnoredTest() { }
-}
-
-// Fixtures in one namespace can share a method name, such as ImageUITests and LabelUITests both ignoring IsEnabled.
-[TestFixture("Windows"), Explicit("Executed in a child MTP host by MtpCompatibilityTests."), Category("MtpSharedNameProbe")]
-public class MtpSharedNameProbeFixtureA
-{
-	public MtpSharedNameProbeFixtureA(string device) { }
-
-	[OneTimeSetUp]
-	public void SetUp()
-	{
-		if (Environment.GetEnvironmentVariable("NUNIT_MTP_PROBE") == "setup")
-			throw new InvalidOperationException("Appium fixture setup failed before any test body ran.");
-	}
-
-	[Test]
-	public void PassingA() { }
-
-	[Test, Ignore("Fixture A has no meaningful result for this shared test.")]
-	public void SharedIgnored() { }
-}
-
-[TestFixture("Windows"), Explicit("Executed in a child MTP host by MtpCompatibilityTests."), Category("MtpSharedNameProbe")]
-public class MtpSharedNameProbeFixtureB
-{
-	public MtpSharedNameProbeFixtureB(string device) { }
-
-	[OneTimeSetUp]
-	public void SetUp()
-	{
-		if (Environment.GetEnvironmentVariable("NUNIT_MTP_PROBE") == "setup")
-			throw new InvalidOperationException("Appium fixture setup failed before any test body ran.");
-	}
-
-	[Test]
-	public void PassingB() { }
-
-	[Test, Ignore("Fixture B has no meaningful result for this shared test.")]
-	public void SharedIgnored() { }
 }

@@ -13,7 +13,7 @@ namespace Microsoft.Maui.UnitTests
 
 		public double StrokeThickness { get; set; }
 
-		public CornerRadius CornerRadius { get; set; }
+		public int CornerRadius { get; set; }
 
 		public double CharacterSpacing { get; set; }
 
