@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using Microsoft.Maui.Handlers;
 using Xunit;
@@ -7,8 +8,8 @@ namespace Microsoft.Maui.UnitTests.Handlers
 	[Category(TestCategory.Core)]
 	public class WebViewCookieSyncStateTests
 	{
-		static Cookie Create(string value = "fresh", string domain = "127.0.0.1") =>
-			new Cookie("token", value, "/", domain);
+		static Cookie Create(string value = "fresh", string domain = "127.0.0.1", string path = "/") =>
+			new Cookie("token", value, path, domain);
 
 		[Fact]
 		public void CookieTheAppAddedAfterTheLastSyncIsKeptWhenTheWebViewDoesNotHaveItYet()
@@ -23,7 +24,7 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		public void CookieTheWebsiteRemovedIsExpiredInTheContainer()
 		{
 			var state = new WebViewCookieSyncState();
-			state.Record("127.0.0.1", "token", "fresh");
+			state.Record("127.0.0.1", "/", "token", "fresh");
 
 			Assert.Equal(CookieSyncResult.Expire, state.ResolveContainerCookie(Create(), existsOnPlatform: false));
 		}
@@ -32,7 +33,7 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		public void CookieTheAppChangedKeepsItsValueAndIsPushedToTheWebView()
 		{
 			var state = new WebViewCookieSyncState();
-			state.Record("127.0.0.1", "token", "old");
+			state.Record("127.0.0.1", "/", "token", "old");
 			var cookie = Create("new");
 
 			Assert.Equal(CookieSyncResult.Keep, state.ResolveContainerCookie(cookie, existsOnPlatform: true));
@@ -40,10 +41,21 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void CookieTheAppChangedIsNotExpiredWhenTheWebsiteRemovedTheOldValue()
+		{
+			var state = new WebViewCookieSyncState();
+			state.Record("127.0.0.1", "/", "token", "old");
+			var cookie = Create("new");
+
+			Assert.Equal(CookieSyncResult.Keep, state.ResolveContainerCookie(cookie, existsOnPlatform: false));
+			Assert.True(state.ShouldPushToPlatform(cookie, platformValue: null));
+		}
+
+		[Fact]
 		public void CookieTheWebsiteRenewedTakesTheWebViewValueAndIsNotPushedBack()
 		{
 			var state = new WebViewCookieSyncState();
-			state.Record("127.0.0.1", "token", "old");
+			state.Record("127.0.0.1", "/", "token", "old");
 			var cookie = Create("old");
 
 			Assert.Equal(CookieSyncResult.TakePlatformValue, state.ResolveContainerCookie(cookie, existsOnPlatform: true));
@@ -54,25 +66,62 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		public void OnlyCookiesSyncedBeforeAreDeletedFromTheWebView()
 		{
 			var state = new WebViewCookieSyncState();
-			state.Record("127.0.0.1", "token", "fresh");
+			state.Record("127.0.0.1", "/", "token", "fresh");
 
-			Assert.True(state.ShouldDeleteFromPlatform("127.0.0.1", "token"));
-			Assert.False(state.ShouldDeleteFromPlatform("127.0.0.1", "session"));
+			Assert.True(state.WasSynced("127.0.0.1", "/", "token"));
+			Assert.False(state.WasSynced("127.0.0.1", "/", "session"));
 
-			state.Forget("127.0.0.1", "token");
-			Assert.False(state.ShouldDeleteFromPlatform("127.0.0.1", "token"));
+			state.Forget("127.0.0.1", "/", "token");
+			Assert.False(state.WasSynced("127.0.0.1", "/", "token"));
 		}
 
 		[Fact]
-		public void CookiesAreRememberedByTheirOwnDomainAndName()
+		public void SameNameCookiesKeepSeparateBaselinesByDomainAndPath()
 		{
 			var state = new WebViewCookieSyncState();
-			state.Record(".Example.com", "token", "shared");
+			state.Record(".Example.com", "/", "token", "root");
+			state.Record(".Example.com", "/account", "token", "account");
 
-			Assert.True(state.WasSynced("example.com", "token"));
-			Assert.False(state.WasSynced("www.example.com", "token"));
-			Assert.False(state.AppChanged(Create("shared", "example.com")));
-			Assert.True(state.AppChanged(Create("other", "example.com")));
+			Assert.False(state.AppChanged(Create("root", "example.com")));
+			Assert.False(state.AppChanged(Create("account", "example.com", "/account")));
+			Assert.True(state.AppChanged(Create("account", "example.com", "/public")));
+			Assert.True(state.AppChanged(Create("account", "www.example.com", "/account")));
+			var cookie = Create("account", "example.com", "/account");
+			Assert.True(WebViewCookieSyncState.MatchesIdentity(cookie, ".Example.com", "/account", "token"));
+			Assert.False(WebViewCookieSyncState.MatchesIdentity(cookie, ".Example.com", "/", "token"));
+			Assert.False(WebViewCookieSyncState.MatchesIdentity(cookie, "www.example.com", "/account", "token"));
+		}
+
+		[Theory]
+		[InlineData("https://example.com/public", ".example.com", false, false)]
+		[InlineData("https://example.com/accounting", ".example.com", false, false)]
+		[InlineData("https://example.com/account", ".example.com", false, true)]
+		[InlineData("https://www.example.com/account/status", ".example.com", false, true)]
+		[InlineData("https://www.example.com/account/status", "example.com", false, false)]
+		[InlineData("https://notexample.com/account", ".example.com", false, false)]
+		[InlineData("http://example.com/account", ".example.com", true, false)]
+		public void ScopedPlatformCookiesOnlyApplyToMatchingRequests(string url, string domain, bool secure, bool applies)
+		{
+			Assert.Equal(applies, WebViewCookieSyncState.AppliesToUri(new Uri(url), domain, "/account", secure));
+		}
+
+		[Fact]
+		public void ReplacingContainerRebasesValuesWithoutForgettingRemovableCookies()
+		{
+			var state = new WebViewCookieSyncState();
+			var original = new CookieContainer();
+			var replacement = new CookieContainer();
+			var cookie = Create("old");
+			state.UseContainer(original);
+			state.Record(cookie.Domain, cookie.Path, cookie.Name, cookie.Value);
+
+			state.UseContainer(original);
+			Assert.False(state.ShouldPushToPlatform(cookie, platformValue: "renewed"));
+
+			state.UseContainer(replacement);
+			Assert.Equal(CookieSyncResult.Keep, state.ResolveContainerCookie(cookie, existsOnPlatform: true));
+			Assert.True(state.ShouldPushToPlatform(cookie, platformValue: "renewed"));
+			Assert.True(state.WasSynced(cookie.Domain, cookie.Path, cookie.Name));
 		}
 	}
 }
