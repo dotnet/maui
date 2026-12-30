@@ -113,9 +113,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// The collection can still have the layout of its empty, collapsed state.
 			if (collectionViewToRelayout is { Hidden: false } &&
 				ReferenceEquals(handler.VirtualView, itemsView) &&
-				ReferenceEquals(handler.PlatformView, collectionViewToRelayout))
+				ReferenceEquals(handler.Controller?.CollectionView, collectionViewToRelayout))
 			{
 				collectionViewToRelayout.CollectionViewLayout.InvalidateLayout();
+				collectionViewToRelayout.SetNeedsLayout();
+				if (!collectionViewToRelayout.Bounds.IsEmpty)
+				{
+					collectionViewToRelayout.LayoutIfNeeded();
+				}
 			}
 		}
 

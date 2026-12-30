@@ -2400,11 +2400,13 @@ namespace Microsoft.Maui.DeviceTests
 				hiddenParent.IsVisible = true;
 
 				var firstRow = NSIndexPath.FromItemSection(0, 0);
+				Assert.False(nativeView.Hidden);
 				await AssertEventually(() =>
-					!nativeView.Hidden &&
 					nativeView.CellForItem(firstRow) is TemplatedCell2 cell &&
 					cell.PlatformHandler?.PlatformView is UILabel { Hidden: false, Text: item } label &&
-					label.Window is not null && !label.Bounds.IsEmpty);
+					label.Window is not null && !label.Bounds.IsEmpty,
+					message: "The item added while hidden should be laid out and visible after revealing the parent.");
+				Assert.Equal(1, (int)nativeView.NumberOfItemsInSection(0));
 			});
 		}
 
@@ -2417,8 +2419,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			var items = new ObservableCollection<ResizableItem>(Enumerable.Range(0, 12).Select(_ => new ResizableItem()));
 			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
-			var host = new Grid { collectionView };
-			VisualElement visibilityTarget = hideAncestor ? host : collectionView;
+			var panel = new Grid { collectionView };
+			var host = new Grid { panel };
+			VisualElement visibilityTarget = hideAncestor ? panel : collectionView;
 			var nextItem = items[2];
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
@@ -2431,17 +2434,29 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(12, (int)nativeView.NumberOfItemsInSection(0));
 
 				var cell = Assert.IsType<TemplatedCell2>(nativeView.CellForItem(secondRow));
-				visibilityTarget.IsVisible = false;
-				Assert.True(nativeView.Hidden);
+				// Hiding an ancestor also changes the effective visibility of the template.
+				// Queue its resize while it is still attached to the native collection.
+				if (hideAncestor)
+				{
+					items[1].Size = 40;
+					Assert.True(cell.MeasureInvalidated, "The resize must invalidate the realized cell.");
+					Assert.True(nativeView.NeedsCellLayout, "The resize must queue native cell layout.");
+				}
 
-				items[1].Size = 40;
+				visibilityTarget.IsVisible = false;
+				Assert.True(nativeView.Hidden, "The native collection must be hidden before removing the item.");
+
+				if (!hideAncestor)
+				{
+					items[1].Size = 40;
+					Assert.True(cell.MeasureInvalidated, "The resize must invalidate the realized cell.");
+				}
 				items.RemoveAt(1);
-				Assert.True(cell.MeasureInvalidated);
-				Assert.True(nativeView.NeedsCellLayout);
+				Assert.True(nativeView.NeedsCellLayout, "The hidden collection must still have pending cell layout after the removal.");
 
 				// Exercise the controller's layout callback before showing the list can reload it.
 				controller.ViewWillLayoutSubviews();
-				Assert.True(nativeView.NeedsCellLayout);
+				Assert.True(nativeView.NeedsCellLayout, "Layout must not consume the pending resize while the native item count is stale.");
 
 				visibilityTarget.IsVisible = true;
 				Assert.False(nativeView.Hidden);
