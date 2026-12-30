@@ -98,14 +98,12 @@ public partial class TimePickerHandler2 : ViewHandler<ITimePicker, MauiMaterialT
     {
         if (args is FocusRequest request)
         {
-            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.FocusInput(request);
         }
     }
 
     public static void MapUnfocus(TimePickerHandler2 handler, ITimePicker picker, object? args)
     {
-        ViewHandler.RememberForFocusTracking(handler);
         handler.PlatformView?.ClearInputFocus();
     }
 
@@ -292,8 +290,9 @@ public partial class TimePickerHandler2 : ViewHandler<ITimePicker, MauiMaterialT
         _isUpdatingIsOpen = false;
     }
 
-    bool Use24HourView => VirtualView is not null && (DateFormat.Is24HourFormat(PlatformView?.Context)
-            && VirtualView.Format == "t" || VirtualView.Format == "HH:mm");
+    bool Use24HourView => VirtualView is not null && (VirtualView.Format == "t"
+        ? DateFormat.Is24HourFormat(PlatformView?.Context)
+        : TimePickerHandler.IsCustom24HourFormat(VirtualView.Format));
 }
 
 public class MaterialTimePickerPositiveButtonClickListener : Java.Lang.Object, View.IOnClickListener

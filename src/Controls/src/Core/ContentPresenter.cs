@@ -15,7 +15,8 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentPresenter), null, propertyChanged: OnContentChanged);
+		public static BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(View),
+			typeof(ContentPresenter), null, propertyChanged: OnContentChanged);
 
 		/// <summary>
 		/// Creates a new empty <see cref="ContentPresenter"/> with default values.
@@ -31,7 +32,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="CascadeInputTransparent"/>.</summary>
-		[BindableProperty<bool>]
 		public new static readonly BindableProperty CascadeInputTransparentProperty = InputTransparentContainerElement.CascadeInputTransparentProperty;
 
 		/// <summary>
@@ -45,8 +45,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public new bool CascadeInputTransparent
 		{
-			get => GetValue((BindableProperty<bool>)InputTransparentContainerElement.CascadeInputTransparentProperty);
-			set => SetValue((BindableProperty<bool>)InputTransparentContainerElement.CascadeInputTransparentProperty, value);
+			get => (bool)GetValue(InputTransparentContainerElement.CascadeInputTransparentProperty);
+			set => SetValue(InputTransparentContainerElement.CascadeInputTransparentProperty, value);
 		}
 
 		/// <summary>
@@ -54,37 +54,24 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public View Content
 		{
-			get
-			{
-				// The shipped field is writable and may contain a legacy BindableProperty.
-				var property = ContentProperty;
-				return property is BindableProperty<View> typedProperty ? GetValue(typedProperty) : (View)GetValue(property);
-			}
-			set
-			{
-				var property = ContentProperty;
-				if (property is BindableProperty<View> typedProperty)
-					SetValue(typedProperty, value);
-				else
-					SetValue(property, value);
-			}
+			get { return (View)GetValue(ContentProperty); }
+			set { SetValue(ContentProperty, value); }
 		}
 
 		object IContentView.Content => Content;
 
 		IView IContentView.PresentedContent => Content;
 
-		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
-		[BindableProperty<Thickness>]
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
 
 		/// <inheritdoc cref="IPaddingElement.Padding"/>
 		public new Thickness Padding
 		{
-			get => GetValue((BindableProperty<Thickness>)PaddingProperty);
-			set => SetValue((BindableProperty<Thickness>)PaddingProperty, value);
+			get => (Thickness)GetValue(PaddingProperty);
+			set => SetValue(PaddingProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default(Thickness);
@@ -126,10 +113,24 @@ namespace Microsoft.Maui.Controls
 
 			var oldView = (View)oldValue;
 			var newView = (View)newValue;
+			var owner = TemplateUtilities.DisconnectRemovedViewsEnabled && oldView?.RealParent == self
+				? oldView.ParentOverride
+				: null;
+
 			if (oldView is not null)
 			{
 				self.RemoveLogicalChild(oldView);
 				oldView.ParentOverride = null;
+			}
+
+			if (owner is IContentView templatedParent)
+			{
+				// Only the owner's actual view can be reused by its next template.
+				var ownerContent = owner is RadioButton radioButton ? radioButton.Content : templatedParent.Content;
+				if (ReferenceEquals(ownerContent, oldView))
+					TemplateUtilities.PreserveRemovedContent(owner, oldView);
+				else
+					TemplateUtilities.DisconnectRemovedView(oldView);
 			}
 
 			if (newView is not null)
