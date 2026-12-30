@@ -39,7 +39,7 @@
     </ItemGroup>
 
     <!-- Local build outside of Azure Pipeline -->
-    <PropertyGroup Condition="'$(SYSTEM_ACCESSTOKEN)' == ''">
+    <PropertyGroup Condition="'$(TF_BUILD)' != 'True'">
         <RepoRoot Condition="'$(RepoRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../'))</RepoRoot>
         <ScenariosDir>$(RepoRoot)artifacts/bin/</ScenariosDir>
         <HelixTargetQueues Condition="'$(HelixTargetQueues)' == ''">
@@ -49,7 +49,7 @@
         <HelixBuild>t001</HelixBuild>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(SYSTEM_ACCESSTOKEN)' != ''">
+    <PropertyGroup Condition="'$(TF_BUILD)' == 'True'">
         <RepoRoot Condition="'$(RepoRoot)' == ''">$(BUILD_SOURCESDIRECTORY)/</RepoRoot>
         <ScenariosDir>$(BUILD_SOURCESDIRECTORY)/artifacts/bin/</ScenariosDir>
        
