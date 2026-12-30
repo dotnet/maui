@@ -112,6 +112,8 @@ if ($Platform -eq "android") {
     # APK makes it self-contained so any install/relaunch works — this is exactly what the
     # main maui-pr-uitests pipeline does (eng/devices/android.cake:168,329).
     $buildArgs = @($ProjectPath, "-f", $TargetFramework, "-c", $Configuration, "-t:Run", "-p:EmbedAssembliesIntoApk=true") + $hostAppBuildProps
+    $buildArgs += "-p:AdbTarget=-s $DeviceUdid"
+    $adbTargetArgs = @("-s", $DeviceUdid)
     if ($Rebuild) {
         $buildArgs += "--no-incremental"
     }
@@ -127,11 +129,11 @@ if ($Platform -eq "android") {
             Write-Warn "Retrying build/deploy (attempt $attempt of $maxAttempts)..."
             
             # Uninstall any MAUI test packages to clear bad state
-            $installedPkg = & adb shell pm list packages 2>$null | Select-String "maui" | ForEach-Object { ($_ -replace "package:", "").Trim() }
+            $installedPkg = & adb @adbTargetArgs shell pm list packages 2>$null | Select-String "maui" | ForEach-Object { ($_ -replace "package:", "").Trim() }
             if ($installedPkg) {
                 foreach ($pkg in $installedPkg) {
                     Write-Info "Uninstalling $pkg before retry..."
-                    & adb uninstall $pkg 2>$null
+                    & adb @adbTargetArgs uninstall $pkg 2>$null
                 }
             }
             
@@ -144,13 +146,13 @@ if ($Platform -eq "android") {
             
             # Wait for device and verify emulator is fully responsive
             Write-Info "Waiting for device to be fully ready..."
-            & adb wait-for-device
+            & adb @adbTargetArgs wait-for-device
             Start-Sleep -Seconds 5
             
             # Verify package manager is responsive before retrying build
             $pmReady = $false
             for ($pmCheck = 1; $pmCheck -le 10; $pmCheck++) {
-                $pmOutput = & adb shell pm list packages -3 2>&1
+                $pmOutput = & adb @adbTargetArgs shell pm list packages -3 2>&1
                 if ($LASTEXITCODE -eq 0 -and $pmOutput -notmatch 'Broken pipe|error') {
                     $pmReady = $true
                     Write-Info "Package manager responsive (check $pmCheck)"
