@@ -32,11 +32,11 @@ public class Issue22469 : _IssuesUITest
 		var lineCenterOffset = lineHeight / 2;
 		var y = location.Y;
 
-		App.TapCoordinates(location.X + 10, y + lineCenterOffset);
+		App.TapElementCoordinates(location.X + 10, y + lineCenterOffset);
 
-		App.TapCoordinates(location.X + 10, y + (lineHeight * 2) + lineCenterOffset);
+		App.TapElementCoordinates(location.X + 10, y + (lineHeight * 2) + lineCenterOffset);
 
-		App.TapCoordinates(location.X + 10, y + (lineHeight * 13) + lineCenterOffset);
+		App.TapElementCoordinates(location.X + 10, y + (lineHeight * 13) + lineCenterOffset);
 
 		App.WaitForTextToBePresentInElement(kClickCountAutomationId, $"{kClickCount}{1}");
 	}

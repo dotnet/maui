@@ -7,15 +7,8 @@ namespace Microsoft.Maui
 	/// <summary>
 	/// Represents a View for selecting a text item from a list of data.
 	/// </summary>
-	public interface IPicker : IView, ITextStyle, ITextAlignment, IItemDelegate<string>, IInputBorder
+	public interface IPicker : IView, ITextStyle, ITextAlignment, IItemDelegate<string>
 	{
-		/// <summary>Gets how the picker presents its choices.</summary>
-		/// <remarks>
-		/// Menu contents use system styling. On iOS and Mac Catalyst before 17.4,
-		/// menu presentation supports user interaction but not programmatic opening.
-		/// </remarks>
-		PickerPresentationMode PresentationMode => PickerPresentationMode.Default;
-
 		/// <summary>
 		/// Gets or sets a value indicating whether the dropdown is currently open.
 		/// </summary>
@@ -26,7 +19,11 @@ namespace Microsoft.Maui
 		/// Setting this property programmatically will open or close the dropdown.
 		/// Controls may also update this property when the dropdown is opened or closed through user interaction.
 		/// </remarks>
+#if NETSTANDARD2_0
+		bool IsOpen { get; set; }
+#else
 		bool IsOpen { get => false; set { } }
+#endif
 
 		/// <summary>
 		/// Gets the list of choices.

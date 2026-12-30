@@ -11,8 +11,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		where TItemsView : SelectableItemsView
 		where TViewController : SelectableItemsViewController<TItemsView>
 	{
-		internal override bool CanSkipVisibleItems => GetType() == typeof(SelectableItemsViewDelegator<TItemsView, TViewController>);
-
 		public SelectableItemsViewDelegator(ItemsViewLayout itemsViewLayout, TViewController itemsViewController)
 			: base(itemsViewLayout, itemsViewController)
 		{
@@ -26,11 +24,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void ItemDeselected(UICollectionView collectionView, NSIndexPath indexPath)
 		{
 			ViewController?.ItemDeselected(collectionView, indexPath);
-		}
-
-		public override bool ShouldSelectItem(UICollectionView collectionView, NSIndexPath indexPath)
-		{
-			return ViewController?.ShouldSelectItemCore(indexPath) ?? false;
 		}
 	}
 }
