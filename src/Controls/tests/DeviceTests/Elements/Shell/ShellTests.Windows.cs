@@ -418,8 +418,91 @@ namespace Microsoft.Maui.DeviceTests
 
 			var (tab, items) = await RemoveDisplayedTabAndDisconnectShellAsync();
 
-			await AssertionExtensions.WaitForGC(tab);
+			try
+			{
+				await AssertionExtensions.WaitForGC(tab);
+			}
+			catch (Exception ex)
+			{
+				throw new Exception(ex.Message + "\nDIAG path from cached Items to Tab: " + DiagFindPath(items, tab.Target), ex);
+			}
 			GC.KeepAlive(items);
+		}
+
+		[Fact]
+		public async Task DiagRemovedDisplayedTabWithoutCachedItems()
+		{
+			SetupBuilder();
+
+			var (tab, _) = await RemoveDisplayedTabAndDisconnectShellAsync();
+
+			await AssertionExtensions.WaitForGC(tab);
+		}
+
+		static string DiagFindPath(object root, object target)
+		{
+			if (target is null)
+				return "(target collected)";
+
+			var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+			var visited = new HashSet<object>(ReferenceEqualityComparer.Instance) { root };
+			var queue = new Queue<(object Value, string Path, int Depth)>();
+			queue.Enqueue((root, root.GetType().Name, 0));
+			var count = 0;
+			while (queue.Count > 0 && count++ < 300000)
+			{
+				var (value, path, depth) = queue.Dequeue();
+				if (depth > 12)
+					continue;
+
+				string found = null;
+				void Visit(object child, string name)
+				{
+					if (found is not null || child is null || child is string || child is Type || child is System.Reflection.MemberInfo || child.GetType().IsPrimitive || child.GetType().IsPointer)
+						return;
+					if (ReferenceEquals(child, target))
+					{
+						found = path + "." + name;
+						return;
+					}
+					if (visited.Add(child))
+						queue.Enqueue((child, path + "." + name + "<" + child.GetType().Name + ">", depth + 1));
+				}
+
+				try
+				{
+					if (value is Array array)
+					{
+						if (array.GetType().GetElementType() is { IsPrimitive: true })
+							continue;
+						var i = 0;
+						foreach (var element in array)
+							Visit(element, "[" + i++ + "]");
+					}
+					else
+					{
+						for (var type = value.GetType(); type is not null; type = type.BaseType)
+						{
+							foreach (var field in type.GetFields(flags))
+							{
+								if (field.FieldType.IsPrimitive || field.FieldType.IsPointer || field.FieldType == typeof(IntPtr))
+									continue;
+								object child;
+								try { child = field.GetValue(value); } catch { continue; }
+								Visit(child, type.Name + "::" + field.Name);
+							}
+						}
+					}
+				}
+				catch
+				{
+				}
+
+				if (found is not null)
+					return found;
+			}
+
+			return $"(no path found; visited {visited.Count} objects)";
 		}
 
 		async Task<(WeakReference Tab, IList<ShellContent> Items)> RemoveDisplayedTabAndDisconnectShellAsync()
