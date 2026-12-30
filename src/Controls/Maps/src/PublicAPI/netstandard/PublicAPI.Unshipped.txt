@@ -1,0 +1,2 @@
+#nullable enable
+override Microsoft.Maui.Controls.Maps.Pin.OnBindingContextChanged() -> void

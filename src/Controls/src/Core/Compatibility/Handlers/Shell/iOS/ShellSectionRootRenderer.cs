@@ -100,9 +100,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
 			base.TraitCollectionDidChange(previousTraitCollection);
@@ -249,9 +246,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_renderers.Clear();
 			}
 
-			if (disposing)
+			if (disposing && _shellContext?.Shell is Shell shell)
 			{
-				_shellContext.Shell.PropertyChanged -= HandleShellPropertyChanged;
+				shell.PropertyChanged -= HandleShellPropertyChanged;
 			}
 
 			_shellContext = null;
