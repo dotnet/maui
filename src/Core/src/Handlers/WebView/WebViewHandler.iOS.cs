@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using WebKit;
 
 namespace Microsoft.Maui.Handlers
@@ -246,6 +247,9 @@ namespace Microsoft.Maui.Handlers
 			return null;
 		}
 
+		static DateTime GetCookieExpiration(NSHttpCookie? cookie) =>
+			cookie?.ExpiresDate is NSDate date ? DateTime.SpecifyKind(date.ToDateTime(), DateTimeKind.Utc) : DateTime.MinValue;
+
 		async Task SyncCookiesAsync(string url, bool readBack)
 		{
 			var uri = CreateUriForCookies(url);
@@ -297,6 +301,7 @@ namespace Microsoft.Maui.Handlers
 						continue;
 
 					var native = FindPlatformCookie(platformCookies, cookie);
+					var nativeExpires = GetCookieExpiration(native);
 					if (readBack)
 					{
 						switch (_cookieSyncState.ResolveContainerCookie(cookie, native is not null))
@@ -311,7 +316,7 @@ namespace Microsoft.Maui.Handlers
 						}
 					}
 
-					if (_cookieSyncState.ShouldPushToPlatform(cookie, native?.Value))
+					if (_cookieSyncState.ShouldPushToPlatform(cookie, native?.Value, nativeExpires))
 						cookiesToSet.Add(cookie);
 				}
 
@@ -338,8 +343,9 @@ namespace Microsoft.Maui.Handlers
 
 				foreach (var current in currentCookies)
 				{
-					if (FindContainerCookie(cookies, current) is { } match && match.Value == current.Value)
-						_cookieSyncState.Record(current.Domain, current.Path, current.Name, current.Value);
+					if (FindContainerCookie(cookies, current) is { } match &&
+						WebViewCookieSyncState.HasSameContent(match, current.Value, GetCookieExpiration(current)))
+						_cookieSyncState.Record(current.Domain, current.Path, current.Name, match.Value, match.Expires);
 				}
 			}
 			finally

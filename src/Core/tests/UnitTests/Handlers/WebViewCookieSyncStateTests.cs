@@ -51,6 +51,22 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.True(state.ShouldPushToPlatform(cookie, platformValue: null));
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void CookieTheAppRenewedWithTheSameValueIsKeptAndPushed(bool existsOnPlatform)
+		{
+			var state = new WebViewCookieSyncState();
+			var cookie = Create();
+			var oldExpiry = DateTime.UtcNow.Date.AddDays(1);
+			state.Record(cookie.Domain, cookie.Path, cookie.Name, cookie.Value, oldExpiry);
+			cookie.Expires = oldExpiry.AddDays(1);
+
+			Assert.Equal(CookieSyncResult.Keep, state.ResolveContainerCookie(cookie, existsOnPlatform));
+			Assert.True(state.ShouldPushToPlatform(cookie, existsOnPlatform ? cookie.Value : null, oldExpiry));
+			Assert.False(state.ShouldPushToPlatform(cookie, cookie.Value, cookie.Expires));
+		}
+
 		[Fact]
 		public void CookieTheWebsiteRenewedTakesTheWebViewValueAndIsNotPushedBack()
 		{

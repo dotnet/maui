@@ -7,7 +7,7 @@ namespace Microsoft.Maui.Handlers
 {
 	internal sealed class WebViewCookieSyncState
 	{
-		readonly Dictionary<(string Domain, string Path, string Name), (string Value, int ContainerVersion)> _synced = new();
+		readonly Dictionary<(string Domain, string Path, string Name), (string Value, long ExpirationTicks, int ContainerVersion)> _synced = new();
 		WeakReference<CookieContainer>? _container;
 		int _containerVersion;
 
@@ -51,18 +51,27 @@ namespace Microsoft.Maui.Handlers
 		public bool WasSynced(string? domain, string path, string name) =>
 			_synced.ContainsKey((NormalizeDomain(domain), path, name));
 
-		public void Record(string? domain, string path, string name, string value) =>
-			_synced[(NormalizeDomain(domain), path, name)] = (value, _containerVersion);
+		public void Record(string? domain, string path, string name, string value, DateTime expires = default) =>
+			_synced[(NormalizeDomain(domain), path, name)] = (value, GetExpirationTicks(expires), _containerVersion);
 
 		public void Forget(string? domain, string path, string name) =>
 			_synced.Remove((NormalizeDomain(domain), path, name));
 
 		public bool AppChanged(Cookie cookie) =>
 			!_synced.TryGetValue((NormalizeDomain(cookie.Domain), cookie.Path, cookie.Name), out var record) ||
-			record.ContainerVersion != _containerVersion || record.Value != cookie.Value;
+			record.ContainerVersion != _containerVersion || record.Value != cookie.Value ||
+			record.ExpirationTicks != GetExpirationTicks(cookie.Expires);
 
-		public bool ShouldPushToPlatform(Cookie cookie, string? platformValue) =>
-			platformValue is null || (platformValue != cookie.Value && AppChanged(cookie));
+		// Native cookie expiry can lose subsecond precision when written to the store.
+		public static bool HasSameContent(Cookie cookie, string? platformValue, DateTime platformExpires) =>
+			cookie.Value == platformValue &&
+			GetExpirationTicks(cookie.Expires) / TimeSpan.TicksPerSecond == GetExpirationTicks(platformExpires) / TimeSpan.TicksPerSecond;
+
+		static long GetExpirationTicks(DateTime date) =>
+			date == DateTime.MinValue ? 0 : date.ToUniversalTime().Ticks;
+
+		public bool ShouldPushToPlatform(Cookie cookie, string? platformValue, DateTime platformExpires = default) =>
+			platformValue is null || (!HasSameContent(cookie, platformValue, platformExpires) && AppChanged(cookie));
 
 		public CookieSyncResult ResolveContainerCookie(Cookie cookie, bool existsOnPlatform)
 		{
