@@ -120,6 +120,153 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AnimatedPopCompletesWhenModalFragmentIsDestroyedDuringExitAnimation()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(new NavigationPage(page));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
+				async handler =>
+				{
+					var fragmentManager = handler.MauiContext.GetFragmentManager();
+					await page.Navigation.PushModalAsync(new ContentPage(), animated: false);
+					var fragment = fragmentManager.Fragments.OfType<ModalNavigationManager.ModalFragment>().Single();
+
+					var pop = page.Navigation.PopModalAsync(animated: true);
+					await AssertEventually(() => fragment.View?.Animation is not null);
+
+					// Tear down after the animation-end listener completes the task but before
+					// PopModalPlatformCoreAsync resumes and attempts to dismiss the fragment.
+					var exitAnimation = fragment.View!.Animation!;
+					var fragmentRemovedDuringAnimationEnd = false;
+					exitAnimation.AnimationEnd += (_, _) =>
+					{
+						if (fragment.IsAdded)
+						{
+							fragmentManager.BeginTransaction().Remove(fragment).CommitNow();
+							fragmentRemovedDuringAnimationEnd = true;
+						}
+					};
+
+					await pop.WaitAsync(System.TimeSpan.FromSeconds(5));
+					Assert.True(fragmentRemovedDuringAnimationEnd);
+					Assert.Empty(page.Navigation.ModalStack);
+
+					var modal = new ContentPage();
+					await page.Navigation.PushModalAsync(modal, animated: true).WaitAsync(System.TimeSpan.FromSeconds(5));
+					Assert.Same(modal, await page.Navigation.PopModalAsync(animated: true).WaitAsync(System.TimeSpan.FromSeconds(5)));
+					Assert.Empty(page.Navigation.ModalStack);
+				});
+		}
+
+		[Fact]
+		public async Task AnimatedPopDismissesModalWhenFragmentManagerStateIsSavedAtExitAnimationEnd()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(new NavigationPage(page));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
+				async handler =>
+				{
+					var fragmentManager = handler.MauiContext.GetFragmentManager();
+					await page.Navigation.PushModalAsync(modal, animated: false);
+					var fragment = fragmentManager.Fragments.OfType<ModalNavigationManager.ModalFragment>().Single();
+					var parent = fragment.RequireParentFragment();
+
+					var pop = page.Navigation.PopModalAsync(animated: true);
+					await AssertEventually(() => fragment.View?.Animation is not null);
+					var exitAnimation = fragment.View!.Animation!;
+					var stateSavedWhileAdded = false;
+					exitAnimation.AnimationEnd += SaveFragmentManagerState;
+
+					try
+					{
+						Assert.Same(modal, await pop.WaitAsync(System.TimeSpan.FromSeconds(5)));
+						Assert.True(stateSavedWhileAdded);
+						Assert.Empty(page.Navigation.ModalStack);
+						await AssertEventually(() => !fragment.IsAdded);
+					}
+					finally
+					{
+						exitAnimation.AnimationEnd -= SaveFragmentManagerState;
+					}
+
+					void SaveFragmentManagerState(object sender, global::Android.Views.Animations.Animation.AnimationEndEventArgs e)
+					{
+						// Saving the test window fragment also saves its child manager without stopping the activity.
+						using var state = parent.ParentFragmentManager.SaveFragmentInstanceState(parent);
+						stateSavedWhileAdded = fragmentManager.IsStateSaved && fragment.IsAdded;
+					}
+				});
+		}
+
+		[Fact]
+		public async Task AnimatedPopCompletesWhenFragmentIsDestroyedAfterEntranceAnimationEnds()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var popStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			modal.NavigatingFrom += (_, _) => popStarted.TrySetResult(true);
+			var window = new Window(new NavigationPage(page));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
+				async handler =>
+				{
+					var fragmentManager = handler.MauiContext.GetFragmentManager();
+					var push = page.Navigation.PushModalAsync(modal, animated: true);
+					await AssertEventually(() => fragmentManager.Fragments
+						.OfType<ModalNavigationManager.ModalFragment>()
+						.Any(fragment => fragment.View?.Animation is not null));
+					var fragment = fragmentManager.Fragments.OfType<ModalNavigationManager.ModalFragment>().Single();
+
+					var fragmentRemovedDuringAnimationEnd = false;
+					fragment.View!.Animation!.AnimationEnd += (_, _) =>
+					{
+						if (fragment.IsAdded)
+						{
+							fragmentManager.BeginTransaction().Remove(fragment).CommitNow();
+							fragmentRemovedDuringAnimationEnd = true;
+						}
+					};
+
+					var pop = page.Navigation.PopModalAsync(animated: true);
+					await popStarted.Task.WaitAsync(System.TimeSpan.FromSeconds(5));
+					Assert.False(fragment.AnimationTask.IsCompleted);
+
+					await Task.WhenAll(push, pop).WaitAsync(System.TimeSpan.FromSeconds(5));
+					Assert.True(fragmentRemovedDuringAnimationEnd);
+					Assert.Empty(page.Navigation.ModalStack);
+				});
+		}
+
+		[Fact]
+		public async Task AnimatedPopCompletesWhenModalFragmentIsDestroyedBeforeExitAnimationEnds()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(new NavigationPage(page));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
+				async handler =>
+				{
+					var fragmentManager = handler.MauiContext.GetFragmentManager();
+					await page.Navigation.PushModalAsync(new ContentPage(), animated: false);
+					var fragment = fragmentManager.Fragments.OfType<ModalNavigationManager.ModalFragment>().Single();
+
+					var pop = page.Navigation.PopModalAsync(animated: true);
+					await AssertEventually(() => fragment.View?.Animation is not null);
+					fragmentManager.BeginTransaction().Remove(fragment).CommitNow();
+
+					await pop.WaitAsync(System.TimeSpan.FromSeconds(5));
+					Assert.Empty(page.Navigation.ModalStack);
+				});
+		}
+
+		[Fact]
 		public async Task ChangeModalStackWhileDeactivated()
 		{
 			SetupBuilder();
