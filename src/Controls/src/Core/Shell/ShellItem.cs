@@ -315,9 +315,14 @@ namespace Microsoft.Maui.Controls
 			if (CurrentItem == child)
 			{
 				if (ShellItemController.GetItems().Count == 0)
-					ClearValue(CurrentItemProperty, specificity: SetterSpecificity.FromHandler);
+				{
+					// This also drops the value set by the handler
+					ClearValue(CurrentItemProperty);
+				}
 				else
+				{
 					SetValueFromRenderer(CurrentItemProperty, ShellItemController.GetItems()[0]);
+				}
 			}
 		}
 

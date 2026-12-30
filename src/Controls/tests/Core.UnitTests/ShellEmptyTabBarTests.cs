@@ -31,6 +31,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void RemovingSelectedTabsClearsCurrentItem(bool addSecondTab)
+		{
+			var tab = new Tab { Items = { new ShellContent { Content = new ContentPage() } } };
+			var bar = new TabBar { Items = { tab } };
+			_ = new Shell { Items = { new ContentPage(), bar } };
+			bar.CurrentItem = tab;
+
+			if (addSecondTab)
+			{
+				var second = new Tab { Items = { new ShellContent { Content = new ContentPage() } } };
+				bar.Items.Add(second);
+				bar.Items.Remove(tab);
+				Assert.Same(second, bar.CurrentItem);
+				bar.Items.Remove(second);
+			}
+			else
+			{
+				bar.Items.Remove(tab);
+			}
+
+			Assert.Null(bar.CurrentItem);
+		}
+
+		[Fact]
+		public void RemovingSelectedContentClearsCurrentItem()
+		{
+			var content = new ShellContent { Content = new ContentPage() };
+			var tab = new Tab { Items = { content } };
+			_ = new Shell { Items = { new ContentPage(), new TabBar { Items = { tab } } } };
+			tab.CurrentItem = content;
+
+			tab.Items.Remove(content);
+
+			Assert.Null(tab.CurrentItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void SwitchingToTabBarWithoutVisibleTabsTracksOutgoingPage(bool revealTab)
 		{
 			var page = new ContentPage();
