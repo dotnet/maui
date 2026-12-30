@@ -96,7 +96,13 @@ namespace Microsoft.Maui.Platform
 			}
 
 			if (_handler?.TryGetTarget(out var handler) ?? false)
+			{
+				// The first URL navigation can precede WebView2 initialization.
+				if (handler.VirtualView?.Cookies is not null && CoreWebView2 is null)
+					await EnsureCoreWebView2Async();
+
 				await handler.SyncPlatformCookies(uri.AbsoluteUri);
+			}
 
 			try
 			{
