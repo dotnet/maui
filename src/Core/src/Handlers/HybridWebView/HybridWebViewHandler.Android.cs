@@ -74,14 +74,10 @@ namespace Microsoft.Maui.Handlers
 				{
 					webViewClient.Disconnect();
 				}
-				//if (platformView.WebChromeClient is MauiWebChromeClient webChromeClient)
-				//{
-				//	webChromeClient.Disconnect();
-				//}
 			}
 
 			platformView.SetWebViewClient(null!);
-			//platformView.SetWebChromeClient(null);
+			platformView.SetWebChromeClient(null);
 
 			platformView.StopLoading();
 			ContainerView?.RemoveFromParent();
