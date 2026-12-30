@@ -12,8 +12,10 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
-		[Fact]
-		public async Task AppCookieIsSentOnFirstLinkedRequestAndRetainedAfterNavigation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppCookieIsSentOnFirstLinkedRequestAndRetainedAfterNavigation(bool updateExistingCookie)
 		{
 			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 			using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -29,6 +31,9 @@ namespace Microsoft.Maui.DeviceTests
 				await InvokeOnMainThreadAsync(async () =>
 				{
 					var webView = new WebViewStub { Cookies = new CookieContainer() };
+					if (updateExistingCookie)
+						webView.Cookies.Add(start, new Cookie(name, "original", "/"));
+
 					await AttachAndRun(webView, async handler =>
 					{
 						var loadedStart = new TaskCompletionSource<WebNavigationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -48,6 +53,11 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Equal(WebNavigationResult.Success, await loadedStart.Task.WaitAsync(timeout.Token));
 							// Drain the first page's cookie sync before making the app change.
 							await handler.SyncPlatformCookiesAsync(start.AbsoluteUri);
+							if (updateExistingCookie)
+							{
+								var initialCookies = await handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+								Assert.Contains(initialCookies, cookie => cookie.Name == name && cookie.Value == "original");
+							}
 
 							webView.Cookies.Add(start, new Cookie(name, value, "/"));
 							await webView.EvaluateJavaScriptAsync("document.getElementById('next').click();");
