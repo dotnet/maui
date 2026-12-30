@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Android.Runtime;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -310,7 +311,7 @@ namespace Microsoft.Maui.DeviceTests
 				handler.GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
 
 				var textView = GetPlatformLabel(handler);
-				var spanned = (ISpanned)textView.TextFormatted;
+				var spanned = textView.TextFormatted.JavaCast<ISpanned>();
 				var spans = spanned.GetSpans(0, spanned.Length(), Java.Lang.Class.FromType(typeof(global::Android.Text.Style.UnderlineSpan)));
 				var covered = spans.Sum(s => spanned.GetSpanEnd(s) - spanned.GetSpanStart(s));
 				return (covered, spanned.Length());

@@ -4019,8 +4019,27 @@ namespace Microsoft.Maui.DeviceTests
 				void AssertShowsView(View view, int position, int reload)
 				{
 					var viewHolder = recyclerView.FindViewHolderForAdapterPosition(position);
-					Assert.True(viewHolder is SimpleViewHolder simpleViewHolder && simpleViewHolder.View == view,
+					Assert.True(ShowsView(viewHolder, view),
 						$"Reload {reload}: position {position} should show {((Label)view).Text}, but shows {Describe(viewHolder)}");
+				}
+
+				// CollectionView footers are hosted by a RebindableFooterViewHolder (#42382)
+				static bool ShowsView(global::AndroidX.RecyclerView.Widget.RecyclerView.ViewHolder viewHolder, View view)
+				{
+					if (viewHolder is SimpleViewHolder simpleViewHolder)
+						return simpleViewHolder.View == view;
+
+					if (viewHolder is not RebindableFooterViewHolder)
+						return false;
+
+					var platformView = view.Handler?.PlatformView as AView;
+					for (var parent = platformView?.Parent; parent is not null; parent = parent.Parent)
+					{
+						if (ReferenceEquals(parent, viewHolder.ItemView))
+							return true;
+					}
+
+					return false;
 				}
 			});
 		}
