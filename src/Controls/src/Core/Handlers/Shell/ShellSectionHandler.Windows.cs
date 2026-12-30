@@ -74,17 +74,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_navigationManager?.NavigationView != null &&
 				_navigationManager.NavigationView != view)
 			{
-				// If the old section is no longer attached to the Shell (e.g., Shell.Items.Clear()),
-				// recursively disconnect handlers on its pages to prevent memory leaks.
-				if (_shellSection?.FindParentOfType<Shell>() is null)
-				{
-					foreach (var page in _navigationManager.NavigationStack)
-					{
-						page?.DisconnectHandlers();
-					}
-				}
-				
-				_navigationManager.Disconnect(_navigationManager.NavigationView, PlatformView);
+				DisconnectNavigationManager(_navigationManager.NavigationView, PlatformView);
 
 				if (view is IStackNavigation stackNavigation)
 				{
@@ -280,6 +270,22 @@ namespace Microsoft.Maui.Controls.Handlers
 			base.ConnectHandler(platformView);
 		}
 
+		void DisconnectNavigationManager(IStackNavigation navigationView, WFrame platformView)
+		{
+			if (_navigationManager is null)
+				return;
+
+			// Shell traversal misses detached sections. Disconnect their pages so ShellSection
+			// can finish removing content waiting for PlatformEnabledChanged.
+			if (_shellSection?.FindParentOfType<Shell>() is null)
+			{
+				foreach (var page in _navigationManager.NavigationStack)
+					page?.DisconnectHandlers();
+			}
+
+			_navigationManager.Disconnect(navigationView, platformView);
+		}
+
 		protected override void DisconnectHandler(WFrame platformView)
 		{
 			if (_shellSection is IShellSectionController shellSectionController)
@@ -294,7 +300,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			UnsubscribeAllShellContent();
-			_navigationManager?.Disconnect(VirtualView, platformView);
+			DisconnectNavigationManager(VirtualView, platformView);
 			_shellSection = null;
 			_lastShell = null;
 			base.DisconnectHandler(platformView);
