@@ -3,7 +3,7 @@
 // Runs `/review run-tests` on the latest commit of PRs that are ready for review and labels them
 // `s/ready-for-autopilot-run` when the tests pass, or when AI triage (copilot-autopilot-readiness-triage)
 // shows every failure is unrelated to the PR. A new commit stops the run for the previous one.
-// Maintainers still start `/review autopilot` themselves. See .github/docs/maui-expert-autopilot.md.
+// Every verdict then starts MAUI Autopilot (startAutopilot). See .github/docs/maui-expert-autopilot.md.
 //
 // The state of each PR lives in one bot comment (the record) with hidden markers, keyed by head SHA.
 'use strict';
@@ -15,13 +15,17 @@ const MARK = '<!-- autopilot-readiness -->';
 // Body marker of a follow-up PR the gate opened for a fork PR it couldn't rebase.
 const FOLLOW_UP = /<!-- autopilot-readiness-follow-up: ([1-9][0-9]*) -->/;
 const DENIED_AUTHORS = ['simonrozsival'];
+// The gate tests these authors' PRs, but a maintainer decides whether Autopilot runs on them.
+const NO_AUTO_START_AUTHORS = ['mmitche'];
+// Development branches only: PRs into release and candidate branches are release work.
+const AUTO_START_BASES = /^(main|net[0-9]+)$/;
 const RUN_TESTS_WORKFLOW = 'copilot-review-run-tests.lock.yml';
 const TRIAGE_WORKFLOW = 'copilot-autopilot-readiness-triage.lock.yml';
 const FINAL_STATES = ['ready', 'not-ready', 'blocked-base', 'incomplete'];
 const ACTIVE_STATES = ['testing', 'triaging'];
 // Each verdict's label, so maintainers can see the outcome (and filter on it) without opening the PR.
 const LABELS = {
-  [READY_LABEL]: ['0E8A16', 'Readiness tests passed on the latest commit: a maintainer can start /review autopilot'],
+  [READY_LABEL]: ['0E8A16', 'Readiness tests passed on the latest commit: ready for /review autopilot'],
   [TESTING_LABEL]: ['C5DEF5', 'The readiness gate is running /review run-tests on the latest commit'],
   's/readiness-failed': ['B60205', 'Readiness gate: tests on the latest commit fail because of this PR'],
   's/readiness-blocked': ['FBCA04', 'Readiness gate: a break on the base branch kept the selected tests from running'],
@@ -272,6 +276,33 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     });
   };
 
+  // Why Autopilot doesn't start by itself on this PR ('' when it does).
+  const autoStartBlocked = pr => {
+    if (env.AUTO_START === 'false') return 'automatic starts are turned off';
+    if (!env.PUSH_TOKEN || !getOctokit) return 'no push token';
+    if (NO_AUTO_START_AUTHORS.includes((pr.user?.login || '').toLowerCase())) return `PRs by @${pr.user.login} are started by a maintainer`;
+    if (!AUTO_START_BASES.test(pr.base.ref)) return `PRs into ${pr.base.ref} are started by a maintainer`;
+    return '';
+  };
+
+  // Comments /review autopilot once per head after its verdict. The comment is posted as the push token's maintainer:
+  // Autopilot accepts the command only from someone with write access, and comments by GITHUB_TOKEN start no workflow.
+  // The sweep calls this again for PRs that keep a verdict, so a failed comment is retried.
+  const startAutopilot = async (number, head) => {
+    const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+    const blocked = autoStartBlocked(pr);
+    if (blocked) return core.info(`#${number}: Autopilot not started (${blocked}).`);
+    if (pr.state !== 'open' || pr.head.sha !== head) return core.info(`#${number}: Autopilot not started (closed, or a newer commit).`);
+    if (pr.labels.some(l => l.name.startsWith('s/autopilot-') || l.name === 's/conflicts-resolving')) return core.info(`#${number}: Autopilot not started (a loop owns the PR).`);
+    const comments = await listComments(number);
+    const checkedSince = comments.find(c => isBot(c) && (c.body || '').includes(MARK) && field(c.body, 'sha') === head)?.created_at;
+    const commanded = comments.some(c => /^\s*\/review\s+autopilot(\s+fix-tests)?\s*$/i.test(c.body || '')
+      && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association) && (!checkedSince || c.created_at >= checkedSince));
+    if (commanded) return core.info(`#${number}: /review autopilot was already requested for ${head.slice(0, 7)}.`);
+    await act(`#${number}: comment /review autopilot`, () => getOctokit(env.PUSH_TOKEN).rest.issues.createComment({ ...repo, issue_number: number, body: '/review autopilot' })
+      .catch(e => core.warning(`#${number}: could not start Autopilot: ${e.message}`)));
+  };
+
   const finish = async (number, pr, record, verdictName, { headline, details = '', testsUrl = '', triageUrl = '' }) => {
     const verdict = VERDICTS[verdictName];
     for (const name of [TESTING_LABEL, ...VERDICT_LABELS].filter(n => n !== verdict.label && pr.labels.some(l => l.name === n)))
@@ -279,14 +310,18 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     await act(`#${number}: add ${verdict.label}`, () => addLabel(number, verdict.label));
     const ping = verdictName === 'not-ready' ? `@${pr.user.login} ` : '';
     const icon = verdictName === 'ready-unrelated' ? '✅ ' : '❌ ';
+    const next = !autoStartBlocked(pr) ? ' MAUI Autopilot starts next.'
+      : verdictName === 'ready-unrelated' ? ' A maintainer can start `/review autopilot`.'
+      : verdictName === 'incomplete' ? ' A maintainer can start `/review autopilot`, or comment `/review readiness` to run all the tests again.' : '';
     const rows = [['Commit', `\`${pr.head.sha.slice(0, 7)}\``]];
     if (testsUrl) rows.push(['Tests', `[\`/review run-tests\` results](${testsUrl})`]);
     if (triageUrl) rows.push(['AI triage', `[two GPT-6.2 Sol passes](${triageUrl})`]);
     rows.push(['Label', `\`${verdict.label}\``]);
     await writeRecord(number, record, {
       sha: pr.head.sha, state: verdict.state, runs: record?.runs || [], attempts: record?.attempts || 0, own: !!record?.own,
-      title: verdict.title, text: `${ping}${icon}${headline}`, rows, details,
+      title: verdict.title, text: `${ping}${icon}${headline}${next}`, rows, details,
     }, { notify: true });
+    await startAutopilot(number, pr.head.sha);
   };
 
   // Results of /review run-tests for the current head: label green runs, send failures to AI triage.
@@ -302,7 +337,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (tests.results.every(r => ['PASSED', 'NOTHING TO RUN'].includes(r))) {
       const none = tests.results.every(r => r === 'NOTHING TO RUN');
       return finish(number, pr, record, 'ready-unrelated', {
-        headline: (none ? 'The AI found no UI or device tests this PR affects.' : 'Every selected test passed.') + ' A maintainer can start `/review autopilot`.',
+        headline: none ? 'The AI found no UI or device tests this PR affects.' : 'Every selected test passed.',
         testsUrl: tests.comment.html_url,
       });
     }
@@ -319,7 +354,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     // A retry would rebase the PR and run the passed suites again, holding an in-flight slot for hours.
     if (tests.results.includes('PASSED') && tests.results.every(r => ['PASSED', 'NOTHING TO RUN', 'NOT QUEUED'].includes(r)))
       return finish(number, pr, record, 'incomplete', {
-        headline: 'Every test that ran passed, but at least one suite could not be queued. A maintainer can start `/review autopilot`, or comment `/review readiness` to run all the tests again.',
+        headline: 'Every test that ran passed, but at least one suite could not be queued.',
         testsUrl: tests.comment.html_url,
       });
     return retryOrGiveUp(number, pr, record, `the test run ended as ${tests.results.join(', ')}`);
@@ -327,7 +362,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
 
   const retryOrGiveUp = async (number, pr, record, why) => {
     if (record.attempts < 1) return startRunTests(number, pr, record, record.attempts + 1);
-    return finish(number, pr, record, 'incomplete', { headline: `The readiness check stopped twice: ${why}. A maintainer can comment \`/review readiness\` to try again.` });
+    return finish(number, pr, record, 'incomplete', { headline: `The readiness check stopped twice: ${why}.` });
   };
 
   // A triage run ended without reporting a verdict (it failed or was cancelled).
@@ -337,7 +372,7 @@ module.exports = async ({ github, context, core, getOctokit }) => {
       const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: Number(record.runs[0]) }).catch(() => ({ data: null }));
       if (run && run.status !== 'completed') return;
     }
-    return finish(number, pr, record, 'incomplete', { headline: 'The AI triage of the failing tests ended without a verdict. A maintainer can comment `/review readiness` to try again.' });
+    return finish(number, pr, record, 'incomplete', { headline: 'The AI triage of the failing tests ended without a verdict.' });
   };
 
   // Autopilot has run on the PR: it runs its own tests, so the readiness gate steps aside. Stops the gate's runs,
@@ -422,7 +457,10 @@ module.exports = async ({ github, context, core, getOctokit }) => {
     if (current && !force) {
       if (current.state === 'testing') return checkTests(number, pr, current, comments);
       if (current.state === 'triaging') return checkTriage(number, pr, current);
-      if (FINAL_STATES.includes(current.state)) return core.info(`#${number}: ${current.state} on ${head.slice(0, 7)}.`);
+      if (FINAL_STATES.includes(current.state)) {
+        core.info(`#${number}: ${current.state} on ${head.slice(0, 7)}.`);
+        return startAutopilot(number, head);
+      }
     }
     if (current && force && ACTIVE_STATES.includes(current.state)) await stopPrevious(number, current, comments);
 
