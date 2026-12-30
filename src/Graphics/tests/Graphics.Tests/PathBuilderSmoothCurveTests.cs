@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Graphics.Tests
 		[InlineData("M2 3 q1 2 3 5 t4 6 5 7", 3, 11, 17, 14, 21)]
 		[InlineData("M2 3 T4 5", 1, 2, 3, 4, 5)]
 		[InlineData("M0 0 C1 1 2 2 3 3 T5 5", 2, 3, 3, 5, 5)]
-		[InlineData("M2 3 Q3 5 6 8 Z t4 5", 3, 2, 3, 6, 8)]
+		[InlineData("M2 3 Q3 5 6 8 Z t4 5", 4, 2, 3, 6, 8)]
 		public void SmoothQuadraticUsesPreviousQuadraticOrCurrentPoint(
 			string definition, int segment, float controlX, float controlY, float endX, float endY)
 		{
