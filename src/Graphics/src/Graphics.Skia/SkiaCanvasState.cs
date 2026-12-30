@@ -276,6 +276,7 @@ namespace Microsoft.Maui.Graphics.Skia
 					{
 						Color = SKColors.Black,
 						IsAntialias = true,
+						MaskFilter = _blurFilter,
 					};
 				}
 
@@ -313,7 +314,8 @@ namespace Microsoft.Maui.Graphics.Skia
 					   {
 						   Color = SKColors.White,
 						   IsStroke = false,
-						   IsAntialias = true
+						   IsAntialias = true,
+						   MaskFilter = _blurFilter
 					   });
 			}
 
@@ -332,7 +334,8 @@ namespace Microsoft.Maui.Graphics.Skia
 						StrokeWidth = 1,
 						StrokeMiter = CanvasDefaults.DefaultMiterLimit,
 						IsStroke = true,
-						IsAntialias = true
+						IsAntialias = true,
+						MaskFilter = _blurFilter
 					};
 
 					_strokePaint = paint;
