@@ -73,6 +73,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public static PropertyMapper<CollectionView, CollectionViewHandler2> Mapper = new(ItemsViewMapper)
 		{
+			[nameof(IView.Visibility)] = MapEffectiveVisibility,
 			[ReorderableItemsView.CanReorderItemsProperty.PropertyName] = MapCanReorderItems,
 			[GroupableItemsView.IsGroupedProperty.PropertyName] = MapIsGrouped,
 			[SelectableItemsView.SelectedItemProperty.PropertyName] = MapSelectedItem,
@@ -94,6 +95,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// Reorderable
 		protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
 			 => new ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout);
+
+		static void MapEffectiveVisibility(CollectionViewHandler2 handler, CollectionView itemsView)
+		{
+			if (itemsView is not null && ((IView)itemsView).Visibility == Visibility.Visible &&
+				handler.Controller is { CollectionView: Items.MauiCollectionView { Hidden: true } collectionView } controller)
+			{
+				// Reload replaces pending cell reconfiguration against the old item count.
+				collectionView.NeedsCellLayout = false;
+				controller.ReloadData();
+			}
+
+			ItemsViewMapper.UpdateProperty(handler, itemsView, nameof(IView.Visibility));
+		}
 
 		public static void MapCanReorderItems(CollectionViewHandler2 handler, ReorderableItemsView itemsView)
 		{

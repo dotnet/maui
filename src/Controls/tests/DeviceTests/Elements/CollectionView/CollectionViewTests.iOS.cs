@@ -2365,17 +2365,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task HiddenCollectionViewReloadsAfterResizingAndRemovingItem()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HiddenCollectionViewReloadsAfterResizingAndRemovingItem(bool hideAncestor)
 		{
 			SetupItemRemeasureBuilder();
 
 			var items = new ObservableCollection<ResizableItem>(Enumerable.Range(0, 12).Select(_ => new ResizableItem()));
 			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
+			var host = new Grid { collectionView };
+			VisualElement visibilityTarget = hideAncestor ? host : collectionView;
 			var nextItem = items[2];
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
 			{
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
 				var controller = handler.Controller;
 				var nativeView = Assert.IsType<MauiCollectionView>(controller.CollectionView);
 				var secondRow = NSIndexPath.FromItemSection(1, 0);
@@ -2383,7 +2388,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(12, (int)nativeView.NumberOfItemsInSection(0));
 
 				var cell = Assert.IsType<TemplatedCell2>(nativeView.CellForItem(secondRow));
-				collectionView.IsVisible = false;
+				visibilityTarget.IsVisible = false;
 				Assert.True(nativeView.Hidden);
 
 				items[1].Size = 40;
@@ -2395,8 +2400,9 @@ namespace Microsoft.Maui.DeviceTests
 				controller.ViewWillLayoutSubviews();
 				Assert.True(nativeView.NeedsCellLayout);
 
-				collectionView.IsVisible = true;
+				visibilityTarget.IsVisible = true;
 				Assert.False(nativeView.Hidden);
+				controller.ViewWillLayoutSubviews();
 				Assert.Equal(11, (int)nativeView.NumberOfItemsInSection(0));
 				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 nextCell &&
 					ReferenceEquals((nextCell.PlatformHandler?.VirtualView as Label)?.BindingContext, nextItem));

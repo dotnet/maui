@@ -881,7 +881,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal protected virtual void UpdateVisibility()
 		{
-			if (ItemsView.IsVisible)
+			if (ItemsView is not IView itemsView)
+				return;
+
+			if (itemsView.Visibility == Visibility.Visible)
 			{
 				if (CollectionView.Hidden)
 				{
