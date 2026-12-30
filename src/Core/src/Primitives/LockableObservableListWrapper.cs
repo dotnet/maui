@@ -11,11 +11,7 @@ namespace Microsoft.Maui
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public class LockableObservableListWrapper : IList<string>, ICollection<string>, INotifyCollectionChanged, INotifyPropertyChanged, IReadOnlyList<string>, IReadOnlyCollection<string>, IEnumerable<string>, IEnumerable
 	{
-		public readonly ObservableCollection<string> _list;
-
-		public LockableObservableListWrapper() => _list = new();
-
-		internal LockableObservableListWrapper(NotifyCollectionChangedEventHandler owner) => _list = new OwnedCollection(owner);
+		public readonly ObservableCollection<string> _list = new ObservableCollection<string>();
 
 		event NotifyCollectionChangedEventHandler? INotifyCollectionChanged.CollectionChanged
 		{
@@ -59,10 +55,7 @@ namespace Microsoft.Maui
 
 		public void InternalAdd(string item)
 		{
-			if (IsLocked && _list is OwnedCollection { HasBeenObserved: false } owned)
-				owned.AddUnobserved(item);
-			else
-				_list.Add(item);
+			_list.Add(item);
 		}
 
 		public void Add(string item)
@@ -73,10 +66,7 @@ namespace Microsoft.Maui
 
 		public void InternalClear()
 		{
-			if (IsLocked && _list is OwnedCollection { HasBeenObserved: false } owned)
-				owned.ClearUnobserved();
-			else
-				_list.Clear();
+			_list.Clear();
 		}
 
 		public void Clear()
@@ -141,39 +131,6 @@ namespace Microsoft.Maui
 		IEnumerator IEnumerable.GetEnumerator()
 		{
 			return ((IEnumerable)_list).GetEnumerator();
-		}
-
-		sealed class OwnedCollection : ObservableCollection<string>
-		{
-			// The owner ignores notifications while locked. Any external observer, including
-			// one attached directly to _list, opts this collection into normal notifications.
-			public bool HasBeenObserved { get; private set; }
-
-			public OwnedCollection(NotifyCollectionChangedEventHandler owner) => base.CollectionChanged += owner;
-
-			public override event NotifyCollectionChangedEventHandler? CollectionChanged
-			{
-				add
-				{
-					HasBeenObserved = true;
-					base.CollectionChanged += value;
-				}
-				remove => base.CollectionChanged -= value;
-			}
-
-			protected override event PropertyChangedEventHandler? PropertyChanged
-			{
-				add
-				{
-					HasBeenObserved = true;
-					base.PropertyChanged += value;
-				}
-				remove => base.PropertyChanged -= value;
-			}
-
-			public void AddUnobserved(string item) => Items.Add(item);
-
-			public void ClearUnobserved() => Items.Clear();
 		}
 	}
 }

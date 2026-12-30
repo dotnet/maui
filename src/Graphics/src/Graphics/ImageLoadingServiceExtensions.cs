@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Graphics
 	public static class ImageLoadingServiceExtensions
 	{
 		/// <summary>
-		/// Creates an image from a byte array, using the image header to determine the format.
+		/// Creates an image from a byte array.
 		/// </summary>
 		/// <param name="target">The image loading service.</param>
 		/// <param name="bytes">The byte array containing the image data.</param>
@@ -19,16 +19,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			using (var stream = new MemoryStream(bytes))
 			{
-				var format = bytes switch
-				{
-					[0xFF, 0xD8, 0xFF, ..] => ImageFormat.Jpeg,
-					[0x47, 0x49, 0x46, 0x38, 0x37 or 0x39, 0x61, ..] => ImageFormat.Gif,
-					[0x49, 0x49, 0x2A, 0x00, ..] or [0x4D, 0x4D, 0x00, 0x2A, ..] => ImageFormat.Tiff,
-					[0x42, 0x4D, ..] => ImageFormat.Bmp,
-					_ => ImageFormat.Png
-				};
-
-				return target.FromStream(stream, format);
+				return target.FromStream(stream);
 			}
 		}
 	}
