@@ -24,12 +24,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// </summary>
 	public partial class BlazorWebViewHandler : ViewHandler<IBlazorWebView, WKWebView>
 	{
-		private const string ScriptMessageHandlerName = "webwindowinterop";
 		private IOSWebViewManager? _webviewManager;
 		private readonly StaticContentResponseCache _staticContentResponseCache = new();
-		private WebViewScriptMessageHandler? _webViewScriptMessageHandler;
-		private bool _scriptMessageHandlerRegistered;
-		private Action<Uri, WKScriptMessage>? _dispatchScriptMessage;
 
 		internal static string AppOrigin { get; } = "app://" + BlazorWebView.AppHostAddress + "/";
 		internal static Uri AppOriginUri { get; } = new(AppOrigin);
@@ -91,9 +87,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				Configuration = config
 			});
 
-			_webViewScriptMessageHandler = new WebViewScriptMessageHandler(this);
-			config.UserContentController.AddScriptMessageHandler(_webViewScriptMessageHandler, ScriptMessageHandlerName);
-			_scriptMessageHandlerRegistered = true;
+			config.UserContentController.AddScriptMessageHandler(new WebViewScriptMessageHandler(MessageReceived), "webwindowinterop");
 			config.UserContentController.AddUserScript(new WKUserScript(
 				new NSString(BlazorInitScript), WKUserScriptInjectionTime.AtDocumentEnd, true));
 
@@ -104,27 +98,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			{
 				BackgroundColor = UIColor.Clear,
 				AutosizesSubviews = true
-			};
-
-			var weakHandler = new WeakReference<BlazorWebViewHandler>(this);
-			((IUIViewLifeCycleEvents)webview).MovedToWindow += (sender, _) =>
-			{
-				if (sender is not WKWebView movedView)
-				{
-					return;
-				}
-
-				if (weakHandler.TryGetTarget(out var handler))
-				{
-					var isConnectedAndVisible =
-						((IViewHandler)handler).VirtualView is not null &&
-						movedView.Window is not null;
-					handler.SetScriptMessageHandlerRegistration(movedView, isConnectedAndVisible);
-				}
-				else
-				{
-					movedView.Configuration.UserContentController.RemoveScriptMessageHandler(ScriptMessageHandlerName);
-				}
 			};
 
 			if (DeveloperTools.Enabled)
@@ -157,53 +130,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return webview;
 		}
 
-		private void SetScriptMessageHandlerRegistration(WKWebView platformView, bool register)
+		private void MessageReceived(Uri uri, string message)
 		{
-			if (_scriptMessageHandlerRegistered == register)
-			{
-				return;
-			}
-
-			var userContentController = platformView.Configuration.UserContentController;
-			if (register)
-			{
-				_webViewScriptMessageHandler ??= new WebViewScriptMessageHandler(this);
-				userContentController.AddScriptMessageHandler(_webViewScriptMessageHandler, ScriptMessageHandlerName);
-			}
-			else
-			{
-				userContentController.RemoveScriptMessageHandler(ScriptMessageHandlerName);
-			}
-
-			_scriptMessageHandlerRegistered = register;
-		}
-
-		private void MessageReceived(Uri uri, WKScriptMessage message)
-		{
-			var body = ((NSString)message.Body).ToString();
-			_webviewManager?.MessageReceivedInternal(uri, body);
-		}
-
-		internal static bool TryDispatchScriptMessage<TMessage>(
-			bool isMainFrame, string? protocol, string? host, string? sourceUrl, TMessage message, Action<Uri, TMessage> dispatch)
-		{
-			if (!isMainFrame ||
-				!string.Equals(protocol, AppOriginUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
-				!string.Equals(host, AppOriginUri.Host, StringComparison.OrdinalIgnoreCase) ||
-				!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
-				!AppOriginUri.IsBaseOf(sourceUri))
-			{
-				return false;
-			}
-
-			dispatch(sourceUri, message);
-			return true;
+			_webviewManager?.MessageReceivedInternal(uri, message);
 		}
 
 		/// <inheritdoc />
 		protected override void DisconnectHandler(WKWebView platformView)
 		{
-			SetScriptMessageHandlerRegistration(platformView, register: false);
+			StopWatchingWindowForDestroying();
 			DisconnectRootComponents();
 
 			platformView.StopLoading();
@@ -236,34 +171,45 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 		}
 
-		private void StartWebViewCore(IServiceProvider services, BlazorWebViewHostPage hostPage)
+		private bool RequiredStartupPropertiesSet =>
+			//_webview != null &&
+			HostPage != null &&
+			Services != null;
+
+		private void StartWebViewCoreIfPossible()
 		{
+			if (!RequiredStartupPropertiesSet ||
+				_webviewManager != null)
+			{
+				return;
+			}
 			if (PlatformView == null)
 			{
 				throw new InvalidOperationException($"Can't start {nameof(BlazorWebView)} without native web view instance.");
 			}
 
-			SetScriptMessageHandlerRegistration(PlatformView, register: true);
-
-			var contentRootDir = hostPage.ContentRoot;
-			var hostPageRelativePath = hostPage.HostPath;
+			// We assume the host page is always in the root of the content directory, because it's
+			// unclear there's any other use case. We can add more options later if so.
+			var contentRootDir = Path.GetDirectoryName(HostPage!) ?? string.Empty;
+			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, HostPage!);
 
 			Logger.CreatingFileProvider(contentRootDir, hostPageRelativePath);
 
-			var fileProvider = CreateStartupFileProvider(hostPage);
+			var fileProvider = VirtualView.CreateFileProvider(contentRootDir);
 
 			_webviewManager = new IOSWebViewManager(
 				this,
 				PlatformView,
-				services,
-				new MauiDispatcher(services.GetRequiredService<IDispatcher>()),
+				Services!,
+				new MauiDispatcher(Services!.GetRequiredService<IDispatcher>()),
 				fileProvider,
 				VirtualView.JSComponents,
 				contentRootDir,
 				hostPageRelativePath,
 				Logger);
 
-			hostPage.AddRootComponents(_webviewManager);
+			StartWatchingWindowForDestroying();
+
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			if (RootComponents != null)
@@ -305,11 +251,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private sealed class WebViewScriptMessageHandler : NSObject, IWKScriptMessageHandler
 		{
-			private readonly WeakReference<BlazorWebViewHandler> _webViewHandler;
+			private Action<Uri, string> _messageReceivedAction;
 
-			public WebViewScriptMessageHandler(BlazorWebViewHandler webViewHandler)
+			public WebViewScriptMessageHandler(Action<Uri, string> messageReceivedAction)
 			{
-				_webViewHandler = new WeakReference<BlazorWebViewHandler>(webViewHandler);
+				_messageReceivedAction = messageReceivedAction ?? throw new ArgumentNullException(nameof(messageReceivedAction));
 			}
 
 			public void DidReceiveScriptMessage(WKUserContentController userContentController, WKScriptMessage message)
@@ -318,39 +264,24 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				{
 					throw new ArgumentNullException(nameof(message));
 				}
-
-				if (!_webViewHandler.TryGetTarget(out var webViewHandler))
-				{
-					return;
-				}
-
-				var frameInfo = message.FrameInfo;
-				var isMainFrame = frameInfo.MainFrame;
-				var origin = isMainFrame ? frameInfo.SecurityOrigin : null;
-				if (!TryDispatchScriptMessage(
-					isMainFrame, origin?.Protocol, origin?.Host, isMainFrame ? frameInfo.Request.Url?.AbsoluteString : null,
-					message, webViewHandler._dispatchScriptMessage ??= webViewHandler.MessageReceived))
-				{
-					webViewHandler.Logger.LogDebug("Ignoring web message from a non-main frame or unrecognized source.");
-				}
+				_messageReceivedAction(AppOriginUri, ((NSString)message.Body).ToString());
 			}
 		}
 
 		private class SchemeHandler : NSObject, IWKUrlSchemeHandler
 		{
-			private readonly WeakReference<BlazorWebViewHandler> _webViewHandler;
+			private readonly BlazorWebViewHandler _webViewHandler;
 
 			public SchemeHandler(BlazorWebViewHandler webViewHandler)
 			{
-				_webViewHandler = new WeakReference<BlazorWebViewHandler>(webViewHandler);
+				_webViewHandler = webViewHandler;
 			}
 
 			[Export("webView:startURLSchemeTask:")]
 			[SupportedOSPlatform("ios11.0")]
 			public void StartUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask urlSchemeTask)
 			{
-				if (!_webViewHandler.TryGetTarget(out var webViewHandler) ||
-					webViewHandler is IViewHandler ivh && ivh.VirtualView is null)
+				if (_webViewHandler is null || _webViewHandler is IViewHandler ivh && ivh.VirtualView is null)
 				{
 					return;
 				}
@@ -361,17 +292,17 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					return;
 				}
 
-				var logger = webViewHandler.Logger;
+				var logger = _webViewHandler.Logger;
 
 				logger.LogDebug("Intercepting request for {Url}.", url);
 
 				// 1. First check if the app wants to modify or override the request.
-				if (WebRequestInterceptingWebView.TryInterceptResponseStream(webViewHandler, webView, urlSchemeTask, url, logger))
+				if (WebRequestInterceptingWebView.TryInterceptResponseStream(_webViewHandler, webView, urlSchemeTask, url, logger))
 				{
 					return;
 				}
 
-				if (webViewHandler._webviewManager is not { } webviewManager)
+				if (_webViewHandler._webviewManager is not { } webviewManager)
 				{
 					logger.LogDebug("Ignoring request for {Url} because the BlazorWebView has been disconnected.", url);
 					return;
@@ -379,7 +310,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 				// 2. If this is an app request, then assume the request is for a Blazor resource.
 				StaticContentCacheRequestBehavior? cacheRequestBehavior = null;
-				if (webViewHandler._staticContentResponseCache.TryGet(url, out var cachedResponse))
+				if (_webViewHandler._staticContentResponseCache.TryGet(url, out var cachedResponse))
 				{
 					cacheRequestBehavior = StaticContentResponseCachePolicy.GetRequestBehavior(
 						urlSchemeTask.Request.HttpMethod,
@@ -395,18 +326,18 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 					if (cacheRequestBehavior == StaticContentCacheRequestBehavior.Refresh)
 					{
-						webViewHandler._staticContentResponseCache.Remove(url);
+						_webViewHandler._staticContentResponseCache.Remove(url);
 					}
 				}
 
-				var responseBytes = GetResponseBytes(webViewHandler, webviewManager, url, out var contentType, statusCode: out var statusCode);
+				var responseBytes = GetResponseBytes(webviewManager, url, out var contentType, statusCode: out var statusCode);
 				if (statusCode == 200)
 				{
 					// By default local caching is disabled so that user scripts are always re-executed. Applications can
 					// opt specific resources into caching via BlazorWebView.StaticContentCacheControlProvider.
 					// The original (unstripped) URI is passed so the provider can act on query strings (e.g. img.png?v=2).
 					// See https://github.com/dotnet/maui/issues/8279
-					var cacheControl = StaticContentCacheControl.ResolveOverride(webViewHandler.VirtualView, url, contentType, logger)
+					var cacheControl = StaticContentCacheControl.ResolveOverride(_webViewHandler.VirtualView, url, contentType, logger)
 						?? StaticContentCacheControl.Default;
 
 					var cacheLifetime = default(TimeSpan);
@@ -435,7 +366,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 							responseBytes,
 							StaticContentResponseCachePolicy.GetExpiration(cacheLifetime));
 
-						webViewHandler._staticContentResponseCache.Set(response);
+						_webViewHandler._staticContentResponseCache.Set(response);
 						SendResponse(urlSchemeTask, response);
 					}
 					else
@@ -503,15 +434,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				urlSchemeTask.DidFinish();
 			}
 
-			private static byte[] GetResponseBytes(
-				BlazorWebViewHandler webViewHandler,
-				IOSWebViewManager webviewManager,
-				string? url,
-				out string contentType,
-				out int statusCode)
+			private byte[] GetResponseBytes(IOSWebViewManager webviewManager, string? url, out string contentType, out int statusCode)
 			{
 				// The typed VirtualView property throws when disconnected; use the nullable interface property.
-				if (((IViewHandler)webViewHandler).VirtualView is null || webViewHandler._webviewManager is null)
+				if (((IViewHandler)_webViewHandler).VirtualView is null || _webViewHandler._webviewManager is null)
 				{
 					statusCode = 404;
 					contentType = string.Empty;
@@ -521,7 +447,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				var allowFallbackOnHostPage = AppOriginUri.IsBaseOfPage(url);
 				url = QueryStringHelper.RemovePossibleQueryString(url);
 
-				webViewHandler.Logger.HandlingWebRequest(url);
+				_webViewHandler.Logger.HandlingWebRequest(url);
 
 				if (webviewManager.TryGetResponseContentInternal(url, allowFallbackOnHostPage, out statusCode, out var statusMessage, out var content, out var headers))
 				{
@@ -533,13 +459,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 					contentType = headers["Content-Type"];
 
-					webViewHandler.Logger.ResponseContentBeingSent(url, statusCode);
+					_webViewHandler?.Logger.ResponseContentBeingSent(url, statusCode);
 
 					return ms.ToArray();
 				}
 				else
 				{
-					webViewHandler.Logger.ResponseContentNotFound(url);
+					_webViewHandler?.Logger.ResponseContentNotFound(url);
 
 					statusCode = 404;
 					contentType = string.Empty;

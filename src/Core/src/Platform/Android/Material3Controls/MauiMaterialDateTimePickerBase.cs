@@ -194,7 +194,7 @@ public class MauiMaterialDateTimePickerBase : MauiMaterialTextInputLayout
 
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
     {
-        if (MeasureSpecExtensions.GetMode(heightMeasureSpec) == MeasureSpecMode.AtMost)
+        if (MeasureSpec.GetMode(heightMeasureSpec) == MeasureSpecMode.AtMost)
         {
             base.OnMeasure(
                 widthMeasureSpec,
