@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Handlers
 		internal const string AssetBaseUrl = "file:///android_asset/";
 
 		bool _firstRun = true;
-		readonly HashSet<string> _loadedCookies = new HashSet<string>();
+		readonly WebViewCookieSyncState _cookieSyncState = new();
 
 		internal WebNavigationEvent _eventState;
 
@@ -252,22 +252,6 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = GetCookiesFromPlatformStore(url);
-
-			if (retrieveCurrentWebCookies == null)
-				return;
-
-			foreach (Cookie cookie in cookies)
-			{
-				var platformCookie = retrieveCurrentWebCookies[cookie.Name];
-
-				if (platformCookie == null)
-					cookie.Expired = true;
-				else
-					cookie.Value = platformCookie.Value;
-			}
-
 			SyncPlatformCookies(url);
 		}
 
@@ -283,7 +267,6 @@ namespace Microsoft.Maui.Handlers
 			if (myCookieJar == null)
 				return;
 
-			InitialCookiePreloadIfNecessary(url);
 			var cookies = myCookieJar.GetCookies(uri);
 
 			if (cookies == null)
@@ -300,52 +283,40 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			cookieManager.SetAcceptCookie(true);
-			for (var i = 0; i < cookies.Count; i++)
+			_cookieSyncState.UseContainer(myCookieJar);
+			foreach (Cookie native in retrieveCurrentWebCookies)
 			{
-				var cookie = cookies[i];
-				var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
-				cookieManager.SetCookie(cookie.Domain, cookieString);
-			}
-
-			foreach (Cookie cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] != null)
+				if (cookies[native.Name] != null)
 					continue;
 
-				var cookieString = $"{cookie.Name}=; max-age=0;expires=Sun, 31 Dec 2017 00:00:00 UTC";
-				cookieManager.SetCookie(cookie.Domain, cookieString);
-			}
-		}
-
-		void InitialCookiePreloadIfNecessary(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			if (!_loadedCookies.Add(uri.Host))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies != null)
-			{
-				var existingCookies = GetCookiesFromPlatformStore(url);
-
-				if (existingCookies != null)
+				if (_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name))
 				{
-					foreach (Cookie cookie in existingCookies)
-					{
-						if (cookies[cookie.Name] == null)
-							myCookieJar.Add(cookie);
-					}
+					cookieManager.SetCookie(url, $"{native.Name}=; Max-Age=0; Path={native.Path}");
+					_cookieSyncState.Forget(native.Domain, native.Path, native.Name);
 				}
+				else
+					myCookieJar.Add(native);
+			}
+
+			foreach (Cookie cookie in myCookieJar.GetCookies(uri))
+			{
+				var native = retrieveCurrentWebCookies[cookie.Name];
+				if (!_cookieSyncState.AppChanged(cookie))
+				{
+					if (native is null)
+					{
+						cookie.Expired = true;
+						_cookieSyncState.Forget(cookie.Domain, cookie.Path, cookie.Name);
+						continue;
+					}
+					cookie.Value = native.Value;
+				}
+				else if (native?.Value != cookie.Value)
+				{
+					var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
+					cookieManager.SetCookie(cookie.Domain, cookieString);
+				}
+				_cookieSyncState.Record(cookie.Domain, cookie.Path, cookie.Name, cookie.Value, cookie.Expires);
 			}
 		}
 

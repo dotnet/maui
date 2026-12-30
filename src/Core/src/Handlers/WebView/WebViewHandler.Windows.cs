@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Handlers
 		WebNavigationResult _navigationResult;
 		WebNavigationEvent _eventState;
 		readonly WebView2Proxy _proxy = new();
-		readonly HashSet<string> _loadedCookies = new();
+		readonly WebViewCookieSyncState _cookieSyncState = new();
 
 		// Reparenting a loaded WebView2 into a WrapperView throws (https://github.com/dotnet/maui/issues/42194).
 		public override bool NeedsContainer => true;
@@ -228,22 +228,6 @@ namespace Microsoft.Maui.Handlers
 			if (uri is null)
 				return;
 
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-
-			var platformCookies = await PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(uri.AbsoluteUri);
-
-			foreach (Cookie cookie in cookies)
-			{
-				var httpCookie = platformCookies
-					.FirstOrDefault(x => x.Name == cookie.Name);
-
-				if (httpCookie is null)
-					cookie.Expired = true;
-				else
-					cookie.Value = httpCookie.Value;
-			}
-
 			await SyncPlatformCookies(url);
 		}
 
@@ -264,63 +248,56 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			await InitialCookiePreloadIfNecessary(url);
+			var manager = PlatformView.CoreWebView2.CookieManager;
+			var nativeCookies = await GetCookiesFromPlatformStore(url);
+			_cookieSyncState.UseContainer(myCookieJar);
 			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is null)
-				return;
-
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-
-			foreach (Cookie cookie in cookies)
+			foreach (var native in nativeCookies)
 			{
-				var createdCookie = PlatformView.CoreWebView2.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
-				createdCookie.IsHttpOnly = cookie.HttpOnly;
-				PlatformView.CoreWebView2.CookieManager.AddOrUpdateCookie(createdCookie);
-			}
-
-			foreach (CoreWebView2Cookie cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] is not null)
+				if (cookies.Cast<Cookie>().Any(c => WebViewCookieSyncState.MatchesIdentity(c, native.Domain, native.Path, native.Name)))
 					continue;
 
-				PlatformView.CoreWebView2.CookieManager.DeleteCookie(cookie);
-			}
-		}
-
-		async Task InitialCookiePreloadIfNecessary(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
-				return;
-
-			var uri = new Uri(url);
-
-			if (!_loadedCookies.Add(uri.Host))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is not null)
-			{
-				var existingCookies = await GetCookiesFromPlatformStore(url);
-
-				if (existingCookies.Count == 0)
-					return;
-
-				foreach (CoreWebView2Cookie cookie in existingCookies)
+				if (_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name))
 				{
-					// TODO Ideally we use cookie.ToSystemNetCookie() here, but it's not available for some reason check back later
-					if (cookies[cookie.Name] is null)
-						myCookieJar.SetCookies(uri,
-							new Cookie(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
-							{
-								Expires = DateTimeOffset.FromUnixTimeMilliseconds((long)cookie.Expires).DateTime,
-								HttpOnly = cookie.IsHttpOnly,
-								Secure = cookie.IsSecure,
-							}.ToString());
+					manager.DeleteCookie(native);
+					_cookieSyncState.Forget(native.Domain, native.Path, native.Name);
+					continue;
 				}
+
+				var cookie = new Cookie(native.Name, native.Value, native.Path, native.Domain)
+				{
+					HttpOnly = native.IsHttpOnly,
+					Secure = native.IsSecure,
+					Expires = native.IsSession ? DateTime.MinValue : DateTimeOffset.FromUnixTimeSeconds((long)native.Expires).UtcDateTime,
+				};
+				myCookieJar.Add(uri, cookie);
+			}
+
+			foreach (Cookie cookie in myCookieJar.GetCookies(uri))
+			{
+				var native = nativeCookies.FirstOrDefault(c => WebViewCookieSyncState.MatchesIdentity(cookie, c.Domain, c.Path, c.Name));
+				if (!_cookieSyncState.AppChanged(cookie))
+				{
+					if (native is null)
+					{
+						cookie.Expired = true;
+						_cookieSyncState.Forget(cookie.Domain, cookie.Path, cookie.Name);
+						continue;
+					}
+
+					cookie.Value = native.Value;
+					cookie.Expires = native.IsSession ? DateTime.MinValue : DateTimeOffset.FromUnixTimeSeconds((long)native.Expires).UtcDateTime;
+				}
+				else if (native is null || native.Value != cookie.Value || !native.IsSession || cookie.Expires != DateTime.MinValue)
+				{
+					var created = manager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
+					created.IsHttpOnly = cookie.HttpOnly;
+					created.IsSecure = cookie.Secure;
+					if (cookie.Expires != DateTime.MinValue)
+						created.Expires = new DateTimeOffset(cookie.Expires).ToUnixTimeSeconds();
+					manager.AddOrUpdateCookie(created);
+				}
+				_cookieSyncState.Record(cookie.Domain, cookie.Path, cookie.Name, cookie.Value, cookie.Expires);
 			}
 		}
 
