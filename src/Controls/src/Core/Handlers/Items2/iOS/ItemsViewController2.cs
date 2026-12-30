@@ -240,7 +240,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ViewWillLayoutSubviews()
 		{
-			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true } collectionView)
+			// Hidden CollectionViews skip incremental item updates and reload when shown.
+			// Reconfiguring cells before that reload can make UIKit validate a stale item count.
+			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true } collectionView &&
+				(!collectionView.Hidden || ItemsView is not Microsoft.Maui.Controls.CollectionView))
 			{
 				InvalidateLayoutIfItemsMeasureChanged();
 				collectionView.NeedsCellLayout = false;

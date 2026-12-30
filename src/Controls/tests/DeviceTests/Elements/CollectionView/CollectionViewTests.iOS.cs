@@ -2365,6 +2365,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task HiddenCollectionViewReloadsAfterResizingAndRemovingItem()
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = new ObservableCollection<ResizableItem>(Enumerable.Range(0, 12).Select(_ => new ResizableItem()));
+			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
+			var nextItem = items[2];
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var controller = handler.Controller;
+				var nativeView = Assert.IsType<MauiCollectionView>(controller.CollectionView);
+				using var secondRow = NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 { MeasureInvalidated: false });
+				Assert.Equal(12, (int)nativeView.NumberOfItemsInSection(0));
+
+				var cell = Assert.IsType<TemplatedCell2>(nativeView.CellForItem(secondRow));
+				collectionView.IsVisible = false;
+				Assert.True(nativeView.Hidden);
+
+				items[1].Size = 40;
+				items.RemoveAt(1);
+				Assert.True(cell.MeasureInvalidated);
+				Assert.True(nativeView.NeedsCellLayout);
+
+				// Exercise the controller's layout callback before showing the list can reload it.
+				controller.ViewWillLayoutSubviews();
+				Assert.True(nativeView.NeedsCellLayout);
+
+				collectionView.IsVisible = true;
+				Assert.False(nativeView.Hidden);
+				Assert.Equal(11, (int)nativeView.NumberOfItemsInSection(0));
+				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 nextCell &&
+					ReferenceEquals((nextCell.PlatformHandler?.VirtualView as Label)?.BindingContext, nextItem));
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
