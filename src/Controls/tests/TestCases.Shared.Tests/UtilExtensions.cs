@@ -144,8 +144,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public static void NavigateToGallery(this IApp app, string page, string? pageReadyElement = null)
 		{
-			// For Catalyst app directly go the test page while opening.
-			if (app is not AppiumCatalystApp)
+			if (!app.Config.GetProperty<bool>("DirectLaunch"))
 			{
 				app.WaitForGoToTestButtonWithRecovery();
 				NavigateTo(app, page, pageReadyElement);
@@ -230,20 +229,6 @@ namespace Microsoft.Maui.TestCases.Tests
 			return rect.Y + rect.Height / 2;
 		}
 
-		/// <summary>
-		/// Taps at the center of an element using touch coordinates.
-		/// Use this instead of App.Tap() for elements with TapGestureRecognizer,
-		/// because App.Tap() uses element.Click() which triggers Android's accessibility
-		/// click (performClick). MAUI uses GestureDetector for tap recognition through
-		/// touch events, not OnClickListener, so element.Click() doesn't fire TapGestureRecognizer.
-		/// </summary>
-		public static void TapElement(this IApp app, string automationId)
-		{
-			var element = app.WaitForElement(automationId);
-			var rect = element.GetRect();
-			app.TapCoordinates(rect.CenterX(), rect.CenterY());
-		}
-
 		public static void AssertMemoryTest(this IApp app)
 		{
 			try
@@ -270,9 +255,11 @@ namespace Microsoft.Maui.TestCases.Tests
 				var y = searchHandler.GetRect().Y + searchHandler.GetRect().Height;
 				app.TapCoordinates(searchHandler.GetRect().X + 10, y + 10);
 			}
-			else if (app is AppiumCatalystApp)
+			else if (app is AppiumCatalystApp || app is AppiumIOSApp)
 			{
 				// Native clicks wait for idle and can lose the filtered result before dispatching the click.
+				// The results list can also be re-rendered between the query and the tap, leaving a stale
+				// element reference; read a fresh rect (retrying on stale) and tap its coordinates instead.
 				var rect = app.WaitForElementAndGetRect(searchResultIdentifier);
 				app.TapCoordinates(rect.CenterX(), rect.CenterY());
 			}

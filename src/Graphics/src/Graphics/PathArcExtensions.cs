@@ -22,6 +22,15 @@ namespace Microsoft.Maui.Graphics
 		/// <param name="lastPointY">The y-coordinate of the start point of the arc (the current point in the path).</param>
 		public static void SVGArcTo(this PathF aTarget, float rx, float ry, float angle, bool largeArcFlag, bool sweepFlag, float x, float y, float lastPointX, float lastPointY)
 		{
+			if (x == lastPointX && y == lastPointY)
+				return;
+
+			if (rx == 0 || ry == 0)
+			{
+				aTarget.LineTo(x, y);
+				return;
+			}
+
 			float[] vValues = ComputeSvgArc(rx, ry, angle, largeArcFlag, sweepFlag, x, y, lastPointX, lastPointY);
 			aTarget.DrawArc(vValues[0], vValues[1], vValues[2], vValues[3], vValues[4], vValues[5], vValues[6]);
 		}
