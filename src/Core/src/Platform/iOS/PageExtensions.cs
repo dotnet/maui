@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateBackground(this UIView platformView, IContentView page, IImageSourceServiceProvider? provider)
 		{
 			if (page.Background is ImageSourcePaint image)
-				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider).FireAndForget(page.Handler);
+				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider).FireAndForget();
 			else
 				platformView.UpdateBackground(page);
 		}
