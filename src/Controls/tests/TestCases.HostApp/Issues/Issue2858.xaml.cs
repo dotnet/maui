@@ -6,29 +6,20 @@
 	{
 		const string Success = "Success";
 		const string Failure = "Fail";
-		const string InnerGrid = "InnerGrid";
-		const string OuterGrid = "OuterGrid";
-
-#pragma warning disable CS0414
-		int _tapCount = 0;
-#pragma warning restore CS0414
+		const string RedTapped = "Red tapped";
 
 		public Issue2858()
 		{
 			InitializeComponent();
 		}
+		void OnInnerGridTapped(object sender, EventArgs e)
+		{
+			Result.Text = Result.Text == "Running..." ? RedTapped : Failure;
+		}
+
 		void TapGestureRecognizer_OnTapped(object sender, EventArgs e)
 		{
-			_tapCount += 1;
-
-			if (_tapCount == 1)
-			{
-				Result.Text = Success;
-			}
-			else
-			{
-				Result.Text = Failure;
-			}
+			Result.Text = Result.Text == RedTapped ? Success : Failure;
 		}
 
 		protected override void Init()

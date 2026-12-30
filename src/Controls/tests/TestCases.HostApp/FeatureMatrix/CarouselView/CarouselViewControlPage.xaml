@@ -38,7 +38,7 @@
                                           EmptyView="{Binding EmptyView}"
                                           EmptyViewTemplate="{Binding EmptyViewTemplate}"
                                           ItemTemplate="{Binding ItemTemplate}"
-                                          Loop="{Binding Loop}"
+                                          Loop="{Binding Loop, Mode=OneWay}"
                                           IsSwipeEnabled="{Binding IsSwipeEnabled}"
                                           PeekAreaInsets="{Binding PeekAreaInsets}"
                                           Position="{Binding Position}"
