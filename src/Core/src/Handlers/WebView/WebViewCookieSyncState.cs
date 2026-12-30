@@ -26,8 +26,8 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		public static bool MatchesIdentity(Cookie cookie, string domain, string path, string name) =>
-			cookie.Name == name && cookie.Path == path &&
+		public static bool MatchesIdentity(Cookie cookie, string domain, string path, string name, StringComparison nameComparison = StringComparison.Ordinal) =>
+			string.Equals(cookie.Name, name, nameComparison) && cookie.Path == path &&
 			string.Equals(cookie.Domain.TrimStart('.'), domain.TrimStart('.'), StringComparison.OrdinalIgnoreCase);
 
 		public static bool AppliesToUri(Uri uri, string domain, string path, bool secure)

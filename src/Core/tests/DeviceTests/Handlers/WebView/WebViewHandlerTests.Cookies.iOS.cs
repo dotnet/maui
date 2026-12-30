@@ -130,6 +130,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ImportDoesNotOverwriteAnAppCookieWithADifferentlyCasedName()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var url = new Uri($"https://cookies-{Guid.NewGuid():N}.example.com/");
+				var webView = new WebViewStub { Cookies = new CookieContainer() };
+				webView.Cookies.Add(url, new Cookie("Token", "app", "/"));
+
+				await AttachAndRun(webView, async handler =>
+				{
+					var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+					using var websiteCookie = new NSHttpCookie("token", "site", "/", url.Host);
+					using var appCookie = new NSHttpCookie("Token", "app", "/", url.Host);
+					try
+					{
+						await store.SetCookieAsync(websiteCookie);
+						await handler.SyncPlatformCookiesToVirtualViewAsync(url.AbsoluteUri);
+
+						var managed = webView.Cookies.GetCookies(url);
+						Assert.Single(managed);
+						Assert.Equal("Token", managed[0].Name);
+						Assert.Equal("app", managed[0].Value);
+						Assert.Contains(await store.GetAllCookiesAsync(),
+							cookie => cookie.Domain == url.Host && cookie.Name == "Token" && cookie.Value == "app");
+					}
+					finally
+					{
+						await store.DeleteCookieAsync(websiteCookie);
+						await store.DeleteCookieAsync(appCookie);
+					}
+				});
+			});
+		}
+
+		[Fact]
 		public async Task FirstSubdomainSyncDoesNotReimportAnExpiredAppCookie()
 		{
 			await InvokeOnMainThreadAsync(async () =>

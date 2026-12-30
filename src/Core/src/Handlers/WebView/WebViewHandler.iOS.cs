@@ -236,11 +236,11 @@ namespace Microsoft.Maui.Handlers
 			return null;
 		}
 
-		static Cookie? FindContainerCookie(CookieCollection cookies, NSHttpCookie platformCookie)
+		static Cookie? FindContainerCookie(CookieCollection cookies, NSHttpCookie platformCookie, StringComparison nameComparison = StringComparison.Ordinal)
 		{
 			foreach (Cookie cookie in cookies)
 			{
-				if (!cookie.Expired && WebViewCookieSyncState.MatchesIdentity(cookie, platformCookie.Domain, platformCookie.Path, platformCookie.Name))
+				if (!cookie.Expired && WebViewCookieSyncState.MatchesIdentity(cookie, platformCookie.Domain, platformCookie.Path, platformCookie.Name, nameComparison))
 					return cookie;
 			}
 
@@ -279,7 +279,9 @@ namespace Microsoft.Maui.Handlers
 				{
 					foreach (var native in platformCookies)
 					{
-						if (FindContainerCookie(cookies, native) is null && !_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name))
+						// CookieContainer.Add can replace a cookie even if its name casing differs.
+						if (FindContainerCookie(cookies, native, StringComparison.OrdinalIgnoreCase) is null &&
+							!_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name))
 						{
 							var cookie = new Cookie(native.Name, native.Value, native.Path)
 							{
