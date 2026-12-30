@@ -2,7 +2,6 @@
 using CoreGraphics;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Microsoft.Maui.Platform;
 using Microsoft.Maui.Primitives;
 using UIKit;
 
@@ -60,10 +59,10 @@ namespace Microsoft.Maui.Handlers
 		public override void SetVirtualView(IView view)
 		{
 			base.SetVirtualView(view);
-
+			
 			if (PlatformView is MauiScrollView mauiScrollView)
 				mauiScrollView.View = view;
-
+				
 		}
 
 		protected override void ConnectHandler(UIScrollView platformView)
@@ -173,7 +172,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			platformView.UpdateIsEnabled(scrollView);
-
+			
 			// Notify MauiScrollView of orientation change to handle RTL layout
 			if (platformView is MauiScrollView mauiScrollView)
 			{
@@ -333,7 +332,6 @@ namespace Microsoft.Maui.Handlers
 		class ScrollEventProxy
 		{
 			WeakReference<IScrollView>? _virtualView;
-			long _gcInteraction;
 
 			IScrollView? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
@@ -343,9 +341,6 @@ namespace Microsoft.Maui.Handlers
 
 				platformView.Scrolled += Scrolled;
 				platformView.ScrollAnimationEnded += ScrollAnimationEnded;
-				platformView.DraggingStarted += DraggingStarted;
-				platformView.DraggingEnded += DraggingEnded;
-				platformView.DecelerationEnded += DecelerationEnded;
 			}
 
 			public void Disconnect(UIScrollView platformView)
@@ -354,27 +349,7 @@ namespace Microsoft.Maui.Handlers
 
 				platformView.Scrolled -= Scrolled;
 				platformView.ScrollAnimationEnded -= ScrollAnimationEnded;
-				platformView.DraggingStarted -= DraggingStarted;
-				platformView.DraggingEnded -= DraggingEnded;
-				platformView.DecelerationEnded -= DecelerationEnded;
-				InteractionGCRegion.EndInteraction(ref _gcInteraction);
 			}
-
-			// Defer collections from the start of a drag until the scroll view stops moving.
-			void DraggingStarted(object? sender, EventArgs e)
-			{
-				if (_gcInteraction == 0)
-					_gcInteraction = InteractionGCRegion.BeginInteraction();
-			}
-
-			void DraggingEnded(object? sender, DraggingEventArgs e)
-			{
-				if (!e.Decelerate)
-					InteractionGCRegion.EndInteraction(ref _gcInteraction);
-			}
-
-			void DecelerationEnded(object? sender, EventArgs e) =>
-				InteractionGCRegion.EndInteraction(ref _gcInteraction);
 
 			void ScrollAnimationEnded(object? sender, EventArgs e)
 			{

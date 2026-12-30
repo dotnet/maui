@@ -67,94 +67,36 @@ namespace Microsoft.Maui.Graphics.Text
 			this IAttributedTextRun first,
 			IAttributedTextRun second)
 		{
-			List<IAttributedTextRun> intersections = new List<IAttributedTextRun>();
+			var intersections = new List<IAttributedTextRun>();
+			var firstEnd = first.GetEnd();
+			var secondEnd = second.GetEnd();
+			var overlapStart = Math.Max(first.Start, second.Start);
+			var overlapEnd = Math.Min(firstEnd, secondEnd);
+			var earlier = first.Start <= second.Start ? first : second;
+			var later = firstEnd >= secondEnd ? first : second;
 
-			var combined = first.Attributes.Union(second.Attributes);
-			if (first.Start == second.Start)
+			if (overlapStart >= overlapEnd)
 			{
-				if (first.Length == second.Length)
-				{
-					intersections.Add(new AttributedTextRun(first.Start, first.Length, combined));
-				}
-				else if (first.Length > second.Length)
-				{
-					var start1 = first.Start;
-					var length1 = Math.Min(first.Length, second.Length);
-					var start2 = start1 + length1;
-					var length2 = Math.Max(first.Length, second.Length) - length1;
-
-					intersections.Add(new AttributedTextRun(start1, length1, combined));
-					intersections.Add(new AttributedTextRun(start2, length2, first.Attributes));
-				}
-				else if (first.Length < second.Length)
-				{
-					var start1 = first.Start;
-					var length1 = Math.Min(first.Length, second.Length);
-					var start2 = start1 + length1;
-					var length2 = Math.Max(first.Length, second.Length) - length1;
-
-					intersections.Add(new AttributedTextRun(start1, length1, combined));
-					intersections.Add(new AttributedTextRun(start2, length2, second.Attributes));
-				}
+				intersections.Add(earlier);
+				intersections.Add(earlier == first ? second : first);
+				return intersections;
 			}
-			else if (first.GetEnd() == second.GetEnd())
-			{
-				if (first.Start < second.Start)
-				{
-					var start1 = first.Start;
-					var length1 = second.Start - first.Start;
-					var start2 = start1 + length1;
-					var length2 = Math.Max(first.Length, second.Length) - length1;
 
-					intersections.Add(new AttributedTextRun(start1, length1, first.Attributes));
-					intersections.Add(new AttributedTextRun(start2, length2, combined));
-				}
-				else
-				{
-					var start1 = second.Start;
-					var length1 = first.Start - second.Start;
-					var start2 = start1 + length1;
-					var length2 = Math.Max(first.Length, second.Length) - length1;
+			if (earlier.Start < overlapStart)
+				intersections.Add(new AttributedTextRun(earlier.Start, overlapStart - earlier.Start, earlier.Attributes));
 
-					intersections.Add(new AttributedTextRun(start1, length1, second.Attributes));
-					intersections.Add(new AttributedTextRun(start2, length2, combined));
-				}
-			}
-			else
-			{
-				if (first.Start < second.Start)
-				{
-					var start1 = first.Start;
-					var length1 = second.Start - first.Start;
-					var start2 = start1 + length1;
-					var length2 = second.Length;
-					var start3 = start2 + length2;
-					var length3 = Math.Max(first.Length, second.Length) - (length1 + length2);
+			intersections.Add(new AttributedTextRun(overlapStart, overlapEnd - overlapStart, first.Attributes.Union(second.Attributes)));
 
-					intersections.Add(new AttributedTextRun(start1, length1, first.Attributes));
-					intersections.Add(new AttributedTextRun(start2, length2, combined));
-					intersections.Add(new AttributedTextRun(start3, length3, first.GetEnd() > second.GetEnd() ? first.Attributes : second.Attributes));
-				}
-				else
-				{
-					var start1 = second.Start;
-					var length1 = first.Start - second.Start;
-					var start2 = start1 + length1;
-					var length2 = first.Length;
-					var start3 = start2 + length2;
-					var length3 = Math.Max(first.Length, second.Length) - (length1 + length2);
-
-					intersections.Add(new AttributedTextRun(start1, length1, second.Attributes));
-					intersections.Add(new AttributedTextRun(start2, length2, combined));
-					intersections.Add(new AttributedTextRun(start3, length3, first.GetEnd() > second.GetEnd() ? first.Attributes : second.Attributes));
-				}
-			}
+			if (later.GetEnd() > overlapEnd)
+				intersections.Add(new AttributedTextRun(overlapEnd, later.GetEnd() - overlapEnd, later.Attributes));
 
 			return intersections;
 		}
 
 		public static void Optimize(this List<IAttributedTextRun> runs, int textLength)
 		{
+			runs.RemoveAll(static run => run.Length == 0);
+
 			// Loop through the runs and make sure that they don't extend beyond the bounds of the text.
 			for (int i = 0; i < runs.Count; i++)
 			{
@@ -175,33 +117,74 @@ namespace Microsoft.Maui.Graphics.Text
 
 			runs.Sort(AttributedTextRunComparer.Instance);
 
-			// Loop through the runs and join the ones that overlap.
-			IAttributedTextRun previous = null;
+			var previous = -1;
 			for (int i = 0; i < runs.Count; i++)
 			{
 				var run = runs[i];
+				if (run.GetEnd() <= run.Start)
+					continue;
 
-				if (previous != null)
+				if (previous >= 0 && runs[previous].GetEnd() > run.Start)
 				{
-					if (previous.IntersectsExactly(run))
-					{
-						var combined = previous.Attributes.Union(run.Attributes);
-						run = runs[i - 1] = new AttributedTextRun(run.Start, run.Length, combined);
-						runs.RemoveAt(i--);
-					}
-					else if (previous.Intersects(run))
-					{
-						var intersections = previous.CalculatedIntersections(run);
-						runs.RemoveAt(i--);
-						runs.RemoveAt(i);
-						runs.InsertRange(i++, intersections);
-						run = runs[i];
-						runs.Sort(AttributedTextRunComparer.Instance);
-					}
+					MergeOverlappingRuns(runs, previous);
+					break;
+				}
+				previous = i;
+			}
+		}
+
+		static void MergeOverlappingRuns(List<IAttributedTextRun> runs, int first)
+		{
+			var merged = new List<IAttributedTextRun>(runs.Count - first);
+			var active = new List<IAttributedTextRun>();
+			var index = first;
+			var start = runs[index].Start;
+
+			// Sweep the original run boundaries without letting split fragments change precedence.
+			while (index < runs.Count || active.Count > 0)
+			{
+				for (int i = active.Count - 1; i >= 0; i--)
+				{
+					if (active[i].GetEnd() == start)
+						active.RemoveAt(i);
 				}
 
-				previous = run;
+				while (index < runs.Count && runs[index].Start == start)
+				{
+					var run = runs[index++];
+					if (run.GetEnd() > start)
+						active.Add(run);
+					else
+						merged.Add(run);
+				}
+
+				var end = index < runs.Count ? runs[index].Start : int.MaxValue;
+				if (active.Count == 1)
+				{
+					var run = active[0];
+					var runEnd = run.GetEnd();
+					end = Math.Min(end, runEnd);
+					merged.Add(run.Start == start && runEnd == end
+						? run
+						: new AttributedTextRun(start, end - start, run.Attributes));
+				}
+				else if (active.Count > 1)
+				{
+					var combined = new TextAttributes();
+					foreach (var run in active)
+					{
+						end = Math.Min(end, run.GetEnd());
+						foreach (var entry in run.Attributes)
+							combined[entry.Key] = entry.Value;
+					}
+					merged.Add(new AttributedTextRun(start, end - start, combined));
+				}
+
+				start = end;
 			}
+
+			runs.RemoveRange(first, runs.Count - first);
+			runs.AddRange(merged);
 		}
 	}
 }
