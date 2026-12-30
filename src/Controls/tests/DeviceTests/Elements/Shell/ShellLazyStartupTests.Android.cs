@@ -1,7 +1,10 @@
 #nullable enable
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+using AndroidX.Core.View;
 using AndroidX.Lifecycle;
+using AndroidX.ViewPager2.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
@@ -9,6 +12,7 @@ using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -107,6 +111,101 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, first.CreationCount);
 				Assert.Equal(1, second.CreationCount);
 				Assert.Equal(0, contents[2][0].CreationCount);
+			});
+		}
+
+		[Fact(DisplayName = "42640: Only the current Shell tab receives window insets")]
+		public async Task WindowInsetsDoNotReachOffscreenCachedTabPages()
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+				return;
+
+			SetupBuilder();
+			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() => CreateShell(3, 1));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await WaitForFragments(tabs);
+				await WaitForPage(contents[0][0], contents[0][0].CreatedPage!);
+				Assert.All(contents.Skip(1), section => Assert.Equal(0, section[0].CreationCount));
+
+				for (int i = 1; i < tabs.Items.Count; i++)
+				{
+					tabs.CurrentItem = tabs.Items[i];
+					var content = contents[i][0];
+					await AssertEventually(() => content.CreatedPage is not null);
+					await WaitForPage(content, content.CreatedPage!);
+				}
+
+				Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
+				var pager = Assert.IsType<ShellItemHandler>(tabs.Handler)._viewPager!;
+				var sectionRoots = tabs.Items.Select(section =>
+					Assert.IsAssignableFrom<AView>(section.Handler!.PlatformView)).ToArray();
+				var pageRoots = contents.Select(section =>
+					Assert.IsAssignableFrom<AView>(section[0].CreatedPage!.Handler!.PlatformView)).ToArray();
+
+				async Task WaitForSettledTab(int selectedIndex)
+				{
+					var content = contents[selectedIndex][0];
+					await WaitForPage(content, content.CreatedPage!);
+					await AssertEventually(() =>
+					{
+						if (pager.CurrentItem != selectedIndex || pager.ScrollState != ViewPager2.ScrollStateIdle)
+							return false;
+
+						using var visibleRect = new global::Android.Graphics.Rect();
+						for (int i = 0; i < sectionRoots.Length; i++)
+						{
+							if (!sectionRoots[i].IsAttachedToWindow || !sectionRoots[i].IsLaidOut ||
+								!pageRoots[i].IsAttachedToWindow || !pageRoots[i].IsLaidOut ||
+								pageRoots[i].Width <= 0 || pageRoots[i].Height <= 0 ||
+								sectionRoots[i].GetGlobalVisibleRect(visibleRect) != (i == selectedIndex))
+								return false;
+						}
+						return true;
+					}, message: "Cached Shell tabs did not settle with only the selected section visible.");
+				}
+
+				await WaitForSettledTab(2);
+				var listeners = pageRoots.Select(root => AttachCapturingWindowInsetsListener(root, root)).ToArray();
+				try
+				{
+					void DispatchAndAssert(int selectedIndex, int topInset)
+					{
+						var counts = listeners.Select(listener => listener.InvocationCount).ToArray();
+						using var insets = CreateTopCutoutInsets(topInset, 0);
+
+						// Dispatch through the real pager hierarchy, not directly to a section or page.
+						// Compare synchronously so unrelated window traversals cannot affect the counts.
+						ViewCompat.DispatchApplyWindowInsets(pager, insets);
+
+						for (int i = 0; i < listeners.Length; i++)
+						{
+							if (i == selectedIndex)
+								Assert.True(listeners[i].InvocationCount > counts[i],
+									$"Active tab {i} did not receive window insets.");
+							else
+								Assert.Equal(counts[i], listeners[i].InvocationCount);
+						}
+					}
+
+					DispatchAndAssert(2, 24);
+
+					// A cached page that skipped the previous dispatch must receive updated
+					// insets when selected again, while the outgoing page is now protected.
+					tabs.CurrentItem = tabs.Items[0];
+					await WaitForSettledTab(0);
+					DispatchAndAssert(0, 48);
+					Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
+				}
+				finally
+				{
+					for (int i = 0; i < pageRoots.Length; i++)
+					{
+						pageRoots[i].TrySetMauiWindowInsetListener(pageRoots[i].Context!);
+						listeners[i].Dispose();
+					}
+				}
 			});
 		}
 

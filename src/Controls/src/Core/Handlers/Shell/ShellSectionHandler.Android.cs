@@ -10,6 +10,7 @@ using Android.Views;
 using Android.Views.Animations;
 using Android.Widget;
 using AndroidX.Fragment.App;
+using AndroidX.RecyclerView.Widget;
 using AndroidX.ViewPager2.Adapter;
 using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
@@ -39,6 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers
         IShellTabLayoutAppearanceTracker? _tabLayoutAppearanceTracker;
         Shell? _registeredShell; // Cached at AddAppearanceObserver time for reliable removal
         LinearLayout? _rootLayout;
+        ShellSectionInsetsListener? _insetsListener;
         ViewPager2? _viewPager;
         TabLayout? _contentTabLayout;
         ShellContentFragmentAdapter? _adapter;
@@ -176,6 +178,9 @@ namespace Microsoft.Maui.Controls.Handlers
         protected override void ConnectHandler(AView platformView)
         {
             base.ConnectHandler(platformView);
+
+            _insetsListener = new ShellSectionInsetsListener();
+            platformView.SetOnApplyWindowInsetsListener(_insetsListener);
 
             _shellContext = GetShellContext();
 
@@ -455,6 +460,10 @@ namespace Microsoft.Maui.Controls.Handlers
 
         protected override void DisconnectHandler(AView platformView)
         {
+            platformView.SetOnApplyWindowInsetsListener(null);
+            _insetsListener?.Dispose();
+            _insetsListener = null;
+
             // Unsubscribe from events
             _rootLayout?.ViewAttachedToWindow -= OnRootLayoutAttachedToWindow;
 
@@ -551,6 +560,9 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 return;
             }
+
+            // Cached sections may have skipped inset changes while offscreen.
+            _rootLayout?.RequestApplyInsets();
 
             var fragmentManager = _parentFragment.ChildFragmentManager;
             if (fragmentManager.IsStateSaved)
@@ -873,6 +885,29 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #endregion
+    }
+
+    internal sealed class ShellSectionInsetsListener : Java.Lang.Object, AView.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(AView view, WindowInsets insets)
+        {
+            // Before API 30, consuming insets can prevent delivery to sibling sections.
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) &&
+                view is { IsLaidOut: true, Parent: AView container } &&
+                container.Parent is RecyclerView recyclerView &&
+                recyclerView.Parent is ViewPager2 pager &&
+                recyclerView.GetChildAdapterPosition(container) != pager.CurrentItem)
+            {
+                // Selection changes before the outgoing section finishes animating.
+                using var visibleRect = new global::Android.Graphics.Rect();
+                if (!view.GetGlobalVisibleRect(visibleRect))
+                {
+                    return WindowInsets.Consumed;
+                }
+            }
+
+            return view.OnApplyWindowInsets(insets) ?? insets;
+        }
     }
 
     #region ViewPager2 Support Classes
