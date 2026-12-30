@@ -91,27 +91,26 @@ namespace Microsoft.Maui.Controls
 		internal async Task Apply(BindingExpression expression, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
 		{
 			var bindingAdapter = new BindingExpressionAdapter(expression, targetObject, targetProperty, specificity);
-			await Apply(bindingAdapter, relativeSourceTarget);
+			await Apply(expression.Binding, bindingAdapter, relativeSourceTarget);
 		}
 
 		internal async Task Apply(TypedBindingBase binding, Element relativeSourceTarget, BindableObject targetObject, BindableProperty targetProperty, SetterSpecificity specificity)
 		{
 			var bindingAdapter = new TypedBindingAdapter(binding, targetObject, targetProperty, specificity);
-			await Apply(bindingAdapter, relativeSourceTarget);
+			await Apply(binding, bindingAdapter, relativeSourceTarget);
 		}
 
-		private async Task Apply(IBindingAdapter bindingAdapter, Element relativeSourceTarget)
+		private async Task Apply(BindingBase binding, IBindingAdapter bindingAdapter, Element relativeSourceTarget)
 		{
-			object? resolvedSource = null;
 			switch (Mode)
 			{
 				case RelativeBindingSourceMode.Self:
-					resolvedSource = relativeSourceTarget;
-					break;
+					bindingAdapter.Apply(relativeSourceTarget);
+					return;
 
 				case RelativeBindingSourceMode.TemplatedParent:
-					resolvedSource = await TemplateUtilities.FindTemplatedParentAsync(relativeSourceTarget);
-					break;
+					await binding.ApplyToTemplatedParentAsync(relativeSourceTarget, source => bindingAdapter.Apply(source));
+					return;
 
 				case RelativeBindingSourceMode.FindAncestor:
 				case RelativeBindingSourceMode.FindAncestorBindingContext:
@@ -125,8 +124,6 @@ namespace Microsoft.Maui.Controls
 				default:
 					throw new InvalidOperationException();
 			}
-
-			bindingAdapter.Apply(resolvedSource);
 		}
 
 		private void ApplyAncestorTypeBinding(

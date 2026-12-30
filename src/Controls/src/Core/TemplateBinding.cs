@@ -93,8 +93,7 @@ namespace Microsoft.Maui.Controls
 
 			base.Apply(newContext, bindObj, targetProperty, fromBindingContextChanged, specificity);
 
-			Element templatedParent = await TemplateUtilities.FindTemplatedParentAsync(view);
-			ApplyInner(templatedParent, bindObj, targetProperty);
+			await ApplyToTemplatedParentAsync(view, parent => ApplyInner(parent, bindObj, targetProperty));
 		}
 
 		internal override BindingBase Clone()
