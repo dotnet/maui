@@ -161,6 +161,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AnimatedPopDismissesModalWhenFragmentManagerStateIsSavedAtExitAnimationEnd()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(new NavigationPage(page));
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window,
+				async handler =>
+				{
+					var fragmentManager = handler.MauiContext.GetFragmentManager();
+					await page.Navigation.PushModalAsync(modal, animated: false);
+					var fragment = fragmentManager.Fragments.OfType<ModalNavigationManager.ModalFragment>().Single();
+					var parent = fragment.RequireParentFragment();
+
+					var pop = page.Navigation.PopModalAsync(animated: true);
+					await AssertEventually(() => fragment.View?.Animation is not null);
+					var exitAnimation = fragment.View!.Animation!;
+					var stateSavedWhileAdded = false;
+					exitAnimation.AnimationEnd += SaveFragmentManagerState;
+
+					try
+					{
+						Assert.Same(modal, await pop.WaitAsync(System.TimeSpan.FromSeconds(5)));
+						Assert.True(stateSavedWhileAdded);
+						Assert.Empty(page.Navigation.ModalStack);
+						await AssertEventually(() => !fragment.IsAdded);
+					}
+					finally
+					{
+						exitAnimation.AnimationEnd -= SaveFragmentManagerState;
+					}
+
+					void SaveFragmentManagerState(object sender, global::Android.Views.Animations.Animation.AnimationEndEventArgs e)
+					{
+						// Saving the test window fragment also saves its child manager without stopping the activity.
+						using var state = parent.ParentFragmentManager.SaveFragmentInstanceState(parent);
+						stateSavedWhileAdded = fragmentManager.IsStateSaved && fragment.IsAdded;
+					}
+				});
+		}
+
+		[Fact]
 		public async Task AnimatedPopCompletesWhenFragmentIsDestroyedAfterEntranceAnimationEnds()
 		{
 			SetupBuilder();

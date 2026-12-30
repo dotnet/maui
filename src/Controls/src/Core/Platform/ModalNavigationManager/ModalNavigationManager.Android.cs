@@ -126,7 +126,12 @@ namespace Microsoft.Maui.Controls.Platform
 				// lifecycle has already dismissed it and it no longer has a FragmentManager.
 				if (await dialogFragment.AnimateDismissAsync() && dialogFragment.IsAdded)
 				{
-					dialogFragment.Dismiss();
+					// The modal is already popped from MAUI's stacks. Complete the dismissal
+					// even if Android saved state while the animation was finishing.
+					if (fragmentManager.IsStateSaved)
+						dialogFragment.DismissAllowingStateLoss();
+					else
+						dialogFragment.Dismiss();
 				}
 			}
 			else
