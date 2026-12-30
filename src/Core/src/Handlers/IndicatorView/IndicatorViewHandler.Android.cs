@@ -52,11 +52,11 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapIndicatorColor(IIndicatorViewHandler handler, IIndicatorView indicator)
 		{
-			handler.PlatformView.UpdateIndicatorColor(selected: false);
+			handler.PlatformView.ResetIndicators();
 		}
 		public static void MapSelectedIndicatorColor(IIndicatorViewHandler handler, IIndicatorView indicator)
 		{
-			handler.PlatformView.UpdateIndicatorColor(selected: true);
+			handler.PlatformView.ResetIndicators();
 		}
 		public static void MapIndicatorShape(IIndicatorViewHandler handler, IIndicatorView indicator)
 		{
