@@ -422,15 +422,14 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				((IShellSectionController)ShellSection).RemoveDisplayedPageObserver(this);
 			}
 
-
-			if (_context.Shell != null)
+			// The Shell can disconnect this renderer after it was disposed, which clears the context.
+			if (_context?.Shell is Shell shell)
 			{
-				_context.Shell.PropertyChanged -= HandleShellPropertyChanged;
-				_context.Shell.Navigated -= OnNavigated;
-				_context.Shell.Navigating -= OnNavigating;
-				((IShellController)_context.Shell).RemoveAppearanceObserver(this);
+				shell.PropertyChanged -= HandleShellPropertyChanged;
+				shell.Navigated -= OnNavigated;
+				shell.Navigating -= OnNavigating;
+				((IShellController)shell).RemoveAppearanceObserver(this);
 			}
-
 		}
 
 		protected override void Dispose(bool disposing)

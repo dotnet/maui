@@ -246,9 +246,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_renderers.Clear();
 			}
 
-			if (disposing)
+			if (disposing && _shellContext?.Shell is Shell shell)
 			{
-				_shellContext.Shell.PropertyChanged -= HandleShellPropertyChanged;
+				shell.PropertyChanged -= HandleShellPropertyChanged;
 			}
 
 			_shellContext = null;
