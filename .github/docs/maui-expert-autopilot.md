@@ -416,9 +416,9 @@ flowchart TD
 
 ## Readiness gate: `s/ready-for-autopilot-run`
 
-Before a maintainer spends an Autopilot loop on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
-`.github/scripts/autopilot-readiness.js`) checks that its tests pass. It never starts Autopilot: maintainers still
-comment `/review autopilot`, and the label tells them which PRs are ready for it.
+Before an Autopilot loop runs on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
+`.github/scripts/autopilot-readiness.js`) checks its tests, then starts Autopilot by
+commenting `/review autopilot` as the `AUTOPILOT_PUSH_TOKEN` maintainer.
 
 ```mermaid
 flowchart TD
@@ -429,6 +429,7 @@ flowchart TD
     A -- "every failure unrelated" --> L
     A -- "a failure is the PR's" --> N["s/readiness-failed<br/>comment for the author"]
     A -- "base branch break" --> B["s/readiness-blocked"]
+    L & N & B --> R["/review autopilot"]
     P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
 ```
 
@@ -486,6 +487,11 @@ flowchart TD
   **Results** and **Triage** sections): `ready-unrelated` → `s/ready-for-autopilot-run`; `not-ready` →
   `s/readiness-failed` (the comment pings the author; `/review autopilot` fixes those failures first, then runs the full loop); `blocked-base` → `s/readiness-blocked`; `incomplete` →
   `s/readiness-incomplete` (`/review readiness` retries). A new commit removes the verdict label.
+- **Every verdict starts Autopilot**, `s/readiness-incomplete` included: Autopilot fixes the PR's own failures, opens
+  unblock PRs for base branch breaks, and runs its own tests. The gate comments `/review autopilot` once per head, and
+  not when a maintainer already did or an `s/autopilot-*` label is present. The sweep retries a comment that failed.
+  A maintainer still starts it on PRs by mmitche, on PRs into branches other than `main` and `net<N>`, and on every PR
+  when `AUTOPILOT_PUSH_TOKEN` is missing or `vars.AUTOPILOT_READINESS_AUTO_START` is `false`.
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
   `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside
   `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.

@@ -1,8 +1,8 @@
 # MAUI Autopilot readiness gate: runs `/review run-tests` on the latest commit of PRs that are ready for
 # review and labels them `s/ready-for-autopilot-run` when the tests pass, or when AI triage
 # (copilot-autopilot-readiness-triage) shows every failure is unrelated to the PR (flaky, already failing
-# on main, infrastructure). A new commit stops the run for the previous one. Maintainers still start
-# `/review autopilot` themselves. See .github/docs/maui-expert-autopilot.md.
+# on main, infrastructure). A new commit stops the run for the previous one. Every verdict then
+# starts `/review autopilot`. See .github/docs/maui-expert-autopilot.md.
 #
 # Deterministic: no PR code is checked out or executed here; the logic is .github/scripts/autopilot-readiness.js
 # from the default branch. Tests start as soon as a PR is opened ready for review, marked ready, or gets a new
@@ -68,7 +68,7 @@ jobs:
       (github.event_name != 'issue_comment' ||
        (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/review readiness') || startsWith(github.event.comment.body, '/review autopilot'))))
     runs-on: ubuntu-latest
-    # AUTOPILOT_PUSH_TOKEN (used to rebase PR branches) is an environment secret, as for MAUI Autopilot.
+    # AUTOPILOT_PUSH_TOKEN (used to rebase PR branches and start Autopilot) is an environment secret, as for MAUI Autopilot.
     environment: copilot-pat-pool
     timeout-minutes: 30
     permissions:
@@ -143,7 +143,10 @@ jobs:
           SUMMARY: ${{ inputs.summary }}
           MAX_DISPATCH: ${{ vars.AUTOPILOT_READINESS_MAX_DISPATCH || '5' }}
           MAX_IN_FLIGHT: ${{ vars.AUTOPILOT_READINESS_MAX_IN_FLIGHT || '10' }}
-          # Rebases PR branches that are behind their target branch before testing (as MAUI Autopilot does).
+          # Set the variable to 'false' to stop starting /review autopilot after a verdict.
+          AUTO_START: ${{ vars.AUTOPILOT_READINESS_AUTO_START }}
+          # Rebases PR branches that are behind their target branch before testing (as MAUI Autopilot does), and
+          # comments /review autopilot after a verdict.
           PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
           QUIET_MINUTES: ${{ vars.AUTOPILOT_READINESS_QUIET_MINUTES || '0' }}
         with:
