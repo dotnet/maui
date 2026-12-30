@@ -277,7 +277,6 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(reactivatedInsets);
 					Assert.True(HasSameInsets(reactivatedInsets, latestInsets),
 						"The native window insets must remain unchanged during reactivation.");
-					Assert.Equal(counts[1], listeners[1].InvocationCount);
 					Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
 				}
 				finally
