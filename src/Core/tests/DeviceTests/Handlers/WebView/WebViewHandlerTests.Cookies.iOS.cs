@@ -204,27 +204,54 @@ namespace Microsoft.Maui.DeviceTests
 
 		static async Task<bool> ServeCookieTestAsync(TcpListener listener, string expectedCookie, CancellationToken cancellationToken)
 		{
-			while (true)
-			{
-				using var client = await listener.AcceptTcpClientAsync(cancellationToken);
-				using var stream = client.GetStream();
-				using var reader = new StreamReader(stream, Encoding.ASCII);
-				var request = await reader.ReadLineAsync(cancellationToken);
-				var hasCookie = false;
-				while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } header)
-				{
-					if (header.StartsWith("Cookie: ", StringComparison.OrdinalIgnoreCase))
-						hasCookie |= Array.IndexOf(header[8..].Split(';', StringSplitOptions.TrimEntries), expectedCookie) >= 0;
-				}
+			var destinationHasCookie = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var registration = cancellationToken.Register(() => destinationHasCookie.TrySetCanceled(cancellationToken));
+			_ = AcceptClientsAsync();
+			return await destinationHasCookie.Task;
 
-				var isDestination = request?.StartsWith("GET /destination ", StringComparison.Ordinal) == true;
-				var body = request?.StartsWith("GET /start ", StringComparison.Ordinal) == true
-					? """<html><body><a id="next" href="/destination">Next</a></body></html>"""
-					: "<html><body>Destination</body></html>";
-				var response = $"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}";
-				await stream.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
-				if (isDestination)
-					return hasCookie;
+			// WebKit can open speculative connections that stay idle or are reset, so serve each one independently.
+			async Task AcceptClientsAsync()
+			{
+				try
+				{
+					while (!destinationHasCookie.Task.IsCompleted)
+						_ = ServeClientAsync(await listener.AcceptTcpClientAsync(cancellationToken));
+				}
+				catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+				{
+				}
+			}
+
+			async Task ServeClientAsync(TcpClient client)
+			{
+				using var connection = client;
+				try
+				{
+					using var stream = client.GetStream();
+					using var reader = new StreamReader(stream, Encoding.ASCII);
+					var request = await reader.ReadLineAsync(cancellationToken);
+					if (request is null)
+						return;
+
+					var hasCookie = false;
+					while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } header)
+					{
+						if (header.StartsWith("Cookie: ", StringComparison.OrdinalIgnoreCase))
+							hasCookie |= Array.IndexOf(header[8..].Split(';', StringSplitOptions.TrimEntries), expectedCookie) >= 0;
+					}
+
+					var isDestination = request.StartsWith("GET /destination ", StringComparison.Ordinal);
+					var body = request.StartsWith("GET /start ", StringComparison.Ordinal)
+						? """<html><body><a id="next" href="/destination">Next</a></body></html>"""
+						: "<html><body>Destination</body></html>";
+					var response = $"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}";
+					await stream.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
+					if (isDestination)
+						destinationHasCookie.TrySetResult(hasCookie);
+				}
+				catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+				{
+				}
 			}
 		}
 	}
