@@ -126,7 +126,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() =>
 			{
-				var result = CreateShell(animatePastCachedTab ? 4 : 3, 1);
+				var result = CreateShell(animatePastCachedTab ? 5 : 3, 1);
 				// Let the real status-bar insets reach the pages rather than the shared toolbar.
 				Shell.SetNavBarIsVisible(result.Shell, false);
 				return result;
@@ -252,9 +252,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					var cachedIndex = animatePastCachedTab ? 2 : 0;
+					// ViewPager2 jumps to tab 2 before animating from tab 1 to tab 5.
+					var cachedIndex = animatePastCachedTab ? 1 : 0;
 					var activeIndex = animatePastCachedTab ? 0 : 2;
-					var destinationIndex = animatePastCachedTab ? 3 : cachedIndex;
+					var destinationIndex = animatePastCachedTab ? 4 : cachedIndex;
 					var cachedListener = listeners[cachedIndex];
 					var activeListener = listeners[activeIndex];
 
@@ -287,16 +288,22 @@ namespace Microsoft.Maui.DeviceTests
 						"The offscreen cached tab must retain its old insets until it becomes visible.");
 
 					using var visibleRect = new global::Android.Graphics.Rect();
-					bool receivedDuringScroll = false;
+					bool? hadLatestInsetsAtFirstDraw = null;
+					var drawObserver = pager.ViewTreeObserver;
+					Assert.NotNull(drawObserver);
+
+					void OnDraw(object? sender, EventArgs args)
+					{
+						if (hadLatestInsetsAtFirstDraw is null && pager.CurrentItem == destinationIndex &&
+							sectionRoots[cachedIndex].GetGlobalVisibleRect(visibleRect))
+						{
+							hadLatestInsetsAtFirstDraw = HasSameInsets(cachedListener.LastReceivedInsets, latestInsets);
+						}
+					}
+
 					if (animatePastCachedTab)
 					{
-						cachedListener.InsetsReceived = insets =>
-						{
-							receivedDuringScroll |= pager.CurrentItem == destinationIndex &&
-								pager.ScrollState == ViewPager2.ScrollStateSettling &&
-								sectionRoots[cachedIndex].GetGlobalVisibleRect(visibleRect) &&
-								HasSameInsets(insets, latestInsets);
-						};
+						drawObserver.Draw += OnDraw;
 					}
 
 					// No test-driven inset request, dispatch, or window change during navigation.
@@ -306,8 +313,10 @@ namespace Microsoft.Maui.DeviceTests
 						await WaitForSettledTab(destinationIndex);
 						if (animatePastCachedTab)
 						{
-							Assert.True(receivedDuringScroll,
-								"The intermediate cached tab did not receive the latest insets while visible during the scroll.");
+							Assert.True(hadLatestInsetsAtFirstDraw.HasValue,
+								"The long jump did not draw the intermediate cached tab.");
+							Assert.True(hadLatestInsetsAtFirstDraw == true,
+								"The intermediate cached tab drew its first visible frame with stale insets.");
 						}
 						else
 						{
@@ -318,7 +327,10 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
-						cachedListener.InsetsReceived = null;
+						if (animatePastCachedTab)
+						{
+							drawObserver.Draw -= OnDraw;
+						}
 					}
 
 					using var reactivatedInsets = ViewCompat.GetRootWindowInsets(decorView);
@@ -734,7 +746,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			public int InvocationCount { get; private set; }
 			public WindowInsetsCompat? LastReceivedInsets { get; private set; }
-			public Action<WindowInsetsCompat>? InsetsReceived { get; set; }
 
 			public WindowInsetsCompat? OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets)
 			{
@@ -743,7 +754,6 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					LastReceivedInsets = insets;
 					InvocationCount++;
-					InsetsReceived?.Invoke(insets);
 				}
 				return _innerListener.OnApplyWindowInsets(view, insets) ?? insets;
 			}

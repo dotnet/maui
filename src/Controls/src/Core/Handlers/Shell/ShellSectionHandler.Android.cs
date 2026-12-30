@@ -887,13 +887,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
         #endregion
 
-        internal void ApplyPendingInsets()
-        {
-            if (PlatformView is { } view)
-            {
-                _insetsListener?.ApplyPendingInsets(view);
-            }
-        }
+        internal bool ApplyPendingInsets() =>
+            PlatformView is { } view && _insetsListener?.ApplyPendingInsets(view) == true;
     }
 
     internal sealed class ShellSectionInsetsListener : Java.Lang.Object, AView.IOnApplyWindowInsetsListener
@@ -901,7 +896,7 @@ namespace Microsoft.Maui.Controls.Handlers
         global::Android.Graphics.Rect? _visibleRect;
         WindowInsets? _pendingInsets;
 
-        internal void ApplyPendingInsets(AView view)
+        internal bool ApplyPendingInsets(AView view)
         {
             if (_pendingInsets is { } insets && view.IsAttachedToWindow &&
                 _visibleRect is { } visibleRect && view.GetGlobalVisibleRect(visibleRect))
@@ -910,7 +905,10 @@ namespace Microsoft.Maui.Controls.Handlers
                 // A window-wide request could run after the section has scrolled off again.
                 _pendingInsets = null;
                 view.DispatchApplyWindowInsets(insets);
+                return true;
             }
+
+            return false;
         }
 
         internal void Clear()
