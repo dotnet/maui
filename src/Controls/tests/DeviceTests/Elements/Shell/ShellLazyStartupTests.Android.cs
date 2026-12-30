@@ -115,8 +115,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "42640: Cached Shell tabs receive current native window insets on reactivation")]
-		public async Task WindowInsetsDoNotReachOffscreenCachedTabPages()
+		[Theory(DisplayName = "42640: Cached Shell tabs receive current native window insets when visible")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task WindowInsetsDoNotReachOffscreenCachedTabPages(bool animatePastCachedTab)
 		{
 			if (!OperatingSystem.IsAndroidVersionAtLeast(30))
 				return;
@@ -124,7 +126,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var (shell, tabs, contents) = await InvokeOnMainThreadAsync(() =>
 			{
-				var result = CreateShell(3, 1);
+				var result = CreateShell(animatePastCachedTab ? 4 : 3, 1);
 				// Let the real status-bar insets reach the pages rather than the shared toolbar.
 				Shell.SetNavBarIsVisible(result.Shell, false);
 				return result;
@@ -145,6 +147,9 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
+				foreach (var section in contents)
+					section[0].CreatedPage!.SafeAreaEdges = SafeAreaEdges.Container;
+
 				var pager = Assert.IsType<ShellItemHandler>(tabs.Handler)._viewPager!;
 				var sectionRoots = tabs.Items.Select(section =>
 					Assert.IsAssignableFrom<AView>(section.Handler!.PlatformView)).ToArray();
@@ -173,10 +178,11 @@ namespace Microsoft.Maui.DeviceTests
 					}, message: "Cached Shell tabs did not settle with only the selected section visible.");
 				}
 
-				await WaitForSettledTab(2);
+				await WaitForSettledTab(tabs.Items.Count - 1);
 				var window = pageRoots[0].Context!.GetActivity()!.Window!;
 				var decorView = window.DecorView;
 				var controller = WindowCompat.GetInsetsController(window, decorView);
+				Assert.NotNull(controller);
 				using var originalInsets = ViewCompat.GetRootWindowInsets(decorView);
 				Assert.NotNull(originalInsets);
 				var originallyVisible = originalInsets.IsVisible(WindowInsetsCompat.Type.StatusBars());
@@ -196,9 +202,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				static bool HasSameInsets(WindowInsetsCompat? actual, WindowInsetsCompat expected) =>
 					actual is not null &&
-					actual.GetInsets(WindowInsetsCompat.Type.SystemBars()).Equals(
+					object.Equals(actual.GetInsets(WindowInsetsCompat.Type.SystemBars()),
 						expected.GetInsets(WindowInsetsCompat.Type.SystemBars())) &&
-					actual.GetInsets(WindowInsetsCompat.Type.DisplayCutout()).Equals(
+					object.Equals(actual.GetInsets(WindowInsetsCompat.Type.DisplayCutout()),
 						expected.GetInsets(WindowInsetsCompat.Type.DisplayCutout())) &&
 					actual.IsVisible(WindowInsetsCompat.Type.StatusBars()) ==
 						expected.IsVisible(WindowInsetsCompat.Type.StatusBars());
@@ -222,7 +228,8 @@ namespace Microsoft.Maui.DeviceTests
 						using var current = ViewCompat.GetRootWindowInsets(decorView);
 						return current is not null &&
 							current.IsVisible(WindowInsetsCompat.Type.StatusBars()) == visible &&
-							(current.GetInsets(WindowInsetsCompat.Type.StatusBars()).Top > 0) == visible &&
+							current.GetInsets(WindowInsetsCompat.Type.StatusBars()) is { } statusBarInsets &&
+							(statusBarInsets.Top > 0) == visible &&
 							!animations.IsRunning &&
 							(!visibilityChanged || animations.CompletedCount > completedAnimations);
 					}, timeout: 3000, message: $"The native status bar did not finish changing visibility to {visible}.");
@@ -245,38 +252,79 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					tabs.CurrentItem = tabs.Items[0];
-					await WaitForSettledTab(0);
+					var cachedIndex = animatePastCachedTab ? 2 : 0;
+					var activeIndex = animatePastCachedTab ? 0 : 2;
+					var destinationIndex = animatePastCachedTab ? 3 : cachedIndex;
+					var cachedListener = listeners[cachedIndex];
+					var activeListener = listeners[activeIndex];
+
+					tabs.CurrentItem = tabs.Items[cachedIndex];
+					await WaitForSettledTab(cachedIndex);
 					using var hiddenInsets = await SetStatusBarsVisible(false);
-					await AssertEventually(() => listeners[0].InvocationCount > 0 &&
-						HasSameInsets(listeners[0].LastReceivedInsets, hiddenInsets),
+					await AssertEventually(() => cachedListener.InvocationCount > 0 &&
+						HasSameInsets(cachedListener.LastReceivedInsets, hiddenInsets),
 						timeout: 3000, message: "The cached tab did not receive the native hidden-status-bar insets.");
 
-					tabs.CurrentItem = tabs.Items[2];
-					await WaitForSettledTab(2);
+					tabs.CurrentItem = tabs.Items[activeIndex];
+					await WaitForSettledTab(activeIndex);
 					var counts = listeners.Select(listener => listener.InvocationCount).ToArray();
 					using var latestInsets = await SetStatusBarsVisible(true);
-					Assert.True(latestInsets.GetInsets(WindowInsetsCompat.Type.SystemBars()).Top >
-						hiddenInsets.GetInsets(WindowInsetsCompat.Type.SystemBars()).Top,
+					var latestSystemBars = latestInsets.GetInsets(WindowInsetsCompat.Type.SystemBars());
+					var hiddenSystemBars = hiddenInsets.GetInsets(WindowInsetsCompat.Type.SystemBars());
+					Assert.NotNull(latestSystemBars);
+					Assert.NotNull(hiddenSystemBars);
+					Assert.True(latestSystemBars.Top > hiddenSystemBars.Top,
 						"Showing the native status bar must change the actual top inset.");
-					await AssertEventually(() => listeners[2].InvocationCount > counts[2] &&
-						HasSameInsets(listeners[2].LastReceivedInsets, latestInsets),
+					await AssertEventually(() => activeListener.InvocationCount > counts[activeIndex] &&
+						HasSameInsets(activeListener.LastReceivedInsets, latestInsets),
 						timeout: 3000, message: "The active tab did not receive the changed native window insets.");
-					Assert.Equal(counts[0], listeners[0].InvocationCount);
-					Assert.Equal(counts[1], listeners[1].InvocationCount);
-					Assert.True(HasSameInsets(listeners[0].LastReceivedInsets, hiddenInsets),
-						"The offscreen cached tab must retain its old insets until reactivation.");
+					for (int i = 0; i < listeners.Length; i++)
+					{
+						if (i != activeIndex)
+							Assert.Equal(counts[i], listeners[i].InvocationCount);
+					}
+					Assert.True(HasSameInsets(cachedListener.LastReceivedInsets, hiddenInsets),
+						"The offscreen cached tab must retain its old insets until it becomes visible.");
 
-					// No test-driven inset request, dispatch, or window change after reactivation.
-					tabs.CurrentItem = tabs.Items[0];
-					await WaitForSettledTab(0);
-					await AssertEventually(() => listeners[0].InvocationCount > counts[0] &&
-						HasSameInsets(listeners[0].LastReceivedInsets, latestInsets),
-						timeout: 3000, message: "The reactivated cached tab did not automatically receive the latest native window insets.");
+					using var visibleRect = new global::Android.Graphics.Rect();
+					bool receivedDuringScroll = false;
+					if (animatePastCachedTab)
+					{
+						cachedListener.InsetsReceived = insets =>
+						{
+							receivedDuringScroll |= pager.CurrentItem == destinationIndex &&
+								pager.ScrollState == ViewPager2.ScrollStateSettling &&
+								sectionRoots[cachedIndex].GetGlobalVisibleRect(visibleRect) &&
+								HasSameInsets(insets, latestInsets);
+						};
+					}
+
+					// No test-driven inset request, dispatch, or window change during navigation.
+					try
+					{
+						tabs.CurrentItem = tabs.Items[destinationIndex];
+						await WaitForSettledTab(destinationIndex);
+						if (animatePastCachedTab)
+						{
+							Assert.True(receivedDuringScroll,
+								"The intermediate cached tab did not receive the latest insets while visible during the scroll.");
+						}
+						else
+						{
+							await AssertEventually(() => cachedListener.InvocationCount > counts[cachedIndex] &&
+								HasSameInsets(cachedListener.LastReceivedInsets, latestInsets), timeout: 3000,
+								message: "The reactivated cached tab did not receive the latest native window insets.");
+						}
+					}
+					finally
+					{
+						cachedListener.InsetsReceived = null;
+					}
+
 					using var reactivatedInsets = ViewCompat.GetRootWindowInsets(decorView);
 					Assert.NotNull(reactivatedInsets);
 					Assert.True(HasSameInsets(reactivatedInsets, latestInsets),
-						"The native window insets must remain unchanged during reactivation.");
+						"The native window insets must remain unchanged during navigation.");
 					Assert.All(contents, section => Assert.Equal(1, section[0].CreationCount));
 				}
 				finally
@@ -686,12 +734,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			public int InvocationCount { get; private set; }
 			public WindowInsetsCompat? LastReceivedInsets { get; private set; }
+			public Action<WindowInsetsCompat>? InsetsReceived { get; set; }
 
-			public WindowInsetsCompat OnApplyWindowInsets(AView view, WindowInsetsCompat insets)
+			public WindowInsetsCompat? OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets)
 			{
 				// Record delivery before the page consumes any safe-area insets.
-				LastReceivedInsets = insets;
-				InvocationCount++;
+				if (insets is not null)
+				{
+					LastReceivedInsets = insets;
+					InvocationCount++;
+					InsetsReceived?.Invoke(insets);
+				}
 				return _innerListener.OnApplyWindowInsets(view, insets) ?? insets;
 			}
 		}
@@ -707,19 +760,19 @@ namespace Microsoft.Maui.DeviceTests
 			public int CompletedCount { get; private set; }
 			public bool IsRunning => _runningAnimations.Count > 0;
 
-			public override void OnPrepare(WindowInsetsAnimationCompat animation)
+			public override void OnPrepare(WindowInsetsAnimationCompat? animation)
 			{
-				if ((animation.TypeMask & WindowInsetsCompat.Type.StatusBars()) != 0)
+				if (animation is not null && (animation.TypeMask & WindowInsetsCompat.Type.StatusBars()) != 0)
 					_runningAnimations.Add(animation);
 				base.OnPrepare(animation);
 			}
 
-			public override WindowInsetsCompat OnProgress(
-				WindowInsetsCompat insets, IList<WindowInsetsAnimationCompat> runningAnimations) => insets;
+			public override WindowInsetsCompat? OnProgress(
+				WindowInsetsCompat? insets, IList<WindowInsetsAnimationCompat>? runningAnimations) => insets;
 
-			public override void OnEnd(WindowInsetsAnimationCompat animation)
+			public override void OnEnd(WindowInsetsAnimationCompat? animation)
 			{
-				if (_runningAnimations.Remove(animation))
+				if (animation is not null && _runningAnimations.Remove(animation))
 					CompletedCount++;
 				base.OnEnd(animation);
 			}

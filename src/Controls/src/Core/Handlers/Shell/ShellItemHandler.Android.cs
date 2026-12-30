@@ -758,6 +758,24 @@ namespace Microsoft.Maui.Controls.Handlers
             handler.UpdateTabBarVisibility();
         }
 
+        internal void RefreshInsetsForVisibleSections(int position, bool nextSectionVisible)
+        {
+            if (VirtualView is not { } item || _viewPager is null)
+            {
+                return;
+            }
+
+            var sections = ((IShellItemController)item).GetItems();
+            if ((uint)position < (uint)sections.Count)
+            {
+                (sections[position].Handler as ShellSectionHandler)?.ApplyPendingInsets();
+                if (nextSectionVisible && VirtualView == item && position + 1 < sections.Count)
+                {
+                    (sections[position + 1].Handler as ShellSectionHandler)?.ApplyPendingInsets();
+                }
+            }
+        }
+
         /// <summary>
         /// Called when ViewPager2 settles on a page (section).
         /// Re-applies toolbar properties (title, back button behavior, custom icons)
@@ -1370,6 +1388,14 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             base.OnPageSelected(position);
             _handler.OnPageSelected(position);
+        }
+
+        public override void OnPageScrolled(int position, float positionOffset, int positionOffsetPixels)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                _handler.RefreshInsetsForVisibleSections(position, positionOffsetPixels > 0);
+            }
         }
     }
 

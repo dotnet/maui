@@ -461,6 +461,7 @@ namespace Microsoft.Maui.Controls.Handlers
         protected override void DisconnectHandler(AView platformView)
         {
             platformView.SetOnApplyWindowInsetsListener(null);
+            _insetsListener?.Clear();
             _insetsListener?.Dispose();
             _insetsListener = null;
 
@@ -885,10 +886,40 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #endregion
+
+        internal void ApplyPendingInsets()
+        {
+            if (PlatformView is { } view)
+            {
+                _insetsListener?.ApplyPendingInsets(view);
+            }
+        }
     }
 
     internal sealed class ShellSectionInsetsListener : Java.Lang.Object, AView.IOnApplyWindowInsetsListener
     {
+        global::Android.Graphics.Rect? _visibleRect;
+        WindowInsets? _pendingInsets;
+
+        internal void ApplyPendingInsets(AView view)
+        {
+            if (_pendingInsets is { } insets && view.IsAttachedToWindow &&
+                _visibleRect is { } visibleRect && view.GetGlobalVisibleRect(visibleRect))
+            {
+                // Replay the insets that reached this section before the pager draws it.
+                // A window-wide request could run after the section has scrolled off again.
+                _pendingInsets = null;
+                view.DispatchApplyWindowInsets(insets);
+            }
+        }
+
+        internal void Clear()
+        {
+            _pendingInsets = null;
+            _visibleRect?.Dispose();
+            _visibleRect = null;
+        }
+
         public WindowInsets OnApplyWindowInsets(AView view, WindowInsets insets)
         {
             // Before API 30, consuming insets can prevent delivery to sibling sections.
@@ -899,13 +930,15 @@ namespace Microsoft.Maui.Controls.Handlers
                 recyclerView.GetChildAdapterPosition(container) != pager.CurrentItem)
             {
                 // Selection changes before the outgoing section finishes animating.
-                using var visibleRect = new global::Android.Graphics.Rect();
-                if (!view.GetGlobalVisibleRect(visibleRect))
+                _visibleRect ??= new global::Android.Graphics.Rect();
+                if (!view.GetGlobalVisibleRect(_visibleRect))
                 {
+                    _pendingInsets = insets;
                     return WindowInsets.Consumed;
                 }
             }
 
+            _pendingInsets = null;
             return view.OnApplyWindowInsets(insets) ?? insets;
         }
     }
