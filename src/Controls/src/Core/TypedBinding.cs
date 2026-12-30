@@ -335,6 +335,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 #if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
 			base.Unapply(fromBindingContextChanged:fromBindingContextChanged);
+#else
+			CancelPendingTemplatedParentLookup();
 #endif
 			if (_handlers != null)
 				Unsubscribe();
