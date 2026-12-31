@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.UI.Xaml.Controls;
@@ -75,34 +76,53 @@ namespace Microsoft.Maui.Platform
 			NavigateToString(htmlWithScript);
 		}
 
-		public async void LoadUrl(string? url)
+		public async void LoadUrl(string? url) => await LoadUrlAsync(url);
+
+		internal async Task LoadUrlAsync(string? url, Func<Task>? initializeCoreWebView = null)
 		{
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
+			var isLocal = IsLocalAppDirUrl(url ?? string.Empty);
+			WebViewHandler? handler = null;
+			_handler?.TryGetTarget(out handler);
+			IElementHandler? owner = handler;
+			var view = owner?.VirtualView as IWebView;
 
-			if (IsLocalAppDirUrl(url ?? string.Empty))
+			// Cookie synchronization needs CoreWebView2 before the first navigation.
+			if (isLocal || (view?.Cookies is not null && CoreWebView2 is null))
 			{
-				await EnsureCoreWebView2Async();
+				try
+				{
+					if (initializeCoreWebView is null)
+						await EnsureCoreWebView2Async();
+					else
+						await initializeCoreWebView();
+				}
+				catch (Exception exception)
+				{
+					var logger = owner?.MauiContext?.CreateLogger<MauiWebView>() ??
+						IPlatformApplication.Current?.Services.CreateLogger<MauiWebView>();
+					logger?.LogError(exception, "Failed to initialize WebView2 for URL navigation.");
+					return;
+				}
+
 				var coreWebView = GetCoreWebView2ForNavigation();
 				if (coreWebView is null)
 					return;
 
-				coreWebView.SetVirtualHostNameToFolderMapping(
-					LocalHostName,
-					ApplicationPath,
-					Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
+				if (isLocal)
+				{
+					coreWebView.SetVirtualHostNameToFolderMapping(
+						LocalHostName,
+						ApplicationPath,
+						Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
 
-				if (!uri.IsAbsoluteUri)
-					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
+					if (!uri.IsAbsoluteUri)
+						uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
+				}
 			}
 
-			if (_handler?.TryGetTarget(out var handler) ?? false)
-			{
-				// The first URL navigation can precede WebView2 initialization.
-				if (handler.VirtualView?.Cookies is not null && CoreWebView2 is null)
-					await EnsureCoreWebView2Async();
-
+			if (handler is not null)
 				await handler.SyncPlatformCookies(uri.AbsoluteUri);
-			}
 
 			try
 			{

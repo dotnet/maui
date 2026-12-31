@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -16,7 +18,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		public async Task FailedCoreWebView2InitializationLogsErrorWithoutThrowing(bool hasException)
 		{
-			var logger = new WebViewInitializationLogger();
+			var logger = new WebViewInitializationLogger<WebViewHandler>();
 			EnsureHandlerCreated(builder =>
 				builder.Services.AddSingleton<ILogger<WebViewHandler>>(logger));
 
@@ -47,7 +49,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class WebViewInitializationLogger : ILogger<WebViewHandler>
+		[Fact]
+		public async Task FailedFirstCookieLoadLogsErrorWithoutNavigating()
+		{
+			var logger = new WebViewInitializationLogger<MauiWebView>();
+			EnsureHandlerCreated(builder =>
+				builder.Services.AddSingleton<ILogger<MauiWebView>>(logger));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub { Cookies = new CookieContainer() });
+				var platformView = (MauiWebView)handler.PlatformView;
+				var initialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var failure = new InvalidOperationException("WebView2 initialization failed.");
+
+				try
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var load = platformView.LoadUrlAsync("https://example.invalid/", () => initialization.Task);
+					Assert.False(load.IsCompleted);
+					initialization.SetException(failure);
+					await load;
+
+					Assert.Null(platformView.Source);
+					var entry = Assert.Single(logger.Entries);
+					Assert.Equal(LogLevel.Error, entry.Level);
+					Assert.Same(failure, entry.Exception);
+					Assert.Equal("Failed to initialize WebView2 for URL navigation.", entry.Message);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					platformView.Close();
+				}
+			});
+		}
+
+		sealed class WebViewInitializationLogger<T> : ILogger<T>
 		{
 			public List<(LogLevel Level, Exception Exception, string Message)> Entries { get; } = new();
 
