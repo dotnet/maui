@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Graphics
 				return null;
 
 			var bytes = target.SaveAsBytes(picture);
-			return Convert.ToBase64String(bytes);
+			return bytes == null ? null : Convert.ToBase64String(bytes);
 		}
 
 		public static Stream SaveAsStream(this IPictureWriter target, IPicture picture)
@@ -60,7 +60,7 @@ namespace Microsoft.Maui.Graphics
 				return null;
 
 			var bytes = target.SaveAsBytes(picture);
-			return new MemoryStream(bytes);
+			return bytes == null ? null : new MemoryStream(bytes);
 		}
 	}
 }

@@ -34,12 +34,10 @@ namespace Microsoft.Maui.Graphics
 		float _strokeThickness;
 		double _strokeDashOffset;
 
-		internal bool IsViewGradientBackground { get; set; }
-
 		public MauiDrawable(AContext? context) : base(context)
 		{
 			_context = context;
-
+			
 			// Initialize cached values
 			_strokeWidth = 0;
 			_strokeMiterLimit = 0;
@@ -94,7 +92,7 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			_background = solidPaint;
-
+			
 			if (solidPaint.Color is { } color)
 			{
 				SetSolidBackground(color.ToPlatform());
@@ -107,64 +105,30 @@ namespace Microsoft.Maui.Graphics
 
 		public void SetBackground(LinearGradientPaint linearGradientPaint)
 		{
-			if (_background != linearGradientPaint)
-				SetGradientBackground(linearGradientPaint);
-		}
-
-		void SetGradientBackground(LinearGradientPaint linearGradientPaint)
-		{
-			_background = linearGradientPaint;
-
-			if (linearGradientPaint.GradientStops is [{ } first, { } second])
+			if (_background == linearGradientPaint)
 			{
-				if (first.Offset > second.Offset)
-					(first, second) = (second, first);
-
-				var start = linearGradientPaint.StartPoint;
-				var end = linearGradientPaint.EndPoint;
-				SetLinearGradientBackground((float)start.X, (float)start.Y, (float)end.X, (float)end.Y,
-					(first.Color ?? Colors.Transparent).ToPlatform().ToArgb(), first.Offset,
-					(second.Color ?? Colors.Transparent).ToPlatform().ToArgb(), second.Offset);
 				return;
 			}
 
+			_background = linearGradientPaint;
+			
 			var gradientData = linearGradientPaint.GetGradientData(null);
-
+			
 			SetLinearGradientBackground(gradientData.X1, gradientData.Y1, gradientData.X2, gradientData.Y2, gradientData.Colors, gradientData.Offsets);
 		}
 
 		public void SetBackground(RadialGradientPaint radialGradientPaint)
 		{
-			if (_background != radialGradientPaint)
-				SetGradientBackground(radialGradientPaint);
-		}
+			if (_background == radialGradientPaint)
+			{
+				return;
+			}
 
-		void SetGradientBackground(RadialGradientPaint radialGradientPaint)
-		{
 			_background = radialGradientPaint;
 
 			var gradientData = radialGradientPaint.GetGradientData(null);
 
 			SetRadialGradientBackground(gradientData.CenterX, gradientData.CenterY, gradientData.Radius, gradientData.Colors, gradientData.Offsets);
-		}
-
-		internal bool TryUpdateViewGradientBackground(GPaint? paint)
-		{
-			if (!IsViewGradientBackground)
-				return false;
-
-			// A mapped paint can be mutated in place. Refresh it even if its identity is unchanged.
-			switch (paint)
-			{
-				case LinearGradientPaint linear:
-					SetGradientBackground(linear);
-					return true;
-				case RadialGradientPaint radial:
-					SetGradientBackground(radial);
-					return true;
-				default:
-					return false;
-			}
 		}
 
 		public void SetBackground(ImagePaint imagePaint)
@@ -212,9 +176,6 @@ namespace Microsoft.Maui.Graphics
 			}
 
 			_shape = shape;
-
-			var kind = shape.GetNativeShape(_context.GetDisplayDensity(), out var cornerRadius, out var shapeStrokeThickness);
-			SetNativeShape((int)kind, cornerRadius, shapeStrokeThickness);
 
 			ShapeChanged(shape != null);
 		}
@@ -264,9 +225,9 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = solidPaint;
-
+			
 			if (solidPaint.Color is { } color)
 			{
 				SetSolidBorder(color.ToPlatform());
@@ -283,11 +244,11 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = linearGradientPaint;
-
+			
 			var gradientData = linearGradientPaint.GetGradientData(null);
-
+			
 			SetLinearGradientBorder(gradientData.X1, gradientData.Y1, gradientData.X2, gradientData.Y2, gradientData.Colors, gradientData.Offsets);
 		}
 
@@ -297,7 +258,7 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = radialGradientPaint;
 
 			var gradientData = radialGradientPaint.GetGradientData(null);
@@ -311,7 +272,7 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_stroke = null;
 
 			SetNoBorder();
@@ -348,25 +309,14 @@ namespace Microsoft.Maui.Graphics
 			{
 				return;
 			}
-
+			
 			_strokeDashArray = strokeDashArray;
 			_strokeDashOffset = strokeDashOffset;
-
+			
 			PathEffect? pathEffect = null;
 			if (strokeDashArray is not null && strokeDashArray.Length > 0)
 			{
-				float[] strokeDash = new float[strokeDashArray.Length];
-				float strokeThickness = _strokeThickness;
-
-				for (int i = 0; i < strokeDashArray.Length; i++)
-				{
-					strokeDash[i] = strokeDashArray[i] * strokeThickness;
-				}
-
-				if (strokeDash.Length > 1)
-				{
-					pathEffect = new DashPathEffect(strokeDash, (float)strokeDashOffset * strokeThickness);
-				}
+				pathEffect = Platform.PlatformCanvasState.CreateDashEffect(strokeDashArray, (float)strokeDashOffset, _strokeThickness);
 			}
 
 			BorderPathEffect = pathEffect;
