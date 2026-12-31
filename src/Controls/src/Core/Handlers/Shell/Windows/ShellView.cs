@@ -97,6 +97,10 @@ namespace Microsoft.Maui.Controls.Platform
 			foreach (var element in elements)
 			{
 				element.Handler?.DisconnectHandler();
+
+				// Previously displayed pages can be off the navigation stack and outside the logical tree.
+				if (element is ShellSection section)
+					section.CompletePendingContentRemovals();
 			}
 
 			foreach (var flyoutItem in this.GetChildren<ShellFlyoutItemView>())
