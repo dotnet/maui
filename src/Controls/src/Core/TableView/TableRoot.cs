@@ -11,8 +11,9 @@ namespace Microsoft.Maui.Controls
 	/// The root element of a <see cref="TableView"/> that contains <see cref="TableSection"/> items.
 	/// </summary>
 #if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(["Title"], [])]
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title) }, new Type[] { })]
 #endif
+	// partial lets the CsWinRT AOT generator emit the IBindableIterable vtable required by CollectionViewSource on Windows.
 	public sealed partial class TableRoot : TableSectionBase<TableSection>
 	{
 		readonly WeakEventManager _weakEventManager = new();

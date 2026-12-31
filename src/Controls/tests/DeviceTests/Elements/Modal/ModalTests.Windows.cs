@@ -3,9 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Windowing;
 using Xunit;
@@ -16,6 +21,45 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task RootPageCanRequestAlertWhileUnloadedBehindModal()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Window, WindowHandlerStub>();
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+				});
+				builder.Services.AddKeyedSingleton<Func<Page, AlertArguments, Task<bool>>>(
+					AlertManager.DisplayAlertServiceKey, static (_, _) => static (_, _) => Task.FromResult(true));
+			});
+
+			var root = new ContentPage();
+			var window = new Window(root);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var rootHandler = root.Handler;
+				await window.Navigation.PushModalAsync(new ContentPage(), animated: false);
+				try
+				{
+					await OnUnloadedAsync(root);
+					Assert.False(root.IsLoaded);
+					Assert.NotNull(rootHandler);
+					Assert.Same(rootHandler, root.Handler);
+
+					var alert = window.Page.DisplayAlertAsync("Confirm", "Close the modal?", "Yes", "No");
+					Assert.True(alert.IsCompletedSuccessfully);
+					Assert.True(await alert);
+				}
+				finally
+				{
+					await window.Navigation.PopModalAsync(animated: false);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -242,6 +286,265 @@ namespace Microsoft.Maui.DeviceTests
 					// The modal should be removed
 					Assert.DoesNotContain(modalRootView, container.CachedChildren);
 				});
+		}
+
+		[Fact]
+		public async Task PoppingModalDuringHandlerCreationDoesNotAttachItsRoot()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var window = new Window(page);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await OnLoadedAsync(page);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				var root = GetWindowRootView(page.Handler);
+				Task<Page> pop = null;
+				modal.HandlerChanging += PopOnHandlerChanging;
+
+				void PopOnHandlerChanging(object sender, HandlerChangingEventArgs e)
+				{
+					modal.HandlerChanging -= PopOnHandlerChanging;
+					pop = window.Navigation.PopModalAsync(animated: false);
+				}
+
+				var push = window.Navigation.PushModalAsync(modal, animated: false);
+				Assert.NotNull(pop);
+				Assert.Same(modal, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Null(modal.Handler);
+				Assert.Same(root, Assert.Single(container.CachedChildren.OfType<WindowRootView>()));
+				Assert.True(root.IsHitTestVisible);
+			});
+		}
+
+		[Fact]
+		public async Task PushingAnotherModalFromNativeLoadedCompletesBothPushes()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var firstModal = new ContentPage();
+			var secondModal = new ContentPage();
+			var window = new Window(page);
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await OnLoadedAsync(page);
+				var pushedModals = new List<Page>();
+				window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
+
+				Task secondPush = null;
+				firstModal.HandlerChanged += SubscribeToNativeLoaded;
+				void SubscribeToNativeLoaded(object sender, EventArgs e)
+				{
+					firstModal.HandlerChanged -= SubscribeToNativeLoaded;
+					firstModal.ToPlatform().Loaded += PushSecondModal;
+				}
+
+				void PushSecondModal(object sender, UI.Xaml.RoutedEventArgs e)
+				{
+					((UI.Xaml.FrameworkElement)sender).Loaded -= PushSecondModal;
+					secondPush = window.Navigation.PushModalAsync(secondModal, animated: false);
+				}
+
+				await window.Navigation.PushModalAsync(firstModal, animated: false).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.NotNull(secondPush);
+				await secondPush.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(new Page[] { firstModal, secondModal }, window.Navigation.ModalStack);
+				Assert.Equal(2, pushedModals.Count);
+				Assert.Contains(firstModal, pushedModals);
+				Assert.Contains(secondModal, pushedModals);
+			});
+		}
+
+		[Fact]
+		public async Task PoppingModalBeforeLoadedRestoresCustomTitleBar()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+					handlers.AddHandler<IContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var page = new ContentPage();
+			var modal = new ContentPage();
+			var titleBar = new TitleBar { Title = "Root title bar" };
+			var window = new Window(page) { TitleBar = titleBar };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await OnLoadedAsync(page);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				var root = GetWindowRootView(page.Handler);
+				Assert.Same(titleBar, root.TitleBar);
+
+				var push = window.Navigation.PushModalAsync(modal, animated: false);
+				var modalRoot = GetWindowRootView(modal.Handler);
+				Assert.Same(titleBar, modalRoot.TitleBar);
+				Assert.Null(root.TitleBar);
+				Assert.False(modal.IsLoadedOnPlatform());
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				await push.WaitAsync(TimeSpan.FromSeconds(5));
+				await AssertEventually(() => !container.CachedChildren.Contains(modalRoot), timeout: 5000);
+				Assert.Same(titleBar, root.TitleBar);
+			});
+		}
+
+		[Fact]
+		public async Task RejectingDuplicateModalPushLeavesOriginalModalVisibleAndPoppable()
+		{
+			SetupBuilder();
+
+			var window = new Window(new ContentPage());
+			var modal = new ContentPage();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await window.Navigation.PushModalAsync(modal, animated: false);
+				var modalRoot = GetWindowRootView(modal.Handler);
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+
+				await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal, animated: false));
+
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Contains(modalRoot, container.Children);
+				Assert.True(modalRoot.IsHitTestVisible);
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.DoesNotContain(modalRoot, container.CachedChildren);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReopeningModalPoppedBeforeLoadedWaitsForDeferredDismissal(bool closeWindow)
+		{
+			SetupBuilder();
+
+			var window = new Window(new ContentPage());
+			var modal = new ContentPage();
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var platformWindow = handler.PlatformView;
+				var container = (WindowRootViewContainer)platformWindow.Content;
+				WindowRootView firstRoot = null;
+				Task repush = null;
+				var pushedModals = new List<Page>();
+				window.ModalPushed += (_, e) => pushedModals.Add(e.Modal);
+				window.ModalPopped += OnModalPopped;
+
+				void OnModalPopped(object sender, ModalPoppedEventArgs e)
+				{
+					window.ModalPopped -= OnModalPopped;
+					// The pop was deferred, so the unloaded native root is still presented.
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Null(modal.Parent);
+					Assert.Contains(firstRoot, container.CachedChildren);
+					repush = window.Navigation.PushModalAsync(modal, animated: false);
+					Assert.False(repush.IsCompleted);
+
+					if (closeWindow)
+						platformWindow.Close();
+				}
+
+				// Pop before WinUI raises Loaded for the modal so the native dismissal is deferred.
+				var firstPush = window.Navigation.PushModalAsync(modal, animated: false);
+				firstRoot = GetWindowRootView(modal.Handler);
+				Assert.False(modal.IsLoadedOnPlatform());
+				Assert.False(firstPush.IsCompleted);
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				Assert.NotNull(repush);
+
+				if (closeWindow)
+				{
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repush.WaitAsync(TimeSpan.FromSeconds(5)));
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => firstPush.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.Empty(window.Navigation.ModalStack);
+					Assert.Null(modal.Parent);
+					Assert.DoesNotContain(modal, pushedModals);
+					return;
+				}
+
+				// Reconciliation removes the tracked root even though the pop disconnected the unloaded handler.
+				await firstPush.WaitAsync(TimeSpan.FromSeconds(5));
+				await repush.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				Assert.Same(modal, Assert.Single(pushedModals));
+				await AssertEventually(() => modal.Handler is not null && modal.IsLoadedOnPlatform(), timeout: 5000);
+				var secondRoot = GetWindowRootView(modal.Handler);
+				Assert.NotSame(firstRoot, secondRoot);
+				Assert.DoesNotContain(firstRoot, container.CachedChildren);
+				Assert.Contains(secondRoot, container.CachedChildren);
+
+				Assert.Same(modal, await window.Navigation.PopModalAsync(animated: false));
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Null(modal.Parent);
+				await AssertEventually(() => !container.CachedChildren.Contains(secondRoot), timeout: 5000);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClosingWindowWithOpenModalsDisconnectsTheirTitleBars(bool transparent)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Toolbar, ToolbarHandler>();
+					handlers.AddHandler<IContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<Image, ImageHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var window = new Window(new ContentPage()) { TitleBar = new TitleBar { Title = "Modal close" } };
+			var firstModal = new ContentPage();
+			var secondModal = new ContentPage();
+			if (transparent)
+				secondModal.BackgroundColor = Colors.Transparent;
+
+			WindowRootView firstRoot = null;
+			WindowRootView secondRoot = null;
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				await window.Navigation.PushModalAsync(firstModal, animated: false);
+				firstRoot = GetWindowRootView(firstModal.Handler);
+				Assert.Same(window.TitleBar, firstRoot.TitleBar);
+
+				await window.Navigation.PushModalAsync(secondModal, animated: false);
+				secondRoot = GetWindowRootView(secondModal.Handler);
+				Assert.NotNull(firstRoot.AppWindowId);
+
+				secondModal.Handler.DisconnectHandler();
+				Assert.Null(secondModal.Handler);
+				Assert.Same(secondModal, window.Navigation.ModalStack.Last());
+				var container = (WindowRootViewContainer)handler.PlatformView.Content;
+				Assert.Contains(secondRoot, container.CachedChildren);
+				Assert.NotNull(secondRoot.AppWindowId);
+				Assert.Same(window.TitleBar, secondRoot.TitleBar);
+				// The fixture closes the native window with both modals still open.
+			});
+
+			Assert.Null(firstRoot.AppWindowId);
+			Assert.Null(secondRoot.AppWindowId);
+			Assert.Null(secondRoot.TitleBar);
 		}
 
 		// In full-screen mode, the NavigationRootManager constructor unconditionally reserves 32px
