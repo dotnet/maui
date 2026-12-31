@@ -82,7 +82,11 @@ namespace Microsoft.Maui.Graphics
 
 		public float[] StrokeDashPattern
 		{
-			set { _commands.Add(canvas => canvas.StrokeDashPattern = value); }
+			set
+			{
+				var pattern = value == null ? null : (float[])value.Clone();
+				_commands.Add(canvas => canvas.StrokeDashPattern = pattern);
+			}
 		}
 
 		public float StrokeDashOffset
