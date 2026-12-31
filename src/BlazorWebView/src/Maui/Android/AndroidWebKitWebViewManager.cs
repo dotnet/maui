@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Versioning;
 using Android.Webkit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	/// An implementation of <see cref="WebViewManager"/> that uses the Android WebKit WebView browser control
 	/// to render web content.
 	/// </summary>
+	[SupportedOSPlatform("android23.0")]
 	internal class AndroidWebKitWebViewManager : WebViewManager
 	{
 		// Using an IP address means that WebView doesn't wait for any DNS resolution,
@@ -66,7 +68,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <inheritdoc />
 		protected override void SendMessage(string message)
 		{
-			_webview.PostWebMessage(new WebMessage(message), AndroidAppOriginUri);
+			// The undisposed wrapper would keep the Java message, with a copy of the text, alive until the next .NET GC.
+			using var webMessage = new WebMessage(message);
+			_webview.PostWebMessage(webMessage, AndroidAppOriginUri);
 		}
 
 		internal bool TryGetResponseContentInternal(string uri, bool allowFallbackOnHostPage, out int statusCode, out string statusMessage, out Stream content, out IDictionary<string, string> headers)
@@ -105,7 +109,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			nativeToJSPorts[0].SetWebMessageCallback(nativeToJs);
 
-			_webview.PostWebMessage(new WebMessage("capturePort", destPort), AndroidAppOriginUri);
+			using var webMessage = new WebMessage("capturePort", destPort);
+			_webview.PostWebMessage(webMessage, AndroidAppOriginUri);
 		}
 
 		private class BlazorWebMessageCallback : WebMessagePort.WebMessageCallback
@@ -124,7 +129,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					throw new ArgumentNullException(nameof(message));
 				}
 
-				_onMessageReceived(message.Data);
+				var data = message.Data;
+				message.Dispose();
+
+				_onMessageReceived(data);
 			}
 		}
 	}
