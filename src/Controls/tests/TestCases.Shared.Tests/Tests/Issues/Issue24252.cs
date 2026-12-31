@@ -30,6 +30,14 @@ public class Issue24252 : _IssuesUITest
 
 		Assert.That(App.WaitForElement("SwipeStatusLabel").GetText(), Is.EqualTo("Child triggered"),
 		 "Only the child SwipeGestureRecognizer should fire when swiping on the child view.");
+	}
+
+	[Test]
+	[Category(UITestCategories.Gestures)]
+	public void OverlappingPinchGesturesShouldOnlyFireChild()
+	{
+		if (!App.SupportsPinchToZoom())
+			Assert.Ignore("The WinCore driver does not support multi-touch pinch gestures.");
 
 		// Pinch: pinch on the child box
 		App.WaitForElement("PinchStatusLabel");
