@@ -81,6 +81,9 @@ namespace Microsoft.Maui.Handlers
 				(platformView as MauiWKWebView)?.InvalidatePendingReload();
 				if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 					mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Back;
+
+				if (TryNavigateWithHistoryScope(handler, webView, platformView, platformView.BackForwardList.BackItem))
+					return;
 			}
 
 			handler.PlatformView?.UpdateGoBack(webView);
@@ -93,9 +96,25 @@ namespace Microsoft.Maui.Handlers
 				(platformView as MauiWKWebView)?.InvalidatePendingReload();
 				if (platformView.NavigationDelegate is MauiWebViewNavigationDelegate mauiDelegate)
 					mauiDelegate.CurrentNavigationEvent = WebNavigationEvent.Forward;
+
+				if (TryNavigateWithHistoryScope(handler, webView, platformView, platformView.BackForwardList.ForwardItem))
+					return;
 			}
 
 			handler.PlatformView?.UpdateGoForward(webView);
+		}
+
+		static bool TryNavigateWithHistoryScope(IWebViewHandler handler, IWebView view, WKWebView platformView, WKBackForwardListItem? item)
+		{
+			if (!MauiWKWebView.SupportsNavigationIdentity || platformView is not MauiWKWebView webView || item is null ||
+				handler is not WebViewHandler platformHandler ||
+				platformHandler.RequestHeaders?.GetAppleHistoryScope((nint)item.Handle, item.Url?.AbsoluteString) is not { } scope)
+				return false;
+
+			// Bind the scope to the actual history navigation, not to an arbitrary request for the same URL.
+			webView.TrackNavigation(webView.GoTo(item), scope, fromSource: false);
+			webView.UpdateCanGoBackForward(view);
+			return true;
 		}
 
 		internal static void MapFlowDirection(IWebViewHandler handler, IWebView webView)

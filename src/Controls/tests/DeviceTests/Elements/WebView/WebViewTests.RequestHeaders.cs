@@ -755,8 +755,9 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var loaded = WaitForNavigatedAsync(webView, startUrl);
 
-			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			await AttachAndRun(webView, async attachedHandler =>
 			{
+				var handler = Assert.IsType<WebViewHandler>(attachedHandler);
 				await loaded;
 				Assert.False(handler.PlatformView.CanGoBack());
 				Assert.False(handler.PlatformView.CanGoForward());
@@ -1326,6 +1327,10 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				await loaded;
+				// Android may report page finished before it delivers the visual commit.
+				await AssertHelpers.AssertEventually(() =>
+					handler.RequestHeaders?.GetReloadHeaders(url)?.ContainsKey(RequestHeaderName) == true,
+					timeout: (int)RequestHeadersTimeout.TotalMilliseconds, message: "The initial request headers were not committed.");
 				int refreshes = 0;
 				webView.Navigating += (_, args) =>
 				{
