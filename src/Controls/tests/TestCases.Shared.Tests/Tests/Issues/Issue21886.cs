@@ -20,13 +20,11 @@ public class Issue21886 : _IssuesUITest
 		App.WaitForElement("OriginalImageStatusLabel");
 		App.Tap("Issue21886ResizeBtn");
 
-		var resizeLabelText = App.FindElement("OriginalImageStatusLabel").GetText();
-		Assert.That(resizeLabelText, Is.EqualTo("Success"));
+		Assert.That(App.WaitForTextEqualToElement("OriginalImageStatusLabel", "Resize: Success"), Is.True);
 
 		App.Tap("Issue21886DownSizeBtn");
 
-		var downsizeLabelText = App.FindElement("OriginalImageStatusLabel").GetText();
-		Assert.That(downsizeLabelText, Is.EqualTo("Success"));
+		Assert.That(App.WaitForTextEqualToElement("OriginalImageStatusLabel", "Downsize: Success"), Is.True);
 	}
 }
 #endif
