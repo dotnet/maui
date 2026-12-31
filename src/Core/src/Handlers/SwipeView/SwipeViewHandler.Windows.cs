@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui.Graphics;
 using WSwipeControl = Microsoft.UI.Xaml.Controls.SwipeControl;
@@ -10,8 +9,6 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class SwipeViewHandler : ViewHandler<ISwipeView, WSwipeControl>
 	{
-		internal const string UseLegacyRightSwipeRevealOrderSwitch = "Microsoft.Maui.Platform.Windows.UseLegacyRightSwipeRevealOrder";
-
 		// Guard flag to prevent re-entrancy when CreateSwipeItems calls item.ToHandler(),
 		// which triggers MapVisibility, which calls UpdateValue back into MapLeftItems/MapRightItems.
 		bool _isRebuildingSwipeItems;
@@ -31,10 +28,10 @@ namespace Microsoft.Maui.Handlers
 			_ = handler.VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 
 
-			if (handler.VirtualView.PresentedContent is not IView presentedView)
-				return;
-
-			handler.PlatformView.Content = presentedView.ToPlatform(handler.MauiContext);
+			if (handler.VirtualView.PresentedContent is IView presentedView)
+				handler.PlatformView.Content = presentedView.ToPlatform(handler.MauiContext);
+			else if (RuntimeFeature.DisconnectRemovedViewsEnabled)
+				handler.PlatformView.Content = null;
 		}
 
 		public static void MapSwipeTransitionMode(ISwipeViewHandler handler, ISwipeView swipeView)
@@ -215,13 +212,7 @@ namespace Microsoft.Maui.Handlers
 
 			try
 			{
-				// WinUI lays out horizontal actions in collection order. Android and iOS
-				// place the first right-side action at the outer edge.
-				IEnumerable<ISwipeItem> orderedItems = swipeDirection == SwipeDirection.Right && items.Mode == SwipeMode.Reveal &&
-					!(AppContext.TryGetSwitch(UseLegacyRightSwipeRevealOrderSwitch, out var useLegacyOrder) && useLegacyOrder)
-					? items.Reverse()
-					: items;
-				foreach (var item in orderedItems)
+				foreach (var item in items)
 				{
 					if (item is ISwipeItemMenuItem menuItem)
 					{

@@ -261,24 +261,19 @@ namespace Microsoft.Maui.Devices.Sensors
 			}
 		}
 
-		internal void OnChanged(AccelerometerData reading)
-		{
-			if (ReadingChanged is not null)
-			{
-				var args = new AccelerometerChangedEventArgs(reading);
+		internal void OnChanged(AccelerometerData reading) =>
+			OnChanged(new AccelerometerChangedEventArgs(reading));
 
-				if (useSyncContext)
-					DispatchReadingChanged(args);
-				else
-					ReadingChanged?.Invoke(null, args);
-			}
+		internal void OnChanged(AccelerometerChangedEventArgs e)
+		{
+			if (useSyncContext)
+				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, e));
+			else
+				ReadingChanged?.Invoke(null, e);
 
 			if (ShakeDetected != null)
-				ProcessShakeEvent(reading.Acceleration);
+				ProcessShakeEvent(e.Reading.Acceleration);
 		}
-
-		void DispatchReadingChanged(AccelerometerChangedEventArgs args) =>
-			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(null, args));
 
 		void ProcessShakeEvent(Vector3 acceleration)
 		{
@@ -297,7 +292,7 @@ namespace Microsoft.Maui.Devices.Sensors
 				var args = new EventArgs();
 
 				if (useSyncContext)
-					DispatchShakeDetected(args);
+					MainThread.BeginInvokeOnMainThread(() => ShakeDetected?.Invoke(null, args));
 				else
 					ShakeDetected?.Invoke(null, args);
 			}
@@ -305,8 +300,5 @@ namespace Microsoft.Maui.Devices.Sensors
 			static long Nanoseconds(DateTime time) =>
 				(time.Ticks / TimeSpan.TicksPerMillisecond) * 1_000_000;
 		}
-
-		void DispatchShakeDetected(EventArgs args) =>
-			MainThread.BeginInvokeOnMainThread(() => ShakeDetected?.Invoke(null, args));
 	}
 }

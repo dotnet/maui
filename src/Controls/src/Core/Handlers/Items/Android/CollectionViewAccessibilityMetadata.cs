@@ -124,7 +124,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
         bool IsNonDataViewType(int viewType)
         {
             return viewType == ItemViewType.Header
-                || viewType == ItemViewType.Footer
+                || ItemViewType.IsFooter(viewType)
                 || viewType == ItemViewType.GroupHeader
                 || viewType == ItemViewType.GroupFooter;
         }
