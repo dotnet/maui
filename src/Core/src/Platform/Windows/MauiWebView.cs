@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Platform
 	public partial class MauiWebView : WebView2, IWebViewDelegate
 	{
 		readonly WeakReference<WebViewHandler> _handler;
+		int _navigationVersion;
 
 		[Obsolete("Constructor is no longer used, please use an overloaded version.")]
 #pragma warning disable CS8618
@@ -49,6 +50,7 @@ namespace Microsoft.Maui.Platform
 
 		public async void LoadHtml(string? html, string? baseUrl)
 		{
+			var navigationVersion = ++_navigationVersion;
 			var mapBaseDirectory = false;
 			if (string.IsNullOrEmpty(baseUrl))
 			{
@@ -57,6 +59,9 @@ namespace Microsoft.Maui.Platform
 			}
 
 			await EnsureCoreWebView2Async();
+			if (navigationVersion != _navigationVersion)
+				return;
+
 			var coreWebView = GetCoreWebView2ForNavigation();
 			if (coreWebView is null)
 				return;
@@ -80,6 +85,7 @@ namespace Microsoft.Maui.Platform
 
 		internal async Task LoadUrlAsync(string? url, Func<Task>? initializeCoreWebView = null)
 		{
+			var navigationVersion = ++_navigationVersion;
 			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 			var isLocal = IsLocalAppDirUrl(url ?? string.Empty);
 			WebViewHandler? handler = null;
@@ -87,7 +93,7 @@ namespace Microsoft.Maui.Platform
 			IElementHandler? owner = handler;
 			var view = owner?.VirtualView as IWebView;
 
-			if (!CanNavigate(owner, view))
+			if (!CanNavigate(navigationVersion, owner, view))
 				return;
 
 			// Cookie synchronization needs CoreWebView2 before the first navigation.
@@ -108,7 +114,7 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
-				if (!CanNavigate(owner, view))
+				if (!CanNavigate(navigationVersion, owner, view))
 					return;
 
 				var coreWebView = GetCoreWebView2ForNavigation();
@@ -130,7 +136,7 @@ namespace Microsoft.Maui.Platform
 			if (handler is not null)
 			{
 				await handler.SyncPlatformCookies(uri.AbsoluteUri);
-				if (!CanNavigate(owner, view))
+				if (!CanNavigate(navigationVersion, owner, view))
 					return;
 			}
 
@@ -144,8 +150,9 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		bool CanNavigate(IElementHandler? owner, IWebView? view) =>
-			owner is null || (view is not null && ReferenceEquals(owner.VirtualView, view) && ReferenceEquals(owner.PlatformView, this));
+		bool CanNavigate(int navigationVersion, IElementHandler? owner, IWebView? view) =>
+			navigationVersion == _navigationVersion &&
+			(owner is null || (view is not null && ReferenceEquals(owner.VirtualView, view) && ReferenceEquals(owner.PlatformView, this)));
 
 		CoreWebView2? GetCoreWebView2ForNavigation()
 		{

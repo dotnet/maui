@@ -115,6 +115,40 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Fact]
+		public Task FirstCookieLoadDoesNotReplaceNewerSourceAfterCookiesAreCleared() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string firstUrl = "https://example.invalid/";
+				var latestUri = new Uri("about:blank");
+				var view = new WebViewStub { Cookies = new CookieContainer() };
+				var handler = CreateHandler(view);
+				var platformView = (MauiWebView)handler.PlatformView;
+				var initialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				platformView.NavigationStarting += (_, args) => args.Cancel = args.Uri == firstUrl;
+
+				try
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var load = platformView.LoadUrlAsync(firstUrl, () => initialization.Task);
+					Assert.False(load.IsCompleted);
+					view.Cookies = null;
+					view.Source = new UrlWebViewSourceStub { Url = latestUri.AbsoluteUri };
+					handler.UpdateValue(nameof(IWebView.Source));
+					await platformView.EnsureCoreWebView2Async();
+					Assert.Equal(latestUri, platformView.Source);
+					initialization.SetResult();
+					await load;
+
+					Assert.Equal(latestUri, platformView.Source);
+				}
+				finally
+				{
+					initialization.TrySetCanceled();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		sealed class WebViewInitializationLogger<T> : ILogger<T>
 		{
 			public List<(LogLevel Level, Exception Exception, string Message)> Entries { get; } = new();
