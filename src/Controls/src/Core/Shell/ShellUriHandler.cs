@@ -604,8 +604,8 @@ namespace Microsoft.Maui.Controls
 							collapsedRoute = "//" + collapsedRoute;
 					}
 
-					Dictionary<string, string> capturedParameters = isTemplate
-						? new Dictionary<string, string>(StringComparer.Ordinal)
+					Dictionary<string, RoutePathParameter> capturedParameters = isTemplate
+						? new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal)
 						: null;
 
 					// Look up template by original routeKey (not collapsed route)
@@ -673,8 +673,8 @@ namespace Microsoft.Maui.Controls
 							if (routeKey.StartsWith("//", StringComparison.Ordinal))
 								collapsedLeafRoute = "//" + collapsedLeafRoute;
 
-							Dictionary<string, string> leafCaptured = isTemplate
-								? new Dictionary<string, string>(StringComparer.Ordinal)
+							Dictionary<string, RoutePathParameter> leafCaptured = isTemplate
+								? new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal)
 								: null;
 
 							string segmentMatch = leafSearch.GetNextSegmentMatch(collapsedLeafRoute, leafCaptured, routeTemplate);

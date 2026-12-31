@@ -422,6 +422,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				shell.GoToAsync("//main/orders/order/abc"));
 		}
 
+		[QueryProperty(nameof(IntId), "intId")]
+		[QueryProperty(nameof(LongId), "longId")]
+		[QueryProperty(nameof(QueryNumber), "queryNumber")]
+		public class NumericOrderPage : ContentPage, IQueryAttributable
+		{
+			public int IntId { get; set; }
+			public long? LongId { get; set; }
+			public int QueryNumber { get; set; }
+			public object CapturedIntId { get; private set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				CapturedIntId = query["intId"];
+			}
+		}
+
+		[Theory]
+		[InlineData("order/7/-2147483649", null, 7, "7")]
+		[InlineData("order/-7", null, -7, "-7")]
+		[InlineData("order/-7", "~8", -8, "~8")]
+		public async Task IntegerPathConstraints_UseInvariantCultureForQueryProperties(
+			string path, string overrideIntId, int expectedIntId, string expectedRawIntId)
+		{
+			Routing.RegisterRoute("order/{intId:int}/{longId:long=-2147483649}", typeof(NumericOrderPage));
+
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "main", shellContentRoute: "orders"));
+			var previousCulture = CultureInfo.CurrentCulture;
+			var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+			culture.NumberFormat.NegativeSign = "~";
+			CultureInfo.CurrentCulture = culture;
+			try
+			{
+				string route = $"//main/orders/{path}?queryNumber=~9";
+				if (overrideIntId is null)
+					await shell.GoToAsync(route);
+				else
+					await shell.GoToAsync(route, new Dictionary<string, object> { ["intId"] = overrideIntId });
+
+				var page = Assert.IsType<NumericOrderPage>(shell.Navigation.NavigationStack[^1]);
+				Assert.Equal(expectedIntId, page.IntId);
+				Assert.Equal(-2147483649L, page.LongId);
+				Assert.Equal(-9, page.QueryNumber);
+				Assert.Equal(expectedRawIntId, page.CapturedIntId);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
+		}
+
 		[Fact]
 		public async Task Constraint_Alpha_MatchesAlphaOnly()
 		{

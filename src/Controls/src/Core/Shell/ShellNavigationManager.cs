@@ -148,8 +148,7 @@ namespace Microsoft.Maui.Controls
 				// because SetQueryStringParameters also uses this semantics.
 				foreach (var kvp in pathParameters)
 				{
-					if (!parameters.ContainsKey(kvp.Key))
-						parameters[kvp.Key] = kvp.Value;
+					parameters.AddPathParameterIfMissing(kvp.Key, kvp.Value);
 				}
 
 				// Also seed route-prefixed keys so intermediate (non-last) pages
@@ -172,8 +171,7 @@ namespace Microsoft.Maui.Controls
 							if (pathParameters.TryGetValue(seg.Value, out var val))
 							{
 								var prefixedKey = $"{routeKey}.{seg.Value}";
-								if (!parameters.ContainsKey(prefixedKey))
-									parameters[prefixedKey] = val;
+								parameters.AddPathParameterIfMissing(prefixedKey, val);
 							}
 						}
 					}
@@ -498,6 +496,8 @@ namespace Microsoft.Maui.Controls
 							returnValue.SetShellContentQueryParameter(datum.Key, datum.Value);
 						else if (existing.IsShellContentQueryStringParameter(datum.Key))
 							returnValue.SetShellContentQueryStringParameter(datum.Key, datum.Value);
+						else if (existing.IsInvariantPathParameter(datum.Key, datum.Value))
+							returnValue.SetInvariantPathParameter(datum.Key, datum.Value);
 						else
 							returnValue[datum.Key] = datum.Value;
 					}
