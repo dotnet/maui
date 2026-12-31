@@ -53,6 +53,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		ShellSection? _shellSection;
 		public override void SetVirtualView(Maui.IElement view)
 		{
+			var previousSection = _shellSection;
 			if (_shellSection != null)
 			{
 				((IShellSectionController)_shellSection).NavigationRequested -= OnNavigationRequested;
@@ -74,17 +75,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_navigationManager?.NavigationView != null &&
 				_navigationManager.NavigationView != view)
 			{
-				// If the old section is no longer attached to the Shell (e.g., Shell.Items.Clear()),
-				// recursively disconnect handlers on its pages to prevent memory leaks.
-				if (_shellSection?.FindParentOfType<Shell>() is null)
-				{
-					foreach (var page in _navigationManager.NavigationStack)
-					{
-						page?.DisconnectHandlers();
-					}
-				}
-				
-				_navigationManager.Disconnect(_navigationManager.NavigationView, PlatformView);
+				DisconnectNavigationManager(_navigationManager.NavigationView, PlatformView);
 
 				if (view is IStackNavigation stackNavigation)
 				{
@@ -112,6 +103,10 @@ namespace Microsoft.Maui.Controls.Handlers
 					SubscribeToShellContent(item);
 				}
 			}
+
+			// Previously displayed roots can outlive the stack and their section's handler.
+			if (previousSection != _shellSection)
+				previousSection?.CompletePendingContentRemovals();
 		}
 
 		// Called when ShellContent.Content changes on a specific tab — forces Windows to
@@ -280,6 +275,27 @@ namespace Microsoft.Maui.Controls.Handlers
 			base.ConnectHandler(platformView);
 		}
 
+		void DisconnectNavigationManager(IStackNavigation navigationView, WFrame platformView)
+		{
+			if (_navigationManager is null)
+				return;
+
+			// Shell traversal misses detached sections and their navigation stack.
+			if (_shellSection?.FindParentOfType<Shell>() is null)
+			{
+				foreach (var page in _navigationManager.NavigationStack)
+				{
+					// A stale stack entry may now have a handler from another window.
+					if (page is not null && page.Handler?.MauiContext == _navigationManager.MauiContext)
+					{
+						page.DisconnectHandlers();
+					}
+				}
+			}
+
+			_navigationManager.Disconnect(navigationView, platformView);
+		}
+
 		protected override void DisconnectHandler(WFrame platformView)
 		{
 			if (_shellSection is IShellSectionController shellSectionController)
@@ -294,10 +310,12 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			UnsubscribeAllShellContent();
-			_navigationManager?.Disconnect(VirtualView, platformView);
+			var section = _shellSection;
+			DisconnectNavigationManager(VirtualView, platformView);
 			_shellSection = null;
 			_lastShell = null;
 			base.DisconnectHandler(platformView);
+			section?.CompletePendingContentRemovals();
 		}
 
 		public static void RequestNavigation(ShellSectionHandler handler, IStackNavigation view, object? arg3)
