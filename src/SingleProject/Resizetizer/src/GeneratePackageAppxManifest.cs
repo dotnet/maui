@@ -8,8 +8,7 @@ using Microsoft.Build.Utilities;
 
 namespace Microsoft.Maui.Resizetizer
 {
-	[MSBuildMultiThreadableTask]
-	public class GeneratePackageAppxManifest : MauiTask
+	public class GeneratePackageAppxManifest : Task
 	{
 		const string DefaultPlaceholder = "$placeholder$";
 		const string PngPlaceholder = "$placeholder$.png";
@@ -47,15 +46,15 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			try
 			{
-				Directory.CreateDirectory(TaskEnvironment.GetAbsolutePath(IntermediateOutputPath));
+				Directory.CreateDirectory(IntermediateOutputPath);
 
 				var filename = Path.Combine(IntermediateOutputPath, GeneratedFilename ?? "Package.appxmanifest");
 
-				var appx = XDocument.Load(TaskEnvironment.GetAbsolutePath(AppxManifest.ItemSpec));
+				var appx = XDocument.Load(AppxManifest.ItemSpec);
 
 				UpdateManifest(appx);
 
-				appx.Save(TaskEnvironment.GetAbsolutePath(filename));
+				appx.Save(filename);
 
 				GeneratedAppxManifest = new TaskItem(filename);
 			}
@@ -69,8 +68,8 @@ namespace Microsoft.Maui.Resizetizer
 
 		void UpdateManifest(XDocument appx)
 		{
-			var appIconInfo = AppIcon?.Length > 0 ? ResizeImageInfo.Parse(AppIcon[0], TaskEnvironment) : null;
-			var splashInfo = SplashScreen?.Length > 0 ? ResizeImageInfo.Parse(SplashScreen[0], TaskEnvironment) : null;
+			var appIconInfo = AppIcon?.Length > 0 ? ResizeImageInfo.Parse(AppIcon[0]) : null;
+			var splashInfo = SplashScreen?.Length > 0 ? ResizeImageInfo.Parse(SplashScreen[0]) : null;
 
 			var xmlns = appx.Root!.GetDefaultNamespace();
 
