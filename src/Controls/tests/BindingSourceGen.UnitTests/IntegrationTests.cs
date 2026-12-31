@@ -1,13 +1,179 @@
 using System.Text;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.BindingSourceGen;
+using Microsoft.Maui.Dispatching;
 using Xunit;
 
 namespace BindingSourceGen.UnitTests;
 
 public class IntegrationTests
 {
+	[Fact]
+	public void AuditEnumIndexerNotificationMatchesReflectionBinding()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public enum Key { Child, Other }
+			public class Node : INotifyPropertyChanged
+			{
+				string _value = "initial";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public string this[Key key] => _value;
+				public void Update(Key key, string value, bool useNumericNotification = false)
+				{
+					_value = value;
+					var propertyName = useNumericNotification ? $"Item[{(int)key}]" : $"Item[{key}]";
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var generated = new Label { BindingContext = source };
+					generated.SetBinding(Label.TextProperty, static (Node n) => n[Key.Child]);
+					var reflection = new Label { BindingContext = source };
+					reflection.SetBinding(Label.TextProperty, new Binding("[Child]"));
+					source.Update(Key.Child, "updated");
+					var reflectionAfterNamed = reflection.Text;
+					var generatedAfterNamed = generated.Text;
+					source.Update(Key.Child, "updated by numeric notification", useNumericNotification: true);
+					return [reflectionAfterNamed, generatedAfterNamed, generated.Text];
+				}
+
+				public static void Main() { }
+			}
+			""");
+
+		Assert.Equal(new string?[] { "updated", "updated", "updated by numeric notification" }, values);
+	}
+
+	[Theory]
+	[InlineData("public enum Key { Other = 9, Alternate = 9 }", "Key.Other")]
+	[InlineData("public enum Key { Other = 9, Alternate = 9 }", "Key.Alternate")]
+	[InlineData("[System.Flags] public enum Key { One = 1, Two = 2 }", "Key.One | Key.Two")]
+	public void EnumIndexerNotificationMatchesRuntimeFormatting(string enumDeclaration, string keyExpression)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System.ComponentModel;
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			{{enumDeclaration}}
+			public class Node : INotifyPropertyChanged
+			{
+				string _value = "initial";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public int GetterCount { get; private set; }
+				[IndexerName("Lookup")]
+				public string this[Key key]
+				{
+					get
+					{
+						GetterCount++;
+						return _value;
+					}
+				}
+				public void Update(Key key, string value, bool useNumericNotification = false)
+				{
+					_value = value;
+					var propertyName = useNumericNotification ? $"Lookup[{(int)key}]" : $"Lookup[{key}]";
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+				}
+				public int NotifyAll(string? propertyName)
+				{
+					int before = GetterCount;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+					return GetterCount - before;
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var generated = new Label { BindingContext = source };
+					generated.SetBinding(Label.TextProperty, static (Node n) => n[{{keyExpression}}]);
+					source.Update({{keyExpression}}, "updated");
+					var afterFormatted = generated.Text;
+					source.Update({{keyExpression}}, "updated by numeric notification", useNumericNotification: true);
+					var afterNumeric = generated.Text;
+					var nullNotificationCount = source.NotifyAll(null);
+					var emptyNotificationCount = source.NotifyAll("");
+					return [
+						afterFormatted,
+						afterNumeric,
+						nullNotificationCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+						emptyNotificationCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+					];
+				}
+
+				public static void Main() { }
+			}
+			""");
+
+		Assert.Equal(new string?[] { "updated", "updated by numeric notification", "2", "2" }, values);
+	}
+
+	static string?[] RunScenario(string source)
+	{
+		var result = SourceGenHelpers.Run(source);
+		AssertExtensions.AssertNoDiagnostics(result);
+
+		using var assemblyStream = new MemoryStream();
+		var emitResult = result.GeneratedCompilation.Emit(assemblyStream);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+
+		assemblyStream.Position = 0;
+		var loadContext = new AssemblyLoadContext(name: null, isCollectible: true);
+		var previousProvider = DispatcherProvider.Current;
+		try
+		{
+			var assembly = loadContext.LoadFromStream(assemblyStream);
+			var scenario = assembly.GetType("Scenario");
+			Assert.NotNull(scenario);
+			var run = scenario.GetMethod("Run");
+			Assert.NotNull(run);
+
+			DispatcherProvider.SetCurrent(new InlineDispatcherProvider());
+			return Assert.IsType<string?[]>(run.Invoke(null, null));
+		}
+		finally
+		{
+			DispatcherProvider.SetCurrent(previousProvider);
+			loadContext.Unload();
+		}
+	}
+
+	sealed class InlineDispatcherProvider : IDispatcherProvider
+	{
+		readonly IDispatcher _dispatcher = new InlineDispatcher();
+
+		public IDispatcher? GetForCurrentThread() => _dispatcher;
+	}
+
+	sealed class InlineDispatcher : IDispatcher
+	{
+		public bool IsDispatchRequired => false;
+
+		public bool Dispatch(Action action)
+		{
+			action();
+			return true;
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) =>
+			throw new NotSupportedException();
+
+		public IDispatcherTimer CreateTimer() =>
+			throw new NotSupportedException();
+	}
+
 	[Theory]
 	[InlineData("char", "'a'")]
 	[InlineData("char", "'\\n'")]

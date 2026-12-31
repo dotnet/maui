@@ -168,7 +168,6 @@ public static class BindingCodeWriter
 
 			Unindent();
 			Unindent();
-
 			AppendLine('}');
 			AppendBlankLine();
 
@@ -343,26 +342,47 @@ public static class BindingCodeWriter
 		{
 			AppendLine($"new global::System.Tuple<global::System.Func<{binding.SourceType}, object?>, string>[]");
 			AppendLine('{');
-
 			Indent();
-
 			string nextExpression = "source";
 			bool forceConditonalAccessToNextPart = false;
 			foreach (var part in binding.Path)
 			{
 				var previousExpression = nextExpression;
 				var innerPart = part is ConditionalAccess conditional ? conditional.Part : part;
+				string? propertyNameExpression = part.PropertyName is string propertyName
+					? SyntaxFactory.Literal(propertyName).Text
+					: null;
 
 				// Make binding react for PropertyChanged events on indexer itself
 				if (innerPart is IndexAccess indexAccess)
 				{
-					AppendLine($"new(static source => {previousExpression}, \"{indexAccess.DefaultMemberName}\"),");
+					AppendLine($"new(static source => {previousExpression}, {SyntaxFactory.Literal(indexAccess.DefaultMemberName).Text}),");
+
+					if (indexAccess.Index is EnumIndex enumIndex)
+					{
+						var numericName = SyntaxFactory.Literal($"{indexAccess.DefaultMemberName}[{enumIndex.ConstantValue}]").Text;
+						string? alternateName = null;
+						if (enumIndex.FullyQualifiedEnumValue is string enumValue)
+						{
+							var namePrefix = SyntaxFactory.Literal($"{indexAccess.DefaultMemberName}[").Text;
+							alternateName = $"{namePrefix} + ({enumValue}).ToString() + \"]\"";
+						}
+						else if (enumIndex.NotificationName is not null)
+						{
+							alternateName = propertyNameExpression;
+						}
+
+						if (alternateName is not null)
+						{
+							AppendLine($"global::Microsoft.Maui.Controls.Internals.TypedBinding<{binding.SourceType}, {binding.PropertyType}>.CreatePropertyChangedHandler(static source => {previousExpression}, {numericName}, {alternateName}),");
+							propertyNameExpression = null;
+						}
+					}
 				}
 
-				// Some parts don't have a property name, so we can't generate a handler for them (for example casts)
-				if (part.PropertyName is string propertyName)
+				if (propertyNameExpression is not null)
 				{
-					AppendLine($"new(static source => {previousExpression}, {SyntaxFactory.Literal(propertyName).Text}),");
+					AppendLine($"new(static source => {previousExpression}, {propertyNameExpression}),");
 				}
 
 				// The original getter can use inaccessible enum keys, but generated code cannot walk through them.
@@ -372,8 +392,8 @@ public static class BindingCodeWriter
 				nextExpression = AccessExpressionBuilder.ExtendExpression(previousExpression, MaybeWrapInConditionalAccess(part, forceConditonalAccessToNextPart));
 				forceConditonalAccessToNextPart = part is Cast;
 			}
-			Unindent();
 
+			Unindent();
 			Append('}');
 
 			static IPathPart MaybeWrapInConditionalAccess(IPathPart part, bool forceConditonalAccess)

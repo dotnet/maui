@@ -89,7 +89,9 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 /// </summary>
 public sealed record EnumIndex(string? FullyQualifiedEnumValue, object ConstantValue)
 {
-	public override string ToString() => ConstantValue.ToString()!;
+	internal string? NotificationName { get; init; }
+
+	public override string ToString() => NotificationName ?? ConstantValue.ToString()!;
 }
 
 public sealed record ConditionalAccess(IPathPart Part, bool UnwrapsNullableValue = false) : IPathPart

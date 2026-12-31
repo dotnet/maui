@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -12,6 +13,7 @@ internal record CodeGeneratorResult(
 	ImmutableArray<Diagnostic> SourceCompilationDiagnostics,
 	ImmutableArray<Diagnostic> SourceGeneratorDiagnostics,
 	ImmutableArray<Diagnostic> GeneratedCodeCompilationDiagnostics,
+	Compilation GeneratedCompilation,
 	BindingInvocationDescription? Binding);
 
 internal static class SourceGenHelpers
@@ -103,6 +105,7 @@ internal static class SourceGenHelpers
 			SourceCompilationDiagnostics: inputCompilation.GetDiagnostics(),
 			SourceGeneratorDiagnostics: result.Diagnostics,
 			GeneratedCodeCompilationDiagnostics: compilation.GetDiagnostics(),
+			GeneratedCompilation: compilation,
 			Binding: resultBinding);
 	}
 
@@ -111,6 +114,7 @@ internal static class SourceGenHelpers
 			syntaxTrees,
 			[
 				MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).GetTypeInfo().Assembly.Location),
+				MetadataReference.CreateFromFile(typeof(INotifyPropertyChanged).GetTypeInfo().Assembly.Location),
 				MetadataReference.CreateFromFile(typeof(object).GetTypeInfo().Assembly.Location),
 				MetadataReference.CreateFromFile(AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("System.Runtime")).Location),
 			],
