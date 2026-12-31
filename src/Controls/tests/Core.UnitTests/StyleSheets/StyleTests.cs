@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.IO;
 using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -104,6 +105,32 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			};
 			app.LoadPage(page);
 			Assert.Equal((page.Content as Label).TextColor, Colors.Red);
+		}
+
+		[Theory]
+		[InlineData("background-color", "rgb(255,0,0) !important")]
+		[InlineData("background-color", "rgba(255,0,0,1)! IMPORTANT ")]
+		[InlineData("background", "rgb(255,0,0) !important")]
+		public void StyleSheetAppliesFunctionalColorWithPriorityMarker(string property, string value)
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString($"label {{ {property}: {value}; }}"));
+			var label = new Label();
+			app.LoadPage(new ContentPage { Content = label });
+
+			var color = property == "background" ? Assert.IsType<SolidColorBrush>(label.Background).Color : label.BackgroundColor;
+			Assert.Equal(Colors.Red, color);
+		}
+
+		[Theory]
+		[InlineData("rgb(255,0,0) !importantjunk")]
+		[InlineData("rgb(255,0,0) junk !important")]
+		public void StyleSheetRejectsMalformedFunctionalColorSuffix(string value)
+		{
+			var app = new MockApplication();
+			app.Resources.Add(StyleSheet.FromString($"label {{ background-color: {value}; }}"));
+
+			Assert.Throws<XamlParseException>(() => app.LoadPage(new ContentPage { Content = new Label() }));
 		}
 
 		[Fact]

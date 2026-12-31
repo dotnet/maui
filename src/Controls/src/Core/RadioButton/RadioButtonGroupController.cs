@@ -100,6 +100,9 @@ namespace Microsoft.Maui.Controls
 		{
 			UpdateGroupName(radioButton, _groupName);
 
+			if (radioButton.GroupName != _groupName)
+				return;
+
 			if (radioButton.IsChecked)
 			{
 				_layout.SetValue(RadioButtonGroup.SelectedValueProperty, radioButton.Value);
@@ -164,8 +167,8 @@ namespace Microsoft.Maui.Controls
 					}
 					else
 					{
-						// Setting null - uncheck the selected radio button in the group
-						if (radioButton.IsChecked)
+						// A null-valued button may itself be the selection.
+						if (radioButton.IsChecked && radioButton.Value is not null)
 						{
 							radioButton.SetValue(RadioButton.IsCheckedProperty, false, specificity: SetterSpecificity.FromHandler);
 						}

@@ -11,11 +11,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TItemsView : ReorderableItemsView
 		where TViewController : ReorderableItemsViewController2<TItemsView>
 	{
-		internal override bool CanSkipVisibleItems => GetType() == typeof(ReorderableItemsViewDelegator2<TItemsView, TViewController>);
-
 		public ReorderableItemsViewDelegator2(UICollectionViewLayout itemsViewLayout, TViewController ItemsViewController2)
 			: base(itemsViewLayout, ItemsViewController2)
 		{
+		}
+
+		public override void WillDisplayCell(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
+		{
+			if (cell is TemplatedCell2 { PlatformHandler.VirtualView: IVisualTreeElement root })
+			{
+				TemplateHelpers.ResumeActivityIndicators(root);
+			}
 		}
 
 		public override NSIndexPath GetTargetIndexPathForMove(UICollectionView collectionView, NSIndexPath originalIndexPath, NSIndexPath proposedIndexPath)
