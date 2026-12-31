@@ -33,6 +33,8 @@ namespace Microsoft.Maui.Handlers
 			{
 				children.Add(child.ToPlatform(MauiContext));
 			}
+
+			PlatformView.RestoreBackgroundLayer();
 		}
 
 		public void Remove(IView child)
@@ -49,6 +51,7 @@ namespace Microsoft.Maui.Handlers
 		public void Clear()
 		{
 			PlatformView?.CachedChildren.Clear();
+			PlatformView?.RestoreBackgroundLayer();
 		}
 
 		public void Insert(int index, IView child)
@@ -57,7 +60,7 @@ namespace Microsoft.Maui.Handlers
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			PlatformView.CachedChildren.Insert(targetIndex, child.ToPlatform(MauiContext));
 		}
 
