@@ -526,6 +526,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SwitchingTabsCompletesDeferredRemovalFromPreviousTab()
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var nextPage = new ContentPage();
+			var nextTab = new Tab { Items = { new ShellContent { Content = nextPage } } };
+			var tabBar = new TabBar { Items = { tab, nextTab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				var secondHandler = secondPage.Handler;
+				Assert.True(tab.Items.Remove(first));
+				Assert.Same(tab, first.Parent);
+
+				tabBar.CurrentItem = nextTab;
+				await AssertEventually(() => nextPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+
+				Assert.Null(tab.Handler);
+				Assert.True(firstPage.IsPlatformEnabled);
+				Assert.Null(first.Parent);
+				Assert.Same(secondHandler, secondPage.Handler);
+				Assert.True(tabBar.Items.Remove(tab));
+			});
+		}
+
+		[Fact]
 		public async Task ShellDisconnectCompletesRemovalOfOffStackContentInDeclaredTab()
 		{
 			SetupBuilder();
