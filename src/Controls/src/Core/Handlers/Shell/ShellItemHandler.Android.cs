@@ -59,7 +59,6 @@ namespace Microsoft.Maui.Controls.Handlers
             [nameof(ShellItem.CurrentItem)] = MapCurrentItem,
             [nameof(Element.AutomationId)] = MapAutomationId,
             [Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible,
-            [Shell.TabBarDisplayModeProperty.PropertyName] = MapTabBarDisplayMode,
         };
 
         /// <summary>
@@ -213,7 +212,6 @@ namespace Microsoft.Maui.Controls.Handlers
                     OnTabReselected(sections[position]);
                 }
             };
-            _tabbedViewManager.ShouldReselectMoreTab = static () => RuntimeFeature.IsShellTabReselectionEnabled;
 
             // Wire "More" bottom sheet creation so consumers can override CreateMoreBottomSheet
             // to provide a custom overflow UI (matching legacy ShellItemRenderer).
@@ -368,7 +366,9 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            // Keep fragment-level resources available while rebinding the handler.
+            // Set flag to preserve fragment-level resources during disconnect/connect cycle.
+            // SetVirtualView triggers DisconnectHandler → ConnectHandler. Without this flag,
+            // DisconnectHandler would destroy toolbar, adapter, and fragment references.
             _preserveFragmentResources = true;
 
             // Suppress MapCurrentItem → SwitchToSection during SetVirtualView.
@@ -415,8 +415,10 @@ namespace Microsoft.Maui.Controls.Handlers
             // Re-register appearance observer with new ShellItem
             RegisterAppearanceObserver();
 
-            // Replay displayed-page state after registering the new appearance pivot,
-            // even if the new item displays the same page.
+            // Reset _displayedPage so the final SwitchToSection → AddDisplayedPageObserver →
+            // UpdateDisplayedPage runs fully (not early-returning due to same page reference).
+            // During SetVirtualView above, MapCurrentItem fired and set _displayedPage, but at
+            // that point the appearance observer was removed — so the toolbar update was lost.
             _displayedPage = null;
 
             // Switch to the new item's current section
@@ -435,10 +437,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         protected virtual void OnTabReselected(ShellSection shellSection)
         {
-            if (((IElementHandler)this).VirtualView is ShellItem shellItem)
-            {
-                shellItem.SendTabReselectedAsync(shellSection).FireAndForget(this);
-            }
         }
 
         /// <summary>
@@ -517,7 +515,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 handler.UpdateTabBarAutomationIds();
         }
 
-        internal static string? GetAutomationId(ShellSection shellSection) =>
+        static string? GetAutomationId(ShellSection shellSection) =>
             shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId;
 
         static void SetAutomationIdAccessibilityDelegate(AView view, string? automationId)
@@ -760,9 +758,26 @@ namespace Microsoft.Maui.Controls.Handlers
             handler.UpdateTabBarVisibility();
         }
 
-        static void MapTabBarDisplayMode(ShellItemHandler handler, ShellItem item)
+        internal bool RefreshInsetsForVisibleSections(int position, bool nextSectionVisible)
         {
-            handler._tabbedViewManager?.UpdateTabBarDisplayMode();
+            if (((IElementHandler)this).VirtualView is not ShellItem item || _viewPager is null)
+            {
+                return false;
+            }
+
+            var sections = ((IShellItemController)item).GetItems();
+            if ((uint)position >= (uint)sections.Count)
+            {
+                return false;
+            }
+
+            var applied = (sections[position].Handler as ShellSectionHandler)?.ApplyPendingInsets() == true;
+            if (nextSectionVisible && ((IElementHandler)this).VirtualView == item && position + 1 < sections.Count)
+            {
+                applied |= (sections[position + 1].Handler as ShellSectionHandler)?.ApplyPendingInsets() == true;
+            }
+
+            return applied;
         }
 
         /// <summary>
@@ -909,9 +924,9 @@ namespace Microsoft.Maui.Controls.Handlers
             var existingTabbedViewManager = _tabbedViewManager;
             SetupTabbedViewManager();
 
-            // Refresh after the pager adapter is updated and before replaying app mappings.
-            // A newly created manager was already populated by SetElement.
-            existingTabbedViewManager?.RefreshTabs(e);
+            // Rebuild an existing bottom navigation menu. A newly-created manager was
+            // already populated by SetElement in SetupTabbedViewManager.
+            existingTabbedViewManager?.RefreshTabs();
             UpdateValue(nameof(Element.AutomationId));
             UpdateTabBarVisibility();
 
@@ -973,12 +988,7 @@ namespace Microsoft.Maui.Controls.Handlers
             _appearanceTracker?.Dispose();
             _appearanceTracker = null;
 
-            // Unregister page change callback
-            if (_pageChangeCallback is not null && _viewPager is not null)
-            {
-                _viewPager.UnregisterOnPageChangeCallback(_pageChangeCallback);
-                _pageChangeCallback = null;
-            }
+            RemovePageChangeCallback();
 
             if (!_preserveFragmentResources)
             {
@@ -1009,6 +1019,16 @@ namespace Microsoft.Maui.Controls.Handlers
             base.DisconnectHandler(platformView);
         }
 
+        internal void RemovePageChangeCallback()
+        {
+            if (_pageChangeCallback is { } callback)
+            {
+                callback.StopWatchingDraws();
+                _viewPager?.UnregisterOnPageChangeCallback(callback);
+                _pageChangeCallback = null;
+            }
+        }
+
         #region IAppearanceObserver
 
         /// <summary>
@@ -1018,13 +1038,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
         {
-            bool sidebarVisible = _tabbedViewManager?.IsSidebarVisible == true;
-            // A stock tracker keeps the native instance for in-place brush updates.
-            // A custom tracker can mutate the drawable for any appearance input.
-            bool mutatesBackgroundInPlace = sidebarVisible &&
-                (appearance?.TabBarBackgroundBrushChanged == true ||
-                    _appearanceTracker?.GetType() != typeof(ShellBottomNavViewAppearanceTracker));
-            var previousBackground = sidebarVisible && !mutatesBackgroundInPlace ? _bottomNavigationView?.Background : null;
             BottomNavigationViewUtils.UpdateActiveIndicatorColor(_bottomNavigationView);
 
             if (appearance is not null)
@@ -1037,9 +1050,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 ResetAppearance();
                 ResetToolbarAppearance();
             }
-            if (sidebarVisible)
-                _tabbedViewManager?.UpdateSidebarAppearance(mutatesBackgroundInPlace ||
-                    !ReferenceEquals(previousBackground, _bottomNavigationView?.Background));
         }
 
         /// <summary>
@@ -1089,12 +1099,6 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         internal void RegisterAppearanceObserver()
         {
-            if (_registeredShell is not null)
-            {
-                ((IShellController)_registeredShell).RemoveAppearanceObserver(this);
-                _registeredShell = null;
-            }
-
             var shell = VirtualView?.FindParentOfType<Shell>();
             if (shell is not null)
             {
@@ -1380,9 +1384,10 @@ namespace Microsoft.Maui.Controls.Handlers
     /// ViewPager2 page change callback for ShellItem's section ViewPager2.
     /// Notifies the handler when VP2 settles on a section page.
     /// </summary>
-    internal class ShellItemPageChangeCallback : ViewPager2.OnPageChangeCallback
+    internal class ShellItemPageChangeCallback : ViewPager2.OnPageChangeCallback, ViewTreeObserver.IOnPreDrawListener
     {
         readonly ShellItemHandler _handler;
+        ViewTreeObserver? _drawObserver;
 
         public ShellItemPageChangeCallback(ShellItemHandler handler)
         {
@@ -1393,6 +1398,55 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             base.OnPageSelected(position);
             _handler.OnPageSelected(position);
+        }
+
+        public override void OnPageScrolled(int position, float positionOffset, int positionOffsetPixels)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                _handler.RefreshInsetsForVisibleSections(position, positionOffsetPixels > 0);
+            }
+        }
+
+        public override void OnPageScrollStateChanged(int state)
+        {
+            if (state != ViewPager2.ScrollStateSettling)
+            {
+                StopWatchingDraws();
+            }
+            else if (OperatingSystem.IsAndroidVersionAtLeast(30) && _drawObserver is null &&
+                _handler._viewPager is { IsAttachedToWindow: true } pager &&
+                pager.ViewTreeObserver is { IsAlive: true } observer)
+            {
+                // A long smooth scroll can jump by layout alone while the attached range stays unchanged.
+                observer.AddOnPreDrawListener(this);
+                _drawObserver = observer;
+            }
+        }
+
+        internal void StopWatchingDraws()
+        {
+            if (_drawObserver is { IsAlive: true } observer)
+            {
+                observer.RemoveOnPreDrawListener(this);
+            }
+
+            _drawObserver = null;
+        }
+
+        public bool OnPreDraw()
+        {
+            if (_drawObserver is null || _handler._viewPager is not { IsAttachedToWindow: true } pager ||
+                pager.GetChildAt(0) is not RecyclerView recycler ||
+                recycler.GetLayoutManager() is not LinearLayoutManager layout)
+            {
+                return true;
+            }
+
+            var first = layout.FindFirstVisibleItemPosition();
+            var applied = _handler.RefreshInsetsForVisibleSections(first, first != layout.FindLastVisibleItemPosition());
+            // Let any padding changes take effect in layout before drawing this frame.
+            return !applied || !pager.IsLayoutRequested;
         }
     }
 

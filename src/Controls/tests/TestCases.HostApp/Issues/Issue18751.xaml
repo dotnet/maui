@@ -16,7 +16,7 @@
             <CollectionView 
                 AutomationId="TestCollectionView"
                 ItemsSource="{Binding Monkeys}"      
-                VerticalScrollBarVisibility="Always">
+                VerticalScrollBarVisibility="{OnPlatform Default=Always, WinUI=Never}">
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
                         <Grid Padding="10">
