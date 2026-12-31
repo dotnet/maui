@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Graphics
 		private readonly float _width;
 		private readonly float _height;
 		private readonly List<DrawingCommand> _commands;
+		private bool _hasReset;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="PictureCanvas"/> class with the specified dimensions.
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Graphics
 		/// <summary>
 		/// Gets a picture containing all the recorded drawing commands.
 		/// </summary>
-		public IPicture Picture => new StandardPicture(_x, _y, _width, _height, _commands.ToArray());
+		public IPicture Picture => new StandardPicture(_x, _y, _width, _height, _commands.ToArray(), _hasReset);
 
 		/// <summary>
 		/// Releases all resources used by the picture canvas.
@@ -45,6 +46,7 @@ namespace Microsoft.Maui.Graphics
 		public void Dispose()
 		{
 			_commands.Clear();
+			_hasReset = false;
 		}
 
 		public float DisplayScale { get; set; } = 1;
@@ -251,18 +253,19 @@ namespace Microsoft.Maui.Graphics
 
 		public void SaveState()
 		{
-			_commands.Add(canvas => canvas.SaveState());
+			_commands.Add(StandardPicture.SaveCommand);
 		}
 
 		public bool RestoreState()
 		{
-			_commands.Add(canvas => canvas.RestoreState());
+			_commands.Add(StandardPicture.RestoreCommand);
 			return true;
 		}
 
 		public void ResetState()
 		{
-			_commands.Add(canvas => canvas.ResetState());
+			_hasReset = true;
+			_commands.Add(StandardPicture.ResetCommand);
 		}
 
 		public void SetShadow(SizeF offset, float blur, Color color)
