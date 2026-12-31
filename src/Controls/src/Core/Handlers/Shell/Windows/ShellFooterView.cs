@@ -3,7 +3,6 @@ using System;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Windows.Foundation;
-using Windows.UI.Xaml;
 
 namespace Microsoft.Maui.Controls.Platform
 {
@@ -20,7 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 			IsTabStop = false;
 		}
 
-		void OnShellFooterViewSizeChanged(object sender, SizeChangedEventArgs e)
+		void OnShellFooterViewSizeChanged(object sender, Microsoft.UI.Xaml.SizeChangedEventArgs e)
 		{
 			Element?.InvalidateMeasure();
 		}
