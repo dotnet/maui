@@ -4907,6 +4907,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "CollectionView2 header can receive programmatic focus immediately after a row is removed")]
+		public async Task CollectionView2HeaderCanReceiveProgrammaticFocusAfterRemovingFocusedRow()
+		{
+			SetupBuilderCollectionView2();
+
+			var data = new ObservableCollection<string> { "Item 1", "Item 2" };
+			var header = new Button { Text = "Header" };
+			var collectionView = new CollectionView
+			{
+				Header = header,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 }),
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = data
+			};
+
+			var sibling = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { sibling, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var itemsView = (MauiItemsView)collectionView.Handler.PlatformView;
+
+				await AssertEventually(() => itemsView.IsTabStop &&
+					header.Handler?.PlatformView is FrameworkElement { IsLoaded: true } &&
+					itemsView.ItemsRepeaterControl?.TryGetElement(1) is UI.Xaml.Controls.ItemContainer { IsLoaded: true });
+
+				var repeater = itemsView.ItemsRepeaterControl;
+				var row = (UI.Xaml.Controls.ItemContainer)repeater.TryGetElement(1);
+				var platformHeader = header.ToPlatform();
+				var platformSibling = sibling.ToPlatform();
+				object FocusedElement() => UI.Xaml.Input.FocusManager.GetFocusedElement(itemsView.XamlRoot);
+
+				platformSibling.Focus(FocusState.Keyboard);
+				Assert.Same(platformSibling, FocusedElement());
+
+				var gotRowFocus = false;
+				void OnGotFocus(object sender, RoutedEventArgs args) => gotRowFocus |= ReferenceEquals(row, FocusedElement());
+
+				itemsView.GotFocus += OnGotFocus;
+				try
+				{
+					row.Focus(FocusState.Keyboard);
+					await AssertEventually(() => gotRowFocus);
+				}
+				finally
+				{
+					itemsView.GotFocus -= OnGotFocus;
+				}
+
+				// Do not yield: the row's LostFocus is still pending when the header requests focus.
+				Assert.True(platformSibling.Focus(FocusState.Keyboard));
+				Assert.Same(platformSibling, FocusedElement());
+				data.RemoveAt(0);
+				Assert.Equal(-1, repeater.GetElementIndex(row));
+				Assert.Same(platformSibling, FocusedElement());
+
+				Assert.True(platformHeader.Focus(FocusState.Programmatic));
+				Assert.Same(platformHeader, FocusedElement());
+			});
+		}
+
 		static bool HasFocusWithin(FrameworkElement element)
 		{
 			var current = UI.Xaml.Input.FocusManager.GetFocusedElement(element.XamlRoot) as DependencyObject;

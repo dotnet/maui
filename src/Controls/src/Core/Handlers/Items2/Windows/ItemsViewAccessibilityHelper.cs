@@ -184,11 +184,14 @@ sealed class ItemsViewAccessibilityHelper
     // When the ItemsRepeater clears the container it last saw focused, it moves focus to another item.
     // If focus has already left the list but LostFocus is still pending, that pulls focus back in.
     // It happens during a collection change, when bringing an item into view throws because the
-    // repeater does not allow a layout. The repeater's move has no direction, unlike Tab or arrow keys.
+    // repeater does not allow a layout. Its move targets an item container, not the interactive
+    // content inside one, and has no direction, unlike Tab or arrow keys.
     bool IsStaleFocusMove(GettingFocusEventArgs args) =>
         _focusedContainer is not null &&
         args.Direction == FocusNavigationDirection.None &&
+        args.NewFocusedElement is ItemContainer target &&
         _itemsView.ItemsRepeaterControl is ItemsRepeater repeater &&
+        ReferenceEquals(VisualTreeHelper.GetParent(target), repeater) &&
         repeater.GetElementIndex(_focusedContainer) < 0 &&
         !(args.OldFocusedElement is DependencyObject oldElement && IsDescendantOf(oldElement, _itemsView));
 
