@@ -105,6 +105,28 @@ namespace Microsoft.Maui.Controls
 
 		readonly Dictionary<Sender, List<Subscription>> _subscriptions =
 			new Dictionary<Sender, List<Subscription>>();
+		int _lastCollectionCount = GC.CollectionCount(0);
+
+		void PruneCollectedSubscriptions()
+		{
+			// Weak references can only expire after a collection. Avoid scanning every key on every subscribe.
+			int count = GC.CollectionCount(0);
+			if (count == _lastCollectionCount)
+				return;
+
+			_lastCollectionCount = count;
+			List<Sender> emptyKeys = null;
+			foreach (var pair in _subscriptions)
+			{
+				pair.Value.RemoveAll(static subscription => subscription.CanBeRemoved());
+				if (pair.Value.Count == 0)
+					(emptyKeys ??= new List<Sender>()).Add(pair.Key);
+			}
+
+			if (emptyKeys != null)
+				foreach (var key in emptyKeys)
+					_subscriptions.Remove(key);
+		}
 
 		public static void Send<TSender, TArgs>(TSender sender, string message, TArgs args) where TSender : class
 		{
@@ -216,6 +238,7 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentNullException(nameof(message));
 			var key = new Sender(message, senderType, argType);
 			var value = new Subscription(subscriber, target, methodInfo, source);
+			PruneCollectedSubscriptions();
 			if (_subscriptions.ContainsKey(key))
 			{
 				_subscriptions[key].Add(value);
