@@ -155,10 +155,26 @@ namespace Microsoft.Maui.Controls.Internals
 			_handlers = new PropertyChangedProxy[handlers.Length];
 			for (var i = 0; i < handlers.Length; i++)
 			{
-				if (handlers[i] is null)
-					continue;
-				_handlers[i] = new PropertyChangedProxy(handlers[i].Item1, handlers[i].Item2, this);
+				_handlers[i] = handlers[i] switch
+				{
+					null => null,
+					AlternatePropertyChangedHandler alternate => new AlternatePropertyChangedProxy(alternate, this),
+					var handler => new PropertyChangedProxy(handler.Item1, handler.Item2, this),
+				};
 			}
+		}
+
+		/// <summary>Creates a generated binding handler that listens for two property names on the same source.</summary>
+		public static Tuple<Func<TSource, object>, string> CreatePropertyChangedHandler(
+			Func<TSource, object> partGetter, string propertyName, string alternatePropertyName)
+			=> propertyName == alternatePropertyName
+				? new Tuple<Func<TSource, object>, string>(partGetter, propertyName)
+				: new AlternatePropertyChangedHandler(partGetter, propertyName, alternatePropertyName);
+
+		sealed class AlternatePropertyChangedHandler(Func<TSource, object> partGetter, string propertyName, string alternatePropertyName)
+			: Tuple<Func<TSource, object>, string>(partGetter, propertyName)
+		{
+			public string AlternatePropertyName { get; } = alternatePropertyName;
 		}
 
 		readonly WeakReference<object> _weakSource = new WeakReference<object>(null);
@@ -277,9 +293,7 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				for (var i = 0; i < _handlers.Length; i++)
 				{
-					if (_handlers[i] == null)
-						continue;
-					handlers[i] = new Tuple<Func<TSource, object>, string>(_handlers[i].PartGetter, _handlers[i].PropertyName);
+					handlers[i] = _handlers[i]?.CreateHandler();
 				}
 			}
 			return new TypedBinding<TSource, TProperty>(_getter, _setter, handlers)
@@ -682,9 +696,9 @@ namespace Microsoft.Maui.Controls.Internals
 		class PropertyChangedProxy
 		{
 			public Func<TSource, object> PartGetter { get; }
-			public string PropertyName { get; }
 			public BindingExpression.WeakPropertyChangedProxy Listener { get; }
 			readonly BindingBase _binding;
+			readonly string _propertyName;
 			PropertyChangedEventHandler handler;
 
 			~PropertyChangedProxy() => Listener?.Unsubscribe();
@@ -702,7 +716,7 @@ namespace Microsoft.Maui.Controls.Internals
 			public PropertyChangedProxy(Func<TSource, object> partGetter, string propertyName, BindingBase binding)
 			{
 				PartGetter = partGetter;
-				PropertyName = propertyName;
+				_propertyName = propertyName;
 				_binding = binding;
 				Listener = new BindingExpression.WeakPropertyChangedProxy();
 				//avoid GC collection, keep a ref to the OnPropertyChanged handler
@@ -713,10 +727,20 @@ namespace Microsoft.Maui.Controls.Internals
 
 			readonly Action _applyAction;
 
+			public Tuple<Func<TSource, object>, string> CreateHandler() =>
+				this is AlternatePropertyChangedProxy alternate
+					? alternate.Handler
+					: new Tuple<Func<TSource, object>, string>(PartGetter, _propertyName);
+
 			void OnPropertyChanged(object sender, PropertyChangedEventArgs e)
 			{
-				if (!string.IsNullOrEmpty(e.PropertyName) && string.CompareOrdinal(e.PropertyName, PropertyName) != 0)
+				if (!string.IsNullOrEmpty(e.PropertyName) &&
+					string.CompareOrdinal(e.PropertyName, _propertyName) != 0 &&
+					(this is not AlternatePropertyChangedProxy alternate ||
+						string.CompareOrdinal(e.PropertyName, alternate.Handler.AlternatePropertyName) != 0))
+				{
 					return;
+				}
 
 				if (Listener.IsGrouped)
 				{
@@ -730,6 +754,12 @@ namespace Microsoft.Maui.Controls.Internals
 				IDispatcher dispatcher = (sender as BindableObject)?.Dispatcher;
 				dispatcher.DispatchIfRequired(_applyAction);
 			}
+		}
+
+		sealed class AlternatePropertyChangedProxy(AlternatePropertyChangedHandler handler, BindingBase binding)
+			: PropertyChangedProxy(handler.Item1, handler.Item2, binding)
+		{
+			public AlternatePropertyChangedHandler Handler { get; } = handler;
 		}
 
 		object Subscribe(TSource sourceObject, object owner, BindableObject target, BindableProperty property)
