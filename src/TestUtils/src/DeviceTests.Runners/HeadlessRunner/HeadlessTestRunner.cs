@@ -137,7 +137,7 @@ public sealed class HeadlessTestRunner(HeadlessRunnerOptions runnerOptions, Test
 						watchdog.Started(node.Uid.Value, node.DisplayName);
 					Console.WriteLine($"TEST_START: {node.DisplayName}");
 #if WINDOWS
-					MauiTestApplication.CaptureWindowsResourcePressureDump();
+					MauiTestApplication.ReportWindowsResourcePressure();
 #endif
 				}
 				else if (state is not null and not DiscoveredTestNodeStateProperty)
