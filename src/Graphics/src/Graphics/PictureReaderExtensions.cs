@@ -18,14 +18,14 @@ namespace Microsoft.Maui.Graphics
 		/// <exception cref="System.ArgumentNullException">Thrown when <paramref name="target"/> or <paramref name="stream"/> is null.</exception>
 		public static IPicture Read(this IPictureReader target, Stream stream, string hash = null)
 		{
-			if (!(stream is MemoryStream memoryStream))
-			{
-				memoryStream = new MemoryStream();
-				stream.CopyTo(memoryStream);
-			}
+			if (target == null)
+				throw new System.ArgumentNullException(nameof(target));
+			if (stream == null)
+				throw new System.ArgumentNullException(nameof(stream));
 
-			var bytes = memoryStream.ToArray();
-			return target.Read(bytes);
+			using var buffer = new MemoryStream();
+			stream.CopyTo(buffer);
+			return target.Read(buffer.ToArray());
 		}
 
 		/// <summary>
@@ -38,14 +38,14 @@ namespace Microsoft.Maui.Graphics
 		/// <exception cref="System.ArgumentNullException">Thrown when <paramref name="target"/> or <paramref name="stream"/> is null.</exception>
 		public static async Task<IPicture> ReadAsync(this IPictureReader target, Stream stream, string hash = null)
 		{
-			if (!(stream is MemoryStream memoryStream))
-			{
-				memoryStream = new MemoryStream();
-				await stream.CopyToAsync(memoryStream);
-			}
+			if (target == null)
+				throw new System.ArgumentNullException(nameof(target));
+			if (stream == null)
+				throw new System.ArgumentNullException(nameof(stream));
 
-			var bytes = memoryStream.ToArray();
-			return target.Read(bytes);
+			using var buffer = new MemoryStream();
+			await stream.CopyToAsync(buffer);
+			return target.Read(buffer.ToArray());
 		}
 	}
 }
