@@ -39,12 +39,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// We need to keep track of the old views to update the visual states
 		// if this is null we are not attached to the window
 		List<View> _oldViews;
-		// UpdateVisualStates runs on every scroll-driven layout pass, so the outermost call recycles the previous
-		// _oldViews list instead of allocating a new one each time. Nested calls (e.g. from a VisibleViews or
-		// PositionChanged handler) allocate as before, because an outer call may still be enumerating these lists.
-		// If a call throws, the depth stays raised and later calls simply allocate.
-		List<View> _spareViews;
-		int _visualStatesUpdateDepth;
 		Items.ILoopItemsViewSource LoopItemsSource => ItemsSource as Items.ILoopItemsViewSource;
 
 		public CarouselViewController2(CarouselView itemsView, UICollectionViewLayout layout) : base(itemsView, layout)
@@ -150,6 +144,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.UpdateItemsSource();
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
+			ItemsVersion++;
+			ResetSectionScrollTracking();
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
@@ -234,6 +230,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_oldViews = null;
 			InitialPositionSet = false;
+			ResetSectionScrollTracking();
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
 			_scrollDebounce?.Cancel();
@@ -292,6 +289,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return NSIndexPath.FromItemSection(position, _section);
 		}
 
+		// True while the carousel layout scrolls its items in an orthogonal section, which UIKit
+		// doesn't report through the collection view's Scrolled; false for a custom layout.
+		internal bool UsesOrthogonalSectionScrolling =>
+			LayoutFactory2.UsesOrthogonalCarouselScrolling(CollectionView?.CollectionViewLayout);
+
+		// Changes whenever the items change, so a scroll report queued before the change can be dropped.
+		internal int ItemsVersion { get; private set; }
+
+		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
+			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
+
+		internal void ResetSectionScrollTracking()
+			=> (Delegator as CarouselViewDelegator2)?.ResetSectionScrollTracking();
+
+		internal void BeginLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.BeginLoopCorrection();
+
+		internal void EndLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.EndLoopCorrection();
+
 		internal int GetIndexFromIndexPath(NSIndexPath indexPath)
 		{
 			if (ItemsView?.Loop == true && _carouselViewLoopManager != null)
@@ -330,6 +347,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		void CollectionViewUpdating(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			_isUpdating = true;
+			ItemsVersion++;
 			if (ItemsView is not CarouselView carousel)
 			{
 				return;
@@ -513,6 +531,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView.ReloadData();
 
 			ScrollToPosition(carouselPosition, carouselPosition, false, true);
+
+			// Adding or removing the loop copies moves the section offset without the user scrolling.
+			// Apply the new layout now, then drop the section reports it queued and start tracking
+			// from the new offset, so the jump isn't raised as a Scrolled delta.
+			CollectionView.LayoutIfNeeded();
+			ItemsVersion++;
+			ResetSectionScrollTracking();
 
 			// Symmetric to CollectionViewUpdated: this forced re-center may leave
 			// _gotoPosition stuck (no-op scroll, or dropped while another scroll was
@@ -925,7 +950,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			});
 		}
 
-		internal void UpdateVisualStates()
+		void UpdateVisualStates()
 		{
 			if (ItemsView is not CarouselView carousel)
 			{
@@ -940,18 +965,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var cells = CollectionView.VisibleCells;
 
-			List<View> newViews;
-			if (_visualStatesUpdateDepth == 0 && _spareViews is not null)
-			{
-				newViews = _spareViews;
-				_spareViews = null;
-			}
-			else
-			{
-				newViews = new List<View>();
-			}
-
-			_visualStatesUpdateDepth++;
+			var newViews = new List<View>();
 
 			var carouselPosition = carousel.Position;
 			var previousPosition = carouselPosition - 1;
@@ -961,12 +975,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (!((cell as TemplatedCell2)?.PlatformHandler?.VirtualView is View itemView))
 				{
-					_visualStatesUpdateDepth--;
 					return;
 				}
 
 				var item = itemView.BindingContext;
-				var pos = GetVisualStateIndexForItem(item);
+				var pos = GetIndexForItem(item).Row;
 
 				if (pos == carouselPosition)
 				{
@@ -993,8 +1006,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			var oldViews = _oldViews;
-			foreach (var itemView in oldViews)
+			foreach (var itemView in _oldViews)
 			{
 				if (!newViews.Contains(itemView))
 				{
@@ -1007,32 +1019,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			_oldViews = newViews;
-
-			if (--_visualStatesUpdateDepth == 0)
-			{
-				oldViews.Clear();
-				_spareViews = oldViews;
-			}
-		}
-
-		// Returns GetIndexForItem(item).Row without allocating an NSIndexPath for every visible cell on every layout pass.
-		// GetIndexForItem is public virtual, so it is only bypassed when it cannot have been overridden.
-		int GetVisualStateIndexForItem(object item)
-		{
-			if (GetType() == typeof(CarouselViewController2))
-			{
-				if (ItemsSource is Items.ListSource listSource)
-				{
-					return listSource.IndexOfItem(item);
-				}
-
-				if (ItemsSource is Items.ObservableItemsSource observableSource)
-				{
-					return observableSource.IndexOfItem(item);
-				}
-			}
-
-			return (int)GetIndexForItem(item).Row;
 		}
 
 		internal protected override void UpdateVisibility()
