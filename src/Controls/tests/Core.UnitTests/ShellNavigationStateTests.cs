@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("//test/IMPL_TEST?x=1", "//test?x=1")]
 		[InlineData("//test/IMPL_TEST/D_FAULT_TEST?url=a/b?x=1&value=%2F", "//test?url=a/b?x=1&value=%2F")]
 		[InlineData("//test/IMPL_TEST/D_FAULT_TEST?", "//test?")]
+		[InlineData("//test/page#frag/?x=1", "//test/page#frag/?x=1")]
 		public void LocationPreservesQueryWhenTrimmingImplicitRoutes(string location, string expected)
 		{
 			var state = new ShellNavigationState(location);
