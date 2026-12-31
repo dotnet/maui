@@ -1,4 +1,4 @@
-#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_WINDOWS // Android Issue: https://github.com/dotnet/maui/issues/35643, Windows PR: https://github.com/dotnet/maui/pull/35398
+#if TEST_FAILS_ON_WINDOWS // Windows PR: https://github.com/dotnet/maui/pull/35398
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;

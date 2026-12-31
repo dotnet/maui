@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Dispatching
 			!_dispatcherQueue.HasThreadAccess;
 
 		bool DispatchImplementation(Action action) =>
-			_dispatcherQueue.TryEnqueue(() => action());
+			_dispatcherQueue.TryEnqueue(new DispatcherQueueHandler(action));
 
 		bool DispatchDelayedImplementation(TimeSpan delay, Action action)
 		{
