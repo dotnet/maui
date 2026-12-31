@@ -6,11 +6,36 @@ namespace Microsoft.Maui.Handlers
 {
 	internal static class WebViewCookieHeader
 	{
+		internal static string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie)
+		{
+			var domain = cookie.Domain;
+			if (Uri.CheckHostName(domain) != UriHostNameType.Dns || domain[0] == '.')
+				return domain;
+
+			if (uri is not null && !string.Equals(uri.IdnHost, domain, StringComparison.OrdinalIgnoreCase) &&
+				!string.Equals(uri.Host, domain, StringComparison.OrdinalIgnoreCase))
+				return "." + domain;
+
+			// Cookie doesn't expose whether Domain was set explicitly. Check whether
+			// this same managed cookie applies to a child host, without any network I/O.
+			var childUri = uri is null
+				? new UriBuilder(cookie.Secure ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, "m." + domain) { Path = cookie.Path }.Uri
+				: new UriBuilder(uri) { Host = "m." + domain }.Uri;
+			foreach (Cookie candidate in container.GetCookies(childUri))
+			{
+				if (ReferenceEquals(candidate, cookie))
+					return "." + domain;
+			}
+
+			return domain;
+		}
+
 		internal static Cookie? Parse(Uri uri, string header)
 		{
 			var path = ReadOnlySpan<char>.Empty;
 			var attributes = header.AsSpan();
 			var record = header;
+			bool hasDomain = false;
 			int separator;
 			while ((separator = attributes.IndexOf(';')) >= 0)
 			{
@@ -22,6 +47,8 @@ namespace Microsoft.Maui.Handlers
 					continue;
 
 				var name = attribute[..equals].TrimEnd();
+				if (name.Equals("Domain", StringComparison.OrdinalIgnoreCase))
+					hasDomain = true;
 				if (!name.Equals("Path", StringComparison.OrdinalIgnoreCase))
 					continue;
 				var value = attribute[(equals + 1)..].Trim();
@@ -50,6 +77,8 @@ namespace Microsoft.Maui.Handlers
 			var cookie = cookies[0];
 			if (!path.IsEmpty)
 				cookie.Path = path.ToString();
+			if (hasDomain && Uri.CheckHostName(cookie.Domain) == UriHostNameType.Dns && cookie.Domain[0] != '.')
+				cookie.Domain = "." + cookie.Domain;
 			return cookie;
 		}
 	}

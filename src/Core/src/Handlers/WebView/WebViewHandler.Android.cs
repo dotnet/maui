@@ -295,6 +295,9 @@ namespace Microsoft.Maui.Handlers
 		{
 			public void Write(Cookie cookie) => Set(cookie, delete: false);
 
+			public string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie) =>
+				WebViewCookieHeader.GetNativeDomain(container, uri, cookie);
+
 			public bool TryDelete(Cookie cookie)
 			{
 				Set(cookie, delete: true);

@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Handlers
 					continue;
 
 				if (managed.Expired && managed.Expires != baseline.Expires &&
-					Find(allCookies, baseline, StringComparison.Ordinal) is null)
+					!HasReplacement(allCookies, baseline, container, store))
 				{
 					var native = nativeCookies is null ? null : Find(nativeCookies, baseline, StringComparison.Ordinal);
 					bool deleted = store.TryDelete(native ?? baseline);
@@ -51,16 +51,18 @@ namespace Microsoft.Maui.Handlers
 
 			foreach (Cookie managed in container.GetCookies(uri))
 			{
-				var native = nativeCookies is null ? null : Find(nativeCookies, managed, StringComparison.Ordinal);
+				var domain = store.GetNativeDomain(container, uri, managed);
+				var identity = domain == managed.Domain ? managed : Copy(managed, domain);
+				var native = nativeCookies is null ? null : Find(nativeCookies, identity, StringComparison.Ordinal);
 				var tracked = _synced.TryGetValue(managed, out var entry);
 				var baseline = entry.Baseline;
 				bool preserveHttpOnly = !tracked || managed.HttpOnly != baseline.HttpOnly
 					? managed.HttpOnly : entry.PreserveHttpOnly;
-				var changed = !tracked || !SameContent(managed, baseline);
+				var changed = !tracked || !SameContent(managed, baseline) || !Matches(identity, baseline, StringComparison.Ordinal);
 				if (changed)
 				{
 					if (native is null || !SameContent(managed, native))
-						store.Write(managed);
+						store.Write(identity);
 				}
 				else if (native is not null)
 				{
@@ -89,11 +91,11 @@ namespace Microsoft.Maui.Handlers
 				}
 				else if (nativeCookies is null && reseedWithoutSnapshot)
 				{
-					store.Write(managed);
+					store.Write(identity);
 				}
 
 				if (changed || !SameContent(managed, baseline))
-					_synced[managed] = (Copy(managed), preserveHttpOnly);
+					_synced[managed] = (Copy(managed, domain), preserveHttpOnly);
 			}
 
 			if (nativeCookies is null)
@@ -121,13 +123,26 @@ namespace Microsoft.Maui.Handlers
 
 					container.Add(uri, cookie);
 					if (Find(container.GetAllCookies(), native, StringComparison.Ordinal) is { } imported)
-						_synced[imported] = (Copy(imported), false);
+						_synced[imported] = (Copy(native), false);
 				}
 				catch (CookieException)
 				{
 					store.LogRejectedCookie();
 				}
 			}
+		}
+
+		static bool HasReplacement<TStore>(CookieCollection cookies, Cookie baseline, CookieContainer container, TStore store)
+			where TStore : IStore
+		{
+			foreach (Cookie cookie in cookies)
+			{
+				if (!cookie.Expired && cookie.Name == baseline.Name && cookie.Path == baseline.Path &&
+					string.Equals(store.GetNativeDomain(container, null, cookie), baseline.Domain, StringComparison.OrdinalIgnoreCase))
+					return true;
+			}
+
+			return false;
 		}
 
 		static Cookie? Find(IEnumerable<Cookie> cookies, Cookie identity, StringComparison nameComparison)
@@ -173,7 +188,7 @@ namespace Microsoft.Maui.Handlers
 			WebViewCookieSyncState.HasSameContent(left, right.Value, right.Expires) &&
 			left.HttpOnly == right.HttpOnly && left.Secure == right.Secure;
 
-		static Cookie Copy(Cookie cookie) => new(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
+		static Cookie Copy(Cookie cookie, string? domain = null) => new(cookie.Name, cookie.Value, cookie.Path, domain ?? cookie.Domain)
 		{
 			HttpOnly = cookie.HttpOnly,
 			Secure = cookie.Secure,
@@ -184,6 +199,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			void Write(Cookie cookie);
 			bool TryDelete(Cookie cookie);
+			string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie) => cookie.Domain;
 			void LogRejectedCookie();
 		}
 	}

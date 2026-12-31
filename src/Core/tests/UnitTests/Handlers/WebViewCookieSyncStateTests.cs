@@ -204,15 +204,33 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		public void AndroidCookieHeaderPreservesCommaInPathAndFollowingAttributes()
 		{
 			var uri = new Uri("https://example.com/account,settings/profile");
-			var cookie = WebViewCookieHeader.Parse(uri, "token=website; Expires=Wed, 09 Jun 2038 10:18:14 GMT; Path=/account,settings; Secure; HttpOnly");
+			var cookie = WebViewCookieHeader.Parse(uri, "token=website; Expires=Wed, 09 Jun 2038 10:18:14 GMT; Path=/account,settings; Secure; HttpOnly; Domain=example.com");
 
 			Assert.NotNull(cookie);
 			Assert.Equal("token", cookie.Name);
 			Assert.Equal("website", cookie.Value);
 			Assert.Equal("/account,settings", cookie.Path);
+			Assert.Equal(".example.com", cookie.Domain);
 			Assert.True(cookie.Secure);
 			Assert.True(cookie.HttpOnly);
 			Assert.Equal(2038, cookie.Expires.Year);
+		}
+
+		[Fact]
+		public void AndroidNativeDomainDistinguishesExplicitAndImplicitDomains()
+		{
+			var uri = new Uri("https://example.com/account/profile");
+			var childUri = new Uri("https://child.example.com/account/profile");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("host", "host", "/account") { Secure = true });
+			jar.Add(uri, new Cookie("domain", "domain", "/account", uri.Host) { Secure = true });
+			var host = jar.GetCookies(uri)["host"]!;
+			var domain = jar.GetCookies(uri)["domain"]!;
+
+			Assert.Equal(uri.Host, WebViewCookieHeader.GetNativeDomain(jar, uri, host));
+			Assert.Same(domain, jar.GetCookies(childUri)["domain"]);
+			Assert.Equal("." + uri.Host, WebViewCookieHeader.GetNativeDomain(jar, uri, domain));
+			Assert.Equal("." + uri.Host, WebViewCookieHeader.GetNativeDomain(jar, childUri, domain));
 		}
 
 		[Fact]
