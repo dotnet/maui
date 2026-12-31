@@ -4912,6 +4912,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilderCollectionView2();
 
+			const int focusedRowIndex = 1;
 			var data = new ObservableCollection<string> { "Item 1", "Item 2" };
 			var header = new Button { Text = "Header" };
 			var collectionView = new CollectionView
@@ -4931,10 +4932,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => itemsView.IsTabStop &&
 					header.Handler?.PlatformView is FrameworkElement { IsLoaded: true } &&
-					itemsView.ItemsRepeaterControl?.TryGetElement(1) is UI.Xaml.Controls.ItemContainer { IsLoaded: true });
+					itemsView.ItemsRepeaterControl?.TryGetElement(focusedRowIndex) is UI.Xaml.Controls.ItemContainer { IsLoaded: true });
 
 				var repeater = itemsView.ItemsRepeaterControl;
-				var row = (UI.Xaml.Controls.ItemContainer)repeater.TryGetElement(1);
+				var row = (UI.Xaml.Controls.ItemContainer)repeater.TryGetElement(focusedRowIndex);
 				var platformHeader = header.ToPlatform();
 				var platformSibling = sibling.ToPlatform();
 				object FocusedElement() => UI.Xaml.Input.FocusManager.GetFocusedElement(itemsView.XamlRoot);
@@ -4959,7 +4960,7 @@ namespace Microsoft.Maui.DeviceTests
 				// Do not yield: the row's LostFocus is still pending when the header requests focus.
 				Assert.True(platformSibling.Focus(FocusState.Keyboard));
 				Assert.Same(platformSibling, FocusedElement());
-				data.RemoveAt(0);
+				data.RemoveAt(focusedRowIndex);
 				Assert.Equal(-1, repeater.GetElementIndex(row));
 				Assert.Same(platformSibling, FocusedElement());
 
