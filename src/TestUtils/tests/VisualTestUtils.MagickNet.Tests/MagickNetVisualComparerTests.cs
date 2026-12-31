@@ -75,7 +75,27 @@ public class MagickNetVisualComparerTests
 		image.Crop(new MagickGeometry(1, 1));
 		var actual = new ImageSnapshot(image.ToByteArray(MagickFormat.Png), ImageSnapshotFormat.PNG);
 
-		Assert.IsType<ImageSizeDifference>(new MagickNetVisualComparer().Compare(baseline, actual));
+		Assert.IsType<ImageSizeDifference>(new MagickNetVisualComparer(1, 1, 1, 1).Compare(baseline, actual));
+	}
+
+	[Fact]
+	public void InsetIgnoresWindowOutlineButNotAnAlreadyCroppedEdge()
+	{
+		using var image = new MagickImage(MagickColors.White, 4, 4);
+		var baseline = new ImageSnapshot(image.ToByteArray(MagickFormat.Png), ImageSnapshotFormat.PNG);
+		using var pixels = image.GetPixels();
+		pixels.SetPixel(0, 2, [0]);
+		pixels.SetPixel(3, 2, [0]);
+		pixels.SetPixel(2, 3, [0]);
+		var actual = new ImageSnapshot(image.ToByteArray(MagickFormat.Png), ImageSnapshotFormat.PNG);
+		var comparer = new MagickNetVisualComparer(insetLeft: 1, insetTop: 0, insetRight: 1, insetBottom: 1);
+
+		Assert.NotNull(new MagickNetVisualComparer().Compare(baseline, actual));
+		Assert.Null(comparer.Compare(baseline, actual));
+
+		pixels.SetPixel(2, 0, [0]);
+		actual = new ImageSnapshot(image.ToByteArray(MagickFormat.Png), ImageSnapshotFormat.PNG);
+		Assert.IsType<ImagePercentageDifference>(comparer.Compare(baseline, actual));
 	}
 
 	[Fact]
