@@ -1,8 +1,4 @@
-﻿#if WINDOWS
-using System.Runtime.InteropServices;
-#endif
-
-namespace Maui.Controls.Sample.Issues;
+﻿namespace Maui.Controls.Sample.Issues;
 
 [Issue(IssueTracker.Github, 30536, "[Windows] PointerGestureRecognizer behaves incorrectly when multiple windows are open", PlatformAffected.UWP)]
 public class Issue30536 : ContentPage
@@ -58,10 +54,19 @@ public class Issue30536 : ContentPage
 		};
 		minimizeSecondWindowButton.Clicked += (sender, e) =>
 		{
-			if (secondWindow != null)
+#if WINDOWS
+			if (secondWindow?.Handler?.PlatformView is Microsoft.UI.Xaml.Window secondPlatformWindow &&
+				secondPlatformWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
 			{
-				MinimizeWindow(secondWindow);
+				presenter.Minimize();
+				if (presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
+				{
+					if (Window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window primaryPlatformWindow)
+						primaryPlatformWindow.Activate();
+					minimizeSecondWindowButton.Text = "Second window minimized";
+				}
 			}
+#endif
 		};
 
 		// Create pointer enter count label
@@ -110,36 +115,20 @@ public class Issue30536 : ContentPage
 		Content = stackLayout;
 	}
 
-#if WINDOWS
-	// Windows API declarations
-	[DllImport("user32.dll")]
-	private static unsafe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
- 
-	// ShowWindow constants
-	private const int SW_MINIMIZE = 6;
-#endif
-
 	private void OnNewWindowButton_Clicked(object sender, EventArgs e)
 	{
 		secondWindow = new Window(new ContentPage());
+#if WINDOWS
+		// Keep the primary window's centered buttons reachable by physical mouse input.
+		secondWindow.X = Window.X;
+		secondWindow.Y = Window.Y;
+		secondWindow.Width = Math.Min(320, Window.Width / 3);
+		secondWindow.Height = 200;
+		minimizeSecondWindowButton.Text = "Minimize Second Window";
+#endif
 		Application.Current.OpenWindow(secondWindow);
 	}
 
-	private void MinimizeWindow(Window window)
-	{
-#if WINDOWS
-		if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window win)
-		{
-			// Get window handle directly from MAUI's platform view
-			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(win);
-			if (hwnd != IntPtr.Zero)
-			{
-				// SAFETY: hwnd is the live handle of a MAUI window; ShowWindow takes no pointers.
-				unsafe { ShowWindow(hwnd, SW_MINIMIZE); }
-			}
-		}
-#endif
-	}
 	private void OnPointerGestureRecognizer_PointerEntered(object sender, PointerEventArgs e)
 	{
 		theBorder.BackgroundColor = Colors.Lime;
