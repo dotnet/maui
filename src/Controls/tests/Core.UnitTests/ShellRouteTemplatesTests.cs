@@ -1171,6 +1171,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.NotNull(product);
 		}
 
+		[QueryProperty(nameof(RouteId), "id")]
+		public class NumericIdPage : ContentPage
+		{
+			public int RouteId { get; set; }
+		}
+
+		[Fact]
+		public async Task IntermediatePage_UsesItsOwnCaptureAndCultureForSharedParameterName()
+		{
+			Routing.RegisterRoute("order/{id:int}", typeof(NumericIdPage));
+			Routing.RegisterRoute("review/{id}", typeof(NumericIdPage));
+
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "main", shellContentRoute: "orders"));
+			var previousCulture = CultureInfo.CurrentCulture;
+			var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+			culture.NumberFormat.NegativeSign = "~";
+			CultureInfo.CurrentCulture = culture;
+			try
+			{
+				await shell.GoToAsync("//main/orders/order/-7/review/~8");
+
+				var stack = shell.Navigation.NavigationStack;
+				Assert.Equal(-7, Assert.IsType<NumericIdPage>(stack[^2]).RouteId);
+				Assert.Equal(-8, Assert.IsType<NumericIdPage>(stack[^1]).RouteId);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
+		}
+
 		[Fact]
 		public async Task ReusedPage_ResolvedRouteUpdated()
 		{

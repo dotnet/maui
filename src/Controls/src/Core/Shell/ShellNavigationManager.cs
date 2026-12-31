@@ -150,31 +150,16 @@ namespace Microsoft.Maui.Controls
 				{
 					parameters.AddPathParameterIfMissing(kvp.Key, kvp.Value);
 				}
+			}
 
-				// Also seed route-prefixed keys so intermediate (non-last) pages
-				// receive path params through ApplyQueryAttributes prefix filtering.
-				// For a route "product/{sku}", the prefix is "product/{sku}." so
-				// the key "product/{sku}.sku" delivers "sku" to that page.
-				var globalRoutes = navigationRequest.Request.GlobalRoutes;
-				if (globalRoutes != null)
+			// Intermediate pages use their own captures even when another route
+			// overwrites an unprefixed parameter with the same name.
+			var prefixedPathParameters = navigationRequest.Request.PrefixedPathParameters;
+			if (prefixedPathParameters != null)
+			{
+				foreach (var kvp in prefixedPathParameters)
 				{
-					foreach (var routeKey in globalRoutes)
-					{
-						if (!Routing.IsTemplateRoute(routeKey))
-							continue;
-						if (!Routing.TryGetRouteTemplate(routeKey, out var tmpl))
-							continue;
-						foreach (var seg in tmpl.Segments)
-						{
-							if (!seg.IsParameter)
-								continue;
-							if (pathParameters.TryGetValue(seg.Value, out var val))
-							{
-								var prefixedKey = $"{routeKey}.{seg.Value}";
-								parameters.AddPathParameterIfMissing(prefixedKey, val);
-							}
-						}
-					}
+					parameters.AddPathParameterIfMissing(kvp.Key, kvp.Value);
 				}
 			}
 

@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Controls
 		readonly List<string> _fullSegments = new List<string>();
 		readonly List<string> _allSegments = null;
 		readonly Dictionary<string, RoutePathParameter> _pathParameters = new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
+		Dictionary<string, RoutePathParameter> _prefixedPathParameters;
 		readonly static string _uriSeparator = "/";
 
 		public Shell Shell { get; private set; }
@@ -59,6 +60,8 @@ namespace Microsoft.Maui.Controls
 			_resolvedGlobalRoutes.AddRange(builder._resolvedGlobalRoutes);
 			foreach (var kvp in builder._pathParameters)
 				_pathParameters[kvp.Key] = kvp.Value;
+			if (builder._prefixedPathParameters != null)
+				_prefixedPathParameters = new Dictionary<string, RoutePathParameter>(builder._prefixedPathParameters, StringComparer.Ordinal);
 			Shell = builder.Shell;
 			Item = builder.Item;
 			Section = builder.Section;
@@ -73,7 +76,7 @@ namespace Microsoft.Maui.Controls
 		// Overload that records path parameters captured for this route.
 		// <paramref name="capturedParameters"/> may be null when the route had
 		// no template segments.
-		public void AddGlobalRoute(string routeName, string segment, IDictionary<string, RoutePathParameter> capturedParameters)
+		public void AddGlobalRoute(string routeName, string segment, Dictionary<string, RoutePathParameter> capturedParameters)
 		{
 			_globalRouteMatches.Add(routeName);
 			_resolvedGlobalRoutes.Add(segment);
@@ -84,10 +87,14 @@ namespace Microsoft.Maui.Controls
 				_matchedSegments.Add(path);
 			}
 
-			if (capturedParameters != null)
+			if (capturedParameters?.Count > 0)
 			{
+				_prefixedPathParameters ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
 				foreach (var kvp in capturedParameters)
+				{
 					_pathParameters[kvp.Key] = kvp.Value;
+					_prefixedPathParameters[$"{routeName}.{kvp.Key}"] = kvp.Value;
+				}
 			}
 		}
 
@@ -460,15 +467,24 @@ return String.Join(_uriSeparator, matches);
 		public IReadOnlyList<string> FullSegments => _fullSegments;
 		public IReadOnlyDictionary<string, RoutePathParameter> PathParameters => _pathParameters;
 
-		// Merges path parameters from another builder, keeping existing values.
-		public void MergePathParameters(IReadOnlyDictionary<string, RoutePathParameter> other)
+		internal Dictionary<string, RoutePathParameter> PrefixedPathParameters => _prefixedPathParameters;
+
+		public void MergePathParameters(RouteRequestBuilder other)
 		{
-			if (other == null)
-				return;
-			foreach (var kvp in other)
+			MergeMissing(_pathParameters, other._pathParameters);
+			if (other._prefixedPathParameters != null)
 			{
-				if (!_pathParameters.ContainsKey(kvp.Key))
-					_pathParameters[kvp.Key] = kvp.Value;
+				_prefixedPathParameters ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
+				MergeMissing(_prefixedPathParameters, other._prefixedPathParameters);
+			}
+
+			static void MergeMissing(Dictionary<string, RoutePathParameter> target, Dictionary<string, RoutePathParameter> source)
+			{
+				foreach (var kvp in source)
+				{
+					if (!target.ContainsKey(kvp.Key))
+						target[kvp.Key] = kvp.Value;
+				}
 			}
 		}
 

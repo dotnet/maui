@@ -338,7 +338,7 @@ namespace Microsoft.Maui.Controls
 					// Forward captured path parameters once
 					if (!pathParamsForwarded)
 					{
-						possibleRoutePath.MergePathParameters(globalRouteMatch.PathParameters);
+						possibleRoutePath.MergePathParameters(globalRouteMatch);
 						pathParamsForwarded = true;
 					}
 				}
@@ -501,7 +501,7 @@ namespace Microsoft.Maui.Controls
 
 				// Transfer path parameters captured during ExpandOutGlobalRoutes
 				// so template routes still deliver values through this code path.
-				requestBuilderWithNewSegments.MergePathParameters(routeRequestBuilder.PathParameters);
+				requestBuilderWithNewSegments.MergePathParameters(routeRequestBuilder);
 
 				pureGlobalRoutesMatch.Add(requestBuilderWithNewSegments);
 			}
@@ -744,7 +744,7 @@ namespace Microsoft.Maui.Controls
 					}
 
 					// Merge path parameters from the secondary search
-					possibleRoutePath.MergePathParameters(pureGlobalRoutesMatch[0].PathParameters);
+					possibleRoutePath.MergePathParameters(pureGlobalRoutesMatch[0]);
 				}
 			}
 		}
