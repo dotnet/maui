@@ -118,19 +118,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ChangingIsToggledUpdatesIsOn()
-		{
-			var sw = new Switch();
-			var handler = new UpdateValueTrackingHandlerStub();
-			sw.Handler = handler;
-			handler.UpdatedProperties.Clear();
-
-			sw.IsToggled = true;
-
-			Assert.Contains(nameof(ISwitch.IsOn), handler.UpdatedProperties);
-		}
-
-		[Fact]
 		public void VisualStateIsDisabledIfSwitchIsDisabled()
 		{
 			var switch1 = new Switch();

@@ -19,7 +19,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.Tap("More");
 #if WINDOWS
 			var rect = App.WaitForElement("Tab18").GetRect();
-			App.TapCoordinates(rect.X + 80, rect.Y + 15);
+			App.TapElementCoordinates(rect.X + 80, rect.Y + 15);
 			App.WaitForElement("Button18");
 #else
 			App.WaitForElement("Tab6");
