@@ -464,5 +464,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			}
 		}
+
+		[Theory]
+		[InlineData("//path?value=first?second")]
+		[InlineData("app://shell/IMPL_shell/path?value=first?second")]
+		public void ConvertToStandardFormatPreservesQuestionMarksInQueryValue(string uri)
+		{
+			var shell = new Shell();
+			var request = ShellUriHandler.ConvertToStandardFormat(shell, CreateUri(uri));
+
+			Assert.Equal("?value=first?second", request.Query);
+		}
 	}
 }
