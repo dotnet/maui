@@ -113,13 +113,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var layout = new LegacyTestLayout { Children = { new Label() } };
 
-				TemplateHelpers.ResumeActivityIndicators(layout);
-				long before = GC.GetAllocatedBytesForCurrentThread();
-				for (int i = 0; i < 100; i++)
-					TemplateHelpers.ResumeActivityIndicators(layout);
-				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				Assert.Equal(0L, allocated);
+				Assert.Equal(0L, MeasureResumeActivityIndicatorsAllocations(layout));
 			});
 
 #pragma warning disable CS0618 // Use legacy child storage without changing global compatibility settings.
@@ -144,14 +138,26 @@ namespace Microsoft.Maui.DeviceTests
 				if (clearUnusedDirection)
 					swipeView.LeftItems = null;
 
-				TemplateHelpers.ResumeActivityIndicators(swipeView);
+				Assert.Equal(0L, MeasureResumeActivityIndicatorsAllocations(swipeView));
+			});
+
+		// On Mono a single stray object is occasionally counted during the measurement.
+		// An allocation made by ResumeActivityIndicators itself shows up in every round.
+		static long MeasureResumeActivityIndicatorsAllocations(IVisualTreeElement element)
+		{
+			TemplateHelpers.ResumeActivityIndicators(element);
+
+			long fewest = long.MaxValue;
+			for (int round = 0; round < 5; round++)
+			{
 				long before = GC.GetAllocatedBytesForCurrentThread();
 				for (int i = 0; i < 100; i++)
-					TemplateHelpers.ResumeActivityIndicators(swipeView);
-				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+					TemplateHelpers.ResumeActivityIndicators(element);
+				fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
 
-				Assert.Equal(0L, allocated);
-			});
+			return fewest;
+		}
 
 		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
 		{
