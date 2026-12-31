@@ -129,14 +129,12 @@ The pipeline accepts:
   `ghRepo: SkiaSharp.Extended`.
 - Workload behavior is inferred for `dotnet/android`, `dotnet/macios`, and
   `dotnet/maui`. Other enabled repositories use the ordinary NuGet package path.
-- `commitHash`: the source commit registered in BAR. If no BAR build ID is
-  supplied, the pipeline uses the first build Darc returns for this repository
-  and commit.
-- `barBuildId`: a positive BAR build ID. Use it to select an exact build,
-  including when more than one build has the same commit. The build must match
-  `ghOwner` and `ghRepo`. If you also supply `commitHash`, the build must match
-  that commit. Leave either field at `skip` to omit it. If both fields are
-  `skip`, no release jobs run.
+- `commitHash`: the source commit registered in BAR. The first matching build
+  returned by Darc is used, preserving the existing workload-release behavior.
+  SkiaSharp is registered with Maestro through a manual-frequency dependency
+  subscription, so it uses the same repository-and-commit lookup without
+  receiving automatic dependency updates. The default value, `skip`, prevents
+  all preparation, approval, workload-channel, and NuGet publishing jobs.
 - `pushWorkloadSet`: adds the resolved BAR build to the matching .NET workload release channel.
 - `pushNugetOrg`: enables the NuGet.org release stages.
 - `pushPackages`: when `false`, gathers and publishes release artifacts without promoting a workload build, running approvals, or requesting the production NuGet service connection.
@@ -171,21 +169,18 @@ Before the first push for any repository, verify that the existing
 `nuget.org (dotnetframework)` service connection owns every package ID in the
 audit artifact.
 
-Example dry-run inputs for an exact BAR build:
+Example dry-run inputs:
 
 ```yaml
 ghOwner: dotnet
 ghRepo: android-libraries
-commitHash: skip
-barBuildId: '<BAR_BUILD_ID>'
+commitHash: <FULL_COMMIT_SHA>
 pushWorkloadSet: false
 pushNugetOrg: true
 pushPackages: false
 ```
 
-SkiaSharp builds are registered with Maestro through a manual-frequency
-subscription. For a dry run by commit, select `mono/SkiaSharp` and provide the
-source commit:
+For a SkiaSharp dry run, select `mono/SkiaSharp` and provide the source commit:
 
 ```yaml
 ghOwner: mono
@@ -198,7 +193,7 @@ pushPackages: false
 
 ### Preparation
 
-The preparation stage resolves the BAR build once by ID or by repository and
+The preparation stage resolves the BAR build once from the repository and
 commit, then runs one `darc gather-drop`, filtered to BAR NuGet package assets.
 Symbol and other path-based blob assets are not NuGet.org release inputs and are
 not downloaded. Workload releases gather fail-fast, apply the include and
@@ -280,8 +275,8 @@ Production publishing cannot be fully tested by a normal dry run because NuGet.o
 | Phase | Required evidence | NuGet.org risk |
 |---|---|---|
 | YAML preview | 1ES expansion, conditions, task inputs, artifact wiring, and service-connection reference are valid. | None |
-| Both `commitHash` and `barBuildId` set to `skip` | No gather, approval, service connection, workload-channel, or publish job runs. | None |
-| Artifact dry run | A valid commit hash or BAR ID performs one gather; filters, identities, counts, and SBOMs in both artifacts are correct. | None |
+| `commitHash: skip` | No gather, approval, service connection, workload-channel, or publish job runs. | None |
+| Artifact dry run | A real release commit performs one gather; filters, identities, counts, and SBOMs in both artifacts are correct. | None |
 | Test-feed run | The same `1ES.PublishNuget@1` shape publishes to an approved non-production feed. | None |
 | Duplicate/recovery run | An existing-version run confirms that published packages are removed before the task, and a partial-publish rerun sends only the remaining packages. | None |
 | Production preflight | Package ownership, authorization checks, external-feed access, and quota are confirmed without exposing credentials. | None |
@@ -292,7 +287,7 @@ An internal Azure Artifacts feed proves task mechanics but not the exact externa
 
 ## Recovery
 
-If publishing partially succeeds, rerun with the same `barBuildId` and selection filters. Get the BAR ID from the original run's preparation log, even if that run was queued with only a commit hash. The availability step removes packages that are already visible on NuGet.org. For workload packages accepted by the previous invocation but still undergoing NuGet.org validation, set the affected stage's `nugetAlreadyAttemptedPackFilters` or `nugetAlreadyAttemptedManifestFilters` from the package names in the prior task log, leaving the other recovery parameter at `skip`. Non-workload releases have no recovery filter; rerun after accepted packages become visible. Post-publish verification checks the complete expected set.
+If publishing partially succeeds, rerun with the same commit and selection filters. The availability step removes packages that are already visible on NuGet.org. For workload packages accepted by the previous invocation but still undergoing NuGet.org validation, set the affected stage's `nugetAlreadyAttemptedPackFilters` or `nugetAlreadyAttemptedManifestFilters` from the package names in the prior task log, leaving the other recovery parameter at `skip`. Non-workload releases have no recovery filter; rerun after accepted packages become visible. Post-publish verification checks the complete expected set. Do not release from a different BAR drop.
 
 Published package contents cannot be replaced. If an incorrect version is published, follow NuGet.org's process to remove it from package search results.
 
