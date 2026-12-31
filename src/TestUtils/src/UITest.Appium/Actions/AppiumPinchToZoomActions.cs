@@ -34,6 +34,9 @@ namespace UITest.Appium
 
 		public CommandResponse Execute(string commandName, IDictionary<string, object> parameters)
 		{
+			if (!_app.SupportsPinchToZoom())
+				throw new NotSupportedException("The WinCore driver does not support multi-touch pinch gestures.");
+
 			return commandName switch
 			{
 				PinchToZoomInCommand => PinchToZoomIn(parameters),
