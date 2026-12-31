@@ -85,49 +85,32 @@ namespace Microsoft.Maui.Networking
 		{
 			add
 			{
-#if ANDROID
-				lock (connectivityLock)
-#endif
+				if (ConnectivityChangedInternal is null)
 				{
-					if (ConnectivityChangedInternal is null)
-					{
-						SetCurrent();
-						StartListeners();
-					}
-					ConnectivityChangedInternal += value;
+					SetCurrent();
+					StartListeners();
 				}
+				ConnectivityChangedInternal += value;
 			}
 			remove
 			{
-#if ANDROID
-				lock (connectivityLock)
-#endif
-				{
-					ConnectivityChangedInternal -= value;
-					if (ConnectivityChangedInternal is null)
-						StopListeners();
-				}
+				ConnectivityChangedInternal -= value;
+				if (ConnectivityChangedInternal is null)
+					StopListeners();
 			}
 		}
 
 		void SetCurrent()
 		{
-#if ANDROID
-			currentProfiles = new List<ConnectionProfile>();
-			currentAccess = GetNetworkAccess(currentProfiles);
-#else
 			currentAccess = NetworkAccess;
 			currentProfiles = new List<ConnectionProfile>(ConnectionProfiles);
-#endif
 		}
 
 		void OnConnectivityChanged(NetworkAccess access, IEnumerable<ConnectionProfile> profiles)
 			=> OnConnectivityChanged(new ConnectivityChangedEventArgs(access, profiles));
 
-#if !ANDROID
 		void OnConnectivityChanged()
 			=> OnConnectivityChanged(NetworkAccess, ConnectionProfiles);
-#endif
 
 		void OnConnectivityChanged(ConnectivityChangedEventArgs e)
 		{
