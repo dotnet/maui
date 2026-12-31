@@ -28,6 +28,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void RemovedShellContentDetachesWhenItsOriginalPageDisables()
+		{
+			var page = new ContentPage { IsPlatformEnabled = true };
+			var content = new ShellContent { Content = page };
+			var section = new ShellSection { Items = { content } };
+
+			Assert.True(section.Items.Remove(content));
+			Assert.Same(section, content.Parent);
+			content.Content = null;
+			Assert.Null(((IShellContentController)content).Page);
+
+			page.IsPlatformEnabled = false;
+
+			Assert.Null(content.Parent);
+		}
+
+		[Fact]
 		public void DisplayedPageObserversCanRemoveThemselvesDuringNotification()
 		{
 			var section = new ShellSection();
