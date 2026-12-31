@@ -437,6 +437,9 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>The current path.</returns>
 		public PathF InsertLineTo(PointF point, int index)
 		{
+			if (index == 0 && OperationCount == 0)
+				return LineTo(point);
+
 			if (index == 0)
 			{
 				index = 1;
