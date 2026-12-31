@@ -38,14 +38,23 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		{
 			App.WaitForElement("OpenTimePickerButton");
 			App.Tap("OpenTimePickerButton");
-#if ANDROID
-			App.TapDisplayAlertButton(CancelBtn);
-#else
-			App.TapCoordinates(10, 10); // Tap outside the date picker to close it
-#endif
+			DismissTimePicker();
 			App.WaitForElement("CloseTimePickerButton");
 			App.Tap("CloseTimePickerButton");
-			Assert.That(App.WaitForElement("TimePickerStatusLabel", timeout: TimeSpan.FromSeconds(2))?.GetText(), Is.EqualTo("Passed"));
+			Assert.That(App.WaitForTextEqualToElement("TimePickerStatusLabel", "Passed", timeout: TimeSpan.FromSeconds(2)), Is.True,
+				"Expected the TimePicker to raise both Opened and Closed.");
+		}
+
+		void DismissTimePicker()
+		{
+#if WINDOWS
+			App.WaitForElement("DismissButton");
+			App.Tap("DismissButton");
+#elif ANDROID
+			App.TapDisplayAlertButton(CancelBtn);
+#else
+			App.TapCoordinates(10, 10); // Tap outside the time picker to close it
+#endif
 		}
 
 		[Test, Order(3)]
