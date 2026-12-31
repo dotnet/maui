@@ -3,11 +3,49 @@ using System;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
+using MauiActivityIndicator = Microsoft.Maui.Platform.MauiActivityIndicator;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class TemplateHelpers
 	{
+		internal static void ResumeActivityIndicators(IVisualTreeElement element)
+		{
+			if (element is IActivityIndicator activityIndicator)
+			{
+				if (activityIndicator is { IsRunning: true, Visibility: Visibility.Visible } &&
+					activityIndicator.Handler is { PlatformView: MauiActivityIndicator indicator } handler &&
+					(!indicator.IsAnimating || indicator.Hidden))
+				{
+					handler.UpdateValue(nameof(IActivityIndicator.IsRunning));
+					// Reapply app visibility mappings after IsRunning resets native Hidden.
+					handler.UpdateValue(nameof(IActivityIndicator.Visibility));
+				}
+
+				return;
+			}
+
+			// Nested item views manage the display lifecycle of their own cells.
+			if (element is ItemsView)
+				return;
+
+			if (element is SwipeView swipeView)
+			{
+				// Swipe actions are not part of the displayed row content.
+				if (((IContentView)swipeView).PresentedContent is IVisualTreeElement content)
+					ResumeActivityIndicators(content);
+
+				return;
+			}
+
+#pragma warning disable CS0618 // Compatibility layouts return a snapshot from GetVisualChildren.
+			var children = element is Microsoft.Maui.Controls.Compatibility.Layout layout
+				? layout.VisualChildrenForTraversal
+				: element.GetVisualChildren();
+#pragma warning restore CS0618
+			for (var i = 0; i < children.Count; i++)
+				ResumeActivityIndicators(children[i]);
+		}
 
 		public static IPlatformViewHandler GetHandler(View view, IMauiContext context)
 		{
