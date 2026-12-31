@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Platform
 		WebNavigationEvent _lastEvent;
 		nint _lastCommittedHistoryItem;
 
+		internal bool IsRaisingNavigating { get; private set; }
+
 		public MauiWebViewNavigationDelegate(IWebViewHandler handler)
 		{
 			_ = handler ?? throw new ArgumentNullException(nameof(handler));
@@ -167,15 +169,17 @@ namespace Microsoft.Maui.Platform
 			var issuedSourceVersion = mauiWebView?.IssuedSourceVersion;
 			WebViewRequestHeaderScope? issuingScope = null;
 			WebNavigationEvent? approvedEvent = null;
-			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.RequestHeaders is not null && mauiWebView is not null &&
-				navigationAction.NavigationType == WKNavigationType.Other)
+			var navigationType = navigationAction.NavigationType;
+			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler is not null && mauiWebView is not null &&
+				navigationType is WKNavigationType.Other or WKNavigationType.BackForward or WKNavigationType.Reload)
 			{
 				WKNavigation? navigation = null;
 #if IOS || MACCATALYST
 				if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
 					navigation = navigationAction.MainFrameNavigation;
 #endif
-				issuingScope = mauiWebView.GetHeaderPolicyScope(request, navigation, out approvedEvent);
+				if (navigation is not null || navigationType == WKNavigationType.Other)
+					issuingScope = mauiWebView.GetHeaderPolicyScope(request, navigation, out approvedEvent);
 			}
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
@@ -188,8 +192,6 @@ namespace Microsoft.Maui.Platform
 			}
 
 			var navEvent = WebNavigationEvent.NewPage;
-			var navigationType = navigationAction.NavigationType;
-
 			switch (navigationType)
 			{
 				case WKNavigationType.LinkActivated:
@@ -218,7 +220,7 @@ namespace Microsoft.Maui.Platform
 
 			_lastEvent = navEvent;
 
-			bool cancel = approvedEvent is null && virtualView.Navigating(navEvent, lastUrl);
+			bool cancel = approvedEvent is null && RaiseNavigating(virtualView, navEvent, lastUrl);
 			if (!handler.IsConnected() || handler.PlatformView != platformView || handler.VirtualView != virtualView ||
 				issuedSourceVersion != mauiWebView?.IssuedSourceVersion)
 			{
@@ -259,9 +261,23 @@ namespace Microsoft.Maui.Platform
 				return false;
 
 			var version = webView.NavigationVersion;
-			return !view.Navigating(navigationEvent, request.Url?.ToString() ?? string.Empty) &&
+			return !RaiseNavigating(view, navigationEvent, request.Url?.ToString() ?? string.Empty) &&
 				handler.IsConnected() && handler.PlatformView == webView && handler.VirtualView == view &&
 				webView.NavigationVersion == version && webView.NavigationDelegate == this;
+		}
+
+		bool RaiseNavigating(IWebView view, WebNavigationEvent navigationEvent, string url)
+		{
+			var wasRaisingNavigating = IsRaisingNavigating;
+			IsRaisingNavigating = true;
+			try
+			{
+				return view.Navigating(navigationEvent, url);
+			}
+			finally
+			{
+				IsRaisingNavigating = wasRaisingNavigating;
+			}
 		}
 
 		// Request headers on their way to another origin (a redirect, or the reload or back navigation of a redirected

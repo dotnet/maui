@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Platform
 		int _navigationVersion;
 		int _issuedSourceVersion;
 		bool _hasDisconnected;
-		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope, bool FromSource)>? _headerNavigations;
+		List<(WKNavigation Navigation, WebViewRequestHeaderScope? Scope, bool FromSource, string? ApprovedUrl, WebNavigationEvent? ApprovedEvent)>? _headerNavigations;
 		List<(string? Url, WebViewRequestHeaderScope Scope, WebNavigationEvent? ApprovedEvent)>? _initialHeaderPolicies;
 		NativeHandle? _provisionalNavigation;
 		bool _loadingPolicyRequest;
@@ -219,6 +219,7 @@ namespace Microsoft.Maui.Platform
 			var version = BeginLoad();
 			_handler.TryGetTarget(out var handler);
 			var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
+			var replacesNavigationInPolicy = NavigationDelegate is MauiWebViewNavigationDelegate { IsRaisingNavigating: true };
 			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
 			bool allowDuringCreation = headers is null;
 			try
@@ -291,11 +292,14 @@ namespace Microsoft.Maui.Platform
 				Func<bool> ownsLoad = () => IsCurrentLoad(handler, view, version, allowDuringCreation);
 				CookieContainer? cookieJar;
 				bool cookiesSynced;
+				bool waitedForCookies = false;
 				// Cookie sync abandons a replaced jar; sync its replacement before sending the request.
 				do
 				{
 					cookieJar = view.Cookies;
-					cookiesSynced = await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, ownsLoad);
+					var synchronization = handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, ownsLoad);
+					waitedForCookies |= !synchronization.IsCompleted;
+					cookiesSynced = await synchronization;
 					if (!ownsLoad())
 						return;
 				}
@@ -307,8 +311,21 @@ namespace Microsoft.Maui.Platform
 					LoadRequestWithHeaders(handler, request, headerSnapshot);
 				else
 				{
-					++_issuedSourceVersion;
-					LoadRequest(request);
+					// WebKit can abandon an allowed link as soon as the delayed replacement is issued.
+					if (waitedForCookies && (replacesNavigationInPolicy || IsLoading) && SupportsNavigationIdentity &&
+						NavigationDelegate is MauiWebViewNavigationDelegate policy && policy.GetType() == typeof(MauiWebViewNavigationDelegate))
+					{
+						if (!policy.ApproveReplacement(this, request, WebNavigationEvent.NewPage) || !ownsLoad())
+							return;
+
+						++_issuedSourceVersion;
+						TrackNavigation(LoadPolicyRequest(request), null, fromSource: false, request.Url?.AbsoluteString, WebNavigationEvent.NewPage);
+					}
+					else
+					{
+						++_issuedSourceVersion;
+						LoadRequest(request);
+					}
 				}
 			}
 			catch (UriFormatException)
@@ -346,12 +363,13 @@ namespace Microsoft.Maui.Platform
 		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers,
 			bool isReload = false)
 		{
-			// Old WebKit needs the previous provisional load stopped before it can distinguish the new initial action.
-			// Give the app its veto before stopping that load, without preempting a custom policy delegate.
+			// Issuing a replacement can stop WebKit's provisional load even if policy later vetoes it.
+			// Give the app its veto first, without preempting a custom policy delegate.
 			WebNavigationEvent? approvedEvent = null;
 			if (NavigationDelegate is MauiWebViewNavigationDelegate policy)
 			{
-				if (HasLegacyProvisionalHeaderLoad && policy.GetType() == typeof(MauiWebViewNavigationDelegate))
+				if (FindHeaderScope(_provisionalNavigation, remove: false) is not null &&
+					policy.GetType() == typeof(MauiWebViewNavigationDelegate))
 				{
 					var navigationEvent = isReload ? WebNavigationEvent.Refresh : WebNavigationEvent.NewPage;
 					var reloadVersion = _reloadVersion;
@@ -410,8 +428,10 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		bool HasLegacyProvisionalHeaderLoad =>
-			!OperatingSystem.IsIOSVersionAtLeast(27) && !OperatingSystem.IsMacCatalystVersionAtLeast(27) &&
+		internal static bool SupportsNavigationIdentity =>
+			OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27);
+
+		bool HasLegacyProvisionalHeaderLoad => !SupportsNavigationIdentity &&
 			FindHeaderScope(_provisionalNavigation, remove: false) is not null;
 
 		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource,
@@ -440,14 +460,22 @@ namespace Microsoft.Maui.Platform
 				return null;
 			}
 
-			// A policy cancellation may not deliver a failure callback. Keep at most as many
-			// native navigation tokens as the header state keeps for request history.
+			TrackNavigation(navigation, scope, fromSource, url, approvedEvent);
+			return navigation;
+		}
+
+		internal void TrackNavigation(WKNavigation? navigation, WebViewRequestHeaderScope? scope, bool fromSource,
+			string? approvedUrl = null, WebNavigationEvent? approvedEvent = null)
+		{
+			if (navigation is null)
+				return;
+
+			// A policy cancellation may not deliver a failure callback.
 			var navigations = _headerNavigations ??= new();
 			if (navigations.Count == WebViewRequestHeaders.MaxScopes)
 				navigations.RemoveAt(0);
 
-			navigations.Add((navigation, scope, fromSource));
-			return navigation;
+			navigations.Add((navigation, scope, fromSource, approvedUrl, approvedEvent));
 		}
 
 		internal void OnProvisionalNavigationStarted(WKNavigation navigation)
@@ -464,7 +492,28 @@ namespace Microsoft.Maui.Platform
 		{
 			approvedEvent = null;
 			if (navigation is not null)
-				return FindHeaderScope(navigation.Handle, remove: false);
+			{
+				if (_headerNavigations is { } navigations)
+				{
+					for (int i = navigations.Count - 1; i >= 0; i--)
+					{
+						var entry = navigations[i];
+						if (entry.Navigation.Handle != navigation.Handle)
+							continue;
+
+						if (entry.ApprovedEvent is not null)
+						{
+							if (string.Equals(entry.ApprovedUrl, request.Url?.AbsoluteString, StringComparison.Ordinal))
+								approvedEvent = entry.ApprovedEvent;
+							navigations[i] = (entry.Navigation, entry.Scope, entry.FromSource, null, null);
+						}
+
+						return entry.Scope;
+					}
+				}
+
+				return null;
+			}
 
 			if (_provisionalNavigation is null && _initialHeaderPolicies is { Count: > 0 } policies)
 			{

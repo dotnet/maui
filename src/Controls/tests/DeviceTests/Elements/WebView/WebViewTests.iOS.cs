@@ -622,11 +622,15 @@ namespace Microsoft.Maui.DeviceTests
 				webView.GoBack();
 				await back;
 
-				Assert.Equal(RequestHeaderValue, handler.RequestHeaders?.GetReloadHeaders(url)?[RequestHeaderName]);
+				Assert.True(handler.RequestHeaders?.GetReloadHeaders(url)?[RequestHeaderName] == RequestHeaderValue,
+					"Going back did not restore the request header scope of the committed history item.");
 				var reloaded = WaitForNavigatedAsync(webView, url);
+				var beforeReload = server.RequestsFor("/protected").Count;
 				webView.Reload();
 				await reloaded;
-				Assert.Equal(RequestHeaderValue, server.RequestsFor("/protected")[^1].GetHeader(RequestHeaderName));
+				var requests = server.RequestsFor("/protected");
+				Assert.Equal(beforeReload + 1, requests.Count);
+				Assert.Equal(RequestHeaderValue, requests[^1].GetHeader(RequestHeaderName));
 			});
 		}
 
@@ -787,10 +791,10 @@ namespace Microsoft.Maui.DeviceTests
 					source.Html = null;
 			};
 
-			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			await AttachAndRun(webView, async handler =>
 			{
 				if (useCustomWebView)
-					Assert.IsType<NullHtmlNoOpWebView>(handler.PlatformView);
+					Assert.IsType<NullHtmlNoOpWebView>(Assert.IsType<NullHtmlNoOpHandler>(handler).PlatformView);
 
 				await startLoaded;
 				var nextLoaded = WaitForNavigatedAsync(webView, nextUrl);

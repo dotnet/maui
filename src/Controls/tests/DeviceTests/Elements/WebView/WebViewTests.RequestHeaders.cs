@@ -566,7 +566,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			using var target = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("obsolete"));
 			var redirectUrl = $"{target.Origin}/obsolete";
-			using var source = new LoopbackHttpServer(_ => LoopbackHttpResponse.Redirect(redirectUrl));
+			using var source = new LoopbackHttpServer(request => request.Path == "/redirect"
+				? LoopbackHttpResponse.Redirect(redirectUrl)
+				: LoopbackHttpResponse.NotFound());
 			var replacementUrl = $"{source.Origin}/replacement";
 			var webView = CreateWebViewWithHeaders($"{source.Origin}/redirect");
 			webView.Navigating += (_, args) =>
@@ -580,6 +582,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await loaded;
 				await AssertPageTextAsync(webView, "replacement");
+				Assert.NotEmpty(source.RequestsFor("/redirect"));
 				Assert.Empty(target.RequestsFor("/obsolete"));
 			});
 		}
@@ -755,8 +758,9 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var loaded = WaitForNavigatedAsync(webView, startUrl);
 
-			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			await AttachAndRun(webView, async attachedHandler =>
 			{
+				var handler = Assert.IsType<WebViewHandler>(attachedHandler);
 				await loaded;
 				Assert.False(handler.PlatformView.CanGoBack());
 				Assert.False(handler.PlatformView.CanGoForward());
@@ -1326,6 +1330,10 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				await loaded;
+				// Android may report page finished before it delivers the visual commit.
+				await AssertHelpers.AssertEventually(() =>
+					handler.RequestHeaders?.GetReloadHeaders(url)?.ContainsKey(RequestHeaderName) == true,
+					timeout: (int)RequestHeadersTimeout.TotalMilliseconds, message: "The initial request headers were not committed.");
 				int refreshes = 0;
 				webView.Navigating += (_, args) =>
 				{
