@@ -20,15 +20,17 @@ public class Issue36154 : _IssuesUITest
 #if WINDOWS
 		// WinUI cannot locate SwipeView through WebDriver, so use its WebView child for the gesture coordinates.
 		const string swipeTarget = "TheWebView";
+		App.WaitForElement(swipeTarget);
+		App.SwipeRightToLeft(swipeTarget, swipeSpeed: 250);
 #else
 		const string swipeTarget = "TheSwipeView";
-#endif
 		var rect = App.WaitForElement(swipeTarget).GetRect();
 		var centerX = rect.X + rect.Width / 2;
 		var centerY = rect.Y + rect.Height / 2;
 
 		// Swipe left (finger moves left) → reveals RightItems
 		App.DragCoordinates(centerX, centerY, centerX - 300, centerY);
+#endif
 
 		// WaitForTextToBePresentInElement returns false (rather than throwing) on timeout, so assert on
 		// it: otherwise the test would pass even if the SwipeView invoke callback never updated the label.

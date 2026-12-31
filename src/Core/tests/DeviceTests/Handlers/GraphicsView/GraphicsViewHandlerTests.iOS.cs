@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
 using Microsoft.Maui.Handlers;
 using UIKit;
+using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -71,6 +73,35 @@ namespace Microsoft.Maui.DeviceTests
 					image.AssertColorAtPoint(Colors.CornflowerBlue.ToPlatform(), 50, 50);
 				}
 			});
+		}
+
+		[Fact]
+		public async Task SettingFrameAfterEmptyDrawPassDrawsAtNewSize()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var drawable = new RecordingDrawable();
+				var platformView = new PlatformGraphicsView(drawable);
+				var container = new UIView(new CGRect(0, 0, 100, 100));
+				container.AddSubview(platformView);
+
+				await container.AttachAndRun(async () =>
+				{
+					CATransaction.Flush();
+					await Task.Yield();
+
+					platformView.Frame = new CGRect(0, 0, 100, 50);
+
+					await AssertHelpers.AssertEventually(() => drawable.LastSize == new SizeF(100, 50));
+				});
+			});
+		}
+
+		sealed class RecordingDrawable : IDrawable
+		{
+			public SizeF LastSize { get; private set; }
+
+			public void Draw(ICanvas canvas, RectF dirtyRect) => LastSize = dirtyRect.Size;
 		}
 
 		sealed class ShadowDrawable : IDrawable
