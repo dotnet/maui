@@ -49,8 +49,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task FailedFirstCookieLoadLogsErrorWithoutNavigating()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FailedFirstCookieLoadLogsErrorWithoutNavigating(bool disposeWindowScope)
 		{
 			var logger = new WebViewInitializationLogger<MauiWebView>();
 			EnsureHandlerCreated(builder =>
@@ -58,7 +60,10 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateHandler(new WebViewStub { Cookies = new CookieContainer() });
+				using var scope = MauiContext.Services.CreateScope();
+				var context = new MauiContext(scope.ServiceProvider);
+				context.SetWindowScope(scope);
+				var handler = CreateHandler(new WebViewStub { Cookies = new CookieContainer() }, context);
 				var platformView = (MauiWebView)handler.PlatformView;
 				var initialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 				var failure = new InvalidOperationException("WebView2 initialization failed.");
@@ -68,6 +73,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(platformView.CoreWebView2);
 					var load = platformView.LoadUrlAsync("https://example.invalid/", () => initialization.Task);
 					Assert.False(load.IsCompleted);
+					if (disposeWindowScope)
+					{
+						((IElementHandler)handler).DisconnectHandler();
+						context.DisposeWindowScope();
+					}
+
 					initialization.SetException(failure);
 					await load;
 

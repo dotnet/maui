@@ -99,6 +99,9 @@ namespace Microsoft.Maui.Platform
 			// Cookie synchronization needs CoreWebView2 before the first navigation.
 			if (isLocal || (view?.Cookies is not null && CoreWebView2 is null))
 			{
+				// The window scope can be disposed while initialization is pending.
+				var logger = owner?.MauiContext?.CreateLogger<MauiWebView>() ??
+					IPlatformApplication.Current?.Services.CreateLogger<MauiWebView>();
 				try
 				{
 					if (initializeCoreWebView is null)
@@ -108,8 +111,6 @@ namespace Microsoft.Maui.Platform
 				}
 				catch (Exception exception)
 				{
-					var logger = owner?.MauiContext?.CreateLogger<MauiWebView>() ??
-						IPlatformApplication.Current?.Services.CreateLogger<MauiWebView>();
 					logger?.LogError(exception, "Failed to initialize WebView2 for URL navigation.");
 					return;
 				}
