@@ -85,7 +85,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsFullSpan(int itemViewType)
 		{
-			return itemViewType == ItemViewType.Header || itemViewType == ItemViewType.Footer
+			return itemViewType == ItemViewType.Header || ItemViewType.IsFooter(itemViewType)
 				|| itemViewType == ItemViewType.GroupHeader || itemViewType == ItemViewType.GroupFooter;
 		}
 
