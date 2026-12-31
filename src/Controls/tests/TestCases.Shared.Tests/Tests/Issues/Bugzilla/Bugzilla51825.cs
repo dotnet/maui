@@ -19,6 +19,7 @@ public class Bugzilla51825 : _IssuesUITest
 	{
 		App.WaitForElement("Bugzilla51825SearchBar");
 		App.EnterText("Bugzilla51825SearchBar", "Hello");
+		WaitForWindowsLabel("Hello");
 		var label = App.WaitForFirstElement("Bugzilla51825Label");
 
 		ClassicAssert.IsNotEmpty(label.ReadText());
@@ -31,7 +32,15 @@ public class Bugzilla51825 : _IssuesUITest
 
 		App.Tap("Bugzilla51825Button");
 
+		WaitForWindowsLabel("Test");
 		var labelChange2 = App.WaitForFirstElement("Bugzilla51825Label");
 		ClassicAssert.AreEqual("Test", labelChange2.ReadText());
+	}
+
+	void WaitForWindowsLabel(string expected)
+	{
+#if WINDOWS
+		Assert.That(App.WaitForTextEqualToElement("Bugzilla51825Label", expected), Is.True);
+#endif
 	}
 }

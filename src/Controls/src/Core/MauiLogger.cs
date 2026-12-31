@@ -35,11 +35,12 @@ internal static class MauiLogger<T>
 			logger.Log(level, exception, message);
 	}
 
+#if !NETSTANDARD
 	internal static void Log(LogLevel level, [InterpolatedStringHandlerArgument("level")] ref LogInterpolatedStringHandler handler)
 	{
 		handler.Log();
 	}
-
+	
 	internal static void Log(LogLevel level, Exception? exception, [InterpolatedStringHandlerArgument("level")] ref LogInterpolatedStringHandler handler)
 	{
 		handler.Log(exception);
@@ -97,4 +98,5 @@ internal static class MauiLogger<T>
 			}
 		}
 	}
+#endif
 }

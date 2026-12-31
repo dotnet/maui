@@ -56,6 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             // Get ViewPager2 from the inflated layout
             _handler._viewPager = rootView.FindViewById<ViewPager2>(Resource.Id.shellitem_viewpager);
+            _handler._viewPager?.PreferDescendantFocus();
 
             // BNV is created by TabbedViewManager in SetupTabbedViewManager().
             // It is placed into navigationlayout_bottomtabs via TabbedViewManager.SetTabLayout().
@@ -179,11 +180,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 // SetupViewPagerAdapter guards on `if (_pageChangeCallback is null)` —
                 // if not nulled here, the new ViewPager2 never receives the callback
                 // and toolbar/top-tab sync silently breaks on back-stack return.
-                if (_handler._pageChangeCallback is not null && _handler._viewPager is not null)
-                {
-                    _handler._viewPager.UnregisterOnPageChangeCallback(_handler._pageChangeCallback);
-                }
-                _handler._pageChangeCallback = null;
+                _handler.RemovePageChangeCallback();
 
                 // Clear adapter before nulling _viewPager to detach FragmentStateAdapter.
                 // FragmentStateAdapter unregisters lifecycle/adapter observers only when cleared,

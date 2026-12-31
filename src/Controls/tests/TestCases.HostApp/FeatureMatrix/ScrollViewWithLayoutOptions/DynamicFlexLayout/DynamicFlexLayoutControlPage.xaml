@@ -7,8 +7,10 @@
              Title="DynamicFlexLayoutControlPage">
 
     <VerticalStackLayout Padding="10" Spacing="10">
+        <!-- Keep the controls below the ScrollView reachable as the flex content grows. -->
         <ScrollView x:Name="MyScrollView"
                     BackgroundColor="Lavender"
+                    MaximumHeightRequest="300"
                     AutomationId="ScrollViewWithDynamicFlexLayout">
             <FlexLayout x:Name="DynamicFlex"
                         Wrap="Wrap"
