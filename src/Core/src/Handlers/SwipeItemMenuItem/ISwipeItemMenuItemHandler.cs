@@ -4,7 +4,7 @@ using PlatformView = UIKit.UIButton;
 using PlatformView = Android.Views.View;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.SwipeItem;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -14,6 +14,10 @@ namespace Microsoft.Maui.Handlers
 	{
 		new ISwipeItemMenuItem VirtualView { get; }
 		new PlatformView PlatformView { get; }
+#if NETSTANDARD2_0
+		ImageSourcePartLoader? SourceLoader { get; }
+#else
 		ImageSourcePartLoader? SourceLoader => null;
+#endif
 	}
 }

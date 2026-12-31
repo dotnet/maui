@@ -12,9 +12,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region Elevation
 
 		/// <summary>Bindable property for attached property <c>Elevation</c>.</summary>
-		[BindableProperty<float?>]
 		public static readonly BindableProperty ElevationProperty =
-			BindableProperty<float?>.CreateCompatible("Elevation", typeof(FormsElement));
+			BindableProperty.Create("Elevation", typeof(float?),
+				typeof(FormsElement));
 
 		/// <summary>
 		/// Gets the elevation for the element.
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <returns>The elevation for the element.</returns>
 		public static float? GetElevation(FormsElement element)
 		{
-			return element.GetValue((BindableProperty<float?>)ElevationProperty);
+			return (float?)element.GetValue(ElevationProperty);
 		}
 
 		/// <summary>
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The new elevation value.</param>
 		public static void SetElevation(FormsElement element, float? value)
 		{
-			element.SetValue((BindableProperty<float?>)ElevationProperty, value);
+			element.SetValue(ElevationProperty, value);
 		}
 
 		/// <summary>
@@ -63,9 +63,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region IsLegacyColorModeEnabled
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
-		[BindableProperty<bool>]
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
-			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
+			BindableProperty.CreateAttached("IsLegacyColorModeEnabled", typeof(bool),
+				typeof(FormsElement), BooleanBoxes.TrueBox);
 
 		/// <summary>
 		/// Gets whether or not the legacy color mode for this element is enabled.
@@ -74,7 +74,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <returns><see langword="true"/> if legacy color mode is enabled for this element, otherwise <see langword="false"/>.</returns>
 		public static bool GetIsLegacyColorModeEnabled(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
+			return (bool)element.GetValue(IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>
@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true" /> to enable legacy color mode. Otherwise, <see langword="false" />.</param>
 		public static void SetIsLegacyColorModeEnabled(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
+			element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>
@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <returns><see langword="true"/> if legacy color mode is enabled for this element, otherwise <see langword="false"/>.</returns>
 		public static bool GetIsLegacyColorModeEnabled(this IPlatformElementConfiguration<Android, FormsElement> config)
 		{
-			return config.Element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
+			return (bool)config.Element.GetValue(IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>
@@ -106,7 +106,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		public static IPlatformElementConfiguration<Android, FormsElement> SetIsLegacyColorModeEnabled(
 			this IPlatformElementConfiguration<Android, FormsElement> config, bool value)
 		{
-			config.Element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
+			config.Element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
 			return config;
 		}
 
