@@ -6,8 +6,6 @@ namespace Microsoft.Maui.Controls
 {
 	internal sealed class AnimatableKey
 	{
-		readonly int _hashCode;
-
 		public AnimatableKey(IAnimatable animatable, string handle)
 		{
 			if (animatable == null)
@@ -22,8 +20,6 @@ namespace Microsoft.Maui.Controls
 
 			Animatable = new WeakReference<IAnimatable>(animatable);
 			Handle = handle;
-			// The animation must still be removable from the registry after its owner is collected.
-			_hashCode = unchecked((animatable.GetHashCode() * 397) ^ handle.GetHashCode(StringComparison.Ordinal));
 		}
 
 		public WeakReference<IAnimatable> Animatable { get; }
@@ -70,7 +66,26 @@ namespace Microsoft.Maui.Controls
 			return Equals((AnimatableKey)obj);
 		}
 
-		public override int GetHashCode() => _hashCode;
+		public override int GetHashCode()
+		{
+			unchecked
+			{
+				IAnimatable target;
+#if NETSTANDARD2_0
+				if (!Animatable.TryGetTarget(out target))
+				{
+					return Handle?.GetHashCode() ?? 0;
+				}
+				return ((target?.GetHashCode() ?? 0) * 397) ^ (Handle?.GetHashCode() ?? 0);
+#else
+				if (!Animatable.TryGetTarget(out target))
+				{
+					return Handle?.GetHashCode(StringComparison.Ordinal) ?? 0;
+				}
+				return ((target?.GetHashCode() ?? 0) * 397) ^ (Handle?.GetHashCode(StringComparison.Ordinal) ?? 0);
+#endif
+			}
+		}
 
 		private bool Equals(AnimatableKey other)
 		{
