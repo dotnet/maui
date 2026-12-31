@@ -31,27 +31,24 @@ namespace Microsoft.Maui.Controls.Shapes
 		}
 
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
-		[BindableProperty<Point>]
 		public static readonly BindableProperty CenterProperty =
-			BindableProperty<Point>.CreateCompatible(nameof(Center), typeof(EllipseGeometry), new Point());
+			BindableProperty.Create(nameof(Center), typeof(Point), typeof(EllipseGeometry), new Point());
 
 		/// <summary>Bindable property for <see cref="RadiusX"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusXProperty =
-			BindableProperty<double>.CreateCompatible(nameof(RadiusX), typeof(EllipseGeometry), 0.0);
+			BindableProperty.Create(nameof(RadiusX), typeof(double), typeof(EllipseGeometry), 0.0);
 
 		/// <summary>Bindable property for <see cref="RadiusY"/>.</summary>
-		[BindableProperty<double>]
 		public static readonly BindableProperty RadiusYProperty =
-			BindableProperty<double>.CreateCompatible(nameof(RadiusY), typeof(EllipseGeometry), 0.0);
+			BindableProperty.Create(nameof(RadiusY), typeof(double), typeof(EllipseGeometry), 0.0);
 
 		/// <summary>
 		/// Gets or sets the center point of the ellipse. This is a bindable property.
 		/// </summary>
 		public Point Center
 		{
-			set { SetValue((BindableProperty<Point>)CenterProperty, value); }
-			get { return GetValue((BindableProperty<Point>)CenterProperty); }
+			set { SetValue(CenterProperty, value); }
+			get { return (Point)GetValue(CenterProperty); }
 		}
 
 		/// <summary>
@@ -59,8 +56,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double RadiusX
 		{
-			set { SetValue((BindableProperty<double>)RadiusXProperty, value); }
-			get { return GetValue((BindableProperty<double>)RadiusXProperty); }
+			set { SetValue(RadiusXProperty, value); }
+			get { return (double)GetValue(RadiusXProperty); }
 		}
 
 		/// <summary>
@@ -68,8 +65,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public double RadiusY
 		{
-			set { SetValue((BindableProperty<double>)RadiusYProperty, value); }
-			get { return GetValue((BindableProperty<double>)RadiusYProperty); }
+			set { SetValue(RadiusYProperty, value); }
+			get { return (double)GetValue(RadiusYProperty); }
 		}
 
 		public override void AppendPath(PathF path)
