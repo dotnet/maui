@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
+using System.Reflection;
 
 namespace Microsoft.Maui.Converters
 {
@@ -19,37 +21,29 @@ namespace Microsoft.Maui.Converters
 
 			if (strValue != null)
 			{
-				ReadOnlySpan<char> name = strValue.AsSpan();
-				int dotIndex = name.IndexOf('.');
-				if (dotIndex >= 0 && name.Slice(0, dotIndex).SequenceEqual(nameof(Keyboard)))
-				{
-					name = name.Slice(dotIndex + 1);
-				}
+				string[] parts = strValue.Split('.');
 
-				if (name.IndexOf('.') < 0 && GetKeyboard(name) is Keyboard keyboard)
+				if (parts != null && parts.Length == 1 || (parts != null && parts.Length == 2 && parts[0] == "Keyboard"))
 				{
-					return keyboard;
+					var kbType = typeof(Keyboard);
+
+					string keyboard = parts[parts.Length - 1];
+					FieldInfo? field = kbType.GetFields()?.FirstOrDefault(fi => fi.IsStatic && fi.Name == keyboard);
+					if (field?.GetValue(null) is Keyboard kb)
+					{
+						return kb;
+					}
+
+					PropertyInfo? property = kbType.GetProperties()?.FirstOrDefault(pi => pi != null && pi.Name == keyboard && pi.CanRead && (pi.GetMethod?.IsStatic ?? false));
+					if (property != null && property?.GetValue(null, null) is Keyboard propKb)
+					{
+						return propKb;
+					}
 				}
 			}
 
 			throw new InvalidOperationException(string.Format("Cannot convert \"{0}\" into {1}", strValue, typeof(Keyboard)));
 		}
-
-		static Keyboard? GetKeyboard(ReadOnlySpan<char> name) => name switch
-		{
-			nameof(Keyboard.Plain) => Keyboard.Plain,
-			nameof(Keyboard.Chat) => Keyboard.Chat,
-			nameof(Keyboard.Default) => Keyboard.Default,
-			nameof(Keyboard.Email) => Keyboard.Email,
-			nameof(Keyboard.Numeric) => Keyboard.Numeric,
-			nameof(Keyboard.Telephone) => Keyboard.Telephone,
-			nameof(Keyboard.Text) => Keyboard.Text,
-			nameof(Keyboard.Url) => Keyboard.Url,
-			nameof(Keyboard.Date) => Keyboard.Date,
-			nameof(Keyboard.Password) => Keyboard.Password,
-			nameof(Keyboard.Time) => Keyboard.Time,
-			_ => null,
-		};
 
 		public override object ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
 		{
