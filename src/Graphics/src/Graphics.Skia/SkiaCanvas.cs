@@ -291,7 +291,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
+					colors[i] = vStops[i].Color.ToColor();
 					stops[i] = vStops[i].Offset;
 				}
 
@@ -321,7 +321,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
+					colors[i] = vStops[i].Color.ToColor();
 					stops[i] = vStops[i].Offset;
 				}
 
