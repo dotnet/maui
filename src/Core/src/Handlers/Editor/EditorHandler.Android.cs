@@ -10,7 +10,6 @@ namespace Microsoft.Maui.Handlers
 	public partial class EditorHandler : ViewHandler<IEditor, MauiAppCompatEditText>
 	{
 		bool _set;
-		MauiTextChangedWatcher? _textChangedWatcher;
 
 		protected override MauiAppCompatEditText CreatePlatformView()
 		{
@@ -39,19 +38,13 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(MauiAppCompatEditText platformView)
 		{
-			_textChangedWatcher ??= new MauiTextChangedWatcher(OnTextChanged);
-			platformView.AddTextChangedListener(_textChangedWatcher);
-			platformView.TextChangedWatcher = _textChangedWatcher;
+			platformView.TextChanged += OnTextChanged;
 			platformView.FocusChange += OnFocusChange;
 		}
 
 		protected override void DisconnectHandler(MauiAppCompatEditText platformView)
 		{
-			if (_textChangedWatcher is not null)
-			{
-				platformView.RemoveTextChangedListener(_textChangedWatcher);
-				platformView.TextChangedWatcher = null;
-			}
+			platformView.TextChanged -= OnTextChanged;
 			platformView.FocusChange -= OnFocusChange;
 
 			if (_set)
@@ -122,17 +115,14 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEditorHandler handler, IEditor editor, object? args)
 		{
 			if (args is FocusRequest request)
-			{
-				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
-			}
 		}
 
-		void OnTextChanged(string? text)
+		void OnTextChanged(object? sender, TextChangedEventArgs e)
 		{
 			// Let the mapping know that the update is coming from changes to the platform control
 			DataFlowDirection = DataFlowDirection.FromPlatform;
-			VirtualView?.UpdateText(text);
+			VirtualView?.UpdateText(e);
 
 			// Reset to the default direction
 			DataFlowDirection = DataFlowDirection.ToPlatform;
@@ -152,9 +142,6 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnFocusChange(object? sender, FocusChangeEventArgs e)
 		{
-			// Synced before Completed, as handlers and listeners expect
-			VirtualView?.IsFocused = e.HasFocus;
-
 			if (!e.HasFocus)
 			{
 				VirtualView?.Completed();
