@@ -81,6 +81,12 @@ internal class FlyoutContainerManager
 	/// <summary>Exposes the scrim (click-off) view so callers can apply brush-based backgrounds (e.g. gradients). Used by Shell.</summary>
 	internal UIView? ScrimView => _clickOffView;
 
+	/// <summary>Whether the flyout is currently presented as an overlay (presented and not shown side-by-side in split mode).</summary>
+	internal bool IsFlyoutOverlayPresented => _isPresented && !ShouldShowSplitMode;
+
+	/// <summary>Whether the flyout is shown side-by-side with the detail (split mode).</summary>
+	internal bool IsSplitMode => ShouldShowSplitMode;
+
 	bool ShouldShowSplitMode
 	{
 		get
