@@ -599,13 +599,7 @@ namespace Microsoft.Maui.Controls
 			// Native navigation can deliver Loaded after closure; detach it before disposing its services.
 			Page?.DisconnectHandlers();
 #endif
-#if IOS || MACCATALYST
-			var platformWindow = Handler?.PlatformView as UIKit.UIWindow;
-#endif
 			Handler?.DisconnectHandler();
-#if IOS || MACCATALYST
-			DisconnectShell(platformWindow);
-#endif
 
 			// On Android, preserve window scope to enable reuse when Activity is recreated
 #if !ANDROID

@@ -342,10 +342,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					var renderer = kvp.Value as IDisconnectable;
 					renderer?.Disconnect();
-
-					// A section renderer that was already disposed no longer has a section.
-					if (kvp.Value.ShellSection is ShellSection section)
-						section.PropertyChanged -= OnShellSectionPropertyChanged;
+					kvp.Value.ShellSection.PropertyChanged -= OnShellSectionPropertyChanged;
 				}
 			}
 
@@ -922,8 +919,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void RemoveRenderer(IShellSectionRenderer renderer)
 		{
-			if (_sectionRenderers.Remove(renderer.ViewController) && renderer.ShellSection is ShellSection section)
-				section.PropertyChanged -= OnShellSectionPropertyChanged;
+			if (_sectionRenderers.Remove(renderer.ViewController))
+				renderer.ShellSection.PropertyChanged -= OnShellSectionPropertyChanged;
 
 			renderer?.Dispose();
 
