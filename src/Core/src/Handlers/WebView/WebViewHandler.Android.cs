@@ -267,7 +267,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			cookieManager.SetAcceptCookie(true);
-			var store = new AndroidCookieStore(this, cookieManager);
+			var store = new AndroidCookieStore(this, cookieManager, uri.Scheme == Uri.UriSchemeHttps);
 			// The legacy GetCookie header has no scope or flags. It is not safe to import or
 			// match by name on providers that do not return Set-Cookie metadata.
 			List<Cookie>? nativeCookies = null;
@@ -291,7 +291,7 @@ namespace Microsoft.Maui.Handlers
 			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot, isSourceLoad);
 		}
 
-		readonly struct AndroidCookieStore(WebViewHandler handler, CookieManager manager) : WebViewCookieReconciler.IStore
+		readonly struct AndroidCookieStore(WebViewHandler handler, CookieManager manager, bool isHttps) : WebViewCookieReconciler.IStore
 		{
 			public void Write(Cookie cookie) => Set(cookie, delete: false);
 
@@ -319,8 +319,8 @@ namespace Microsoft.Maui.Handlers
 
 			void Set(Cookie cookie, bool delete)
 			{
-				// A cookie may have become Secure since the last snapshot.
-				var url = new UriBuilder(delete || cookie.Secure ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, cookie.Domain.TrimStart('.')).Uri.AbsoluteUri;
+				// A non-Secure replacement may still be overwriting a Secure cookie.
+				var url = new UriBuilder(delete || cookie.Secure || isHttps ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, cookie.Domain.TrimStart('.')).Uri.AbsoluteUri;
 				var attributes = $"; Path={cookie.Path}";
 				if (cookie.Domain.Length > 0 && cookie.Domain[0] == '.')
 					attributes += $"; Domain={cookie.Domain}";

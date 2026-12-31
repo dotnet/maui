@@ -48,4 +48,33 @@ public partial class WebViewHandlerTests
 			}
 			await Task.CompletedTask;
 		});
+
+	[Fact]
+	public Task HttpsSyncCanReplaceASecureCookieWithANonSecureCookie() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var uri = new Uri("https://example.invalid/account/settings");
+			var name = "session" + Guid.NewGuid().ToString("N");
+			var view = new WebViewStub { Cookies = new CookieContainer() };
+			var handler = CreateHandler(view);
+			var store = global::Android.Webkit.CookieManager.Instance!;
+			view.Cookies.Add(uri, new Cookie(name, "original", "/account") { Secure = true });
+			try
+			{
+				handler.NavigatingCanceled(uri.AbsoluteUri, isSourceLoad: true);
+				Assert.Contains(name + "=original", store.GetCookie(uri.AbsoluteUri) ?? "", StringComparison.Ordinal);
+
+				var managed = view.Cookies.GetCookies(uri)[name]!;
+				managed.Secure = false;
+				managed.Value = "updated";
+				handler.NavigatingCanceled(uri.AbsoluteUri, isSourceLoad: true);
+
+				var httpUri = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttp, Port = -1 }.Uri;
+				Assert.Contains(name + "=updated", store.GetCookie(httpUri.AbsoluteUri) ?? "", StringComparison.Ordinal);
+			}
+			finally
+			{
+				store.SetCookie(uri.AbsoluteUri, name + "=; Max-Age=0; Path=/account; Secure");
+			}
+		});
 }
