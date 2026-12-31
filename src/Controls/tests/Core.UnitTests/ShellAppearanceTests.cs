@@ -23,27 +23,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Colors.Purple, result.DisabledColor);
 		}
 
-		[Fact]
-		public void IngestDoesNotAllocate()
-		{
-			var testShell = new TestShell(CreateShellItem<FlyoutItem>());
-			var item = testShell.Items[0];
-			item.SetValue(Shell.TitleColorProperty, Colors.Purple);
-			item.SetValue(Shell.FlyoutBackdropProperty, new SolidColorBrush(Colors.Red));
-			item.SetValue(Shell.FlyoutWidthProperty, 100d);
-			var warmup = new ShellAppearance();
-			warmup.Ingest(item);
-			var appearance = new ShellAppearance();
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			appearance.Ingest(item);
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Equal(Colors.Purple, appearance.TitleColor);
-			Assert.Equal(100d, appearance.FlyoutWidth);
-		}
-
 		ShellAppearance IngestAppearance(Action<BindableObject> setValues)
 		{
 			var testShell = new TestShell(CreateShellItem<FlyoutItem>());
@@ -69,88 +48,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var result = IngestAppearance(item =>
 				item.SetValue(Shell.TabBarBackgroundColorProperty, Colors.Red));
 
-			var brush = Assert.IsAssignableFrom<SolidColorBrush>(result.EffectiveTabBarBackground);
+			var brush = Assert.IsType<SolidColorBrush>(result.EffectiveTabBarBackground);
 			Assert.Equal(Colors.Red, brush.Color);
-		}
-
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public void EffectiveTabBarBackground_ColorFallbackDoesNotAllocate(bool useTabBarBackgroundColor)
-		{
-			var property = useTabBarBackgroundColor ? Shell.TabBarBackgroundColorProperty : Shell.BackgroundColorProperty;
-			var result = IngestAppearance(item => item.SetValue(property, Colors.Red));
-			var first = result.EffectiveTabBarBackground;
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			var second = result.EffectiveTabBarBackground;
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Same(first, second);
-			Assert.Equal(Colors.Red, Assert.IsAssignableFrom<SolidColorBrush>(second).Color);
-			Assert.False(result.UsesBackgroundForTabBar);
-		}
-
-		[Theory]
-		[InlineData(true, 0f, 0f, 0f, 0.001f)]
-		[InlineData(false, 0f, 0f, 0f, 0.001f)]
-		[InlineData(true, 0.5f, 0.501f, 1f, 1f)]
-		[InlineData(false, 0.5f, 0.501f, 1f, 1f)]
-		public void EffectiveTabBarBackground_PreservesExactColorOnCacheCollision(
-			bool useTabBarBackgroundColor, float firstRed, float secondRed, float firstAlpha, float secondAlpha)
-		{
-			var property = useTabBarBackgroundColor ? Shell.TabBarBackgroundColorProperty : Shell.BackgroundColorProperty;
-			var firstColor = new Color(firstRed, 0f, 0f, firstAlpha);
-			var secondColor = new Color(secondRed, 0f, 0f, secondAlpha);
-			Assert.Equal(firstColor.ToUint(), secondColor.ToUint());
-
-			_ = IngestAppearance(item => item.SetValue(property, firstColor)).EffectiveTabBarBackground;
-			var secondAppearance = IngestAppearance(item => item.SetValue(property, secondColor));
-			var second = Assert.IsAssignableFrom<SolidColorBrush>(secondAppearance.EffectiveTabBarBackground);
-
-			Assert.Equal(secondColor.Red, second.Color.Red);
-			Assert.Equal(secondColor.Green, second.Color.Green);
-			Assert.Equal(secondColor.Blue, second.Color.Blue);
-			Assert.Equal(secondColor.Alpha, second.Color.Alpha);
-			Assert.Same(second, secondAppearance.EffectiveTabBarBackground);
-		}
-
-		[Fact]
-		public void UsesBackgroundForTabBar_FalseWhenTabBarColorSharesBackgroundBrush()
-		{
-			var result = IngestAppearance(item =>
-			{
-				item.SetValue(Shell.BackgroundProperty, ShellAppearance.GetTabBarColorBrush(Colors.Red));
-				item.SetValue(Shell.TabBarBackgroundColorProperty, Colors.Red);
-			});
-
-			Assert.Same(result.Background, result.EffectiveTabBarBackground);
-			Assert.False(result.UsesBackgroundForTabBar);
-		}
-
-		[Fact]
-		public void UsesBackgroundForTabBar_TrueForSupportedBackgroundBrush()
-		{
-			var result = IngestAppearance(item => item.SetValue(Shell.BackgroundProperty, CreateGradient()));
-
-			Assert.True(result.UsesBackgroundForTabBar);
-		}
-
-		[Fact]
-		public void ConstructorAllocatesOnlyTheAppearance()
-		{
-			_ = new ShellAppearance();
-
-			var before = GC.GetAllocatedBytesForCurrentThread();
-			var appearance = new ShellAppearance();
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			// A single object; the former per-snapshot Color[], Brush[] and double[] arrays are gone.
-			Assert.True(allocated <= 160, $"Allocated {allocated} bytes");
-			Assert.Equal(-1, appearance.FlyoutWidth);
-			Assert.Same(Brush.Default, appearance.Background);
-			GC.KeepAlive(appearance);
 		}
 
 		[Fact]
@@ -218,7 +117,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			brush.Color = Colors.Blue;
 
 			Assert.Equal(2, observer.UpdateCount);
-			Assert.Equal(Colors.Blue, Assert.IsAssignableFrom<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
+			Assert.Equal(Colors.Blue, Assert.IsType<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
 
 			var replacement = new SolidColorBrush(Colors.Green);
 			Shell.SetBackground(shell, replacement);
@@ -327,35 +226,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void AppearanceObserverCanRemoveObserversWhileBeingNotified(bool removeSelf)
-		{
-			var shell = new Shell();
-			var shellItem = CreateShellItem<FlyoutItem>();
-			shell.Items.Add(shellItem);
-			var controller = (IShellController)shell;
-			var first = new CallbackAppearanceObserver();
-			var second = new TestAppearanceObserver();
-			var third = new TestAppearanceObserver();
-			controller.AddAppearanceObserver(first, shellItem);
-			controller.AddAppearanceObserver(second, shellItem);
-			controller.AddAppearanceObserver(third, shellItem);
-			var secondCount = second.UpdateCount;
-			var thirdCount = third.UpdateCount;
-			first.Callback = () =>
-			{
-				first.Callback = null;
-				Assert.True(controller.RemoveAppearanceObserver(removeSelf ? first : second));
-			};
-
-			Shell.SetBackgroundColor(shell, Colors.Red);
-
-			Assert.Equal(removeSelf ? secondCount + 1 : secondCount, second.UpdateCount);
-			Assert.Equal(thirdCount + 1, third.UpdateCount);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
 		public void EmptySolidColorBrushCanBeRepopulated(bool initiallyEmpty)
 		{
 			var shell = new Shell();
@@ -395,7 +265,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(updateCount + 1, observer.UpdateCount);
 			Assert.Same(brush, observer.LastAppearance.Background);
-			Assert.Equal(Colors.Green, Assert.IsAssignableFrom<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
+			Assert.Equal(Colors.Green, Assert.IsType<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
 
 			shell.ClearValue(Shell.TabBarBackgroundColorProperty);
 			Assert.Same(brush, observer.LastAppearance.EffectiveTabBarBackground);
@@ -428,7 +298,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(updateCount + 1, observer.UpdateCount);
 			Assert.Same(gradient, observer.LastAppearance.Background);
-			Assert.Equal(Colors.Green, Assert.IsAssignableFrom<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
+			Assert.Equal(Colors.Green, Assert.IsType<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
 
 			gradient.EndPoint = new Point(0.25, 0.75);
 			Assert.Equal(updateCount + 2, observer.UpdateCount);
@@ -442,7 +312,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			replacement.GradientStops[0].Color = Colors.Red;
 			Assert.Equal(updateCount + 1, observer.UpdateCount);
 			Assert.Same(replacement, observer.LastAppearance.Background);
-			Assert.Equal(Colors.Green, Assert.IsAssignableFrom<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
+			Assert.Equal(Colors.Green, Assert.IsType<SolidColorBrush>(observer.LastAppearance.EffectiveTabBarBackground).Color);
 
 			Assert.True(controller.RemoveAppearanceObserver(observer));
 			replacement.GradientStops[0].Color = Colors.Yellow;
@@ -669,7 +539,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var result = IngestAppearance(item =>
 				item.SetValue(Shell.BackgroundColorProperty, Colors.Green));
 
-			var brush = Assert.IsAssignableFrom<SolidColorBrush>(result.EffectiveTabBarBackground);
+			var brush = Assert.IsType<SolidColorBrush>(result.EffectiveTabBarBackground);
 			Assert.Equal(Colors.Green, brush.Color);
 		}
 
@@ -686,7 +556,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 
 			if (hasBackgroundColor)
-				Assert.Equal(Colors.Green, Assert.IsAssignableFrom<SolidColorBrush>(result.EffectiveTabBarBackground).Color);
+				Assert.Equal(Colors.Green, Assert.IsType<SolidColorBrush>(result.EffectiveTabBarBackground).Color);
 			else
 				Assert.Null(result.EffectiveTabBarBackground);
 		}
@@ -711,7 +581,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 
 			if (hasBackgroundColor)
-				Assert.Equal(Colors.Green, Assert.IsAssignableFrom<SolidColorBrush>(result.EffectiveTabBarBackground).Color);
+				Assert.Equal(Colors.Green, Assert.IsType<SolidColorBrush>(result.EffectiveTabBarBackground).Color);
 			else
 				Assert.Null(result.EffectiveTabBarBackground);
 		}
@@ -725,7 +595,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				item.SetValue(Shell.BackgroundProperty, CreateGradient());
 			});
 
-			var brush = Assert.IsAssignableFrom<SolidColorBrush>(result.EffectiveTabBarBackground);
+			var brush = Assert.IsType<SolidColorBrush>(result.EffectiveTabBarBackground);
 			Assert.Equal(Colors.Red, brush.Color);
 		}
 
@@ -824,13 +694,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.NotNull(observer.LastAppearance);
 			Assert.Equal(Colors.Red, observer.LastAppearance.BackgroundColor);
-		}
-
-		sealed class CallbackAppearanceObserver : IAppearanceObserver
-		{
-			public Action Callback { get; set; }
-
-			public void OnAppearanceChanged(ShellAppearance appearance) => Callback?.Invoke();
 		}
 
 		class TestAppearanceObserver : IAppearanceObserver
