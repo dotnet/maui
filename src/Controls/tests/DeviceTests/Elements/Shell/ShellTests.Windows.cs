@@ -487,6 +487,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ShellDisconnectCompletesRemovalOfOffStackContentInDeclaredTab()
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var tabBar = new TabBar { Items = { tab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+
+				Assert.True(tab.Items.Remove(first));
+				Assert.Same(tab, first.Parent);
+				Assert.Same(tabBar, tab.Parent);
+				Assert.Same(second, tab.CurrentItem);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.True(firstPage.IsPlatformEnabled);
+				Assert.Null(first.Parent);
+			});
+		}
+
 		async Task<(WeakReference Tab, IList<ShellContent> Items)> RemoveDisplayedTabAndDisconnectShellAsync()
 		{
 			var shell = await CreateShellAsync(shell =>
