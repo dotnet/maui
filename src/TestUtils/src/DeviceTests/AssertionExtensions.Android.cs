@@ -9,6 +9,7 @@ using Android.Text;
 using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
+using AndroidX.AppCompat.Graphics.Drawable;
 using AndroidX.Core.View;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Navigation;
@@ -410,9 +411,17 @@ namespace Microsoft.Maui.DeviceTests
 			return bitmap;
 		}
 
+		public static Drawable? UnwrapDrawable(this Drawable? drawable)
+		{
+			while (drawable is DrawableWrapperCompat wrapper)
+				drawable = wrapper.Drawable;
+
+			return drawable;
+		}
+
 		public static Bitmap AssertColorAtCenter(this Drawable drawable, AColor expectedColor)
 		{
-			var bitmapDrawable = Assert.IsType<BitmapDrawable>(drawable);
+			var bitmapDrawable = Assert.IsType<BitmapDrawable>(drawable.UnwrapDrawable());
 			var bitmap = bitmapDrawable.Bitmap;
 			Assert.NotNull(bitmap);
 
