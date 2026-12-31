@@ -295,11 +295,29 @@ namespace Microsoft.Maui.Handlers
 		{
 			public void Write(Cookie cookie) => Set(cookie, delete: false);
 
-			public void Delete(Cookie cookie) => Set(cookie, delete: true);
+			public bool TryDelete(Cookie cookie)
+			{
+				Set(cookie, delete: true);
+				if (!WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo))
+					return true;
+
+				var uri = new UriBuilder(Uri.UriSchemeHttps, cookie.Domain.TrimStart('.')) { Path = cookie.Path }.Uri;
+				if (CookieManagerCompat.GetCookieInfo(manager, uri.AbsoluteUri) is not { } headers)
+					return false;
+
+				foreach (var header in headers)
+				{
+					if (WebViewCookieHeader.Parse(uri, header) is not { } remaining ||
+						WebViewCookieReconciler.Matches(remaining, cookie, StringComparison.Ordinal))
+						return false;
+				}
+				return true;
+			}
 
 			void Set(Cookie cookie, bool delete)
 			{
-				var url = new UriBuilder(cookie.Secure ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, cookie.Domain.TrimStart('.')).Uri.AbsoluteUri;
+				// A cookie may have become Secure since the last snapshot.
+				var url = new UriBuilder(delete || cookie.Secure ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, cookie.Domain.TrimStart('.')).Uri.AbsoluteUri;
 				var attributes = $"; Path={cookie.Path}";
 				if (cookie.Domain.Length > 0 && cookie.Domain[0] == '.')
 					attributes += $"; Domain={cookie.Domain}";

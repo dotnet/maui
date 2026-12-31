@@ -290,8 +290,11 @@ namespace Microsoft.Maui.Handlers
 				manager.AddOrUpdateCookie(created);
 			}
 
-			public void Delete(Cookie cookie) =>
+			public bool TryDelete(Cookie cookie)
+			{
 				manager.DeleteCookie(manager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path));
+				return true;
+			}
 
 			public void LogRejectedCookie() =>
 				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("A WebView cookie could not be imported into the managed cookie container.");

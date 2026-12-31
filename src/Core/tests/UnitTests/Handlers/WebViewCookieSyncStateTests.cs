@@ -266,6 +266,30 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal("root", Assert.Single(jar.GetCookies(uri)).Value);
 		}
 
+		[Fact]
+		public void ExplicitExpiryUsesCurrentSecureCookieAndRetriesUnconfirmedDeletion()
+		{
+			var uri = new Uri("https://example.com/account/settings");
+			var jar = new CookieContainer();
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore { ConfirmDeletion = false };
+			state.Sync(jar, uri, new List<Cookie> { Create("original", uri.Host, "/account") }, store);
+			Assert.Single(jar.GetCookies(uri)).Expired = true;
+
+			var renewed = Create("renewed", uri.Host, "/account");
+			renewed.Secure = true;
+			state.Sync(jar, uri, new List<Cookie> { renewed }, store);
+
+			Assert.True(Assert.Single(store.Deletes).Secure);
+			Assert.Empty(jar.GetCookies(uri));
+			state.Sync(jar, uri, null, store);
+			store.ConfirmDeletion = true;
+			state.Sync(jar, uri, new List<Cookie> { renewed }, store);
+
+			Assert.Equal(3, store.Deletes.Count);
+			Assert.Empty(jar.GetCookies(uri));
+		}
+
 		[Theory]
 		[InlineData("Token", true)]
 		[InlineData("token", false)]
@@ -342,9 +366,14 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			public List<Cookie> Writes { get; } = new();
 			public List<Cookie> Deletes { get; } = new();
 			public int RejectedCount { get; private set; }
+			public bool ConfirmDeletion { get; set; } = true;
 
 			public void Write(Cookie cookie) => Writes.Add(cookie);
-			public void Delete(Cookie cookie) => Deletes.Add(cookie);
+			public bool TryDelete(Cookie cookie)
+			{
+				Deletes.Add(cookie);
+				return ConfirmDeletion;
+			}
 			public void LogRejectedCookie() => RejectedCount++;
 		}
 	}

@@ -32,7 +32,8 @@ namespace Microsoft.Maui.Handlers
 				if (managed.Expired && managed.Expires != baseline.Expires &&
 					Find(allCookies, baseline, StringComparison.Ordinal) is null)
 				{
-					store.Delete(baseline);
+					var native = nativeCookies is null ? null : Find(nativeCookies, baseline, StringComparison.Ordinal);
+					bool deleted = store.TryDelete(native ?? baseline);
 					if (nativeCookies is not null)
 					{
 						for (int i = nativeCookies.Count - 1; i >= 0; i--)
@@ -41,6 +42,8 @@ namespace Microsoft.Maui.Handlers
 								nativeCookies.RemoveAt(i);
 						}
 					}
+					if (!deleted)
+						continue;
 				}
 
 				_synced.Remove(managed);
@@ -162,7 +165,7 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
-		static bool Matches(Cookie cookie, Cookie identity, StringComparison nameComparison) =>
+		internal static bool Matches(Cookie cookie, Cookie identity, StringComparison nameComparison) =>
 			string.Equals(cookie.Name, identity.Name, nameComparison) && cookie.Path == identity.Path &&
 			string.Equals(cookie.Domain, identity.Domain, StringComparison.OrdinalIgnoreCase);
 
@@ -180,7 +183,7 @@ namespace Microsoft.Maui.Handlers
 		internal interface IStore
 		{
 			void Write(Cookie cookie);
-			void Delete(Cookie cookie);
+			bool TryDelete(Cookie cookie);
 			void LogRejectedCookie();
 		}
 	}
