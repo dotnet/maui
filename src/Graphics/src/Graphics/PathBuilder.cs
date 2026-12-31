@@ -282,6 +282,10 @@ namespace Microsoft.Maui.Graphics
 
 		private void HandleCommand(char command)
 		{
+			// A drawing command after Z starts a new subpath at the previous origin.
+			if (_path?.Closed == true && command is not ('M' or 'm' or 'Z' or 'z'))
+				_path.MoveTo(_relativePoint.Value);
+
 			if (command == 'M')
 			{
 				MoveTo(false);
