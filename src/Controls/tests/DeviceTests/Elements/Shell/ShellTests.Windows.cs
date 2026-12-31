@@ -422,8 +422,10 @@ namespace Microsoft.Maui.DeviceTests
 			GC.KeepAlive(items);
 		}
 
-		[Fact]
-		public async Task ShellDisconnectCompletesRemovalOfPreviouslyDisplayedTabContent()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShellDisconnectCompletesRemovalOfPreviouslyDisplayedTabContent(bool reuseContents)
 		{
 			SetupBuilder();
 			var firstPage = new ContentPage();
@@ -450,10 +452,38 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(tab, first.Parent);
 				Assert.Same(tab, second.Parent);
 
+				var bindingContext = new object();
+				var destination = new Tab { BindingContext = bindingContext };
+				Shell destinationShell = null;
+				if (reuseContents)
+				{
+					var activeTab = new Tab { Items = { new ShellContent { Content = new ContentPage() } } };
+					var destinationBar = new TabBar { Items = { activeTab, destination } };
+					destinationShell = new Shell { Items = { destinationBar } };
+					destination.Items.Add(first);
+					destination.Items.Add(second);
+					Assert.Same(activeTab, destinationShell.CurrentItem.CurrentItem);
+					Assert.Same(bindingContext, first.BindingContext);
+					Assert.Same(bindingContext, second.BindingContext);
+				}
+
 				((IElementHandler)handler).DisconnectHandler();
 
-				Assert.Null(first.Parent);
-				Assert.Null(second.Parent);
+				Assert.Null(secondPage.Handler);
+				Assert.True(firstPage.IsPlatformEnabled);
+				if (reuseContents)
+				{
+					Assert.Same(destination, first.Parent);
+					Assert.Same(destination, second.Parent);
+					Assert.Same(bindingContext, first.BindingContext);
+					Assert.Same(bindingContext, second.BindingContext);
+					GC.KeepAlive(destinationShell);
+				}
+				else
+				{
+					Assert.Null(first.Parent);
+					Assert.Null(second.Parent);
+				}
 			});
 		}
 

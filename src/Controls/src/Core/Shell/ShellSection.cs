@@ -772,8 +772,8 @@ namespace Microsoft.Maui.Controls
 #endif
 				page.PlatformEnabledChanged -= completeRemoval;
 #if WINDOWS
-				// Teardown can flush a removal after an app has reused the ShellContent.
-				if (s == this && (child.Parent != this || LogicalChildrenInternal.Contains(child)))
+				// A deferred removal can finish after an app has reused the ShellContent.
+				if (child.Parent != this || LogicalChildrenInternal.Contains(child))
 					return;
 #endif
 				base.OnChildRemoved(child, oldLogicalIndex);
