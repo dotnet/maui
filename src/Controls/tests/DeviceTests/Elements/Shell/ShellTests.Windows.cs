@@ -488,6 +488,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ShellDisconnectDoesNotDisconnectRehostedPage()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tab = new Tab { Items = { content } };
+			var tabBar = new TabBar { Items = { tab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				var oldHandler = page.Handler;
+				var pending = new TabBar();
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				tab.Items.Clear();
+				Assert.True(tabBar.Items.Remove(tab));
+				Assert.Same(tab, Assert.IsType<ShellSectionHandler>(tab.Handler).VirtualView);
+
+				var destination = new Tab { Items = { content } };
+				var newHandler = page.ToHandler(new MauiContext(handler.MauiContext.Services));
+				Assert.NotSame(oldHandler, newHandler);
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Same(destination, content.Parent);
+					Assert.Same(newHandler, page.Handler);
+				}
+				finally
+				{
+					newHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ShellDisconnectCompletesRemovalOfOffStackContentInDeclaredTab()
 		{
 			SetupBuilder();

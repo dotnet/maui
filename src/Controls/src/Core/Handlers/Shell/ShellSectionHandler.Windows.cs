@@ -281,7 +281,13 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (isDetached)
 			{
 				foreach (var page in _navigationManager.NavigationStack)
-					page?.DisconnectHandlers();
+				{
+					// A stale stack entry may now have a handler from another window.
+					if (page is not null && page.Handler?.MauiContext == _navigationManager.MauiContext)
+					{
+						page.DisconnectHandlers();
+					}
+				}
 			}
 
 			_navigationManager.Disconnect(navigationView, platformView);
