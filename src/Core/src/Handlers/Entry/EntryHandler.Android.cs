@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Handlers
 		Drawable? _clearButtonDrawable;
 		bool _clearButtonVisible;
 		bool _set;
-		MauiTextChangedWatcher? _textChangedWatcher;
 
 		protected override MauiAppCompatEditText CreatePlatformView()
 		{
@@ -39,9 +38,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(MauiAppCompatEditText platformView)
 		{
 			platformView.ViewAttachedToWindow += OnViewAttachedToWindow;
-			_textChangedWatcher ??= new MauiTextChangedWatcher(OnTextChanged);
-			platformView.AddTextChangedListener(_textChangedWatcher);
-			platformView.TextChangedWatcher = _textChangedWatcher;
+			platformView.TextChanged += OnTextChanged;
 			platformView.FocusChange += OnFocusedChange;
 			platformView.Touch += OnTouch;
 			platformView.EditorAction += OnEditorAction;
@@ -51,11 +48,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			_clearButtonDrawable = null;
 			platformView.ViewAttachedToWindow -= OnViewAttachedToWindow;
-			if (_textChangedWatcher is not null)
-			{
-				platformView.RemoveTextChangedListener(_textChangedWatcher);
-				platformView.TextChangedWatcher = null;
-			}
+			platformView.TextChanged -= OnTextChanged;
 			platformView.FocusChange -= OnFocusedChange;
 			platformView.Touch -= OnTouch;
 			platformView.EditorAction -= OnEditorAction;
@@ -157,13 +150,10 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEntryHandler handler, IEntry entry, object? args)
 		{
 			if (args is FocusRequest request)
-			{
-				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
-			}
 		}
 
-		void OnTextChanged(string? text)
+		void OnTextChanged(object? sender, TextChangedEventArgs e)
 		{
 			if (VirtualView == null)
 			{
@@ -173,7 +163,7 @@ namespace Microsoft.Maui.Handlers
 			// Let the mapping know that the update is coming from changes to the platform control
 			DataFlowDirection = DataFlowDirection.FromPlatform;
 
-			VirtualView.UpdateText(text);
+			VirtualView.UpdateText(e);
 
 			// Reset to the default direction
 			DataFlowDirection = DataFlowDirection.ToPlatform;
@@ -188,8 +178,6 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			// Synced before the rest of the focus handling, as handlers and listeners expect
-			VirtualView.IsFocused = e.HasFocus;
 			MapClearButtonVisibility(this, VirtualView);
 			PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
 		}
