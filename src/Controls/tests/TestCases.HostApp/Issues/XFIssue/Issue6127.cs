@@ -5,6 +5,7 @@ public class Issue6127 : TestShell
 {
 	const string PrimaryToolbarIcon = "PrimaryToolbarIcon";
 	const string SecondaryToolbarIcon = "SecondaryToolbarIcon";
+	const string PrimaryToolbarTitle = "Primary Coffee";
 
 	protected override void Init()
 	{
@@ -23,7 +24,14 @@ public class Issue6127 : TestShell
 				}
 			};
 
-			page.ToolbarItems.Add(new ToolbarItem { IconImageSource = "coffee.png", Order = ToolbarItemOrder.Primary, Priority = 0, AutomationId = PrimaryToolbarIcon });
+			var primary = new ToolbarItem { Order = ToolbarItemOrder.Primary, Priority = 0, AutomationId = PrimaryToolbarIcon };
+			// XCUITest can locate a titled bar button without relying on its icon's accessibility metadata.
+			if (OperatingSystem.IsIOS())
+				primary.Text = PrimaryToolbarTitle;
+			else
+				primary.IconImageSource = "coffee.png";
+
+			page.ToolbarItems.Add(primary);
 			page.ToolbarItems.Add(new ToolbarItem { Text = "Coffee", IconImageSource = "coffee.png", Order = ToolbarItemOrder.Secondary, Priority = 0, AutomationId = SecondaryToolbarIcon });
 
 			return page;

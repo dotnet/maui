@@ -53,14 +53,10 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView is not MauiTextField platformView)
 				return;
 
-			// A custom IInputBorder draws the background itself, clipped to the border.
-			if (platformView.UpdateInputBorder(entry))
-				return;
-
 			if (entry.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateInputBackgroundImageSourceAsync(image.ImageSource, provider)
+				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider)
 					.FireAndForget(handler);
 				return;
 			}
@@ -109,8 +105,13 @@ namespace Microsoft.Maui.Handlers
 		public static void MapPlaceholderColor(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdatePlaceholder(entry);
 
-		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry) =>
+		public static void MapIsReadOnly(IEntryHandler handler, IEntry entry)
+		{
 			handler.PlatformView?.UpdateIsReadOnly(entry);
+
+			if (handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true })
+				handler.UpdateValue(nameof(IView.InputTransparent));
+		}
 
 		public static void MapKeyboard(IEntryHandler handler, IEntry entry) =>
 			handler.PlatformView?.UpdateKeyboard(entry);
