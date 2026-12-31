@@ -254,29 +254,31 @@ namespace Microsoft.Maui.Handlers
 			if (uri is null)
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
+			IElementHandler handler = this;
+			var view = handler.VirtualView as IWebView;
+			if (view is null || view.Cookies is not CookieContainer myCookieJar ||
+				handler.PlatformView is not WebView2 platformView ||
+				platformView.CoreWebView2 is not CoreWebView2 coreWebView)
 				return;
-
-			if (PlatformView.CoreWebView2 is null)
-			{
-				return;
-			}
 
 			await InitialCookiePreloadIfNecessary(url);
+			if (!HasSameWebView())
+				return;
+
 			var cookies = myCookieJar.GetCookies(uri);
 
 			if (cookies is null)
 				return;
 
 			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
+			if (!HasSameWebView())
+				return;
 
 			foreach (Cookie cookie in cookies)
 			{
-				var createdCookie = PlatformView.CoreWebView2.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
+				var createdCookie = coreWebView.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
 				createdCookie.IsHttpOnly = cookie.HttpOnly;
-				PlatformView.CoreWebView2.CookieManager.AddOrUpdateCookie(createdCookie);
+				coreWebView.CookieManager.AddOrUpdateCookie(createdCookie);
 			}
 
 			foreach (CoreWebView2Cookie cookie in retrieveCurrentWebCookies)
@@ -284,8 +286,12 @@ namespace Microsoft.Maui.Handlers
 				if (cookies[cookie.Name] is not null)
 					continue;
 
-				PlatformView.CoreWebView2.CookieManager.DeleteCookie(cookie);
+				coreWebView.CookieManager.DeleteCookie(cookie);
 			}
+
+			bool HasSameWebView() =>
+				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
+				ReferenceEquals(view.Cookies, myCookieJar) && ReferenceEquals(platformView.CoreWebView2, coreWebView);
 		}
 
 		async Task InitialCookiePreloadIfNecessary(string url)
