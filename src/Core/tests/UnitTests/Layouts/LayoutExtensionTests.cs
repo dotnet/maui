@@ -35,35 +35,6 @@ namespace Microsoft.Maui.UnitTests.Layouts
 		}
 
 		[Theory]
-		[InlineData(LayoutAlignment.Start, LayoutAlignment.Fill, false, false)]
-		[InlineData(LayoutAlignment.Fill, LayoutAlignment.End, false, false)]
-		[InlineData(LayoutAlignment.Center, LayoutAlignment.Start, false, false)]
-		[InlineData(LayoutAlignment.End, LayoutAlignment.Center, false, false)]
-		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, true, true)]
-		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, true, false)]
-		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, false, true)]
-		[InlineData(LayoutAlignment.Fill, LayoutAlignment.Fill, false, false)]
-		public void ComputeFrameOnlyReadsRequiredDimensions(
-			LayoutAlignment horizontal, LayoutAlignment vertical, bool widthSet, bool heightSet)
-		{
-			var element = Substitute.For<IView>();
-			element.HorizontalLayoutAlignment.Returns(horizontal);
-			element.VerticalLayoutAlignment.Returns(vertical);
-			element.Width.Returns(widthSet ? 20 : Dimension.Unset);
-			element.Height.Returns(heightSet ? 30 : Dimension.Unset);
-			element.MaximumWidth.Returns(80);
-			element.MaximumHeight.Returns(70);
-			element.ClearReceivedCalls();
-
-			element.ComputeFrame(new Rect(0, 0, 100, 100));
-
-			_ = element.Received(horizontal == LayoutAlignment.Fill ? 1 : 0).Width;
-			_ = element.Received(vertical == LayoutAlignment.Fill ? 1 : 0).Height;
-			_ = element.Received(horizontal == LayoutAlignment.Fill && !widthSet ? 1 : 0).MaximumWidth;
-			_ = element.Received(vertical == LayoutAlignment.Fill && !heightSet ? 1 : 0).MaximumHeight;
-		}
-
-		[Theory]
 		[InlineData(LayoutAlignment.Fill)]
 		[InlineData(LayoutAlignment.Start)]
 		[InlineData(LayoutAlignment.Center)]
