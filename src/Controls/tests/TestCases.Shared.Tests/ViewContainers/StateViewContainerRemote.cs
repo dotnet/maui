@@ -18,6 +18,9 @@ namespace Microsoft.Maui.TestCases.Tests
 		public void TapStateButton()
 		{
 			App.Screenshot("Before state change");
+#if WINDOWS
+			App.ScrollTo(StateButtonQuery);
+#endif
 			App.WaitForElementTillPageNavigationSettled(StateButtonQuery);
 			App.Tap(StateButtonQuery);
 			App.Screenshot("After state change");

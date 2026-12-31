@@ -31,7 +31,6 @@ namespace Microsoft.Maui.Resizetizer
 			finally
 			{
 				Reacquire();
-				DisposeCancellationTokenSource();
 			}
 		}
 

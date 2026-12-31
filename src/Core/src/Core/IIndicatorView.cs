@@ -50,11 +50,6 @@ namespace Microsoft.Maui
 		IShape IndicatorsShape { get; }
 	}
 
-	internal interface IIndicatorViewShapeHint
-	{
-		bool? IsCircle { get; }
-	}
-
 	/// <summary>
 	/// A layout that displays indicators that represent the number of items using a DataTemplate for indicators
 	/// </summary>

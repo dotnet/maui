@@ -1049,10 +1049,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			const int DefaultItemTemplateId = 1;
 			static int s_dataTemplateIncrementer = 2; // lets start at not 0 because
-			static readonly NSString s_defaultItemTemplateReuseIdentifier = new NSString(ContextActionsCell.Key + DefaultItemTemplateId);
 			readonly nfloat _defaultSectionHeight;
 			Dictionary<DataTemplate, int> _templateToId = new Dictionary<DataTemplate, int>();
-			Dictionary<int, NSString> _templateReuseIdentifiers;
 			readonly WeakReference<UITableView> _uiTableView;
 			readonly WeakReference<FormsUITableViewController> _uiTableViewController;
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -1153,7 +1151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				else if ((cachingStrategy & ListViewCachingStrategy.RecycleElement) != 0)
 				{
 					var id = TemplateIdForPath(indexPath);
-					platformCell = tableView.DequeueReusableCell(GetTemplateReuseIdentifier(id));
+					platformCell = tableView.DequeueReusableCell(ContextActionsCell.Key + id);
 					if (platformCell == null)
 					{
 						cell = GetCellForPath(indexPath);
@@ -1189,9 +1187,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					}
 				}
 #pragma warning restore CS0618 // Type or member is obsolete
-				var selectedIndexPath = tableView.IndexPathForSelectedRow;
-				var bgColor = selectedIndexPath != null && selectedIndexPath.Equals(indexPath) ? UIColor.Clear : DefaultBackgroundColor;
+				var bgColor = tableView.IndexPathForSelectedRow != null && tableView.IndexPathForSelectedRow.Equals(indexPath) ? UIColor.Clear : DefaultBackgroundColor;
 				SetCellBackgroundColor(platformCell, bgColor);
+				PreserveActivityIndicatorState(cell);
 
 				if (platformCell is ContextActionsCell contextActionsCell)
 					_contextActionsCells.Add(contextActionsCell);
@@ -1372,9 +1370,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (!_uiTableViewController.TryGetTarget(out var uiTableViewController))
 					return;
 
-				var args = new ScrolledEventArgs(scrollView.ContentOffset.X, scrollView.ContentOffset.Y);
 				if (_list.TryGetTarget(out var list))
-					list.SendScrolled(args);
+				{
+					var offset = scrollView.ContentOffset;
+					var y = offset.Y;
+#if IOS
+					// Hide the coordinator's safe-area contribution, not the app's own content inset.
+					if (FormsUITableViewController.IsLargeTitleScrollHost(list, scrollView))
+						y += scrollView.AdjustedContentInset.Top - scrollView.ContentInset.Top;
+#endif
+					list.SendScrolled(new ScrolledEventArgs(offset.X, y));
+				}
 
 				if (_isDragging && scrollView.ContentOffset.Y < 0)
 				{
@@ -1388,9 +1394,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					_isDragging = true;
 				}
 
-				if (_isDragging && scrollView.ContentOffset.Y < -10f && uiTableViewController._usingLargeTitles && DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
+				if (_isDragging && uiTableViewController._usingLargeTitles)
 				{
-					uiTableViewController.ForceRefreshing();
+					var refreshOffset = scrollView.ContentOffset.Y;
+#if IOS
+					if (FormsUITableViewController.IsLargeTitleScrollHost(list, scrollView))
+						refreshOffset += scrollView.AdjustedContentInset.Top - scrollView.ContentInset.Top;
+#endif
+					if (refreshOffset < -10f && DeviceDisplay.MainDisplayInfo.Orientation.IsPortrait())
+						uiTableViewController.ForceRefreshing();
 				}
 			}
 
@@ -1547,23 +1559,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				return key;
 			}
 
-			// Same identifier as ContextActionsCell.Key + templateId, cached so dequeuing a recycled cell
-			// doesn't build and marshal a new string each time.
-			NSString GetTemplateReuseIdentifier(int templateId)
-			{
-				if (templateId == DefaultItemTemplateId)
-					return s_defaultItemTemplateReuseIdentifier;
-
-				_templateReuseIdentifiers ??= new Dictionary<int, NSString>();
-				if (!_templateReuseIdentifiers.TryGetValue(templateId, out var reuseIdentifier))
-				{
-					reuseIdentifier = new NSString(ContextActionsCell.Key + templateId);
-					_templateReuseIdentifiers[templateId] = reuseIdentifier;
-				}
-
-				return reuseIdentifier;
-			}
-
 			void UpdateShortNameListener()
 			{
 				if (!_list.TryGetTarget(out var list))
@@ -1633,6 +1628,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				base.Dispose(disposing);
 			}
+
+			void PreserveActivityIndicatorState(Element element)
+			{
+				if (element == null)
+					return;
+
+				var activityIndicator = element as ActivityIndicator;
+				if (activityIndicator != null)
+				{
+					// TODO MAUI
+					//var renderer = Platform.GetRenderer(activityIndicator) as ActivityIndicatorRenderer;
+					//renderer?.PreserveState();
+				}
+				else
+				{
+					foreach (Element childElement in (element as IElementController).LogicalChildren)
+						PreserveActivityIndicatorState(childElement);
+				}
+			}
 		}
 	}
 
@@ -1679,6 +1693,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		internal bool _usingLargeTitles;
 		bool _isRefreshing;
 		bool _isStartRefreshingPending;
+#if IOS
+		int _refreshStartVersion;
+#endif
 
 #pragma warning disable CS0618 // Type or member is obsolete
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Refresh control ValueChanged subscription is removed in FormsUITableViewController.Dispose(bool).")]
@@ -1709,6 +1726,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				if (!_refresh.Refreshing)
 				{
+#if IOS
+					_list.TryGetTarget(out var list);
+					if (IsLargeTitleScrollHost(list, TableView))
+					{
+						QueueLargeTitleRefresh(list);
+						return;
+					}
+#endif
 					_isStartRefreshingPending = true;
 					//hack: On iOS11 with large titles we need to adjust the scroll offset manually
 					//since our UITableView is not the first child of the UINavigationController
@@ -1737,15 +1762,90 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (RefreshControl == null)
 					return;
 
+				_list.TryGetTarget(out var list);
+				nfloat offset = -1;
+#if IOS
+				var table = TableView;
+				var isLargeTitleHost = IsLargeTitleScrollHost(list, table);
+				var cancelledStartup = isLargeTitleHost && _isStartRefreshingPending && !_refresh.Refreshing;
+				_refreshStartVersion++;
+#endif
 				EndRefreshing();
-
-				UpdateContentOffset(-1);
+#if IOS
+				if (isLargeTitleHost && !cancelledStartup)
+				{
+					var appInset = table.ContentInset.Top;
+					// Keep the default resting position; with an app inset, translate the legacy -1 by only UIKit's contribution.
+					if (appInset == 0)
+					{
+						// Use UIKit's scrolling animation to settle the registered table after ending refresh.
+						table.SetContentOffset(new CoreGraphics.CGPoint(table.ContentOffset.X, -table.AdjustedContentInset.Top), true);
+					}
+					else
+					{
+						UpdateContentOffset(offset - (table.AdjustedContentInset.Top - appInset));
+					}
+				}
+				else if (!cancelledStartup)
+#endif
+					UpdateContentOffset(offset);
 
 				_isRefreshing = false;
-				if (_list.TryGetTarget(out var list) && !list.IsPullToRefreshEnabled)
+				if (list is not null && !list.IsPullToRefreshEnabled)
 					RemoveRefresh();
 			}
 		}
+
+#if IOS
+#pragma warning disable CS0618 // Type or member is obsolete
+		void QueueLargeTitleRefresh(ListView list)
+		{
+			if (_isStartRefreshingPending)
+				return;
+
+			_isStartRefreshingPending = true;
+			var version = ++_refreshStartVersion;
+			// Refreshing handlers can end a managed refresh synchronously before any native scroll.
+			list.Dispatcher.Dispatch(() =>
+			{
+				if (_disposed || version != _refreshStartVersion || !_isStartRefreshingPending)
+					return;
+
+				if (!_list.TryGetTarget(out var current) ||
+					current.Handler is not IPlatformViewHandler { ViewController: { } controller } || controller != this ||
+					!current.IsRefreshing)
+				{
+					_isStartRefreshingPending = false;
+					_isRefreshing = false;
+					return;
+				}
+
+				StartRefreshing();
+				if (_disposed || version != _refreshStartVersion || !_refresh.Refreshing ||
+					!IsLargeTitleScrollHost(current, TableView))
+					return;
+
+				CheckContentSize();
+				TableView.ScrollRectToVisible(new CoreGraphics.CGRect(0, 0, _refresh.Bounds.Width, _refresh.Bounds.Height), true);
+			});
+		}
+
+		internal static bool IsLargeTitleScrollHost(ListView list, UIScrollView scrollView)
+		{
+			if (scrollView.ContentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentBehavior.Always ||
+				list?.Handler?.PlatformView != scrollView)
+				return false;
+
+			for (var parent = list.RealParent; parent is Controls.Layout layout; parent = parent.RealParent)
+			{
+				if (layout.IsLargeTitleScrollHost(list))
+					return true;
+			}
+
+			return false;
+		}
+#pragma warning restore CS0618 // Type or member is obsolete
+#endif
 
 		void StartRefreshing()
 		{
@@ -1796,6 +1896,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (!_refresh.Refreshing && !_isRefreshing)
 			{
 				_isRefreshing = true;
+#if IOS
+				if (IsLargeTitleScrollHost(list, TableView))
+				{
+					// Sending the event starts the registered host's refresh through UpdateIsRefreshing.
+					list.SendRefreshing();
+					return;
+				}
+#endif
 #pragma warning disable CS0618 // Type or member is obsolete
 				UpdateContentOffset(TableView.ContentOffset.Y - _refresh.Frame.Height, StartRefreshing);
 #pragma warning restore CS0618 // Type or member is obsolete

@@ -44,6 +44,27 @@ class ThicknessConverter : ISGTypeConverter
 						break;
 				}
 			}
+			else if (value.Contains(" "))
+			{
+				var thickness = value.Split([' ']);
+				var thicknessType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Thickness")!;
+				switch (thickness.Length)
+				{
+					case 2:
+						if (TryParseDouble(thickness[0], out double v) && TryParseDouble(thickness[1], out double h))
+							return $"new {thicknessType.ToFQDisplayString()}({FormatInvariant(h)}, {FormatInvariant(v)})";
+						break;
+					case 3:
+						if (TryParseDouble(thickness[0], out double t) && TryParseDouble(thickness[1], out h) && TryParseDouble(thickness[2], out double b))
+							return $"new {thicknessType.ToFQDisplayString()}({FormatInvariant(h)}, {FormatInvariant(t)}, {FormatInvariant(h)}, {FormatInvariant(b)})";
+						break;
+					case 4:
+						if (TryParseDouble(thickness[0], out t) && TryParseDouble(thickness[1], out double r) &&
+							TryParseDouble(thickness[2], out b) && TryParseDouble(thickness[3], out double l))
+							return $"new {thicknessType.ToFQDisplayString()}({FormatInvariant(l)}, {FormatInvariant(t)}, {FormatInvariant(r)}, {FormatInvariant(b)})";
+						break;
+				}
+			}
 			else
 			{ //single uniform thickness
 				if (TryParseDouble(value, out double l))
