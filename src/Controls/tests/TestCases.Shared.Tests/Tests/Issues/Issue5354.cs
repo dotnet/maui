@@ -1,4 +1,4 @@
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // Related Issue : https://github.com/dotnet/maui/issues/27955, https://github.com/dotnet/maui/issues/27946
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Related Issue : https://github.com/dotnet/maui/issues/27955
 using Microsoft.Maui.TestCases.Tests;
 using NUnit.Framework;
 using NUnit.Framework.Legacy;
