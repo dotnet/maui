@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -643,6 +644,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "abc"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "3.14"));
+		}
+
+		[Fact]
+		public void SatisfiesConstraint_IntAndLongAcceptAsciiMinusAcrossCultures()
+		{
+			var previousCulture = CultureInfo.CurrentCulture;
+			try
+			{
+				CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+				Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
+				Assert.True(RouteTemplate.SatisfiesConstraint("long", "-7"));
+
+				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
+				Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
+				Assert.True(RouteTemplate.SatisfiesConstraint("long", "-7"));
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
 		}
 
 		[Fact]
