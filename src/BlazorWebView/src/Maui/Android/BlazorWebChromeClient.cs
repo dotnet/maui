@@ -6,7 +6,6 @@ using Android.Content;
 using Android.Net;
 using Android.OS;
 using Android.Webkit;
-using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Platform;
@@ -19,14 +18,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 	class BlazorWebChromeClient : WebChromeClient
 	{
 		readonly global::System.WeakReference<Activity?> _activityReference;
-		readonly ILogger _logger;
 		readonly WebViewFullScreenPresenter _fullScreenPresenter = new();
 		bool _isDisconnected;
 
-		public BlazorWebChromeClient(Activity? activity, ILogger logger)
+		public BlazorWebChromeClient(Activity? activity)
 		{
 			_activityReference = new global::System.WeakReference<Activity?>(activity);
-			_logger = logger;
 		}
 
 		// Overriding OnShowCustomView is what makes the WebView report document.fullscreenEnabled
@@ -156,7 +153,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				return base.OnShowFileChooser(view, filePathCallback, fileChooserParams);
 			}
 
-			CallFilePickerAsync(filePathCallback, fileChooserParams).FireAndForget(_logger);
+			CallFilePickerAsync(filePathCallback, fileChooserParams).FireAndForget();
 			return true;
 		}
 
