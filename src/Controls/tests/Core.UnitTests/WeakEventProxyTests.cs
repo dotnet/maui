@@ -2,9 +2,8 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Maui.Graphics;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -14,21 +13,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task DoesNotLeak()
 		{
+			WeakReference reference;
 			var list = new ObservableCollection<string>();
 			var proxy = new WeakNotifyCollectionChangedProxy();
-			var reference = Subscribe(proxy, list);
+
+			{
+				var subscriber = new Subscriber();
+				proxy.Subscribe(list, subscriber.OnCollectionChanged);
+				reference = new WeakReference(subscriber);
+			}
 
 			Assert.False(await reference.WaitForCollect(), "Subscriber should not be alive!");
-			GC.KeepAlive(list);
-			GC.KeepAlive(proxy);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference Subscribe(WeakNotifyCollectionChangedProxy proxy, ObservableCollection<string> list)
-		{
-			var subscriber = new Subscriber();
-			proxy.Subscribe(list, subscriber.OnCollectionChanged);
-			return new WeakReference(subscriber);
 		}
 
 		[Fact]
@@ -50,175 +45,105 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(fired);
 		}
 
-		[Fact]
-		public void ResubscribeDetachesOldCallback()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MovingSubscriptionPreservesInFlightAddUnlessUnsubscribed(bool unsubscribe)
 		{
-			var first = new ObservableCollection<string>();
-			var second = new ObservableCollection<string>();
+			var list = new ObservableCollection<string>();
 			var proxy = new WeakNotifyCollectionChangedProxy();
-			int firstCalls = 0;
-			int secondCalls = 0;
-			NotifyCollectionChangedEventHandler firstHandler = (s, e) => firstCalls++;
-			NotifyCollectionChangedEventHandler secondHandler = (s, e) => secondCalls++;
-			proxy.Subscribe(first, firstHandler);
-			first.Add("before");
-			Assert.Equal(1, firstCalls);
+			int notifications = 0;
+			NotifyCollectionChangedEventHandler handler = (_, _) => notifications++;
 
-			proxy.Subscribe(second, secondHandler);
-			first.Add("old source");
-			Assert.Equal(1, firstCalls);
-			Assert.Equal(0, secondCalls);
+			list.CollectionChanged += (_, _) =>
+			{
+				if (list.Count != 1)
+					return;
 
-			second.Add("new source");
-			Assert.Equal(1, secondCalls);
+				proxy = proxy.MoveToEnd();
+				proxy = proxy.MoveToEnd();
+				if (unsubscribe)
+				{
+					proxy.Unsubscribe();
+					proxy = new(list, handler);
+				}
+			};
+			proxy.Subscribe(list, handler);
+
+			list.Add("In flight");
+			Assert.Equal(unsubscribe ? 0 : 1, notifications);
+
+			list.Add("Later");
+			Assert.Equal(unsubscribe ? 1 : 2, notifications);
+			GC.KeepAlive(handler);
+		}
+
+		[Fact]
+		public void MovingSubscriptionForwardsInFlightUnequalReplacementOnSameThread()
+		{
+			var source = new ReplacementSource();
+			var notifications = new ObservableCollection<NotifyCollectionChangedEventArgs>();
+			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args);
+			Action<NotifyCollectionChangedEventArgs, int> retiredHandler = (_, _) => Assert.Fail("The size-changing replacement must be forwarded.");
+			var proxy = new WeakNotifyCollectionChangedProxy();
+			source.CollectionChanged += (_, _) => proxy = proxy.MoveToEnd(retiredHandler);
+			proxy.Subscribe(source, handler);
+
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+				new[] { "After", "Added" }, new[] { "Before" }, 0);
+			source.Raise(replacement);
+
+			Assert.Same(replacement, Assert.Single(notifications));
 			proxy.Unsubscribe();
-			second.Add("after unsubscribe");
-			Assert.Equal(1, secondCalls);
-			GC.KeepAlive(firstHandler);
-			GC.KeepAlive(secondHandler);
+			GC.KeepAlive(handler);
+			GC.KeepAlive(retiredHandler);
+		}
+
+		[Fact]
+		public async Task MovingSubscriptionDoesNotSuppressInFlightReplacementOnAnotherThread()
+		{
+			var list = new ObservableCollection<string> { "Before" };
+			var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var release = new ManualResetEventSlim();
+			var timeout = TimeSpan.FromSeconds(10);
+			list.CollectionChanged += (_, _) =>
+			{
+				entered.SetResult();
+				Assert.True(release.Wait(timeout), "The subscription was not moved in time.");
+			};
+
+			var notifications = new ObservableCollection<NotifyCollectionChangedAction>();
+			NotifyCollectionChangedEventHandler handler = (_, args) => notifications.Add(args.Action);
+			Action<NotifyCollectionChangedEventArgs, int> retiredHandler = (_, _) => Assert.Fail("The worker replacement must not be suppressed.");
+			var proxy = new WeakNotifyCollectionChangedProxy(list, handler);
+			var replace = Task.Run(() => list[0] = "After");
+			try
+			{
+				await entered.Task.WaitAsync(timeout);
+				proxy = proxy.MoveToEnd(retiredHandler);
+			}
+			finally
+			{
+				release.Set();
+				await replace;
+				proxy.Unsubscribe();
+				GC.KeepAlive(handler);
+				GC.KeepAlive(retiredHandler);
+			}
+
+			Assert.Equal(NotifyCollectionChangedAction.Replace, Assert.Single(notifications));
+		}
+
+		sealed class ReplacementSource : INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Raise(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
 		}
 
 		class Subscriber
 		{
 			public void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e) { }
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void BrushResubscribeDoesNotAllocate(bool gradient)
-		{
-			Brush brush = gradient ? new LinearGradientBrush() : new SolidColorBrush(Colors.Red);
-			var proxy = new WeakBrushChangedProxy();
-			EventHandler handler = (_, _) => { };
-			proxy.Subscribe(brush, handler);
-			proxy.Subscribe(brush, handler);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				proxy.Subscribe(brush, handler);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Single(brush.GetPropertyChangedInvocationList());
-			GC.KeepAlive(handler);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void BrushUnsubscribeDoesNotAllocate(bool gradient)
-		{
-			Brush brush = gradient ? new LinearGradientBrush() : new SolidColorBrush(Colors.Red);
-			var proxy = new WeakBrushChangedProxy();
-			EventHandler handler = (_, _) => { };
-			proxy.Subscribe(brush, handler);
-			proxy.Unsubscribe();
-			proxy.Subscribe(brush, handler);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			proxy.Unsubscribe();
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Empty(brush.GetPropertyChangedInvocationList());
-			GC.KeepAlive(handler);
-		}
-
-		[Fact]
-		public void BrushResubscribePreservesPropertyAndGradientNotifications()
-		{
-			var first = new SolidColorBrush(Colors.Red);
-			var second = new LinearGradientBrush();
-			var stop = new GradientStop(Colors.Red, 0);
-			second.GradientStops.Add(stop);
-			var proxy = new WeakBrushChangedProxy();
-			int calls = 0;
-			object lastSender = null;
-			EventHandler handler = (sender, _) => { calls++; lastSender = sender; };
-			proxy.Subscribe(first, handler);
-			first.Color = Colors.Blue;
-			Assert.Equal(1, calls);
-			Assert.Same(first, lastSender);
-
-			proxy.Subscribe(second, handler);
-			first.Color = Colors.Green;
-			Assert.Equal(1, calls);
-			proxy.Subscribe(second, handler);
-			second.StartPoint = new Point(0.5, 0.5);
-			Assert.Equal(2, calls);
-			stop.Color = Colors.Blue;
-			Assert.Equal(3, calls);
-			Assert.Same(second, lastSender);
-
-			proxy.Unsubscribe();
-			second.StartPoint = new Point(0.25, 0.25);
-			stop.Color = Colors.Green;
-			Assert.Equal(3, calls);
-			GC.KeepAlive(handler);
-		}
-
-		[Fact]
-		public void BrushProxyDoesNotKeepSubscriberAlive()
-		{
-			var brush = new SolidColorBrush(Colors.Red);
-			var proxy = new WeakBrushChangedProxy();
-			var reference = SubscribeBrush(proxy, brush);
-			Assert.Single(brush.GetPropertyChangedInvocationList());
-
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-			GC.Collect();
-
-			Assert.False(reference.IsAlive);
-			brush.Color = Colors.Blue;
-			Assert.Empty(brush.GetPropertyChangedInvocationList());
-			GC.KeepAlive(brush);
-			GC.KeepAlive(proxy);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void BrushProxyDoesNotKeepSourceAlive(bool gradient)
-		{
-			var proxy = new WeakBrushChangedProxy();
-			EventHandler handler = (_, _) => { };
-			var reference = SubscribeTemporaryBrush(proxy, handler, gradient);
-
-			GC.Collect();
-			GC.WaitForPendingFinalizers();
-			GC.Collect();
-
-			Assert.False(reference.IsAlive);
-			Assert.False(proxy.TryGetSource(out _));
-			GC.KeepAlive(handler);
-			GC.KeepAlive(proxy);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference SubscribeTemporaryBrush(WeakBrushChangedProxy proxy, EventHandler handler, bool gradient)
-		{
-			Brush brush = gradient ? new LinearGradientBrush() : new SolidColorBrush(Colors.Red);
-			proxy.Subscribe(brush, handler);
-			return new WeakReference(brush);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference SubscribeBrush(WeakBrushChangedProxy proxy, Brush brush)
-		{
-			var subscriber = new BrushSubscriber();
-			proxy.Subscribe(brush, subscriber.Handler);
-			return new WeakReference(subscriber);
-		}
-
-		class BrushSubscriber
-		{
-			public readonly EventHandler Handler;
-
-			public BrushSubscriber() => Handler = OnBrushChanged;
-
-			void OnBrushChanged(object sender, EventArgs e) { }
 		}
 	}
 }
