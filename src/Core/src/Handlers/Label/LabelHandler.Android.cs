@@ -1,17 +1,17 @@
 using Android.Text;
 using Android.Views;
-using Android.Widget;
+using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Handlers
 {
-	public partial class LabelHandler : ViewHandler<ILabel, TextView>
+	public partial class LabelHandler : ViewHandler<ILabel, AppCompatTextView>
 	{
 		// The font and kind of text that the line spacing of the last LineHeight mapping was computed for
 		(float FontSpacing, bool IsSpanned)? _lineHeightSource;
 
-		protected override TextView CreatePlatformView()
-			=> RuntimeFeature.IsAppCompatLabelEnabled ? new MauiTextView(Context) : new MauiFrameworkTextView(Context);
+		protected override AppCompatTextView CreatePlatformView()
+			=> new MauiTextView(Context);
 
 		public override void PlatformArrange(Rect frame)
 		{
@@ -37,38 +37,66 @@ namespace Microsoft.Maui.Handlers
 			// We narrow the desired width to the widest rendered line, but only when that narrowing
 			// won't cause re-wrapping that exceeds MaxLines and truncates visible text.
 			if (VirtualView.HorizontalLayoutAlignment != Primitives.LayoutAlignment.Fill &&
-				PlatformView is { } platformView &&
-				PlatformInterop.GetWidestWrappedLineWidth(platformView) is var maxLineWidth &&
-				maxLineWidth > 0)
+				PlatformView?.Layout is Layout layout &&
+				layout.LineCount > 1 &&
+				PlatformView.Ellipsize == null)
 			{
-				var actualWidth = Context.FromPixels(maxLineWidth + platformView.PaddingLeft + platformView.PaddingRight);
-				if (actualWidth < size.Width)
+				float maxLineWidth = 0;
+				float maxLineRight = 0;
+				for (int i = 0; i < layout.LineCount; i++)
 				{
-					// When MaxLines is constrained, verify that narrowing doesn't cause the text
-					// to re-wrap into more lines than MaxLines allows (which would truncate text).
-					// Re-measure at exactly the pixel width the view will be arranged at.
-					if (platformView.MaxLines != int.MaxValue)
+					float lineWidth = layout.GetLineWidth(i);
+					if (lineWidth > maxLineWidth)
+						maxLineWidth = lineWidth;
+
+					// GetLineRight() captures the true visual right edge, including RTL/bidi
+					// offsets that GetLineWidth() can under-report for non-left-anchored text.
+					float lineRight = layout.GetLineRight(i);
+					if (lineRight > maxLineRight)
 					{
-						var narrowedPx = (int)Context.ToPixels(actualWidth);
+						maxLineRight = lineRight;
+					}
+				}
 
-						// AtMost mirrors how the layout pass constrains width, ensuring the
-						// re-measurement reflects the same wrapping behaviour the view will
-						// experience when arranged at actualWidth.
-						platformView.Measure(
-							MeasureSpecMode.AtMost.MakeMeasureSpec(narrowedPx),
-							MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
-
-						// Fail-safe: if the text isn't laid out after re-measurement we cannot verify
-						// that truncation won't occur, so return the original size.
-						var measuredLineCount = PlatformInterop.GetLayoutLineCount(platformView);
-
-						if (measuredLineCount < 0 || measuredLineCount > platformView.MaxLines)
-						{
-							return size; // Narrowing causes truncation (or unverifiable); return original size
-						}
+				if (maxLineWidth > 0)
+				{
+					// If any line's visual right edge exceeds the computed content width,
+					// narrowing to that width would clip the text (e.g. RTL/bidi in an RTL
+					// container). Return the original size without an extra measure pass.
+					if (maxLineRight > maxLineWidth)
+					{
+						return size;
 					}
 
-					return new Size(actualWidth, size.Height);
+					var actualWidth = Context.FromPixels(maxLineWidth + PlatformView.PaddingLeft + PlatformView.PaddingRight);
+					if (actualWidth < size.Width)
+					{
+						// When MaxLines is constrained, verify that narrowing doesn't cause the text
+						// to re-wrap into more lines than MaxLines allows (which would truncate text).
+						// Re-measure at exactly the pixel width the view will be arranged at.
+						if (PlatformView.MaxLines != int.MaxValue)
+						{
+							var narrowedPx = (int)Context.ToPixels(actualWidth);
+
+							// AtMost mirrors how the layout pass constrains width, ensuring the
+							// re-measurement reflects the same wrapping behaviour the view will
+							// experience when arranged at actualWidth.
+							PlatformView.Measure(
+								MeasureSpecMode.AtMost.MakeMeasureSpec(narrowedPx),
+								MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
+
+							// Fail-safe: if Layout is null after re-measurement we cannot verify
+							// that truncation won't occur, so return the original size.
+							var measuredLayout = PlatformView.Layout;
+
+							if (measuredLayout is null || measuredLayout.LineCount > PlatformView.MaxLines)
+							{
+								return size; // Narrowing causes truncation (or unverifiable); return original size
+							}
+						}
+
+						return new Size(actualWidth, size.Height);
+					}
 				}
 			}
 
@@ -134,11 +162,6 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateTextDecorations(label);
 		}
 
-		public static void MapIsTextSelectable(ILabelHandler handler, ILabel label)
-		{
-			handler.PlatformView?.UpdateIsTextSelectable(label);
-		}
-
 		public static void MapFont(ILabelHandler handler, ILabel label)
 		{
 			var fontManager = handler.GetRequiredService<IFontManager>();
@@ -157,8 +180,8 @@ namespace Microsoft.Maui.Handlers
 				labelHandler._lineHeightSource = label.LineHeight > 0 && handler.PlatformView is { } textView ? GetLineHeightSource(textView) : null;
 		}
 
-		static (float FontSpacing, bool IsSpanned) GetLineHeightSource(TextView textView) =>
-			(PlatformInterop.GetFontSpacing(textView), textView.IsTextSpanned());
+		static (float FontSpacing, bool IsSpanned) GetLineHeightSource(AppCompatTextView textView) =>
+			(textView.Paint?.FontSpacing ?? 0, textView.IsTextSpanned());
 	}
 
 	public class LabelHandler2 : LabelHandler

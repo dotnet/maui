@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Graphics.Text
 			var textLength = text.Length;
 			_runs.Optimize(textLength);
 
-			return new AttributedText(text, _runs, true);
+			return new AttributedText(text, _runs.ToArray(), true);
 		}
 
 		protected void ElementStarted()
