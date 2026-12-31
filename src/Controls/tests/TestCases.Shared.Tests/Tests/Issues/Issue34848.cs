@@ -27,8 +27,11 @@ public class Issue34848 : _IssuesUITest
 		// iOS DatePicker uses a wheel picker, so we can just tap the "Done" button to close it
 		App.Tap(DoneButtonId);
 #elif WINDOWS
-		// On Windows, we can tap a date to close the DatePicker
-		App.Click(AppiumQuery.ByXPath("//*[@ClassName='CalendarViewDayItem' and @IsSelected='False' and @IsOffscreen='False']"));
+		// WinCore exposes day selection through the selection API, not an IsSelected XML attribute.
+		var day = App.WaitForElement(() => App.FindElements(AppiumQuery.ByXPath(
+			"//*[@ClassName='CalendarViewDayItem' and translate(@IsOffscreen,'FALSE','false')='false']"))
+			.FirstOrDefault(item => !item.IsSelected()));
+		day.Click();
 #elif ANDROID
 		// On Android, we can tap the "Cancel" button to close the DatePicker
 		App.Tap("Cancel");
