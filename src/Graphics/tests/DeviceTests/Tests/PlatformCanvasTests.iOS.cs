@@ -77,8 +77,10 @@ public class PlatformCanvasTests
 		recording.Picture.Draw(canvas);
 		canvas.FillRectangle(20, 0, 20, 20);
 
+		// Fill the same two rectangles: Core Graphics can round the seam pixel differently for one wider fill.
 		expectedCanvas.SetFillPaint(gradient, bounds);
-		expectedCanvas.FillRectangle(0, 0, 40, 20);
+		expectedCanvas.FillRectangle(0, 0, 20, 20);
+		expectedCanvas.FillRectangle(20, 0, 20, 20);
 		Assert.Contains(expected, value => value > 0);
 		Assert.Equal(expected, actual);
 	}
