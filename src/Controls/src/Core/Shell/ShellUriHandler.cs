@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 	internal class ShellUriHandler
 	{
 		static readonly char[] _pathSeparators = { '/', '\\' };
+		static readonly char[] _querySeparator = { '?' };
 		const string _pathSeparator = "/";
 
 		internal static Uri FormatUri(Uri path, Shell shell)
@@ -164,9 +165,9 @@ namespace Microsoft.Maui.Controls
 		{
 			string[] pathAndQuery;
 			if (request.IsAbsoluteUri)
-				pathAndQuery = $"{request.Host}/{request.PathAndQuery}".Split('?');
+				pathAndQuery = $"{request.Host}/{request.PathAndQuery}".Split(_querySeparator, 2);
 			else
-				pathAndQuery = request.OriginalString.Split('?');
+				pathAndQuery = request.OriginalString.Split(_querySeparator, 2);
 
 			string query = null;
 			if (pathAndQuery.Length > 1)
