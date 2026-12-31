@@ -149,8 +149,8 @@ namespace Microsoft.Maui.Graphics
 			if (!string.IsNullOrEmpty(value))
 			{
 				string[] xy = value.Split(',');
-				if (xy.Length == 2 && double.TryParse(xy[0], NumberStyles.Number, CultureInfo.InvariantCulture, out var x)
-					&& double.TryParse(xy[1], NumberStyles.Number, CultureInfo.InvariantCulture, out var y))
+				if (xy.Length == 2 && double.TryParse(xy[0], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var x)
+					&& double.TryParse(xy[1], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var y))
 				{
 					point = new Point(x, y);
 					return true;

@@ -142,8 +142,8 @@ namespace Microsoft.Maui.Graphics
 			{
 				string[] wh = value.Split(',');
 				if (wh.Length == 2
-					&& double.TryParse(wh[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double w)
-					&& double.TryParse(wh[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double h))
+					&& double.TryParse(wh[0], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out double w)
+					&& double.TryParse(wh[1], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out double h))
 				{
 					sizeF = new Size(w, h);
 					return true;

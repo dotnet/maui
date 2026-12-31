@@ -121,6 +121,24 @@ public partial class CompiledTypeConverter : ContentPage
 			Assert.Equal(Label.TextProperty, p.BindableProp);
 		}
 
+		[Theory]
+		[XamlInflatorData]
+		internal void RectangleGeometryAcceptsScientificNotation(XamlInflator inflator)
+		{
+			var page = new CompiledTypeConverter(inflator);
+			var geometry = Assert.IsType<RectangleGeometry>(page.Resources["ScientificRect"]);
+			Assert.Equal(new Rect(1e-5, -0.2, 30, 40), geometry.Rect);
+		}
+
+		[Theory]
+		[XamlInflatorData]
+		internal void GradientStartPointAcceptsScientificNotation(XamlInflator inflator)
+		{
+			var page = new CompiledTypeConverter(inflator);
+			var brush = Assert.IsType<LinearGradientBrush>(page.Resources["ScientificPoint"]);
+			Assert.Equal(new Point(1e-5, 0.2), brush.StartPoint);
+		}
+
 		[Fact]
 		internal void CompiledStrokeShapeUsesInvariantCulture()
 		{
