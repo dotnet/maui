@@ -30,7 +30,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		: AbstractCanvas<PlatformCanvasState>, IBlurrableCanvas
 	{
 		private CanvasDrawingSession _session;
-		private PlatformBlendRenderer _blendRenderer;
 		private CanvasRenderTarget _patternContext;
 		private CanvasRenderTarget _effectContext;
 		private ShadowEffect _shadowEffect;
@@ -53,8 +52,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		private global::Windows.Foundation.Size _size;
 
 		private bool _bitmapPatternFills;
-		private Matrix3x2 _baseMatrix = Matrix3x2.Identity;
-		private float _baseScale = 1;
 
 #if MAUI_GRAPHICS_WIN2D
 		public W2DCanvas()
@@ -68,52 +65,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public CanvasDrawingSession Session
 		{
 			get => _session;
-			set
-			{
-				if (_session != value)
-				{
-					try
-					{
-						if (_blendRenderer is not null)
-						{
-							try
-							{
-								CurrentState?.SuspendClipLayers();
-							}
-							finally
-							{
-								_blendRenderer.Dispose();
-							}
-						}
-					}
-					finally
-					{
-						_blendRenderer = null;
-						_session = value;
-					}
-				}
-
-				if (value is not null)
-				{
-					var matrix = value.Transform;
-					CurrentState.SetMatrix(matrix, matrix.GetLengthScale());
-					CurrentState.Transform = matrix;
-					CaptureBaseTransform();
-				}
-			}
-		}
-
-		/// <inheritdoc/>
-		public override void Dispose()
-		{
-			try
-			{
-				Session = null;
-			}
-			finally
-			{
-				base.Dispose();
-			}
+			set => _session = value;
 		}
 
 		public global::Windows.Foundation.Size CanvasSize
@@ -121,8 +73,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _canvasSize;
 			set => _canvasSize = value;
 		}
-
-		internal global::Windows.Foundation.Size? BlendSurfaceSize { get; set; }
 
 		public bool BitmapPatternFills
 		{
@@ -187,14 +137,13 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override BlendMode BlendMode
 		{
-			set => CurrentState.BlendMode = value;
+			set { }
 		}
 
 		public override void FillPath(PathF path, WindingMode windingMode)
 		{
 			var geometry = GetPath(path, windingMode == WindingMode.NonZero ? CanvasFilledRegionDetermination.Winding : CanvasFilledRegionDetermination.Alternate);
-			Draw(s => s.FillGeometry(geometry, CurrentState.PlatformFillBrush),
-				(s, brush) => s.FillGeometry(geometry, brush));
+			Draw(s => s.FillGeometry(geometry, CurrentState.PlatformFillBrush));
 		}
 
 
@@ -256,20 +205,17 @@ namespace Microsoft.Maui.Graphics.Platform
 			builder.EndFigure(CanvasFigureLoop.Closed);
 			var geometry = CanvasGeometry.CreatePath(builder);
 
-			Draw(ctx => ctx.FillGeometry(geometry, CurrentState.PlatformFillBrush),
-				(ctx, brush) => ctx.FillGeometry(geometry, brush));
+			Draw(ctx => ctx.FillGeometry(geometry, CurrentState.PlatformFillBrush));
 		}
 
 		public override void FillRectangle(float x, float y, float width, float height)
 		{
-			Draw(s => s.FillRectangle(x, y, width, height, CurrentState.PlatformFillBrush),
-				(s, brush) => s.FillRectangle(x, y, width, height, brush));
+			Draw(s => s.FillRectangle(x, y, width, height, CurrentState.PlatformFillBrush));
 		}
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
 		{
-			Draw(s => s.FillRoundedRectangle(x, y, width, height, cornerRadius, cornerRadius, CurrentState.PlatformFillBrush),
-				(s, brush) => s.FillRoundedRectangle(x, y, width, height, cornerRadius, cornerRadius, brush));
+			Draw(s => s.FillRoundedRectangle(x, y, width, height, cornerRadius, cornerRadius, CurrentState.PlatformFillBrush));
 		}
 
 		public override void FillEllipse(float x, float y, float width, float height)
@@ -299,8 +245,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				radiusY = 0;
 			}
 
-			Draw(s => s.FillEllipse(_point1, radiusX, radiusY, CurrentState.PlatformFillBrush),
-				(s, brush) => s.FillEllipse(_point1, radiusX, radiusY, brush));
+			Draw(s => s.FillEllipse(_point1, radiusX, radiusY, CurrentState.PlatformFillBrush));
 		}
 
 		public override void DrawString(string value, float x, float y, HorizontalAlignment horizontalAlignment)
@@ -345,8 +290,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					(float)_rect.Width,
 					(float)_rect.Height);
 
-				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush),
-					(ctx, brush) => ctx.DrawTextLayout(textLayout, _point1, brush));
+				Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush));
 
 #if DEBUG
 
@@ -417,36 +361,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_point1.X = x;
 			_point1.Y = y;
 
-			var adjustToDrawBounds = false;
-			// Win2D centres the layout box, not the glyph ink; shift by the difference between their centres.
-			if (verticalAlignment == VerticalAlignment.Center)
-			{
-				var layoutBounds = textLayout.LayoutBounds;
-				var drawBounds = textLayout.DrawBounds;
-				if (layoutBounds.Height > 0 && drawBounds.Height > 0)
-				{
-					_point1.Y += (float)((layoutBounds.Top + layoutBounds.Height / 2) - (drawBounds.Top + drawBounds.Height / 2));
-					adjustToDrawBounds = true;
-				}
-			}
-
-			// Moving the layout moves its clip; keep ClipBounds at the caller's rectangle.
-			WRect? clipBounds = null;
-			if (adjustToDrawBounds && textFlow == TextFlow.ClipBounds)
-			{
-				textLayout.Options = CanvasDrawTextOptions.Default;
-				clipBounds = new WRect(x, y, width, height);
-			}
-
-			Draw(ctx => DrawGlyphs(ctx, CurrentState.PlatformFontBrush),
-				(ctx, brush) => DrawGlyphs(ctx, brush));
-
-			void DrawGlyphs(CanvasDrawingSession session, ICanvasBrush brush)
-			{
-				// Clip the glyphs in each session, not the composited effects.
-				using var layer = clipBounds is WRect bounds ? session.CreateLayer(1f, bounds) : null;
-				session.DrawTextLayout(textLayout, _point1, brush);
-			}
+			Draw(ctx => ctx.DrawTextLayout(textLayout, _point1, CurrentState.PlatformFontBrush));
 		}
 
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
@@ -583,11 +498,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			var commandList = new CanvasCommandList(_session);
 			using (var patternSession = commandList.CreateDrawingSession())
 			{
-				using var canvas = new PlatformCanvas
-				{
-					Session = patternSession,
-					CanvasSize = new global::Windows.Foundation.Size(pattern.Width, pattern.Height)
-				};
+				var canvas = new PlatformCanvas { Session = patternSession };
 				pattern?.Draw(canvas);
 			}
 
@@ -603,11 +514,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				using (var imageSession = context.CreateDrawingSession())
 				{
 					imageSession.Clear(WColors.Transparent);
-					using var canvas = new PlatformCanvas
-					{
-						Session = imageSession,
-						CanvasSize = new global::Windows.Foundation.Size(pattern.Width, pattern.Height)
-					};
+					var canvas = new PlatformCanvas { Session = imageSession };
 					pattern.Draw(canvas);
 				}
 
@@ -629,8 +536,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				After:
 								Draw(s => s.DrawImage(platformImage.PlatformImage, _rect, global::Windows.Foundation.Rect.Empty, CurrentState.Alpha, CanvasImageInterpolation.Linear));
 				*/
-				Draw(s => s.DrawImage(platformImage.PlatformRepresentation, _rect, WRect.Empty, CurrentState.Alpha, CanvasImageInterpolation.Linear),
-					(s, brush) => s.FillRectangle(_rect, brush));
+				Draw(s => s.DrawImage(platformImage.PlatformRepresentation, _rect, WRect.Empty, CurrentState.Alpha, CanvasImageInterpolation.Linear));
 			}
 		}
 
@@ -641,8 +547,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
 		{
-			Draw(s => s.DrawLine(x1, y1, x2, y2, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
-				(s, brush) => s.DrawLine(x1, y1, x2, y2, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			Draw(s => s.DrawLine(x1, y1, x2, y2, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
 		}
 
 		protected override void PlatformDrawArc(float x, float y, float width, float height, float startAngle, float endAngle, bool clockwise, bool closed)
@@ -688,8 +593,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			builder.EndFigure(CanvasFigureLoop.Open);
 			var geometry = CanvasGeometry.CreatePath(builder);
 
-			Draw(ctx => ctx.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle),
-				(ctx, brush) => ctx.DrawGeometry(geometry, brush, strokeWidth, CurrentState.PlatformStrokeStyle));
+			Draw(ctx => ctx.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle));
 		}
 
 		protected override void PlatformDrawRectangle(float x, float y, float width, float height)
@@ -697,8 +601,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			float strokeWidth = CurrentState.StrokeSize;
 			SetRect(x, y, width, height);
 
-			Draw(s => s.DrawRectangle(_rect, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
-				(s, brush) => s.DrawRectangle(_rect, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			Draw(s => s.DrawRectangle(_rect, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
 		}
 
 		protected override void PlatformDrawRoundedRectangle(float x, float y, float width, float height, float cornerRadius)
@@ -716,8 +619,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				cornerRadius = (float)_rect.Height / 2;
 			}
 
-			Draw(s => s.DrawRoundedRectangle(_rect, cornerRadius, cornerRadius, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
-				(s, brush) => s.DrawRoundedRectangle(_rect, cornerRadius, cornerRadius, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			Draw(s => s.DrawRoundedRectangle(_rect, cornerRadius, cornerRadius, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
 		}
 
 		protected override void PlatformDrawEllipse(float x, float y, float width, float height)
@@ -750,8 +652,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				radiusY = 0;
 			}
 
-			Draw(s => s.DrawEllipse(px, py, radiusX, radiusY, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
-				(s, brush) => s.DrawEllipse(px, py, radiusX, radiusY, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			Draw(s => s.DrawEllipse(px, py, radiusX, radiusY, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
 		}
 
 		private CanvasGeometry GetPath(PathF path, CanvasFilledRegionDetermination fillMode = CanvasFilledRegionDetermination.Winding)
@@ -774,8 +675,12 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			var geometry = GetPath(path);
 
-			Draw(s => s.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle),
-				(s, brush) => s.DrawGeometry(geometry, brush, CurrentState.StrokeSize, CurrentState.PlatformStrokeStyle));
+			Draw(s =>
+			{
+				// ReSharper disable AccessToDisposedClosure
+				float strokeWidth = CurrentState.StrokeSize;
+				s.DrawGeometry(geometry, CurrentState.PlatformStrokeBrush, strokeWidth, CurrentState.PlatformStrokeStyle);
+			});
 		}
 
 		protected override void PlatformRotate(float degrees, float radians, float x, float y)
@@ -803,21 +708,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			_session.Transform = CurrentState.AppendConcatenateTransform(transform);
 		}
 
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			var matrix = CurrentState.SetMatrix(transform * _baseMatrix, _baseScale * transform.GetLengthScale());
-			if (_session is not null)
-			{
-				_session.Transform = matrix;
-			}
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			_baseMatrix = CurrentState.Matrix;
-			_baseScale = CurrentState.ActualScale;
-		}
-
 		public void SetBlur(float blurRadius)
 		{
 			CurrentState.SetBlur(blurRadius);
@@ -837,30 +727,20 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
-		private void Draw(Action<CanvasDrawingSession> drawingAction, Action<CanvasDrawingSession, ICanvasBrush> coverageAction)
-		{
-			_blendRenderer ??= new PlatformBlendRenderer(_session);
-			_blendRenderer.Draw(
-				session => DrawWithEffects(drawingAction, session),
-				(session, brush) => DrawWithEffects(s => coverageAction(s, brush), session, coverage: true),
-				CurrentState,
-				BlendSurfaceSize ?? _canvasSize);
-		}
-
-		private void DrawWithEffects(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session, bool coverage = false)
+		private void Draw(Action<CanvasDrawingSession> drawingAction)
 		{
 			if (CurrentState.IsShadowed)
 			{
-				DrawShadow(drawingAction, session, coverage && CurrentState.BlendMode == BlendMode.PlusDarker);
+				DrawShadow(drawingAction);
 			}
 
 			if (CurrentState.IsBlurred)
 			{
-				DrawBlurred(drawingAction, session);
+				DrawBlurred(drawingAction);
 			}
 			else
 			{
-				drawingAction(session);
+				drawingAction(_session);
 			}
 		}
 
@@ -912,7 +792,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			return _effectContext;
 		}
 
-		private void DrawShadow(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session, bool opaqueShadow)
+		private void DrawShadow(Action<CanvasDrawingSession> drawingAction)
 		{
 			var context = GetOrCreateEffectContext();
 			if (context != null)
@@ -929,22 +809,15 @@ namespace Microsoft.Maui.Graphics.Platform
 
 				_shadowEffect.Source = context;
 				_shadowEffect.BlurAmount = CurrentState.ActualShadowBlur / 3;
-				_shadowEffect.ShadowColor = opaqueShadow ? WColors.White : CurrentState.ShadowColor;
+				_shadowEffect.ShadowColor = CurrentState.ShadowColor;
 
-				var transform = session.Transform;
-				try
-				{
-					session.Transform = Matrix3x2.Identity;
-					session.DrawImage(_shadowEffect, 0, 0);
-				}
-				finally
-				{
-					session.Transform = transform;
-				}
+				_session.Transform = Matrix3x2.Identity;
+				_session.DrawImage(_shadowEffect, 0, 0);
+				_session.Transform = CurrentState.Matrix;
 			}
 		}
 
-		private void DrawBlurred(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session)
+		private void DrawBlurred(Action<CanvasDrawingSession> drawingAction)
 		{
 			var context = GetOrCreateEffectContext();
 			if (context != null)
@@ -963,16 +836,9 @@ namespace Microsoft.Maui.Graphics.Platform
 				_blurEffect.BorderMode = EffectBorderMode.Soft;
 				_blurEffect.Optimization = EffectOptimization.Speed;
 
-				var transform = session.Transform;
-				try
-				{
-					session.Transform = Matrix3x2.Identity;
-					session.DrawImage(_blurEffect, 0, 0);
-				}
-				finally
-				{
-					session.Transform = transform;
-				}
+				_session.Transform = Matrix3x2.Identity;
+				_session.DrawImage(_blurEffect, 0, 0);
+				_session.Transform = CurrentState.Matrix;
 			}
 		}
 
