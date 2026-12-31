@@ -87,6 +87,9 @@ namespace Microsoft.Maui.Platform
 			IElementHandler? owner = handler;
 			var view = owner?.VirtualView as IWebView;
 
+			if (!CanNavigate(owner, view))
+				return;
+
 			// Cookie synchronization needs CoreWebView2 before the first navigation.
 			if (isLocal || (view?.Cookies is not null && CoreWebView2 is null))
 			{
@@ -105,6 +108,9 @@ namespace Microsoft.Maui.Platform
 					return;
 				}
 
+				if (!CanNavigate(owner, view))
+					return;
+
 				var coreWebView = GetCoreWebView2ForNavigation();
 				if (coreWebView is null)
 					return;
@@ -122,7 +128,11 @@ namespace Microsoft.Maui.Platform
 			}
 
 			if (handler is not null)
+			{
 				await handler.SyncPlatformCookies(uri.AbsoluteUri);
+				if (!CanNavigate(owner, view))
+					return;
+			}
 
 			try
 			{
@@ -133,6 +143,9 @@ namespace Microsoft.Maui.Platform
 				Debug.WriteLine(nameof(MauiWebView), $"Failed to load: {uri} {exc}");
 			}
 		}
+
+		bool CanNavigate(IElementHandler? owner, IWebView? view) =>
+			owner is null || (view is not null && ReferenceEquals(owner.VirtualView, view) && ReferenceEquals(owner.PlatformView, this));
 
 		CoreWebView2? GetCoreWebView2ForNavigation()
 		{

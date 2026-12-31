@@ -85,6 +85,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task FirstCookieLoadDoesNotNavigateAfterDisconnect() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub { Cookies = new CookieContainer() });
+				var platformView = (MauiWebView)handler.PlatformView;
+				var initialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				platformView.NavigationStarting += (_, args) => args.Cancel = true;
+
+				try
+				{
+					Assert.Null(platformView.CoreWebView2);
+					var load = platformView.LoadUrlAsync("https://example.invalid/", () => initialization.Task);
+					Assert.False(load.IsCompleted);
+					((IElementHandler)handler).DisconnectHandler();
+					await platformView.EnsureCoreWebView2Async();
+					Assert.NotNull(platformView.CoreWebView2);
+					initialization.SetResult();
+					await load;
+
+					Assert.Null(platformView.Source);
+				}
+				finally
+				{
+					initialization.TrySetCanceled();
+					((IElementHandler)handler).DisconnectHandler();
+					platformView.Close();
+				}
+			});
+
 		sealed class WebViewInitializationLogger<T> : ILogger<T>
 		{
 			public List<(LogLevel Level, Exception Exception, string Message)> Entries { get; } = new();
