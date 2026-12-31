@@ -20,7 +20,6 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private bool _antialias = true;
 		private CGContext _context;
-		private CGAffineTransform _baseTransform = CGAffineTransform.MakeIdentity();
 		private readonly Func<CGColorSpace> _getColorspace;
 
 		private Color _fontColor = Colors.Black;
@@ -63,7 +62,6 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.SetStrokeColorSpace(colorspace);
 				}
 				ResetState();
-				CaptureBaseTransform();
 			}
 		}
 
@@ -1029,8 +1027,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private void DrawString(string value, float x, float y)
 		{
 			using var font = _font?.ToCTFont(_fontSize) ?? FontExtensions.GetDefaultCTFont(_fontSize);
-			using var color = _fontColor.AsCGColor();
-			var attributes = new CTStringAttributes { Font = font, ForegroundColor = color };
+			var attributes = new CTStringAttributes { Font = font, ForegroundColor = _fontColor.AsCGColor() };
 			using var attributedString = new NSAttributedString(value, attributes);
 			using var textLine = new CTLine(attributedString);
 			_context.TextMatrix = new CGAffineTransform(1, 0, 0, -1, x, y);
@@ -1114,14 +1111,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			var attributes = new CTStringAttributes();
 
 			// Create a color and add it as an attribute to the string.
-			using var color = fontColor.AsCGColor();
-			attributes.ForegroundColor = color;
+			attributes.ForegroundColor = new CGColor(fontColor.Red, fontColor.Green, fontColor.Blue, fontColor.Alpha);
 
-			using var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
+			var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
 
 			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
 				attributes.Font = ctFont;
 
+			if (verticalAlignment == VerticalAlignment.Center)
+			{
+				iy += -(float)(ctFont.DescentMetric / 2);
+			}
+			else if (verticalAlignment == VerticalAlignment.Bottom)
+			{
+				iy += -(float)(ctFont.DescentMetric);
+			}
 
 			// Set the horizontal alignment
 			var paragraphSettings = new CTParagraphStyleSettings();
@@ -1184,6 +1188,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			frameSetter.Dispose();
 			attributedString.Dispose();
 			paragraphStyle.Dispose();
+			//font.Dispose();
 			path.Dispose();
 
 			context.RestoreState();
@@ -1325,25 +1330,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
 			_context.ConcatCTM(transform.AsCGAffineTransform());
-		}
-
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			// CoreGraphics only supports concatenating, so apply the difference from the current CTM.
-			var current = _context.GetCTM();
-			var determinant = (double)(current.A * current.D - current.B * current.C);
-			if (determinant == 0)
-			{
-				throw new InvalidOperationException("The current transform is not invertible, so it cannot be replaced.");
-			}
-
-			var target = CGAffineTransform.Multiply(transform.AsCGAffineTransform(), _baseTransform);
-			_context.ConcatCTM(CGAffineTransform.Multiply(target, current.Invert()));
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			_baseTransform = _context?.GetCTM() ?? CGAffineTransform.MakeIdentity();
 		}
 
 		public override void SaveState()
