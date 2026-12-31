@@ -8,8 +8,7 @@ using Microsoft.Build.Utilities;
 
 namespace Microsoft.Maui.Resizetizer
 {
-	[MSBuildMultiThreadableTask]
-	public class DetectInvalidResourceOutputFilenamesTask : MauiTask
+	public class DetectInvalidResourceOutputFilenamesTask : Task
 	{
 		public ITaskItem[] Items { get; set; }
 
@@ -30,7 +29,7 @@ namespace Microsoft.Maui.Resizetizer
 				{
 					foreach (var item in Items)
 					{
-						var image = ResizeImageInfo.Parse(item, TaskEnvironment);
+						var image = ResizeImageInfo.Parse(item);
 						var output = image.OutputName;
 						if (!Utils.IsValidResourceFilename(output))
 							tempInvalidItems.Add(item, output);

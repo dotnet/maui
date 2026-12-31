@@ -6,7 +6,6 @@ using Android.Content.PM;
 using Android.Webkit;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.DeviceTests;
 using Microsoft.Maui.MauiBlazorWebView.DeviceTests.Components;
 using Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
@@ -172,7 +171,7 @@ public partial class BlazorWebViewTests
 	{
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var chromeClient = new BlazorWebChromeClient(null, NullLogger.Instance);
+			var chromeClient = new BlazorWebChromeClient(null);
 			var customView = new AView(global::Android.App.Application.Context);
 			var customViewCallback = new RecordingCustomViewCallback();
 
@@ -192,7 +191,7 @@ public partial class BlazorWebViewTests
 		{
 			// Never started, so it has no window: the state of an activity the system has not attached or already let go.
 			var activityWithoutWindow = new Activity();
-			var chromeClient = new BlazorWebChromeClient(activityWithoutWindow, NullLogger.Instance);
+			var chromeClient = new BlazorWebChromeClient(activityWithoutWindow);
 			var customView = new AView(global::Android.App.Application.Context);
 			var customViewCallback = new RecordingCustomViewCallback();
 
@@ -210,7 +209,7 @@ public partial class BlazorWebViewTests
 		{
 			var activity = GetTestRunnerActivity();
 			var activityState = new ActivityStateBeforeFullScreen(activity);
-			var chromeClient = new BlazorWebChromeClient(activity, NullLogger.Instance);
+			var chromeClient = new BlazorWebChromeClient(activity);
 			var customView = new AView(activity);
 			var customViewCallback = new RecordingCustomViewCallback();
 
@@ -241,7 +240,7 @@ public partial class BlazorWebViewTests
 		{
 			var activity = GetTestRunnerActivity();
 			var activityState = new ActivityStateBeforeFullScreen(activity);
-			var chromeClient = new BlazorWebChromeClient(activity, NullLogger.Instance);
+			var chromeClient = new BlazorWebChromeClient(activity);
 			var customView = new AView(activity);
 			var customViewCallback = new RecordingCustomViewCallback();
 
@@ -282,7 +281,7 @@ public partial class BlazorWebViewTests
 			var activityState = new ActivityStateBeforeFullScreen(activity);
 			var insetsController = activity.Window!.InsetsController;
 			Assert.NotNull(insetsController);
-			var chromeClient = new BlazorWebChromeClient(activity, NullLogger.Instance);
+			var chromeClient = new BlazorWebChromeClient(activity);
 			var customView = new AView(activity);
 			var customViewCallback = new RecordingCustomViewCallback();
 

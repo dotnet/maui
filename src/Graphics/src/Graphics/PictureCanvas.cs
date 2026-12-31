@@ -82,7 +82,11 @@ namespace Microsoft.Maui.Graphics
 
 		public float[] StrokeDashPattern
 		{
-			set { _commands.Add(canvas => canvas.StrokeDashPattern = value); }
+			set
+			{
+				var pattern = value == null ? null : (float[])value.Clone();
+				_commands.Add(canvas => canvas.StrokeDashPattern = pattern);
+			}
 		}
 
 		public float StrokeDashOffset
@@ -199,17 +203,20 @@ namespace Microsoft.Maui.Graphics
 
 		public void DrawPath(PathF path)
 		{
-			_commands.Add(canvas => canvas.DrawPath(path));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.DrawPath(snapshot));
 		}
 
 		public void FillPath(PathF path, WindingMode windingMode)
 		{
-			_commands.Add(canvas => canvas.FillPath(path, windingMode));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.FillPath(snapshot, windingMode));
 		}
 
 		public void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
-			_commands.Add(canvas => canvas.ClipPath(path, windingMode));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.ClipPath(snapshot, windingMode));
 		}
 
 		public void ClipRectangle(
@@ -245,14 +252,6 @@ namespace Microsoft.Maui.Graphics
 		{
 			_commands.Add(canvas => canvas.ConcatenateTransform(transform));
 		}
-
-		/// <inheritdoc/>
-		public void SetTransform(Matrix3x2 transform) =>
-			_commands.Add(canvas => canvas.SetTransform(transform));
-
-		/// <inheritdoc/>
-		public void ResetTransform() =>
-			_commands.Add(canvas => canvas.ResetTransform());
 
 		public void SaveState()
 		{
