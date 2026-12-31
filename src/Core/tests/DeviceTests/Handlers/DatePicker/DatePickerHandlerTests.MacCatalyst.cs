@@ -1,7 +1,11 @@
 #if MACCATALYST
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Foundation;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
 using UIKit;
 using Xunit;
@@ -204,6 +208,55 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertEventually(
 				() => datePicker.IsFocused == isOpen && datePicker.IsOpen == isOpen,
 				message: $"DatePicker did not update focused/open state to {isOpen}.");
+		}
+
+		[Fact(DisplayName = "TextColor Applies To Date Text")]
+		public async Task TextColorAppliesToDateText()
+		{
+			var datePicker = new DatePickerStub
+			{
+				Date = new DateTime(2026, 5, 20),
+				TextColor = Colors.Red,
+				Width = 200,
+				Height = 44
+			};
+
+			await AttachAndRun<DatePickerHandler>(datePicker, async handler =>
+			{
+				await AssertTextColor(handler.PlatformView, Colors.Red);
+
+				datePicker.TextColor = Colors.Blue;
+				handler.UpdateValue(nameof(IDatePicker.TextColor));
+				datePicker.Date = new DateTime(2027, 12, 31);
+				handler.UpdateValue(nameof(IDatePicker.Date));
+
+				await AssertTextColor(handler.PlatformView, Colors.Blue);
+			});
+		}
+
+		static async Task AssertTextColor(UIView platformView, Color expected)
+		{
+			await AssertEventually(
+				() => GetTextFields(platformView).Any() && GetTextFields(platformView).All(textField => expected.Equals(textField.TextColor?.ToColor())),
+				message: $"DatePicker text was not drawn with {expected}.");
+		}
+
+		static IEnumerable<UITextField> GetTextFields(UIView view)
+		{
+			foreach (var subview in view.Subviews)
+			{
+				if (subview is UITextField textField)
+				{
+					yield return textField;
+				}
+				else
+				{
+					foreach (var nested in GetTextFields(subview))
+					{
+						yield return nested;
+					}
+				}
+			}
 		}
 
 		class NonFocusableDatePicker : UIDatePicker
