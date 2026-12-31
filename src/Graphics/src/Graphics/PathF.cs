@@ -2094,17 +2094,15 @@ namespace Microsoft.Maui.Graphics
 
 		private void FlattenCubicSegment(int index, double flatness, List<PointF> curvePoints, List<PointF> flattenedPoints)
 		{
-			int i, k;
+			int i;
 			var numberOfPoints = 1;
-			var vectors = new Vector2[4];
 
 			double rCurve = 0;
 
 			for (i = index + 1; i <= index + 2; i++)
 			{
-				vectors[0] = (GetPointAsVector(curvePoints, i - 1) + GetPointAsVector(curvePoints, i + 1)) * 0.5f - GetPointAsVector(curvePoints, i);
-
-				double r = vectors[0].Length();
+				var deviation = (GetPointAsVector(curvePoints, i - 1) + GetPointAsVector(curvePoints, i + 1)) * 0.5f - GetPointAsVector(curvePoints, i);
+				double r = deviation.Length();
 
 				if (r > rCurve)
 					rCurve = r;
@@ -2121,26 +2119,14 @@ namespace Microsoft.Maui.Graphics
 			if (numberOfPoints > 1000)
 				numberOfPoints = 1000;
 
-			var d = 1.0f / numberOfPoints;
-
-			vectors[0] = GetPointAsVector(curvePoints, index);
-			for (i = 1; i <= 3; i++)
+			// Evaluate each sample independently to avoid accumulating rounding error.
+			for (i = 1; i < numberOfPoints; i++)
 			{
-				vectors[i] = DeCasteljau(curvePoints, index, i * d);
-				flattenedPoints.Add(new Point(vectors[i].X, vectors[i].Y));
+				var point = DeCasteljau(curvePoints, index, (float)i / numberOfPoints);
+				flattenedPoints.Add(new Point(point.X, point.Y));
 			}
 
-			for (i = 1; i <= 3; i++)
-				for (k = 0; k <= (3 - i); k++)
-					vectors[k] = vectors[k + 1] - vectors[k];
-
-			for (i = 4; i <= numberOfPoints; i++)
-			{
-				for (k = 1; k <= 3; k++)
-					vectors[k] += vectors[k - 1];
-
-				flattenedPoints.Add(new Point(vectors[3].X, vectors[3].Y));
-			}
+			flattenedPoints.Add(curvePoints[index + 3]);
 		}
 
 		private Vector2 DeCasteljau(List<PointF> curvePoints, int index, float t)
