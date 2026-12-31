@@ -7,7 +7,7 @@ namespace Microsoft.Maui.Handlers
 {
 	internal sealed class WebViewCookieReconciler
 	{
-		readonly Dictionary<Cookie, Cookie> _synced = new(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<Cookie, (Cookie Baseline, bool PreserveHttpOnly)> _synced = new(ReferenceEqualityComparer.Instance);
 		WeakReference<CookieContainer>? _container;
 
 		public void Sync<TStore>(CookieContainer container, Uri uri, List<Cookie>? nativeCookies, TStore store,
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Handlers
 			// (not its absence, or its original expiry elapsing) requests native deletion.
 			var allCookies = container.GetAllCookies();
 			var liveCookies = new HashSet<Cookie>(allCookies, ReferenceEqualityComparer.Instance);
-			foreach (var (managed, baseline) in _synced)
+			foreach (var (managed, (baseline, _)) in _synced)
 			{
 				if (!managed.Expired && liveCookies.Contains(managed))
 					continue;
@@ -49,8 +49,11 @@ namespace Microsoft.Maui.Handlers
 			foreach (Cookie managed in container.GetCookies(uri))
 			{
 				var native = nativeCookies is null ? null : Find(nativeCookies, managed, StringComparison.Ordinal);
-				_synced.TryGetValue(managed, out var baseline);
-				var changed = baseline is null || !SameContent(managed, baseline);
+				var tracked = _synced.TryGetValue(managed, out var entry);
+				var baseline = entry.Baseline;
+				bool preserveHttpOnly = !tracked || managed.HttpOnly != baseline.HttpOnly
+					? managed.HttpOnly : entry.PreserveHttpOnly;
+				var changed = !tracked || !SameContent(managed, baseline);
 				if (changed)
 				{
 					if (native is null || !SameContent(managed, native))
@@ -66,8 +69,14 @@ namespace Microsoft.Maui.Handlers
 
 					managed.Value = native.Value;
 					managed.Expires = native.Expires;
-					managed.HttpOnly = native.HttpOnly;
+					managed.HttpOnly = preserveHttpOnly || native.HttpOnly;
 					managed.Secure = native.Secure;
+					if (preserveHttpOnly && !native.HttpOnly)
+					{
+						var renewed = Copy(native);
+						renewed.HttpOnly = true;
+						store.Write(renewed);
+					}
 				}
 				else if (nativeCookies is not null && completeSnapshot)
 				{
@@ -80,8 +89,8 @@ namespace Microsoft.Maui.Handlers
 					store.Write(managed);
 				}
 
-				if (baseline is null || !SameContent(managed, baseline))
-					_synced[managed] = Copy(managed);
+				if (changed || !SameContent(managed, baseline))
+					_synced[managed] = (Copy(managed), preserveHttpOnly);
 			}
 
 			if (nativeCookies is null)
@@ -109,7 +118,7 @@ namespace Microsoft.Maui.Handlers
 
 					container.Add(uri, cookie);
 					if (Find(container.GetAllCookies(), native, StringComparison.Ordinal) is { } imported)
-						_synced[imported] = Copy(imported);
+						_synced[imported] = (Copy(imported), false);
 				}
 				catch (CookieException)
 				{

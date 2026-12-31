@@ -183,6 +183,24 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void WebsiteRenewalPreservesAppConfiguredHttpOnly()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("token", "initial", "/") { HttpOnly = true });
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			state.Sync(jar, uri, new List<Cookie> { new("token", "initial", "/", uri.Host) { HttpOnly = true } }, store);
+
+			state.Sync(jar, uri, new List<Cookie> { Create("renewed", uri.Host) }, store);
+
+			var written = Assert.Single(store.Writes);
+			Assert.Equal("renewed", written.Value);
+			Assert.True(written.HttpOnly);
+			Assert.True(Assert.Single(jar.GetCookies(uri)).HttpOnly);
+		}
+
+		[Fact]
 		public void AndroidCookieHeaderPreservesCommaInPathAndFollowingAttributes()
 		{
 			var uri = new Uri("https://example.com/account,settings/profile");
