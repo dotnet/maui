@@ -6,9 +6,9 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.AspNetCore.Components.WebView;
-using Microsoft.Maui.Controls;
 using Microsoft.AspNetCore.Components.WebView.Maui;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.MauiBlazorWebView.DeviceTests.Components;
@@ -22,8 +22,21 @@ public partial class BlazorWebViewTests
 	[Fact]
 	public async Task NativeCallbacksDoNotRetainRemovedBlazorWebView()
 	{
-		var references = await CreateAndRemoveNativeBlazorWebViews();
-		await AssertionExtensions.WaitForGC(references);
+		EnsureHandlerCreated(additionalCreationActions: builder => builder.Services.AddMauiBlazorWebView());
+
+		var references = new List<WeakReference>();
+		var schemeHandlers = new List<IWKUrlSchemeHandler>();
+		for (int i = 0; i < 3; i++)
+		{
+			var (removedReferences, schemeHandler) =
+				await InvokeOnMainThreadAsync<(WeakReference[], IWKUrlSchemeHandler)>(CreateAndRemoveNativeBlazorWebView);
+			references.AddRange(removedReferences);
+			schemeHandlers.Add(schemeHandler);
+		}
+
+		await AssertionExtensions.WaitForGC(references.ToArray());
+		// WebKit owns these callbacks. Verify they do not root the removed views even when still alive.
+		GC.KeepAlive(schemeHandlers);
 	}
 
 	[Fact]
@@ -48,22 +61,7 @@ public partial class BlazorWebViewTests
 			await WebViewHelpers.WaitForControlDiv(platformView, controlValueToWaitFor: "0");
 		});
 
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> CreateAndRemoveNativeBlazorWebViews()
-	{
-		EnsureHandlerCreated(additionalCreationActions: builder => builder.Services.AddMauiBlazorWebView());
-
-		var references = new List<WeakReference>();
-		for (int i = 0; i < 3; i++)
-		{
-			references.AddRange(await InvokeOnMainThreadAsync(CreateAndRemoveNativeBlazorWebView));
-		}
-
-		return references.ToArray();
-	}
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> CreateAndRemoveNativeBlazorWebView()
+	async Task<(WeakReference[] References, IWKUrlSchemeHandler SchemeHandler)> CreateAndRemoveNativeBlazorWebView()
 	{
 		var testObjects = CreateNativeBlazorWebViewTestObjects();
 
@@ -76,7 +74,7 @@ public partial class BlazorWebViewTests
 			return Task.CompletedTask;
 		});
 
-		return testObjects.ReleaseReferences();
+		return (testObjects.ReleaseReferences(), testObjects.SchemeHandler);
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -110,9 +108,10 @@ public partial class BlazorWebViewTests
 		BlazorWebView? _blazorWebView = blazorWebView;
 		BlazorWebViewHandler? _handler = handler;
 		WKWebView? _platformWebView = platformWebView;
-		IWKUrlSchemeHandler? _schemeHandler = schemeHandler;
 		ContentView? _container = container;
 		ContentViewHandler? _containerHandler = containerHandler;
+
+		public IWKUrlSchemeHandler SchemeHandler { get; } = schemeHandler;
 
 		public WKWebView PlatformWebView =>
 			_platformWebView ?? throw new InvalidOperationException("The platform WebView was released.");
@@ -130,7 +129,6 @@ public partial class BlazorWebViewTests
 				new(_blazorWebView ?? throw new InvalidOperationException("The BlazorWebView was released.")),
 				new(_handler ?? throw new InvalidOperationException("The BlazorWebView handler was released.")),
 				new(_platformWebView ?? throw new InvalidOperationException("The platform WebView was released.")),
-				new(_schemeHandler ?? throw new InvalidOperationException("The URL scheme handler was released.")),
 				new(_container ?? throw new InvalidOperationException("The ContentView was released.")),
 				new(_containerHandler ?? throw new InvalidOperationException("The ContentView handler was released.")),
 			};
@@ -138,7 +136,6 @@ public partial class BlazorWebViewTests
 			_blazorWebView = null;
 			_handler = null;
 			_platformWebView = null;
-			_schemeHandler = null;
 			_container = null;
 			_containerHandler = null;
 			return references;
