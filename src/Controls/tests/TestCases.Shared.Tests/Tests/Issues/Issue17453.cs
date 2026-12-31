@@ -28,10 +28,10 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.EnterText("RtlEntry", "Simple Text");
 
 			// Set focus
-			App.TapCoordinates(rtlEntryRect.X, rtlEntryRect.Y);
+			App.TapElementCoordinates(rtlEntryRect.X, rtlEntryRect.Y);
 
 			// Tap on the entry but not on the clear button
-			App.TapCoordinates(rtlEntryRect.CenterX(), rtlEntryRect.CenterY());
+			App.TapElementCoordinates(rtlEntryRect.CenterX(), rtlEntryRect.CenterY());
 
 			rtlEntryText = App.WaitForElement("RtlEntry").GetText();
 
@@ -54,12 +54,12 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			var rtlEntryRect = App.WaitForElement("RtlEntry").GetRect();
 
 			// Set focus
-			App.TapCoordinates(rtlEntryRect.CenterX(), rtlEntryRect.CenterY());
+			App.TapElementCoordinates(rtlEntryRect.CenterX(), rtlEntryRect.CenterY());
 
 			App.WaitForElement("RtlEntry");
 			// Tap Clear Button
 			var margin = 10;
-			App.TapCoordinates(rtlEntryRect.X + margin, rtlEntryRect.CenterY());
+			App.TapElementCoordinates(rtlEntryRect.X + margin, rtlEntryRect.CenterY());
 
 			rtlEntryText = App.WaitForElement("RtlEntry").GetText();
 
@@ -81,7 +81,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			var entryRect = App.WaitForElement("EntryWithMargin").GetRect();
 
 			// Set focus
-			App.TapCoordinates(entryRect.CenterX(), entryRect.CenterY());
+			App.TapElementCoordinates(entryRect.CenterX(), entryRect.CenterY());
 
 			App.WaitForElement("EntryWithMargin");
 
@@ -92,7 +92,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			}
 #endif
 			// Tap Clear Button
-			App.TapCoordinates(entryRect.X + entryRect.Width - 17, entryRect.CenterY());
+			App.TapElementCoordinates(entryRect.X + entryRect.Width - 17, entryRect.CenterY());
 
 			entryText = App.WaitForElement("EntryWithMargin").GetText();
 
