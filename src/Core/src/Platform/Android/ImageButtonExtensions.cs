@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Platform
 		public static void UpdatePadding(this ShapeableImageView platformButton, IImageButton imageButton)
 		{
 			var padding = platformButton.Context!.ToPixels(imageButton.Padding);
-			var (strokeWidth, _) = imageButton.GetStrokeMetrics(platformButton, true);
+			var (strokeWidth, _, _) = imageButton.GetStrokeProperties(platformButton.Context!, true);
 			int additionalPadding = strokeWidth;
 			padding = new Thickness(padding.Left + additionalPadding, padding.Top + additionalPadding, padding.Right + additionalPadding, padding.Bottom + additionalPadding);
 
@@ -49,29 +49,33 @@ namespace Microsoft.Maui.Platform
 
 				platformView.StrokeWidth = width;
 
-				platformView.ShapeAppearanceModel = radius.ApplyTo(platformView.ShapeAppearanceModel);
+				platformView.ShapeAppearanceModel =
+					platformView.ShapeAppearanceModel
+						.ToBuilder()
+						.SetTopLeftCorner(CornerFamily.Rounded, radius)
+						.SetTopRightCorner(CornerFamily.Rounded, radius)
+						.SetBottomLeftCorner(CornerFamily.Rounded, radius)
+						.SetBottomRightCorner(CornerFamily.Rounded, radius)
+						.Build();
 			}
 		}
 
-		public static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button) =>
-			platformView.UpdateButtonBackground(button, button.Background);
-
-		internal static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button, Paint? background)
+		public static void UpdateButtonBackground(this ShapeableImageView platformView, IImageButton button)
 		{
 			platformView.UpdateMauiRippleDrawableBackground(
-				background ?? new SolidPaint(Colors.Transparent), // transparent to force some background
+				button.Background ?? new SolidPaint(Colors.Transparent), // transparent to force some background
 				button,
-				beforeSet: static view =>
+				beforeSet: () =>
 				{
 					// We have a background, so we need to remove the things that were set on the
 					// platform view as they are now in the drawable.
 
-					view.StrokeColor = null;
+					platformView.StrokeColor = null;
 
-					view.StrokeWidth = 0;
+					platformView.StrokeWidth = 0;
 
-					view.ShapeAppearanceModel =
-						view.ShapeAppearanceModel
+					platformView.ShapeAppearanceModel =
+						platformView.ShapeAppearanceModel
 							.ToBuilder()
 							.SetAllCornerSizes(0)
 							.Build();
