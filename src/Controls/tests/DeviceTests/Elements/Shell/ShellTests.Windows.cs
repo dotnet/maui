@@ -501,6 +501,15 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
 			{
 				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				// The page can load before the native tab has applied its nested menu items.
+				await AssertEventually(() =>
+					tabBar.Handler?.PlatformView is MauiNavigationView { IsLoaded: true } navigationView &&
+					GetNavigationViewItems(navigationView).Any(item =>
+						item.IsLoaded && IsNavigationViewItemFor(item, tab) &&
+						item.MenuItemsSource is IEnumerable<NavigationViewItemViewModel> contents &&
+						contents.Any(content => content.Data == second)),
+					message: "The native tab did not load the second ShellContent.");
+
 				tab.CurrentItem = second;
 				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
 				Assert.True(firstPage.IsPlatformEnabled);
