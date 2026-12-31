@@ -4735,6 +4735,256 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(mauiItemsView, finalFocused);
 			});
 		}
+
+		[Theory(DisplayName = "CollectionView2 does not take focus back when its items change right after focus leaves")]
+		[InlineData("ClearSource")]
+		[InlineData("ReplaceSource")]
+		[InlineData("ReplaceTemplate")]
+		[InlineData("Reset")]
+		public async Task CollectionView2DoesNotTakeFocusBackWhenItemsChange(string change)
+		{
+			SetupBuilderCollectionView2();
+
+			var data = new ResettableCollection { "Item 1", "Item 2", "Item 3" };
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = data
+			};
+
+			var button = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { button, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var mauiItemsView = (MauiItemsView)collectionView.Handler.PlatformView;
+				var platformButton = button.ToPlatform();
+
+				await AssertEventually(
+					() => mauiItemsView.IsTabStop && mauiItemsView.ItemsRepeaterControl?.TryGetElement(0) is not null,
+					timeout: 5000);
+
+				var container = (UI.Xaml.Controls.ItemContainer)mauiItemsView.ItemsRepeaterControl.TryGetElement(0);
+				var gotFocus = false;
+				container.GotFocus += (_, _) => gotFocus = true;
+				container.Focus(FocusState.Keyboard);
+				await AssertEventually(() => gotFocus, message: "The item did not receive focus");
+
+				// Change the items in the same turn, before WinUI raises LostFocus for the item.
+				platformButton.Focus(FocusState.Keyboard);
+				switch (change)
+				{
+					case "ClearSource":
+						collectionView.ItemsSource = null;
+						break;
+					case "ReplaceSource":
+						collectionView.ItemsSource = new ObservableCollection<string> { "Item A", "Item B", "Item C" };
+						break;
+					case "ReplaceTemplate":
+						collectionView.ItemTemplate = new Controls.DataTemplate(() => new Label());
+						break;
+					case "Reset":
+						data.Reset();
+						break;
+				}
+
+				// Give a queued focus request the chance to run.
+				await Task.Delay(200);
+
+				Assert.Same(platformButton, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot));
+			});
+		}
+
+		[Theory(DisplayName = "CollectionView2 can receive focus again after its items changed while it had focus")]
+		[InlineData("ReplaceSource", true)]
+		[InlineData("ReplaceSource", false)]
+		[InlineData("ReplaceTemplate", true)]
+		[InlineData("ReplaceTemplate", false)]
+		[InlineData("Reset", true)]
+		[InlineData("Reset", false)]
+		public async Task CollectionView2CanReceiveFocusAgainAfterItemsChange(string change, bool leaveFirst)
+		{
+			SetupBuilderCollectionView2();
+
+			var data = new ResettableCollection { "Item 1", "Item 2", "Item 3" };
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = data
+			};
+
+			var button = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { button, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var mauiItemsView = (MauiItemsView)collectionView.Handler.PlatformView;
+				var platformButton = button.ToPlatform();
+
+				UI.Xaml.Controls.ItemContainer FirstContainer() =>
+					mauiItemsView.ItemsRepeaterControl?.TryGetElement(0) as UI.Xaml.Controls.ItemContainer;
+				bool HasFocus(object element) =>
+					ReferenceEquals(element, UI.Xaml.Input.FocusManager.GetFocusedElement(mauiItemsView.XamlRoot));
+
+				await AssertEventually(() => mauiItemsView.IsTabStop && FirstContainer() is not null, timeout: 5000);
+
+				FirstContainer().Focus(FocusState.Keyboard);
+				await AssertEventually(() => HasFocus(FirstContainer()), message: "The item did not receive focus");
+				await Task.Delay(100);
+
+				if (leaveFirst)
+				{
+					platformButton.Focus(FocusState.Keyboard);
+				}
+
+				switch (change)
+				{
+					case "ReplaceSource":
+						collectionView.ItemsSource = new ObservableCollection<string> { "Item A", "Item B", "Item C" };
+						break;
+					case "ReplaceTemplate":
+						collectionView.ItemTemplate = new Controls.DataTemplate(() => new Label());
+						break;
+					case "Reset":
+						data.Reset();
+						break;
+				}
+
+				await Task.Delay(200);
+				platformButton.Focus(FocusState.Keyboard);
+				await Task.Delay(100);
+				Assert.True(HasFocus(platformButton));
+
+				await AssertEventually(() => FirstContainer() is { IsLoaded: true }, message: "The items were not realized again");
+				// The list may pass focus on to the item that had it last.
+				FirstContainer().Focus(FocusState.Keyboard);
+				await AssertEventually(() => HasFocusWithin(mauiItemsView), message: "The list did not receive focus again");
+			});
+		}
+
+		[Fact(DisplayName = "CollectionView2 can be entered with the keyboard right after its items changed")]
+		public async Task CollectionView2CanBeEnteredRightAfterItemsChange()
+		{
+			SetupBuilderCollectionView2();
+
+			var collectionView = new CollectionView
+			{
+				ItemTemplate = new Controls.DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = new ObservableCollection<string> { "Item 1", "Item 2", "Item 3" }
+			};
+
+			var button = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { button, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var mauiItemsView = (MauiItemsView)collectionView.Handler.PlatformView;
+
+				UI.Xaml.Controls.ItemContainer FirstContainer() =>
+					mauiItemsView.ItemsRepeaterControl?.TryGetElement(0) as UI.Xaml.Controls.ItemContainer;
+
+				await AssertEventually(() => mauiItemsView.IsTabStop && FirstContainer() is not null, timeout: 5000);
+
+				FirstContainer().Focus(FocusState.Keyboard);
+				await AssertEventually(() => HasFocusWithin(mauiItemsView), message: "The item did not receive focus");
+				await Task.Delay(100);
+
+				// LostFocus is raised asynchronously, so the list has not seen it yet when the user moves focus back.
+				button.ToPlatform().Focus(FocusState.Keyboard);
+				collectionView.ItemsSource = new ObservableCollection<string> { "Item A", "Item B", "Item C" };
+				Assert.False(HasFocusWithin(mauiItemsView));
+
+				UI.Xaml.Input.FocusManager.TryMoveFocus(
+					UI.Xaml.Input.FocusNavigationDirection.Down,
+					new UI.Xaml.Input.FindNextElementOptions { SearchRoot = layout.ToPlatform() });
+
+				await AssertEventually(() => HasFocusWithin(mauiItemsView), message: "The user could not move focus into the list");
+			});
+		}
+
+		[Fact(DisplayName = "CollectionView2 header can receive programmatic focus immediately after a row is removed")]
+		public async Task CollectionView2HeaderCanReceiveProgrammaticFocusAfterRemovingFocusedRow()
+		{
+			SetupBuilderCollectionView2();
+
+			const int focusedRowIndex = 1;
+			var data = new ObservableCollection<string> { "Item 1", "Item 2" };
+			var header = new Button { Text = "Header" };
+			var collectionView = new CollectionView
+			{
+				Header = header,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 }),
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = data
+			};
+
+			var sibling = new Button { Text = "Before" };
+			var layout = new VerticalStackLayout { sibling, collectionView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var itemsView = (MauiItemsView)collectionView.Handler.PlatformView;
+
+				await AssertEventually(() => itemsView.IsTabStop &&
+					header.Handler?.PlatformView is FrameworkElement { IsLoaded: true } &&
+					itemsView.ItemsRepeaterControl?.TryGetElement(focusedRowIndex) is UI.Xaml.Controls.ItemContainer { IsLoaded: true });
+
+				var repeater = itemsView.ItemsRepeaterControl;
+				var row = (UI.Xaml.Controls.ItemContainer)repeater.TryGetElement(focusedRowIndex);
+				var platformHeader = header.ToPlatform();
+				var platformSibling = sibling.ToPlatform();
+				object FocusedElement() => UI.Xaml.Input.FocusManager.GetFocusedElement(itemsView.XamlRoot);
+
+				platformSibling.Focus(FocusState.Keyboard);
+				Assert.Same(platformSibling, FocusedElement());
+
+				var gotRowFocus = false;
+				void OnGotFocus(object sender, RoutedEventArgs args) => gotRowFocus |= ReferenceEquals(row, FocusedElement());
+
+				itemsView.GotFocus += OnGotFocus;
+				try
+				{
+					row.Focus(FocusState.Keyboard);
+					await AssertEventually(() => gotRowFocus);
+				}
+				finally
+				{
+					itemsView.GotFocus -= OnGotFocus;
+				}
+
+				// Do not yield: the row's LostFocus is still pending when the header requests focus.
+				Assert.True(platformSibling.Focus(FocusState.Keyboard));
+				Assert.Same(platformSibling, FocusedElement());
+				data.RemoveAt(focusedRowIndex);
+				Assert.Equal(-1, repeater.GetElementIndex(row));
+				Assert.Same(platformSibling, FocusedElement());
+
+				Assert.True(platformHeader.Focus(FocusState.Programmatic));
+				Assert.Same(platformHeader, FocusedElement());
+			});
+		}
+
+		static bool HasFocusWithin(FrameworkElement element)
+		{
+			var current = UI.Xaml.Input.FocusManager.GetFocusedElement(element.XamlRoot) as DependencyObject;
+			while (current is not null && !ReferenceEquals(current, element))
+			{
+				current = UI.Xaml.Media.VisualTreeHelper.GetParent(current);
+			}
+
+			return current is not null;
+		}
+
+		class ResettableCollection : ObservableCollection<string>
+		{
+			public void Reset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
 		class Subscriber
 		{
 			public void OnCollectionChanged(object sender, NotifyCollectionChangedEventArgs e) { }

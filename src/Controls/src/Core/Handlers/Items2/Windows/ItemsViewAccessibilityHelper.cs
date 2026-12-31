@@ -21,6 +21,10 @@ sealed class ItemsViewAccessibilityHelper
     // Used to restore focus to the exact item the user left, not just the selected item.
     int _lastFocusedIndex = -1;
 
+    // The container that holds keyboard focus according to the GotFocus and LostFocus events. WinUI
+    // raises LostFocus asynchronously, so for a short time this can still be set after focus has left.
+    ItemContainer? _focusedContainer;
+
     // Cancelled and replaced every time a new focus request is queued, and cancelled on
     // cleanup, so a dispatcher callback (or a Loaded handler it registers) can tell it has
     // been superseded/cancelled and avoid focusing a stale container.
@@ -48,11 +52,32 @@ sealed class ItemsViewAccessibilityHelper
         _attached = true;
         _itemsView.GettingFocus += OnGettingFocus;
         _itemsView.GotFocus += OnItemsViewGotFocus;
+        _itemsView.LostFocus += OnItemsViewLostFocus;
     }
 
     void OnGettingFocus(UIElement sender, GettingFocusEventArgs args)
     {
-        if (_redirectingFocus || args.InputDevice != FocusInputDeviceKind.Keyboard)
+        if (_redirectingFocus)
+        {
+            return;
+        }
+
+        if (IsStaleFocusMove(args))
+        {
+            TryCancel(args);
+
+            // The pending LostFocus normally clears this. Do not depend on it: a container that has left
+            // the visual tree might not raise it here, and the list must stay reachable.
+            var staleContainer = _focusedContainer;
+            _itemsView.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (ReferenceEquals(_focusedContainer, staleContainer))
+                    _focusedContainer = null;
+            });
+            return;
+        }
+
+        if (args.InputDevice != FocusInputDeviceKind.Keyboard)
         {
             return;
         }
@@ -156,6 +181,20 @@ sealed class ItemsViewAccessibilityHelper
         _itemsView.ContainerPrepared += OnContainerPrepared;
     }
 
+    // When the ItemsRepeater clears the container it last saw focused, it moves focus to another item.
+    // If focus has already left the list but LostFocus is still pending, that pulls focus back in.
+    // It happens during a collection change, when bringing an item into view throws because the
+    // repeater does not allow a layout. Its move targets an item container, not the interactive
+    // content inside one, and has no direction, unlike Tab or arrow keys.
+    bool IsStaleFocusMove(GettingFocusEventArgs args) =>
+        _focusedContainer is not null &&
+        args.Direction == FocusNavigationDirection.None &&
+        args.NewFocusedElement is ItemContainer target &&
+        _itemsView.ItemsRepeaterControl is ItemsRepeater repeater &&
+        ReferenceEquals(VisualTreeHelper.GetParent(target), repeater) &&
+        repeater.GetElementIndex(_focusedContainer) < 0 &&
+        !(args.OldFocusedElement is DependencyObject oldElement && IsDescendantOf(oldElement, _itemsView));
+
     void CancelPendingContainerPreparedCore()
     {
         if (_pendingContainerPrepared is not null)
@@ -183,6 +222,7 @@ sealed class ItemsViewAccessibilityHelper
                 var index = repeater.GetElementIndex(container);
                 if (index >= 0)
                     _lastFocusedIndex = index;
+                _focusedContainer = container;
                 return;
             }
 
@@ -192,6 +232,8 @@ sealed class ItemsViewAccessibilityHelper
             }
         }
     }
+
+    void OnItemsViewLostFocus(object sender, RoutedEventArgs e) => _focusedContainer = null;
 
     /// <summary>
     /// Attempts to cancel the GettingFocus event. Returns false (without throwing) if the
@@ -343,6 +385,8 @@ sealed class ItemsViewAccessibilityHelper
             _attached = false;
             _itemsView.GettingFocus -= OnGettingFocus;
             _itemsView.GotFocus -= OnItemsViewGotFocus;
+            _itemsView.LostFocus -= OnItemsViewLostFocus;
+            _focusedContainer = null;
         }
     }
 }
