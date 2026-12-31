@@ -10,7 +10,8 @@ namespace Microsoft.Maui.Handlers
 		readonly Dictionary<Cookie, Cookie> _synced = new(ReferenceEqualityComparer.Instance);
 		WeakReference<CookieContainer>? _container;
 
-		public void Sync<TStore>(CookieContainer container, Uri uri, List<Cookie>? nativeCookies, TStore store, bool completeSnapshot = true)
+		public void Sync<TStore>(CookieContainer container, Uri uri, List<Cookie>? nativeCookies, TStore store,
+			bool completeSnapshot = true, bool reseedWithoutSnapshot = false)
 			where TStore : IStore
 		{
 			if (_container is null || !_container.TryGetTarget(out var previous) || !ReferenceEquals(container, previous))
@@ -73,6 +74,10 @@ namespace Microsoft.Maui.Handlers
 					managed.Expired = true;
 					_synced.Remove(managed);
 					continue;
+				}
+				else if (nativeCookies is null && reseedWithoutSnapshot)
+				{
+					store.Write(managed);
 				}
 
 				if (baseline is null || !SameContent(managed, baseline))

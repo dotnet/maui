@@ -274,6 +274,23 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void SourceLoadReseedsUnchangedAppCookieWhenMetadataIsUnavailable()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("token", "managed", "/"));
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			state.Sync(jar, uri, null, store, reseedWithoutSnapshot: true);
+			store.Writes.Clear();
+
+			state.Sync(jar, uri, null, store, reseedWithoutSnapshot: true);
+			state.Sync(jar, uri, null, store);
+
+			Assert.Equal("managed", Assert.Single(store.Writes).Value);
+		}
+
+		[Fact]
 		public void OversizedNativeCookieDoesNotAbortOtherImports()
 		{
 			var uri = new Uri("https://example.com/");

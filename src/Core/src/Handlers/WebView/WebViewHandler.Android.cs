@@ -215,11 +215,14 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		protected internal bool NavigatingCanceled(string? url)
+			=> NavigatingCanceled(url, isSourceLoad: false);
+
+		internal bool NavigatingCanceled(string? url, bool isSourceLoad)
 		{
 			if (VirtualView == null || string.IsNullOrWhiteSpace(url))
 				return true;
 
-			SyncPlatformCookies(url);
+			SyncPlatformCookies(url, isSourceLoad);
 			bool cancel = VirtualView.Navigating(CurrentNavigationEvent, url);
 
 			// if the user disconnects from the handler we want to exit
@@ -246,7 +249,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal void SyncPlatformCookiesToVirtualView(string url) => SyncPlatformCookies(url);
 
-		void SyncPlatformCookies(string url)
+		void SyncPlatformCookies(string url, bool isSourceLoad = false)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -292,7 +295,7 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot);
+			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot, isSourceLoad);
 		}
 
 		readonly struct AndroidCookieStore(WebViewHandler handler, CookieManager manager) : WebViewCookieReconciler.IStore
