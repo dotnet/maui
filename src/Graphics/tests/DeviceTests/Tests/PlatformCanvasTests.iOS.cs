@@ -84,6 +84,35 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void ResetStateClearsNativeDashPatternAfterUnwindingSaves()
+	{
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		var actual = new byte[40 * 20 * 4];
+		var expected = new byte[actual.Length];
+		using var context = new CGBitmapContext(actual, 40, 20, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var expectedContext = new CGBitmapContext(expected, 40, 20, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var canvas = new PlatformCanvas(() => colorSpace) { Context = context };
+		using var expectedCanvas = new PlatformCanvas(() => colorSpace) { Context = expectedContext };
+		var pattern = new float[] { 4, 4 };
+		canvas.StrokeDashPattern = expectedCanvas.StrokeDashPattern = pattern;
+		canvas.StrokeDashOffset = expectedCanvas.StrokeDashOffset = 0;
+		canvas.DrawLine(0, 4, 40, 4);
+		expectedCanvas.DrawLine(0, 4, 40, 4);
+		canvas.SaveState();
+		canvas.StrokeDashPattern = expectedCanvas.StrokeDashPattern = null;
+		canvas.DrawLine(0, 10, 40, 10);
+		expectedCanvas.DrawLine(0, 10, 40, 10);
+
+		canvas.ResetState();
+		canvas.StrokeDashPattern = null;
+		canvas.DrawLine(0, 16, 40, 16);
+
+		expectedCanvas.DrawLine(0, 16, 40, 16);
+		Assert.Contains(expected, value => value > 0);
+		Assert.Equal(expected, actual);
+	}
+
+	[Fact]
 	public void ReplacingContextUnwindsOnlyTheOutgoingCanvasSaves()
 	{
 		using var colorSpace = CGColorSpace.CreateDeviceRGB();

@@ -1319,7 +1319,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			base.SaveState();
 		}
 
-		public override void ResetState() => base.ResetState();
+		public override void ResetState()
+		{
+			base.ResetState();
+			InvalidateStrokeDashPattern();
+		}
 
 		public override bool RestoreState() => base.RestoreState();
 
