@@ -1,0 +1,174 @@
+#if NET
+using System;
+using System.Collections.Generic;
+using System.Net;
+
+namespace Microsoft.Maui.Handlers
+{
+	internal sealed class WebViewCookieReconciler
+	{
+		readonly Dictionary<Cookie, Cookie> _synced = new(ReferenceEqualityComparer.Instance);
+		WeakReference<CookieContainer>? _container;
+
+		public void Sync<TStore>(CookieContainer container, Uri uri, List<Cookie>? nativeCookies, TStore store, bool completeSnapshot = true)
+			where TStore : IStore
+		{
+			if (_container is null || !_container.TryGetTarget(out var previous) || !ReferenceEquals(container, previous))
+			{
+				_synced.Clear();
+				_container = new(container);
+			}
+
+			// CookieContainer can evict a live entry. Only expiry of the tracked object
+			// (not its absence, or its original expiry elapsing) requests native deletion.
+			var allCookies = container.GetAllCookies();
+			var liveCookies = new HashSet<Cookie>(allCookies, ReferenceEqualityComparer.Instance);
+			foreach (var (managed, baseline) in _synced)
+			{
+				if (!managed.Expired && liveCookies.Contains(managed))
+					continue;
+
+				if (managed.Expired && managed.Expires != baseline.Expires &&
+					Find(allCookies, baseline, StringComparison.Ordinal) is null)
+				{
+					store.Delete(baseline);
+					if (nativeCookies is not null)
+					{
+						for (int i = nativeCookies.Count - 1; i >= 0; i--)
+						{
+							if (Matches(nativeCookies[i], baseline, StringComparison.Ordinal))
+								nativeCookies.RemoveAt(i);
+						}
+					}
+				}
+
+				_synced.Remove(managed);
+			}
+
+			foreach (Cookie managed in container.GetCookies(uri))
+			{
+				var native = nativeCookies is null ? null : Find(nativeCookies, managed, StringComparison.Ordinal);
+				_synced.TryGetValue(managed, out var baseline);
+				var changed = baseline is null || !SameContent(managed, baseline);
+				if (changed)
+				{
+					if (native is null || !SameContent(managed, native))
+						store.Write(managed);
+				}
+				else if (native is not null)
+				{
+					if (native.Value.Length > container.MaxCookieSize)
+					{
+						store.LogRejectedCookie();
+						continue;
+					}
+
+					managed.Value = native.Value;
+					managed.Expires = native.Expires;
+					managed.HttpOnly = native.HttpOnly;
+					managed.Secure = native.Secure;
+				}
+				else if (nativeCookies is not null && completeSnapshot)
+				{
+					managed.Expired = true;
+					_synced.Remove(managed);
+					continue;
+				}
+
+				if (baseline is null || !SameContent(managed, baseline))
+					_synced[managed] = Copy(managed);
+			}
+
+			if (nativeCookies is null)
+				return;
+
+			foreach (var native in nativeCookies)
+			{
+				// The managed collection can collapse native case and domain variants.
+				// Prefer a host-only cookie when both variants arrive together.
+				bool isDomainCookie = native.Domain.Length > 0 && native.Domain[0] == '.';
+				if ((isDomainCookie && HasHostCookie(nativeCookies, native)) ||
+					HasManagedCollision(container.GetAllCookies(), native))
+					continue;
+
+				try
+				{
+					var cookie = new Cookie(native.Name, native.Value, native.Path)
+					{
+						HttpOnly = native.HttpOnly,
+						Secure = native.Secure,
+						Expires = native.Expires,
+					};
+					if (isDomainCookie)
+						cookie.Domain = native.Domain;
+
+					container.Add(uri, cookie);
+					if (Find(container.GetAllCookies(), native, StringComparison.Ordinal) is { } imported)
+						_synced[imported] = Copy(imported);
+				}
+				catch (CookieException)
+				{
+					store.LogRejectedCookie();
+				}
+			}
+		}
+
+		static Cookie? Find(IEnumerable<Cookie> cookies, Cookie identity, StringComparison nameComparison)
+		{
+			foreach (var cookie in cookies)
+			{
+				if (!cookie.Expired && Matches(cookie, identity, nameComparison))
+					return cookie;
+			}
+
+			return null;
+		}
+
+		static bool HasHostCookie(List<Cookie> cookies, Cookie domainCookie)
+		{
+			foreach (var cookie in cookies)
+			{
+				if (cookie.Domain.Length > 0 && cookie.Domain[0] != '.' &&
+					WebViewCookieSyncState.MatchesIdentity(cookie, domainCookie.Domain, domainCookie.Path, domainCookie.Name, StringComparison.OrdinalIgnoreCase))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool HasManagedCollision(CookieCollection cookies, Cookie native)
+		{
+			foreach (Cookie cookie in cookies)
+			{
+				if (!cookie.Expired &&
+					WebViewCookieSyncState.MatchesIdentity(cookie, native.Domain, native.Path, native.Name, StringComparison.OrdinalIgnoreCase))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool Matches(Cookie cookie, Cookie identity, StringComparison nameComparison) =>
+			string.Equals(cookie.Name, identity.Name, nameComparison) && cookie.Path == identity.Path &&
+			string.Equals(cookie.Domain, identity.Domain, StringComparison.OrdinalIgnoreCase);
+
+		static bool SameContent(Cookie left, Cookie right) =>
+			WebViewCookieSyncState.HasSameContent(left, right.Value, right.Expires) &&
+			left.HttpOnly == right.HttpOnly && left.Secure == right.Secure;
+
+		static Cookie Copy(Cookie cookie) => new(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
+		{
+			HttpOnly = cookie.HttpOnly,
+			Secure = cookie.Secure,
+			Expires = cookie.Expires,
+		};
+
+		internal interface IStore
+		{
+			void Write(Cookie cookie);
+			void Delete(Cookie cookie);
+			void LogRejectedCookie();
+		}
+	}
+}
+#endif

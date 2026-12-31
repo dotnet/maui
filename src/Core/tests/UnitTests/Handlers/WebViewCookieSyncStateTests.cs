@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using Microsoft.Maui.Handlers;
 using Xunit;
@@ -138,6 +139,163 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal(CookieSyncResult.Keep, state.ResolveContainerCookie(cookie, existsOnPlatform: true));
 			Assert.True(state.ShouldPushToPlatform(cookie, platformValue: "renewed"));
 			Assert.True(state.WasSynced(cookie.Domain, cookie.Path, cookie.Name));
+		}
+
+		[Fact]
+		public void ImportsSecureScopedCookiesWithoutRewritingNativeCookies()
+		{
+			var jar = new CookieContainer();
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			var native = new List<Cookie>
+			{
+				Create("collision", ".example.com"),
+				Create("root", "example.com"),
+				new("wider", "domain", "/", ".example.com"),
+				new("token", "account", "/account", "example.com") { Secure = true, Expires = DateTime.UtcNow.AddDays(1) },
+			};
+			var uri = new Uri("https://example.com/account/settings");
+
+			state.Sync(jar, uri, native, store);
+			state.Sync(jar, uri, native, store);
+
+			Assert.Empty(store.Writes);
+			Assert.Contains(jar.GetCookies(new Uri("https://example.com/account/profile")), c => c.Value == "account");
+			Assert.DoesNotContain(jar.GetCookies(new Uri("http://example.com/account/profile")), c => c.Value == "account");
+			var subdomain = Assert.Single(jar.GetCookies(new Uri("https://child.example.com/account/profile")));
+			Assert.Equal("domain", subdomain.Value);
+			Assert.Contains(jar.GetAllCookies(), c => c.Value == "root" && c.Domain == "example.com" && c.Path == "/");
+			Assert.DoesNotContain(jar.GetAllCookies(), c => c.Value == "collision");
+		}
+
+		[Fact]
+		public void AppFlagsAreWrittenEvenWhenTheNativeValueMatches()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("token", "same", "/") { HttpOnly = true });
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+
+			state.Sync(jar, uri, new List<Cookie> { Create("same", "example.com") }, store);
+
+			Assert.True(Assert.Single(store.Writes).HttpOnly);
+		}
+
+		[Fact]
+		public void CaseVariantDoesNotOverwriteTheManagedCookie()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("Token", "managed", "/"));
+			var store = new RecordingStore();
+
+			new WebViewCookieReconciler().Sync(jar, uri, new List<Cookie> { Create("website", "example.com") }, store);
+
+			var managed = Assert.Single(jar.GetCookies(uri));
+			Assert.Equal("Token", managed.Name);
+			Assert.Equal("managed", managed.Value);
+		}
+
+		[Fact]
+		public void ContainerEvictionDoesNotDeleteNativeCookie()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer(2, 1, 16);
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			var root = Create("root", "example.com");
+
+			state.Sync(jar, uri, new List<Cookie> { root }, store);
+			jar.Add(uri, new Cookie("evicts", "root", "/"));
+			Assert.Null(jar.GetCookies(uri)[root.Name]);
+			state.Sync(jar, uri, new List<Cookie> { root }, store);
+
+			Assert.Empty(store.Deletes);
+		}
+
+		[Fact]
+		public void ExplicitExpiryDeletesOnlyTheOriginalNativeIdentity()
+		{
+			var uri = new Uri("https://example.com/account/settings");
+			var jar = new CookieContainer();
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			var root = Create("root", "example.com");
+			var scoped = Create("scoped", "example.com", "/account");
+
+			state.Sync(jar, uri, new List<Cookie> { root, scoped }, store);
+			var managed = Assert.Single(jar.GetCookies(uri), cookie => cookie.Path == "/account");
+			managed.Expired = true;
+			state.Sync(jar, new Uri("https://example.com/account/nested/page"), new List<Cookie> { scoped, root }, store);
+
+			Assert.Equal("/account", Assert.Single(store.Deletes).Path);
+			Assert.Equal("root", Assert.Single(jar.GetCookies(uri)).Value);
+		}
+
+		[Theory]
+		[InlineData("Token", true)]
+		[InlineData("token", false)]
+		public void ExplicitExpiryDeletesOnlyWhenTheExactNameIsNotReplaced(string replacementName, bool deletesOriginal)
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			var original = Create("original", uri.Host);
+
+			state.Sync(jar, uri, new List<Cookie> { original }, store);
+			Assert.Single(jar.GetCookies(uri)).Expired = true;
+			jar.Add(uri, new Cookie(replacementName, "replacement", "/"));
+			state.Sync(jar, uri, new List<Cookie> { original }, store);
+
+			if (deletesOriginal)
+				Assert.Equal("token", Assert.Single(store.Deletes).Name);
+			else
+				Assert.Empty(store.Deletes);
+			Assert.Equal(replacementName, Assert.Single(store.Writes).Name);
+			Assert.Equal("replacement", Assert.Single(jar.GetCookies(uri)).Value);
+		}
+
+		[Fact]
+		public void UnavailableMetadataDoesNotExpireOrRewriteAnUnchangedAppCookie()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("token", "managed", "/"));
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+
+			state.Sync(jar, uri, null, store);
+			state.Sync(jar, uri, null, store);
+
+			Assert.Equal("managed", Assert.Single(jar.GetCookies(uri)).Value);
+			Assert.Single(store.Writes);
+		}
+
+		[Fact]
+		public void OversizedNativeCookieDoesNotAbortOtherImports()
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer(2, 2, 8);
+			var store = new RecordingStore();
+			var oversized = new Cookie("large", "oversized", "/", "example.com");
+
+			new WebViewCookieReconciler().Sync(jar, uri, new List<Cookie> { oversized, Create("ok", "example.com") }, store);
+
+			Assert.Equal(1, store.RejectedCount);
+			Assert.Equal("ok", Assert.Single(jar.GetCookies(uri)).Value);
+		}
+
+		sealed class RecordingStore : WebViewCookieReconciler.IStore
+		{
+			public List<Cookie> Writes { get; } = new();
+			public List<Cookie> Deletes { get; } = new();
+			public int RejectedCount { get; private set; }
+
+			public void Write(Cookie cookie) => Writes.Add(cookie);
+			public void Delete(Cookie cookie) => Deletes.Add(cookie);
+			public void LogRejectedCookie() => RejectedCount++;
 		}
 	}
 }
