@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls
 			this.SetBinding(AutomationIdProperty, static (MenuItem item) => item.AutomationId, BindingMode.OneWay, source: menuItem);
 		}
 
+		~MenuShellItem() => _menuItemPropertyChangedProxy.Unsubscribe();
+
 		protected override void OnParentSet()
 		{
 			base.OnParentSet();
@@ -50,7 +52,6 @@ namespace Microsoft.Maui.Controls
 			MenuItem.Parent = this;
 			Shell.SetFlyoutItemIsVisible(this, Shell.GetFlyoutItemIsVisible(MenuItem));
 			SyncMenuItemTemplate();
-			TrackWeakEventProxy(_menuItemPropertyChangedProxy);
 			_menuItemPropertyChangedProxy.Subscribe(MenuItem, _onMenuItemPropertyChanged);
 		}
 
