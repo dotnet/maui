@@ -19,17 +19,17 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly ImageConverter _imageConverter = new ImageConverter();
 		static readonly ConditionalWeakTable<AppBarButton, NativeIconBadgeState> s_nativeIconBadgeStates = new();
-		List<ToolbarItem> _visibleToolbarItems = new();
+		static readonly RoutedEventHandler s_onNativeIconButtonLoaded = OnNativeIconButtonLoaded;
 
 		NavigationRootManager? NavigationRootManager =>
 			MauiContext?.GetNavigationRootManager();
 
 		partial void OnHandlerChanging(IElementHandler oldHandler, IElementHandler newHandler)
 		{
-			if (newHandler is null || !ReferenceEquals(oldHandler?.PlatformView, newHandler.PlatformView))
+			if (newHandler == null)
 			{
-				StopTrackingToolbarItems(OnToolbarItemPropertyChanged);
-				_visibleToolbarItems.Clear();
+				foreach (var item in ToolbarItems)
+					item.PropertyChanged -= OnToolbarItemPropertyChanged;
 			}
 		}
 
@@ -47,10 +47,9 @@ namespace Microsoft.Maui.Controls
 			commandBar.PrimaryCommands.Clear();
 			commandBar.SecondaryCommands.Clear();
 
-			_visibleToolbarItems = GetVisibleToolbarItems(OnToolbarItemPropertyChanged);
+			List<ToolbarItem> toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
 
-			var groups = new ToolbarItemGroupTracker();
-			foreach (ToolbarItem item in _visibleToolbarItems)
+			foreach (ToolbarItem item in toolbarItems)
 			{
 				var button = new AppBarButton();
 				button.SetBinding(AppBarButton.LabelProperty, "Text");
@@ -72,32 +71,18 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					if (groups.StartsNewGroup(item.Group))
-					{
-						commandBar.SecondaryCommands.Add(new AppBarSeparator());
-					}
-
 					commandBar.SecondaryCommands.Add(button);
 				}
+
+				item.PropertyChanged -= OnToolbarItemPropertyChanged;
+				item.PropertyChanged += OnToolbarItemPropertyChanged;
 			}
 
-			SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+			SetDefaultLabelPosition(commandBar, toolbarItems);
 		}
 
 		internal void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is ToolbarItem itemToRefresh &&
-				(e.PropertyName == nameof(ToolbarItem.IsVisible) ||
-					(e.PropertyName == nameof(ToolbarItem.Group) &&
-						itemToRefresh is { IsVisible: true, Order: ToolbarItemOrder.Secondary })))
-			{
-				RefreshToolbarItems(itemToRefresh);
-				return;
-			}
-
-			if (sender is not ToolbarItem { IsVisible: true })
-				return;
-
 			if (Handler?.PlatformView is not MauiToolbar wh)
 				return;
 
@@ -128,13 +113,15 @@ namespace Microsoft.Maui.Controls
 					UpdateToolbarItemIcon(button, item, commandBar);
 				}
 
-				SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+				var toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
+				SetDefaultLabelPosition(commandBar, toolbarItems);
 				return;
 			}
 
 			if (e.PropertyName == nameof(ToolbarItem.Text))
 			{
-				SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+				var toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
+				SetDefaultLabelPosition(commandBar, toolbarItems);
 			}
 		}
 
@@ -179,9 +166,6 @@ namespace Microsoft.Maui.Controls
 		static void UpdateToolbarItemBadge(AppBarButton button, ToolbarItem item)
 		{
 			Microsoft.UI.Xaml.UIElement? content = button.Content as Microsoft.UI.Xaml.UIElement;
-			if (content is null && item.IconImageSource.IsNullOrEmpty())
-				content = new TextBlock { Text = item.Text ?? string.Empty };
-
 			if (content is null)
 			{
 				UpdateNativeIconBadge(button, item);
@@ -220,7 +204,7 @@ namespace Microsoft.Maui.Controls
 
 			var state = s_nativeIconBadgeStates.GetValue(button, static button =>
 			{
-				button.Loaded += OnNativeIconButtonLoaded;
+				button.Loaded += s_onNativeIconButtonLoaded;
 				return new NativeIconBadgeState();
 			});
 
@@ -271,14 +255,14 @@ namespace Microsoft.Maui.Controls
 
 		static void RemoveNativeIconBadge(AppBarButton button)
 		{
-			if (s_nativeIconBadgeStates.TryGetValue(button, out var state) &&
-				state.Host is not null)
-			{
+			if (!s_nativeIconBadgeStates.Remove(button, out var state))
+				return;
+
+			button.Loaded -= s_onNativeIconButtonLoaded;
+
 #pragma warning disable RS0030 // AppBarButton template Grid, not a MauiPanel
-				state.Host.Children.Remove(state.Badge);
+			state.Host?.Children.Remove(state.Badge);
 #pragma warning restore RS0030
-				state.Host = null;
-			}
 		}
 
 		private static AppBarButton? FindToolbarItemButton(CommandBar commandBar, ToolbarItem item)
@@ -345,7 +329,6 @@ namespace Microsoft.Maui.Controls
 			{
 				HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
 				VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top,
-				Margin = new Microsoft.UI.Xaml.Thickness(0, -4, -4, 0),
 			};
 
 			public WGrid? Host { get; set; }

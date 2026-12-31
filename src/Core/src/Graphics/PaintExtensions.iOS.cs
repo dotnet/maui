@@ -85,7 +85,9 @@ namespace Microsoft.Maui.Graphics
 			{
 				ContentsGravity = CALayer.GravityResizeAspectFill,
 				Frame = frame,
+#pragma warning disable CA1416 // TODO: 'CAGradientLayerType.Radial' is only supported on: 'ios' 12.0 and later
 				LayerType = CAGradientLayerType.Radial,
+#pragma warning restore CA1416
 				StartPoint = new CGPoint(center.X, center.Y),
 				EndPoint = GetRadialGradientPaintEndPoint(center, radius),
 				CornerRadius = (float)radius
@@ -143,11 +145,13 @@ namespace Microsoft.Maui.Graphics
 			{
 				int itemCount = gradientStops.Count;
 				int index = 0;
+				float step = 1.0f / itemCount;
+
 				NSNumber[] locations = new NSNumber[itemCount];
 
 				foreach (var gradientStop in gradientStops)
 				{
-					float location = GetImplicitGradientStopLocation(index, itemCount);
+					float location = step * index;
 					bool setLocation = !gradientStops.Any(gt => gt.Offset > location);
 
 					if (gradientStop.Offset == 0 && setLocation)
@@ -161,8 +165,6 @@ namespace Microsoft.Maui.Graphics
 				return locations;
 			}
 		}
-
-		internal static float GetImplicitGradientStopLocation(int index, int stopCount) => (1f / stopCount) * index;
 
 		static CGColor[] GetCAGradientLayerColors(List<PaintGradientStop> gradientStops)
 		{

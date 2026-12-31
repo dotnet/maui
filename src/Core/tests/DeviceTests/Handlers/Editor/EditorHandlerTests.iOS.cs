@@ -1,5 +1,4 @@
-﻿using System.Linq;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
@@ -8,31 +7,12 @@ using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
-		[Fact]
-		public Task RemovingNativeBorderKeepsTheEditorSystemBackground() => InvokeOnMainThreadAsync(() =>
-		{
-			var editor = new BorderlessEditorStub { StrokeThickness = 0 };
-			var handler = CreateHandler<EditorHandler>(editor);
-			handler.PlatformArrange(new Rect(0, 0, 100, 50));
-			var layer = handler.PlatformView.Layer.Sublayers.OfType<MauiCALayer>()
-				.Single(layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName);
-			layer.LayoutSublayers();
-
-			using var renderer = new UIGraphicsImageRenderer(layer.Bounds.Size, new UIGraphicsImageRendererFormat { Scale = 1 });
-			using var bitmap = renderer.CreateImage(context => layer.DrawInContext(context.CGContext));
-			bitmap.AssertColorAtCenter(Platform.ColorExtensions.BackgroundColor);
-		});
-
-		sealed class BorderlessEditorStub : EditorStub, IEditor
-		{
-			public double? StrokeThickness { get; set; }
-		}
-
 #if IOS
 		[Fact(DisplayName = "Placeholder Size is the same as control")]
 		public async Task PlaceholderFontHasTheSameSize()
@@ -384,13 +364,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			int completedCount = 0;
 			editor.Completed += (_, _) => completedCount++;
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(editor, async (handler) =>
 			{
-				var handler = CreateHandler(editor);
-				TapDoneOnInputAccessoryView(handler.PlatformView);
-			});
+				await AssertEventually(() => handler.PlatformView.IsLoaded());
+				Assert.True(handler.PlatformView.BecomeFirstResponder());
+				await AssertEventually(() => handler.PlatformView.IsFirstResponder);
 
-			Assert.Equal(1, completedCount);
+				TapDoneOnInputAccessoryView(handler.PlatformView);
+
+				await AssertEventually(() => !handler.PlatformView.IsFirstResponder);
+				Assert.Equal(1, completedCount);
+			});
 		}
 #endif
 	}
