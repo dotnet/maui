@@ -171,9 +171,20 @@ namespace Microsoft.Maui.Platform
 			_approvedIndependentUrl = null;
 			if (ReferenceEquals(((IElementHandler)_handler).PlatformView, this))
 			{
-				_handler.BeginNavigation();
+				var navigationVersion = _handler.BeginNavigation();
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 				_handler.RequestHeaders?.BeginOtherNavigation();
+				if (_decidingNavigationVersion is not null)
+				{
+					// Return the obsolete policy decision before asking Chromium to replace its load.
+					Post(() =>
+					{
+						if (this.IsAlive() && ReferenceEquals(((IElementHandler)_handler).PlatformView, this) &&
+							_handler.NavigationVersion == navigationVersion)
+							LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
+					});
+					return;
+				}
 			}
 			else
 			{
