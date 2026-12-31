@@ -26,20 +26,3 @@ If the issue's intended release is unclear, ask a maintainer before selecting a
 base. Respect an explicitly assigned release branch and applicable
 [Copilot instructions](.github/copilot-instructions.md) and
 [path-specific instructions](.github/instructions).
-
-# Before / after visual evidence
-
-Every pull request description must contain the template's **Before / After
-Visual Comparison** section, showing the same reproduction before and after the
-change. Prefer videos recorded on a simulator, emulator or device; use
-screenshots only when a video is not possible. Pull requests without this
-comparison will not be accepted.
-
-Agents must actually run the scenario and capture this evidence themselves.
-Never fabricate, reuse or describe media you did not capture, and never claim
-the issue was reproduced or fixed without it. If you cannot run the affected
-platform, say so in the PR and leave it for a human to supply the comparison;
-do not mark the PR ready until the evidence is present. There are no
-exceptions and "N/A" is not accepted; for a change without UI, capture the
-observable before and after behavior (app, terminal, build or test output). See
-[.github/CONTRIBUTING.md](.github/CONTRIBUTING.md#before--after-visual-evidence-required).

@@ -125,7 +125,11 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             platformView.OnPresentedChanged -= OnFlyoutPresentedChanged;
-            platformView.DrawerSlide -= OnDrawerSlide;
+            if (platformView.IsAlive())
+            {
+                platformView.DrawerSlide -= OnDrawerSlide;
+                platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
+            }
 
             RemoveScrimDrawable();
 
@@ -143,9 +147,6 @@ namespace Microsoft.Maui.Controls.Handlers
             // Clean up pending fragment transaction
             _pendingFragment?.Dispose();
             _pendingFragment = null;
-
-            // Clean up ViewAttachedToWindow listener
-            platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
 
             // Clean up window insets and navigation root
             if (_navigationRoot is CoordinatorLayout cl)
@@ -451,25 +452,20 @@ namespace Microsoft.Maui.Controls.Handlers
 
         public static void MapFlyoutBackdrop(ShellHandler handler, Shell shell)
         {
-            if (handler.MauiDrawerLayout is null)
-            {
-                return;
-            }
-
             handler._scrimBrush = shell.FlyoutBackdrop;
             handler.UpdateScrim(handler._scrimBrush);
         }
 
         void UpdateScrim(Brush backdrop)
         {
-            if (MauiDrawerLayout is null)
+            if (((IElementHandler)this).PlatformView is not MauiDrawerLayout drawer || !drawer.IsAlive())
             {
                 return;
             }
 
             if (_currentBehavior == FlyoutBehavior.Locked)
             {
-                MauiDrawerLayout.SetScrimColor(Colors.Transparent.ToPlatform());
+                drawer.SetScrimColor(Colors.Transparent.ToPlatform());
                 RemoveScrimDrawable();
                 return;
             }
@@ -483,12 +479,12 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     unchecked
                     {
-                        MauiDrawerLayout.SetScrimColor((int)DefaultScrimColor);
+                        drawer.SetScrimColor((int)DefaultScrimColor);
                     }
                 }
                 else
                 {
-                    MauiDrawerLayout.SetScrimColor(backdropColor.ToPlatform());
+                    drawer.SetScrimColor(backdropColor.ToPlatform());
                 }
             }
             else if (backdrop is not null && backdrop != Brush.Default && backdrop != Brush.Transparent)
@@ -496,7 +492,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 // Gradient or other non-solid brush: disable built-in scrim and use Foreground drawable.
                 // The Foreground draws on top of ALL children (including AppBarLayout/Toolbar),
                 // matching ShellFlyoutRenderer's DrawChild + Paint approach.
-                MauiDrawerLayout.SetScrimColor(Colors.Transparent.ToPlatform());
+                drawer.SetScrimColor(Colors.Transparent.ToPlatform());
                 SetScrimDrawable(backdrop);
             }
             else
@@ -505,7 +501,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 RemoveScrimDrawable();
                 unchecked
                 {
-                    MauiDrawerLayout.SetScrimColor((int)DefaultScrimColor);
+                    drawer.SetScrimColor((int)DefaultScrimColor);
                 }
             }
         }

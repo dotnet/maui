@@ -63,15 +63,28 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			// WKWebView.Reload() doesn't work properly with LoadHtmlString.
-			if (platformWebView is IWebViewDelegate webViewDelegate && IsHtmlSource(webView.Source))
-				webView.Source!.Load(webViewDelegate);
+			// Check if we have a source and platformWebView implements IWebViewDelegate
+			if (webView.Source != null && platformWebView is IWebViewDelegate webViewDelegate)
+			{
+				// If the source is an HTML source, we need to reload from the source
+				// since WKWebView.Reload() doesn't work properly with LoadHtmlString
+				var sourceType = webView.Source.GetType().Name;
+				if (string.Equals(sourceType, "HtmlWebViewSource", StringComparison.Ordinal))
+				{
+					// For HTML sources, always reload from the source
+					webView.Source.Load(webViewDelegate);
+				}
+				else
+				{
+					// For URL sources, use the standard reload
+					platformWebView.Reload();
+				}
+			}
 			else
+			{
 				platformWebView.Reload();
+			}
 		}
-
-		internal static bool IsHtmlSource(IWebViewSource? source) =>
-			string.Equals(source?.GetType().Name, "HtmlWebViewSource", StringComparison.Ordinal);
 
 		internal static void UpdateCanGoBackForward(this WKWebView platformWebView, IWebView webView)
 		{

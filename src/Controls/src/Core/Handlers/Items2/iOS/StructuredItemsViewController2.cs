@@ -206,14 +206,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal override CGRect LayoutEmptyView()
 		{
 			var emptyViewFrame = base.LayoutEmptyView();
-
-			// Only the footer this controller binds is tagged, so without a footer there's nothing to find.
-			// The search would go through every visible cell, and this runs on every layout pass.
-			if (ItemsView is not { } itemsView || (itemsView.Footer is null && itemsView.FooterTemplate is null))
-			{
-				return emptyViewFrame;
-			}
-
 			var footerView = CollectionView.ViewWithTag(FooterTag);
 
 			if (footerView is not null)
