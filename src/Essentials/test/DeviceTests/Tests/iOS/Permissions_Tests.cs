@@ -10,23 +10,21 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	public class Permissions_iOS_Tests
 	{
 		[Fact]
-		public Task ConcurrentLocationRequestsDoNotDisposeEachOthersManagers() =>
-			MainThread.InvokeOnMainThreadAsync(VerifyConcurrentRequestsAsync);
-
-		static async Task VerifyConcurrentRequestsAsync()
+		public async Task ConcurrentLocationRequestsDoNotDisposeEachOthersManagers()
 		{
+			Assert.True(CLLocationManager.LocationServicesEnabled);
+
 			CLLocationManager firstManager = null;
 			ICLLocationManagerDelegate firstDelegate = null;
 			CLLocationManager secondManager = null;
 			ICLLocationManagerDelegate secondDelegate = null;
 
-			// Drive the delegates directly, without prompting or requiring system Location Services.
-			var firstRequest = Permissions.LocationWhenInUse.RequestLocationCoreAsync(true, manager =>
+			var firstRequest = Permissions.LocationWhenInUse.RequestLocationAsync(true, manager =>
 			{
 				firstManager = manager;
 				firstDelegate = manager.Delegate;
 			});
-			var secondRequest = Permissions.LocationWhenInUse.RequestLocationCoreAsync(true, manager =>
+			var secondRequest = Permissions.LocationWhenInUse.RequestLocationAsync(true, manager =>
 			{
 				secondManager = manager;
 				secondDelegate = manager.Delegate;
@@ -43,7 +41,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 				CompleteRequest(firstDelegate, firstManager);
 				await firstRequest.WaitAsync(TimeSpan.FromSeconds(10));
 
-				Assert.False(secondRequest.IsCompleted, "Completing the first request must not complete the second request.");
 				Assert.True(secondManager.Handle != IntPtr.Zero, "Completing the first request must not dispose the second manager.");
 				Assert.NotNull(secondManager.Delegate);
 

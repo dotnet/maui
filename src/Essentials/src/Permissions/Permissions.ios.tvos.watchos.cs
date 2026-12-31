@@ -172,11 +172,6 @@ namespace Microsoft.Maui.ApplicationModel
 				if (!CLLocationManager.LocationServicesEnabled)
 					return Task.FromResult(PermissionStatus.Disabled);
 
-				return RequestLocationCoreAsync(whenInUse, invokeRequest);
-			}
-
-			internal static Task<PermissionStatus> RequestLocationCoreAsync(bool whenInUse, Action<CLLocationManager> invokeRequest)
-			{
 				var locationManager = new CLLocationManager();
 				var previousState = locationManager.GetAuthorizationStatus();
 
