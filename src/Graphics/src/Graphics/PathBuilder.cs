@@ -27,7 +27,6 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		private readonly Stack<string> _commandStack = new Stack<string>();
-		private bool _closeWhenDone;
 		private char _lastCommand = '~';
 		private PointF? _lastCurveControlPoint;
 		private PointF? _lastMoveTo;
@@ -128,7 +127,6 @@ namespace Microsoft.Maui.Graphics
 				_path = null;
 				_commandStack.Clear();
 				_relativePoint = new PointF(0, 0);
-				_closeWhenDone = false;
 
 #if DEBUG_PATH
 				System.Diagnostics.Debug.WriteLine(aPathString);
@@ -218,13 +216,6 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
-				if (_path != null && !_path.Closed)
-				{
-					if (_closeWhenDone)
-					{
-						_path.Close();
-					}
-				}
 			}
 			catch (Exception exc)
 			{
@@ -393,14 +384,6 @@ namespace Microsoft.Maui.Graphics
 
 		private void MoveTo(bool isRelative)
 		{
-			if (_path.SubPathCount == 1)
-			{
-				if (_path.FirstPoint.Equals(_path.LastPoint))
-				{
-					_closeWhenDone = true;
-				}
-			}
-
 			var xOffset = NextValue;
 			var yOffset = NextValue;
 			var point = NewPoint(xOffset, yOffset, isRelative, true);
