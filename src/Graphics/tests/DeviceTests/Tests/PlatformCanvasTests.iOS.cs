@@ -55,6 +55,35 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void PictureResetRestoresCallerGradient()
+	{
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		var actual = new byte[40 * 20 * 4];
+		var expected = new byte[actual.Length];
+		using var context = new CGBitmapContext(actual, 40, 20, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var expectedContext = new CGBitmapContext(expected, 40, 20, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var canvas = new PlatformCanvas(() => colorSpace) { Context = context, FillColor = Colors.Green };
+		using var expectedCanvas = new PlatformCanvas(() => colorSpace) { Context = expectedContext };
+		var gradient = new LinearGradientPaint(
+			[new PaintGradientStop(0, Colors.Red), new PaintGradientStop(1, Colors.Blue)],
+			new Point(0, 0), new Point(1, 0));
+		var bounds = new RectF(0, 0, 40, 20);
+		canvas.SetFillPaint(gradient, bounds);
+		using var recording = new PictureCanvas(0, 0, 40, 20);
+		recording.FillColor = Colors.Black;
+		recording.ResetState();
+		recording.FillRectangle(0, 0, 20, 20);
+
+		recording.Picture.Draw(canvas);
+		canvas.FillRectangle(20, 0, 20, 20);
+
+		expectedCanvas.SetFillPaint(gradient, bounds);
+		expectedCanvas.FillRectangle(0, 0, 40, 20);
+		Assert.Contains(expected, value => value > 0);
+		Assert.Equal(expected, actual);
+	}
+
+	[Fact]
 	public void ReplacingContextUnwindsOnlyTheOutgoingCanvasSaves()
 	{
 		using var colorSpace = CGColorSpace.CreateDeviceRGB();
