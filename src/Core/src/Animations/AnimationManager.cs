@@ -1,21 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
-using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Animations
 {
 	/// <inheritdoc/>
 	public class AnimationManager : IAnimationManager, IDisposable
 	{
-		const int IndexedAnimationThreshold = 16;
-
-		readonly List<Animation?> _animations = new();
-		Dictionary<Animation, int>? _animationIndices;
-		Animation[]? _animationSnapshot;
+		readonly List<Animation> _animations = new();
 		long _lastUpdate;
-		long _gcInteraction;
 		bool _disposedValue;
-		bool _hasCustomAnimationType;
 
 		/// <summary>
 		/// Instantiate a new <see cref="AnimationManager"/> object.
@@ -48,128 +41,29 @@ namespace Microsoft.Maui.Animations
 				return;
 			}
 
-			// Index only types with known identity equality; subclasses may change equality while registered.
-			if (!_hasCustomAnimationType && animation.GetType() != typeof(Animation) && animation.GetType() != typeof(LerpingAnimation))
-			{
-				if (_animationIndices is not null)
-					CompactAnimations();
-				_animationIndices = null;
-				_hasCustomAnimationType = true;
-			}
-
-			if (_hasCustomAnimationType || (_animationIndices is null && _animations.Count < IndexedAnimationThreshold))
-			{
-				if (!_animations.Contains(animation))
-				{
-					_animations.Add(animation);
-					_animationSnapshot = null;
-				}
-			}
-			else
-				AddIndexedAnimation(animation);
+			if (!_animations.Contains(animation))
+				_animations.Add(animation);
 			if (!Ticker.IsRunning && AutoStartTicker)
 				Start();
-		}
-
-		void AddIndexedAnimation(Animation animation)
-		{
-			if (_animationIndices is null)
-			{
-				_animationIndices = new Dictionary<Animation, int>(ReferenceEqualityComparer.Instance);
-				for (int i = 0; i < _animations.Count; i++)
-					_animationIndices.Add(_animations[i]!, i);
-			}
-
-			// Bound tombstones even when callers repeatedly add/remove without ticking.
-			if (_animations.Count > IndexedAnimationThreshold && _animations.Count / 2 > _animationIndices.Count)
-				CompactAnimations();
-
-			if (_animationIndices.TryAdd(animation, _animations.Count))
-			{
-				_animations.Add(animation);
-				_animationSnapshot = null;
-			}
 		}
 
 		/// <inheritdoc/>
 		public void Remove(Animation animation)
 		{
-			RemoveAnimation(animation);
+			_animations.TryRemove(animation);
 
 			if (_animations.Count == 0)
 				End();
 		}
 
-		void RemoveAnimation(Animation animation)
-		{
-			if (_animationIndices is null)
-			{
-				if (_animations.Remove(animation))
-				{
-					_animationSnapshot = null;
-					if (_animations.Count == 0)
-						_hasCustomAnimationType = false;
-				}
-			}
-			else if (animation is not null && _animationIndices.Remove(animation, out int index))
-			{
-				// Keep insertion order without shifting every subsequent animation.
-				_animations[index] = null;
-				_animationSnapshot = null;
-				if (_animationIndices.Count == 0)
-					_animations.Clear();
-			}
-		}
-
-		void CompactAnimations()
-		{
-			int count = 0;
-			for (int i = 0; i < _animations.Count; i++)
-			{
-				if (_animations[i] is Animation animation)
-				{
-					if (count != i)
-					{
-						_animations[count] = animation;
-						_animationIndices![animation] = count;
-					}
-					count++;
-				}
-			}
-			_animations.RemoveRange(count, _animations.Count - count);
-		}
-
-		Animation[] GetAnimationSnapshot()
-		{
-			if (_animationSnapshot is not null)
-				return _animationSnapshot;
-
-			if (_animations.Count == 0)
-				return _animationSnapshot = Array.Empty<Animation>();
-
-			if (_animationIndices is not null && _animationIndices.Count != _animations.Count)
-				CompactAnimations();
-
-			// Snapshots remain immutable so callbacks (including nested ticks) can mutate the manager.
-			var snapshot = new Animation[_animations.Count];
-			for (int i = 0; i < snapshot.Length; i++)
-				snapshot[i] = _animations[i]!;
-			return _animationSnapshot = snapshot;
-		}
-
 		void Start()
 		{
 			_lastUpdate = GetCurrentTick();
-			if (_gcInteraction == 0)
-				_gcInteraction = InteractionGCRegion.BeginInteraction();
 			Ticker.Start();
 		}
 
-		void End()
-		{
+		void End() =>
 			Ticker?.Stop();
-			InteractionGCRegion.EndInteraction(ref _gcInteraction);
-		}
 
 		static long GetCurrentTick() =>
 			Environment.TickCount & int.MaxValue;
@@ -191,7 +85,7 @@ namespace Microsoft.Maui.Animations
 			var milliseconds = TimeSpan.FromMilliseconds(now - _lastUpdate).TotalMilliseconds;
 			_lastUpdate = now;
 
-			Animation[] animations = GetAnimationSnapshot();
+			Animation[] animations = [.._animations];
 
 			foreach (var animation in animations)
 			{
@@ -205,7 +99,7 @@ namespace Microsoft.Maui.Animations
 			{
 				if (animation.HasFinished)
 				{
-					RemoveAnimation(animation);
+					_animations.TryRemove(animation);
 					animation.RemoveFromParent();
 					return;
 				}
@@ -214,7 +108,7 @@ namespace Microsoft.Maui.Animations
 
 				if (animation.HasFinished)
 				{
-					RemoveAnimation(animation);
+					_animations.TryRemove(animation);
 					animation.RemoveFromParent();
 				}
 			}
@@ -231,10 +125,8 @@ namespace Microsoft.Maui.Animations
 
 				if (disposing)
 				{
-					Animation[] animations = GetAnimationSnapshot();
+					Animation[] animations = [.._animations];
 					_animations.Clear();
-					_animationIndices?.Clear();
-					_animationSnapshot = null;
 
 					foreach (var animation in animations)
 					{
@@ -258,7 +150,7 @@ namespace Microsoft.Maui.Animations
 
 		void ForceFinishAnimations()
 		{
-			Animation[] animations = GetAnimationSnapshot();
+			Animation[] animations = [.._animations];
 
 			foreach (var animation in animations)
 			{
@@ -270,7 +162,7 @@ namespace Microsoft.Maui.Animations
 			void ForceFinish(Animation animation)
 			{
 				animation.ForceFinish();
-				RemoveAnimation(animation);
+				_animations.TryRemove(animation);
 				animation.RemoveFromParent();
 			}
 		}

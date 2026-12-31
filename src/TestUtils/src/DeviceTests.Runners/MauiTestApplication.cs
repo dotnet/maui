@@ -105,8 +105,9 @@ class MauiTestApplication : Application
 	}
 
 #if WINDOWS
-	const uint GdiObjectSnapshotThreshold = 8000;
+	const uint GdiObjectReportThreshold = 8000;
 	static int _windowsDumpStarted;
+	static int _windowsResourcePressureReported;
 	static string? _windowsResourceDumpDirectory;
 
 	/// <summary>
@@ -118,18 +119,14 @@ class MauiTestApplication : Application
 	{
 		Console.Out.Flush();
 		Console.Error.Flush();
-		unsafe
-		{
-			// SAFETY: GetCurrentProcess returns a pseudo-handle that needs no lifetime management.
-			TerminateProcess(GetCurrentProcess(), unchecked((uint)exitCode));
-		}
+		TerminateProcess(GetCurrentProcess(), unchecked((uint)exitCode));
 		Environment.Exit(exitCode);
 	}
 
 	internal static void ConfigureWindowsResourceDiagnostics(string directory)
 	{
 		Volatile.Write(ref _windowsResourceDumpDirectory, directory);
-		Console.WriteLine($"Native resource diagnostics: process={Environment.ProcessId}, GDI snapshot threshold={GdiObjectSnapshotThreshold}.");
+		Console.WriteLine($"Native resource diagnostics: process={Environment.ProcessId}, GDI report threshold={GdiObjectReportThreshold}.");
 	}
 
 	internal static void CaptureWindowsTestFailureDump(string testName)
@@ -142,57 +139,38 @@ class MauiTestApplication : Application
 		WriteWindowsProcessDump(directory);
 	}
 
-	internal static void CaptureWindowsResourcePressureDump()
+	/// <summary>
+	/// Logs once when the process holds many GDI objects. This only logs: a self-dump suspends every other
+	/// thread, so it can deadlock a healthy run, and the frozen process cannot time the capture out.
+	/// </summary>
+	internal static void ReportWindowsResourcePressure()
 	{
-		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);
-		if (directory is null || Volatile.Read(ref _windowsDumpStarted) != 0)
+		if (Volatile.Read(ref _windowsResourceDumpDirectory) is null || Volatile.Read(ref _windowsResourcePressureReported) != 0)
 			return;
 
 		try
 		{
 			using var process = Process.GetCurrentProcess();
-			uint gdiObjects;
-			unsafe
-			{
-				// SAFETY: queries a counter for the current process handle, which the using declaration keeps open.
-				gdiObjects = GetGuiResources(process.Handle, 0);
-			}
+			var gdiObjects = GetGuiResources(process.Handle, 0);
 			var error = Marshal.GetLastPInvokeError();
 			if (gdiObjects == 0 && error != 0)
 				throw new Win32Exception(error);
-			if (gdiObjects >= GdiObjectSnapshotThreshold)
-			{
-				Console.Error.WriteLine($"Native resource pressure: process={process.Id}, GDI objects={gdiObjects}. Capturing an owned-process snapshot.");
-				WriteWindowsProcessDump(directory);
-			}
+			if (gdiObjects >= GdiObjectReportThreshold && Interlocked.Exchange(ref _windowsResourcePressureReported, 1) == 0)
+				Console.Error.WriteLine($"Native resource pressure: process={process.Id}, GDI objects={gdiObjects}.");
 		}
 		catch (Win32Exception exception)
 		{
-			Volatile.Write(ref _windowsResourceDumpDirectory, null);
+			Volatile.Write(ref _windowsResourcePressureReported, 1);
 			Console.Error.WriteLine($"Could not inspect native GDI resource usage: {exception}");
 		}
 	}
 
-	/// <summary>Captures a snapshot of a hung test even if an earlier failure already captured one.</summary>
-	internal static void CaptureWindowsHangDump(string testName)
+	static void WriteWindowsProcessDump(string directory)
 	{
-		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);
-		if (directory is null)
+		if (Interlocked.Exchange(ref _windowsDumpStarted, 1) != 0)
 			return;
 
-		Console.Error.WriteLine($"Native test hang: {testName}. Capturing an owned-process snapshot.");
-		WriteWindowsProcessDump(directory, "-hang");
-	}
-
-	static void WriteWindowsProcessDump(string directory) =>
-		WriteWindowsProcessDump(directory, string.Empty);
-
-	static void WriteWindowsProcessDump(string directory, string suffix)
-	{
-		if (suffix.Length == 0 && Interlocked.Exchange(ref _windowsDumpStarted, 1) != 0)
-			return;
-
-		var path = Path.Combine(directory, $"native-process-{Environment.ProcessId}{suffix}.dmp");
+		var path = Path.Combine(directory, $"native-process-{Environment.ProcessId}.dmp");
 		try
 		{
 			// DbgHelp must run off the faulting UI thread; never mark the exception handled.
@@ -204,15 +182,8 @@ class MauiTestApplication : Application
 				{
 					const MiniDumpType flags = MiniDumpType.WithFullMemory | MiniDumpType.WithHandleData |
 						MiniDumpType.WithFullMemoryInfo | MiniDumpType.WithThreadInfo;
-					bool written;
-					unsafe
-					{
-						// SAFETY: the process and file handles are owned by the enclosing using blocks, and the optional
-						// exception, user-stream and callback pointers are all null.
-						written = MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
-							IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-					}
-					if (!written)
+					if (!MiniDumpWriteDump(process.Handle, process.Id, dump.SafeFileHandle, flags,
+						IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
 					{
 						var error = Marshal.GetLastPInvokeError();
 						throw new Win32Exception(error, $"MiniDumpWriteDump failed with 0x{error:X8}.");
@@ -241,22 +212,22 @@ class MauiTestApplication : Application
 	[DllImport("dbghelp.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool MiniDumpWriteDump(IntPtr process, int processId,
+	static extern bool MiniDumpWriteDump(IntPtr process, int processId,
 		Microsoft.Win32.SafeHandles.SafeFileHandle file, MiniDumpType dumpType,
 		IntPtr exceptionParameters, IntPtr userStreams, IntPtr callback);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern uint GetGuiResources(IntPtr process, uint flags);
+	static extern uint GetGuiResources(IntPtr process, uint flags);
 
 	[DllImport("kernel32.dll")]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-	static unsafe extern IntPtr GetCurrentProcess();
+	static extern IntPtr GetCurrentProcess();
 
 	[DllImport("kernel32.dll", SetLastError = true)]
 	[DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 	[return: MarshalAs(UnmanagedType.Bool)]
-	static unsafe extern bool TerminateProcess(IntPtr process, uint exitCode);
+	static extern bool TerminateProcess(IntPtr process, uint exitCode);
 #endif
 
 #if MACCATALYST
@@ -265,21 +236,16 @@ class MauiTestApplication : Application
 	// complete reliably, so activate the app like 'open' (and XHarness) did.
 	static void ActivateCatalystApplication()
 	{
-		// SAFETY: NSApplication is a valid class, sharedApplication returns the process-lifetime singleton (or nil,
-		// which is checked), and both signatures match the selectors' Objective-C types.
-		unsafe
-		{
-			var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
-			if (application != IntPtr.Zero)
-				void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
-		}
+		var application = IntPtr_objc_msgSend(ObjCRuntime.Class.GetHandle("NSApplication"), ObjCRuntime.Selector.GetHandle("sharedApplication"));
+		if (application != IntPtr.Zero)
+			void_objc_msgSend_bool(application, ObjCRuntime.Selector.GetHandle("activateIgnoringOtherApps:"), true);
 	}
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
+	static extern IntPtr IntPtr_objc_msgSend(IntPtr receiver, IntPtr selector);
 
 	[System.Runtime.InteropServices.DllImport(ObjCRuntime.Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static unsafe extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
+	static extern void void_objc_msgSend_bool(IntPtr receiver, IntPtr selector, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool value);
 #endif
 
 #if IOS || MACCATALYST
