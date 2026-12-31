@@ -38,6 +38,8 @@ namespace Microsoft.Maui.Controls
 			remove => _invalidateGradientBrushRequested.Remove(value);
 		}
 
+		internal Delegate[] GetInvalidateGradientBrushRequestedInvocationList() => _invalidateGradientBrushRequested.GetInvocationList();
+
 		/// <summary>Bindable property for <see cref="GradientStops"/>.</summary>
 		[BindableProperty<GradientStopCollection>]
 		public static readonly BindableProperty GradientStopsProperty =
