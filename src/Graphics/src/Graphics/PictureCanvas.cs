@@ -262,7 +262,7 @@ namespace Microsoft.Maui.Graphics
 
 		public void ResetState()
 		{
-
+			_commands.Add(canvas => canvas.ResetState());
 		}
 
 		public void SetShadow(SizeF offset, float blur, Color color)
