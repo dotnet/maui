@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Handlers
 		internal readonly CommandMapper? _commandMapper;
 		internal IPropertyMapper _mapper;
 		ElementHandlerState _handlerState;
+		bool _isDisconnecting;
 
 		ElementHandlerState IElementHandlerStateExhibitor.State => _handlerState;
 
@@ -38,8 +39,6 @@ namespace Microsoft.Maui.Handlers
 
 		public IElement? VirtualView { get; private protected set; }
 
-		private protected virtual bool StopMappingOnAttachmentChange => false;
-
 		public virtual void SetMauiContext(IMauiContext mauiContext) =>
 			MauiContext = mauiContext;
 
@@ -52,10 +51,6 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var stopOnAttachmentChange = StopMappingOnAttachmentChange;
-			if (stopOnAttachmentChange)
-				PropertyMapperPassScope.CancelPassesFor(this);
-
 #if HANDLER_INSTRUMENTATION
 			using var setVirtualViewActivity = HandlerInstrumentation.Start("SetVirtualView", this, view);
 #endif
@@ -65,12 +60,6 @@ namespace Microsoft.Maui.Handlers
 			bool setupPlatformView = oldVirtualView == null;
 
 			VirtualView = view;
-
-			if (VirtualView is IControlsMapperRemappable remappable)
-			{
-				remappable.RemapForControls();
-			}
-
 			if (PlatformView is null)
 			{
 				_handlerState = ElementHandlerState.Connecting;
@@ -132,7 +121,6 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			var mappedPlatformView = PlatformView;
 #if HANDLER_INSTRUMENTATION
 			using (HandlerInstrumentation.Start("UpdateProperties", this, view))
 #endif
@@ -140,8 +128,7 @@ namespace Microsoft.Maui.Handlers
 				_mapper.UpdateProperties(this, VirtualView);
 			}
 
-			if (ReferenceEquals(VirtualView, view) && ReferenceEquals(PlatformView, mappedPlatformView))
-				_handlerState = ElementHandlerState.Connected;
+			_handlerState = ElementHandlerState.Connected;
 		}
 
 		public virtual void UpdateValue(string property)
@@ -172,37 +159,44 @@ namespace Microsoft.Maui.Handlers
 
 		private protected abstract void OnDisconnectHandler(object platformView);
 
-		void DisconnectHandler(object platformView)
+		void DisconnectHandler(object platformView, ViewExtensions.HandlerDisconnectTraversal? traversal)
 		{
 			OnDisconnectHandler(platformView);
 
-			// VirtualView has already been changed over to a new handler
-			if (VirtualView != null && VirtualView.Handler == this)
-				VirtualView.Handler = null;
+			var oldVirtualView = VirtualView;
+			// Do not clear the handler if the virtual view has already switched to a new one.
+			if (oldVirtualView?.Handler == this)
+				oldVirtualView.Handler = null;
 
 			VirtualView = null;
+
+			if (oldVirtualView is not null)
+				OnDisconnected(oldVirtualView, traversal);
 		}
 
 		void IElementHandler.DisconnectHandler()
 		{
+			if (_isDisconnecting)
+				return;
+
 			if (PlatformView != null && VirtualView != null)
 			{
-				if (StopMappingOnAttachmentChange)
-					PropertyMapperPassScope.CancelPassesFor(this);
+				var traversal = ViewExtensions.GetDisconnectTraversal(this, VirtualView);
+				_isDisconnecting = true;
+				try
+				{
+					// OnDisconnecting can invoke user code that disconnects the same handler.
+					// Keep the platform view available for mappings until the hook returns.
+					OnDisconnecting();
 
-				// Give derived handlers a chance to tear down state that needs the platform view
-				// while it is still reachable through the PlatformView property.
-				OnDisconnecting();
-
-				// We set the PlatformView to null so no one outside of this handler tries to access
-				// PlatformView. PlatformView access should be isolated to the instance passed into
-				// DisconnectHandler
-				var oldPlatformView = PlatformView;
-				PlatformView = null;
-				DisconnectHandler(oldPlatformView);
-				_handlerState = ElementHandlerState.Disconnected;
-				OnDisconnected(oldPlatformView);
-				return;
+					var oldPlatformView = PlatformView;
+					PlatformView = null;
+					DisconnectHandler(oldPlatformView, traversal);
+				}
+				finally
+				{
+					_isDisconnecting = false;
+				}
 			}
 
 			_handlerState = ElementHandlerState.Disconnected;
@@ -213,8 +207,8 @@ namespace Microsoft.Maui.Handlers
 		{
 		}
 
-		// Runs after teardown so native restoration callbacks can attach a new view.
-		private protected virtual void OnDisconnected(object platformView)
+		// Runs after the virtual view has released this handler.
+		private protected virtual void OnDisconnected(IElement oldVirtualView, ViewExtensions.HandlerDisconnectTraversal? traversal)
 		{
 		}
 	}
