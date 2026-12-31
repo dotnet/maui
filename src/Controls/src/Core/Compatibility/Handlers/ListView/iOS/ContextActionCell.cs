@@ -35,11 +35,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Table view reference is cleared in Dispose(bool) when the cell is released.")]
 		UITableView _tableView;
 		bool _isDiposed;
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Delegate targets only this cell, and menu item subscriptions are removed in Update and Dispose(bool).")]
-		PropertyChangedEventHandler _menuItemPropertyChangedHandler;
-
-		// Cached so updating the cell doesn't allocate a delegate; a cached delegate unsubscribes like a new one.
-		PropertyChangedEventHandler MenuItemPropertyChangedHandler => _menuItemPropertyChangedHandler ??= OnMenuItemPropertyChanged;
 
 		static ContextActionsCell()
 		{
@@ -166,7 +161,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			nativeCell.Frame = new RectangleF(0, 0, width, height);
 			nativeCell.SetNeedsLayout();
 
-			var handler = MenuItemPropertyChangedHandler;
+			var handler = new PropertyChangedEventHandler(OnMenuItemPropertyChanged);
 
 			_tableView = tableView;
 
@@ -298,7 +293,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				for (var i = 0; i < _buttons.Count; i++)
 					_buttons[i].Dispose();
 
-				var handler = MenuItemPropertyChangedHandler;
+				var handler = new PropertyChangedEventHandler(OnMenuItemPropertyChanged);
 
 				foreach (var item in _menuItems)
 					item.PropertyChanged -= handler;
@@ -610,7 +605,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_buttons.Add(button);
 			}
 
-			var handler = MenuItemPropertyChangedHandler;
+			var handler = new PropertyChangedEventHandler(OnMenuItemPropertyChanged);
 			var totalWidth = _buttons.Count * largestWidth;
 			for (var n = 0; n < _buttons.Count; n++)
 			{
