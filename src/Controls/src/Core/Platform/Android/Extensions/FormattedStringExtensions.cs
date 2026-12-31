@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Text;
 using Android.Content;
 using Android.Graphics;
 using Android.Text;
@@ -7,7 +8,6 @@ using Android.Text.Style;
 using Android.Util;
 using Android.Widget;
 using Microsoft.Maui.Controls.Internals;
-using ALayout = Android.Text.Layout;
 using AAplication = Android.App.Application;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -40,172 +40,72 @@ namespace Microsoft.Maui.Controls.Platform
 			if (formattedString == null)
 				return new SpannableString(string.Empty);
 
-			BuildPlatformFormattedText(formattedString, fontManager, context, defaultCharacterSpacing, defaultFont, defaultColor, defaultTextTransform, defaultTextDecorations);
-			return PlatformFormattedText.Build();
-		}
-
-		/// <summary>
-		/// Sets the formatted text of the label on the TextView. The text and spans are built on the Java side,
-		/// so no .NET peers are created for them.
-		/// </summary>
-		internal static void UpdateFormattedText(this TextView textView, Label label)
-		{
-			BuildPlatformFormattedText(
-				label.FormattedText,
-				label.RequireFontManager(),
-				label.Handler?.MauiContext?.Context,
-				label.CharacterSpacing,
-				label.ToFont(),
-				label.TextColor,
-				label.TextTransform,
-				label.TextDecorations);
-			PlatformFormattedText.SetText(textView);
-		}
-
-		static void BuildPlatformFormattedText(
-			FormattedString formattedString,
-			IFontManager fontManager,
-			Context? context,
-			double defaultCharacterSpacing,
-			Font? defaultFont,
-			Graphics.Color? defaultColor,
-			TextTransform defaultTextTransform,
-			TextDecorations defaultTextDecorations)
-		{
 			var defaultFontSize = defaultFont?.Size ?? fontManager.DefaultFontSize;
-			var fontContext = context ?? AAplication.Context;
-			PlatformFormattedText.Begin(context, fontContext, (float)defaultFontSize);
 
-			var spans = formattedString.Spans;
-			for (int i = 0; i < spans.Count; i++)
+			var builder = new StringBuilder();
+
+			for (int i = 0; i < formattedString.Spans.Count; i++)
 			{
-				Span span = spans[i];
+				Span span = formattedString.Spans[i];
+
+				var transform = span.TextTransform != TextTransform.Default ? span.TextTransform : defaultTextTransform;
+
+				var text = TextTransformUtilities.GetTransformedText(span.Text, transform);
+				if (text == null)
+					continue;
+
+				builder.Append(text);
+			}
+
+			var spannable = new SpannableString(builder.ToString());
+
+			var c = 0;
+			for (int i = 0; i < formattedString.Spans.Count; i++)
+			{
+				Span span = formattedString.Spans[i];
 				var text = span.Text;
 				if (text == null)
 					continue;
 
-				int flags = 0;
+				int start = c;
+				int end = start + text.Length;
+				c = end;
 
+				// TextColor
 				var textColor = span.TextColor ?? defaultColor;
-				int foregroundColor = 0;
 				if (textColor is not null)
-				{
-					flags |= PlatformFormattedText.ForegroundColor;
-					foregroundColor = textColor.ToPlatform().ToArgb();
-				}
+					spannable.SetSpan(new ForegroundColorSpan(textColor.ToPlatform()), start, end, SpanTypes.InclusiveExclusive);
 
-				var spanBackgroundColor = span.BackgroundColor;
-				int backgroundColor = 0;
-				if (spanBackgroundColor is not null)
-				{
-					flags |= PlatformFormattedText.BackgroundColor;
-					backgroundColor = spanBackgroundColor.ToPlatform().ToArgb();
-				}
+				// BackgroundColor
+				if (span.BackgroundColor is not null)
+					spannable.SetSpan(new BackgroundColorSpan(span.BackgroundColor.ToPlatform()), start, end, SpanTypes.InclusiveExclusive);
 
-				var lineHeight = span.LineHeight;
-				if (lineHeight >= 0)
-					flags |= PlatformFormattedText.LineHeight;
+				// LineHeight
+				if (span.LineHeight >= 0)
+					spannable.SetSpan(new PlatformLineHeightSpan(context, (float)span.LineHeight, (float)defaultFontSize), start, end, SpanTypes.InclusiveExclusive);
 
+				// CharacterSpacing with validation
 				var characterSpacing = span.IsSet(Span.CharacterSpacingProperty)
 					? span.CharacterSpacing
 					: defaultCharacterSpacing;
 				characterSpacing = Math.Max(0, characterSpacing);
+				spannable.SetSpan(new PlatformFontSpan(characterSpacing.ToEm()), start, end, SpanTypes.InclusiveInclusive);
 
 				var font = span.GetEffectiveFont(defaultFontSize, defaultFont);
-				Typeface? typeface = null;
-				float fontSize = 0;
 				if (!font.IsDefault)
-				{
-					flags |= PlatformFormattedText.Font;
-					typeface = font.ToTypeface(fontManager);
-					fontSize = (float)fontManager.GetFontSize(font).Value;
-				}
+					spannable.SetSpan(new PlatformFontSpan(context ?? AAplication.Context, font.ToTypeface(fontManager), font.AutoScalingEnabled, (float)fontManager.GetFontSize(font).Value), start, end, SpanTypes.InclusiveInclusive);
 
+				// TextDecorations
 				var textDecorations = span.IsSet(Span.TextDecorationsProperty)
 					? span.TextDecorations
 					: defaultTextDecorations;
-				if ((textDecorations & TextDecorations.Strikethrough) != 0)
-					flags |= PlatformFormattedText.Strikethrough;
-
-				int decorationColor = 0;
-				float decorationThicknessPixels = -1f;
-				if ((textDecorations & TextDecorations.Underline) != 0)
-				{
-					// A decoration color or thickness draws the underline in its own color / thickness (API 29+; below that the span
-					// falls back to the standard text-colored underline). Android has no public API for a strikethrough color or
-					// thickness, so strikethrough stays as it is.
-					var spanDecorationColor = span.TextDecorationColor;
-					var decorationThickness = span.TextDecorationThickness;
-					if (spanDecorationColor is not null || decorationThickness > 0)
-					{
-						flags |= PlatformFormattedText.CustomUnderline;
-						if (spanDecorationColor is not null)
-						{
-							flags |= PlatformFormattedText.UnderlineColor;
-							decorationColor = spanDecorationColor.ToPlatform().ToArgb();
-						}
-						if (decorationThickness > 0)
-							decorationThicknessPixels = (float)(decorationThickness * fontContext.GetDisplayDensity());
-					}
-					else
-					{
-						flags |= PlatformFormattedText.Underline;
-					}
-				}
-
-				PlatformFormattedText.AppendSpan(
-					GetTransformedSpanText(span, defaultTextTransform),
-					flags,
-					foregroundColor,
-					backgroundColor,
-					(float)lineHeight,
-					characterSpacing.ToEm(),
-					typeface,
-					font.AutoScalingEnabled,
-					fontSize,
-					decorationColor,
-					decorationThicknessPixels);
+				if (textDecorations.HasFlag(TextDecorations.Strikethrough))
+					spannable.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.InclusiveInclusive);
+				if (textDecorations.HasFlag(TextDecorations.Underline))
+					spannable.SetSpan(new UnderlineSpan(), start, end, SpanTypes.InclusiveInclusive);
 			}
-		}
 
-		static string GetTransformedSpanText(Span span, TextTransform defaultTransform)
-		{
-			var transform = span.TextTransform;
-			return TextTransformUtilities.GetTransformedText(span.Text, transform != TextTransform.Default ? transform : defaultTransform);
-		}
-
-		internal static void RecalculateSpanPositions(this TextView textView, Label element, Graphics.Size finalSize)
-		{
-			var spans = element.FormattedText.Spans;
-			var layout = textView.Layout;
-			if (finalSize.Width <= 0 || finalSize.Height <= 0 || layout is null)
-				return;
-
-			var lastLayoutLine = layout.LineCount - 1;
-			if (lastLayoutLine < 0)
-				return;
-
-			var layoutEndOffset = layout.GetLineEnd(lastLayoutLine);
-			var padding = element.Padding;
-			var context = textView.Context;
-			var padLeft = (int)context.ToPixels(padding.Left);
-			var padTop = (int)context.ToPixels(padding.Top);
-			var transform = element.TextTransform;
-
-			// A Span can occur more than once; clear stale regions before assigning any visible occurrence.
-			for (var i = 0; i < spans.Count; i++)
-				((ISpatialElement)spans[i]).Region = default;
-
-			// The native builder appends the same transformed UTF-16 text for each span.
-			var offset = 0;
-			for (var i = 0; i < spans.Count && offset < layoutEndOffset; i++)
-			{
-				var span = spans[i];
-				var end = offset + GetTransformedSpanText(span, transform).Length;
-				if (end > offset)
-					((ISpatialElement)span).Region = GetSpanRegion(layout, offset, end, lastLayoutLine, layoutEndOffset, padLeft, padTop);
-				offset = end;
-			}
+			return spannable;
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -274,41 +174,54 @@ namespace Microsoft.Maui.Controls.Platform
 				if (spanStartOffset >= layoutEndOffset)
 					continue;
 
-				((ISpatialElement)span).Region =
-					GetSpanRegion(layout, spanStartOffset, spanEndOffset, lastLayoutLine, layoutEndOffset, padLeft, padTop);
-			}
-		}
+				var spanStartLine = layout.GetLineForOffset(spanStartOffset);
+				var spanEndLine = layout.GetLineForOffset(System.Math.Min(spanEndOffset, layoutEndOffset - 1));
 
-		static Region GetSpanRegion(ALayout layout, int spanStartOffset, int spanEndOffset, int lastLayoutLine, int layoutEndOffset, int padLeft, int padTop)
-		{
-			var spanStartLine = layout.GetLineForOffset(spanStartOffset);
-			var spanEndLine = layout.GetLineForOffset(Math.Min(spanEndOffset, layoutEndOffset - 1));
+				// OEM guard: some Layout subclasses don't cap GetLineForOffset at lineCount-1.
+				// Not dead code — see https://github.com/dotnet/maui/issues/35755
+				spanEndLine = System.Math.Min(spanEndLine, lastLayoutLine);
 
-			// Some OEM Layout subclasses don't cap GetLineForOffset at lineCount - 1 (#35755).
-			spanEndLine = Math.Min(spanEndLine, lastLayoutLine);
-
-			var spanRectangles = new List<Graphics.Rect>();
-			for (var curLine = spanStartLine; curLine <= spanEndLine; curLine++)
-			{
-				var startOffset = curLine == spanStartLine ? spanStartOffset : layout.GetLineStart(curLine);
-				var spanStartX = (int)layout.GetPrimaryHorizontal(startOffset);
-
-				// GetLineVisibleEnd is exclusive; use the offset of the last visible character.
-				var endOffset = curLine == spanEndLine ? spanEndOffset : layout.GetLineVisibleEnd(curLine) - 1;
-				var validEndOffset = Math.Min(endOffset, layout.GetLineEnd(curLine));
-				var spanEndX = (int)layout.GetSecondaryHorizontal(validEndOffset);
-
-				var spanWidth = Math.Abs(spanEndX - spanStartX);
-				if (spanWidth > 1)
+				// Go through all lines that are affected by the span and calculate a rectangle for each
+				List<Graphics.Rect> spanRectangles = new List<Graphics.Rect>();
+				for (var curLine = spanStartLine; curLine <= spanEndLine; curLine++)
 				{
-					var lineTop = layout.GetLineTop(curLine);
-					var lineHeight = layout.GetLineTop(curLine + 1) - lineTop;
-					var spanLeftX = Math.Min(spanStartX, spanEndX);
-					spanRectangles.Add(new Graphics.Rect(spanLeftX + padLeft, lineTop + padTop, spanWidth, lineHeight));
-				}
-			}
+					global::Android.Graphics.Rect bounds = new global::Android.Graphics.Rect();
+					layout.GetLineBounds(curLine, bounds);
 
-			return Region.FromRectangles(spanRectangles).Inflate(10);
+					var lineHeight = bounds.Height();
+					var lineStartOffset = layout.GetLineStart(curLine);
+
+					// Retrieve the offset of the last visible character on the current line.
+					// The method `GetLineVisibleEnd(curLine)` returns the position right after the last visible character on the line.
+					// To get the exact offset of the last visible character, subtract 1 from this position.
+					var lineVisibleEndOffset = layout.GetLineVisibleEnd(curLine) - 1;
+
+					var startOffset = (curLine == spanStartLine) ? spanStartOffset : lineStartOffset;
+					var spanStartX = (int)layout.GetPrimaryHorizontal(startOffset);
+
+					var endOffset = (curLine == spanEndLine) ? spanEndOffset : lineVisibleEndOffset;
+					var validEndOffset = System.Math.Min(endOffset, layout.GetLineEnd(curLine));
+					var spanEndX = (int)layout.GetSecondaryHorizontal(validEndOffset);
+
+					var spanWidth = spanEndX - spanStartX;
+					var spanLeftX = spanStartX;
+
+					// If rtl is used, startX would be bigger than endX
+					if (spanStartX > spanEndX)
+					{
+						spanWidth = spanStartX - spanEndX;
+						spanLeftX = spanEndX;
+					}
+
+					if (spanWidth > 1)
+					{
+						var rectangle = new Graphics.Rect(spanLeftX + padLeft, bounds.Top + padTop, spanWidth, lineHeight);
+						spanRectangles.Add(rectangle);
+					}
+				}
+
+				((ISpatialElement)span).Region = Region.FromRectangles(spanRectangles).Inflate(10);
+			}
 		}
 	}
 }
