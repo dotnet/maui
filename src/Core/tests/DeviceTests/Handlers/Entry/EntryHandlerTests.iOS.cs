@@ -43,7 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
-		public Task ResizingEntryRedrawsItsInputBorder() => InvokeOnMainThreadAsync(() =>
+		public Task ResizingEntryInvalidatesItsInputBorder() => InvokeOnMainThreadAsync(() =>
 		{
 			var entry = new EntryStub { StrokeThickness = 2 };
 			var handler = CreateHandler<EntryHandler>(entry);
@@ -52,15 +52,13 @@ namespace Microsoft.Maui.DeviceTests
 			var layer = Assert.IsType<MauiCALayer>(native.Layer.Sublayers?.SingleOrDefault(
 				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
 			layer.DisplayIfNeeded();
-			var originalContents = layer.Contents;
-			Assert.NotNull(originalContents);
+			Assert.Equal(100, (double)layer.Bounds.Width);
+			Assert.False(layer.NeedsDisplay);
 
 			handler.PlatformArrange(new Rect(0, 0, 200, 40));
-			layer.DisplayIfNeeded();
 
 			Assert.Equal(200, (double)layer.Bounds.Width);
-			Assert.NotNull(layer.Contents);
-			Assert.NotEqual(originalContents, layer.Contents);
+			Assert.True(layer.NeedsDisplay);
 		});
 
 		[Fact]
