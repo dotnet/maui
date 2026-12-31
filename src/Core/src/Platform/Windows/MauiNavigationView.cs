@@ -77,6 +77,8 @@ namespace Microsoft.Maui.Platform
 		[DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicFields, typeof(ContentControl))]
 		protected override void OnApplyTemplate()
 		{
+			DetachPreviousTopNavItemsHosts();
+
 			base.OnApplyTemplate();
 
 			MenuItemsScrollViewer = (ScrollViewer)GetTemplateChild("MenuItemsScrollViewer");
@@ -142,6 +144,19 @@ namespace Microsoft.Maui.Platform
 			// On WinAppSDK 1.7, it seems that if the PaneContentGrid width is not explicitly set,
 			// it takes on the desired width of its child.
 			PaneContentGrid.Width = OpenPaneLength;
+		}
+
+		// NavigationView keeps the repeaters of a replaced template subscribed to its primary and overflow item lists.
+		// Once the GC finds such a repeater unreachable, the next item that moves between those lists makes the repeater
+		// fail with E_FAIL during layout, which crashes the app. Clear them while the properties still reference them.
+		// Remove once the WinUI dependency has an ItemsRepeater that subscribes to its ItemsSourceView weakly.
+		void DetachPreviousTopNavItemsHosts()
+		{
+			if (TopNavMenuItemsHost is not null)
+				TopNavMenuItemsHost.ItemsSource = null;
+
+			if (TopNavMenuItemsOverflowHost is not null)
+				TopNavMenuItemsOverflowHost.ItemsSource = null;
 		}
 
 
