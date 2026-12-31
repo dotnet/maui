@@ -199,17 +199,20 @@ namespace Microsoft.Maui.Graphics
 
 		public void DrawPath(PathF path)
 		{
-			_commands.Add(canvas => canvas.DrawPath(path));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.DrawPath(snapshot));
 		}
 
 		public void FillPath(PathF path, WindingMode windingMode)
 		{
-			_commands.Add(canvas => canvas.FillPath(path, windingMode));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.FillPath(snapshot, windingMode));
 		}
 
 		public void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
-			_commands.Add(canvas => canvas.ClipPath(path, windingMode));
+			var snapshot = new PathF(path);
+			_commands.Add(canvas => canvas.ClipPath(snapshot, windingMode));
 		}
 
 		public void ClipRectangle(
