@@ -7,6 +7,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+#if WINDOWS
+using System.Runtime.CompilerServices;
+#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 
@@ -753,14 +756,42 @@ namespace Microsoft.Maui.Controls
 
 		void OnChildRemovedWhenPlatformDisabled(Page page, Element child, int oldLogicalIndex)
 		{
-			page.PlatformEnabledChanged += WaitForRendererToGetRemoved;
+			EventHandler completeRemoval = null;
+			completeRemoval = CompleteRemoval;
+#if WINDOWS
+			// A detached handler must be able to finish removals without keeping pages alive.
+			(_pendingContentRemovals ??= new()).Add(completeRemoval, this);
+#endif
+			page.PlatformEnabledChanged += completeRemoval;
 
-			void WaitForRendererToGetRemoved(object s, EventArgs p)
+			void CompleteRemoval(object s, EventArgs p)
 			{
-				page.PlatformEnabledChanged -= WaitForRendererToGetRemoved;
+#if WINDOWS
+				if (!_pendingContentRemovals.Remove(completeRemoval))
+					return;
+#endif
+				page.PlatformEnabledChanged -= completeRemoval;
+#if WINDOWS
+				// Teardown can flush a removal after an app has reused the ShellContent.
+				if (s == this && (child.Parent != this || LogicalChildrenInternal.Contains(child)))
+					return;
+#endif
 				base.OnChildRemoved(child, oldLogicalIndex);
 			}
 		}
+
+#if WINDOWS
+		ConditionalWeakTable<EventHandler, ShellSection> _pendingContentRemovals;
+
+		internal void CompletePendingContentRemovals()
+		{
+			if (_pendingContentRemovals is null)
+				return;
+
+			foreach (var removal in _pendingContentRemovals)
+				removal.Key(this, EventArgs.Empty);
+		}
+#endif
 
 		void OnVisibleChildAdded(Element child)
 		{

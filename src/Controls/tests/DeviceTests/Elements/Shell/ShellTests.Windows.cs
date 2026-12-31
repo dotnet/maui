@@ -422,6 +422,41 @@ namespace Microsoft.Maui.DeviceTests
 			GC.KeepAlive(items);
 		}
 
+		[Fact]
+		public async Task ShellDisconnectCompletesRemovalOfPreviouslyDisplayedTabContent()
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var tabBar = new TabBar { Items = { tab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				Assert.True(firstPage.IsPlatformEnabled);
+
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				Assert.Same(pending, shell.CurrentItem);
+				tab.Items.Clear();
+				Assert.True(tabBar.Items.Remove(tab));
+				Assert.Same(tab, first.Parent);
+				Assert.Same(tab, second.Parent);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(first.Parent);
+				Assert.Null(second.Parent);
+			});
+		}
+
 		async Task<(WeakReference Tab, IList<ShellContent> Items)> RemoveDisplayedTabAndDisconnectShellAsync()
 		{
 			var shell = await CreateShellAsync(shell =>

@@ -275,15 +275,20 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (_navigationManager is null)
 				return;
 
-			// Shell traversal misses detached sections. Disconnect their pages so ShellSection
-			// can finish removing content waiting for PlatformEnabledChanged.
-			if (_shellSection?.FindParentOfType<Shell>() is null)
+			var section = _shellSection;
+			var isDetached = section?.FindParentOfType<Shell>() is null;
+			// Shell traversal misses detached sections and their navigation stack.
+			if (isDetached)
 			{
 				foreach (var page in _navigationManager.NavigationStack)
 					page?.DisconnectHandlers();
 			}
 
 			_navigationManager.Disconnect(navigationView, platformView);
+
+			// Previously displayed roots can still have handlers but no longer be on the stack.
+			if (isDetached)
+				section?.CompletePendingContentRemovals();
 		}
 
 		protected override void DisconnectHandler(WFrame platformView)
