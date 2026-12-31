@@ -431,6 +431,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			object? selectedItem = null;
 
+			ClearSelectionOfRemovedTabs(items.Count);
+
 			_mainLevelTabs.SyncItems(items, (navItem, baseShellItem) =>
 			{
 				SetValues(baseShellItem, navItem);
@@ -521,6 +523,24 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 			TrackBadgeSections();
+		}
+
+		// WinUI can fail with E_BOUNDS when a tab is removed while it, or one of its sub tabs, is still selected.
+		// SyncItems removes tabs from the end, and MapMenuItems selects the right tab again afterwards.
+		void ClearSelectionOfRemovedTabs(int newCount)
+		{
+			if (PlatformView is not NavigationView { SelectedItem: NavigationViewItemViewModel selected } navView)
+				return;
+
+			for (int i = newCount; i < _mainLevelTabs.Count; i++)
+			{
+				var tab = _mainLevelTabs[i];
+				if (tab == selected || tab.MenuItemsSource?.Contains(selected) == true)
+				{
+					navView.SelectedItem = null;
+					return;
+				}
+			}
 		}
 
 		void TrackBadgeSections()

@@ -452,6 +452,109 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(20)]
+		[InlineData(100)]
+		[InlineData(300)]
+		public async Task ClearingAndRecreatingShellElementsWithSubTabsDoesNotCrash(int delay)
+		{
+			SetupBuilder();
+			var model = new RecreateViewModel();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.BindingContext = model;
+				PopulateRecreatedShell(shell);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertEventually(() => shell.CurrentPage?.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				model.Item3 = false;
+				shell.FlyoutIsPresented = true;
+				await Task.Delay(500);
+				shell.FlyoutIsPresented = false;
+
+				// The crash depends on timing, so one round isn't enough to catch it
+				for (int i = 0; i < 15; i++)
+				{
+					await RecreateAsync(shell);
+					await Task.Delay(delay);
+					await RecreateAsync(shell);
+					await AssertEventually(() => shell.CurrentPage?.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				}
+			});
+
+			static async Task RecreateAsync(Shell shell)
+			{
+				shell.Items[0].Items[0].Items.Clear();
+				await Task.Delay(10);
+				shell.Items[0].Items.Clear();
+				await Task.Delay(10);
+				shell.Items.Clear();
+				PopulateRecreatedShell(shell);
+			}
+		}
+
+		static void PopulateRecreatedShell(Shell shell)
+		{
+			var page1 = CreatePage("Item Title Page");
+			var item1 = AddPage(page1);
+			var page2 = CreatePage("Item 2");
+			var item2 = AddPage(page2);
+			var item3 = AddPage(CreatePage("Item 3"));
+			(item1.Title, item1.Route) = ("Item1 Flyout", "Item1");
+			(item2.Title, item2.Route) = ("Item2 Flyout", "Item2");
+			(item3.Title, item3.Route) = ("Item3 Flyout", "Item3");
+
+			foreach (var title in new[] { "Top Tab 1", "Top Tab 2" })
+			{
+				var content = new ShellContent { Title = title, Content = new ContentPage { Title = title, Content = new Label { Text = title } }, AutomationId = title };
+				shell.Items[0].Items[0].Items.Add(content);
+				content.Route = title;
+			}
+
+			page1.SetBinding(Microsoft.Maui.Controls.Page.IsVisibleProperty, "Item1");
+			page2.SetBinding(Microsoft.Maui.Controls.Page.IsVisibleProperty, "Item2");
+			item3.SetBinding(Shell.FlyoutItemIsVisibleProperty, "Item3");
+			shell.Items.Add(new MenuShellItem(new Microsoft.Maui.Controls.MenuItem { Text = "Hide Flyout" }));
+
+			static ContentPage CreatePage(string title)
+			{
+				var layout = new VerticalStackLayout();
+				for (int i = 0; i < 8; i++)
+					layout.Add(new Microsoft.Maui.Controls.Button { Text = $"{title} {i}" });
+				return new ContentPage { Title = title, Content = layout };
+			}
+
+			ShellItem AddPage(ContentPage page)
+			{
+				var item = new ShellItem { Title = page.Title };
+				var section = new ShellSection();
+				shell.Items.Add(item);
+				item.Items.Add(section);
+				section.Title = page.Title;
+				section.Items.Add(new ShellContent { ContentTemplate = new Microsoft.Maui.Controls.DataTemplate(() => page), Title = page.Title, Route = page.Title });
+				return item;
+			}
+		}
+
+		class RecreateViewModel : System.ComponentModel.INotifyPropertyChanged
+		{
+			bool _item3 = true;
+			public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+			public bool Item1 => true;
+			public bool Item2 => true;
+			public bool Item3
+			{
+				get => _item3;
+				set
+				{
+					_item3 = value;
+					PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Item3)));
+				}
+			}
+		}
+
 		[Fact]
 		public async Task ShellUsesTabItemTemplateOverriddenByApp()
 		{
