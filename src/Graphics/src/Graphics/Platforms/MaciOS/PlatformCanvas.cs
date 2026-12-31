@@ -54,6 +54,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _context;
 			set
 			{
+				// Saved native states belong to the outgoing context.
+				ResetState();
 				_context = value;
 				if (_context != null)
 				{
@@ -61,7 +63,6 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.SetFillColorSpace(colorspace);
 					_context.SetStrokeColorSpace(colorspace);
 				}
-				ResetState();
 			}
 		}
 
@@ -1334,35 +1335,37 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void SaveState()
 		{
-			base.SaveState();
 			_context.SaveState();
+			base.SaveState();
 		}
 
 		public override void ResetState()
 		{
 			base.ResetState();
 
-			_gradient = null;
-			_fillPattern = null;
-			_fillImage = null;
-			_paint = null;
-
+			ClearFillPaint();
 			_fontColor = Colors.Black;
 		}
 
 		public override bool RestoreState()
 		{
 			var success = base.RestoreState();
+			ClearFillPaint();
+			return success;
+		}
 
+		protected override void StateRestored(PlatformCanvasState state)
+		{
+			_context.RestoreState();
+		}
+
+		private void ClearFillPaint()
+		{
 			_gradient?.Dispose();
 			_gradient = null;
-
 			_fillPattern = null;
 			_fillImage = null;
 			_paint = null;
-			_context.RestoreState();
-
-			return success;
 		}
 	}
 
