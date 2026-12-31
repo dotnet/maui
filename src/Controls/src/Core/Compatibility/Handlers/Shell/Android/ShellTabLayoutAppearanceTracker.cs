@@ -19,6 +19,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		int? _originalIndicatorColor;
 		IShellContext _shellContext;
 
+		// If nothing called CaptureNativeColors, there are no native colors to use, so fall back to the
+		// Material 2 defaults like ShellBottomNavViewAppearanceTracker does.
+		bool UseNativeColors => RuntimeFeature.IsMaterial3Enabled && _originalAppearanceCaptured;
+
 		public ShellTabLayoutAppearanceTracker(IShellContext shellContext)
 		{
 			_shellContext = shellContext;
@@ -26,7 +30,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public virtual void ResetAppearance(TabLayout tabLayout)
 		{
-			if (RuntimeFeature.IsMaterial3Enabled)
+			if (UseNativeColors)
 			{
 				RestoreNativeColors(tabLayout);
 			}
@@ -51,12 +55,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		protected virtual void SetColors(TabLayout tabLayout, Color foreground, Color background, Color title, Color unselected)
 		{
-			if (RuntimeFeature.IsMaterial3Enabled)
+			if (UseNativeColors)
 			{
 				// Derive the selected-state color from the captured native ColorStateList on demand,
 				// using its own DefaultColor as the GetColorForState fallback (matches the pattern used
-				// by ShellBottomNavViewAppearanceTracker.MakeColorStateList). CaptureNativeColors always
-				// runs before SetColors on Material3, so _originalTextColors is guaranteed non-null here.
+				// by ShellBottomNavViewAppearanceTracker.MakeColorStateList).
 				var materialTitleArgb = title?.ToPlatform().ToArgb() ?? _originalTextColors.DefaultColor;
 				var materialUnselectedArgb = unselected?.ToPlatform().ToArgb() ?? _originalTextColors.DefaultColor;
 
@@ -93,7 +96,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			AndroidSystemChrome.UpdateTopChrome(
 				tabLayout,
-				background is null && RuntimeFeature.IsMaterial3Enabled
+				background is null && UseNativeColors
 					? null
 					: new SolidColorBrush(background ?? ShellRenderer.DefaultBackgroundColor));
 		}
