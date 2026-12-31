@@ -3,6 +3,7 @@ using System.Net;
 using System.Threading.Tasks;
 using AndroidX.WebKit;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -75,6 +76,49 @@ public partial class WebViewHandlerTests
 			finally
 			{
 				store.SetCookie(uri.AbsoluteUri, name + "=; Max-Age=0; Path=/account; Secure");
+			}
+		});
+
+	[Fact]
+	public Task UnparseableNativeCookieDoesNotCauseDeletionOfAReissuedCookie() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			if (!WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo))
+				return;
+
+			var uri = new Uri("https://example.invalid/account/settings");
+			var name = "session" + Guid.NewGuid().ToString("N");
+			var unrelatedName = "$" + name;
+			var view = new WebViewStub { Cookies = new CookieContainer() };
+			var handler = CreateHandler(view);
+			var store = global::Android.Webkit.CookieManager.Instance!;
+			view.Cookies.Add(uri, new Cookie(name, "original", "/account"));
+			try
+			{
+				handler.NavigatingCanceled(uri.AbsoluteUri);
+				Assert.Contains(name + "=original", store.GetCookie(uri.AbsoluteUri) ?? "", StringComparison.Ordinal);
+				store.SetCookie(uri.AbsoluteUri, unrelatedName + "=unparseable; Path=/account");
+				var headers = CookieManagerCompat.GetCookieInfo(store, uri.AbsoluteUri);
+				Assert.NotNull(headers);
+				var unrelated = Assert.Single(headers, header => header.StartsWith(unrelatedName + "=", StringComparison.Ordinal));
+				Assert.Null(WebViewCookieHeader.Parse(uri, unrelated));
+
+				view.Cookies.GetCookies(uri)[name]!.Expired = true;
+				handler.NavigatingCanceled(uri.AbsoluteUri);
+				Assert.DoesNotContain(name + "=original", store.GetCookie(uri.AbsoluteUri) ?? "", StringComparison.Ordinal);
+
+				store.SetCookie(uri.AbsoluteUri, name + "=reissued; Path=/account");
+				handler.NavigatingCanceled(uri.AbsoluteUri);
+
+				var nativeCookies = store.GetCookie(uri.AbsoluteUri) ?? "";
+				Assert.Contains(name + "=reissued", nativeCookies, StringComparison.Ordinal);
+				Assert.Contains(unrelatedName + "=unparseable", nativeCookies, StringComparison.Ordinal);
+				Assert.Equal("reissued", view.Cookies.GetCookies(uri)[name]?.Value);
+			}
+			finally
+			{
+				store.SetCookie(uri.AbsoluteUri, name + "=; Max-Age=0; Path=/account");
+				store.SetCookie(uri.AbsoluteUri, unrelatedName + "=; Max-Age=0; Path=/account");
 			}
 		});
 }

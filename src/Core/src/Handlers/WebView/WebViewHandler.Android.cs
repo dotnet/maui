@@ -310,6 +310,15 @@ namespace Microsoft.Maui.Handlers
 
 				foreach (var header in headers)
 				{
+					// A rejected record can only prevent confirmation if it might be the target.
+					var pair = header.AsSpan();
+					int separator = pair.IndexOf(';');
+					if (separator >= 0)
+						pair = pair[..separator];
+					int equals = pair.IndexOf('=');
+					if (equals < 0 || !pair[..equals].Trim().SequenceEqual(cookie.Name.AsSpan()))
+						continue;
+
 					if (WebViewCookieHeader.Parse(uri, header) is not { } remaining ||
 						WebViewCookieReconciler.Matches(remaining, cookie, StringComparison.Ordinal))
 						return false;
