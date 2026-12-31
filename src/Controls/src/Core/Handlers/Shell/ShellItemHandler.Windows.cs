@@ -78,7 +78,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				mauiNavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
 				mauiNavView.IsSettingsVisible = false;
 				mauiNavView.IsPaneToggleButtonVisible = false;
-				mauiNavView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
+				mauiNavView.MenuItemTemplate = GetTabItemTemplate();
 				mauiNavView.MenuItemsSource = _mainLevelTabs;
 
 				platformView.SetApplicationResource("NavigationViewMinimalHeaderMargin", null);
@@ -106,6 +106,34 @@ namespace Microsoft.Maui.Controls.Handlers
 				_observedShell = shell;
 				shell.Navigated += OnShellNavigated;
 			}
+		}
+
+		// WinUI pools item containers per DataTemplate, so sharing one template lets a new NavigationView receive
+		// containers another one has used. NavigationView doesn't reset their child selection or nested item
+		// repeater, and selecting a sub tab can then throw. A template of its own keeps each view's containers separate.
+		static UI.Xaml.DataTemplate GetTabItemTemplate()
+		{
+			const string templateKey = "TabBarNavigationViewMenuItem";
+			var resources = WApp.Current.Resources;
+			var template = (UI.Xaml.DataTemplate)resources[templateKey];
+
+			foreach (var dictionary in resources.MergedDictionaries)
+			{
+				if (!dictionary.ContainsKey("MicrosoftMauiControlsIncluded"))
+					continue;
+
+				// An app can override the template through its resources; keep using that one.
+				if (!ReferenceEquals(dictionary[templateKey], template))
+					break;
+
+				var ownResources = new UI.Xaml.ResourceDictionary
+				{
+					Source = new Uri("ms-appx:///Microsoft.Maui.Controls/Platform/Windows/TabbedPage/TabbedPageStyle.xbf")
+				};
+				return (UI.Xaml.DataTemplate)ownResources[templateKey];
+			}
+
+			return template;
 		}
 
 		protected override void DisconnectHandler(FrameworkElement platformView)

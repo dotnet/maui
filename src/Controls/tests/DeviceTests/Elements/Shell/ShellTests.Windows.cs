@@ -422,6 +422,67 @@ namespace Microsoft.Maui.DeviceTests
 			GC.KeepAlive(items);
 		}
 
+		[Fact]
+		public async Task ShellTabContainersAreNotReusedByAnotherShell()
+		{
+			SetupBuilder();
+			var usedContainers = new List<WNavigationViewItem>();
+
+			for (int i = 0; i < 3; i++)
+			{
+				var firstPage = new ContentPage();
+				var secondPage = new ContentPage();
+				var second = new ShellContent { Content = secondPage };
+				var tab = new Tab { Items = { new ShellContent { Content = firstPage }, second } };
+				var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar { Items = { tab } }));
+
+				await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+				{
+					await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+					var navigationView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+					await AssertEventually(() => navigationView.TopNavMenuItemsHost?.TryGetElement(0) is WNavigationViewItem { IsLoaded: true });
+
+					var container = (WNavigationViewItem)navigationView.TopNavMenuItemsHost.TryGetElement(0);
+					Assert.DoesNotContain(container, usedContainers);
+					usedContainers.Add(container);
+
+					tab.CurrentItem = second;
+					await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				});
+			}
+		}
+
+		[Fact]
+		public async Task ShellUsesTabItemTemplateOverriddenByApp()
+		{
+			const string templateKey = "TabBarNavigationViewMenuItem";
+			SetupBuilder();
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar { Items = { new ShellContent { Content = page } } }));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var resources = UI.Xaml.Application.Current.Resources;
+				var template = (UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+					"<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><NavigationViewItem /></DataTemplate>");
+				resources[templateKey] = template;
+
+				try
+				{
+					await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+					{
+						await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+						var navigationView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+						Assert.Same(template, navigationView.MenuItemTemplate);
+					});
+				}
+				finally
+				{
+					resources.Remove(templateKey);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
