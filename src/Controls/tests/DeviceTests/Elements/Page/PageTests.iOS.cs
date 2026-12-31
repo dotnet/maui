@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
@@ -17,6 +18,82 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Page)]
 	public partial class PageTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(0.5)]
+		[InlineData(1.5)]
+		public async Task InitialScaleUsesPageAnchor(double scale)
+		{
+			var page = new ContentPage
+			{
+				Scale = scale,
+				AnchorX = 0.25,
+				AnchorY = 0.75
+			};
+
+			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
+			{
+				var platformView = handler.PlatformView;
+				var layer = platformView.Layer;
+
+				Assert.True(page.Width > 0);
+				Assert.True(page.Height > 0);
+				Assert.Equal(scale, (double)layer.Transform.M11, 5);
+				Assert.Equal(scale, (double)layer.Transform.M22, 5);
+				Assert.Equal(page.AnchorX, (double)layer.AnchorPoint.X, 5);
+				Assert.Equal(page.AnchorY, (double)layer.AnchorPoint.Y, 5);
+
+				var controller = Assert.IsType<PageViewController>(handler.ViewController);
+				var originalBounds = platformView.Bounds;
+				controller.View!.Bounds = new CGRect(0, 0, 320, 480);
+				controller.ViewDidLayoutSubviews();
+				platformView.LayoutIfNeeded();
+
+				Assert.Equal(new CGRect(originalBounds.X, originalBounds.Y, 320, 480), platformView.Bounds);
+				Assert.Equal(new CGPoint(160, 240), platformView.Center);
+				Assert.Equal(scale, (double)layer.Transform.M11, 5);
+				Assert.Equal(scale, (double)layer.Transform.M22, 5);
+
+				page.Scale = 1;
+
+				Assert.Equal(1, (double)layer.Transform.M11);
+				Assert.Equal(1, (double)layer.Transform.M22);
+			});
+		}
+
+		[Fact]
+		public async Task PageWithSafeAreaAndOffCenterAnchorReturnsToOriginalPositionWhenScaleResets()
+		{
+			var page = new ContentPage
+			{
+				Scale = 0.5,
+				AnchorX = 0.25,
+				AnchorY = 0.75,
+				SafeAreaEdges = SafeAreaEdges.None
+			};
+
+			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
+			{
+				const double verticalInset = 40;
+				var platformView = handler.PlatformView;
+				var parent = Assert.IsAssignableFrom<UIView>(platformView.Superview);
+
+				// Use only the injected insets, regardless of the window's native safe area.
+				platformView.CellSafeAreaOverride = new SafeAreaPadding(0, 0, verticalInset, verticalInset);
+				platformView.SetNeedsLayout();
+				platformView.LayoutIfNeeded();
+				Assert.Equal((double)platformView.Bounds.Height - 2 * verticalInset, page.Height, tolerance: 0.5);
+
+				page.Scale = 1;
+
+				var rendered = platformView.ConvertRectToView(platformView.Bounds, parent);
+				var expected = parent.Bounds;
+				Assert.Equal((double)expected.X, (double)rendered.X, tolerance: 0.5);
+				Assert.Equal((double)expected.Y, (double)rendered.Y, tolerance: 0.5);
+				Assert.Equal((double)expected.Width, (double)rendered.Width, tolerance: 0.5);
+				Assert.Equal((double)expected.Height, (double)rendered.Height, tolerance: 0.5);
+			});
+		}
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>
