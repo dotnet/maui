@@ -38,6 +38,7 @@
 		/// <param name="gradientStops">The array of gradient stops that define color transitions.</param>
 		/// <exception cref="System.ArgumentNullException">Thrown when <paramref name="gradientStops"/> is null.</exception>
 		public LinearGradientPaint(PaintGradientStop[] gradientStops)
+			: this()
 		{
 			GradientStops = gradientStops;
 		}
