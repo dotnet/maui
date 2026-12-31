@@ -390,6 +390,48 @@ namespace Microsoft.Maui.DeviceTests
 			await ValidateHasColor(checkBox, expected);
 		}
 
+		[Fact]
+		public async Task ForegroundIsAppliedAndClearedWithoutSurfacingColorStateLists()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var checkBox = new CheckBoxStub { IsChecked = true };
+				CheckBoxHandler handler = null;
+				int[] checkedState = [global::Android.Resource.Attribute.StateEnabled, global::Android.Resource.Attribute.StateChecked];
+				int initialTint = 0, foregroundTint = 0, clearedTint = 0;
+				var readTints = new System.Collections.Generic.List<global::Android.Content.Res.ColorStateList>();
+
+				var colorStateLists = SurfacedPeers.CreatedBy<global::Android.Content.Res.ColorStateList>(() =>
+				{
+					handler = CreateHandler<CheckBoxHandler>(checkBox);
+					initialTint = GetTint();
+
+					checkBox.Foreground = new SolidPaint(Colors.Red);
+					handler.UpdateValue(nameof(ICheckBox.Foreground));
+					foregroundTint = GetTint();
+
+					checkBox.Foreground = null;
+					handler.UpdateValue(nameof(ICheckBox.Foreground));
+					clearedTint = GetTint();
+				});
+
+				// Only the test's own reads of the tint surface it
+				foreach (var tint in readTints)
+					colorStateLists.Remove(tint);
+
+				Assert.Empty(colorStateLists);
+				Assert.Equal(Colors.Red.ToPlatform().ToArgb(), foregroundTint);
+				Assert.Equal(initialTint, clearedTint);
+
+				int GetTint()
+				{
+					var tint = global::AndroidX.Core.Widget.CompoundButtonCompat.GetButtonTintList(handler.PlatformView);
+					readTints.Add(tint);
+					return tint.GetColorForState(checkedState, global::Android.Graphics.Color.Transparent);
+				}
+			});
+		}
+
 		AppCompatCheckBox GetNativeCheckBox(CheckBoxHandler checkBoxHandler) =>
 			(AppCompatCheckBox)checkBoxHandler.PlatformView;
 

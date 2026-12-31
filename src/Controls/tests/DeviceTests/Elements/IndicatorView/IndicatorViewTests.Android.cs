@@ -7,6 +7,7 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using AImageView = Android.Widget.ImageView;
 using AShapeDrawable = Android.Graphics.Drawables.ShapeDrawable;
+using MauiResource = Microsoft.Maui.Resource;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -45,7 +46,9 @@ namespace Microsoft.Maui.DeviceTests
 			var control = CreateHandler<IndicatorViewHandler>(indicator).PlatformView;
 			var first = GetDot(control, 0);
 			var last = GetDot(control, 2);
-			string initiallySelected = first.ContentDescription;
+			var context = control.Context!;
+			Assert.Equal(context.GetString(MauiResource.String.indicator_item_accessible_description_selected,
+				Java.Lang.Integer.ValueOf(1), Java.Lang.Integer.ValueOf(3)), first.ContentDescription);
 			Assert.False(first.Clickable);
 			Assert.True(last.Clickable);
 
@@ -55,19 +58,23 @@ namespace Microsoft.Maui.DeviceTests
 			middle.ContentDescription = unchanged;
 			indicator.Position = 2;
 			Assert.True(first.Clickable);
-			Assert.NotEqual(initiallySelected, first.ContentDescription);
+			Assert.Equal(context.GetString(MauiResource.String.indicator_item_accessible_description,
+				Java.Lang.Integer.ValueOf(1), Java.Lang.Integer.ValueOf(3)), first.ContentDescription);
+			Assert.Equal(context.GetString(MauiResource.String.indicator_item_accessible_description_selected,
+				Java.Lang.Integer.ValueOf(3), Java.Lang.Integer.ValueOf(3)), last.ContentDescription);
 			Assert.False(last.Clickable);
 			Assert.Equal(unchanged, middle.ContentDescription);
 
 			indicator.SelectedIndicatorColor = Colors.Blue;
 			Assert.Equal(unchanged, middle.ContentDescription);
 
-			string firstOfThree = first.ContentDescription;
 			indicator.MaximumVisible = 2;
 			Assert.Equal(2, control.ChildCount);
-			Assert.NotEqual(firstOfThree, first.ContentDescription);
+			Assert.Equal(context.GetString(MauiResource.String.indicator_item_accessible_description,
+				Java.Lang.Integer.ValueOf(1), Java.Lang.Integer.ValueOf(2)), first.ContentDescription);
 			Assert.False(middle.Clickable);
-			Assert.NotEqual(unchanged, middle.ContentDescription);
+			Assert.Equal(context.GetString(MauiResource.String.indicator_item_accessible_description_selected,
+				Java.Lang.Integer.ValueOf(2), Java.Lang.Integer.ValueOf(2)), middle.ContentDescription);
 
 			Assert.True(first.PerformClick());
 			Assert.Equal(0, indicator.Position);

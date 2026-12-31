@@ -2,6 +2,8 @@
 using Android.Graphics.Drawables;
 using Android.Views;
 using Google.Android.Material.ImageView;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -82,14 +84,18 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)
 		{
-			if (sender is ShapeableImageView platformView && VirtualView is not null)
-			{
-				platformView.UpdateBackground(VirtualView);
+			// Only gradients and the rounded corners of the image (at most half the size) depend on the size of the button.
+			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
+				return;
 
-				if (e.Right - e.Left != e.OldRight - e.OldLeft || e.Bottom - e.Top != e.OldBottom - e.OldTop)
+			if (sender is ShapeableImageView platformView && VirtualView is { } imageButton)
+			{
+				if (imageButton.Background is GradientPaint gradient)
 				{
-					UpdateValue(nameof(IImageButton.CornerRadius));
+					platformView.UpdateButtonBackground(imageButton, gradient);
 				}
+
+				UpdateValue(nameof(IImageButton.CornerRadius));
 			}
 		}
 

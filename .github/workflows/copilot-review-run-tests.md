@@ -101,8 +101,8 @@ on:
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.issue.number || inputs.pr_number }}
         SUITE: ${{ steps.command.outputs.suite }}
-        # The readiness gate and Autopilot's fix-tests mode also run the whole maui-pr pipeline.
-        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.origin == 'readiness' || github.event.inputs.origin == 'fix-tests') && steps.command.outputs.suite == 'all' }}
+        # The readiness gate and Autopilot also run the whole maui-pr pipeline.
+        MAUI_PR: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.origin == 'readiness' || github.event.inputs.origin == 'autopilot') && steps.command.outputs.suite == 'all' }}
       run: pwsh -NoProfile -File .github/scripts/Get-RunTestsContext.ps1 -PrNumber "$PR_NUMBER" -Suite "$SUITE" -OutputDirectory "$RUNNER_TEMP/run-tests" -PostUnsupportedComment $([ "$MAUI_PR" = true ] && echo -IncludeMauiPr)
     - name: Upload context
       if: steps.context.outputs.ready == 'true'
@@ -129,7 +129,7 @@ on:
         type: string
         required: false
       origin:
-        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run; fix-tests for /review autopilot fix-tests"
+        description: "readiness when the readiness gate (autopilot-readiness.yml) requests the run; autopilot when maui-expert-autopilot does"
         type: string
         required: false
 
@@ -380,6 +380,8 @@ network:
 concurrency:
   group: review-run-tests-${{ github.event.issue.number || inputs.pr_number || github.run_id }}
   cancel-in-progress: false
+  # Every PR comment starts a run in this group; without this, a later comment replaces a command that is still waiting.
+  queue: max
 
 timeout-minutes: 20
 max-ai-credits: 500

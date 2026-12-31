@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls
 
 		private protected override bool IsCachedPaintValid(Paint paint) =>
 			paint is LinearGradientPaint linearGradientPaint
+			&& base.IsCachedPaintValid(paint)
 			&& linearGradientPaint.StartPoint == StartPoint
 			&& linearGradientPaint.EndPoint == EndPoint;
 

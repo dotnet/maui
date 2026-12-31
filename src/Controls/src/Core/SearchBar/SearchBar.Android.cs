@@ -29,8 +29,8 @@ namespace Microsoft.Maui.Controls
 
 			var attachmentVersion = handler.AttachmentVersion;
 			var textVersion = handler.TextChangeVersion;
-			var (oldText, newText) = Platform.EditTextExtensions.GetTexts(editor, searchBar.Text, searchBar);
-			if (oldText != newText)
+			var newText = Platform.EditTextExtensions.GetTransformedText(editor, searchBar.Text, searchBar);
+			if (!PlatformInterop.TextMatches(editor, newText))
 			{
 				handler.SetQueryText(editor, newText);
 

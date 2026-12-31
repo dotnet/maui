@@ -82,7 +82,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				kind, VerticalDefaultSupplementalView2ReuseId);
 		}
 
-		string DetermineViewReuseId(NSString elementKind)
+		// Returns the registered static reuse id instance, so dequeuing doesn't marshal a new NSString per call.
+		internal NSString DetermineViewReuseId(NSString elementKind)
 		{
 			return DetermineViewReuseId(elementKind == UICollectionElementKindSectionKey.Header
 				? ItemsView.GroupHeaderTemplate
@@ -156,7 +157,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 
 
-		string DetermineViewReuseId(DataTemplate template)
+		NSString DetermineViewReuseId(DataTemplate template)
 		{
 			var orientation = ItemsLayoutOrientation.Vertical;
 

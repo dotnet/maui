@@ -2,6 +2,7 @@ using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
@@ -213,16 +214,16 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 #pragma warning restore RS0030 // Do not use banned APIs
 		}
 		//x:FactoryMethod
-		else if (node.Properties.ContainsKey(XmlName.xFactoryMethod))
+		else if (node.Properties.TryGetValue(XmlName.xFactoryMethod, out var factoryMethodNode))
 		{
-			var factoryMehodName = (node.Properties[XmlName.xFactoryMethod] as ValueNode)!.Value as string;
-			//TODO report diagnostic if factoryMethod is null/not a string
+			if (factoryMethodNode is not ValueNode { Value: string factoryMethodName })
+				throw new XamlParseException("x:FactoryMethod must be a literal method name.", (IXmlLineInfo)factoryMethodNode);
 
-			factoryMethod = type.GetAllMethods(factoryMehodName!, Context).FirstOrDefault(m =>
+			factoryMethod = type.GetAllMethods(factoryMethodName, Context).FirstOrDefault(m =>
 					   m.IsStatic
 					&& m.MatchXArguments(node, Context, getNodeValue, out parameters));
 			if (factoryMethod is null)
-				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.MethodResolution, LocationCreate(Context.ProjectItem.RelativePath!, node, factoryMehodName!), factoryMehodName));
+				Context.ReportDiagnostic(Diagnostic.Create(Descriptors.MethodResolution, LocationCreate(Context.ProjectItem.RelativePath!, (IXmlLineInfo)factoryMethodNode, factoryMethodName), factoryMethodName));
 		}
 
 		if (ctor is null && factoryMethod is null)

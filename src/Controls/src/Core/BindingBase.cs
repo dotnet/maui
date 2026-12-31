@@ -179,14 +179,18 @@ namespace Microsoft.Maui.Controls
 
 		internal abstract BindingBase Clone();
 
-		internal virtual object GetSourceValue(object value, Type targetPropertyType)
+		internal virtual object GetSourceValue(object value, Type targetPropertyType, out bool isSubstitute)
 		{
+			isSubstitute = false;
 			// A converter returning Binding.DoNothing means "leave the target untouched" (#11740)
 			if (ReferenceEquals(value, MultiBinding.DoNothing))
 				return value;
 
 			if (value == null && TargetNullValue != null)
+			{
+				isSubstitute = true;
 				return TargetNullValue;
+			}
 
 			if (StringFormat != null && TryFormat(StringFormat, value, out var formatted))
 				return formatted;

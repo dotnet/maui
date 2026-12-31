@@ -706,10 +706,8 @@ namespace Microsoft.Maui.Controls.Platform
 			else
 				UpdateMenuItemIcon(mauiContext, menuitem, item, tintColor);
 
-			if (item.Order != ToolbarItemOrder.Secondary)
-				menuitem.SetShowAsAction(ShowAsAction.Always);
-			else
-				menuitem.SetShowAsAction(ShowAsAction.Never);
+			// The toolbar menu is updated several times per navigation: only rebuild its action views when the placement changes.
+			PlatformInterop.SetShowAsActionIfChanged(menuitem, (int)(item.Order != ToolbarItemOrder.Secondary ? ShowAsAction.Always : ShowAsAction.Never));
 
 			menuitem.SetOnMenuItemClickListener(new GenericMenuClickListener(((IMenuItemController)item).Activate));
 			var role = item.Order == ToolbarItemOrder.Secondary
@@ -863,9 +861,27 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			RegisterCurrentViews();
-			toolbar.Post(RegisterCurrentViews);
-			toolbar.PostDelayed(RegisterCurrentViews, 100);
-			toolbar.PostDelayed(RegisterCurrentViews, 500);
+
+			// The closure captures owner, which is the page itself for pushed Shell pages.
+			// Release the peer after its last run so the page doesn't wait for the GC bridge.
+			const int postedRuns = 3;
+			var remainingRuns = postedRuns;
+			Java.Lang.Runnable? registration = null;
+			registration = new Java.Lang.Runnable(() =>
+			{
+				try
+				{
+					RegisterCurrentViews();
+				}
+				finally
+				{
+					if (--remainingRuns == 0)
+						registration?.Dispose();
+				}
+			});
+			toolbar.Post(registration);
+			toolbar.PostDelayed(registration, 100);
+			toolbar.PostDelayed(registration, 500);
 		}
 
 		static AView? FindToolbarOverflowButton(AView view)

@@ -60,6 +60,106 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void RepeatedDrawStringReusesTextLayouts()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		using var canvas = new PlatformCanvas { FontSize = 18 };
+
+		var layout = canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out bool ownedByCaller);
+		Assert.False(ownedByCaller);
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("200", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 80, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignOpposite, out _));
+		Assert.Same(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+
+		canvas.FontSize = 19;
+		Assert.NotSame(layout, canvas.GetTextLayout("100", 90, global::Android.Text.Layout.Alignment.AlignNormal, out _));
+	}
+
+	[Fact]
+	public void CachedTextLayoutUsesCurrentFontColorSizeAndWidth()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28))
+			return;
+
+		const int size = 160;
+		using var bitmap = Bitmap.CreateBitmap(size, size, Bitmap.Config.Argb8888);
+		using var nativeCanvas = new Canvas(bitmap);
+		using var uncached = new StateExposingCanvas();
+		using var cached = new PlatformCanvas();
+
+		Compare(14, Colors.Red, 75);
+		Compare(14, Colors.Blue, 75);
+		Compare(14, Colors.Blue, 55);
+		Compare(23, Colors.Blue, 75);
+		Compare(14, Colors.Red, 75);
+		Compare(12.01f, Colors.Red, 75);
+		Compare(12.99f, Colors.Red, 75);
+		Compare(14, Colors.Red, 75, Font.DefaultBold);
+		Compare(14, Colors.Red, 75);
+
+		void Compare(float fontSize, Color color, float width, IFont font = null)
+		{
+			var expected = Render(uncached, fontSize, color, width, font);
+			Assert.Contains(expected, pixel => pixel != Transparent);
+			Assert.Equal(expected, Render(cached, fontSize, color, width, font));
+		}
+
+		int[] Render(PlatformCanvas canvas, float fontSize, Color color, float width, IFont font)
+		{
+			bitmap.EraseColor(global::Android.Graphics.Color.Transparent);
+			canvas.Canvas = nativeCanvas;
+			canvas.Font = font ?? Font.Default;
+			canvas.FontSize = fontSize;
+			canvas.FontColor = color;
+			canvas.DrawString("Text\nעברית", 6, 8, width, 90, HorizontalAlignment.Right, VerticalAlignment.Center);
+			canvas.DrawString("Centered", 80, 125, HorizontalAlignment.Center);
+			canvas.DrawString("Right", 154, 150, HorizontalAlignment.Right);
+			canvas.Canvas = null;
+
+			var pixels = new int[size * size];
+			bitmap.GetPixels(pixels, 0, size, 0, 0, size, size);
+			return pixels;
+		}
+	}
+
+	[Fact]
+	public void ReusedGradientPaintReflectsChangedStopsAndBounds()
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas();
+		var paint = new LinearGradientPaint(new[] { new PaintGradientStop(0, Colors.Red), new PaintGradientStop(1, Colors.Red) }, new Point(0, 0), new Point(1, 0));
+
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.Equal(Red, bitmap.GetPixel(4, 4));
+
+		// The same stop objects are changed in place.
+		paint.GradientStops[0].Color = Colors.Blue;
+		paint.GradientStops[1].Color = Colors.Blue;
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(4, 4));
+
+		// A red-to-blue gradient over the left half clamps to blue on the right half.
+		paint.GradientStops[0].Color = Colors.Red;
+		Fill(new RectF(0, 0, 4, 8));
+		Assert.Equal(Blue, bitmap.GetPixel(6, 4));
+		Fill(new RectF(0, 0, 8, 8));
+		Assert.NotEqual(Blue, bitmap.GetPixel(4, 4));
+
+		void Fill(RectF bounds)
+		{
+			canvas.Canvas = androidCanvas;
+			canvas.SetFillPaint(paint, bounds);
+			canvas.FillRectangle(0, 0, 8, 8);
+			canvas.Canvas = null;
+		}
+	}
+
+	[Fact]
 	public void ConcatenatingTranslationMovesTheDrawingRight()
 	{
 		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
@@ -431,6 +531,31 @@ public class PlatformCanvasTests
 		Assert.Equal(Blue, bitmap.GetPixel(8, 4));
 		Assert.Equal(Transparent, bitmap.GetPixel(12, 6));
 		Assert.Equal(Transparent, bitmap.GetPixel(20, 10));
+	}
+
+	[Fact]
+	public void ReattachingCanvasClearsCapturedBaseTransform()
+	{
+		using var firstBitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var first = new Canvas(firstBitmap);
+		using var secondBitmap = Bitmap.CreateBitmap(24, 16, Bitmap.Config.Argb8888);
+		using var second = new Canvas(secondBitmap);
+		using var canvas = new PlatformCanvas { Canvas = first };
+
+		canvas.Translate(8, 0);
+		canvas.CaptureBaseTransform();
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(0, 0, 4, 4);
+		Assert.Equal(Red, firstBitmap.GetPixel(9, 1));
+
+		second.Translate(3, 2);
+		canvas.Canvas = second;
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(0, 0, 4, 4);
+		Assert.Equal(Blue, secondBitmap.GetPixel(4, 3));
+		Assert.Equal(Transparent, secondBitmap.GetPixel(12, 3));
 	}
 
 	[Fact]

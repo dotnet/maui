@@ -150,7 +150,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			_container.Dispatcher.DispatchIfRequired(() => InnerCollectionChanged(args));
+			_container.Dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.InnerCollectionChanged(state.Args));
 		}
 
 		void InnerCollectionChanged(NotifyCollectionChangedEventArgs args)

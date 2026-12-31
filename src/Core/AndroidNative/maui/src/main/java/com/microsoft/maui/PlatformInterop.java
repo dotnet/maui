@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
+import android.content.res.Resources;
+import android.content.res.TypedArray;
+import android.graphics.Bitmap;
 import android.graphics.BlendMode;
 import android.graphics.BlendModeColorFilter;
 import android.graphics.Canvas;
@@ -15,22 +18,33 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Animatable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.PaintDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
+import android.graphics.drawable.shapes.RectShape;
 import android.net.Uri;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
+import android.view.Display;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -41,9 +55,14 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.annotation.StringRes;
+import androidx.appcompat.view.menu.MenuItemImpl;
 import androidx.appcompat.widget.SearchView;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.TintTypedArray;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
+import androidx.core.widget.CompoundButtonCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 import androidx.window.layout.WindowMetricsCalculator;
@@ -58,15 +77,21 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.imageview.ShapeableImageView;
+import com.google.android.material.resources.MaterialResources;
+import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.tabs.TabLayout;
 import com.google.android.material.tabs.TabLayoutMediator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.google.android.material.theme.overlay.MaterialThemeOverlay;
 
 import com.microsoft.maui.glide.MauiCustomTarget;
 import com.microsoft.maui.glide.MauiCustomViewTarget;
 import com.microsoft.maui.glide.MauiTarget;
 import com.microsoft.maui.glide.font.FontModel;
+import com.microsoft.maui.glide.font.FontModelResourceDecoder;
 
 import java.io.File;
 import java.io.IOException;
@@ -75,8 +100,16 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class PlatformInterop {
+
+    private static final ThreadLocal<Rect> canvasClipBounds = new ThreadLocal<Rect>() {
+        @Override
+        protected Rect initialValue() {
+            return new Rect();
+        }
+    };
 
     public static void requestLayoutIfNeeded(View view) {
         
@@ -125,11 +158,120 @@ public class PlatformInterop {
     }
 
     /**
+     * Gets a hash of the context's configuration (night mode, density, font scale, locale, size...), without
+     * exposing the Resources or the Configuration to .NET.
+     */
+    public static int getConfigurationHashCode(@NonNull Context context) {
+        return context.getResources().getConfiguration().hashCode();
+    }
+
+    /**
+     * Writes the system bars, display cutout and IME insets to result (12 values) as left, top,
+     * right and bottom of each type, without exposing the Insets to .NET.
+     */
+    public static void getSafeAreaInsets(@NonNull androidx.core.view.WindowInsetsCompat insets, @NonNull int[] result) {
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()), result, 0);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout()), result, 4);
+        writeInsets(insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()), result, 8);
+    }
+
+    private static void writeInsets(@NonNull androidx.core.graphics.Insets value, @NonNull int[] result, int offset) {
+        result[offset] = value.left;
+        result[offset + 1] = value.top;
+        result[offset + 2] = value.right;
+        result[offset + 3] = value.bottom;
+    }
+
+    /**
+     * Builds new window insets from the given ones with the system bars and display cutout
+     * insets replaced, and, when setImeBottom is true, the IME insets replaced by imeBottom.
+     * Mirrors WindowInsetsCompat.Builder usage without exposing the builder or Insets to .NET.
+     * Always returns a new instance, like Builder.build().
+     */
+    @NonNull
+    public static androidx.core.view.WindowInsetsCompat replaceSafeAreaInsets(
+            @NonNull androidx.core.view.WindowInsetsCompat insets,
+            int systemBarsLeft, int systemBarsTop, int systemBarsRight, int systemBarsBottom,
+            int displayCutoutLeft, int displayCutoutTop, int displayCutoutRight, int displayCutoutBottom,
+            boolean setImeBottom, int imeBottom) {
+        androidx.core.view.WindowInsetsCompat.Builder builder = new androidx.core.view.WindowInsetsCompat.Builder(insets);
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(),
+            androidx.core.graphics.Insets.of(systemBarsLeft, systemBarsTop, systemBarsRight, systemBarsBottom));
+        builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            androidx.core.graphics.Insets.of(displayCutoutLeft, displayCutoutTop, displayCutoutRight, displayCutoutBottom));
+        if (setImeBottom) {
+            builder.setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, imeBottom));
+        }
+
+        return builder.build();
+    }
+
+    /**
      * Gets whether the text of the TextView is anything other than a plain String, without
      * exposing the CharSequence to .NET.
      */
     public static boolean isTextSpanned(@NonNull android.widget.TextView textView) {
         return !(textView.getText() instanceof String);
+    }
+
+    /**
+     * Gets the natural font spacing without exposing the TextPaint to .NET.
+     */
+    public static float getFontSpacing(@NonNull android.widget.TextView textView) {
+        Paint paint = textView.getPaint();
+        return paint != null ? paint.getFontSpacing() : 0;
+    }
+
+    /**
+     * Sets the text color of a TextView or, when hasColor is false, restores the themed text colors
+     * that it had the first time this was called, without exposing the ColorStateList to .NET.
+     */
+    public static void setTextColor(@NonNull android.widget.TextView textView, boolean hasColor, @ColorInt int color) {
+        Object defaultColors = textView.getTag(microsoft.maui.R.id.maui_default_text_colors_tag);
+        if (!(defaultColors instanceof ColorStateList)) {
+            defaultColors = textView.getTextColors();
+            textView.setTag(microsoft.maui.R.id.maui_default_text_colors_tag, defaultColors);
+        }
+
+        if (hasColor) {
+            textView.setTextColor(color);
+        } else if (defaultColors != null) {
+            textView.setTextColor((ColorStateList) defaultColors);
+        }
+    }
+
+    /**
+     * Gets the width of the widest line of a TextView's wrapped text, without exposing the text
+     * Layout to .NET, so that the view can be narrowed to its text. Returns 0 when it shouldn't be
+     * narrowed: when the text isn't laid out, has a single line or is ellipsized, or when a line's
+     * visual right edge (for example of RTL or bidi text) is beyond the widest line width, where
+     * narrowing would clip the text.
+     */
+    public static float getWidestWrappedLineWidth(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        if (layout == null || layout.getLineCount() <= 1 || textView.getEllipsize() != null) {
+            return 0;
+        }
+
+        float maxLineWidth = 0;
+        float maxLineRight = 0;
+        for (int i = 0; i < layout.getLineCount(); i++) {
+            maxLineWidth = Math.max(maxLineWidth, layout.getLineWidth(i));
+            // getLineRight captures the true visual right edge, including RTL/bidi offsets
+            // that getLineWidth can under-report for text that isn't anchored to the left.
+            maxLineRight = Math.max(maxLineRight, layout.getLineRight(i));
+        }
+
+        return maxLineRight > maxLineWidth ? 0 : maxLineWidth;
+    }
+
+    /**
+     * Gets the number of lines of a TextView's text layout, or -1 when the text isn't laid out,
+     * without exposing the Layout to .NET.
+     */
+    public static int getLayoutLineCount(@NonNull android.widget.TextView textView) {
+        android.text.Layout layout = textView.getLayout();
+        return layout != null ? layout.getLineCount() : -1;
     }
 
     /**
@@ -148,34 +290,48 @@ public class PlatformInterop {
         }
     }
 
+    private static final int[] MATERIAL_BUTTON_OVERLAYS = {com.google.android.material.R.attr.materialSizeOverlay};
+    private static final int[] ENABLED_STATE = {android.R.attr.state_enabled};
+
+    public static @ColorInt int getMaterialButtonDefaultBackgroundColor(@NonNull View view) {
+        // Resolve the same style and overlays as MaterialButton's context-only constructor.
+        int styleAttr = com.google.android.material.R.attr.materialButtonStyle;
+        int defaultStyle = com.google.android.material.R.style.Widget_MaterialComponents_Button;
+        Context context = MaterialThemeOverlay.wrap(view.getContext(), null, styleAttr, defaultStyle, MATERIAL_BUTTON_OVERLAYS);
+        TypedArray attributes = context.obtainStyledAttributes(null, com.google.android.material.R.styleable.MaterialButton, styleAttr, defaultStyle);
+        try {
+            ColorStateList tint;
+            if (attributes.hasValue(com.google.android.material.R.styleable.MaterialButton_android_background)) {
+                // An overridden background uses AppCompat's tint instead of MaterialButtonHelper's tint.
+                tint = new MaterialButton(view.getContext()).getBackgroundTintList();
+            } else {
+                tint = MaterialResources.getColorStateList(context, attributes,
+                        com.google.android.material.R.styleable.MaterialButton_backgroundTint);
+            }
+            return tint == null ? Color.BLACK : tint.getColorForState(ENABLED_STATE, Color.BLACK);
+        } finally {
+            attributes.recycle();
+        }
+    }
+
     /**
      * Updates the background layer of a MAUI ripple background to a solid color without exposing
      * the drawables to .NET. Does nothing if the layer already has the requested values.
      * @return false if the view background is not a MAUI ripple background
      */
     public static boolean updateMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId, @ColorInt int color, int cornerRadius, int strokeWidth) {
-        if (!(view.getBackground() instanceof RippleDrawable)) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
             return false;
         }
 
-        RippleDrawable ripple = (RippleDrawable) view.getBackground();
-        if (ripple.getNumberOfLayers() < 2 ||
-            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
-            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
             return false;
         }
 
-        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
-        if (!(inner instanceof LayerDrawable)) {
-            return false;
-        }
-
-        LayerDrawable layers = (LayerDrawable) inner;
         Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
-        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
-            return false;
-        }
-
         if (background instanceof SolidBackgroundDrawable && ((SolidBackgroundDrawable) background).matches(color, cornerRadius, strokeWidth)) {
             return true;
         }
@@ -186,10 +342,150 @@ public class PlatformInterop {
         return true;
     }
 
+    /**
+     * Replaces the view's background with a new MAUI ripple background (a solid background layer and a stroke layer
+     * inside a ripple with a rounded mask), the structure that updateMauiRippleSolidBackground updates.
+     */
+    public static void setMauiRippleSolidBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId,
+            @ColorInt int color, int cornerRadius, int strokeWidth, @ColorInt int strokeColor, @Nullable ColorStateList rippleColor, @ColorInt int defaultRippleColor) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setTint(Color.WHITE);
+        mask.setCornerRadius(cornerRadius);
+
+        GradientDrawable stroke = new GradientDrawable();
+        stroke.setCornerRadius(cornerRadius);
+        stroke.setStroke(strokeWidth, getButtonColorStateList(strokeColor, strokeColor, strokeColor, strokeColor));
+
+        LayerDrawable layers = new LayerDrawable(new Drawable[] { new SolidBackgroundDrawable(color, cornerRadius, strokeWidth), stroke });
+        layers.setId(0, backgroundLayerId);
+        layers.setId(1, strokeLayerId);
+
+        if (rippleColor == null) {
+            rippleColor = ColorStateList.valueOf(defaultRippleColor);
+        }
+
+        view.setBackground(new RippleDrawable(rippleColor, new InsetDrawable(layers, 0, 0, 0, 0), mask));
+    }
+
+    public static boolean updateMauiRippleLinearBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId,
+            @ColorInt int first, float firstOffset, @ColorInt int second, float secondOffset, int angle, int cornerRadius, int strokeWidth) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
+            return false;
+        }
+
+        GradientDrawable background = new GradientDrawable();
+        background.setCornerRadius(cornerRadius);
+        background.setStroke(strokeWidth, Color.TRANSPARENT);
+        background.setOrientation(getGradientOrientation(angle));
+        int[] colors = { first, second };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            background.setColors(colors, new float[] { firstOffset, secondOffset });
+        } else {
+            background.setColors(colors);
+        }
+        layers.setDrawableByLayerId(backgroundLayerId, background);
+        ripple.invalidateSelf();
+        return true;
+    }
+
+    /**
+     * Updates the stroke of a MAUI ripple background, and the corners of its background and mask, without exposing
+     * any drawables to .NET. The corners of a ShapeableImageView are rounded to match.
+     * @return false if the view background is not a MAUI ripple background
+     */
+    public static boolean updateMauiRippleStroke(@NonNull View view, int backgroundLayerId, int strokeLayerId, int strokeWidth, @ColorInt int strokeColor, int cornerRadius) {
+        Drawable drawable = view.getBackground();
+        if (!(drawable instanceof RippleDrawable)) {
+            return false;
+        }
+
+        RippleDrawable ripple = (RippleDrawable) drawable;
+        LayerDrawable layers = getMauiRippleLayers(ripple, backgroundLayerId, strokeLayerId);
+        if (layers == null) {
+            return false;
+        }
+
+        GradientDrawable stroke = (GradientDrawable) layers.findDrawableByLayerId(strokeLayerId);
+        stroke.setStroke(strokeWidth, getButtonColorStateList(strokeColor, strokeColor, strokeColor, strokeColor));
+        stroke.setCornerRadius(cornerRadius);
+
+        // The background is inset by half the stroke width like the stroke.
+        GradientDrawable background = (GradientDrawable) layers.findDrawableByLayerId(backgroundLayerId);
+        if (background instanceof SolidBackgroundDrawable) {
+            ((SolidBackgroundDrawable) background).setGeometry(cornerRadius, strokeWidth);
+        } else {
+            background.setStroke(strokeWidth, Color.TRANSPARENT);
+            background.setCornerRadius(cornerRadius);
+        }
+        ((GradientDrawable) ripple.getDrawable(1)).setCornerRadius(cornerRadius);
+
+        if (view instanceof ShapeableImageView) {
+            // The image is clipped to the same corners, but at most half its size so that it does not disappear.
+            ShapeableImageView imageView = (ShapeableImageView) view;
+            int maxRadius = Math.min(view.getWidth(), view.getHeight()) / 2;
+            float shapeRadius = maxRadius > 0 ? Math.min(cornerRadius, maxRadius) : cornerRadius;
+            imageView.setShapeAppearanceModel(imageView.getShapeAppearanceModel()
+                .toBuilder()
+                .setAllCorners(CornerFamily.ROUNDED, shapeRadius)
+                .build());
+        }
+
+        return true;
+    }
+
+    private static GradientDrawable.Orientation getGradientOrientation(int angle) {
+        switch (angle) {
+            case 45: return GradientDrawable.Orientation.TL_BR;
+            case 90: return GradientDrawable.Orientation.TOP_BOTTOM;
+            case 135: return GradientDrawable.Orientation.TR_BL;
+            case 180: return GradientDrawable.Orientation.RIGHT_LEFT;
+            case 225: return GradientDrawable.Orientation.BR_TL;
+            case 270: return GradientDrawable.Orientation.BOTTOM_TOP;
+            case 315: return GradientDrawable.Orientation.BL_TR;
+            default: return GradientDrawable.Orientation.LEFT_RIGHT;
+        }
+    }
+
+    public static boolean hasMauiRippleBackground(@NonNull View view, int backgroundLayerId, int strokeLayerId) {
+        Drawable background = view.getBackground();
+        return background instanceof RippleDrawable &&
+            getMauiRippleLayers((RippleDrawable) background, backgroundLayerId, strokeLayerId) != null;
+    }
+
+    @Nullable
+    private static LayerDrawable getMauiRippleLayers(RippleDrawable ripple, int backgroundLayerId, int strokeLayerId) {
+        if (ripple.getNumberOfLayers() < 2 ||
+            !(ripple.getDrawable(0) instanceof InsetDrawable) ||
+            !(ripple.getDrawable(1) instanceof GradientDrawable)) {
+            return null;
+        }
+
+        Drawable inner = ((InsetDrawable) ripple.getDrawable(0)).getDrawable();
+        if (!(inner instanceof LayerDrawable)) {
+            return null;
+        }
+
+        LayerDrawable layers = (LayerDrawable) inner;
+        Drawable background = layers.findDrawableByLayerId(backgroundLayerId);
+        if (!(background instanceof GradientDrawable) || !(layers.findDrawableByLayerId(strokeLayerId) instanceof GradientDrawable)) {
+            return null;
+        }
+
+        return layers;
+    }
+
     private static final class SolidBackgroundDrawable extends GradientDrawable {
         private final int color;
-        private final int cornerRadius;
-        private final int strokeWidth;
+        private int cornerRadius;
+        private int strokeWidth;
+        private boolean hasPerCornerRadii;
 
         SolidBackgroundDrawable(int color, int cornerRadius, int strokeWidth) {
             this.color = color;
@@ -200,9 +496,41 @@ public class PlatformInterop {
             setColor(color);
         }
 
-        boolean matches(int color, int cornerRadius, int strokeWidth) {
-            return this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
+        void setGeometry(int cornerRadius, int strokeWidth) {
+            this.cornerRadius = cornerRadius;
+            this.strokeWidth = strokeWidth;
+            hasPerCornerRadii = false;
+            setCornerRadius(cornerRadius);
+            setStroke(strokeWidth, Color.TRANSPARENT);
         }
+
+        @Override
+        public void setCornerRadii(@Nullable float[] radii) {
+            super.setCornerRadii(radii);
+            hasPerCornerRadii = radii != null;
+        }
+
+        boolean matches(int color, int cornerRadius, int strokeWidth) {
+            return !hasPerCornerRadii && this.color == color && this.cornerRadius == cornerRadius && this.strokeWidth == strokeWidth;
+        }
+    }
+
+    /**
+     * Sets the action flags of a toolbar menu item unless it already has them: setting them always rebuilds
+     * the toolbar's action views, even when the value is unchanged.
+     */
+    public static void setShowAsActionIfChanged(@NonNull MenuItem item, int actionEnum) {
+        if (item instanceof MenuItemImpl) {
+            MenuItemImpl impl = (MenuItemImpl) item;
+            int current = (impl.requiresActionButton() ? MenuItem.SHOW_AS_ACTION_ALWAYS : 0)
+                | (impl.requestsActionButton() ? MenuItem.SHOW_AS_ACTION_IF_ROOM : 0)
+                | (impl.showsTextAsAction() ? MenuItem.SHOW_AS_ACTION_WITH_TEXT : 0);
+            // The collapse flag can't be read back, so only skip the update when it can't be involved.
+            if (current == actionEnum && !impl.hasCollapsibleActionView()) {
+                return;
+            }
+        }
+        item.setShowAsAction(actionEnum);
     }
 
     public static void removeFromParent(View view) {
@@ -237,6 +565,24 @@ public class PlatformInterop {
         if (importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_AUTO) {
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         }
+    }
+
+    public static void updateIndicatorAccessibility(@NonNull View view, @NonNull Context context, @StringRes int descriptionId, int itemNumber, int itemCount, boolean selected) {
+        // Keep the format arguments and result in Java rather than marshalling them through JNI.
+        view.setContentDescription(context.getString(descriptionId, itemNumber, itemCount));
+        // Keep TalkBack from offering activation for the already-selected dot.
+        view.setClickable(!selected);
+        if (selected && view.isAccessibilityFocused())
+            view.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);
+    }
+
+    @NonNull
+    public static ShapeDrawable createIndicatorDrawable(boolean isCircle, int size, @ColorInt int color) {
+        ShapeDrawable drawable = new ShapeDrawable(isCircle ? new OvalShape() : new RectShape());
+        drawable.setIntrinsicHeight(size);
+        drawable.setIntrinsicWidth(size);
+        drawable.getPaint().setColor(color);
+        return drawable;
     }
 
     public static View getSemanticPlatformElement(View view) {
@@ -427,6 +773,64 @@ public class PlatformInterop {
         target.load(builder);
     }
 
+    // Glyph images are small and cheap to draw, so they are drawn right away instead of through Glide.
+    // Views that show the same glyph share its bitmap, which is never recycled while it is cached.
+    private static final LruCache<FontModel, Bitmap> fontImageCache =
+        new LruCache<FontModel, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 64, Integer.MAX_VALUE)) {
+            @Override
+            protected int sizeOf(@NonNull FontModel key, @NonNull Bitmap value) {
+                return value.getAllocationByteCount();
+            }
+        };
+
+    @NonNull
+    private static Bitmap getFontImage(@ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        FontModel fontModel = new FontModel(color, glyph, textSize, typeface);
+        Bitmap bitmap = fontImageCache.get(fontModel);
+        if (bitmap == null) {
+            bitmap = FontModelResourceDecoder.drawGlyph(fontModel);
+            fontImageCache.put(fontModel, bitmap);
+        }
+        return bitmap;
+    }
+
+    /**
+     * Shows the glyph in the view right away, replacing the view's image (and stopping a load into it).
+     * @return false if the view's activity was destroyed, so that nothing was shown
+     */
+    public static boolean setImageFromFont(@NonNull ImageView imageView, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(imageView.getContext())) {
+            return false;
+        }
+        Bitmap bitmap = getFontImage(color, glyph, typeface, textSize);
+        // Like starting a load into the view, so that an earlier load cannot replace the glyph later.
+        clearImageView(imageView);
+        imageView.setImageDrawable(new FontImageDrawable(imageView.getResources(), bitmap));
+        return true;
+    }
+
+    /**
+     * A glyph that {@link #setImageFromFont} showed without Glide, so that the next load into the view can remove it
+     * the way Glide removes an image it loaded itself.
+     */
+    private static final class FontImageDrawable extends BitmapDrawable {
+        FontImageDrawable(Resources resources, Bitmap bitmap) {
+            super(resources, bitmap);
+        }
+    }
+
+    /**
+     * Gets a new drawable that shows the glyph.
+     * @return null if the context's activity was destroyed
+     */
+    @Nullable
+    public static Drawable getImageFromFont(@NonNull Context context, @ColorInt int color, @NonNull String glyph, @Nullable Typeface typeface, float textSize) {
+        if (isContextDestroyed(context)) {
+            return null;
+        }
+        return new BitmapDrawable(context.getResources(), getFontImage(color, glyph, typeface, textSize));
+    }
+
     public static String getGlyphHex(String glyph) {
         return FontModel.getGlyphHex(glyph);
     }
@@ -492,6 +896,18 @@ public class PlatformInterop {
      */
     public static void stopUnfinishedImageViewLoad(ImageView imageView) {
         MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+    }
+
+    /**
+     * Prepares the view for a load that does not keep the image it shows: stops an unfinished load into it like
+     * {@link #stopUnfinishedImageViewLoad}, and removes a glyph that {@link #setImageFromFont} showed. Glide removes the
+     * images it loaded itself when the new load starts, but it does not know about the glyph.
+     */
+    public static void prepareImageViewForLoad(ImageView imageView) {
+        MauiCustomViewTarget.stopUnfinishedLoad(imageView);
+        if (imageView.getDrawable() instanceof FontImageDrawable) {
+            imageView.setImageDrawable(null);
+        }
     }
 
     public static void clearImageView(ImageView imageView) {
@@ -667,6 +1083,48 @@ public class PlatformInterop {
         return ((long)width << 32) | (height & 0xffffffffL);
     }
 
+    @SuppressWarnings("deprecation") // Preserve the full display size, including system decorations.
+    public static long getDisplayRealSize(@NonNull Display display) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getRealMetrics(metrics);
+        return ((long)metrics.widthPixels << 32) | (metrics.heightPixels & 0xffffffffL);
+    }
+
+    /**
+     * Gets the real size of the default display of the context's window manager, packed like
+     * getDisplayRealSize. Returns -1 when the context has no window service or the window manager
+     * has no default display, and -2 when the window service is not a WindowManager so the caller
+     * can report that the same way it did before. Done in Java to avoid exposing the window
+     * manager and display to .NET.
+     */
+    @SuppressWarnings("deprecation")
+    public static long getContextDisplayRealSize(@NonNull Context context) {
+        Object service = context.getSystemService(Context.WINDOW_SERVICE);
+        if (service == null) {
+            return -1L;
+        }
+        if (!(service instanceof android.view.WindowManager)) {
+            return -2L;
+        }
+
+        Display display = ((android.view.WindowManager) service).getDefaultDisplay();
+        if (display == null) {
+            return -1L;
+        }
+
+        return getDisplayRealSize(display);
+    }
+
+    public static long getGridLayoutSpans(View view) {
+        ViewGroup.LayoutParams layoutParams = view.getLayoutParams();
+        if (!(layoutParams instanceof GridLayoutManager.LayoutParams)) {
+            return -1L;
+        }
+
+        GridLayoutManager.LayoutParams gridParams = (GridLayoutManager.LayoutParams)layoutParams;
+        return ((long)gridParams.getSpanIndex() << 32) | (gridParams.getSpanSize() & 0xffffffffL);
+    }
+
     @NonNull
     public static ColorStateList getDefaultColorStateList(int color)
     {
@@ -685,6 +1143,55 @@ public class PlatformInterop {
         return new ColorStateList(ColorStates.getCheckBoxState(), new int[] { enabledChecked, enabledUnchecked, disabledChecked, disabledUnchecked });
     }
 
+    private static final class CheckBoxColorCache
+    {
+        private static final int[] keys = new int[16];
+        private static final CheckBoxTint[] colors = new CheckBoxTint[keys.length];
+        private static int next;
+
+        static synchronized CheckBoxTint get(int color)
+        {
+            for (int i = 0; i < colors.length; i++) {
+                if (colors[i] != null && keys[i] == color) {
+                    return colors[i];
+                }
+            }
+
+            CheckBoxTint list = new CheckBoxTint(color);
+            keys[next] = color;
+            colors[next] = list;
+            next = (next + 1) % colors.length;
+            return list;
+        }
+    }
+
+    private static final Object NO_DEFAULT_CHECKBOX_TINT = new Object();
+
+    /**
+     * Tints the button of a check box with a color or, when useThemeDefault is true, with the
+     * themed button tint that it had the first time this was called, without exposing the
+     * ColorStateList to .NET. Returns false, without changing the tint, when useThemeDefault is
+     * true and the check box had no button tint.
+     */
+    public static boolean setCheckBoxButtonTint(@NonNull android.widget.CompoundButton checkBox, boolean useThemeDefault, @ColorInt int color) {
+        Object defaultTint = checkBox.getTag(microsoft.maui.R.id.maui_default_button_tint_tag);
+        if (defaultTint == null) {
+            ColorStateList currentTint = CompoundButtonCompat.getButtonTintList(checkBox);
+            defaultTint = currentTint != null ? currentTint : NO_DEFAULT_CHECKBOX_TINT;
+            checkBox.setTag(microsoft.maui.R.id.maui_default_button_tint_tag, defaultTint);
+        }
+
+        if (!useThemeDefault) {
+            setCheckBoxColor(checkBox, color);
+            return true;
+        }
+        if (defaultTint instanceof ColorStateList) {
+            applyCheckBoxTint(checkBox, (ColorStateList) defaultTint);
+            return true;
+        }
+        return false;
+    }
+
     @NonNull
     public static ColorStateList getSwitchColorStateList(int disabled, int on, int normal)
     {
@@ -695,6 +1202,75 @@ public class PlatformInterop {
     public static ColorStateList getButtonColorStateList(int enabled, int disabled, int off, int pressed)
     {
         return new ColorStateList(ColorStates.getButtonState(), new int[] { enabled, disabled, off, pressed });
+    }
+
+    public static void setCheckBoxColor(@NonNull CompoundButton view, @ColorInt int color) {
+        ColorStateList tint = CompoundButtonCompat.getButtonTintList(view);
+        if (!(tint instanceof CheckBoxTint) || tint.getDefaultColor() != color) {
+            CompoundButtonCompat.setButtonTintList(view, CheckBoxColorCache.get(color));
+        }
+        CompoundButtonCompat.setButtonTintMode(view, PorterDuff.Mode.SRC_IN);
+    }
+
+    public static void applyCheckBoxTint(@NonNull CompoundButton view, @NonNull ColorStateList tint) {
+        CompoundButtonCompat.setButtonTintList(view, tint);
+        CompoundButtonCompat.setButtonTintMode(view, PorterDuff.Mode.SRC_IN);
+    }
+
+    private static final class CheckBoxTint extends ColorStateList {
+        CheckBoxTint(@ColorInt int color) {
+            super(ColorStates.getCheckBoxState(), new int[] { color, color, color, color });
+        }
+    }
+
+    public static void setSwitchTrackTint(@NonNull SwitchCompat view, @ColorInt int color) {
+        view.setTrackTintList(ColorStateList.valueOf(color));
+    }
+
+    public static void setSwitchThumbTint(@NonNull SwitchCompat view, @ColorInt int color, boolean material3) {
+        view.setThumbTintList(material3 ? ColorStateList.valueOf(color) : getDefaultColorStateList(color));
+    }
+
+    public static void setSwitchTrackColorFilter(@NonNull SwitchCompat view, @ColorInt int color, int mode) {
+        Drawable track = view.getTrackDrawable();
+        if (track != null) {
+            setColorFilter(track, color, mode);
+        }
+    }
+
+    public static boolean updateEditTextColor(@NonNull TextView view, @ColorInt int color) {
+        ColorStateList tint = createEditTextColorStateList(view.getTextColors(), color);
+        if (tint == null) {
+            return false;
+        }
+        view.setTextColor(tint);
+        return true;
+    }
+
+    public static void updateStepperButtons(@NonNull LinearLayout layout, boolean enableDown, boolean enableUp) {
+        Button down = null;
+        Button up = null;
+        for (int i = 0; i < layout.getChildCount(); i++) {
+            if (layout.getChildAt(i) instanceof Button) {
+                Button button = (Button) layout.getChildAt(i);
+                CharSequence text = button.getText();
+                if (text == null) {
+                    continue;
+                }
+                // Match the fullwidth characters set by StepperHandlerManager.
+                if ("\uff0d".contentEquals(text)) {
+                    down = button;
+                } else if ("\uff0b".contentEquals(text)) {
+                    up = button;
+                }
+            }
+        }
+        if (down != null) {
+            down.setEnabled(enableDown);
+        }
+        if (up != null) {
+            up.setEnabled(enableUp);
+        }
     }
 
     /**
@@ -740,6 +1316,28 @@ public class PlatformInterop {
     public static Drawable getBottomCompoundDrawable(@NonNull TextView view) {
         // Keep the array on the Java side; callers only need the bottom slot.
         return view.getCompoundDrawablesRelative()[3];
+    }
+
+    public static boolean textMatches(@NonNull EditText editText, @Nullable String text) {
+        return textMatches(editText.getText(), text);
+    }
+
+    public static boolean setTextIfChanged(@NonNull EditText editText, @Nullable String text) {
+        if (textMatches(editText, text))
+            return false;
+
+        editText.setText(text);
+        return true;
+    }
+
+    public static void setQueryIfChanged(@NonNull SearchView searchView, @Nullable String query) {
+        if (!textMatches(searchView.getQuery(), query))
+            searchView.setQuery(query, false);
+    }
+
+    private static boolean textMatches(@Nullable CharSequence current, @Nullable String desired) {
+        // Compare characters rather than spans, without creating a String from the Editable.
+        return TextUtils.equals(current == null ? "" : current, desired == null ? "" : desired);
     }
 
     /**
@@ -802,6 +1400,18 @@ public class PlatformInterop {
             .getOrCreate()
             .computeCurrentWindowMetrics(activity)
             .getBounds();
+    }
+
+    /**
+     * Writes the current window bounds to result as left, top, right and bottom, without
+     * exposing the Rect to .NET.
+     */
+    public static void getCurrentWindowBounds(@NonNull Activity activity, @NonNull int[] result) {
+        Rect bounds = getCurrentWindowMetrics(activity);
+        result[0] = bounds.left;
+        result[1] = bounds.top;
+        result[2] = bounds.right;
+        result[3] = bounds.bottom;
     }
 
     /**
@@ -900,6 +1510,24 @@ public class PlatformInterop {
     }
 
     /**
+     * Starts or stops an animated drawable of the image view without creating a .NET peer for the drawable.
+     */
+    public static void updateImageViewAnimation(@NonNull ImageView imageView, boolean isAnimationPlaying) {
+        Drawable drawable = imageView.getDrawable();
+        if (!(drawable instanceof Animatable)) {
+            return;
+        }
+        Animatable animatable = (Animatable) drawable;
+        if (isAnimationPlaying) {
+            if (!animatable.isRunning()) {
+                animatable.start();
+            }
+        } else if (animatable.isRunning()) {
+            animatable.stop();
+        }
+    }
+
+    /**
      * Checks for a drawable without returning it, so no .NET peer is created for the drawable.
      */
     public static boolean hasImageViewDrawable(@NonNull ImageView imageView) {
@@ -919,6 +1547,35 @@ public class PlatformInterop {
      */
     public static void setClipBounds(@NonNull View view, int left, int top, int right, int bottom) {
         view.setClipBounds(new Rect(left, top, right, bottom));
+    }
+
+    private static class VisibleRectCache {
+        static final AtomicReference<Rect> spare = new AtomicReference<>();
+    }
+
+    /**
+     * Checks clipped visibility without passing a Rect across JNI. Borrow the scratch Rect
+     * so a concurrent or reentrant visibility check cannot overwrite it.
+     */
+    public static boolean isViewGloballyVisible(@NonNull View view) {
+        Rect rect = VisibleRectCache.spare.getAndSet(null);
+        if (rect == null) {
+            rect = new Rect();
+        }
+
+        try {
+            return view.getGlobalVisibleRect(rect);
+        } finally {
+            VisibleRectCache.spare.compareAndSet(null, rect);
+        }
+    }
+
+    public static void clipToCurrentBounds(@NonNull Canvas canvas) {
+        // Preserve the recorded clip without returning a Rect peer to C# on every draw.
+        Rect bounds = canvasClipBounds.get();
+        bounds.setEmpty();
+        canvas.getClipBounds(bounds);
+        canvas.clipRect(bounds);
     }
 
     /**
@@ -956,4 +1613,38 @@ public class PlatformInterop {
         return null;
     }
 
+    /**
+     * Returns the background of the view if MAUI created it, without making .NET wrap other backgrounds
+     * (for example the ColorDrawable of a solid background color) just to check their type.
+     */
+    @Nullable
+    public static PlatformDrawable getPlatformDrawableBackground(@NonNull View view) {
+        Drawable background = view.getBackground();
+        return background instanceof PlatformDrawable ? (PlatformDrawable) background : null;
+    }
+
+    /**
+     * Resolves a theme color attribute for the enabled state of the view.
+     * @return the ARGB color as an unsigned 32-bit value, or -1 if the theme does not define the attribute as a color
+     */
+    public static long getThemeStateColor(@NonNull View view, int attribute) {
+        Context context = view.getContext();
+        android.content.res.Resources.Theme theme = context != null ? context.getTheme() : null;
+        if (theme == null) {
+            return -1;
+        }
+
+        android.content.res.TypedArray attributes = theme.obtainStyledAttributes(new int[] { attribute });
+        try {
+            ColorStateList colors = attributes.getColorStateList(0);
+            if (colors == null) {
+                return -1;
+            }
+
+            int[] state = new int[] { view.isEnabled() ? android.R.attr.state_enabled : -android.R.attr.state_enabled };
+            return colors.getColorForState(state, Color.BLACK) & 0xffffffffL;
+        } finally {
+            attributes.recycle();
+        }
+    }
 }

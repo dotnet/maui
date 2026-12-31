@@ -242,6 +242,13 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
+			// A MAUI drawn border (IInputBorder) replaces the default "line" background and
+			// draws the background itself, clipped to the border's corners.
+			if (platformView.UpdateInputBorder(view))
+			{
+				return;
+			}
+
 			// The user has removed the background from the platform view in platform code
 			// so we need to make sure to do absolutely nothing.
 			if (platformView.Background is null)
@@ -280,7 +287,7 @@ namespace Microsoft.Maui.Platform
 				{
 					// The user set some background, so we need to apply it below the default "line".
 					// If there is a broken AndroidX, then nothing we can do but just use ours.
-					SetBackground(platformView, defaultBackground is null
+					platformView.SetBackgroundKeepingPadding(defaultBackground is null
 						? new MauiLayerDrawable(backgroundDrawable)
 						: new MauiLayerDrawable(backgroundDrawable, defaultBackground));
 				}
@@ -289,30 +296,13 @@ namespace Microsoft.Maui.Platform
 					// The user set null in the virtual view (or did not set anything/kept the defaults)
 					// as we just removed a MAUI background from the platform view.
 					// This means we just use the default Material background (the "line").
-					SetBackground(platformView, defaultBackground);
+					platformView.SetBackgroundKeepingPadding(defaultBackground);
 				}
 			}
 			else
 			{
 				// The drawable currently in use was not a MAUI drawable nor are we setting a new
 				// one so just do nothing and keep whatever the user has set in platform code.
-			}
-
-			// A helper method to set the background and re-apply the padding since
-			// Android will reset the padding when setting a Background drawable.
-			static void SetBackground(EditText platformView, Drawable? background)
-			{
-				// Cache the current padding
-				var padLeft = platformView.PaddingLeft;
-				var padTop = platformView.PaddingTop;
-				var padRight = platformView.PaddingRight;
-				var padBottom = platformView.PaddingBottom;
-
-				// Set the new background
-				platformView.Background = background;
-
-				// Apply previous padding
-				platformView.SetPadding(padLeft, padTop, padRight, padBottom);
 			}
 		}
 
@@ -325,9 +315,13 @@ namespace Microsoft.Maui.Platform
 
 			if (!paint.IsNullOrEmpty())
 			{
-				// Remove previous background gradient if any
-				if (platformView.Background is MauiDrawable mauiDrawable)
+				// Reuse or remove a previous MAUI background. Asking Java avoids creating a .NET peer for
+				// a background that MAUI didn't create, such as the ColorDrawable of a solid color.
+				if (PlatformInterop.GetPlatformDrawableBackground(platformView) is MauiDrawable mauiDrawable)
 				{
+					if (mauiDrawable.TryUpdateViewGradientBackground(paint))
+						return;
+
 					platformView.Background = null;
 					mauiDrawable.Dispose();
 				}
@@ -347,7 +341,12 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					if (paint!.ToDrawable(platformView.Context) is Drawable drawable)
+					{
+						if (drawable is MauiDrawable gradientDrawable && paint is LinearGradientPaint or RadialGradientPaint)
+							gradientDrawable.IsViewGradientBackground = true;
+
 						platformView.Background = drawable;
+					}
 				}
 			}
 			else if (platformView is LayoutViewGroup or ContentViewGroup)

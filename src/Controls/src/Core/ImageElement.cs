@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls
 
 			if (newSource is not null && image is not null)
 			{
-				newSource.SourceChanged += image.OnImageSourceSourceChanged;
+				newSource.AddImageElementSourceChanged(image);
 			}
 
 			ImageSourceChanged(bindable, newSource);
@@ -51,7 +51,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (image is not null)
 				{
-					oldSource.SourceChanged -= image.OnImageSourceSourceChanged;
+					oldSource.RemoveImageElementSourceChanged(image);
 				}
 
 				oldSource.Parent = null;

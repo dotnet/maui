@@ -34,6 +34,9 @@ namespace Microsoft.Maui.Handlers
 #if IOS
 			[nameof(IEditor.IsEnabled)] = MapIsEnabled,
 #endif
+			[nameof(IInputBorder.Stroke)] = MapStroke,
+			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
+			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
 		}.WithFrameworkMappingsSealed();
 
 		public static CommandMapper<IEditor, IEditorHandler> CommandMapper = new CommandMapper<IEditor, IEditorHandler>(ViewCommandMapper)
@@ -60,5 +63,29 @@ namespace Microsoft.Maui.Handlers
 		IEditor IEditorHandler.VirtualView => VirtualView;
 
 		PlatformView IEditorHandler.PlatformView => PlatformView;
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="editor">The associated <see cref="IEditor"/> instance.</param>
+		public static void MapStroke(IEditorHandler handler, IEditor editor) =>
+			InputBorderMapping.MapStroke(handler, editor);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="editor">The associated <see cref="IEditor"/> instance.</param>
+		public static void MapStrokeThickness(IEditorHandler handler, IEditor editor) =>
+			InputBorderMapping.MapStrokeThickness(handler, editor);
+
+		/// <summary>
+		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
+		/// </summary>
+		/// <param name="handler">The associated handler.</param>
+		/// <param name="editor">The associated <see cref="IEditor"/> instance.</param>
+		public static void MapCornerRadius(IEditorHandler handler, IEditor editor) =>
+			InputBorderMapping.MapCornerRadius(handler, editor);
 	}
 }

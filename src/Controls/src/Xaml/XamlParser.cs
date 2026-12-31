@@ -36,6 +36,8 @@ using System.Runtime.CompilerServices;
 using System.Xml;
 using Microsoft.Maui.Controls.Internals;
 #if !__SOURCEGEN__
+using System.Runtime.Loader;
+using System.Threading;
 using Microsoft.Maui.Devices;
 #endif
 
@@ -365,24 +367,74 @@ namespace Microsoft.Maui.Controls.Xaml
 				((IXmlLineInfo)reader).LinePosition);
 		}
 
-		// Global xmlns definitions only apply to the assembly declaring them, so keep their source assembly
-		// and expose a filtered view per current assembly.
-		sealed class XmlnsDefinitionsSnapshot(List<(Assembly Source, XmlnsDefinitionAttribute Definition)> definitions)
+#if !__SOURCEGEN__
+		// Only global xmlns definitions need their declaring assembly's identity. Keep it weak so
+		// the snapshot does not prevent collectible assemblies from unloading.
+		sealed class XmlnsDefinitionsSnapshot(
+			int version,
+			List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)> definitions,
+			List<XmlnsPrefixAttribute> prefixes)
 		{
-			readonly ConcurrentDictionary<Assembly, IList<XmlnsDefinitionAttribute>> _forAssembly = new();
+			const int MaxCachedTypes = 4096;
+			readonly ConditionalWeakTable<Assembly, List<XmlnsDefinitionAttribute>> _forAssembly = new();
+			readonly List<XmlnsDefinitionAttribute> _withoutAssembly = Filter(definitions, null);
+			readonly ConcurrentDictionary<(XmlType XmlType, Assembly Assembly, bool ExpandToExtension), Type> _elementTypes = new();
+			int _cachedTypeCount;
 
-			public IList<XmlnsDefinitionAttribute> For(Assembly currentAssembly)
-				=> currentAssembly is null ? Filter(null) : _forAssembly.GetOrAdd(currentAssembly, Filter);
+			public int Version { get; } = version;
+			public IReadOnlyList<XmlnsPrefixAttribute> Prefixes { get; } = prefixes;
 
-			IList<XmlnsDefinitionAttribute> Filter(Assembly currentAssembly)
+			public List<XmlnsDefinitionAttribute> For(Assembly currentAssembly)
+				=> currentAssembly is null ? _withoutAssembly : _forAssembly.GetValue(currentAssembly, assembly => Filter(definitions, assembly));
+
+			static List<XmlnsDefinitionAttribute> Filter(List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)> definitions, Assembly currentAssembly)
 				=> definitions
-					.Where(d => d.Definition.XmlNamespace != XamlParser.MauiGlobalUri || d.Source == currentAssembly)
+					.Where(d => d.GlobalSource is null
+						|| (d.GlobalSource.TryGetTarget(out var source) && source == currentAssembly))
 					.Select(d => d.Definition)
 					.ToList();
+
+			public bool TryGetType((XmlType, Assembly, bool) key, out Type type)
+				=> _elementTypes.TryGetValue(key, out type);
+
+			public void CacheType((XmlType, Assembly, bool) key, Type type)
+			{
+				if (Volatile.Read(ref _cachedTypeCount) < MaxCachedTypes && _elementTypes.TryAdd(key, type))
+					Interlocked.Increment(ref _cachedTypeCount);
+			}
 		}
 
+		static readonly object s_xmlnsLock = new();
 		static XmlnsDefinitionsSnapshot s_xmlnsDefinitions;
-		internal static IList<XmlnsPrefixAttribute> s_xmlnsPrefixes;
+		static int s_xmlnsVersion;
+
+		static XamlParser()
+			=> AppDomain.CurrentDomain.AssemblyLoad += static (_, _) => InvalidateXmlns();
+
+		internal static void InvalidateXmlns() => Interlocked.Increment(ref s_xmlnsVersion);
+
+		internal static IReadOnlyList<XmlnsPrefixAttribute> GetXmlnsPrefixes() => GetXmlnsSnapshot().Prefixes;
+
+		static XmlnsDefinitionsSnapshot GetXmlnsSnapshot(XmlnsDefinitionsSnapshot retry = null)
+		{
+			var snapshot = Volatile.Read(ref s_xmlnsDefinitions);
+			if (snapshot != null && snapshot.Version == Volatile.Read(ref s_xmlnsVersion) && snapshot != retry)
+				return snapshot;
+
+			lock (s_xmlnsLock)
+			{
+				snapshot = s_xmlnsDefinitions;
+				var version = Volatile.Read(ref s_xmlnsVersion);
+				if (snapshot != null && snapshot.Version == version && snapshot != retry)
+					return snapshot;
+
+				// A load during gathering advances the version, so this snapshot cannot be reused.
+				snapshot = GatherXmlnsDefinitionAndXmlnsPrefixAttributes(version);
+				Volatile.Write(ref s_xmlnsDefinitions, snapshot);
+				return snapshot;
+			}
+		}
+
 		static bool ValidateProtectedXmlns(string xmlNamespace, string assemblyName)
 		{
 			//maui, and x: xmlns are protected
@@ -399,15 +451,16 @@ namespace Microsoft.Maui.Controls.Xaml
 		}
 
 
-		internal static void GatherXmlnsDefinitionAndXmlnsPrefixAttributes()
+		static XmlnsDefinitionsSnapshot GatherXmlnsDefinitionAndXmlnsPrefixAttributes(int version)
 		{
 			Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-			var xmlnsDefinitions = new List<(Assembly Source, XmlnsDefinitionAttribute Definition)>();
+			var xmlnsDefinitions = new List<(WeakReference<Assembly> GlobalSource, XmlnsDefinitionAttribute Definition)>();
 			var xmlnsPrefixes = new List<XmlnsPrefixAttribute>();
 			foreach (var assembly in assemblies)
 			{
 				try
 				{
+					WeakReference<Assembly> globalSource = null;
 					foreach (XmlnsDefinitionAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsDefinitionAttribute)))
 					{
 						attribute.AssemblyName ??= assembly.FullName;
@@ -417,7 +470,7 @@ namespace Microsoft.Maui.Controls.Xaml
 							Debug.WriteLine($"Can not overloadxmlns {attribute.XmlNamespace}. cause it's protected.");
 							continue;
 						}
-						xmlnsDefinitions.Add((assembly, attribute));
+						xmlnsDefinitions.Add((attribute.XmlNamespace == MauiGlobalUri ? globalSource ??= new(assembly) : null, attribute));
 					}
 
 					foreach (XmlnsPrefixAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsPrefixAttribute), false))
@@ -432,8 +485,7 @@ namespace Microsoft.Maui.Controls.Xaml
 					Debug.WriteLine($"Failed to parse Assembly Attribute: {ex.ToString()}");
 				}
 			}
-			s_xmlnsDefinitions = new XmlnsDefinitionsSnapshot(xmlnsDefinitions);
-			s_xmlnsPrefixes = xmlnsPrefixes;
+			return new XmlnsDefinitionsSnapshot(version, xmlnsDefinitions, xmlnsPrefixes);
 		}
 
 #if NET
@@ -443,45 +495,39 @@ namespace Microsoft.Maui.Controls.Xaml
 		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
 #endif
 
-#if !__SOURCEGEN__
 		public static Type GetElementType(XmlType xmlType, IXmlLineInfo xmlInfo, Assembly currentAssembly, bool expandToExtension,
 			out XamlParseException exception)
 		{
-			bool hasRetriedNsSearch = false;
+			var snapshot = GetXmlnsSnapshot();
+			var key = (xmlType, currentAssembly, expandToExtension);
+			// Type.GetType honors contextual reflection; those binds do not belong in the default cache.
+			var canCache = AssemblyLoadContext.CurrentContextualReflectionContext is null && currentAssembly?.IsCollectible != true;
+			if (canCache && snapshot.TryGetType(key, out var cachedType))
+			{
+				exception = null;
+				return cachedType;
+			}
 
-		retry:
-			if (s_xmlnsDefinitions == null)
-				GatherXmlnsDefinitionAndXmlnsPrefixAttributes();
+			var type = ResolveElementType(xmlType, xmlInfo, currentAssembly, expandToExtension, ref snapshot, out exception);
+			if (type != null && exception is null && canCache && !type.IsCollectible)
+				snapshot.CacheType(key, type);
+			return type;
+		}
 
-			var types = xmlType.GetTypeReferences(
-				s_xmlnsDefinitions.For(currentAssembly),
-				currentAssembly?.FullName,
-				(typeInfo) =>
-				{
-					var t = Type.GetType($"{typeInfo.clrNamespace}.{typeInfo.typeName}, {typeInfo.assemblyName}");
-					if (t is not null && t.IsPublicOrVisibleInternal(currentAssembly))
-						return t;
-					return null;
-				},
-				expandToExtension).Distinct().ToList();
+		[RequiresUnreferencedCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+		[RequiresDynamicCode(TrimmerConstants.XamlRuntimeParsingNotSupportedWarning)]
+		static Type ResolveElementType(XmlType xmlType, IXmlLineInfo xmlInfo, Assembly currentAssembly, bool expandToExtension,
+			ref XmlnsDefinitionsSnapshot snapshot, out XamlParseException exception)
+		{
+			var types = FindTypes(snapshot);
+			if (types.Count == 0)
+			{
+				snapshot = GetXmlnsSnapshot(retry: snapshot);
+				types = FindTypes(snapshot);
+			}
 
 			var typeArguments = xmlType.TypeArguments;
 			exception = null;
-
-
-			if (types.Count == 0)
-			{
-				// This covers the scenario where the AppDomain's loaded
-				// assemblies might have changed since this method was first
-				// called. This occurred during unit test runs and could
-				// conceivably occur in the field. 
-				if (!hasRetriedNsSearch)
-				{
-					hasRetriedNsSearch = true;
-					s_xmlnsDefinitions = null;
-					goto retry;
-				}
-			}
 
 			if (types.Count > 1)
 			{
@@ -524,6 +570,16 @@ namespace Microsoft.Maui.Controls.Xaml
 				exception = new XamlParseException($"Type {xmlType.Name} not found in xmlns {xmlType.NamespaceUri}", xmlInfo);
 
 			return type;
+
+			List<Type> FindTypes(XmlnsDefinitionsSnapshot definitions) => xmlType.GetTypeReferences(
+				definitions.For(currentAssembly),
+				currentAssembly?.FullName,
+				typeInfo =>
+				{
+					var resolved = Type.GetType($"{typeInfo.clrNamespace}.{typeInfo.typeName}, {typeInfo.assemblyName}");
+					return resolved is not null && resolved.IsPublicOrVisibleInternal(currentAssembly) ? resolved : null;
+				},
+				expandToExtension).Distinct().ToList();
 		}
 
 		public static bool IsPublicOrVisibleInternal(this Type type, Assembly assembly)

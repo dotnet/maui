@@ -6,6 +6,7 @@ using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -783,34 +784,39 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (Volatile.Read(ref _queuedOuterChanges) != 0 ||
 				(dispatcher.IsDispatchRequired && ShouldPreserveDeferredRows()))
 			{
-				// The change indices describe this notification, not a later enumeration of the outer source.
-				var groups = new List<object?>();
-				foreach (var group in _itemsSource)
-					groups.Add(group);
-				Interlocked.Increment(ref _queuedOuterChanges);
-				var dispatched = false;
+				DispatchGroupsChanged(dispatcher, args);
+			}
+			else
+				dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.Reset(state.Args));
+		}
+	}
+
+	void DispatchGroupsChanged(IDispatcher dispatcher, NotifyCollectionChangedEventArgs args)
+	{
+		// The change indices describe this notification, not a later enumeration of the outer source.
+		var groups = new List<object?>();
+		foreach (var group in _itemsSource)
+			groups.Add(group);
+		Interlocked.Increment(ref _queuedOuterChanges);
+		var dispatched = false;
+		try
+		{
+			dispatched = dispatcher.Dispatch(() =>
+			{
 				try
 				{
-					dispatched = dispatcher.Dispatch(() =>
-					{
-						try
-						{
-							Reset(args, outerGroups: groups);
-						}
-						finally
-						{
-							Interlocked.Decrement(ref _queuedOuterChanges);
-						}
-					});
+					Reset(args, outerGroups: groups);
 				}
 				finally
 				{
-					if (!dispatched)
-						Interlocked.Decrement(ref _queuedOuterChanges);
+					Interlocked.Decrement(ref _queuedOuterChanges);
 				}
-			}
-			else
-				dispatcher.DispatchIfRequired(() => Reset(args));
+			});
+		}
+		finally
+		{
+			if (!dispatched)
+				Interlocked.Decrement(ref _queuedOuterChanges);
 		}
 	}
 

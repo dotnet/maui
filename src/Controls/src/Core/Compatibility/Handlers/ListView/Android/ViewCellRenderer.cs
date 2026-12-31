@@ -38,7 +38,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			}
 			else if (ParentView is ListView)
 			{
-				cell.IsContextActionsLegacyModeEnabled = item.On<PlatformConfiguration.Android>().GetIsContextActionsLegacyModeEnabled();
+				// Reads the same attached property on the same cell as item.On<Android>().GetIsContextActionsLegacyModeEnabled(),
+				// without creating the cell's platform configuration registry.
+				cell.IsContextActionsLegacyModeEnabled = PlatformConfiguration.AndroidSpecific.ViewCell.GetIsContextActionsLegacyModeEnabled(cell);
 
 				unevenRows = ListView.HasUnevenRowsProperty;
 				rowHeight = ListView.RowHeightProperty;
@@ -351,7 +353,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				// to conflict with one another - the Tap Gesture handling will prevent the ListViewAdapter's
 				// LongClick handling from happening. So we need to watch locally for LongPress and if we see it,
 				// trigger the LongClick manually.
-				_watchForLongPress = _viewCell.ContextActions.Count > 0
+				// ContextActionsIfCreated avoids creating an empty ContextActions collection for every cell;
+				// a cell whose collection was never created has no context actions.
+				_watchForLongPress = _viewCell.ContextActionsIfCreated is { Count: > 0 }
 					&& HasTapGestureRecognizers(vw);
 			}
 

@@ -205,9 +205,17 @@ namespace Microsoft.Maui.Handlers
 
 			// AutomationId is written to the ContentDescription for UI testing, so the delegate is
 			// also needed to remove it from the accessibility node.
-			if (hasDescriptionOrHint ||
+			var needsAccessibilityDelegate =
+				hasDescriptionOrHint ||
 				!string.IsNullOrWhiteSpace(view.AutomationId) ||
-				view is IButton { Menu: not null })
+				view is IButton { Menu: not null };
+
+			// A platform view created for a connecting handler has no delegate yet; skip the
+			// ViewCompat lookup when there is nothing to install.
+			if (!needsAccessibilityDelegate && handler.IsConnectingHandler())
+				return;
+
+			if (needsAccessibilityDelegate)
 			{
 				SemanticAccessibilityDelegate.Install(platformView, handler);
 

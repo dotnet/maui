@@ -84,7 +84,13 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Occurs when a property value is changing.
 		/// </summary>
-		public event PropertyChangingEventHandler PropertyChanging;
+		public event PropertyChangingEventHandler PropertyChanging
+		{
+			add => _propertyChanging.Add(value);
+			remove => _propertyChanging.Remove(value);
+		}
+
+		ScalableEventHandler<PropertyChangingEventHandler> _propertyChanging;
 
 		/// <summary>
 		/// Occurs when the value of the <see cref="BindingContext"/> property changes.
@@ -200,6 +206,9 @@ namespace Microsoft.Maui.Controls
 				changed = !IsSameValue(property, oldValue, newValue);
 			}
 
+			if (changed)
+				bpcontext.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
+
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			if (property.CoerceValue != null)
 				property.CoerceValue(this, newValue);
@@ -207,10 +216,10 @@ namespace Microsoft.Maui.Controls
 			OnBindablePropertySet(property, oldValue, newValue, changed, changed);
 		}
 
-		// BindingContext and VisualStateGroups are compared by reference: VisualStateGroupList has value
-		// equality, but each style application owns its own clone and must be notified when swapped (#16569)
+		// VisualStateGroupList has value equality, but each style application owns its own clone
+		// and must be notified when swapped (#16569).
 		static bool IsSameValue(BindableProperty property, object value, object original)
-			=> ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
+			=> property.CompareByReference || ReferenceEquals(property, BindingContextProperty) || ReferenceEquals(property, VisualStateManager.VisualStateGroupsProperty)
 				? ReferenceEquals(value, original)
 				: Equals(value, original);
 
@@ -498,18 +507,21 @@ namespace Microsoft.Maui.Controls
 			if (bpContext != null && bpContext.Values.GetSpecificity() >= SetterSpecificity.ManualValueSetter)
 				return;
 
-			if (ReferenceEquals(bindable._inheritedContext?.Target, value))
-				return;
-
 			if (bpContext is { Bindings.Count: > 0 })
 			{
+				if (ReferenceEquals(bpContext.InheritedBindingContext, value))
+					return;
+
 				bpContext.InheritedBindingContext = value;
 				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, null);
 				// OnBindingContextChanged fires from within BindingContextProperty propertyChanged callback
-				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true);
+				bindable.ApplyBinding(bpContext, fromBindingContextChanged: true, useInheritedContext: true);
 			}
 			else
 			{
+				if (ReferenceEquals(bindable._inheritedContext?.Target, value))
+					return;
+
 				WeakReferenceExtensions.SetWeakTarget(ref bindable._inheritedContext, value);
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
@@ -557,7 +569,27 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		/// <param name="propertyName">The name of the property that is changing.</param>
 		protected virtual void OnPropertyChanging([CallerMemberName] string propertyName = null)
-			=> PropertyChanging?.Invoke(this, ChangingEventArgsFor(propertyName));
+		{
+			switch (_propertyChanging.Handlers)
+			{
+				case PropertyChangingEventHandler handler:
+					handler(this, ChangingEventArgsFor(propertyName));
+					break;
+				case List<PropertyChangingEventHandler> list:
+					var snapshot = ScalableEventHandler.RentSnapshot(list, out var count);
+					try
+					{
+						var args = ChangingEventArgsFor(propertyName);
+						for (var i = 0; i < count; i++)
+							snapshot[i](this, args);
+					}
+					finally
+					{
+						ScalableEventHandler.ReturnSnapshot(snapshot, count);
+					}
+					break;
+			}
+		}
 
 		// The BindableProperty currently being notified, if any. OnPropertyChanged/OnPropertyChanging take a name
 		// rather than a property, and they are public API that dozens of controls override, so the property cannot
@@ -806,7 +838,7 @@ namespace Microsoft.Maui.Controls
 		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes)
 			=> SetValueCore(property, value, attributes, privateAttributes, new SetterSpecificity());
 
-		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		internal void SetValueCore(BindableProperty property, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, IBinding refreshOnQueue = null)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -820,14 +852,17 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if ((privateAttributes & SetValuePrivateFlags.Validated) == 0 && !ValidateValue(property, value))
+			{
+				CancelQueuedBindingRefresh(property, refreshOnQueue);
 				return;
+			}
 
 			if (property.CoerceValueForSet is { } coerceForSet)
 			{
 				bool animationCommit = (privateAttributes & SetValuePrivateFlags.AnimationCommit) != 0;
 				if (GetShadowedProjectionContext(property, specificity, animationCommit) is { } pendingContext)
 				{
-					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true);
+					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true, refreshOnQueue: refreshOnQueue);
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
@@ -835,7 +870,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
-					SetValueCoreAfterCoerce(property, styleContext, coerced, attributes, privateAttributes, specificity, styleRequest: value);
+					SetValueCoreAfterCoerce(property, styleContext, coerced, attributes, privateAttributes, specificity, styleRequest: value, refreshOnQueue: refreshOnQueue);
 					return;
 				}
 				value = coerced;
@@ -848,9 +883,9 @@ namespace Microsoft.Maui.Controls
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
 			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
-				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
+				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity, refreshOnQueue);
 			else
-				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity, refreshOnQueue: refreshOnQueue);
 		}
 
 		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity, bool animationCommit = false)
@@ -925,14 +960,121 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
+		// A set that coerces the value of a TwoWay binding into the value that its target already holds changes nothing, so it
+		// doesn't write the coerced value back to the source as a set that changes the target does
+		// (https://github.com/dotnet/maui/issues/42276). Only TwoWay bindings to a property that coerces its values bracket
+		// their writes with these, and write the coerced value back themselves.
+
+		/// <summary>Returns whether the binding checks its write with EndCoercibleBindingWrite.</summary>
+		internal bool BeginCoercibleBindingWrite(BindablePropertyContext context)
+		{
+			// Source echoes don't need a check, and nested writes can only request a refresh once queued.
+			if (_applying || (context.Attributes & (BindableContextAttributes.IsBeingSet | BindableContextAttributes.RefreshingSourceEcho)) != 0)
+				return false;
+
+			context.Attributes |= BindableContextAttributes.CheckCoercibleBindingWrite;
+			return true;
+		}
+
+		internal bool BeginCoercibleBindingWrite(BindablePropertyContext context, out object original)
+		{
+			original = null;
+			if (!BeginCoercibleBindingWrite(context))
+				return false;
+
+			original = context.Values.GetValue();
+			return true;
+		}
+
+		/// <summary>
+		/// Writes the value of the target back to the source of <paramref name="binding"/> when coercion turned
+		/// <paramref name="requested"/> into the value that the target held before the write.
+		/// </summary>
+		internal void EndCoercibleBindingWrite(BindablePropertyContext context, IBinding binding, SetterSpecificity specificity, object original, object requested)
+		{
+			if (!CanWriteBackCoercedValue(context, binding, specificity))
+				return;
+
+			var value = context.Values.GetValue();
+			if (IsSameValue(context.Property, value, original) && !IsSameValue(context.Property, value, requested))
+				ApplyBindingFromTarget(binding);
+		}
+
+		// Whether the write that the binding checks stored its value, as the highest one, and the binding still updates the target.
+		bool CanWriteBackCoercedValue(BindablePropertyContext context, IBinding binding, SetterSpecificity specificity)
+		{
+			bool checkCoercion = (context.Attributes & BindableContextAttributes.CheckCoercibleBindingWrite) != 0;
+			context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
+			if (!checkCoercion || _applying || context.Values.GetSpecificity() != specificity)
+				return false;
+
+			return GetActiveBinding(context, binding) is not null;
+		}
+
+		static IBinding GetActiveBinding(BindablePropertyContext context, IBinding binding)
+		{
+			var activeBinding = context.Bindings.GetValue();
+			if (ReferenceEquals(activeBinding, binding))
+				return activeBinding;
+
+			var innerBinding = activeBinding;
+			if (activeBinding is BindingSlimAdapter adapter)
+			{
+				innerBinding = adapter.Binding;
+				if (ReferenceEquals(innerBinding, binding))
+					return activeBinding;
+			}
+
+			return innerBinding is SourcedBindingSlim sourced && ReferenceEquals(sourced.Binding, binding)
+				? activeBinding : null;
+		}
+
+		internal void RequestBindingRefresh(BindablePropertyContext context, IBinding binding)
+		{
+			if (GetActiveBinding(context, binding) is { } activeBinding)
+			{
+				context.Rare.BindingToRefresh = activeBinding;
+				context.Attributes |= BindableContextAttributes.RefreshBindingWhenSetSettles;
+				if (_applying)
+					context.Attributes |= BindableContextAttributes.RefreshIsSourceEcho;
+				else
+					context.Attributes &= ~BindableContextAttributes.RefreshIsSourceEcho;
+			}
+		}
+
+		void CancelQueuedBindingRefresh(BindableProperty property, IBinding binding)
+		{
+			// A later rejected write must not be retried by an earlier queued write's settle read.
+			if (binding is not null && GetContext(property) is { } context &&
+				(context.Attributes & BindableContextAttributes.RefreshBindingWhenSetSettles) != 0 &&
+				ReferenceEquals(context.Rare.BindingToRefresh, binding))
+			{
+				context.Attributes &= ~(BindableContextAttributes.RefreshBindingWhenSetSettles | BindableContextAttributes.RefreshIsSourceEcho);
+				context.Rare.BindingToRefresh = null;
+			}
+		}
+
+		void ApplyBindingFromTarget(IBinding binding)
+		{
+			_applying = true;
+			try
+			{
+				binding.Apply(true);
+			}
+			finally
+			{
+				_applying = false;
+			}
+		}
+
 		// Out of line so the untyped object path keeps its inlining.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		void SetTypedValue(BindableProperty property, TypedBindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, IBinding refreshOnQueue)
 		{
 			// What the typed algorithm leaves to the object pipeline (re-entrancy, dynamic resources, animations, handler
 			// writes) goes there with the caller's box, rather than unboxed and boxed again.
 			if (RequiresObjectPipeline(context, specificity, context.GetSpecificity()))
-				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity);
+				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity, refreshOnQueue: refreshOnQueue);
 			// Writing back the stored instance (a handler refresh, a re-applied setter, the same Color from a theme
 			// binding) changes nothing: skip unboxing, comparing and storing it.
 			else if (context.IsTopInstance(value, specificity))
@@ -947,7 +1089,7 @@ namespace Microsoft.Maui.Controls
 		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
 		{
 			bool currentlyApplying = _applying;
-			BindableContextAttributes settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -965,12 +1107,12 @@ namespace Microsoft.Maui.Controls
 				context.DelayedSetters = null;
 				settled = EndPropertySet(context);
 			}
-			if (settled != 0)
+			if (settled != default)
 				OnPropertySetSettled(context, settled);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null, bool isValueProjection = false, bool onlyIfNull = false, IBinding refreshOnQueue = null)
 		{
 			bool currentlyApplying = _applying;
 
@@ -988,6 +1130,9 @@ namespace Microsoft.Maui.Controls
 					context.EnqueueValueProjection(pending);
 				else
 					delayQueue.Enqueue(pending);
+
+				if (refreshOnQueue is not null && !currentlyApplying)
+					RequestBindingRefresh(context, refreshOnQueue);
 			}
 			else
 			{
@@ -999,7 +1144,7 @@ namespace Microsoft.Maui.Controls
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		void SetValueObjectGuarded(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest, bool isValueProjection, bool onlyIfNull)
 		{
-			BindableContextAttributes settled;
+			(BindableContextAttributes Attributes, IBinding Binding) settled;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -1013,7 +1158,7 @@ namespace Microsoft.Maui.Controls
 				context.DelayedSetters = null;
 				settled = EndPropertySet(context);
 			}
-			if (settled != 0)
+			if (settled != default)
 				OnPropertySetSettled(context, settled);
 		}
 
@@ -1035,19 +1180,43 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Returns the work that waits for the set to settle.
-		static BindableContextAttributes EndPropertySet(BindablePropertyContext context)
+		static (BindableContextAttributes Attributes, IBinding Binding) EndPropertySet(BindablePropertyContext context)
 		{
-			const BindableContextAttributes settleRequests = BindableContextAttributes.NotifyWhenSetSettles | BindableContextAttributes.RefreshBindingWhenSetSettles;
+			const BindableContextAttributes settleRequests = BindableContextAttributes.NotifyWhenSetSettles |
+				BindableContextAttributes.RefreshBindingWhenSetSettles | BindableContextAttributes.RefreshIsSourceEcho;
 			var attributes = context.Attributes;
 			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | settleRequests);
-			return attributes & settleRequests;
+			IBinding binding = null;
+			if ((attributes & BindableContextAttributes.RefreshBindingWhenSetSettles) != 0)
+			{
+				var state = context.Rare;
+				binding = state.BindingToRefresh;
+				state.BindingToRefresh = null;
+			}
+			return (attributes & settleRequests, binding);
 		}
 
-		void OnPropertySetSettled(BindablePropertyContext context, BindableContextAttributes requests)
+		void OnPropertySetSettled(BindablePropertyContext context, (BindableContextAttributes Attributes, IBinding Binding) requests)
 		{
-			if ((requests & BindableContextAttributes.RefreshBindingWhenSetSettles) != 0)
-				context.Bindings.GetValue()?.Apply(fromTarget: false);
-			if ((requests & BindableContextAttributes.NotifyWhenSetSettles) != 0)
+			if (requests.Binding is { } binding && ReferenceEquals(context.Bindings.GetValue(), binding))
+			{
+				// The source setter's notification still gets a read, but it isn't a new request to write back.
+				const BindableContextAttributes sourceEcho = BindableContextAttributes.RefreshingSourceEcho;
+				var previous = context.Attributes & sourceEcho;
+				if ((requests.Attributes & BindableContextAttributes.RefreshIsSourceEcho) != 0)
+					context.Attributes |= sourceEcho;
+				else
+					context.Attributes &= ~sourceEcho;
+				try
+				{
+					binding.Apply(fromTarget: false);
+				}
+				finally
+				{
+					context.Attributes = (context.Attributes & ~sourceEcho) | previous;
+				}
+			}
+			if ((requests.Attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0)
 				OnPropertySetSettled(context.Property);
 		}
 
@@ -1225,6 +1394,8 @@ namespace Microsoft.Maui.Controls
 			if (removeProjection)
 				values.Remove(SetterSpecificity.FromHandler);
 			values.SetValue(specificity, deferredProjection == null ? value : deferredProjection.Value);
+			if (!sameValue)
+				context.Attributes &= ~BindableContextAttributes.CheckCoercibleBindingWrite;
 			if (styleRequest != null || deferredProjection != null)
 				context.RecordStyleRequest(specificity, value, styleRequest);
 			if (specificity.IsHandler)
@@ -1440,7 +1611,7 @@ namespace Microsoft.Maui.Controls
 		{
 		}
 
-		void ApplyBindings(bool fromBindingContextChanged)
+		private protected virtual void ApplyBindings(bool fromBindingContextChanged)
 		{
 			// With no bound context, ApplyBinding would be a no-op for every context and could not run
 			// user code, so skipping the snapshot is equivalent.
@@ -1524,7 +1695,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		void ApplyBinding(BindablePropertyContext context, bool fromBindingContextChanged)
+		void ApplyBinding(BindablePropertyContext context, bool fromBindingContextChanged, bool useInheritedContext = false)
 		{
 			var bindings = context.Bindings;
 			if (bindings.Count == 0)
@@ -1542,7 +1713,8 @@ namespace Microsoft.Maui.Controls
 
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
-			binding.Apply(GetBindingSource(context), this, context.Property, fromBindingContextChanged, specificity);
+			binding.Apply(useInheritedContext ? context.InheritedBindingContext : GetBindingSource(context),
+				this, context.Property, fromBindingContextChanged, specificity);
 		}
 
 		// The binding of BindingContextProperty reads the context inherited from the parent, not the value that it sets.
@@ -2140,9 +2312,13 @@ namespace Microsoft.Maui.Controls
 			// (see BindableProperty.DefersDefaultValueCreation).
 			IsDefaultValueDeferred = 1 << 6,
 			NotifyWhenSetSettles = 1 << 7,
-			// A binding whose source changed while the property was being set reads it again once the set settles
-			// (see TypedBindingSlimHelpers).
+			// The requesting binding reads its source again once the set settles.
 			RefreshBindingWhenSetSettles = 1 << 8,
+			// The current TwoWay write is a candidate for unchanged-coercion write-back. Validation rejection
+			// or an effective value change cancels it, even if a queued setter later restores the original value.
+			CheckCoercibleBindingWrite = 1 << 9,
+			RefreshIsSourceEcho = 1 << 10,
+			RefreshingSourceEcho = 1 << 11,
 		}
 
 		internal abstract class BindablePropertyContext
@@ -2159,6 +2335,7 @@ namespace Microsoft.Maui.Controls
 			internal sealed class RareState
 			{
 				public SetterSpecificityList<IBinding> Bindings;
+				public IBinding BindingToRefresh;
 				// The binding context of the parent, which a binding of BindingContextProperty reads.
 				public object InheritedBindingContext;
 				public Queue<SetValueArgs> DelayedSetters;

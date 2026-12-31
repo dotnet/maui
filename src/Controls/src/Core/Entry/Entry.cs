@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[EntryHandler]
 #else
-	[ElementHandler(typeof(EntryHandler))]
+	[ElementHandler<EntryHandler>]
 #endif
 	public partial class Entry : InputView, ITextAlignmentElement, IEntryController, IElementConfiguration<Entry>, IEntry
 	{
@@ -127,14 +127,13 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<ClearButtonVisibility>]
 		public static readonly BindableProperty ClearButtonVisibilityProperty = BindableProperty<ClearButtonVisibility>.CreateCompatible(nameof(ClearButtonVisibility), typeof(Entry), ClearButtonVisibility.Never);
 
-		readonly Lazy<PlatformConfigurationRegistry<Entry>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Entry> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Creates a new <see cref="Entry"/> object with default values.
 		/// </summary>
 		public Entry()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Entry>>(() => new PlatformConfigurationRegistry<Entry>(this));
 		}
 
 		/// <summary>
@@ -231,7 +230,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Entry> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Entry>(this)).On<T>();
 		}
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)

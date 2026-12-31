@@ -89,8 +89,22 @@ namespace Microsoft.Maui.ApplicationModel
 				Current.ShouldShowRationale<TPermission>();
 
 		internal static void EnsureDeclared<TPermission>()
-			where TPermission : BasePermission, new() =>
-				new TPermission().EnsureDeclared();
+			where TPermission : BasePermission, new()
+		{
+			// The app manifest cannot change at runtime, so once a permission type passes the
+			// check it stays declared. Failures are not cached so every call keeps throwing.
+			if (DeclaredPermission<TPermission>.IsVerified)
+				return;
+
+			new TPermission().EnsureDeclared();
+			DeclaredPermission<TPermission>.IsVerified = true;
+		}
+
+		static class DeclaredPermission<TPermission>
+			where TPermission : BasePermission
+		{
+			internal static bool IsVerified;
+		}
 
 		internal static async Task EnsureGrantedAsync<TPermission>()
 			where TPermission : BasePermission, new()

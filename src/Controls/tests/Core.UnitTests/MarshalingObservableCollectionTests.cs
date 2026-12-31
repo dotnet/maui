@@ -105,6 +105,48 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 		});
 
+		[Fact("A change raised on the UI thread is applied without allocating")]
+		public void ChangeOnUIThreadDoesNotAllocate()
+		{
+			var previous = DispatcherProvider.Current;
+			using var provider = new DispatcherProviderStub();
+			DispatcherProvider.SetCurrent(provider);
+
+			try
+			{
+				var source = new NotifyingList { 1, 2 };
+				var mirrored = new MarshalingObservableCollection(source);
+				Assert.False(Dispatcher.GetForCurrentThread().IsDispatchRequired);
+
+				// Moving the first item to the end swaps the two items. The args are reused so only the dispatch is measured.
+				var swap = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, 1, 1, 0);
+				source.Raise(swap);
+				source.Raise(swap);
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+				{
+					source.Raise(swap);
+				}
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0, allocated);
+				Assert.Equal(new object[] { 1, 2 }, mirrored);
+				GC.KeepAlive(source);
+			}
+			finally
+			{
+				DispatcherProvider.SetCurrent(previous);
+			}
+		}
+
+		class NotifyingList : List<object>, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void Raise(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
+		}
+
 		[Fact("Added items don't show up until they've been processed on the UI thread")]
 		public Task AddOffUIThread() => DispatcherTest.Run(async () =>
 		{

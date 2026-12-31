@@ -29,6 +29,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private readonly StaticContentResponseCache _staticContentResponseCache = new();
 		private WebViewScriptMessageHandler? _webViewScriptMessageHandler;
 		private bool _scriptMessageHandlerRegistered;
+		private Action<Uri, WKScriptMessage>? _dispatchScriptMessage;
 
 		internal static string AppOrigin { get; } = "app://" + BlazorWebView.AppHostAddress + "/";
 		internal static Uri AppOriginUri { get; } = new(AppOrigin);
@@ -177,9 +178,26 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_scriptMessageHandlerRegistered = register;
 		}
 
-		private void MessageReceived(Uri uri, string message)
+		private void MessageReceived(Uri uri, WKScriptMessage message)
 		{
-			_webviewManager?.MessageReceivedInternal(uri, message);
+			var body = ((NSString)message.Body).ToString();
+			_webviewManager?.MessageReceivedInternal(uri, body);
+		}
+
+		internal static bool TryDispatchScriptMessage<TMessage>(
+			bool isMainFrame, string? protocol, string? host, string? sourceUrl, TMessage message, Action<Uri, TMessage> dispatch)
+		{
+			if (!isMainFrame ||
+				!string.Equals(protocol, AppOriginUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+				!string.Equals(host, AppOriginUri.Host, StringComparison.OrdinalIgnoreCase) ||
+				!Uri.TryCreate(sourceUrl, UriKind.Absolute, out var sourceUri) ||
+				!AppOriginUri.IsBaseOf(sourceUri))
+			{
+				return false;
+			}
+
+			dispatch(sourceUri, message);
+			return true;
 		}
 
 		/// <inheritdoc />
@@ -218,18 +236,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			}
 		}
 
-		private bool RequiredStartupPropertiesSet =>
-			//_webview != null &&
-			HostPage != null &&
-			Services != null;
-
-		private void StartWebViewCoreIfPossible()
+		private void StartWebViewCore(IServiceProvider services, BlazorWebViewHostPage hostPage)
 		{
-			if (!RequiredStartupPropertiesSet ||
-				_webviewManager != null)
-			{
-				return;
-			}
 			if (PlatformView == null)
 			{
 				throw new InvalidOperationException($"Can't start {nameof(BlazorWebView)} without native web view instance.");
@@ -237,26 +245,25 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			SetScriptMessageHandlerRegistration(PlatformView, register: true);
 
-			// We assume the host page is always in the root of the content directory, because it's
-			// unclear there's any other use case. We can add more options later if so.
-			var contentRootDir = Path.GetDirectoryName(HostPage!) ?? string.Empty;
-			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, HostPage!);
+			var contentRootDir = hostPage.ContentRoot;
+			var hostPageRelativePath = hostPage.HostPath;
 
 			Logger.CreatingFileProvider(contentRootDir, hostPageRelativePath);
 
-			var fileProvider = VirtualView.CreateFileProvider(contentRootDir);
+			var fileProvider = CreateStartupFileProvider(hostPage);
 
 			_webviewManager = new IOSWebViewManager(
 				this,
 				PlatformView,
-				Services!,
-				new MauiDispatcher(Services!.GetRequiredService<IDispatcher>()),
+				services,
+				new MauiDispatcher(services.GetRequiredService<IDispatcher>()),
 				fileProvider,
 				VirtualView.JSComponents,
 				contentRootDir,
 				hostPageRelativePath,
 				Logger);
 
+			hostPage.AddRootComponents(_webviewManager);
 			_ = BlazorWebViewStaticContentHotReload.TryAttachToWebViewManager(_webviewManager);
 
 			if (RootComponents != null)
@@ -312,9 +319,19 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					throw new ArgumentNullException(nameof(message));
 				}
 
-				if (_webViewHandler.TryGetTarget(out var webViewHandler))
+				if (!_webViewHandler.TryGetTarget(out var webViewHandler))
 				{
-					webViewHandler.MessageReceived(AppOriginUri, ((NSString)message.Body).ToString());
+					return;
+				}
+
+				var frameInfo = message.FrameInfo;
+				var isMainFrame = frameInfo.MainFrame;
+				var origin = isMainFrame ? frameInfo.SecurityOrigin : null;
+				if (!TryDispatchScriptMessage(
+					isMainFrame, origin?.Protocol, origin?.Host, isMainFrame ? frameInfo.Request.Url?.AbsoluteString : null,
+					message, webViewHandler._dispatchScriptMessage ??= webViewHandler.MessageReceived))
+				{
+					webViewHandler.Logger.LogDebug("Ignoring web message from a non-main frame or unrecognized source.");
 				}
 			}
 		}

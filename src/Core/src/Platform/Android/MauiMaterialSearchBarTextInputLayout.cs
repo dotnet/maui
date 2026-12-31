@@ -62,7 +62,7 @@ public class MauiMaterialSearchBarTextInputLayout : TextInputLayout
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
     {
         // Get the measure spec mode and size
-        var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
+        var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
         var widthSize = MeasureSpec.GetSize(widthMeasureSpec);
 
         // If we have an AtMost constraint with a specific size, treat it as Exactly
@@ -95,7 +95,7 @@ public class MauiMaterialSearchBarTextInputEditText : TextInputEditText
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
     {
         // Get the measure spec mode and size
-        var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+        var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
         var heightSize = MeasureSpec.GetSize(heightMeasureSpec);
 
         if (heightMode == MeasureSpecMode.AtMost && heightSize > 0)

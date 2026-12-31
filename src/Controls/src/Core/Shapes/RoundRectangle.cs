@@ -6,7 +6,7 @@ using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
-	[ElementHandler(typeof(RoundRectangleHandler))]
+	[ElementHandler<RoundRectangleHandler>]
 	public sealed partial class RoundRectangle : Shape, IShape, IShapeWithStroke, IRoundRectangle, INativeShape
 	{
 		public RoundRectangle() : base()
@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			set { SetValue((BindableProperty<CornerRadius>)CornerRadiusProperty, value); }
 			get { return GetValue((BindableProperty<CornerRadius>)CornerRadiusProperty); }
 		}
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

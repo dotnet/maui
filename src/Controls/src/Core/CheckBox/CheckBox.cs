@@ -16,11 +16,11 @@ namespace Microsoft.Maui.Controls
 	/// Use the <see cref="IsChecked"/> property to determine or set the state.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(CheckBoxHandler))]
+	[ElementHandler<CheckBoxHandler>]
 	[ContentProperty(nameof(Content))]
 	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox, ICommandElement, ICheckBoxContent
 	{
-		readonly Lazy<PlatformConfigurationRegistry<CheckBox>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<CheckBox> _platformConfigurationRegistry;
 
 #nullable enable
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
@@ -175,7 +175,9 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Initializes a new instance of the <see cref="CheckBox"/> class.
 		/// </summary>
-		public CheckBox() => _platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<CheckBox>>(() => new PlatformConfigurationRegistry<CheckBox>(this));
+		public CheckBox()
+		{
+		}
 
 		/// <summary>
 		/// Gets or sets a value indicating whether the <see cref="CheckBox"/> is checked.
@@ -234,7 +236,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, CheckBox> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<CheckBox>(this)).On<T>();
 		}
 
 		void IBorderElement.OnBorderColorPropertyChanged(Color oldValue, Color newValue)

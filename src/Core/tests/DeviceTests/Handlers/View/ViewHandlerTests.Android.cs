@@ -1,4 +1,6 @@
-﻿using System;
+﻿#nullable enable annotations
+
+using System;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
@@ -9,6 +11,7 @@ using AndroidX.Core.View;
 using AndroidX.Core.View.Accessibility;
 using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
@@ -19,6 +22,19 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ViewHandlerTests
 	{
+		[Fact]
+		public Task PlatformArrangeSkipsDisposedView()
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<StubBaseHandler>(new StubBase());
+				handler.PlatformView.Dispose();
+				Assert.Equal(IntPtr.Zero, handler.PlatformView.Handle);
+
+				handler.PlatformArrange(new Rect(0, 0, 100, 100));
+			});
+		}
+
 		[Fact]
 		public async Task SemanticsShareOneDelegateThatReadsEachViewsCurrentValues()
 		{
@@ -238,6 +254,55 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(wrapper.InvalidateCount > 0, "The shadowed wrapper was not invalidated after its opacity changed.");
 				});
 			});
+		}
+
+		[Fact]
+		public async Task ConnectingViewWithoutSemanticsSkipsAccessibilityDelegateLookup()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new StubBase();
+				var handler = CreateHandler<StubBaseHandler, CountingAccessibilityDelegateHandler>(view, MauiContext);
+				var platformView = Assert.IsType<CountingAccessibilityDelegateView>(handler.PlatformView);
+
+				Assert.Equal(0, platformView.AccessibilityDelegateQueries);
+				Assert.Null(ViewCompat.GetAccessibilityDelegate(platformView));
+
+				// Semantics set after the handler is connected still install the delegate.
+				view.Semantics.Description = "Description";
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.IsType<SemanticAccessibilityDelegate>(ViewCompat.GetAccessibilityDelegate(platformView));
+
+				// Clearing semantics after connect still removes the delegate.
+				view.Semantics.Description = null;
+				handler.UpdateValue(nameof(IView.Semantics));
+				Assert.False(ViewCompat.GetAccessibilityDelegate(platformView) is SemanticAccessibilityDelegate);
+				using (var info = platformView.CreateAccessibilityNodeInfo())
+					Assert.Null(info.ContentDescription);
+
+				((IElementHandler)handler).DisconnectHandler();
+			});
+		}
+
+		sealed class CountingAccessibilityDelegateHandler : StubBaseHandler
+		{
+			protected override StubPlatformView CreatePlatformView() =>
+				new CountingAccessibilityDelegateView(MauiContext!);
+		}
+
+		sealed class CountingAccessibilityDelegateView : StubPlatformView
+		{
+			public CountingAccessibilityDelegateView(IMauiContext mauiContext) : base(mauiContext)
+			{
+			}
+
+			public int AccessibilityDelegateQueries { get; private set; }
+
+			public override AView.AccessibilityDelegate? GetAccessibilityDelegate()
+			{
+				AccessibilityDelegateQueries++;
+				return base.GetAccessibilityDelegate();
+			}
 		}
 
 		class InvalidationCountingWrapperView : WrapperView

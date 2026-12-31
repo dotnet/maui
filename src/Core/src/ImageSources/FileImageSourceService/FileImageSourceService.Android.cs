@@ -24,7 +24,7 @@ namespace Microsoft.Maui
 				{
 					if (!Path.IsPathRooted(file) || !File.Exists(file))
 					{
-						var id = imageView.Context?.GetDrawableId(file) ?? -1;
+						var id = imageView.Context?.GetImageDrawableId(file) ?? -1;
 						if (id > 0)
 						{
 							imageView.SetImageResource(id);
@@ -67,7 +67,7 @@ namespace Microsoft.Maui
 				{
 					if (!Path.IsPathRooted(file) || !File.Exists(file))
 					{
-						var id = context?.GetDrawableId(file) ?? -1;
+						var id = context?.GetImageDrawableId(file) ?? -1;
 						if (id > 0)
 						{
 							var d = context?.GetDrawable(id);

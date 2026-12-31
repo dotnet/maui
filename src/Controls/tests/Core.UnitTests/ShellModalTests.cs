@@ -1348,6 +1348,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var sheet = new TestNavigationPage(setforMaui: true, root: new ContentPage());
 			BottomSheet.SetIsEnabled(sheet, true);
 			await shell.Navigation.PushModalAsync(sheet, false);
+			await sheet.NavigatingTask;
 			await sheet.PushAsync(new ContentPage(), false);
 			var covering = new ContentPage();
 			Task push = null;

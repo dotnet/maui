@@ -105,8 +105,12 @@
     <item name="android:scrollbars">vertical|horizontal</item>
   </style>
 
-  <style name="collectionViewTheme">
+  <style name="collectionViewScrollBars">
     <item name="android:scrollbars">vertical|horizontal</item>
+  </style>
+
+  <style name="collectionViewTheme">
+    <item name="collectionViewStyle">@style/collectionViewScrollBars</item>
   </style>
 
   <style name="scrollViewTheme">

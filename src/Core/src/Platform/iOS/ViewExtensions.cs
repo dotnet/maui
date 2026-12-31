@@ -108,6 +108,10 @@ namespace Microsoft.Maui.Platform
 		/// </remarks>
 		public static void UpdateBackground(this UIView platformView, IView view)
 		{
+			// A custom IInputBorder draws the background itself, clipped to the border.
+			if (view is IInputBorder && platformView.UpdateInputBorder(view))
+				return;
+
 			platformView.UpdateBackground(view.Background, view as IButtonStroke);
 		}
 
@@ -151,12 +155,15 @@ namespace Microsoft.Maui.Platform
 
 					backgroundLayer.UpdateLayerBorder(stroke);
 
-					platformView.InsertBackgroundLayer(backgroundLayer, 0);
+					// The previous background layer was removed above.
+					platformView.AddBackgroundLayer(backgroundLayer, 0);
 					// Only track layers created by MAUI, not application replacements inserted by name.
 					if (platformView is MauiImageButton imageButton)
 					{
 						PropertyMapper.EnlistBackgroundMapping(imageButton);
-						imageButton.TrackMappedBackgroundLayer(backgroundLayer, stroke?.CornerRadius ?? -1);
+						// Differing corner radii are clipped by the button's mask, so the gradient radius is not managed.
+						var requestedRadius = stroke is not null && stroke.CornerRadius.IsUniformOrPlatformDefault() ? stroke.CornerRadius.TopLeft : -1;
+						imageButton.TrackMappedBackgroundLayer(backgroundLayer, requestedRadius);
 					}
 				}
 			}
@@ -925,14 +932,23 @@ namespace Microsoft.Maui.Platform
 			if (stroke == null)
 				return;
 
+			var cornerRadius = stroke.CornerRadius;
+			if (!cornerRadius.IsUniformOrPlatformDefault())
+			{
+				// The button's corner mask clips this layer and draws the stroke, so it stays square and borderless.
+				layer.BorderWidth = 0;
+				layer.CornerRadius = 0;
+				return;
+			}
+
 			if (stroke.StrokeColor != null)
 				layer.BorderColor = stroke.StrokeColor.ToCGColor();
 
 			if (stroke.StrokeThickness >= 0)
 				layer.BorderWidth = (float)stroke.StrokeThickness;
 
-			if (stroke.CornerRadius >= 0)
-				layer.CornerRadius = stroke.CornerRadius;
+			if (cornerRadius.TopLeft >= 0)
+				layer.CornerRadius = (nfloat)cornerRadius.TopLeft;
 		}
 
 		internal static T? FindResponder<T>(this UIView view) where T : UIResponder

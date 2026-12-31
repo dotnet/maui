@@ -7,6 +7,7 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
+using WAutomationHeadingLevel = Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
@@ -167,7 +168,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 				if (wrapper.VirtualView is View semanticView)
 				{
-					RefreshContainerAutomationProperties(container, semanticView);
+					RefreshContainerAutomationProperties(container, wrapper, semanticView);
 
 					// Live-refresh automation metadata (and the wrapper's AccessibilityView) when
 					// the item's semantics change after binding — e.g. a bound
@@ -183,7 +184,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 								e.Is(SemanticProperties.HintProperty) ||
 								e.Is(SemanticProperties.HeadingLevelProperty))
 							{
-								RefreshContainerAutomationProperties(container, semanticView);
+								RefreshContainerAutomationProperties(container, wrapper, semanticView);
 								wrapper.UpdateAccessibilityView();
 							}
 						};
@@ -289,15 +290,39 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	/// from <paramref name="semanticView"/>'s current <see cref="SemanticProperties"/> values.
 	/// Called both when a container is bound/recycled and whenever those semantics change later.
 	/// </summary>
-	static void RefreshContainerAutomationProperties(ItemContainer container, View semanticView)
+	/// <remarks>
+	/// Only the properties whose values differ from the ones last written to this container are
+	/// written. The container and its wrapper are created and recycled together, and nothing else
+	/// writes these three properties on the container, so the wrapper's tracked state matches the
+	/// container's local values. The name is recomputed on every call, so a recycled container
+	/// never keeps the previous item's name and a changed <c>BindingContext.ToString()</c> is
+	/// picked up.
+	/// </remarks>
+	static void RefreshContainerAutomationProperties(ItemContainer container, ElementWrapper wrapper, View semanticView)
 	{
-		container.ClearValue(WAutomationProperties.NameProperty);
-		container.ClearValue(WAutomationProperties.HelpTextProperty);
-		container.ClearValue(WAutomationProperties.HeadingLevelProperty);
-		container.UpdateSemantics(semanticView);
-		if (string.IsNullOrWhiteSpace(((IView)semanticView).Semantics?.Description))
+		var semantics = ((IView)semanticView).Semantics;
+		var name = ItemContainerAutomationState.GetName(semanticView, semantics);
+		var changes = wrapper.ContainerAutomationState.Update(name, semantics);
+
+		if ((changes & ItemContainerAutomationState.Changes.Name) != 0)
 		{
-			WAutomationProperties.SetName(container, semanticView.BindingContext?.ToString() ?? string.Empty);
+			WAutomationProperties.SetName(container, name);
+		}
+
+		if ((changes & ItemContainerAutomationState.Changes.HelpText) != 0)
+		{
+			if (semantics is null)
+				container.ClearValue(WAutomationProperties.HelpTextProperty);
+			else
+				WAutomationProperties.SetHelpText(container, semantics.Hint);
+		}
+
+		if ((changes & ItemContainerAutomationState.Changes.HeadingLevel) != 0)
+		{
+			if (semantics is null)
+				container.ClearValue(WAutomationProperties.HeadingLevelProperty);
+			else
+				WAutomationProperties.SetHeadingLevel(container, (WAutomationHeadingLevel)(int)semantics.HeadingLevel);
 		}
 	}
 
@@ -357,6 +382,12 @@ internal partial class ElementWrapper : ContentControl
 	ItemActivationOverride _contentAccessibilityOverride;
 	bool _isSupplementaryContentExposed;
 	bool _semanticsRefreshAttached;
+
+	/// <summary>
+	/// Automation values last written to the <see cref="ItemContainer"/> that hosts this wrapper.
+	/// A field so <see cref="ItemContainerAutomationState.Update"/> mutates it in place.
+	/// </summary>
+	internal ItemContainerAutomationState ContainerAutomationState;
 
 	/// <summary>
 	/// Returns true only the first time it's called for this wrapper instance, so callers can
@@ -435,7 +466,7 @@ internal partial class ElementWrapper : ContentControl
 
 	internal void UpdateAccessibilityView()
 	{
-		if (Content is not FrameworkElement platformView || VirtualView is not Element element)
+		if (VirtualView is not Element element)
 		{
 			return;
 		}
@@ -446,6 +477,14 @@ internal partial class ElementWrapper : ContentControl
 			!_isSupplementaryContentExposed &&
 			(!string.IsNullOrWhiteSpace(semantics?.Description) ||
 			!string.IsNullOrWhiteSpace(semantics?.Hint));
+
+		// The override does nothing when its state already matches, so skip the Content lookup
+		// (a WinRT call on every rebind).
+		if (_contentAccessibilityOverride.IsEnabled == hideDuplicateSemantics ||
+			Content is not FrameworkElement platformView)
+		{
+			return;
+		}
 
 		_contentAccessibilityOverride.Update(platformView,
 			WAutomationProperties.AccessibilityViewProperty, hideDuplicateSemantics, WAccessibilityView.Raw);

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -18,15 +19,15 @@ namespace Microsoft.Maui.Controls
 	/// background, shape, padding, and more to create visually rich containers.
 	/// </remarks>
 	[ContentProperty(nameof(Content))]
-	[ElementHandler(typeof(BorderHandler))]
+	[ElementHandler<BorderHandler>]
 	public class Border : View, IContentView, IBorderView, IPaddingElement, ISafeAreaElementController, ISafeAreaView2
 	{
 		float[]? _strokeDashPattern;
 
 		WeakNotifyPropertyChangedProxy? _strokeShapeProxy;
 		PropertyChangedEventHandler? _strokeShapeChanged;
-		WeakNotifyPropertyChangedProxy? _strokeProxy;
-		PropertyChangedEventHandler? _strokeChanged;
+		WeakBrushChangedProxy? _strokeProxy;
+		EventHandler? _strokeChanged;
 		WeakNotifyCollectionChangedProxy? _strokeDashArrayProxy;
 		NotifyCollectionChangedEventHandler? _strokeDashArrayChanged;
 
@@ -136,14 +137,15 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty StrokeProperty =
 			BindableProperty<Brush?>.CreateCompatible(nameof(Stroke), typeof(Border), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
-					if (oldvalue is not null)
+					if (oldvalue is not null && !ReferenceEquals(oldvalue, newvalue))
 						(bindable as Border)?.StopNotifyingStrokeChanges();
 				},
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
-					if (newvalue is not null)
+					if (newvalue is not null && !ReferenceEquals(oldvalue, newvalue))
 						(bindable as Border)?.NotifyStrokeChanges();
 				});
 
@@ -156,14 +158,14 @@ namespace Microsoft.Maui.Controls
 
 			if (stroke is not null)
 			{
-				SetInheritedBindingContext(stroke, BindingContext);
-				_strokeProxy ??= new WeakNotifyPropertyChangedProxy();
+				BrushBindingContext.Apply(stroke, this, StrokeProperty);
+				_strokeProxy ??= new(observeGradientInvalidation: false);
 				_strokeChanged ??= OnStrokePropertyChanged;
 				TrackWeakEventProxy(_strokeProxy);
 				_strokeProxy.Subscribe(stroke, _strokeChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(stroke.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(stroke.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -176,14 +178,14 @@ namespace Microsoft.Maui.Controls
 
 			if (stroke is not null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(stroke.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(stroke, null);
-				_strokeProxy?.Unsubscribe();
+				BrushBindingContext.Release(stroke, this, StrokeProperty);
+				_strokeProxy?.Detach();
 			}
 		}
 
-		void OnStrokePropertyChanged(object? sender, PropertyChangedEventArgs e)
+		void OnStrokePropertyChanged(object? sender, EventArgs e)
 		{
 			OnPropertyChanged(nameof(Stroke));
 		}
@@ -336,7 +338,7 @@ namespace Microsoft.Maui.Controls
 		// Rectangle's geometry, so the border uses a shared description of it until something needs the Rectangle itself.
 		bool IsDefaultStrokeShapeUncreated => !HasContext(StrokeShapeProperty);
 
-		Paint? IStroke.Stroke => Stroke;
+		Paint? IStroke.Stroke => Stroke?.GetPaint();
 
 		LineCap IStroke.StrokeLineCap =>
 			StrokeLineCap switch

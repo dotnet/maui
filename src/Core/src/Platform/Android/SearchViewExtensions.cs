@@ -19,8 +19,6 @@ namespace Microsoft.Maui.Platform
 {
 	public static class SearchViewExtensions
 	{
-		static readonly int[] s_DisabledState = [-AAttribute.StateEnabled];
-		static readonly int[] s_EnabledState = [AAttribute.StateEnabled];
 		static readonly ConditionalWeakTable<SearchView, CloseButtonVisibilityOverride> s_closeButtonOverrides = new();
 
 		sealed class CloseButtonVisibilityOverride(ImageView button, ViewStates nativeVisibility, ViewStates appliedVisibility, bool hasQuery)
@@ -37,10 +35,7 @@ namespace Microsoft.Maui.Platform
 		internal static void UpdateQueryText(this SearchView searchView, string? query)
 		{
 			// Setting the same query again would move the cursor to the end and drop the selection
-			if ((searchView.Query ?? string.Empty) == (query ?? string.Empty))
-				return;
-
-			searchView.SetQuery(query, false);
+			PlatformInterop.SetQueryIfChanged(searchView, query);
 		}
 
 		public static void UpdatePlaceholder(this SearchView searchView, ISearchBar searchBar)
@@ -370,16 +365,12 @@ namespace Microsoft.Maui.Platform
 			if (!OperatingSystem.IsAndroidVersionAtLeast(23))
 				return false;
 
-			if (searchView.Context?.Theme is not Theme theme)
+			// Resolved in Java so .NET doesn't wrap the TypedArray on every text color update.
+			var argb = PlatformInterop.GetThemeStateColor(searchView, attribute);
+			if (argb < 0)
 				return false;
 
-			using var ta = theme.ObtainStyledAttributes([attribute]);
-			var cs = ta.GetColorStateList(0);
-			if (cs is null)
-				return false;
-
-			var state = searchView.Enabled ? s_EnabledState : s_DisabledState;
-			color = new Color(cs.GetColorForState(state, Color.Black));
+			color = new Color(unchecked((int)argb));
 			return true;
 		}
 
@@ -481,24 +472,14 @@ namespace Microsoft.Maui.Platform
 			color = default;
 
 			if (!OperatingSystem.IsAndroidVersionAtLeast(23))
-			{
 				return false;
-			}
 
-			if (textInputLayout.Context?.Theme is not Theme theme)
-			{
+			// Resolved in Java so .NET doesn't wrap the TypedArray on every text color update.
+			var argb = PlatformInterop.GetThemeStateColor(textInputLayout, attribute);
+			if (argb < 0)
 				return false;
-			}
 
-			using var ta = theme.ObtainStyledAttributes([attribute]);
-			var cs = ta.GetColorStateList(0);
-			if (cs is null)
-			{
-				return false;
-			}
-
-			var state = textInputLayout.Enabled ? s_EnabledState : s_DisabledState;
-			color = new Color(cs.GetColorForState(state, Color.Black));
+			color = new Color(unchecked((int)argb));
 			return true;
 		}
 

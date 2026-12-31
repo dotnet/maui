@@ -11,18 +11,18 @@ internal sealed class MauiImageButton : UIButton
 {
 	internal const string KeepMappedGradientRadiusSwitch = "Microsoft.Maui.ImageButton.KeepMappedGradientRadius";
 	readonly bool _keepMappedGradientRadius = AppContext.TryGetSwitch(KeepMappedGradientRadiusSwitch, out var enabled) && enabled;
-	int _requestedRadius = -1;
+	double _requestedRadius = -1;
 	bool _ownsRadius = true;
 	bool _writingButtonRadius;
 	bool _expectingButtonRadiusNotification;
 	NFloat _buttonRadiusBeingWritten;
 	uint _buttonRadiusWriteVersion;
 	bool _reclampButtonAfterWrite;
-	(int Request, NFloat Radius)? _buttonClampBeingWritten;
-	HashSet<(int Request, NFloat Radius, Action<IElementHandler, IElement>? Mapping)>? _exposedClampMappings;
+	(double Request, NFloat Radius)? _buttonClampBeingWritten;
+	HashSet<(double Request, NFloat Radius, Action<IElementHandler, IElement>? Mapping)>? _exposedClampMappings;
 	bool _ownsBackgroundRadius;
-	int _backgroundRequestedRadius = -1;
-	(int Request, NFloat Radius)? _initialBackgroundRadius;
+	double _backgroundRequestedRadius = -1;
+	(double Request, NFloat Radius)? _initialBackgroundRadius;
 	NFloat? _independentBackgroundRadius;
 	bool _writingBackgroundRadius;
 	bool _expectingBackgroundRadiusNotification;
@@ -66,7 +66,7 @@ internal sealed class MauiImageButton : UIButton
 		EnsureBoundsObservation();
 	}
 
-	internal void SetCornerRadius(int radius, bool exposeStockRadius, Action<IElementHandler, IElement>? dispatchedMapping)
+	internal void SetCornerRadius(double radius, bool exposeStockRadius, Action<IElementHandler, IElement>? dispatchedMapping)
 	{
 		// A bare public mapper call is a native assignment, not a managed mapping.
 		if (_cornerRadiusMappingDepth == 0)
@@ -74,7 +74,7 @@ internal sealed class MauiImageButton : UIButton
 			if (radius >= 0)
 			{
 				_ownsRadius = false;
-				Layer.CornerRadius = radius;
+				Layer.CornerRadius = (NFloat)radius;
 			}
 
 			return;
@@ -86,7 +86,7 @@ internal sealed class MauiImageButton : UIButton
 			{
 				// Preserve redundant setter notifications when there is no corrective clamp.
 				var layer = Layer;
-				if (layer.MasksToBounds && GetClampedRadius(layer, radius) != (NFloat)radius)
+				if (layer.MasksToBounds && GetClampedRadius(layer, (NFloat)radius) != (NFloat)radius)
 					return;
 			}
 			else if (!exposeStockRadius || (_buttonClampBeingWritten is { } clamp && clamp.Request == radius
@@ -107,7 +107,7 @@ internal sealed class MauiImageButton : UIButton
 			_clampAfterMapping = true;
 			// Preserve the historical native setter call, even when CALayer does not
 			// report a redundant assignment to its observers.
-			WriteButtonCornerRadius(Layer, radius, fromMapping: true);
+			WriteButtonCornerRadius(Layer, (NFloat)radius, fromMapping: true);
 		}
 		else
 		{
@@ -181,7 +181,7 @@ internal sealed class MauiImageButton : UIButton
 			UpdateBackgroundCornerRadius(finishingBackgroundMapping: true);
 	}
 
-	internal void TrackMappedBackgroundLayer(CALayer layer, int requestedRadius)
+	internal void TrackMappedBackgroundLayer(CALayer layer, double requestedRadius)
 	{
 		// A standalone helper call has no mapper scope in which to finalize the radius
 		// after the caller applies its native customizations.
@@ -189,7 +189,7 @@ internal sealed class MauiImageButton : UIButton
 			SetBackgroundLayer(layer, requestedRadius);
 	}
 
-	internal void SetBackgroundLayer(CALayer? layer, int requestedRadius = -1)
+	internal void SetBackgroundLayer(CALayer? layer, double requestedRadius = -1)
 	{
 		_backgroundRadiusObservation?.Dispose();
 		_backgroundBoundsObservation?.Dispose();
@@ -245,7 +245,7 @@ internal sealed class MauiImageButton : UIButton
 			return;
 		}
 
-		WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer, _requestedRadius) : (NFloat)_requestedRadius);
+		WriteButtonCornerRadius(layer, layer.MasksToBounds ? GetClampedRadius(layer, (NFloat)_requestedRadius) : (NFloat)_requestedRadius);
 	}
 
 	void WriteButtonCornerRadius(CALayer layer, NFloat radius, bool fromMapping = false)

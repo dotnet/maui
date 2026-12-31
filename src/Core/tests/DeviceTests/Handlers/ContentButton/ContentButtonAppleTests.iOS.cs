@@ -346,6 +346,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CornerMaskUsesNativeBorderForUnsetStroke()
+		{
+			var button = new ContentButtonStub
+			{
+				StrokeColor = Colors.Blue,
+				StrokeThickness = 6,
+				CornerRadius = new CornerRadius(4, 8, 12, 16),
+			};
+
+			var handler = await InvokeOnMainThreadAsync(() =>
+				CreateHandler<ContentButtonHandler, StyledContentButtonHandler>(button, MauiContext));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				button.StrokeColor = null;
+				button.StrokeThickness = -1;
+				handler.UpdateValue(nameof(IButtonStroke.StrokeColor));
+				handler.UpdateValue(nameof(IButtonStroke.StrokeThickness));
+
+				// The mask was created after the blue 6pt border was mapped; unset values still restore the
+				// border the handler's native view started with.
+				var stroke = Assert.IsType<CoreAnimation.CAShapeLayer>(
+					Assert.Single(handler.PlatformView.Layer.Sublayers ?? [], l => l.Name == "MauiButtonCornerStroke"));
+				Assert.Equal(3, (double)stroke.LineWidth);
+				Assert.Equal(StyledContentButtonHandler.Border.CGColor, stroke.StrokeColor);
+			});
+		}
+
+		[Fact]
 		public async Task StrokeUpdatesPreserveBackgroundMapperCustomization()
 		{
 			var button = new ContentButtonStub();
@@ -410,7 +439,7 @@ namespace Microsoft.Maui.DeviceTests
 			public IView PresentedContent => Content;
 			public Color StrokeColor { get; set; }
 			public double StrokeThickness { get; set; } = -1;
-			public int CornerRadius { get; set; } = -1;
+			public CornerRadius CornerRadius { get; set; } = -1;
 			void IButton.Clicked() { }
 			void IButton.Pressed() { }
 			void IButton.Released() { }

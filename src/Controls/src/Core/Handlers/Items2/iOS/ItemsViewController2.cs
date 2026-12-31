@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIView _emptyUIView;
 		VisualElement _emptyViewFormsElement;
-		List<string> _cellReuseIds = new List<string>();
+		readonly Items.CellReuseIdCache _cellReuseIds = new();
 		CGSize _previousContentSize;
 		CollectionViewScrollAnchor _scrollAnchor;
 
@@ -153,7 +153,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var reuseId = _isReconfiguringItems
 				? collectionView.CellForItem(indexPath)?.ReuseIdentifier
 				: null;
-			var cell = collectionView.DequeueReusableCell(reuseId ?? DetermineCellReuseId(indexPath), indexPath) as UICollectionViewCell;
+			reuseId ??= GetNativeCellReuseId(indexPath);
+			var cell = collectionView.DequeueReusableCell(reuseId, indexPath) as UICollectionViewCell;
 
 			// We need to get the index path that is adjusted for the item source
 			// Some ItemsView like CarouselView have a loop feature that will make the index path different from the item source
@@ -179,7 +180,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override nint GetItemsCount(UICollectionView collectionView, nint section)
 		{
-			CheckForEmptySource();
+			// UIKit asks for NumberOfSections, which checks for an empty source, before it asks for
+			// the item count of each section. A grouped source has one section per group, so checking
+			// again here would scan the groups once per section on every reload.
+			if (ItemsSource is not Items.ObservableGroupedSource)
+			{
+				CheckForEmptySource();
+			}
 
 			return ItemsSource.ItemCountInGroup(section);
 		}
@@ -189,8 +196,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var wasEmpty = _isEmpty;
 			var hadNoItems = _hasNoItems;
 
-			_hasNoItems = ItemsSource.ItemCount == 0;
-			_isEmpty = IsEmptySource();
+			_hasNoItems = ItemsSource.HasNoItems();
+			// Same result as IsEmptySource(), without counting the items a second time.
+			_isEmpty = ItemsView is GroupableItemsView { IsGrouped: true }
+				? ItemsSource.GroupCount == 0
+				: _hasNoItems;
 
 			if (wasEmpty != _isEmpty)
 			{
@@ -1126,21 +1136,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				var dataTemplate = ItemsView.ItemTemplate.SelectDataTemplate(item, ItemsView);
 
-				var orientation = ScrollDirection == UICollectionViewScrollDirection.Horizontal ? "Horizontal" : "Vertical";
 				(Type cellType, var cellTypeReuseId) = DetermineTemplatedCellType();
-				var reuseId = $"{cellTypeReuseId}.{orientation}.{dataTemplate.Id}";
 
-				if (!_cellReuseIds.Contains(reuseId))
-				{
-					CollectionView.RegisterClassForCell(cellType, new NSString(reuseId));
-					_cellReuseIds.Add(reuseId);
-				}
-
-				return reuseId;
+				return _cellReuseIds.GetOrRegisterTemplatedReuseId(
+					CollectionView,
+					cellType,
+					cellTypeReuseId,
+					ScrollDirection == UICollectionViewScrollDirection.Horizontal,
+					dataTemplate.Id,
+					static (typeReuseId, isHorizontal, templateId) =>
+						$"{typeReuseId}.{(isHorizontal ? "Horizontal" : "Vertical")}.{templateId}");
 			}
 
-			return ScrollDirection == UICollectionViewScrollDirection.Horizontal ? HorizontalDefaultCell2.ReuseId : VerticalDefaultCell2.ReuseId;
+			return _cellReuseIds.GetManagedReuseId(ScrollDirection == UICollectionViewScrollDirection.Horizontal ? HorizontalDefaultCell2.ReuseId : VerticalDefaultCell2.ReuseId);
 		}
+
+		internal NSString GetNativeCellReuseId(NSIndexPath indexPath)
+			=> _cellReuseIds.GetNativeReuseId(DetermineCellReuseId(indexPath));
 
 		private protected virtual (Type CellType, string CellTypeReuseId) DetermineTemplatedCellType()
 			=> (typeof(TemplatedCell2), TemplatedCell2.ReuseId);

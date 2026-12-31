@@ -16,6 +16,9 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiSwipeRefreshLayout : SwipeRefreshLayout, IVisualTreeElementProvidable
 	{
+		[ThreadStatic]
+		static int[]? t_singleRefreshColor;
+
 		readonly Context _context;
 		AView? _contentView;
 		bool _refreshEnabled = true;
@@ -61,8 +64,8 @@ namespace Microsoft.Maui.Platform
 			var deviceIndependentWidth = widthMeasureSpec.ToDouble(_context);
 			var deviceIndependentHeight = heightMeasureSpec.ToDouble(_context);
 
-			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 
 			var measure = CrossPlatformLayout.CrossPlatformMeasure(deviceIndependentWidth, deviceIndependentHeight);
 
@@ -103,6 +106,20 @@ namespace Microsoft.Maui.Platform
 		{
 			get => _refreshEnabled;
 			set => _refreshEnabled = value;
+		}
+
+		internal void SetSingleRefreshColor(int color)
+		{
+			if (GetType() != typeof(MauiSwipeRefreshLayout))
+			{
+				// App overrides can capture the managed params array. Only reuse it for the native call.
+				SetColorSchemeColors(color);
+				return;
+			}
+
+			var colors = t_singleRefreshColor ??= new int[1];
+			colors[0] = color;
+			SetColorSchemeColors(colors);
 		}
 
 		public void UpdateContent(IView? content, IMauiContext? mauiContext) =>

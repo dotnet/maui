@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
@@ -8,6 +9,7 @@ using Android.Content;
 using Android.Widget;
 using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
+using Java.Interop;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Dispatching;
@@ -26,6 +28,145 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RemainingItemsThresholdAndScrolledIndexesUseDataItems(bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int itemCount = 100;
+				var view = new CollectionView
+				{
+					ItemsSource = Enumerable.Range(0, itemCount).ToArray(),
+					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+					Header = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+					Footer = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+				};
+				int thresholdEvents = 0;
+				view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				try
+				{
+					var layout = Assert.IsType<LinearLayoutManager>(recycler.GetLayoutManager());
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+					ItemsViewScrolledEventArgs scrolled = null;
+					void OnScrolled(object sender, ItemsViewScrolledEventArgs args) => scrolled = args;
+
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(hasHeaderAndFooter ? 0 : -1, scrolled.LastVisibleItemIndex);
+					view.Scrolled -= OnScrolled;
+
+					int rowHeight = LayoutAndGetViewHolder(recycler).ItemView.Height;
+					Assert.True(rowHeight > 0);
+
+					int headerOffset = hasHeaderAndFooter ? 1 : 0;
+					int lastBeforeScroll = layout.FindLastVisibleItemPosition() - headerOffset;
+					view.RemainingItemsThreshold = itemCount - 2 - lastBeforeScroll;
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(0, thresholdEvents);
+
+					recycler.ScrollBy(0, rowHeight);
+					int lastAtThreshold = layout.FindLastVisibleItemPosition() - headerOffset;
+					Assert.Equal(lastBeforeScroll + 1, lastAtThreshold);
+					listener.OnScrolled(recycler, 0, rowHeight);
+					Assert.Equal(0, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, thresholdEvents);
+
+					int first = layout.FindFirstVisibleItemPosition();
+					var centerView = recycler.FindChildViewUnder(recycler.Left, recycler.Height / 2);
+					Assert.NotNull(centerView);
+					int center = recycler.GetChildAdapterPosition(centerView!);
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(Math.Max(0, first - headerOffset), scrolled.FirstVisibleItemIndex);
+					Assert.Equal(center, scrolled.CenterItemIndex);
+					Assert.Equal(lastAtThreshold, scrolled.LastVisibleItemIndex);
+
+					view.Scrolled -= OnScrolled;
+					view.RemainingItemsThreshold = 0;
+					recycler.ScrollBy(0, rowHeight * itemCount);
+					Assert.Equal(adapter.ItemCount - 1, layout.FindLastVisibleItemPosition());
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.Equal(1, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(2, thresholdEvents);
+
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(itemCount - 1, scrolled.LastVisibleItemIndex);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public Task CustomLayoutManagerCanSubscribeDuringFirstVisibleItemLookup()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" }, RemainingItemsThreshold = 0 };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				using var layout = new SubscribingScrollLayoutManager(recycler.Context);
+				try
+				{
+					recycler.SetLayoutManager(layout);
+					LayoutAndGetViewHolder(recycler);
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+
+					int scrolledEvents = 0;
+					int thresholdEvents = 0;
+					view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+					layout.BeforeFirstVisibleItemLookup = () => view.Scrolled += (_, _) =>
+					{
+						scrolledEvents++;
+						view.RemainingItemsThreshold = -1;
+					};
+
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, scrolledEvents);
+					Assert.Equal(0, thresholdEvents);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					recycler.SetLayoutManager(null);
+				}
+			});
+		}
+
+		sealed class SubscribingScrollLayoutManager(Context context) : LinearLayoutManager(context)
+		{
+			public Action BeforeFirstVisibleItemLookup { get; set; }
+
+			public override int FindFirstVisibleItemPosition()
+			{
+				var beforeLookup = BeforeFirstVisibleItemLookup;
+				BeforeFirstVisibleItemLookup = null;
+				beforeLookup?.Invoke();
+				return base.FindFirstVisibleItemPosition();
+			}
+		}
+
 		[Fact]
 		public async Task MovesDuringItemBindingKeepOrderAfterLayout()
 		{
@@ -107,6 +248,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OnlyRecyclerViewEnablesScrollBars()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "item" },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "item" }),
+				};
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var holder = LayoutAndGetViewHolder(recycler);
+					Assert.True(recycler.VerticalScrollBarEnabled);
+					Assert.True(recycler.HorizontalScrollBarEnabled);
+					Assert.False(holder.ItemView.VerticalScrollBarEnabled);
+					Assert.False(holder.ItemView.HorizontalScrollBarEnabled);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task RebindingSelectableHolderDoesNotDuplicateSubscriptions()
 		{
 			SetupBuilder();
@@ -129,6 +298,146 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(clicked.GetValue(holder));
 				((IElementHandler)handler).DisconnectHandler();
 			});
+		}
+
+		[Fact]
+		public async Task TrackingSelectableHoldersDoesNotCompareJavaPeers()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int holderCount = 20;
+				var items = Enumerable.Range(0, holderCount).Select(i => $"Item {i}").ToArray();
+				var view = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var adapter = handler.PlatformView.GetAdapter();
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				var equalsCalls = new StrongBox<int>();
+				var holders = new EqualityCountingSelectableHolder[holderCount];
+				try
+				{
+					for (int i = 0; i < holderCount; i++)
+					{
+						holders[i] = new EqualityCountingSelectableHolder(
+							new global::Android.Widget.TextView(MauiContext.Context), equalsCalls);
+						adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					equalsCalls.Value = 0;
+					var last = holders[holderCount - 1];
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					adapter.OnViewRecycled(last);
+					Assert.Null(clicked.GetValue(last));
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					Assert.Single(((System.Delegate)clicked.GetValue(last)).GetInvocationList());
+
+					// List<T>.Contains/Remove would call Java.Lang.Object.Equals, a JNI IsSameObject call per tracked holder.
+					Assert.Equal(0, equalsCalls.Value);
+				}
+				finally
+				{
+					foreach (var holder in holders)
+					{
+						if (holder is null)
+							continue;
+						adapter.OnViewRecycled(holder);
+						holder.ItemView.Dispose();
+						holder.Dispose();
+					}
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SelectableHoldersStaySubscribedOnceWhenRecycledOutOfOrder()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int holderCount = 10;
+				var items = Enumerable.Range(0, holderCount).Select(i => $"Item {i}").ToArray();
+				var view = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var otherView = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var otherHandler = CreateHandler<CollectionViewHandler>(otherView);
+				var adapter = handler.PlatformView.GetAdapter();
+				var otherAdapter = otherHandler.PlatformView.GetAdapter();
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				int Subscriptions(SelectableViewHolder holder) =>
+					(clicked.GetValue(holder) as System.Delegate)?.GetInvocationList().Length ?? 0;
+				var equalsCalls = new StrongBox<int>();
+				var holders = new EqualityCountingSelectableHolder[holderCount];
+				try
+				{
+					for (int i = 0; i < holderCount; i++)
+					{
+						holders[i] = new EqualityCountingSelectableHolder(
+							new global::Android.Widget.TextView(MauiContext.Context), equalsCalls);
+						adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					// Recycling from the front and the middle shifts the holders tracked after them.
+					var recycled = new[] { 3, 0, 7, 4 };
+					foreach (var index in recycled)
+						adapter.OnViewRecycled(holders[index]);
+					adapter.OnBindViewHolder(holders[0], 0);
+					adapter.OnBindViewHolder(holders[4], 4);
+					for (int i = 0; i < holderCount; i++)
+					{
+						if (i is not (3 or 7))
+							adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					for (int i = 0; i < holderCount; i++)
+						Assert.Equal(i is 3 or 7 ? 0 : 1, Subscriptions(holders[i]));
+
+					// A holder bound by a second adapter before the first recycled it is tracked by both.
+					var shared = holders[5];
+					otherAdapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(2, Subscriptions(shared));
+					adapter.OnViewRecycled(shared);
+					Assert.Equal(1, Subscriptions(shared));
+					otherAdapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(1, Subscriptions(shared));
+					otherAdapter.OnViewRecycled(shared);
+					Assert.Equal(0, Subscriptions(shared));
+					adapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(1, Subscriptions(shared));
+
+					for (int i = holderCount - 1; i >= 0; i--)
+						adapter.OnViewRecycled(holders[i]);
+					Assert.All(holders, holder => Assert.Equal(0, Subscriptions(holder)));
+				}
+				finally
+				{
+					foreach (var holder in holders)
+					{
+						if (holder is null)
+							continue;
+						adapter.OnViewRecycled(holder);
+						otherAdapter.OnViewRecycled(holder);
+						holder.ItemView.Dispose();
+						holder.Dispose();
+					}
+					((IElementHandler)handler).DisconnectHandler();
+					((IElementHandler)otherHandler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class EqualityCountingSelectableHolder(global::Android.Views.View view, StrongBox<int> equalsCalls)
+			: SelectableViewHolder(view, isSelectionEnabled: true)
+		{
+			public override bool Equals(object obj)
+			{
+				equalsCalls.Value++;
+				return base.Equals(obj);
+			}
+
+			public override int GetHashCode() => base.GetHashCode();
 		}
 
 		[Theory]
@@ -777,6 +1086,146 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(viewHolder is SimpleViewHolder simpleViewHolder && simpleViewHolder.View == view,
 						$"Reload {reload}: position {position} should show {((Label)view).Text}, but shows {Describe(viewHolder)}");
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(ScrollAnchorMode.None)]
+		[InlineData(ScrollAnchorMode.End)]
+		public async Task VerticalListInScrollViewDefersOffscreenItemsUntilAfterFirstLayout(ScrollAnchorMode anchorMode)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			const int itemCount = 40;
+			const double itemHeight = 60;
+			var collectionView = new CollectionView
+			{
+				AnchorMode = anchorMode,
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var below = new Label { Text = "Below the list" };
+			var page = new ContentPage
+			{
+				Content = new ScrollView
+				{
+					Content = new VerticalStackLayout
+					{
+						Children = { new Label { Text = "Above the list", HeightRequest = 100 }, collectionView, below }
+					}
+				}
+			};
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			double firstLayoutListHeight = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+					firstLayoutListHeight = collectionView.Height;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+
+				// The first layout realizes only the items that can be on screen, while the page is already laid out
+				// with the estimated height of the whole list. A scroll anchor positions the first layout, so it
+				// keeps laying out the whole list.
+				if (anchorMode == ScrollAnchorMode.None)
+				{
+					Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				}
+				else
+				{
+					Assert.Equal(itemCount, firstLayoutChildCount);
+				}
+
+				Assert.Equal(itemCount * itemHeight, firstLayoutListHeight, 1);
+				Assert.Equal(0, recyclerView.ComputeVerticalScrollOffset());
+
+				Assert.Equal(itemCount * itemHeight, collectionView.Height, 1);
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+				await AssertEventually(() => System.Math.Abs(below.Y - (collectionView.Y + collectionView.Height)) < 1);
+			});
+		}
+
+		[Fact]
+		public async Task ScrolledDoesNotFireWhenDeferredFirstLayoutCompletes()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			const int itemCount = 50;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 60 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var scrolledCount = 0;
+			collectionView.Scrolled += (_, _) => scrolledCount++;
+
+			// A vertical stack measures the list with an unbounded height, so its first layout realizes only the visible part.
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { collectionView } } };
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+
+				Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				Assert.Equal(0, scrolledCount);
 			});
 		}
 
@@ -4632,6 +5081,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							var state = VisualStateManager.GetVisualStateGroups(holder.View)[0].CurrentState;
 							Assert.Equal(isSelected ? VisualStateManager.CommonStates.Selected : VisualStateManager.CommonStates.Normal, state?.Name);
+							Assert.Equal(isSelected ? Colors.Orange : null, holder.View.BackgroundColor);
 						}
 					}
 				}
@@ -4703,6 +5153,85 @@ namespace Microsoft.Maui.DeviceTests
 
 				// Far fewer rows were created than items were shown, so the checks covered recycled rows.
 				Assert.True(rowsBound.Count < 30, $"Expected recycled rows, but {rowsBound.Count} rows were created");
+			});
+		}
+
+		[Fact]
+		public Task SelectionKeepsAllocationBudget()
+		{
+			SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int iterations = 100;
+				// Only the selection path runs here, so unrelated bind-path changes do not count against the budget.
+				const int reselectBudget = 216;
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "Selected", "Unselected" },
+					SelectionMode = SelectionMode.Single,
+					SelectedItem = "Selected"
+				};
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				var adapter = recycler.GetAdapter();
+				var holder = (SelectableViewHolder)LayoutAndGetViewHolder(recycler);
+
+				double Measure(string scenario, Action prepare, Action operation)
+				{
+					for (var i = 0; i < iterations; i++)
+					{
+						prepare();
+						operation();
+					}
+
+					long minAllocated = long.MaxValue;
+					for (var sample = 0; sample < 3; sample++)
+					{
+						long allocated = 0;
+						long refs = 0;
+						for (var i = 0; i < iterations; i++)
+						{
+							prepare();
+							var refsBefore = JniRuntime.CurrentRuntime.GlobalReferenceCount;
+							var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+							operation();
+							allocated += GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+							refs += JniRuntime.CurrentRuntime.GlobalReferenceCount - refsBefore;
+						}
+
+						minAllocated = Math.Min(minAllocated, allocated);
+						global::Android.Util.Log.Info("SelectionAllocations", $"{scenario}: {allocated / (double)iterations} B/op; {refs / (double)iterations} net JNI global refs/op");
+					}
+
+					return minAllocated / (double)iterations;
+				}
+
+				try
+				{
+					Assert.True(holder.IsSelected);
+					holder.UpdateIsSelected(false);
+					Assert.False(holder.ItemView.Activated);
+					Assert.Null(holder.ItemView.Background);
+					holder.UpdateIsSelected(true);
+					Assert.True(holder.ItemView.Activated);
+					var background = Assert.IsType<global::Android.Graphics.Drawables.StateListDrawable>(holder.ItemView.Background);
+					Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(background.Current);
+
+					var bytesPerReselect = Measure("deselect/reselect", static () => { }, () =>
+					{
+						holder.UpdateIsSelected(false);
+						holder.UpdateIsSelected(true);
+					});
+					Measure("bind selected", () => adapter.OnBindViewHolder(holder, 1), () => adapter.OnBindViewHolder(holder, 0));
+					Assert.True(holder.IsSelected);
+					Assert.NotNull(holder.ItemView.Background);
+					Assert.True(bytesPerReselect <= reselectBudget, $"Deselecting and reselecting a row allocated {bytesPerReselect} B/op.");
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
@@ -5495,6 +6024,297 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			return references;
+		}
+
+		[Fact(DisplayName = "Mapping a CollectionView for the first time builds its adapter once")]
+		public async Task InitialMappingKeepsTheItemsSourceAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "first", "second" },
+					ItemTemplate = new DataTemplate(() => new Label()),
+					ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical),
+					ItemSizingStrategy = ItemSizingStrategy.MeasureFirstItem,
+					Header = "Header",
+					Footer = "Footer",
+					SelectionMode = SelectionMode.Single,
+					CanReorderItems = true,
+				};
+
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(view);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var adapter = Assert.Single(handler.CreatedAdapters);
+					Assert.Same(adapter, recycler.GetAdapter());
+
+					// The header, the two items and the footer
+					Assert.Equal(4, adapter.ItemCount);
+
+					// Mappings the app appends to the framework's see the adapter that stays in use
+					Assert.Equal(AdapterTrackingCollectionViewHandler.TrackedKeys.Length, handler.AdaptersSeenByAppMappings.Count);
+					Assert.All(handler.AdaptersSeenByAppMappings, seen => Assert.Same(adapter, seen.Adapter));
+
+					// After connecting, changes replace the adapter as before
+					view.Footer = "Changed footer";
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					view.ItemSizingStrategy = ItemSizingStrategy.MeasureAllItems;
+					Assert.Equal(3, handler.CreatedAdapters.Count);
+					view.ItemsLayout = LinearItemsLayout.Horizontal;
+					Assert.Equal(4, handler.CreatedAdapters.Count);
+					view.ItemsSource = new[] { "one", "two", "three" };
+					Assert.Equal(5, handler.CreatedAdapters.Count);
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Equal(5, recycler.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "Mapping a grouped CollectionView for the first time builds its grouped adapter once")]
+		public async Task InitialMappingKeepsTheGroupedItemsSourceAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { new NamedGroup("A") { "a1", "a2" }, new NamedGroup("B") { "b1" } },
+					ItemTemplate = new DataTemplate(() => new Label()),
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				};
+
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(view);
+				try
+				{
+					var adapter = Assert.Single(handler.CreatedAdapters);
+					Assert.Same(adapter, handler.PlatformView.GetAdapter());
+
+					// Two groups with a header and a footer each, and three items
+					Assert.Equal(7, adapter.ItemCount);
+					Assert.All(handler.AdaptersSeenByAppMappings, seen => Assert.Same(adapter, seen.Adapter));
+
+					view.IsGrouped = false;
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					Assert.Equal(2, handler.PlatformView.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A property changed while a CollectionView is mapped for the first time rebuilds its adapter")]
+		public async Task PropertyChangedWhileConnectingRebuildsAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "old" }, ItemTemplate = new DataTemplate(() => new Label()) };
+				var replacementSource = new[] { "first", "second", "third" };
+				var replacementTemplate = new DataTemplate(() => new Label());
+				var handler = CreateConfiguredHandler<AdapterTrackingCollectionViewHandler>(view, h => h.WhenItemsSourceMapped = _ =>
+				{
+					// Once, from an app mapping, while the remaining properties are still to be mapped
+					h.WhenItemsSourceMapped = null;
+					view.ItemsSource = replacementSource;
+					view.ItemTemplate = replacementTemplate;
+				});
+
+				try
+				{
+					var recycler = handler.PlatformView;
+					Assert.True(handler.CreatedAdapters.Count > 1);
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+					Assert.Same(recycler.GetAdapter(), handler.AdaptersSeenByAppMappings[^1].Adapter);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A mapping that asks for a new CollectionView adapter while connecting gets one")]
+		public async Task ExplicitAdapterUpdateWhileConnectingRebuildsAdapter()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "first", "second" } };
+				var handler = CreateConfiguredHandler<AdapterTrackingCollectionViewHandler>(view, h => h.CustomOptionOnMapping = 42);
+				try
+				{
+					// The app's own mapping changed what its adapter is built from and asked for a new one
+					Assert.Equal(2, handler.CreatedAdapters.Count);
+					Assert.Same(handler.CreatedAdapters[^1], handler.PlatformView.GetAdapter());
+					Assert.Equal(42, handler.CustomOptionOfLastAdapter);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A reused CollectionView handler builds an adapter for its new view")]
+		public async Task ReusedHandlerBuildsAdapterForNewView()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new CollectionView { ItemsSource = new[] { "old" } };
+				var handler = CreateHandler<AdapterTrackingCollectionViewHandler>(first);
+				try
+				{
+					var recycler = handler.PlatformView;
+					var oldAdapter = recycler.GetAdapter();
+					var replacement = new CollectionView
+					{
+						ItemsSource = new[] { "first", "second" },
+						ItemTemplate = new DataTemplate(() => new Label()),
+						Header = "Header",
+					};
+
+					((IElementHandler)handler).SetVirtualView(replacement);
+
+					Assert.Same(recycler, handler.PlatformView);
+					Assert.NotSame(oldAdapter, recycler.GetAdapter());
+					Assert.Same(handler.CreatedAdapters[^1], recycler.GetAdapter());
+					Assert.Same(recycler.GetAdapter(), handler.AdaptersSeenByAppMappings[^1].Adapter);
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact(DisplayName = "A CollectionView doesn't keep an items source it replaced after connecting alive")]
+		public async Task ReplacedItemsSourceIsCollected()
+		{
+			SetupBuilder();
+
+			var (view, handler, oldItemsSource) = await InvokeOnMainThreadAsync(ConnectAndReplaceItemsSource);
+			try
+			{
+				await AssertionExtensions.WaitForGC(oldItemsSource);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() => ((IElementHandler)handler).DisconnectHandler());
+			}
+
+			System.GC.KeepAlive(view);
+		}
+
+		// Keeps the replaced items source out of the test method's frame
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		(CollectionView View, CollectionViewHandler Handler, System.WeakReference OldItemsSource) ConnectAndReplaceItemsSource()
+		{
+			var oldItemsSource = new[] { "old" };
+			var view = new CollectionView { ItemsSource = oldItemsSource, ItemTemplate = new DataTemplate(() => new Label()) };
+			var handler = CreateHandler<CollectionViewHandler>(view);
+			var oldAdapter = handler.PlatformView.GetAdapter();
+
+			view.ItemsSource = new[] { "first", "second" };
+
+			Assert.NotSame(oldAdapter, handler.PlatformView.GetAdapter());
+			Assert.Equal(2, handler.PlatformView.GetAdapter().ItemCount);
+			return (view, handler, new System.WeakReference(oldItemsSource));
+		}
+
+		THandler CreateConfiguredHandler<THandler>(CollectionView view, System.Action<THandler> configure)
+			where THandler : IElementHandler, new()
+		{
+			var handler = new THandler();
+			configure(handler);
+			InitializeViewHandler(view, handler, MauiContext);
+			return handler;
+		}
+
+		class AdapterTrackingCollectionViewHandler : CollectionViewHandler
+		{
+			internal static readonly string[] TrackedKeys =
+			{
+				ItemsView.ItemsSourceProperty.PropertyName,
+				ItemsView.ItemTemplateProperty.PropertyName,
+				StructuredItemsView.HeaderProperty.PropertyName,
+				StructuredItemsView.FooterProperty.PropertyName,
+				StructuredItemsView.ItemsLayoutProperty.PropertyName,
+				StructuredItemsView.ItemSizingStrategyProperty.PropertyName,
+				SelectableItemsView.SelectionModeProperty.PropertyName,
+				GroupableItemsView.IsGroupedProperty.PropertyName,
+				GroupableItemsView.GroupHeaderTemplateProperty.PropertyName,
+				GroupableItemsView.GroupFooterTemplateProperty.PropertyName,
+				ReorderableItemsView.CanReorderItemsProperty.PropertyName,
+			};
+
+			static readonly PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler> AppMapper = CreateAppMapper();
+
+			static PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler> CreateAppMapper()
+			{
+				var mapper = new PropertyMapper<CollectionView, AdapterTrackingCollectionViewHandler>(Mapper)
+				{
+					["CustomAdapterOption"] = (handler, _) =>
+					{
+						if (handler.CustomOptionOnMapping is int option)
+						{
+							handler._customOption = option;
+							((IMauiRecyclerView<ReorderableItemsView>)handler.PlatformView).UpdateAdapter();
+						}
+					},
+				};
+
+				foreach (var key in TrackedKeys)
+				{
+					mapper.AppendToMapping(key, (handler, view) =>
+					{
+						handler.AdaptersSeenByAppMappings.Add((key, handler.PlatformView.GetAdapter()));
+						if (key == ItemsView.ItemsSourceProperty.PropertyName)
+						{
+							handler.WhenItemsSourceMapped?.Invoke(view);
+						}
+					});
+				}
+
+				return mapper;
+			}
+
+			int _customOption;
+
+			public AdapterTrackingCollectionViewHandler() : base(AppMapper)
+			{
+			}
+
+			public List<(string Key, RecyclerView.Adapter Adapter)> AdaptersSeenByAppMappings { get; } = new();
+
+			public List<RecyclerView.Adapter> CreatedAdapters { get; } = new();
+
+			public System.Action<CollectionView> WhenItemsSourceMapped { get; set; }
+
+			public int? CustomOptionOnMapping { get; set; }
+
+			public int CustomOptionOfLastAdapter { get; private set; }
+
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter()
+			{
+				var adapter = base.CreateAdapter();
+				CreatedAdapters.Add(adapter);
+				CustomOptionOfLastAdapter = _customOption;
+				return adapter;
+			}
 		}
 
 		[Fact(DisplayName = "CollectionView header content update preserves adapter")]

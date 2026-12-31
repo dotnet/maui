@@ -699,14 +699,16 @@ write. Capture has a bounded diagnostic wait, reports failures explicitly, and
 does not mark the original exception handled. This supplements MTP's crash
 collector, which did not produce its expected dump for these WinUI terminations.
 With `--diagnostic`, native test-start notifications also check the current
-process's GDI-object count and request that same one-shot snapshot at 8,000
-objects, before a hard termination can bypass unhandled-exception callbacks.
-This only records evidence: it does not change resource quotas, force collection,
-reset title bars or convert a failed process into a successful test run.
-Diagnostic runs also request the same one-shot snapshot when MTP publishes a
-failed/error test node. This captures transient retention at the failure instead
-of waiting for a later resource-pressure threshold; the original failure and
-genuine TRX remain authoritative.
+process's GDI-object count and log it once at 8,000 objects. They no longer
+request a snapshot there: `MiniDumpWriteDump` on the current process suspends its
+other threads and can deadlock a healthy run, and the frozen process cannot
+enforce the 30-second wait. That hung the CollectionView category until the job
+timed out in device runs 1752215 (unpackaged) and 1752659 (packaged), each
+leaving a 0-byte `native-process-<pid>.dmp.pending`. The pressure snapshots
+described below predate this change.
+Diagnostic runs request the same one-shot snapshot when MTP publishes a
+failed/error test node. This captures transient retention at the failure; the
+original failure and genuine TRX remain authoritative.
 Windows jobs analyze any resulting owned snapshots on Windows, retaining heap
 statistics and managed root paths alongside the dump. Enumeration uses exact
 method tables from heap statistics, not substring matches that can select

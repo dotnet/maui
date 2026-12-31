@@ -880,8 +880,8 @@ static class NodeSGExtensions
 		}
 
 		//it's either a value
-		if (ttnode is ValueNode { Value: string tt })
-			return XmlTypeExtensions.GetTypeSymbol(tt, context, node);
+		if (ttnode is ValueNode { Value: string tt } targetTypeNode)
+			return XmlTypeExtensions.GetTypeSymbol(tt, context, targetTypeNode);
 		//or a x:Type that we parsed earlier
 		if (ttnode != null && context.Types.TryGetValue(ttnode, out var typeSymbol))
 			return typeSymbol;
@@ -946,7 +946,7 @@ static class NodeSGExtensions
 		else
 			typeName = target.XmlType;
 
-		return typeName!.GetTypeSymbol(context);
+		return typeName!.GetTypeSymbol(context, lineInfo);
 	}
 
 	public static bool RepresentsType(this INode node, string namespaceUri, string name)

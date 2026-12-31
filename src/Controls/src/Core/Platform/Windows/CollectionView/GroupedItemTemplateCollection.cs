@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void GroupsChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
-			_container.Dispatcher.DispatchIfRequired(() => GroupsChanged(args));
+			_container.Dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.GroupsChanged(state.Args));
 		}
 
 		void GroupsChanged(NotifyCollectionChangedEventArgs args)

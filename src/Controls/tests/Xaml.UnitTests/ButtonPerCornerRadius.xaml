@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+		x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.ButtonPerCornerRadius">
+	<ContentPage.Resources>
+		<Style x:Key="TabStyle" TargetType="Button">
+			<Setter Property="CornerRadius" Value="12,12,0,0" />
+		</Style>
+	</ContentPage.Resources>
+	<VerticalStackLayout>
+		<Button x:Name="uniform" CornerRadius="8" />
+		<Button x:Name="perCorner" CornerRadius="10,0,0,10" />
+		<Button x:Name="styled" Style="{StaticResource TabStyle}" />
+		<Button x:Name="unset" />
+		<ImageButton x:Name="imageButton" CornerRadius="1,2,3,4" />
+		<RadioButton x:Name="radioButton" CornerRadius="5,6,7,8" />
+		<ContentButton x:Name="contentButton" CornerRadius="0,20,20,0" />
+	</VerticalStackLayout>
+</ContentPage>

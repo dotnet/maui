@@ -63,11 +63,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// logical child of the ItemsView while the holder is pooled, so binding it again only
 			// changes its BindingContext; the holder removes it when RecyclerView releases it from
 			// the pool. The views of removed items, or of a data set that changed, leave now.
-			if (holder is TemplatedItemViewHolder templatedItemViewHolder
-				&& (ItemsView.Handler?.PlatformView is not IItemViewRecycling { KeepItemViewsParented: true }
-					|| templatedItemViewHolder.AbsoluteAdapterPosition == RecyclerView.NoPosition))
+			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
 			{
-				templatedItemViewHolder.Recycle(ItemsView);
+				if (ItemsView.Handler?.PlatformView is not IItemViewRecycling { KeepItemViewsParented: true }
+					|| templatedItemViewHolder.AbsoluteAdapterPosition == RecyclerView.NoPosition)
+				{
+					templatedItemViewHolder.Recycle(ItemsView);
+				}
+				else
+				{
+					templatedItemViewHolder.ListenForPoolRelease();
+				}
 			}
 
 			base.OnViewRecycled(holder);

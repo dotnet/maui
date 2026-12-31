@@ -900,9 +900,13 @@ namespace Microsoft.Maui.Platform
 		/// that was hidden (or collapsed) has not been measured or laid out by its parent since,
 		/// so the next measure invalidation must reach its ancestors.
 		/// </summary>
+		/// <remarks>
+		/// Only the setter is overridden: UIKit and Core Animation read <c>isHidden</c> very often during
+		/// layout, hit testing and commits, and overriding the getter would turn each read into a
+		/// native-to-managed transition.
+		/// </remarks>
 		public override bool Hidden
 		{
-			get => base.Hidden;
 			set
 			{
 				if (base.Hidden != value)

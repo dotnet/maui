@@ -196,10 +196,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateClickListener(selectable);
 
 			// RecyclerView can rebind a holder without recycling it first.
-			if (!_currentViewHolders.Contains(selectable))
+			if (!IsCurrentViewHolder(selectable))
 			{
 				selectable.Clicked += SelectableClickedHandler;
-				_currentViewHolders.Add(selectable);
+				AddCurrentViewHolder(selectable);
 			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
@@ -254,13 +254,65 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (ReferenceEquals(_clickedDeferredHolder, selectable))
 					_clickedDeferredHolder = null;
-				if (_currentViewHolders.Remove(selectable))
+				if (IsCurrentViewHolder(selectable) && RemoveCurrentViewHolder(selectable))
 					selectable.Clicked -= SelectableClickedHandler;
 				selectable.ClearBoundItem();
 				selectable.UpdateIsSelected(false);
 			}
 
 			base.OnViewRecycled(holder);
+		}
+
+		/// <summary>
+		/// Returns whether this adapter tracks <paramref name="holder"/>, without scanning the tracked holders.
+		/// </summary>
+		/// <remarks>
+		/// <see cref="List{T}.Contains"/> would call Java.Lang.Object.Equals, a JNI IsSameObject call, for every
+		/// tracked holder each time a recycled holder is bound again. While an adapter tracks a holder, the holder's
+		/// <see cref="SelectableViewHolder.TrackingAdapter"/> is that adapter, or
+		/// <see cref="SelectableViewHolder.SharedTracking"/> if another adapter has tracked it at the same time.
+		/// </remarks>
+		bool IsCurrentViewHolder(SelectableViewHolder holder)
+		{
+			var trackingAdapter = holder.TrackingAdapter;
+			if (ReferenceEquals(trackingAdapter, this))
+				return true;
+
+			return ReferenceEquals(trackingAdapter, SelectableViewHolder.SharedTracking) && IndexOfCurrentViewHolder(holder) >= 0;
+		}
+
+		void AddCurrentViewHolder(SelectableViewHolder holder)
+		{
+			// One field can't name two adapters; a holder tracked by both is then found by scanning.
+			holder.TrackingAdapter = holder.TrackingAdapter is null ? this : SelectableViewHolder.SharedTracking;
+			_currentViewHolders.Add(holder);
+		}
+
+		bool RemoveCurrentViewHolder(SelectableViewHolder holder)
+		{
+			if (ReferenceEquals(holder.TrackingAdapter, this))
+				holder.TrackingAdapter = null;
+
+			// Scrolling forward recycles the holders bound longest ago, at the start of the list.
+			// RemoveAt keeps the order the other holders are visited in.
+			var index = IndexOfCurrentViewHolder(holder);
+			if (index < 0)
+				return false;
+
+			_currentViewHolders.RemoveAt(index);
+			return true;
+		}
+
+		// List<T>.IndexOf would call Java.Lang.Object.Equals; each holder has a single managed peer.
+		int IndexOfCurrentViewHolder(SelectableViewHolder holder)
+		{
+			for (int i = 0; i < _currentViewHolders.Count; i++)
+			{
+				if (ReferenceEquals(_currentViewHolders[i], holder))
+					return i;
+			}
+
+			return -1;
 		}
 
 		internal void ClearPlatformSelection()

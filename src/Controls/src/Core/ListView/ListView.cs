@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Controls
 
 		static readonly ToStringValueConverter _toStringValueConverter = new ToStringValueConverter();
 
-		readonly Lazy<PlatformConfigurationRegistry<ListView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ListView> _platformConfigurationRegistry;
 
 		BindingBase _groupDisplayBinding;
 
@@ -139,7 +139,6 @@ namespace Microsoft.Maui.Controls
 
 			TemplatedItems.IsGroupingEnabledProperty = IsGroupingEnabledProperty;
 			TemplatedItems.GroupHeaderTemplateProperty = GroupHeaderTemplateProperty;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<ListView>>(() => new PlatformConfigurationRegistry<ListView>(this));
 		}
 
 		/// <summary>Creates and initializes a new instance of the <see cref="Microsoft.Maui.Controls.ListView"/> class.</summary>
@@ -396,6 +395,12 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public void SendScrolled(ScrolledEventArgs args)
 			=> Scrolled?.Invoke(this, args);
+
+		/// <summary>
+		/// Whether <see cref="Scrolled"/> has subscribers. <see cref="SendScrolled"/> only raises that event,
+		/// so platform code can skip building <see cref="ScrolledEventArgs"/> when this is <see langword="false"/>.
+		/// </summary>
+		internal bool HasScrolledObservers => Scrolled is not null;
 
 		/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
@@ -824,7 +829,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, ListView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ListView>(this)).On<T>();
 		}
 
 		protected override bool ValidateItemTemplate(DataTemplate template)

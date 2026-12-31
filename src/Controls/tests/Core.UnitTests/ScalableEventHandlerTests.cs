@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -121,6 +120,50 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				handlers.Remove(handler);
 
 			Assert.False(handlers.HasHandlers);
+		}
+
+		[Fact]
+		public void RemovingAllButOneHandlerReleasesTheList()
+		{
+			var handlers = new ScalableEventHandler<EventHandler>();
+			EventHandler survivor = (_, _) => { };
+			EventHandler removed = (_, _) => { };
+			handlers.Add(survivor);
+			for (var i = 0; i < ManyHandlers; i++)
+				handlers.Add(removed);
+
+			for (var i = 0; i < ManyHandlers; i++)
+				handlers.Remove(removed);
+
+			Assert.Same(survivor, handlers.Handlers);
+		}
+
+		[Fact]
+		public void PropertyChangingRemovesLastEquivalentDelegateAndMulticastSequence()
+		{
+			var label = new Label();
+			var calls = new List<int>();
+			void Record(object sender, PropertyChangingEventArgs args) => calls.Add(1);
+			var first = new PropertyChangingEventHandler(Record);
+			var equivalent = new PropertyChangingEventHandler(Record);
+			Assert.NotSame(first, equivalent);
+			Assert.Equal(first, equivalent);
+			PropertyChangingEventHandler second = (_, _) => calls.Add(2);
+			PropertyChangingEventHandler marker = (_, _) => calls.Add(3);
+			for (var i = 0; i < ManyHandlers; i++)
+				label.PropertyChanging += static (_, _) => { };
+
+			label.PropertyChanging += first;
+			label.PropertyChanging += second;
+			label.PropertyChanging += marker;
+			label.PropertyChanging += equivalent;
+			label.PropertyChanging += second;
+			label.PropertyChanging += equivalent;
+			label.PropertyChanging -= first;
+			label.PropertyChanging -= first + second;
+
+			label.Text = "changed";
+			Assert.Equal(new[] { 1, 2, 3 }, calls);
 		}
 
 		[Fact]

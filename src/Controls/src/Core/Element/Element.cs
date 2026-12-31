@@ -83,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Unsubscribes <paramref name="proxy"/> from its source once this element has been collected.</summary>
 		/// <remarks>Call before subscribing the proxy. Tracking the same proxy again has no effect.</remarks>
-		private protected void TrackWeakEventProxy(IWeakEventProxy proxy)
+		internal void TrackWeakEventProxy(IWeakEventProxy proxy)
 			=> WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, proxy);
 
 		/// <summary>Stops tracking a proxy that this element discarded.</summary>
@@ -226,6 +226,9 @@ namespace Microsoft.Maui.Controls
 
 		/// <inheritdoc/>
 		IReadOnlyList<Element> IElementController.LogicalChildren => LiveLogicalChildrenInternal;
+
+		internal List<Element> GetLogicalChildrenList(IReadOnlyList<Element> children)
+			=> ReferenceEquals(children, _logicalChildrenReadonly) ? LogicalChildrenInternalBackingStore as List<Element> : null;
 
 		/// <summary>
 		/// Inserts an <see cref="Element"/> to the logical children at the specified index.
@@ -648,14 +651,15 @@ namespace Microsoft.Maui.Controls
 					return;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
-						effect?.SendDetached();
+					for (int i = 0; i < _effects.Count; i++)
+						_effects[i]?.SendDetached();
 				}
 				_effectControlProvider = value;
 				if (_effectControlProvider != null && _effects != null)
 				{
-					foreach (Effect effect in _effects)
+					for (int i = 0; i < _effects.Count; i++)
 					{
+						Effect effect = _effects[i];
 						if (effect != null)
 							AttachEffect(effect);
 					}
@@ -909,9 +913,9 @@ namespace Microsoft.Maui.Controls
 			if (_effects?.Count > 0)
 			{
 				var args = ChangedEventArgsFor(propertyName);
-				foreach (Effect effect in _effects)
+				for (int i = 0; i < _effects.Count; i++)
 				{
-					effect?.SendOnElementPropertyChanged(args);
+					_effects[i]?.SendOnElementPropertyChanged(args);
 				}
 			}
 
@@ -1662,9 +1666,20 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(oldGroups, GetContext(VisualStateManager.VisualStateGroupsProperty)?.Values.GetSpecificityAndValue().Value);
 		}
 
-		internal void EnsureDynamicResourceCapacity(int capacity) => _dynamicResources.EnsureCapacity(capacity);
-
 		uint _dynamicResourceRegistrationVersion;
+
+		internal void RegisterImplicitStyleResources(DynamicResourceRegistrations.Registration[] levels)
+		{
+			for (var i = 0; i < levels.Length; i++)
+			{
+				var level = levels[i];
+				_dynamicResources.AddSharedRegistration(levels, i);
+
+				// Unlike a public DynamicResource, this private property cannot have a manual value
+				// or binding to track. Allocate its context only if a resource actually resolves.
+				OnDynamicResourceRegistered(level.Property, level.Key, level.Specificity);
+			}
+		}
 
 		internal override void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
@@ -1673,6 +1688,11 @@ namespace Microsoft.Maui.Controls
 			if (AppThemeSetterValues is not null)
 				AppThemeSetterValues.RemoveDynamicResource(this, property, specificity);
 			_dynamicResources.Set(property, specificity, key);
+			OnDynamicResourceRegistered(property, key, specificity);
+		}
+
+		void OnDynamicResourceRegistered(BindableProperty property, string key, SetterSpecificity specificity)
+		{
 			_dynamicResourceRegistrationVersion++;
 			_dynamicResourceKeys?.Add(key);
 
@@ -1744,9 +1764,9 @@ namespace Microsoft.Maui.Controls
 
 		void EffectsOnClearing(object sender, EventArgs eventArgs)
 		{
-			foreach (Effect effect in _effects)
+			for (int i = 0; i < _effects.Count; i++)
 			{
-				effect?.ClearEffect();
+				_effects[i]?.ClearEffect();
 			}
 		}
 

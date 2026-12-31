@@ -69,23 +69,20 @@ namespace Microsoft.Maui.Platform
 
 		partial void ShadowChanged()
 		{
-			if (Shadow?.Paint is { } shadowPaint)
+			if (Shadow is { Paint: { } shadowPaint } shadow)
 			{
 				var context = Context;
-				var shadowOpacity = Shadow.Opacity;
-				float radius = context.ToPixels(Shadow.Radius);
-				float offsetX = context.ToPixels(Shadow.Offset.X);
-				float offsetY = context.ToPixels(Shadow.Offset.Y);
+				var shadowOpacity = shadow.Opacity;
+				float radius = context.ToPixels(shadow.Radius);
+				var offset = shadow.Offset;
+				float offsetX = context.ToPixels(offset.X);
+				float offsetY = context.ToPixels(offset.Y);
 
 				switch (shadowPaint)
 				{
 					case SolidPaint solidPaint:
-						// If the alpha is set in the color value, the shadow transparency is applied based on that alpha. 
-						// If the Opacity property is set directly, the shadow transparency is applied based on the Opacity. 
-						// If both values are provided, the color alpha is combined with the Opacity to apply a unified transparency effect to the shadow, ensuring consistent behavior across platforms.
-						SetSolidShadow(radius, offsetX, offsetY, solidPaint.Color.WithAlpha(solidPaint.Color.Alpha * shadowOpacity)
-							.ToPlatform()
-							.ToArgb());
+						var color = solidPaint.Color;
+						SetSolidShadow(radius, offsetX, offsetY, color.ToPlatformWithAlpha(color.Alpha * shadowOpacity).ToArgb());
 						break;
 					case LinearGradientPaint linearGradientPaint:
 						var linearGradientData = linearGradientPaint.GetGradientData(shadowOpacity);

@@ -65,7 +65,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
-			PlatformFocusTracker.Observe(this);
+			PlatformFocusTracker.OnAttachedToWindow(this);
 
 			// If we're inside a ScrollView, we don't need to set the global listener
 			// ScrollViews handle their own insets
@@ -131,8 +131,8 @@ namespace Microsoft.Maui.Platform
 			var availableWidth = Math.Max(0, deviceIndependentWidth - paddingLeft - paddingRight);
 			var availableHeight = Math.Max(0, deviceIndependentHeight - paddingTop - paddingBottom);
 
-			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
 			var measure = CrossPlatformMeasure(availableWidth, availableHeight);
 
 			// If the measure spec was exact, we should return the explicit size value, even if the content

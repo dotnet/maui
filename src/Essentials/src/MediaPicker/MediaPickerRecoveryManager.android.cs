@@ -1072,13 +1072,13 @@ internal static class MediaPickerRecoveryStore
 
 	static string? GetString(string key)
 	{
-		using var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
+		var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
 		return preferences.GetString(key, null);
 	}
 
 	static void SetString(string key, string value)
 	{
-		using var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
+		var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
 		using var editor = preferences.Edit() ??
 			throw new InvalidOperationException("Unable to edit MediaPicker recovery preferences.");
 		editor.PutString(key, value);
@@ -1087,7 +1087,7 @@ internal static class MediaPickerRecoveryStore
 
 	static void Remove(string key)
 	{
-		using var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
+		var preferences = PreferencesImplementation.GetSharedPreferences(PreferencesSharedName);
 		using var editor = preferences.Edit() ??
 			throw new InvalidOperationException("Unable to edit MediaPicker recovery preferences.");
 		editor.Remove(key);

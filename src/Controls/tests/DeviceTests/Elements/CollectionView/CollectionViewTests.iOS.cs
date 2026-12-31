@@ -1189,6 +1189,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// The legacy delegators skip the visible items while nothing listens, like ItemsViewDelegator2. The first Scrolled
+		// event a handler gets still measures its deltas from the scroll before, and the remaining items threshold, which
+		// needs the visible items, is still reached.
+		[Theory(DisplayName = "Legacy Scrolled notifies after scrolls nothing listened to")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LegacyScrolledNotifiesAfterScrollsNothingListenedTo(bool useThreshold)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				var delegator = Assert.IsType<ReorderableItemsViewDelegator<ReorderableItemsView, ReorderableItemsViewController<ReorderableItemsView>>>(nativeView.Delegate);
+#pragma warning restore CS0618
+				Assert.True(delegator.CanSkipVisibleItems);
+				await AssertEventually(() => nativeView.VisibleCells.Length > 0, message: "The items should be laid out.");
+
+				nativeView.SetContentOffset(new CGPoint(0, 500), false);
+
+				if (useThreshold)
+				{
+					int reached = 0;
+					collectionView.RemainingItemsThreshold = 5;
+					collectionView.RemainingItemsThresholdReached += (_, _) => reached++;
+					// UIKit updates the visible cells when it lays out, after the offset changes.
+					var end = nativeView.ContentSize.Height - nativeView.Bounds.Height;
+					nativeView.SetContentOffset(new CGPoint(0, end - 1), false);
+					nativeView.LayoutIfNeeded();
+					nativeView.SetContentOffset(new CGPoint(0, end), false);
+
+					Assert.True(reached > 0, "The remaining items threshold should be reached at the end.");
+					return;
+				}
+
+				// Without anything listening, Scrolled allocates at most the array of visible cells it checks.
+				delegator.Scrolled(nativeView);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+					delegator.Scrolled(nativeView);
+				long allocatedPerScroll = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+				Assert.True(allocatedPerScroll <= 32 + 8 * nativeView.VisibleCells.Length,
+					$"Scrolled allocated {allocatedPerScroll} bytes per call without anything listening.");
+
+				ItemsViewScrolledEventArgs scrolled = null;
+				collectionView.Scrolled += (_, e) => scrolled = e;
+				nativeView.SetContentOffset(new CGPoint(0, 600), false);
+
+				Assert.NotNull(scrolled);
+				Assert.Equal(600 + (double)nativeView.ContentInset.Top, scrolled.VerticalOffset, 3);
+				Assert.Equal(100, scrolled.VerticalDelta, 3);
+				Assert.True(scrolled.FirstVisibleItemIndex >= 0 && scrolled.LastVisibleItemIndex >= 0);
+			});
+		}
+
 		// The deltas of the first Scrolled event a handler gets are measured from the scroll before, which Scrolled skips
 		// the visible items for when nothing listens. Whether an item was visible then still counts: Scrolled reports
 		// offsets of 0 while none is.
@@ -1275,6 +1343,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ScrolledOnlyLooksUpCachedCellPathsWhenCenterHitTestMisses(bool centerHitsItem)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CachedCellCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 400,
+				WidthRequest = 300,
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 8).ToArray(), Enumerable.Range(8, 20).ToArray() },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40, Text = "Item" }),
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = Assert.IsType<CollectionViewWithCachedCell>(handler.Controller.CollectionView);
+				using var first = NSIndexPath.FromItemSection(4, 0);
+				using var fallback = NSIndexPath.FromItemSection(0, 1);
+				using var center = NSIndexPath.FromItemSection(2, 1);
+				await AssertEventually(() => native.NumberOfSections() == 2 && native.CellForItem(first) is not null, timeout: 5000);
+				var frame = native.CollectionViewLayout.LayoutAttributesForItem(first).Frame;
+				native.SetContentOffset(new CGPoint(native.ContentOffset.X, frame.Y + frame.Height / 2), false);
+				await AssertEventually(() => native.CellForItem(fallback) is { } cell && cell.Frame.IntersectsWith(native.Bounds), timeout: 5000);
+				native.FindItemAtPoint = _ => centerHitsItem ? center : null;
+				ItemsViewScrolledEventArgs scrolled = null;
+				EventHandler<ItemsViewScrolledEventArgs> observe = (_, e) => scrolled = e;
+				collectionView.Scrolled += observe;
+				try
+				{
+					var previousLookups = native.CellPathLookups;
+					native.Delegate.Scrolled(native);
+
+					Assert.NotNull(scrolled);
+					Assert.Equal(centerHitsItem ? 10 : 8, scrolled.CenterItemIndex);
+					if (centerHitsItem)
+						Assert.Equal(previousLookups, native.CellPathLookups);
+					else
+					{
+						Assert.NotEqual(scrolled.FirstVisibleItemIndex, scrolled.CenterItemIndex);
+						Assert.True(native.CellPathLookups > previousLookups);
+					}
+				}
+				finally
+				{
+					collectionView.Scrolled -= observe;
+					native.FindItemAtPoint = null;
+				}
+			});
+		}
+
 		class CachedCellCollectionViewHandler : CollectionViewHandler2
 		{
 			public CachedCellCollectionViewHandler()
@@ -1294,13 +1419,21 @@ namespace Microsoft.Maui.DeviceTests
 		class CollectionViewWithCachedCell(UICollectionViewLayout layout) : MauiCollectionView(CGRect.Empty, layout)
 		{
 			public (UICollectionViewCell Cell, NSIndexPath IndexPath)? CachedItem { get; set; }
+			public Func<CGPoint, NSIndexPath> FindItemAtPoint { get; set; }
+			public int CellPathLookups { get; private set; }
 
 			public override UICollectionViewCell[] VisibleCells => CachedItem is { } item ? [.. base.VisibleCells, item.Cell] : base.VisibleCells;
 
 			public override NSIndexPath[] IndexPathsForVisibleItems => CachedItem is { } item ? [.. base.IndexPathsForVisibleItems, item.IndexPath] : base.IndexPathsForVisibleItems;
 
-			public override NSIndexPath IndexPathForCell(UICollectionViewCell cell) =>
-				CachedItem is { } item && cell == item.Cell ? item.IndexPath : base.IndexPathForCell(cell);
+			public override NSIndexPath IndexPathForCell(UICollectionViewCell cell)
+			{
+				CellPathLookups++;
+				return CachedItem is { } item && cell == item.Cell ? item.IndexPath : base.IndexPathForCell(cell);
+			}
+
+			public override NSIndexPath IndexPathForItemAtPoint(CGPoint point) =>
+				FindItemAtPoint is { } findItem ? findItem(point) : base.IndexPathForItemAtPoint(point);
 		}
 
 		class VisibleItemsCountingDelegator : ReorderableItemsViewDelegator2<ReorderableItemsView, ReorderableItemsViewController2<ReorderableItemsView>>
@@ -1733,6 +1866,220 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Grouped CollectionView EmptyView Tracks Groups When Leading Groups Are Empty")]
+		public Task GroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			return VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<CollectionViewHandler>();
+#pragma warning restore CS0618
+		}
+
+		[Fact(DisplayName = "CollectionViewHandler2 Grouped EmptyView Tracks Groups When Leading Groups Are Empty")]
+		public Task GroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups2()
+		{
+			return VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<CollectionViewHandler2>();
+		}
+
+		async Task VerifyGroupedCollectionViewEmptyViewTracksGroupsWithLeadingEmptyGroups<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>()
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var lastGroup = new ObservableCollection<string>();
+			var groups = new ObservableCollection<ObservableCollection<string>> { new(), new(), lastGroup };
+			var emptyView = new Label { Text = "Empty" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				EmptyView = emptyView,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				var nativeCollectionView = platformView as UICollectionView
+					?? platformView.Subviews.OfType<UICollectionView>().FirstOrDefault();
+				Assert.NotNull(nativeCollectionView);
+
+				bool EmptyViewShown() => emptyView.Handler?.PlatformView is UIView view && view.Superview?.Superview is not null;
+
+				// Groups without items are not empty: EmptyView follows the number of groups.
+				await AssertEventually(() => nativeCollectionView.NumberOfSections() == 3);
+				Assert.False(EmptyViewShown());
+
+				// The first item appears behind leading empty groups.
+				lastGroup.Add("Item");
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(2) == 1);
+				Assert.False(EmptyViewShown());
+
+				lastGroup.Clear();
+				await AssertEventually(() => nativeCollectionView.NumberOfItemsInSection(2) == 0);
+				Assert.False(EmptyViewShown());
+
+				groups.Clear();
+				await AssertEventually(() => EmptyViewShown());
+
+				groups.Add(new());
+				groups.Add(new() { "Item" });
+				await AssertEventually(() => !EmptyViewShown() && nativeCollectionView.NumberOfSections() == 2);
+				Assert.Equal(1, (int)nativeCollectionView.NumberOfItemsInSection(1));
+			});
+		}
+
+		[Theory(DisplayName = "Grouped CollectionView Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection(bool emptyGroups, bool itemTapped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler>(emptyGroups, itemTapped);
+#pragma warning restore CS0618
+		}
+
+		[Theory(DisplayName = "CollectionViewHandler2 Grouped Reload Does Not Count Every Group Per Section")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task GroupedCollectionViewReloadDoesNotCountEveryGroupPerSection2(bool emptyGroups, bool itemTapped)
+		{
+			return VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<CollectionViewHandler2>(emptyGroups, itemTapped);
+		}
+
+		async Task VerifyGroupedCollectionViewReloadDoesNotCountEveryGroupPerSection<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(bool emptyGroups, bool itemTapped)
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			const int groupCount = 100;
+			// Counts enumerations of IEnumerable groups, or Count reads of IList groups. When taps are tracked,
+			// IEnumerable groups are read once into snapshots, so the list groups show the repeated counting.
+			var reads = new StrongBox<int>();
+			var groups = new List<IEnumerable>();
+			for (var i = 0; i < groupCount; i++)
+			{
+				var items = emptyGroups ? Array.Empty<string>() : new[] { $"Item {i}" };
+				groups.Add(itemTapped ? new CountingListGroup(reads, items) : new CountingGroup(reads, items));
+			}
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				HeightRequest = 200
+			};
+			if (itemTapped)
+			{
+				// Reading groups has side effects when taps are tracked, so the empty check counts every item.
+				collectionView.ItemTapped += (_, _) => { };
+			}
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				var nativeCollectionView = platformView as UICollectionView
+					?? platformView.Subviews.OfType<UICollectionView>().FirstOrDefault();
+				Assert.NotNull(nativeCollectionView);
+				await AssertEventually(() => nativeCollectionView.NumberOfSections() == groupCount);
+
+				reads.Value = 0;
+				nativeCollectionView.ReloadData();
+				Assert.Equal(groupCount, (int)nativeCollectionView.NumberOfSections());
+				nativeCollectionView.LayoutIfNeeded();
+
+				// UIKit asks for the item count of every section on reload. Before, each of those
+				// calls also checked every group for items (up to groupCount * groupCount reads).
+				Assert.InRange(reads.Value, groupCount, groupCount * 10);
+			});
+		}
+
+		sealed class CountingListGroup : ArrayList
+		{
+			readonly StrongBox<int> _reads;
+
+			public CountingListGroup(StrongBox<int> reads, string[] items) : base(items) => _reads = reads;
+
+			public override int Count
+			{
+				get
+				{
+					_reads.Value++;
+					return base.Count;
+				}
+			}
+		}
+
+		sealed class CountingGroup : IEnumerable
+		{
+			readonly StrongBox<int> _enumerations;
+			readonly string[] _items;
+
+			public CountingGroup(StrongBox<int> enumerations, params string[] items)
+			{
+				_enumerations = enumerations;
+				_items = items;
+			}
+
+			public IEnumerator GetEnumerator()
+			{
+				_enumerations.Value++;
+				return _items.GetEnumerator();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedSourceHasNoItemsMatchesItemCount(bool materializeDeferredGroups)
+		{
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var cases = new List<IEnumerable[]>
+				{
+					Array.Empty<IEnumerable>(),
+					new IEnumerable[] { new List<string>() },
+					new IEnumerable[] { new List<string>(), Enumerable.Empty<string>() },
+					new IEnumerable[] { new List<string>(), Enumerable.Empty<string>(), Enumerable.Repeat("Item", 1) },
+					new IEnumerable[] { new List<string>(), new ObservableCollection<string> { "Item" } },
+					new IEnumerable[] { new List<string> { "Item" }, new List<string>() },
+					new IEnumerable[] { new List<string>(), "Text" },
+				};
+
+				foreach (var groups in cases)
+				{
+					using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+					controller.CollectionView.Hidden = true;
+					using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups);
+
+					Assert.Equal(source.ItemCount == 0, source.HasNoItems());
+					Assert.Equal(source.ItemCount == 0, ((IItemsViewSource)source).HasNoItems());
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("View")]
 		[InlineData("Template")]
@@ -2060,6 +2407,86 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task LegacyRebindingTemplatedCellKeepsOneLayoutSubscriptionWithoutAllocating()
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, RebindingCollectionViewHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new[] { "A" },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Item" })
+				};
+
+				var handler = CreateHandler<RebindingCollectionViewHandler>(collectionView);
+				var controller = Assert.IsType<RebindingItemsViewController>(handler.Controller);
+				using var index = NSIndexPath.FromItemSection(0, 0);
+				var cell = new VerticalCell(CGRect.Empty);
+				try
+				{
+					// Warm up: the first bind creates the content, later binds reuse it like a recycled cell.
+					controller.Rebind(cell, index);
+					controller.Rebind(cell, index);
+
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+					{
+						controller.Rebind(cell, index);
+					}
+					long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+					// Rebinding the same item must not churn the controller's LayoutAttributesChanged
+					// subscription (two delegates and a weak reference per bind) or its realized cell list.
+					Assert.Equal(0, allocated);
+
+					// The controller is still subscribed exactly once.
+					using var attributes = UICollectionViewLayoutAttributes.CreateForCell(index);
+					attributes.Frame = new CGRect(0, 0, 100, 40);
+					cell.PreferredLayoutAttributesFittingAttributes(attributes);
+					Assert.Equal(1, controller.CachedCellAttributes);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					cell.Dispose();
+				}
+			});
+#pragma warning restore CS0618
+		}
+
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+		class RebindingCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ItemsViewController<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, ItemsViewLayout layout)
+				=> new RebindingItemsViewController(itemsView, layout);
+		}
+
+		class RebindingItemsViewController : ReorderableItemsViewController<ReorderableItemsView>
+		{
+			public RebindingItemsViewController(ReorderableItemsView itemsView, ItemsViewLayout layout)
+				: base(itemsView, layout)
+			{
+			}
+
+			public int CachedCellAttributes { get; private set; }
+
+			public void Rebind(TemplatedCell cell, NSIndexPath indexPath) => UpdateTemplatedCell(cell, indexPath);
+
+			protected override void CacheCellAttributes(NSIndexPath indexPath, CGSize size)
+			{
+				CachedCellAttributes++;
+				base.CacheCellAttributes(indexPath, size);
+			}
+		}
+#pragma warning restore CS0618
+
+		[Fact]
 		public Task LegacyMeasuredItemClearsButtonTraitAfterContentTransfer()
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
@@ -2353,6 +2780,176 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.Handler = handler;
 				}
 			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ResolvingCellReuseIdsDoesNotAllocate(bool useItems2, bool useTemplate)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test also covers the legacy handler.
+					if (useItems2)
+						handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					else
+						handlers.AddHandler<CollectionView, CollectionViewHandler>();
+#pragma warning restore CS0618
+				});
+			});
+
+			var evenTemplate = new DataTemplate(() => new Label());
+			var oddTemplate = new DataTemplate(() => new Label());
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 20).Select(i => new ReuseIdItem(i)).ToList(),
+				ItemTemplate = useTemplate ? new EvenOddTemplateSelector(evenTemplate, oddTemplate) : null,
+			};
+
+			if (useItems2)
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+					AssertReuseIds(
+						handler.Controller.GetNativeCellReuseId,
+						useTemplate ? $"{TemplatedCell2.ReuseId}.Vertical.{evenTemplate.Id}" : VerticalDefaultCell2.ReuseId,
+						useTemplate ? $"{TemplatedCell2.ReuseId}.Vertical.{oddTemplate.Id}" : VerticalDefaultCell2.ReuseId));
+			}
+			else
+			{
+#pragma warning disable CS0618 // Type or member is obsolete
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+					AssertReuseIds(
+						handler.Controller.GetNativeCellReuseId,
+						useTemplate ? $"_maui_v_{evenTemplate.Id}" : VerticalDefaultCell.ReuseId,
+						useTemplate ? $"_maui_v_{oddTemplate.Id}" : VerticalDefaultCell.ReuseId));
+#pragma warning restore CS0618
+			}
+
+			static void AssertReuseIds(Func<NSIndexPath, NSString> resolve, string expectedEven, string expectedOdd)
+			{
+				var indexPaths = Enumerable.Range(0, 4).Select(i => NSIndexPath.FromItemSection(i, 0)).ToArray();
+				var reuseIds = indexPaths.Select(resolve).ToArray();
+
+				Assert.Equal(expectedEven, reuseIds[0].ToString());
+				Assert.Equal(expectedOdd, reuseIds[1].ToString());
+				Assert.Same(reuseIds[0], reuseIds[2]);
+				Assert.Same(reuseIds[1], reuseIds[3]);
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+				{
+					foreach (var indexPath in indexPaths)
+						resolve(indexPath);
+				}
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+				Assert.Same(reuseIds[0], resolve(indexPaths[0]));
+				GC.KeepAlive(indexPaths);
+			}
+		}
+
+		class EvenOddTemplateSelector : DataTemplateSelector
+		{
+			readonly DataTemplate _even;
+			readonly DataTemplate _odd;
+
+			public EvenOddTemplateSelector(DataTemplate even, DataTemplate odd)
+			{
+				_even = even;
+				_odd = odd;
+			}
+
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
+				((ReuseIdItem)item).Index % 2 == 0 ? _even : _odd;
+		}
+
+		sealed record ReuseIdItem(int Index);
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ResolvingGroupHeaderAndFooterReuseIdsDoesNotAllocate(bool useItems2, bool useTemplates)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+#pragma warning disable CS0618 // This test also covers the legacy handler.
+					if (useItems2)
+						handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					else
+						handlers.AddHandler<CollectionView, CollectionViewHandler>();
+#pragma warning restore CS0618
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 5).Select(_ => new[] { "First", "Second" }).ToArray(),
+				GroupHeaderTemplate = useTemplates ? new DataTemplate(() => new Label { Text = "Header" }) : null,
+				GroupFooterTemplate = useTemplates ? new DataTemplate(() => new Label { Text = "Footer" }) : null,
+			};
+
+			if (useItems2)
+			{
+				await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+					AssertReuseIds(
+						((GroupableItemsViewController2<ReorderableItemsView>)handler.Controller).DetermineViewReuseId,
+						useTemplates
+							? "Microsoft.Maui.Controls.VerticalSupplementaryGroupView2"
+							: "Microsoft.Maui.Controls.VerticalDefaultSupplementaryGroupView2",
+						expectedInstance: null));
+			}
+			else
+			{
+#pragma warning disable CS0618 // Type or member is obsolete
+				await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+				{
+					var expected = useTemplates ? VerticalSupplementaryView.ReuseId : VerticalDefaultSupplementalView.ReuseId;
+					AssertReuseIds(
+						((GroupableItemsViewController<ReorderableItemsView>)handler.Controller).DetermineViewReuseId,
+						expected.ToString(),
+						expected);
+				});
+#pragma warning restore CS0618
+			}
+
+			static void AssertReuseIds(Func<NSString, NSString> resolve, string expected, NSString expectedInstance)
+			{
+				var header = UICollectionElementKindSectionKey.Header;
+				var footer = UICollectionElementKindSectionKey.Footer;
+				var headerReuseId = resolve(header);
+
+				Assert.Equal(expected, headerReuseId.ToString());
+				Assert.Same(headerReuseId, resolve(footer));
+				if (expectedInstance is not null)
+					Assert.Same(expectedInstance, headerReuseId);
+
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 200; i++)
+				{
+					resolve(header);
+					resolve(footer);
+				}
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(0L, allocated);
+				Assert.Same(headerReuseId, resolve(header));
+			}
 		}
 
 		[Fact]

@@ -747,6 +747,8 @@ namespace Microsoft.Maui.DeviceTests
 					handlers.AddHandler<ImageButton, ImageButtonHandler>();
 					handlers.AddHandler<Label, LabelHandler>();
 					handlers.AddHandler<CheckBox, CheckBoxHandler>();
+					handlers.AddHandler<Switch, SwitchHandler>();
+					handlers.AddHandler<ScrollView, ScrollViewHandler>();
 					handlers.AddHandler<Image, ImageHandler>();
 #pragma warning disable CS0618 // TableView and ViewCell are obsolete compatibility controls
 					handlers.AddHandler<TableView, TableViewRenderer>();
@@ -760,6 +762,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Layout")]
 		[InlineData("Label")]
 		[InlineData("CheckBox")]
+		[InlineData("Switch")]
+		[InlineData("ScrollView")]
 		public async Task IsFocusedIsCurrentInNonTextFocusListeners(string control)
 		{
 			EnsureFocusHandlersCreated();
@@ -772,6 +776,8 @@ namespace Microsoft.Maui.DeviceTests
 					"Layout" => new VerticalStackLayout { HeightRequest = 50 },
 					"Label" => new Label { Text = "Label" },
 					"CheckBox" => new CheckBox(),
+					"Switch" => new Switch(),
+					"ScrollView" => new ScrollView { HeightRequest = 50, Content = new Label { Text = "Label" } },
 					_ => throw new ArgumentOutOfRangeException(nameof(control))
 				};
 				var other = new ContentView { HeightRequest = 50 };
@@ -813,6 +819,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Layout")]
 		[InlineData("Label")]
 		[InlineData("CheckBox")]
+		[InlineData("Switch")]
+		[InlineData("ScrollView")]
 		public async Task LegacyNativeBlurOrderCommitsStateBeforeUnfocused(string control)
 		{
 			EnsureFocusHandlersCreated();
@@ -825,6 +833,8 @@ namespace Microsoft.Maui.DeviceTests
 					"Layout" => new VerticalStackLayout { HeightRequest = 50 },
 					"Label" => new Label { Text = "Label" },
 					"CheckBox" => new CheckBox(),
+					"Switch" => new Switch(),
+					"ScrollView" => new ScrollView { HeightRequest = 50, Content = new Label { Text = "Label" } },
 					_ => throw new ArgumentOutOfRangeException(nameof(control))
 				};
 				var other = new ContentView { HeightRequest = 50 };
@@ -937,7 +947,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				Microsoft.Maui.Controls.View view = usesFallbackSubscription ? new CheckBox() : new Label { Text = "Label" };
+				Microsoft.Maui.Controls.View view = usesFallbackSubscription ? new Switch() : new Label { Text = "Label" };
 				var handler = CreateHandler(view);
 				var platformView = MakeFocusable(view);
 				// Android refuses focus to a zero-sized view; give the detached view a size
@@ -1009,48 +1019,50 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var checkBox = new CheckBox();
+				// A view without an early focus callback, so that only the window observer reports its focus once the app
+				// replaces its focus listener
+				var fallbackView = new Switch();
 				var other = new ContentView { HeightRequest = 50 };
-				var layout = new VerticalStackLayout { checkBox, other };
+				var layout = new VerticalStackLayout { fallbackView, other };
 
 				await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async layoutHandler =>
 				{
-					var platformCheckBox = MakeFocusable(checkBox);
+					var platformFallbackView = MakeFocusable(fallbackView);
 					var platformOther = MakeFocusable(other);
-					var originalListener = platformCheckBox.OnFocusChangeListener;
+					var originalListener = platformFallbackView.OnFocusChangeListener;
 					using var appListener = new RecordingFocusListener();
 					var transferred = false;
-					EventHandler<FocusEventArgs> onUnfocused = (_, _) => transferred = platformCheckBox.RequestFocus();
-					platformCheckBox.OnFocusChangeListener = appListener;
+					EventHandler<FocusEventArgs> onUnfocused = (_, _) => transferred = platformFallbackView.RequestFocus();
+					platformFallbackView.OnFocusChangeListener = appListener;
 					try
 					{
-						Assert.True(platformCheckBox.RequestFocus());
-						Assert.True(checkBox.IsFocused);
-						checkBox.Unfocused += onUnfocused;
+						Assert.True(platformFallbackView.RequestFocus());
+						Assert.True(fallbackView.IsFocused);
+						fallbackView.Unfocused += onUnfocused;
 						try
 						{
 							platformOther.RequestFocus();
 						}
 						finally
 						{
-							checkBox.Unfocused -= onUnfocused;
+							fallbackView.Unfocused -= onUnfocused;
 						}
 
 						Assert.True(transferred);
-						Assert.True(platformCheckBox.IsFocused);
-						Assert.True(checkBox.IsFocused);
+						Assert.True(platformFallbackView.IsFocused);
+						Assert.True(fallbackView.IsFocused);
 						Assert.False(platformOther.IsFocused);
 						Assert.False(other.IsFocused);
 
 						// Remove natively so only the window observer can clear MAUI focus.
-						layoutHandler.PlatformView.RemoveView(platformCheckBox);
-						await AssertHelpers.AssertEventually(() => !checkBox.IsFocused,
-							message: "Removing the CheckBox after it regained native focus did not clear IsFocused.");
-						Assert.Same(appListener, platformCheckBox.OnFocusChangeListener);
+						layoutHandler.PlatformView.RemoveView(platformFallbackView);
+						await AssertHelpers.AssertEventually(() => !fallbackView.IsFocused,
+							message: "Removing the Switch after it regained native focus did not clear IsFocused.");
+						Assert.Same(appListener, platformFallbackView.OnFocusChangeListener);
 					}
 					finally
 					{
-						platformCheckBox.OnFocusChangeListener = originalListener;
+						platformFallbackView.OnFocusChangeListener = originalListener;
 					}
 				});
 			});
@@ -1141,6 +1153,64 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (listener is not null)
 					Assert.Same(listener, platformView.OnFocusChangeListener);
+			});
+		}
+
+		[Theory]
+		[InlineData("ContentView")]
+		[InlineData("Layout")]
+		public async Task LayoutFirstAttachedInDialogObservesItsWindow(string control)
+		{
+			EnsureFocusHandlersCreated();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				Microsoft.Maui.Controls.View view = control switch
+				{
+					"ContentView" => new ContentView(),
+					"Layout" => new VerticalStackLayout(),
+					_ => throw new ArgumentOutOfRangeException(nameof(control))
+				};
+				var events = new List<bool>();
+				view.Focused += (_, _) => events.Add(true);
+				view.Unfocused += (_, _) => events.Add(false);
+
+				// Connected while detached; layouts report their own attachment instead of using an attach listener
+				var handler = (IElementHandler)view.ToHandler(MauiContext);
+				var platformView = MakeFocusable(view);
+				using var host = new LinearLayout(platformView.Context!);
+				using var other = new global::Android.Widget.Button(platformView.Context!)
+				{
+					Text = "Other",
+					FocusableInTouchMode = true
+				};
+				using var dialog = new global::Android.App.Dialog(platformView.Context!.GetActivity()!);
+				host.AddView(other);
+				// Android doesn't focus zero-sized views
+				host.AddView(platformView, new LinearLayout.LayoutParams(100, 100));
+				dialog.SetContentView(host);
+
+				try
+				{
+					dialog.Show();
+					await host.WaitForLayoutOrNonZeroSize();
+					Assert.True(PlatformFocusTracker.HasWindowFocusObserver(platformView),
+						$"The {control} attached in a dialog did not start observing the dialog's window.");
+
+					Assert.True(platformView.RequestFocus(), $"The {control} did not take native focus.");
+					await AssertHelpers.AssertEventually(() => view.IsFocused,
+						message: $"Native focus on the {control} in a dialog did not reach IsFocused.");
+					Assert.True(other.RequestFocus(), "The other view did not take native focus.");
+					await AssertHelpers.AssertEventually(() => !view.IsFocused,
+						message: $"Moving native focus away from the {control} did not clear IsFocused.");
+					Assert.Equal(new[] { true, false }, events);
+				}
+				finally
+				{
+					dialog.Dismiss();
+					host.RemoveAllViews();
+					handler.DisconnectHandler();
+				}
 			});
 		}
 

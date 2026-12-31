@@ -21,7 +21,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool KeepItemViewsParented { get; }
 	}
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling
+	internal interface IFirstLayoutDeferralTarget
+	{
+		// True when the first layout must position the list (a scroll anchor or a pending or animated scroll request),
+		// so it cannot be laid out with only its visible part.
+		bool PositionsFirstLayout { get; }
+
+		// The next size change of this layout pass only changes the height (e.g. from an estimated height),
+		// so the realized items' measures remain valid.
+		void KeepItemMeasuresOnNextHeightChange();
+
+		// The next layout pass completes a first layout that realized only the visible part of the list.
+		// It reports a changed child range with OnScrolled(0, 0), which is not a scroll.
+		void CompleteDeferredFirstLayoutOnNextLayout();
+
+		// True while that layout pass runs.
+		bool IsCompletingDeferredFirstLayout { get; }
+	}
+
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling, IReportsFocusChanges, IConnectingAdapterReuse, IFirstLayoutDeferralTarget
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -38,6 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected Func<TAdapter> CreateAdapter;
 
 		SnapManager _snapManager;
+		long _gcInteraction;
 		ScrollHelper _scrollHelper;
 		protected RecyclerView.OnScrollListener RecyclerViewScrollListener;
 
@@ -48,6 +67,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ItemViewRecyclePool _ownedPool;
 		bool _usingOwnedPool;
 		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
+		TAdapter _connectingAdapter;
+		AdapterInputs _connectingAdapterInputs;
 		readonly PoolResetObserver _poolResetObserver;
 		Adapter _poolWatchedAdapter;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
@@ -79,7 +100,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		~MauiRecyclerView() => _layoutPropertyChangedProxy?.Unsubscribe();
 
-		public MauiRecyclerView(Context context, Func<IItemsLayout> getItemsLayout, Func<TAdapter> getAdapter) : base(new ContextThemeWrapper(context, Resource.Style.collectionViewTheme))
+		public MauiRecyclerView(Context context, Func<IItemsLayout> getItemsLayout, Func<TAdapter> getAdapter) : base(new ContextThemeWrapper(context, Resource.Style.collectionViewTheme), null!, Resource.Attribute.collectionViewStyle)
 		{
 			_getItemsLayout = getItemsLayout ?? throw new ArgumentNullException(nameof(getItemsLayout));
 			CreateAdapter = getAdapter ?? throw new ArgumentNullException(nameof(getAdapter));
@@ -165,9 +186,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect previouslyFocusedRect)
+		{
+			var notifyAfterNative = PlatformFocusTracker.OnFocusChangedBeforeNativeCallbacks(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+			if (notifyAfterNative)
+				PlatformFocusTracker.OnFocusChangedAfterNativeCallbacks(this, gainFocus);
+		}
+
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
+
+			ForgetConnectingAdapterOnceConnected();
 
 			if (RuntimeFeature.IsMaterial3Enabled)
 			{
@@ -178,6 +209,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void OnDetachedFromWindow()
 		{
 			_groupHeaderScroller = null;
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 
 			// Clean up AppBar listener while the ViewTreeObserver is still valid.
 			if (RuntimeFeature.IsMaterial3Enabled)
@@ -249,6 +281,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DetachScrollAnchor();
 
 			RemoveScrollListener();
+			ForgetConnectingAdapter();
 
 			if (ItemsViewAdapter != null)
 			{
@@ -321,7 +354,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public void UpdateItemTemplate()
 		{
 			GetRecycledViewPool().Clear();
-			UpdateAdapter();
+
+			if (!KeepsAdapterWhileConnecting())
+			{
+				UpdateAdapter();
+			}
 		}
 
 		public void UpdateScrollingMode()
@@ -435,6 +472,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			ItemsViewAdapter = CreateAdapter();
 			_accessibilityMetadata?.ObserveAdapter(ItemsViewAdapter);
+			RememberConnectingAdapter();
 
 			if (_scrollAnchor is not null && ItemsViewAdapter is not null)
 			{
@@ -465,6 +503,122 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The new adapter lays the view out from its start: the anchor decides where it goes.
 			_scrollAnchor?.AdapterReplaced();
+		}
+
+		// While the handler maps the properties for the first time, the item template, items layout, sizing strategy, header,
+		// footer and grouping mappings each asked for a new adapter after the items source mapping had created one, although none of
+		// the properties the adapter is built from had changed since: the view's properties are all set before mapping.
+		// They keep that adapter instead, so that every mapping, the app's included, sees the adapter that stays in use.
+		void RememberConnectingAdapter()
+		{
+			if (ItemsViewAdapter is not null && ItemsView is not null and not CarouselView && ItemsView.IsConnectingHandler())
+			{
+				_connectingAdapter = ItemsViewAdapter;
+				_connectingAdapterInputs = AdapterInputs.Of(ItemsView);
+			}
+			else
+			{
+				ForgetConnectingAdapter();
+			}
+		}
+
+		internal bool KeepsAdapterWhileConnecting()
+		{
+			if (_connectingAdapter is null)
+			{
+				return false;
+			}
+
+			if (!ReferenceEquals(_connectingAdapter, ItemsViewAdapter)
+				|| ItemsView is null || !ItemsView.IsConnectingHandler()
+				|| !_connectingAdapterInputs.Equals(AdapterInputs.Of(ItemsView))
+				|| !IsConnectingAdapterInUse())
+			{
+				// The snapshot is of no further use, and mustn't keep inputs that were replaced alive
+				ForgetConnectingAdapter();
+				return false;
+			}
+
+			return true;
+		}
+
+		// Something else may have replaced the adapter in use
+		bool IsConnectingAdapterInUse()
+		{
+			var adapter = GetAdapter();
+			return ReferenceEquals(adapter, ItemsViewAdapter) || (adapter is not null && ReferenceEquals(adapter, _emptyViewAdapter));
+		}
+
+		void ForgetConnectingAdapterOnceConnected()
+		{
+			if (_connectingAdapter is not null && ItemsView?.IsConnectingHandler() != true)
+			{
+				ForgetConnectingAdapter();
+			}
+		}
+
+		void ForgetConnectingAdapter()
+		{
+			_connectingAdapter = null;
+			_connectingAdapterInputs = default;
+		}
+
+		bool IConnectingAdapterReuse.KeepsAdapterWhileConnecting() => KeepsAdapterWhileConnecting();
+
+		void IConnectingAdapterReuse.ForgetConnectingAdapterOnceConnected() => ForgetConnectingAdapterOnceConnected();
+
+		// The properties an items view's adapter is built from, compared by reference
+		readonly struct AdapterInputs
+		{
+			readonly object _itemsSource;
+			readonly DataTemplate _itemTemplate;
+			readonly object _header;
+			readonly DataTemplate _headerTemplate;
+			readonly object _footer;
+			readonly DataTemplate _footerTemplate;
+			readonly IItemsLayout _itemsLayout;
+			readonly ItemSizingStrategy _itemSizingStrategy;
+			readonly bool _isGrouped;
+			readonly DataTemplate _groupHeaderTemplate;
+			readonly DataTemplate _groupFooterTemplate;
+
+			AdapterInputs(ItemsView itemsView)
+			{
+				_itemsSource = itemsView.ItemsSource;
+				_itemTemplate = itemsView.ItemTemplate;
+
+				if (itemsView is StructuredItemsView structured)
+				{
+					_header = structured.Header;
+					_headerTemplate = structured.HeaderTemplate;
+					_footer = structured.Footer;
+					_footerTemplate = structured.FooterTemplate;
+					_itemsLayout = structured.ItemsLayout;
+					_itemSizingStrategy = structured.ItemSizingStrategy;
+				}
+
+				if (itemsView is GroupableItemsView groupable)
+				{
+					_isGrouped = groupable.IsGrouped;
+					_groupHeaderTemplate = groupable.GroupHeaderTemplate;
+					_groupFooterTemplate = groupable.GroupFooterTemplate;
+				}
+			}
+
+			public static AdapterInputs Of(ItemsView itemsView) => new(itemsView);
+
+			public bool Equals(AdapterInputs other) =>
+				ReferenceEquals(_itemsSource, other._itemsSource)
+				&& ReferenceEquals(_itemTemplate, other._itemTemplate)
+				&& ReferenceEquals(_header, other._header)
+				&& ReferenceEquals(_headerTemplate, other._headerTemplate)
+				&& ReferenceEquals(_footer, other._footer)
+				&& ReferenceEquals(_footerTemplate, other._footerTemplate)
+				&& ReferenceEquals(_itemsLayout, other._itemsLayout)
+				&& _itemSizingStrategy == other._itemSizingStrategy
+				&& _isGrouped == other._isGrouped
+				&& ReferenceEquals(_groupHeaderTemplate, other._groupHeaderTemplate)
+				&& ReferenceEquals(_groupFooterTemplate, other._groupFooterTemplate);
 		}
 
 		// Whether a long press starts dragging an item: on the view it goes to (an item or one of its children), or
@@ -597,6 +751,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ItemsView == null)
 			{
+				return;
+			}
+
+			if (KeepsAdapterWhileConnecting())
+			{
+				UpdateEmptyView();
+				UpdateItemsUpdatingScrollMode();
+				UpdateSnapBehavior();
 				return;
 			}
 
@@ -991,9 +1153,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
+			// Any size change from this layout pass was already handled in OnSizeChanged.
+			_keepItemMeasuresOnNextHeightChange = false;
 			_scrollAnchor?.LayoutStarting();
 			var jumps = _scrollHelper?.Jumps ?? 0;
 			base.OnLayout(changed, l, t, r, b);
+			_completingDeferredFirstLayout = false;
 			PlatformInterop.SetClipBounds(this, 0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
 			// to align the target item; if an adjustment is pending, execute it here.
@@ -1043,6 +1208,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_scrollAnchor?.ScrollStateChanged(state);
+
+			// Defer collections from the start of a drag or animated scroll until it settles.
+			if (state == ScrollStateIdle)
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+			}
+			else if (_gcInteraction == 0)
+			{
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
+			}
 		}
 
 		void IScrollAnchorRecyclerView.StopRequestedScroll()
@@ -1321,11 +1496,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// When the RecyclerView's size changes (e.g., after an orientation change while
 			// the CollectionView was not visible), we need to invalidate all visible item views
 			// to ensure they are re-measured with the new dimensions.
-			if (oldw > 0 && oldh > 0 && (Math.Abs(w - oldw) > 1 || Math.Abs(h - oldh) > 1))
+			var keepItemMeasures = _keepItemMeasuresOnNextHeightChange && w == oldw;
+			_keepItemMeasuresOnNextHeightChange = false;
+
+			if (!keepItemMeasures && oldw > 0 && oldh > 0 && (Math.Abs(w - oldw) > 1 || Math.Abs(h - oldh) > 1))
 			{
 				InvalidateItemMeasures();
 			}
 		}
+
+		bool _keepItemMeasuresOnNextHeightChange;
+
+		void IFirstLayoutDeferralTarget.KeepItemMeasuresOnNextHeightChange() => _keepItemMeasuresOnNextHeightChange = true;
+
+		bool _completingDeferredFirstLayout;
+
+		void IFirstLayoutDeferralTarget.CompleteDeferredFirstLayoutOnNextLayout() => _completingDeferredFirstLayout = true;
+
+		bool IFirstLayoutDeferralTarget.IsCompletingDeferredFirstLayout => _completingDeferredFirstLayout;
+
+		bool IFirstLayoutDeferralTarget.PositionsFirstLayout =>
+			_scrollAnchor is not null || _scrollHelper?.IsJumpPending == true || GetLayoutManager()?.IsSmoothScrolling == true;
 
 		void InvalidateItemMeasures()
 		{
@@ -1766,6 +1957,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AddOrUpdateScrollListener()
 		{
+			// Nothing has scrolled yet while the handler maps the properties for the first time, so the framework's
+			// listener only needs the new adapter
+			if (RecyclerViewScrollListener?.GetType() == typeof(RecyclerViewScrollListener<TItemsView, TItemsViewSource>)
+				&& ItemsView is not null and not CarouselView && ItemsView.IsConnectingHandler())
+			{
+				((RecyclerViewScrollListener<TItemsView, TItemsViewSource>)RecyclerViewScrollListener).UpdateAdapter(ItemsViewAdapter);
+				return;
+			}
+
 			RemoveScrollListener();
 
 			RecyclerViewScrollListener = CreateScrollListener();
@@ -1781,5 +1981,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			RecyclerViewScrollListener.Dispose();
 			RecyclerViewScrollListener = null;
 		}
+	}
+
+	/// <summary>
+	/// A recycler view that keeps the adapter it created while its handler maps the properties for the first time, as
+	/// long as the properties that adapter is built from don't change.
+	/// </summary>
+	internal interface IConnectingAdapterReuse
+	{
+		/// <summary>
+		/// Whether a mapping that asks for a new adapter can keep the current one.
+		/// </summary>
+		bool KeepsAdapterWhileConnecting();
+
+		/// <summary>
+		/// Releases the adapter and the inputs it was built from once the handler has connected.
+		/// </summary>
+		void ForgetConnectingAdapterOnceConnected();
 	}
 }

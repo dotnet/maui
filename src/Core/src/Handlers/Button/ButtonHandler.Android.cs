@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Handlers
 
 		ButtonClickListener ClickListener { get; } = new ButtonClickListener();
 		ButtonTouchListener TouchListener { get; } = new ButtonTouchListener();
+		ButtonLayoutChangeListener LayoutChangeListener { get; } = new ButtonLayoutChangeListener();
 
 		// Cached default Material theme text colors, captured before any MAUI property mapping.
 		// Restored when TextColor is set to null (e.g. when a VisualState setter is unapplied).
@@ -57,7 +58,8 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = this;
 			platformView.SetOnTouchListener(TouchListener);
 
-			platformView.LayoutChange += OnPlatformViewLayoutChange;
+			LayoutChangeListener.Handler = this;
+			platformView.AddOnLayoutChangeListener(LayoutChangeListener);
 
 			// Capture Material theme defaults before MAUI property mapping is applied
 			_defaultTextColors = platformView.TextColors;
@@ -77,7 +79,8 @@ namespace Microsoft.Maui.Handlers
 			TouchListener.Handler = null;
 			platformView.SetOnTouchListener(null);
 
-			platformView.LayoutChange -= OnPlatformViewLayoutChange;
+			LayoutChangeListener.Handler = null;
+			platformView.RemoveOnLayoutChangeListener(LayoutChangeListener);
 
 			_defaultTextColors = null;
 			UpdateHorizontalTextAlignment(platformView, null);
@@ -265,15 +268,17 @@ namespace Microsoft.Maui.Handlers
 			button?.Clicked();
 		}
 
-		void OnPlatformViewLayoutChange(object? sender, AView.LayoutChangeEventArgs e)
+		class ButtonLayoutChangeListener : Java.Lang.Object, AView.IOnLayoutChangeListener
 		{
-			// Only gradients depend on the size of the button.
-			if (e.Right - e.Left == e.OldRight - e.OldLeft && e.Bottom - e.Top == e.OldBottom - e.OldTop)
-				return;
+			public ButtonHandler? Handler { get; set; }
 
-			if (sender is MaterialButton platformView && VirtualView is { Background: GradientPaint })
+			public void OnLayoutChange(AView? view, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom)
 			{
-				platformView.UpdateBackground(VirtualView);
+				if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop)
+					return;
+
+				if (view is MaterialButton platformView && Handler?.VirtualView is { Background: GradientPaint background } button)
+					platformView.UpdateButtonBackground(button, background);
 			}
 		}
 
@@ -300,6 +305,8 @@ namespace Microsoft.Maui.Handlers
 
 		partial class ButtonImageSourcePartSetter
 		{
+			MauiMaterialButton.MauiResizableDrawable? _icon;
+
 			public override void SetImageSource(Drawable? platformImage)
 			{
 				if (Handler?.PlatformView is not MaterialButton button)
@@ -307,9 +314,26 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				button.Icon = platformImage is null
-					? null
-					: (OperatingSystem.IsAndroidVersionAtLeast(23)) ? new MauiMaterialButton.MauiResizableDrawable(platformImage) : platformImage;
+				if (platformImage is null || !OperatingSystem.IsAndroidVersionAtLeast(23))
+				{
+					_icon = null;
+					button.Icon = platformImage;
+					return;
+				}
+
+				// Reuse the icon wrapper, so that changing the image does not create Java objects and their .NET peers.
+				if (_icon is { } icon && ReferenceEquals(button.Icon, icon))
+				{
+					icon.ReplaceDrawable(platformImage);
+
+					// The button ignores setting the icon it already shows, and would not size the new image.
+					button.Icon = null;
+					button.Icon = icon;
+				}
+				else
+				{
+					button.Icon = _icon = new MauiMaterialButton.MauiResizableDrawable(platformImage);
+				}
 			}
 		}
 	}

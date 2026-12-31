@@ -74,20 +74,18 @@ namespace Microsoft.Maui.Controls.Compatibility
 			});
 
 		readonly GridElementCollection _children;
-		readonly Lazy<PlatformConfigurationRegistry<Grid>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Grid> _platformConfigurationRegistry;
 
 		public Grid()
 		{
 			Hosting.CompatibilityCheck.CheckForCompatibility();
 			_children = new GridElementCollection(InternalChildren, this) { Parent = this };
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Grid>>(() =>
-				new PlatformConfigurationRegistry<Grid>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Grid> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Grid>(this)).On<T>();
 		}
 
 		public new IGridList<View> Children

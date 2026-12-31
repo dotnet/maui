@@ -280,7 +280,14 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCornerRadius(IButtonHandler handler, IButtonStroke buttonStroke)
 		{
-			handler.PlatformView?.UpdateCornerRadius(buttonStroke);
+			var platformView = handler.PlatformView;
+			if (platformView is null)
+				return;
+
+			// A framework gradient is shaped for the rendering mode it was created under: rounded and bordered
+			// with a single layer radius, square and borderless under a corner mask.
+			if (platformView.UpdateCornerRadiusAndDetectMaskChange(buttonStroke) && platformView.HasGradientBackgroundLayer())
+				handler.UpdateValue(nameof(IView.Background));
 		}
 
 		public static void MapText(IButtonHandler handler, IText button)

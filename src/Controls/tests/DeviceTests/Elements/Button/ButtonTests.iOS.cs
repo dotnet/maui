@@ -472,7 +472,7 @@ namespace Microsoft.Maui.DeviceTests
 			public Thickness Padding => Thickness.Zero;
 			public Color StrokeColor => Colors.Black;
 			public double StrokeThickness => 0;
-			public int CornerRadius => 0;
+			public CornerRadius CornerRadius => 0;
 			public string Text => "Rebound";
 			public Color TextColor => Colors.Black;
 			public double CharacterSpacing => 0;
@@ -1385,14 +1385,14 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				CornerRadius = 15,
 			};
-			var expectedValue = button.CornerRadius;
+			var expectedValue = button.CornerRadius.TopLeft;
 
 			var handler = await CreateHandlerAsync<ButtonHandler>(button);
 			var nativeView = GetPlatformButton(handler);
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platformCornerRadius = nativeView.Layer.CornerRadius;
-				Assert.Equal(expectedValue, platformCornerRadius);
+				Assert.Equal(expectedValue, (double)platformCornerRadius);
 			});
 		}
 	}

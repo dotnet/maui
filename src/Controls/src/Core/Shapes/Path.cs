@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Controls.Shapes
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
-	[ElementHandler(typeof(PathHandler))]
+	[ElementHandler<PathHandler>]
 	public sealed partial class Path : Shape, IShape
 	{
 		WeakGeometryChangedProxy _dataProxy;
@@ -123,7 +123,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 		}
 
-		// TODO this should move to a remapped mapper
+		// Not in the mapper: custom handlers that don't use ShapeViewHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);
@@ -141,6 +141,34 @@ namespace Microsoft.Maui.Controls.Shapes
 			Data?.AppendPath(path);
 
 			return path;
+		}
+
+		internal bool CanCacheGeometry()
+		{
+			var data = Data;
+			if (data is PathGeometry geometry)
+			{
+				// Poly segments' point edits and custom segments may not raise change
+				// notifications, so only cache the known, individually observable types.
+				var figures = geometry.Figures;
+				for (int i = 0; i < figures.Count; i++)
+				{
+					var segments = figures[i].Segments;
+					for (int j = 0; j < segments.Count; j++)
+					{
+						var segmentType = segments[j]?.GetType();
+						if (segmentType != typeof(LineSegment) && segmentType != typeof(ArcSegment) &&
+							segmentType != typeof(BezierSegment) && segmentType != typeof(QuadraticBezierSegment))
+							return false;
+					}
+				}
+
+				return true;
+			}
+
+			// A group may include custom geometries or nested changes it doesn't report.
+			var type = data?.GetType();
+			return type is null || type == typeof(LineGeometry) || type == typeof(RectangleGeometry) || type == typeof(EllipseGeometry);
 		}
 	}
 }

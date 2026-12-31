@@ -9,7 +9,7 @@ namespace Microsoft.Maui.Controls
 {
 
 #if WINDOWS || MACCATALYST
-	[ElementHandler(typeof(MenuFlyoutHandler))]
+	[ElementHandler<MenuFlyoutHandler>]
 #elif IOS
 	[MenuFlyoutHandler]
 #endif

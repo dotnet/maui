@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// The value is constrained between <see cref="Minimum"/> and <see cref="Maximum"/>.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(StepperHandler))]
+	[ElementHandler<StepperHandler>]
 	public partial class Stepper : View, IElementConfiguration<Stepper>, IStepper
 	{
 		// Stores the value that was requested by the user, before clamping
@@ -91,12 +91,14 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty IncrementProperty = BindableProperty<double>.CreateCompatible(nameof(Increment), typeof(Stepper), 1.0,
 			propertyChanged: (b, o, n) => { ((Stepper)b).digits = (int)(-Math.Log10(n) + 4).Clamp(1, 15); });
 
-		readonly Lazy<PlatformConfigurationRegistry<Stepper>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Stepper> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Stepper"/> class with default minimum (0), maximum (100), and increment (1) values.
 		/// </summary>
-		public Stepper() => _platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Stepper>>(() => new PlatformConfigurationRegistry<Stepper>(this));
+		public Stepper()
+		{
+		}
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Stepper"/> class with specified minimum, maximum, value, and increment.
@@ -177,7 +179,7 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<ValueChangedEventArgs> ValueChanged;
 
 		/// <inheritdoc/>
-		public IPlatformElementConfiguration<T, Stepper> On<T>() where T : IConfigPlatform => _platformConfigurationRegistry.Value.On<T>();
+		public IPlatformElementConfiguration<T, Stepper> On<T>() where T : IConfigPlatform => (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Stepper>(this)).On<T>();
 
 		double IStepper.Interval => Increment;
 

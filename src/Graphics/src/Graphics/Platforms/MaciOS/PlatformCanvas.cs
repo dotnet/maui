@@ -1029,7 +1029,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		private void DrawString(string value, float x, float y)
 		{
 			using var font = _font?.ToCTFont(_fontSize) ?? FontExtensions.GetDefaultCTFont(_fontSize);
-			var attributes = new CTStringAttributes { Font = font, ForegroundColor = _fontColor.AsCGColor() };
+			using var color = _fontColor.AsCGColor();
+			var attributes = new CTStringAttributes { Font = font, ForegroundColor = color };
 			using var attributedString = new NSAttributedString(value, attributes);
 			using var textLine = new CTLine(attributedString);
 			_context.TextMatrix = new CGAffineTransform(1, 0, 0, -1, x, y);
@@ -1113,9 +1114,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			var attributes = new CTStringAttributes();
 
 			// Create a color and add it as an attribute to the string.
-			attributes.ForegroundColor = new CGColor(fontColor.Red, fontColor.Green, fontColor.Blue, fontColor.Alpha);
+			using var color = fontColor.AsCGColor();
+			attributes.ForegroundColor = color;
 
-			var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
+			using var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
 
 			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
 				attributes.Font = ctFont;
@@ -1182,7 +1184,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			frameSetter.Dispose();
 			attributedString.Dispose();
 			paragraphStyle.Dispose();
-			//font.Dispose();
 			path.Dispose();
 
 			context.RestoreState();

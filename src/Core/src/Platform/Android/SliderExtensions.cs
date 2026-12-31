@@ -99,7 +99,7 @@ namespace Microsoft.Maui.Platform
 			{
 				var provider = slider.Handler.GetRequiredService<IImageSourceServiceProvider>();
 				mSlider.UpdateThumbImageSourceAsync(slider, provider)
-					.FireAndForget();
+					.FireAndForget(slider.Handler);
 			}
 			else if (slider.ThumbColor is not null)
 			{

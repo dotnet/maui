@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[PickerHandler]
 #else
-	[ElementHandler(typeof(PickerHandler))]
+	[ElementHandler<PickerHandler>]
 #endif
 	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{
@@ -152,15 +152,14 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateCompatible(nameof(IPicker.IsOpen), typeof(Picker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
-		readonly Lazy<PlatformConfigurationRegistry<Picker>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Picker> _platformConfigurationRegistry;
 		readonly NotifyCollectionChangedEventHandler _itemsSourceCollectionChangedEventHandler;
 
 		/// <summary>Initializes a new instance of the Picker class.</summary>
 		public Picker()
 		{
-			((INotifyCollectionChanged)Items).CollectionChanged += OnItemsCollectionChanged;
+			Items = new LockableObservableListWrapper(OnItemsCollectionChanged);
 			_itemsSourceCollectionChangedEventHandler = CollectionChanged;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Picker>>(() => new PlatformConfigurationRegistry<Picker>(this));
 		}
 		/// <summary>Gets a value that indicates whether the font for the searchbar text is bold, italic, or neither. This is a bindable property.</summary>
 		public FontAttributes FontAttributes
@@ -231,7 +230,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets the list of choices.</summary>
 		/// <remarks>This property is read-only, but exposes the IList interface, so items can be added using Add().</remarks>
-		public IList<string> Items { get; } = new LockableObservableListWrapper();
+		public IList<string> Items { get; }
 
 		/// <summary>Gets or sets the source list of items to template and display. This is a bindable property.</summary>
 		public IList ItemsSource
@@ -621,10 +620,19 @@ namespace Microsoft.Maui.Controls
 			if (ItemsSource == null)
 				return;
 
-			((LockableObservableListWrapper)Items).InternalClear();
+			var items = (LockableObservableListWrapper)Items;
+			items.InternalClear();
 
-			foreach (object item in ItemsSource)
-				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+			if (ItemsSource is object[] array)
+			{
+				foreach (var item in array)
+					items.InternalAdd(GetDisplayMember(item));
+			}
+			else
+			{
+				foreach (object item in ItemsSource)
+					items.InternalAdd(GetDisplayMember(item));
+			}
 
 			Handler?.UpdateValue(nameof(IPicker.Items));
 
@@ -736,7 +744,7 @@ namespace Microsoft.Maui.Controls
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValue(SelectedIndexProperty, Int32Boxes.Box(selectedIndex), SetterSpecificity.FromHandler);
 			}
 			finally
 			{
@@ -767,7 +775,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Picker> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Picker>(this)).On<T>();
 		}
 
 		void ITextElement.OnTextColorPropertyChanged(Color oldValue, Color newValue)

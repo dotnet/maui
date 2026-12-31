@@ -118,7 +118,7 @@ on:
 
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
           - Fix: GPT-6.2 Sol, for up to 6 rounds, until the review has no blocking findings and relevant tests pass
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -166,7 +166,7 @@ on:
 
           - Fix: GPT-6.2 Sol, for up to 6 rounds on the failing tests, then up to 6 rounds in the full loop
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -175,7 +175,7 @@ on:
           | Label | Meaning |
           |---|---|
           | `s/autopilot-fixing` | Fixing failing tests, then blocking review findings |
-          | `s/autopilot-testing` | Running the relevant UI and device tests (and `maui-pr` while fixing the readiness failures) |
+          | `s/autopilot-testing` | Running the relevant UI and device tests and `maui-pr` |
           | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR, once the tests pass |
           | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass (or fail only for reasons unrelated to this PR) |
           | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
@@ -356,8 +356,10 @@ on:
             stage = 'fix'; source = 'threads';
           } else {
             const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+            // After a base fix resumed the loop (watchdog), older results lack the fix: rerun.
+            const rs = comments.filter(c => /<!-- maui-autopilot-resumed: /.test(c.body || '')).pop()?.created_at || '';
             const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' &&
-              (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`)).pop();
+              (c.body || '').includes(`<!-- review-run-tests-head: ${head} -->`) && c.created_at > rs).pop();
             if (!tests) {
               stage = 'tests';
             } else {
@@ -516,12 +518,25 @@ jobs:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           FULL_REVIEW: ${{ needs.pre_activation.outputs.autopilot_full_review }}
-          # fix-tests mode also runs the whole maui-pr pipeline, as the readiness gate did.
-          MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
         with:
           retries: 3
           script: |
             const review = process.env.STAGE === 'review';
+            // A review or test request for this PR that hasn't posted its result yet continues the loop when it ends: don't start a second.
+            const active = async () => {
+              for (const workflow_id of review ? ['copilot-review-expert.lock.yml']
+                : ['copilot-review-run-tests.lock.yml', 'copilot-review-run-tests-mai.lock.yml', 'review-run-tests-dispatch.yml']) {
+                const { data } = await github.rest.actions.listWorkflowRuns({ ...context.repo, workflow_id, event: 'workflow_dispatch', per_page: 50 });
+                const run = data.workflow_runs.find(r => r.status !== 'completed' && (r.display_title || '').endsWith(` #${process.env.PR_NUMBER}`));
+                if (run) return run;
+              }
+            };
+            if (await active()) {
+              // The run that started this step may still be finishing.
+              await new Promise(r => setTimeout(r, 45000));
+              const run = await active();
+              if (run) return core.info(`#${process.env.PR_NUMBER}: ${run.html_url} is already ${review ? 'reviewing the PR' : 'selecting or queuing the tests'}; it continues the loop.`);
+            }
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo,
               workflow_id: review ? 'copilot-review-expert.lock.yml' : 'copilot-review-run-tests.lock.yml',
@@ -530,7 +545,8 @@ jobs:
                 ? { pr_number: process.env.PR_NUMBER, requested_by: process.env.REQUESTED_BY,
                   ...(process.env.FULL_REVIEW === 'true' ? { full_review: 'true' } : {}) }
                 : { pr_number: process.env.PR_NUMBER, suite: 'all', requested_by: process.env.REQUESTED_BY,
-                  ...(process.env.MODE === 'fix-tests' ? { origin: 'fix-tests' } : {}) },
+                  // Also runs the whole maui-pr pipeline: its unit tests and builds are in no other suite.
+                  origin: 'autopilot' },
             });
             core.info(`#${process.env.PR_NUMBER}: requested ${review ? 'a MAUI expert review' : '/review run-tests'}.`);
       - name: Run the fix round as a dispatch
@@ -879,13 +895,15 @@ jobs:
             const runUrlForErrors = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const collectErrors = async () => {
               const lines = [];
-              let rateLimited = false, registryDown = false, githubLimited = false;
+              let rateLimited = false, registryDown = false, githubLimited = false, authFailed = false;
               try {
                 const { data } = await github.rest.actions.listJobsForWorkflowRun({ ...context.repo, run_id: context.runId, per_page: 100 });
                 for (const job of data.jobs.filter(j => j.conclusion === 'failure')) {
                   const log = String((await github.rest.actions.downloadJobLogsForWorkflowRun({ ...context.repo, job_id: job.id })).data);
                   if (/429 Too Many Requests|^\S*\s*429 quota exceeded\s*$|400 The requested model is not supported/m.test(log)) rateLimited = true;
                   if (/Failed to pull ghcr\.io\/\S+ after \d+ attempts/.test(log)) registryDown = true;
+                  // Copilot intermittently rejects a valid pool token (HTTP 401) before the agent starts: it recovers within minutes.
+                  if (/Copilot authentication failed through the gh-aw API proxy \(HTTP 401|Authentication failed with provider at \S+ \(HTTP 401\)/.test(log)) authFailed = true;
                   // GitHub's secondary rate limit on content creation, when it is the only reason safe outputs failed.
                   const rejected = log.match(/✗ Message \d+ \([a-z_]+\) failed:[^\n]*/g) || [];
                   if (job.name === 'safe_outputs') githubLimited = rejected.length > 0 && rejected.every(l => /"code":"abuse"|secondary rate limit/.test(l));
@@ -893,14 +911,14 @@ jobs:
                     const line = raw.replace(/^\S+Z\s/, '').replace(/\x1b\[[0-9;]*m/g, '').trim();
                     // Real error lines only: not debug/RPC dumps, tool schemas or the harness' retry echoes.
                     const noise = /Process completed with exit code|\[DEBUG\]|\[INFO\]|\[copilot-harness\]|"jsonrpc"|^\{|\$GITHUB_STEP_SUMMARY/;
-                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:/;
+                    const real = /^##\[error\]|^429 (Too Many Requests|quota exceeded)$|^(fatal|Error|error):|\bERR_[A-Z_]+:|^Authentication failed with provider .*\(HTTP 401\)/;
                     if (real.test(line) && !noise.test(line) && !lines.some(l => l.endsWith(line.replace(/^##\[error\]/, '').slice(0, 300))))
                       lines.push(`${job.name}: ${line.replace(/^##\[error\]/, '').slice(0, 300)}`);
                     if (lines.length >= 8) break;
                   }
                 }
               } catch (e) { core.warning(`Could not read the job logs: ${e.message}`); }
-              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited };
+              return { text: lines.join('\n').replace(/```/g, "'''"), rateLimited, registryDown, githubLimited, authFailed };
             };
             const reportError = async (issue, title, message, requester, errors, { replace = '' } = {}) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issue, per_page: 100 });
@@ -1017,6 +1035,7 @@ jobs:
             // A Copilot API rate limit (429) clears on its own; retrying at once just hits it again.
             const errors = jobFailed ? await collectErrors() : { text: incomplete.replace(/```/g, "'''"), rateLimited: false };
             const rateLimited = process.env.AGENT_RESULT === 'failure' && errors.rateLimited;
+            const authFailed = process.env.AGENT_RESULT === 'failure' && errors.authFailed;
             const loopStart = process.env.LOOP_START || '';
             // The agent's container images could not be pulled: the round never started, so wait for ghcr.io like a rate limit.
             if (failed && !rateLimited && process.env.AGENT_RESULT === 'failure' && errors.registryDown && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
@@ -1039,6 +1058,17 @@ jobs:
               await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: moved ? '' : process.env.OPUS_RUN || '' } });
               return core.info(`#${number}: GitHub rate limited the replies; the loop continues.`);
+            }
+            // Copilot rejecting the token (HTTP 401) before the round started is not a failure of the step: wait it out too.
+            if (failed && authFailed && !rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
+              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-rate-limited', color: 'FEF2C0',
+                description: 'MAUI Autopilot: waiting for the Copilot API rate limit to clear' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-rate-limited'] });
+              await reportError(number, 'Waiting for Copilot authentication', 'Copilot rejected the fix round\'s token (HTTP 401) before the round started. This clears on its own, so the loop tries again every 15 minutes, for up to 6 hours after it started.', requester, errors, { replace: 'maui-expert-autopilot-rate-limited' });
+              await new Promise(r => setTimeout(r, 15 * 60 * 1000));
+              await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
+                ref: context.payload.repository.default_branch, inputs: { pr_number: String(number), opus_run: process.env.OPUS_RUN || '' } });
+              return core.info(`#${number}: Copilot rejected the token; trying again.`);
             }
             // A rate limit is not a failure of the step: wait it out, for up to 6 hours after the loop started.
             if (failed && rateLimited && labels.some(l => l.name === LABEL) && Date.now() - Date.parse(loopStart) < 6 * 60 * 60 * 1000) {
@@ -1105,6 +1135,27 @@ jobs:
             let progressed = false;
             let target = number;
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            // A base-branch baseline fix this PR's rounds opened (see Base test failures). Concurrent rounds on other PRs
+            // can open the same fix: keep the oldest open one that changes any of the same files and close this one.
+            const baseTestFix = async () => {
+              try {
+                const { data: own } = await github.rest.pulls.list({ ...context.repo, state: 'open',
+                  head: `${context.repo.owner}:autopilot/base-test-fix-pr-${number}`, per_page: 1 });
+                if (!own[0]) return null;
+                const files = async n => (await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: n, per_page: 100 })).map(f => f.filename);
+                const mine = new Set(await files(own[0].number));
+                const open = await github.paginate(github.rest.pulls.list, { ...context.repo, state: 'open', base: own[0].base.ref, per_page: 100 });
+                for (const other of open.filter(o => o.number < own[0].number && /^autopilot\/base-test-fix-pr-\d+$/.test(o.head.ref))) {
+                  if (!(await files(other.number)).some(f => mine.has(f))) continue;
+                  await github.rest.issues.createComment({ ...context.repo, issue_number: own[0].number,
+                    body: `Closing as a duplicate of #${other.number}, which already updates the same baselines.` });
+                  await github.rest.pulls.update({ ...context.repo, pull_number: own[0].number, state: 'closed' });
+                  return other;
+                }
+                return own[0];
+              } catch (e) { core.warning(`Could not check the base-test fix PR: ${e.message}`); return null; }
+            };
+            const baseTestFixNote = f => f ? `; base fix: [#${f.number}](${f.html_url})` : '';
             // A fork PR's fix goes to a follow-up PR; any other PR's fix moves its head.
             let followUp = null;
             if (process.env.IS_FORK === 'true') {
@@ -1123,12 +1174,13 @@ jobs:
                 return core.info(`#${number}: every thread is answered; the loop continues.`);
               }
               // The readiness failures are all unrelated to the PR: the same loop continues as the full loop.
+              const baseFix = unrelated && !failed ? await baseTestFix() : null;
               if (pr.state === 'open' && unrelated && !failed && thenFull && labels.some(l => l.name === LABEL)) {
                 const t = (await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 }))
                   .filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
                 await hideOld(1).catch(() => {});
                 await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Tests fixed, continuing with the full review\n\n` +
-                  `Every remaining test failure on this PR is unrelated to it${t ? ` ([triage](${t.html_url}))` : ''}. The loop continues with the MAUI expert review, fix rounds and tests until the PR is ready for maintainer review.\n\n` +
+                  `Every remaining test failure on this PR is unrelated to it${t ? ` ([triage](${t.html_url}))` : ''}${baseFix ? `. [#${baseFix.number}](${baseFix.html_url}) fixes the base branch's failures` : ''}. The loop continues with the MAUI expert review, fix rounds and tests until the PR is ready for maintainer review.\n\n` +
                   `<!-- maui-expert-autopilot-status -->\n<!-- maui-expert-autopilot-mode: full -->\n<!-- maui-expert-autopilot-unrelated: ${pr.head.sha} -->` });
                 await github.rest.actions.createWorkflowDispatch({ ...context.repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                   ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
@@ -1148,13 +1200,13 @@ jobs:
                   // next_round has no checkout, so this mirrors autopilot-fix-tests.js's result layout.
                   await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Tests fixed\n\n` +
                     'Every remaining test failure on this PR is unrelated to it. A maintainer can now start `/review autopilot` for the full MAUI expert review loop.\n\n' +
-                    `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Tests | Failures unrelated to this PR on \`${pr.head.sha.slice(0, 7)}\`${t ? ` ([triage](${t.html_url}))` : ''} |\n` +
+                    `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Tests | Failures unrelated to this PR on \`${pr.head.sha.slice(0, 7)}\`${t ? ` ([triage](${t.html_url}))` : ''}${baseTestFixNote(baseFix)} |\n` +
                     `| Expert review | Not run in this mode |\n\n</details>\n\nLabel: \`${done}\`\n\n<!-- maui-expert-autopilot-result -->` });
                   return core.info(`#${number}: failing tests are unrelated; tests fixed.`);
                 }
                 await github.rest.issues.createComment({ ...context.repo, issue_number: number, body: `## MAUI Autopilot \u2014 Ready for maintainer review\n\n` +
                   `<details><summary>Results</summary>\n\n| | |\n|---|---|\n| Expert review | No blocking findings on \`${pr.head.sha.slice(0, 7)}\` |\n` +
-                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''} |\n\n</details>\n\nLabel: \`s/autopilot-waiting-for-maintainer-review\`\n\n<!-- maui-expert-autopilot-result -->` });
+                  `| Tests | Failures unrelated to this PR${t ? ` ([triage](${t.html_url}))` : ''}${baseTestFixNote(baseFix)} |\n\n</details>\n\nLabel: \`s/autopilot-waiting-for-maintainer-review\`\n\n<!-- maui-expert-autopilot-result -->` });
                 return core.info(`#${number}: failing tests are unrelated; ready.`);
               }
               if (pr.state === 'open') {
@@ -1943,6 +1995,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        the round, the loop lists the finding in a `Behavioral changes` section of the PR description; the change is
        then disclosed, so the next review reports it as a suggestion and doesn't block on it.
      If the finding is wrong (the behavior doesn't change), answer `❌ Not changed` with why, as for any finding.
+   - **A missing screenshot baseline is not work for this round** (a finding that a new `VerifyScreenshot` test has no
+     baseline). Only the test run can capture it, and it runs after this round. Unless `test-failures.md` already lists
+     the new screenshot, answer `❌ Not changed. The UI test run captures this baseline, and the round after it commits it.`,
+     leave the thread open and go on with the other items. Never create the image yourself, and never report
+     `MAUI_AUTOPILOT_INCOMPLETE` for it. The tests round that commits the baseline answers the thread and resolves it.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.
@@ -1982,7 +2039,9 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        path it belongs to. When the failure is `related` (the PR adds or changes that visual test, or intentionally
        changes how it renders), the fix is to copy the new screenshot to the baseline path with `cp` and commit it
        (`Add <Test> baseline for <environment>` or `Update ...`); look at the image and its `-diff.png` first, and say
-       in the reply what the screenshot shows. Never add or update a baseline for an `unrelated` failure.
+       in the reply what the screenshot shows. Never add or update a baseline for an `unrelated` failure on the
+       contributor's branch; a screenshot that fails the same way on the base branch is fixed there instead, as
+       **Base test failures** below says.
    - **In every round except `mode` `fix-tests`, every earlier suggestion:** each unresolved thread in `threads.json` from a trusted
      reviewer that this run hasn't answered: no maui-expert-autopilot reply since `loop_start` in the context file,
      whatever head it was left on and whether or not GitHub marks it outdated. **Each `/review autopilot` starts
@@ -2100,9 +2159,9 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
      `noop` with one line on what you committed.
    - If every item was assessed and there is nothing you can fix, don't publish. That ends the loop.
    - When `source` is `tests` and the final verdict of **every** failure is `unrelated` (with concrete evidence for each, and
-     **Base build-break triage** found no base defect that kept the selected tests from running), publish nothing,
-     post the triage table comment, and call `noop` with a message starting `MAUI_AUTOPILOT_TESTS_UNRELATED:` and one
-     line on why. The loop then finishes as ready for maintainer review. Use it only for a completed assessment;
+     **Base build-break triage** found no base defect that kept the selected tests from running), publish nothing to
+     the contributor's PR (a **Base test failures** fix PR is still allowed), post the triage table comment, and call
+     `noop` with a message starting `MAUI_AUTOPILOT_TESTS_UNRELATED:` and one line on why. The loop then finishes as ready for maintainer review. Use it only for a completed assessment;
      an unfinished triage is `MAUI_AUTOPILOT_INCOMPLETE`.
      An unfinished helper or blocked validation is not this outcome; use `MAUI_AUTOPILOT_INCOMPLETE` instead.
 7. **Answer in the review threads.** The conversation happens where the code is.
@@ -2138,6 +2197,41 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
    Keep it short, use the same `**MAUI Autopilot** · round <round>` first line, and no emojis other than ✅ and ❌.
 
 Never merge, approve, retarget, or close pull requests.
+
+## Base test failures
+
+A test that fails the same way on the base branch is `unrelated` to the PR, but every PR into that branch keeps
+failing it until the base is fixed. When a round judges a failure `unrelated` because the base branch already fails
+it, also fix the base, without holding up the PR: the round still finishes as it otherwise would (including
+`MAUI_AUTOPILOT_TESTS_UNRELATED:`). Skip this when `base_fix_branch` is not set, when this round opens a
+**Base build-break triage** fix PR (one pull request per round), or when `mode` is `resolve-conflicts`.
+
+1. **Only screenshot baselines.** Consider only `Snapshot different than baseline` or `Baseline snapshot not yet
+   created` failures whose test the PR doesn't add or change. Other base test failures get no fix PR from here:
+   name them, and any open PR that fixes them, in the triage table.
+2. **Prove it is the base.** The `## Failed test history` table must show the test failing in the latest completed
+   builds of the same pipeline on the base branch. Open one of those base builds (Azure DevOps test results:
+   `https://vstmr.dev.azure.com/dnceng-public/public/_apis/testresults/resultsbybuild?buildId=<id>&outcomes=Failed`)
+   and confirm the same test fails on the same environment with the same `% difference` as on this PR. Without
+   that match, don't open a PR.
+3. **Find the base change that explains it.** In `git log origin/<base_fix_branch>` find the commit that
+   intentionally changed that rendering (for example a merged PR that changed the control the page shows). Look at
+   the new screenshot and its `-diff.png`: the change must be the one that commit intended, not a defect. If it
+   looks like a defect, or you can't tie it to a commit, don't update the baseline; say so in the triage table.
+4. **Don't duplicate.** Search open PRs into `base_fix_branch` (`gh pr list --base <base_fix_branch> --state open
+   --search "<Test>"`, and any open PR whose head starts with `autopilot/base-test-fix-pr-`) for one that already
+   changes that baseline file. If one exists, link it in the triage table instead.
+5. **Take the base's own screenshot.** Download the `uitest-snapshot-results-*` artifact of that base build
+   (`https://dev.azure.com/dnceng-public/public/_apis/build/builds/<id>/artifacts?artifactName=<name>&api-version=7.1`)
+   and use its `snapshots-diff/<env>/<Test>.png`, not this PR's, so the PR's own change can't leak into the base.
+   Update every environment the base build fails for that test, and only those files.
+6. `git worktree add --detach /tmp/gh-aw/autopilot/basetestfix origin/<base_fix_branch>`, copy the screenshots to the
+   baseline paths, commit on `autopilot/base-test-fix-pr-<pr_number>` using
+   `git -C /tmp/gh-aw/autopilot/basetestfix switch -c <branch>`, then call `create_pull_request` with that `branch`
+   and `base` set to `base_fix_branch`. Title: `Update the <Test> baselines on <base_fix_branch>`. Body: the note block
+   required by the trusted `copilot-instructions.md`, a table of each test and environment with its `% difference`
+   on this PR and on the base build (linked), the base commit that changed the rendering and why the new screenshot
+   is right, and the PR that found it. Link the new fix PR from the triage table as "opened by this round".
 
 ## Base build-break triage
 

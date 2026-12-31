@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Content))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(ScrollViewHandler))]
+	[ElementHandler<ScrollViewHandler>]
 #pragma warning disable CS0618 // Type or member is obsolete
 	public partial class ScrollView : Compatibility.Layout, ILayout, ILayoutController, IPaddingElement, IView, IVisualTreeElement, IInputTransparentContainerElement, IScrollViewController, IElementConfiguration<ScrollView>, IFlowDirectionController, IScrollView, IScrollOffsetReceiver, IContentView, ISafeAreaElementController, ISafeAreaView2
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -347,7 +347,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Size>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty ContentSizeProperty = ContentSizePropertyKey.BindableProperty;
 
-		readonly Lazy<PlatformConfigurationRegistry<ScrollView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ScrollView> _platformConfigurationRegistry;
 
 		/// <summary>Bindable property for <see cref="HorizontalScrollBarVisibility"/>.</summary>
 		[BindableProperty<ScrollBarVisibility>]
@@ -528,7 +528,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ScrollView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<ScrollView>>(() => new PlatformConfigurationRegistry<ScrollView>(this));
 		}
 
 		public event EventHandler<ScrolledEventArgs> Scrolled;
@@ -536,7 +535,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, ScrollView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ScrollView>(this)).On<T>();
 		}
 
 		/// <summary>

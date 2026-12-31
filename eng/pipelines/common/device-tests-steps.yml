@@ -184,7 +184,7 @@ steps:
     displayName: Collect native crash dumps of the test executables
     continueOnError: true
 
-- ${{ if and(eq(parameters.platform, 'windows'), or(ne(parameters.applicationId, 'com.microsoft.maui.controls.devicetests'), ne(parameters.testFilter, ''))) }}:
+- ${{ if and(eq(parameters.platform, 'windows'), or(ne(parameters.applicationId, 'com.microsoft.maui.controls.devicetests'), and(ne(parameters.testFilter, ''), not(startsWith(parameters.testFilter, 'SkipCategories='))))) }}:
   - template: run-dotnet-preview.yml
     parameters:
       displayName: Run Windows ${{ parameters.device }} tests directly
@@ -213,8 +213,9 @@ steps:
 
 # Like the former cake runner, run each Controls category in its own test host: in one
 # process WinUI state accumulated across ~350-600 tests terminates the host (0xDEAD) in tests that
-# pass in isolation. The final shard runs every test outside the listed categories.
-- ${{ if and(eq(parameters.platform, 'windows'), eq(parameters.applicationId, 'com.microsoft.maui.controls.devicetests'), eq(parameters.testFilter, '')) }}:
+# pass in isolation. The final shard runs every test outside the listed categories. A selected run
+# (SkipCategories=...) can combine large categories too, so it uses the same loop without the skipped ones.
+- ${{ if and(eq(parameters.platform, 'windows'), eq(parameters.applicationId, 'com.microsoft.maui.controls.devicetests'), or(eq(parameters.testFilter, ''), startsWith(parameters.testFilter, 'SkipCategories='))) }}:
   - powershell: |
       $ErrorActionPreference = 'Stop'
       $env:DOTNET_ROOT = "$(Build.SourcesDirectory)\.dotnet"
@@ -230,8 +231,9 @@ steps:
           ForEach-Object { $groups = $_.Matches[0].Groups; if ($groups[1].Success) { $groups[1].Value } else { $groups[2].Value } } |
           Sort-Object -Unique)
       if ($categories.Count -lt 10) { throw "Expected the Controls test categories in '$categoryFile', found $($categories.Count)." }
+      $skipped = @('${{ parameters.testFilter }}' -replace '^SkipCategories=', '' -split ',' | Where-Object { $_ })
       $shards = @()
-      foreach ($category in $categories) { $shards += New-Object psobject -Property @{ Name = $category; Filter = @('--filter-trait', "Category=$category") } }
+      foreach ($category in $categories | Where-Object { $skipped -notcontains $_ }) { $shards += New-Object psobject -Property @{ Name = $category; Filter = @('--filter-trait', "Category=$category") } }
       $exclude = @()
       foreach ($category in $categories) { $exclude += @('--filter-not-trait', "Category=$category") }
       $shards += New-Object psobject -Property @{ Name = 'Uncategorized'; Filter = $exclude }

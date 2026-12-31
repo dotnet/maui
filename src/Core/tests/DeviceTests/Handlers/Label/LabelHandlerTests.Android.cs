@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
+using Java.Interop;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
 using ATextAlignemnt = global::Android.Views.TextAlignment;
@@ -208,6 +210,124 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.True(isSelectable);
+		}
+
+		[Fact]
+		public async Task LineHeightDoesNotSurfaceTextPaint()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var existingPeers = GetTextPaintPeers();
+				var label = new LabelStub
+				{
+					Text = "First\nSecond",
+					Font = Font.SystemFontOfSize(20),
+					LineHeight = 2
+				};
+
+				var handler = CreateHandler(label);
+				handler.GetDesiredSize(200, double.PositiveInfinity);
+				handler.PlatformView.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 30);
+				handler.GetDesiredSize(200, double.PositiveInfinity);
+
+				var additionalPeers = GetTextPaintPeers();
+				additionalPeers.ExceptWith(existingPeers);
+				Assert.Empty(additionalPeers);
+				Assert.Equal(2, GetNativeLineHeight(handler));
+				GC.KeepAlive(handler);
+			});
+
+			static HashSet<IJavaPeerable> GetTextPaintPeers()
+			{
+				var peers = new HashSet<IJavaPeerable>(ReferenceEqualityComparer.Instance);
+				foreach (var entry in JniEnvironment.Runtime.ValueManager.GetSurfacedPeers())
+				{
+					if (entry.SurfacedPeer.TryGetTarget(out var peer) &&
+						peer.PeerReference.IsValid &&
+						peer is global::Android.Text.TextPaint)
+					{
+						peers.Add(peer);
+					}
+				}
+				return peers;
+			}
+		}
+
+		[Fact]
+		public async Task WrappedTextWidthIsMeasuredWithoutSurfacingTextLayout()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub
+				{
+					Text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor",
+					HorizontalLayoutAlignment = Primitives.LayoutAlignment.Start
+				};
+
+				var handler = CreateHandler(label);
+				handler.PlatformView.SetMaxLines(10);
+
+				var layoutPeers = SurfacedPeers.CreatedBy<global::Android.Text.Layout>(
+					() => handler.GetDesiredSize(200, double.PositiveInfinity));
+
+				Assert.Empty(layoutPeers);
+			});
+		}
+
+		[Theory]
+		[InlineData("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", false)]
+		[InlineData("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", true)]
+		[InlineData("Lorem", false)]
+		[InlineData("\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd abc \u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd \u05e9\u05dc\u05d5\u05dd", false)]
+		public async Task WidestWrappedLineMatchesTheTextLayout(string text, bool ellipsize)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var textView = new global::Android.Widget.TextView(MauiContext.Context) { Text = text, Ellipsize = ellipsize ? global::Android.Text.TextUtils.TruncateAt.End : null };
+				textView.Measure(
+					MeasureSpecMode.AtMost.MakeMeasureSpec(300),
+					MeasureSpecMode.Unspecified.MakeMeasureSpec(0));
+
+				// What LabelHandler computed from the layout before it used PlatformInterop
+				var layout = textView.Layout;
+				Assert.NotNull(layout);
+				float expected = 0;
+				if (layout.LineCount > 1 && textView.Ellipsize is null)
+				{
+					var widestLine = Enumerable.Range(0, layout.LineCount).Max(layout.GetLineWidth);
+					var rightmostEdge = Enumerable.Range(0, layout.LineCount).Max(layout.GetLineRight);
+					expected = rightmostEdge > widestLine ? 0 : widestLine;
+				}
+
+				Assert.Equal(expected, PlatformInterop.GetWidestWrappedLineWidth(textView));
+				Assert.Equal(layout.LineCount, PlatformInterop.GetLayoutLineCount(textView));
+				Assert.Equal(-1, PlatformInterop.GetLayoutLineCount(new global::Android.Widget.TextView(MauiContext.Context)));
+			});
+		}
+
+		[Fact]
+		public async Task NullTextColorRestoresThemedColorsWithoutSurfacingThem()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var label = new LabelStub { Text = "Text" };
+				var handler = CreateHandler(label);
+				var platformView = handler.PlatformView;
+				var themedColor = platformView.CurrentTextColor;
+
+				var colorStateLists = SurfacedPeers.CreatedBy<global::Android.Content.Res.ColorStateList>(() =>
+				{
+					label.TextColor = Colors.Red;
+					handler.UpdateValue(nameof(ITextStyle.TextColor));
+					Assert.Equal(Colors.Red.ToPlatform().ToArgb(), platformView.CurrentTextColor);
+
+					label.TextColor = null;
+					handler.UpdateValue(nameof(ITextStyle.TextColor));
+				});
+
+				Assert.Empty(colorStateLists);
+				Assert.Equal(themedColor, platformView.CurrentTextColor);
+			});
 		}
 
 		[Fact(DisplayName = "LineHeight Spaces All Lines Evenly")]

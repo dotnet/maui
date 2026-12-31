@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 	[ShellContentHandler]
 #elif WINDOWS
-	[ElementHandler(typeof(Handlers.ShellContentHandler))]
+	[ElementHandler<Handlers.ShellContentHandler>]
 #endif
 	public class ShellContent : BaseShellItem, IShellContentController, IVisualTreeElement
 	{

@@ -8,7 +8,6 @@ using Android.Widget;
 using Microsoft.Maui.Graphics;
 using AConfiguration = Android.Content.Res.Configuration;
 using AShapeDrawable = Android.Graphics.Drawables.ShapeDrawable;
-using AShapes = Android.Graphics.Drawables.Shapes;
 using AView = Android.Views.View;
 using Color = Microsoft.Maui.Graphics.Color;
 
@@ -230,25 +229,11 @@ namespace Microsoft.Maui.Platform
 				return;
 			}
 
-			var itemNumber = position + 1;
 			var isSelected = position == selectedPosition;
-
-			// Use localized string resources for TalkBack announcements
-			var contentDescription = isSelected
-				? context.GetString(Resource.String.indicator_item_accessible_description_selected, Java.Lang.Integer.ValueOf(itemNumber), Java.Lang.Integer.ValueOf(totalItems))
-				: context.GetString(Resource.String.indicator_item_accessible_description, Java.Lang.Integer.ValueOf(itemNumber), Java.Lang.Integer.ValueOf(totalItems));
-
-			imageView.ContentDescription = contentDescription;
-
-			// Prevent "double tap to activate" announcement for the already-selected indicator
-			imageView.Clickable = !isSelected;
-
-			// Force TalkBack to announce the updated description for the selected item
-			if (isSelected && imageView.IsAccessibilityFocused)
-			{
-				// Send accessibility event to make TalkBack re-announce the updated content
-				imageView.SendAccessibilityEvent(EventTypes.ViewAccessibilityFocused);
-			}
+			var descriptionId = isSelected
+				? Resource.String.indicator_item_accessible_description_selected
+				: Resource.String.indicator_item_accessible_description;
+			PlatformInterop.UpdateIndicatorAccessibility(imageView, context, descriptionId, position + 1, totalItems, isSelected);
 		}
 
 		AShapeDrawable? GetShape(Color? color, bool isCircle)
@@ -256,19 +241,8 @@ namespace Microsoft.Maui.Platform
 			if (color == null || _indicatorView == null || Context is not { } context)
 				return null;
 
-			AShapeDrawable shape;
-
-			if (isCircle)
-				shape = new AShapeDrawable(new AShapes.OvalShape());
-			else
-				shape = new AShapeDrawable(new AShapes.RectShape());
-
 			var indicatorSize = (int)context.ToPixels(_indicatorView.IndicatorSize);
-			shape.SetIntrinsicHeight(indicatorSize);
-			shape.SetIntrinsicWidth(indicatorSize);
-
-			shape.Paint?.Color = color.ToPlatform();
-			return shape;
+			return PlatformInterop.CreateIndicatorDrawable(isCircle, indicatorSize, color.ToPlatform().ToArgb());
 		}
 
 		int GetIndexFromPosition(int maxVisible)

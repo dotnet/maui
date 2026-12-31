@@ -8,13 +8,16 @@ internal partial struct ItemActivationOverride
 {
 	WeakReference<ActivationConverter>? _override;
 
+	/// <summary>Whether <see cref="Update{T}"/> last installed the override.</summary>
+	public readonly bool IsEnabled => _override is not null;
+
 	public void Update(FrameworkElement view, DependencyProperty property, bool enabled) =>
 		Update(view, property, enabled, true);
 
 	public void Update<T>(FrameworkElement view, DependencyProperty property, bool enabled, T value) where T : struct
 	{
 		// Once the app replaces our override, leave its replacement alone until the next opt-in.
-		if ((_override is not null) == enabled)
+		if (IsEnabled == enabled)
 			return;
 
 		if (enabled)

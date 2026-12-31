@@ -246,12 +246,18 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void RaiseReadingChanged(MagnetometerData data)
 		{
+			if (ReadingChanged is null)
+				return;
+
 			var args = new MagnetometerChangedEventArgs(data);
 
 			if (UseSyncContext)
-				MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(this, args));
+				DispatchReadingChanged(args);
 			else
 				ReadingChanged?.Invoke(this, args);
 		}
+
+		void DispatchReadingChanged(MagnetometerChangedEventArgs args) =>
+			MainThread.BeginInvokeOnMainThread(() => ReadingChanged?.Invoke(this, args));
 	}
 }

@@ -1,4 +1,5 @@
 ﻿#nullable disable
+using System;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
@@ -14,6 +15,11 @@ namespace Microsoft.Maui.Controls
 	public abstract partial class Brush : Element
 	{
 		static readonly ICache<Color, ImmutableBrush> _cache = new Lru64ColorVectorInlineBrushCache(64);
+
+		Action<object, ResourcesChangedEventArgs> _parentResourcesChangedHandler;
+
+		internal Action<object, ResourcesChangedEventArgs> ParentResourcesChangedHandler
+			=> _parentResourcesChangedHandler ??= OnParentResourcesChanged;
 
 		public static implicit operator Brush(Paint paint)
 		{
@@ -114,6 +120,8 @@ namespace Microsoft.Maui.Controls
 			if (paint is null || !IsCachedPaintValid(paint))
 			{
 				_cachedPaint = paint = this;
+				if (this is GradientBrush gradientBrush)
+					gradientBrush.CachedPaintStops = gradientBrush.GradientStops;
 			}
 
 			return paint;

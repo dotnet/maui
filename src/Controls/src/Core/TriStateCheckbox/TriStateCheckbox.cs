@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls
 	/// through the cycle true -> null -> false -> true when <see cref="TriState"/> is enabled.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(TriStateCheckboxHandler))]
+	[ElementHandler<TriStateCheckboxHandler>]
 	public partial class TriStateCheckbox : View, IColorElement, ITriStateCheckbox, ICommandElement
 	{
 		/// <summary>The visual state name for the checked state.</summary>

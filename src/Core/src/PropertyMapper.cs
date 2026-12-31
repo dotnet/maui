@@ -439,12 +439,34 @@ namespace Microsoft.Maui
 			return mapping;
 		}
 
-#if IOS || MACCATALYST
 		bool? _overridesGetProperty;
 
-		bool OverridesGetProperty =>
-			_overridesGetProperty ??= ((Func<string, Action<IElementHandler, IElement>?>)GetProperty).Method.DeclaringType != typeof(PropertyMapper);
-#endif
+		/// <summary>
+		/// Whether this mapper's type overrides <see cref="GetProperty(string)"/>. No type in this assembly overrides it.
+		/// </summary>
+		/// <remarks>
+		/// Delegates bound to the same mapper are equal exactly when the virtual call resolves to the base implementation.
+		/// This avoids <c>Delegate.Method</c>, whose first call on Native AOT builds a reverse lookup of every method entry point.
+		/// </remarks>
+		internal bool OverridesGetProperty =>
+			_overridesGetProperty ??= ComputeOverridesGetProperty();
+
+		bool ComputeOverridesGetProperty()
+		{
+			if (CreateBaseGetProperty() is { } baseImplementation)
+				return !new Func<string, Action<IElementHandler, IElement>?>(GetProperty).Equals(baseImplementation);
+
+			// Only types outside this assembly that derive from PropertyMapper directly get here; none can supply a
+			// non-virtual delegate to the base implementation, so fall back to reflection.
+			return new Func<string, Action<IElementHandler, IElement>?>(GetProperty).Method.DeclaringType != typeof(PropertyMapper);
+		}
+
+		/// <summary>
+		/// Returns a non-virtual delegate to <see cref="PropertyMapper.GetProperty(string)"/> bound to this mapper, or
+		/// <see langword="null"/> when it can't be created. Types in this assembly that derive from <see cref="PropertyMapper"/>
+		/// directly override it with <c>base.GetProperty</c>.
+		/// </summary>
+		private protected virtual Func<string, Action<IElementHandler, IElement>?>? CreateBaseGetProperty() => null;
 
 		Action<IElementHandler, IElement>? GetPropertyCore(string key)
 		{
@@ -630,13 +652,37 @@ namespace Microsoft.Maui
 			}
 		}
 
+		int EstimateKeyCount()
+		{
+			// Siblings may share ancestors. Size for the longest chain rather than counting shared keys repeatedly.
+			int inheritedCount = 0;
+			if (Chained is { } chained)
+			{
+				foreach (var mapper in chained)
+				{
+					if (mapper is PropertyMapper propertyMapper)
+						inheritedCount = Math.Max(inheritedCount, propertyMapper.EstimateKeyCount());
+				}
+			}
+
+			return _mapper.Count + inheritedCount;
+		}
+
 		MergedMappers SnapshotMappers()
 		{
 			var version = ChainVersion;
-			var keys = GetKeys().Distinct().ToList();
-			var mappers = new List<Action<IElementHandler, IElement>>(keys.Count);
-			var cachedMappers = new Dictionary<string, Action<IElementHandler, IElement>?>(keys.Count);
+			var capacity = EstimateKeyCount();
+			var keys = new List<string>(capacity);
+			var cachedMappers = new Dictionary<string, Action<IElementHandler, IElement>?>(capacity);
 
+			// Keep the first occurrence of each key and finish enumerating before resolving any mappings.
+			foreach (var key in GetKeys())
+			{
+				if (cachedMappers.TryAdd(key, null))
+					keys.Add(key);
+			}
+
+			var mappers = new List<Action<IElementHandler, IElement>>(keys.Count);
 			foreach (var key in keys)
 			{
 				var mapper = GetPropertyDirect(key);
@@ -1548,6 +1594,8 @@ namespace Microsoft.Maui
 		private protected override bool MayMapImageButton => s_mayMapImageButton;
 #endif
 
+		private protected override Func<string, Action<IElementHandler, IElement>?> CreateBaseGetProperty() => base.GetProperty;
+
 		public PropertyMapper()
 		{
 		}
@@ -1608,7 +1656,7 @@ namespace Microsoft.Maui
 				SetPropertyCore(key, (h, v) => InvokeMappingComposition(mapping, h, v));
 			else
 #endif
-				SetPropertyCore(key, mapping);
+			SetPropertyCore(key, mapping);
 		}
 	}
 

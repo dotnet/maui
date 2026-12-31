@@ -44,11 +44,12 @@ head and does the next step:
 | No `## Expert Review` | Request one from [`copilot-review-expert`](../workflows/copilot-review-expert.md), the same reviewer as `/review expert-review` |
 | Expert review assessed none of its dimensions (`Source assessment incomplete (0/N dimensions)`) | It reviewed nothing, so it isn't clean: request the review again. A second such review on the same head stops the loop for a maintainer |
 | Expert review has blocking findings | **Fix round**. After 6 fix rounds the loop **stops** with `s/autopilot-needs-maintainer-decision`: its comment says what is left (blocking findings, failing tests or unanswered threads) and links the review, the test run and each open thread. Rounds count from the last `/review autopilot` or the previous loop's result, so a loop that resumes (for example after the readiness gate's test run fails) gets its own 6 rounds. Every expert review with blocking findings and every failed test run counts as a round (and a round for unanswered threads), so tests rounds after a non-blocking review are capped too |
-| Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests` |
+| Expert review has no blocking findings, no test run yet | Request [`/review run-tests`](../workflows/copilot-review-run-tests.md). GPT-6.2 Sol and MAI Code 2 each select the relevant UI and device tests, and the union runs in `maui-pr-uitests` / `maui-pr-devicetests`. The whole `maui-pr` pipeline runs too, so failures in its unit tests and builds reach the fix rounds |
 | Tests running | Wait |
 | Tests failed | **Fix round** for the failures this PR causes. When GPT-6.2 Sol judges every failure unrelated, with concrete evidence for each to the PR (and no base build break kept the tests from running), the loop finishes as **Ready for maintainer review** with the triage table. Otherwise, if it publishes nothing, the loop stops for a maintainer decision |
 | Tests passed (or nothing to run), last review was a re-review | Request one full expert review of the whole PR |
 | Tests passed (or nothing to run), last review was full | Done: comment, remove the label |
+| Review or tests needed, but a run for this PR is already reviewing it, or selecting or queuing the tests | Wait for that run; it continues the loop, so nothing is requested twice |
 | Test run could not complete (nothing queued, error or canceled) | Request the tests again, for up to 3 hours after the loop started. Unverified tests never finish the loop as ready |
 | Test run still could not complete after 3 hours | Stop for a maintainer decision |
 | Tests on the current head fail after the loop finished as ready (for example a later `/review run-tests` after new commits) | The loop reopens: `s/autopilot-running` comes back and it fixes the failures |
@@ -112,8 +113,9 @@ the fix round; it waits 15 minutes and continues.
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work.
   When Autopilot opens a fix PR, or finds an existing open or merged one, it labels the blocked PR
   `s/autopilot-waiting-for-unblock-pr` and links the fix. When that PR merges, the watchdog (on the merge, and every
-  30 minutes) resumes the loop, which first merges the base into a PR branch it can update. A branch it can't update
-  resumes only once it contains the fix.
+  30 minutes) resumes the loop once, which first merges the base into a PR branch it can update. A branch it can't
+  update resumes too, because test runs build the PR merged into the current base; after that one resume, it resumes
+  again only once it contains the fix. A resumed loop reruns the tests instead of reusing results from before the fix.
   When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
@@ -121,6 +123,14 @@ the fix round; it waits 15 minutes and continues.
   source line, compare the assembly and member, failing project and target framework, and unchanged build inputs.
   The evidence collector includes matching raw logs from recent independent runs when available. Otherwise, the round
   stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
+- **Base test failures:** a screenshot test that fails the same way on the base branch (same environment and the
+  same `% difference` in the base's own latest CI builds) is `unrelated` and doesn't hold up the PR, but the round also
+  opens a fix PR from `autopilot/base-test-fix-pr-<n>` into `main` or `net11`. That PR updates only the failing
+  baselines, using the base build's own screenshots, and names the base commit that intentionally changed the
+  rendering; a diff that looks like a defect gets no new baseline. The round links an existing open fix for the same
+  baseline instead of opening another. If two rounds race, the workflow closes the newer PR as a duplicate of the
+  older one that changes the same files. The PR's result comment links the fix. Other base test failures are named in
+  the triage table, without a fix PR.
 
 ### Labels show where the PR is
 
@@ -194,7 +204,9 @@ The items come from:
   new switches, and later reviews found edge cases in the new opt-in paths (on #39495, 7 new feature switches),
 - **UI test screenshots**: for a screenshot failure (`Baseline snapshot not yet created` or `Snapshot different than
   baseline`) the round downloads the new screenshot from the build's `uitest-snapshot-results-*` artifact. If the PR
-  causes the visual change, it commits the screenshot as the baseline,
+  causes the visual change, it commits the screenshot as the baseline. A new screenshot test has no baseline until
+  that run, so the reviewer doesn't report it as missing, and a fix round before the tests answers such a finding
+  and moves on instead of stopping (#42635 stopped there),
 - failing tests the PR causes. Before fixing anything, GPT-6.2 Sol judges every failure as `related`, `unrelated`
   (infrastructure, flaky, or already broken on the base branch) or `unsure`, using the failed jobs and error lines
   collected from Azure DevOps. An `unsure` with a credible link to the PR counts as `related`. Only related failures
@@ -380,7 +392,7 @@ flowchart TD
   so the first fix round starts without a new run, and the gate's triage comment is added to the fix round's evidence.
   The fixer still judges every failure itself: only failures this PR causes are fixed; unrelated, flaky and base
   branch failures are never "fixed" in the PR (a base break uses the usual unblock-PR path).
-- **Each re-run also runs the whole `maui-pr` pipeline** (`origin: fix-tests`), like the readiness gate, so a
+- **Each re-run also runs the whole `maui-pr` pipeline** (`origin: autopilot`), like the readiness gate and the full loop, so a
   failure in a unit test or build that only `maui-pr` covers is verified too.
 - **Up to 6 fix rounds**, counted from the command (or the loop's last result): branch updates, retries and test
   runs don't count. Tests still failing after the sixth round stop the loop with `s/autopilot-needs-maintainer-decision`.
@@ -404,9 +416,9 @@ flowchart TD
 
 ## Readiness gate: `s/ready-for-autopilot-run`
 
-Before a maintainer spends an Autopilot loop on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
-`.github/scripts/autopilot-readiness.js`) checks that its tests pass. It never starts Autopilot: maintainers still
-comment `/review autopilot`, and the label tells them which PRs are ready for it.
+Before an Autopilot loop runs on a PR, the readiness gate (`autopilot-readiness.yml`, logic in
+`.github/scripts/autopilot-readiness.js`) checks its tests, then starts Autopilot by
+commenting `/review autopilot` as the `AUTOPILOT_PUSH_TOKEN` maintainer.
 
 ```mermaid
 flowchart TD
@@ -417,13 +429,16 @@ flowchart TD
     A -- "every failure unrelated" --> L
     A -- "a failure is the PR's" --> N["s/readiness-failed<br/>comment for the author"]
     A -- "base branch break" --> B["s/readiness-blocked"]
+    L & N & B --> R["/review autopilot"]
     P["New commit"] -. "stops the old run,<br/>removes the label" .-> E
 ```
 
 - **Which PRs:** open, changing files under `src/`, targeting a branch whose `maui-pr-uitests` pipeline
   builds run-tests dispatches (today `main`). Drafts aren't tested automatically, but `/review readiness` (or a forced
   `workflow_dispatch`) tests any PR, draft or not. A PR with merge conflicts is skipped until a new push resolves them,
-  because `/review run-tests` builds the PR's test-merge commit. Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
+  because `/review run-tests` builds the PR's test-merge commit. GitHub recomputes that commit only when the PR head
+  changes, so when the target branch has moved since, the dispatch merges the same head into the current tip itself (unless
+  the PR changes a file the target branch changed since; then it builds GitHub's merge). Bots, `[autopilot]` follow-ups and PRs by simonrozsival are skipped,
   as are PRs MAUI Autopilot has run on (any `s/autopilot-*` label or Autopilot status comment): Autopilot runs their
   tests itself. When a maintainer comments `/review autopilot` (or `/review autopilot fix-tests`), the gate stops its runs for the PR, removes its labels
   and hides its comments. A fork PR runs automatically only when its author has write access
@@ -460,6 +475,9 @@ flowchart TD
   latest commit now, skipping the fork check.
 - **A `/review run-tests` comment that already exists for the head is reused**, so a maintainer's run isn't repeated.
 - **Green:** every suite `PASSED` or `NOTHING TO RUN` labels the PR without AI.
+- **Not queued:** when every suite that ran `PASSED` and another could not be queued (for example, its pipeline is
+  disabled), the PR gets `s/readiness-incomplete` without a retry, because a retry would run the passed suites again.
+  Other runs that end without results are retried once.
 - **Failures:** `copilot-autopilot-readiness-triage` gets the evidence Autopilot's test rounds use (failed jobs, error
   lines, failed tests, comparison logs for trim diagnostics, screenshots) from
   `.github/scripts/Get-RunTestsFailureEvidence.sh`, plus each failed test's history in the latest builds of the PR's base branch (`BASE_BRANCH`, default `main`) and
@@ -469,6 +487,11 @@ flowchart TD
   **Results** and **Triage** sections): `ready-unrelated` → `s/ready-for-autopilot-run`; `not-ready` →
   `s/readiness-failed` (the comment pings the author; `/review autopilot` fixes those failures first, then runs the full loop); `blocked-base` → `s/readiness-blocked`; `incomplete` →
   `s/readiness-incomplete` (`/review readiness` retries). A new commit removes the verdict label.
+- **Every verdict starts Autopilot**, `s/readiness-incomplete` included: Autopilot fixes the PR's own failures, opens
+  unblock PRs for base branch breaks, and runs its own tests. The gate comments `/review autopilot` once per head, and
+  not when a maintainer already did or an `s/autopilot-*` label is present. The sweep retries a comment that failed.
+  A maintainer still starts it on PRs by mmitche, on PRs into branches other than `main` and `net<N>`, and on every PR
+  when `AUTOPILOT_PUSH_TOKEN` is missing or `vars.AUTOPILOT_READINESS_AUTO_START` is `false`.
 - **State** is one bot comment per PR with hidden `autopilot-readiness-*` markers (head SHA, state, run ids).
   `s/readiness-testing` marks a PR with a check in flight; it and the verdict labels stay outside
   `s/autopilot-*` on purpose, because every Autopilot stop path removes those labels.
@@ -492,14 +515,16 @@ flowchart TD
     M -- "conflicts only under src/" --> A["One-shot MAUI Autopilot round (GPT-6.2 Sol),<br/>resolve-conflicts mode"]
     M -- "conflicts outside src/" --> U["s/conflicts-unresolved"]
     A --> P
-    P -- "yes" --> F["force-push with lease: s/conflicts-resolved"]
+    P -- "yes" --> F["force-push with lease,<br/>conflicts labels removed"]
     P -- "no" --> FU["[autopilot] follow-up PR, original superseded and closed"]
 ```
 
 - **Eligible automatically:** open (drafts included), targeting `main` or `net11`, updated in the last 30 days
   (`vars.AUTOPILOT_CONFLICTS_STALE_DAYS`), not by a bot (Autopilot's own `autopilot/pr-<n>` follow-ups excepted),
   not running an Autopilot loop (the loop resolves conflicts first) and not superseded. Every author is handled. A head that
-  couldn't be resolved isn't tried again until it changes or a maintainer comments `/review resolve-conflicts`.
+  couldn't be resolved is tried again whenever its target branch has moved since that attempt (a push to it, or the
+  hourly sweep), when the head changes, or when a maintainer comments `/review resolve-conflicts`. Resolution can run
+  on the same PR any number of times.
 - **Without AI first.** Each PR commit is replayed onto the latest target branch with `git merge-tree`, keeping its
   author, date and message. `PublicAPI.Unshipped.txt` conflicts are combined as in Autopilot's conflicts round (the
   base's entries, plus the PR's added ones, minus its removed ones). If a commit conflicts on its own, or the PR has
@@ -515,13 +540,14 @@ flowchart TD
   force-pushed with `AUTOPILOT_PUSH_TOKEN`, with a lease on the head that was evaluated, so CI and the readiness gate
   run on the new commit. Otherwise its net change continues in an `[autopilot]` follow-up PR from `autopilot/pr-<n>`
   (`s/autopilot-replacement-pr`), and the original is superseded and closed, as Autopilot does.
-- **Labels**, each with a `Merge conflicts` (or `MAUI Autopilot`) comment that explains it:
+- **Labels** only mark a PR that has merge conflicts now, each with a `Merge conflicts` (or `MAUI Autopilot`)
+  comment that explains it. A resolved PR gets a `Merge conflicts — Resolved` comment and no label, and each sweep
+  removes `s/conflicts-unresolved` from PRs that no longer conflict:
 
   | Label | Meaning |
   |---|---|
-  | `s/conflicts-resolving` | The resolve-conflicts Autopilot round is running |
-  | `s/conflicts-resolved` | The PR was rebased onto its latest target branch; the comment says how |
-  | `s/conflicts-unresolved` | The conflicts couldn't be resolved automatically; the comment says why |
+  | `s/conflicts-resolving` | The PR conflicts, and the resolve-conflicts Autopilot round is running |
+  | `s/conflicts-unresolved` | The PR conflicts, and the last attempt couldn't resolve it; the comment says why |
 
 - **Readiness and Autopilot.** The readiness gate still skips conflicting PRs and ignores the resolve-conflicts
   loop's labels and comments, so it tests the rebased commit. `/review autopilot` keeps resolving conflicts as its

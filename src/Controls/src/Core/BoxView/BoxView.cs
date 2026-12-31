@@ -14,8 +14,8 @@ namespace Microsoft.Maui.Controls
 	/// set the <c>Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering</c>
 	/// AppContext switch to <see langword="true"/> before creating your views.
 	/// </remarks>
-	[ElementHandler(typeof(BoxViewHandler))]
-	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath
+	[ElementHandler<BoxViewHandler>]
+	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape, IShapeWithReusablePath, IShapeViewWithSolidFill
 	{
 		WeakBrushChangedProxy _fillProxy = null;
 		EventHandler _fillChanged;
@@ -32,29 +32,29 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty FillProperty =
 			BindableProperty<Brush>.CreateCompatible(nameof(Fill), typeof(BoxView), null,
+				compareByReference: true,
 				propertyChanging: (bindable, oldvalue, newvalue) =>
 				{
-					if (oldvalue != null)
+					if (oldvalue != null && !ReferenceEquals(oldvalue, newvalue))
 					{
 						(bindable as BoxView)?.StopNotifyingFillChanges();
 					}
 				},
 				propertyChanged: (bindable, oldvalue, newvalue) =>
 				{
-					if (newvalue != null)
+					if (newvalue != null && !ReferenceEquals(oldvalue, newvalue))
 					{
 						(bindable as BoxView)?.NotifyFillChanges();
 					}
 				});
 
-		readonly Lazy<PlatformConfigurationRegistry<BoxView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<BoxView> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the BoxView class.
 		/// </summary>
 		public BoxView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<BoxView>>(() => new PlatformConfigurationRegistry<BoxView>(this));
 		}
 
 		/// <summary>
@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, BoxView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<BoxView>(this)).On<T>();
 		}
 
 		/// <summary>
@@ -120,14 +120,14 @@ namespace Microsoft.Maui.Controls
 
 			if (fill is not null)
 			{
-				SetInheritedBindingContext(fill, BindingContext);
+				BrushBindingContext.Apply(fill, this, FillProperty);
 				_fillChanged ??= (sender, e) => OnPropertyChanged(nameof(Fill));
 				_fillProxy ??= new();
 				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(fill.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -142,10 +142,10 @@ namespace Microsoft.Maui.Controls
 
 			if (fill is not null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(fill.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(fill.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(fill, null);
-				_fillProxy?.Unsubscribe();
+				BrushBindingContext.Release(fill, this, FillProperty);
+				_fillProxy?.Detach();
 			}
 		}
 
@@ -196,6 +196,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		Color? IShapeViewWithSolidFill.SolidFillColor => Fill is null ? Color : null;
+
 		// Color and Fill take the place of the background instead of being drawn over it,
 		// so a translucent Color blends with what is behind the BoxView.
 		Paint? IView.Background
@@ -205,8 +207,9 @@ namespace Microsoft.Maui.Controls
 				if ((Fill is not null || Color is not null) &&
 					!(AppContext.TryGetSwitch("Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering", out var enabled) && enabled))
 					return null;
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				if (BackgroundColor.IsNotDefault())
 					return new SolidPaint(BackgroundColor);
 

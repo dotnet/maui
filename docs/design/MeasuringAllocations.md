@@ -28,9 +28,20 @@ Counts are stable across runs; timing isn't. On a shared device, report counts o
 
 For Android scrolling, measure BoxView draw allocations around the native view's `Draw`
 using `GC.GetAllocatedBytesForCurrentThread()`, and measure total process allocation
-separately across the same window. Custom `GraphicsView` drawables retain recording:
-a late blend mode can depend on earlier normal draws. The built-in shape drawable
-can bypass recording because it never sets a blend mode.
+separately across the same window. Android records a custom `GraphicsView` drawable's
+first draw into a fresh `Picture`, so a late blend mode composites only with the drawable's
+earlier draws. If that draw used no blend mode, later draws of the same drawable type go
+straight to the Android canvas; a view whose unrecorded draw does use a blend mode records
+from then on. The built-in shape drawable never records because it never sets a blend mode.
+Gradient fills reuse their Java shader while the paint, its stops and the bounds are unchanged.
+
+For built-in Controls shapes, measure repeated draws at the same bounds separately from draws
+that change the geometry or size. The internal drawing path can reuse the measured geometry,
+while public path getters still return mutable paths owned by their callers.
+
+For Android `ICanvas.DrawString`, report repeated labels and changing text or font metrics
+separately. The layout cache trades a bounded number of live Java peers for less transient
+allocation; the retained peer count does not measure how many wrappers were created.
 
 ## Pitfalls that produced wrong conclusions
 
@@ -72,6 +83,16 @@ can bypass recording because it never sets a blend mode.
 Record the experiment contract per
 [`copilot-instructions.md`](../../.github/copilot-instructions.md#performance-measurements).
 Build the baseline from the baseline commit, not with `git stash` (shared by all worktrees).
+
+## Rebind microbenchmarks
+
+Use the attached-control BenchmarkDotNet suite for [Android](../../src/Core/tests/Benchmarks.Droid/README.md#attached-control-rebinds)
+or [iOS and Mac Catalyst](../../src/Core/tests/Benchmarks.Apple/README.md#attached-control-rebinds)
+to compare managed bytes per rebind for individual controls and a mixed row. Both apps share the same scenarios.
+Compare `Bind` with `BindLayoutAndDraw` (Android) or `BindLayoutAndCommit` (Apple) to see how much
+synchronous layout and draw or commit add. This does not measure a full CollectionView scroll: use a
+device trace for recycler callbacks, async image completion, hardware rendering
+or frame-level attribution. The suite is a measurement tool, not a regression gate.
 
 ## Regression guards: allocation-count unit tests
 

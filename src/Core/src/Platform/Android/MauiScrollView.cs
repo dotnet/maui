@@ -11,10 +11,11 @@ using Android.Widget;
 using AndroidX.Core.View;
 using AndroidX.Core.Widget;
 using ALayoutDirection = Android.Views.LayoutDirection;
+using SystemClock = Android.OS.SystemClock;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable
+	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable, IReportsFocusChanges
 	{
 		View? _content;
 		ContentViewGroup? _insetPanel;
@@ -27,6 +28,9 @@ namespace Microsoft.Maui.Platform
 		ScrollBarVisibility _horizontalScrollVisibility;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
+		bool _isTouchScrolling;
+		bool _isFlinging;
+		long _gcInteraction;
 		Java.Lang.IRunnable? _setAppBarLiftTargetRunnable;
 		ALayoutDirection _prevLayoutDirection = ALayoutDirection.Ltr;
 		bool _checkedForRtlScroll;
@@ -59,6 +63,14 @@ namespace Microsoft.Maui.Platform
 		public MauiScrollView(Context context, IAttributeSet attrs, int defStyleAttr) : base(context, attrs, defStyleAttr)
 		{
 			_context = context;
+		}
+
+		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
+		{
+			var notifyAfterNative = PlatformFocusTracker.OnFocusChangedBeforeNativeCallbacks(this, gainFocus);
+			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
+			if (notifyAfterNative)
+				PlatformFocusTracker.OnFocusChangedAfterNativeCallbacks(this, gainFocus);
 		}
 
 		protected MauiScrollView(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
@@ -101,6 +113,10 @@ namespace Microsoft.Maui.Platform
 			{
 				ClearAppBarLiftTargetAndPendingPost();
 			}
+
+			_isTouchScrolling = false;
+			_isFlinging = false;
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
 
 			base.OnDetachedFromWindow();
 			if (_isInsetListenerSet)
@@ -397,6 +413,39 @@ namespace Microsoft.Maui.Platform
 			return base.OnTouchEvent(ev);
 		}
 
+		// NestedScrollView starts and stops a touch-type nested scroll for each touch sequence and a
+		// non-touch one for each fling, so together they span the whole interaction.
+		public override bool StartNestedScroll(ScrollAxis axes, int type)
+		{
+			var result = base.StartNestedScroll(axes, type);
+			SetNestedScrolling(type, true);
+			return result;
+		}
+
+		public override void StopNestedScroll(int type)
+		{
+			base.StopNestedScroll(type);
+			SetNestedScrolling(type, false);
+		}
+
+		void SetNestedScrolling(int type, bool scrolling)
+		{
+			if (type == ViewCompat.TypeTouch)
+				_isTouchScrolling = scrolling;
+			else
+				_isFlinging = scrolling;
+
+			if (_isTouchScrolling || _isFlinging)
+			{
+				if (_gcInteraction == 0)
+					_gcInteraction = InteractionGCRegion.BeginInteraction();
+			}
+			else
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+			}
+		}
+
 		void IScrollBarView.AwakenScrollBars()
 		{
 			base.AwakenScrollBars();
@@ -621,7 +670,14 @@ namespace Microsoft.Maui.Platform
 
 	public class MauiHorizontalScrollView : HorizontalScrollView, IScrollBarView
 	{
+		const long SettleTimeMs = 50;
+
 		readonly MauiScrollView? _parentScrollView;
+		bool _isTouchDown;
+		long _gcInteraction;
+		int _settleScrollX;
+		long _settleSinceMs;
+		Java.Lang.Runnable? _settleCheck;
 
 		protected MauiHorizontalScrollView(IntPtr javaReference, JniHandleOwnership transfer) : base(javaReference, transfer)
 		{
@@ -651,7 +707,8 @@ namespace Microsoft.Maui.Platform
 		{
 			try
 			{
-				canvas?.ClipRect(canvas?.ClipBounds!);
+				if (canvas is not null)
+					PlatformInterop.ClipToCurrentBounds(canvas);
 
 				base.Draw(canvas!);
 			}
@@ -741,9 +798,84 @@ namespace Microsoft.Maui.Platform
 
 		bool IScrollBarView.ScrollBarsInitialized { get; set; }
 
+		public override bool DispatchTouchEvent(MotionEvent? ev)
+		{
+			var action = ev?.ActionMasked;
+			if (action == MotionEventActions.Down)
+			{
+				_isTouchDown = true;
+			}
+
+			var handled = base.DispatchTouchEvent(ev);
+
+			if (action is MotionEventActions.Up or MotionEventActions.Cancel)
+			{
+				_isTouchDown = false;
+				if (_gcInteraction != 0)
+					StartSettleCheck();
+			}
+
+			return handled;
+		}
+
+		protected override void OnDetachedFromWindow()
+		{
+			EndGCInteraction();
+			base.OnDetachedFromWindow();
+		}
+
+		// HorizontalScrollView reports neither the start of a drag nor the end of a fling, so a
+		// user scroll starts when the position changes under a finger and ends once the position
+		// has stopped changing after the finger lifts.
+		void StartSettleCheck()
+		{
+			_settleScrollX = ScrollX;
+			_settleSinceMs = SystemClock.UptimeMillis();
+			_settleCheck ??= new Java.Lang.Runnable(CheckSettled);
+			RemoveCallbacks(_settleCheck);
+			PostOnAnimation(_settleCheck);
+		}
+
+		void CheckSettled()
+		{
+			if (_gcInteraction == 0 || _isTouchDown)
+				return;
+
+			var now = SystemClock.UptimeMillis();
+			if (ScrollX != _settleScrollX)
+			{
+				_settleScrollX = ScrollX;
+				_settleSinceMs = now;
+			}
+			// The end of a fling moves by a pixel only every few frames, so wait until the position
+			// has been still for a while.
+			else if (now - _settleSinceMs >= SettleTimeMs)
+			{
+				InteractionGCRegion.EndInteraction(ref _gcInteraction);
+				return;
+			}
+
+			PostOnAnimation(_settleCheck);
+		}
+
+		void EndGCInteraction()
+		{
+			_isTouchDown = false;
+			if (_settleCheck is not null)
+			{
+				RemoveCallbacks(_settleCheck);
+				_settleCheck.Dispose();
+				_settleCheck = null;
+			}
+			InteractionGCRegion.EndInteraction(ref _gcInteraction);
+		}
+
 		protected override void OnScrollChanged(int l, int t, int oldl, int oldt)
 		{
 			base.OnScrollChanged(l, t, oldl, oldt);
+
+			if (_isTouchDown && _gcInteraction == 0)
+				_gcInteraction = InteractionGCRegion.BeginInteraction();
 
 			if (_parentScrollView is NestedScrollView.IOnScrollChangeListener scrollChangeListener)
 			{

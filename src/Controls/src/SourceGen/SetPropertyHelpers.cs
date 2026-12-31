@@ -465,7 +465,7 @@ static class SetPropertyHelpers
 		// Case 1: String value - TargetType="Label"
 		if (targetTypeNode is ValueNode valueNode && valueNode.Value is string typeName)
 		{
-			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
+			targetType = typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, valueNode, context.ProjectItem.AdditionalText.Path);
 		}
 
 		// Case 2: TypeExtension markup - TargetType="{x:Type Label}"
@@ -474,7 +474,7 @@ static class SetPropertyHelpers
 			elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType) &&
 			SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension")))
 		{
-			targetType = ResolveTypeNameArgument(elementNode, node, context, reportDiagnostic);
+			targetType = ResolveTypeNameArgument(elementNode, context, reportDiagnostic);
 		}
 
 		return targetType;
@@ -490,7 +490,7 @@ static class SetPropertyHelpers
 
 		try
 		{
-			return ResolveTypeNameArgument(extension, node, context, static _ => { });
+			return ResolveTypeNameArgument(extension, context, static _ => { });
 		}
 		catch (XamlParseException)
 		{
@@ -499,7 +499,7 @@ static class SetPropertyHelpers
 		}
 	}
 
-	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, ElementNode style, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
+	static INamedTypeSymbol? ResolveTypeNameArgument(ElementNode extension, SourceGenContext context, Action<Diagnostic> reportDiagnostic)
 	{
 		// Element attributes use an empty namespace; named markup arguments can use null.
 		var name = (extension.Properties.TryGetValue(new XmlName("", "TypeName"), out var argument)
@@ -507,7 +507,7 @@ static class SetPropertyHelpers
 			? value
 			: extension.CollectionItems.FirstOrDefault() as ValueNode;
 		return name?.Value is string typeName
-			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, style)
+			? typeName.GetTypeSymbol(reportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, name, context.ProjectItem.AdditionalText.Path)
 			: null;
 	}
 
@@ -1028,6 +1028,7 @@ static class SetPropertyHelpers
 		{
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
+				PreserveXamlTypeDependency(property, valueNode, context);
 				var valueString = valueNode.ConvertTo(property, writer, context, parentVar);
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = {valueString};");
 			}
@@ -1035,10 +1036,40 @@ static class SetPropertyHelpers
 		else if (node is ElementNode elementNode)
 			using (context.ProjectItem.EnableLineInfo ? PrePost.NewLineInfo(writer, (IXmlLineInfo)node, context.ProjectItem) : PrePost.NoBlock())
 			{
+				PreserveXamlTypeDependency(property, elementNode, context);
 				var localVar = getNodeValue(elementNode, context.Compilation.ObjectType);
 				string intermediateCast = HasDoubleImplicitConversion(localVar.Type, property.Type, context, out var conv) ? "(" + conv!.ReturnType.ToFQDisplayString() + ")" : string.Empty;
 				writer.WriteLine($"{parentVar.ValueAccessor}.{EscapeIdentifier(localName)} = ({property.Type.ToFQDisplayString()}){intermediateCast}{localVar.ValueAccessor};");
 			}
+	}
+
+	static void PreserveXamlTypeDependency(IPropertySymbol property, INode node, SourceGenContext context)
+	{
+		const string attributeName = "global::Microsoft.AspNetCore.Components.WebView.Maui.XamlTypeDependencyAttribute";
+		var attribute = property.GetAttributes()
+			.FirstOrDefault(attribute => attribute.AttributeClass?.ToFQDisplayString() == attributeName);
+		if (attribute is null
+			|| attribute.ConstructorArguments.Length != 1
+			|| attribute.ConstructorArguments[0].Value is not int memberTypes)
+		{
+			return;
+		}
+
+		if (node is ElementNode elementNode
+			&& elementNode.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
+			&& SymbolEqualityComparer.Default.Equals(
+				extensionType,
+				context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TypeExtension"))
+			&& context.Types.TryGetValue(node, out var type))
+		{
+			context.AddTypeDependency(type, memberTypes);
+		}
+		else if (node is ValueNode valueNode
+			&& valueNode.Value is string typeName
+			&& TypeConverters.TypeTypeConverter.ResolveType(typeName, valueNode, context) is { } resolvedType)
+		{
+			context.AddTypeDependency(resolvedType, memberTypes);
+		}
 	}
 
 	static IPropertySymbol? GetInstanceProperty(ITypeSymbol targetType, string name, SourceGenContext context)

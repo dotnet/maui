@@ -371,22 +371,23 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="Background"/>.</summary>
 		[BindableProperty<Brush>]
 		public static readonly BindableProperty BackgroundProperty = BindableProperty<Brush>.CreateCompatible(nameof(Background), typeof(VisualElement), Brush.Default,
+			compareByReference: true,
 			propertyChanging: (bindable, oldvalue, newvalue) =>
 			{
-				if (oldvalue == null)
+				if (oldvalue == null || ReferenceEquals(oldvalue, newvalue))
 					return;
 
 				(bindable as VisualElement)?.StopNotifyingBackgroundChanges();
 			},
 			propertyChanged: (bindable, oldvalue, newvalue) =>
 			{
-				if (newvalue == null)
+				if (newvalue == null || ReferenceEquals(oldvalue, newvalue))
 					return;
 
 				(bindable as VisualElement)?.NotifyBackgroundChanges();
 			});
 
-		WeakBackgroundChangedProxy _backgroundProxy;
+		WeakBrushChangedProxy _backgroundProxy;
 		WeakClipChangedProxy _clipProxy;
 		EventHandler _backgroundChanged, _clipChanged;
 		WeakNotifyPropertyChangedProxy _shadowProxy = null;
@@ -400,14 +401,14 @@ namespace Microsoft.Maui.Controls
 
 			if (background != null)
 			{
-				SetInheritedBindingContext(background, BindingContext);
+				BrushBindingContext.Apply(background, this, BackgroundProperty);
 				_backgroundChanged ??= (sender, e) => OnPropertyChanged(nameof(Background));
 				_backgroundProxy ??= new();
 				TrackWeakEventProxy(_backgroundProxy);
 				_backgroundProxy.Subscribe(background, _backgroundChanged);
 
 				RefreshResourcesOnBrushAttachment();
-				AddResourceScopeChangedListener(background.OnParentResourcesChanged);
+				AddResourceScopeChangedListener(background.ParentResourcesChangedHandler);
 			}
 		}
 
@@ -419,54 +420,10 @@ namespace Microsoft.Maui.Controls
 
 			if (background != null)
 			{
-				((IElementDefinition)this).RemoveResourcesChangedListener(background.OnParentResourcesChanged);
+				((IElementDefinition)this).RemoveResourcesChangedListener(background.ParentResourcesChangedHandler);
 
-				SetInheritedBindingContext(background, null);
-				_backgroundProxy?.Unsubscribe();
-			}
-		}
-
-		class WeakBackgroundChangedProxy : WeakEventProxy<Brush, EventHandler>
-		{
-			void OnBackgroundChanged(object sender, EventArgs e)
-			{
-				if (TryGetHandler(out var handler))
-				{
-					handler(sender, e);
-				}
-				else
-				{
-					Unsubscribe();
-				}
-			}
-
-			public override void Subscribe(Brush source, EventHandler handler)
-			{
-				if (TryGetSource(out var s))
-				{
-					s.PropertyChanged -= OnBackgroundChanged;
-
-					if (s is GradientBrush g)
-						g.InvalidateGradientBrushRequested -= OnBackgroundChanged;
-				}
-
-				source.PropertyChanged += OnBackgroundChanged;
-				if (source is GradientBrush gradientBrush)
-					gradientBrush.InvalidateGradientBrushRequested += OnBackgroundChanged;
-
-				base.Subscribe(source, handler);
-			}
-
-			public override void Unsubscribe()
-			{
-				if (TryGetSource(out var s))
-				{
-					s.PropertyChanged -= OnBackgroundChanged;
-
-					if (s is GradientBrush g)
-						g.InvalidateGradientBrushRequested -= OnBackgroundChanged;
-				}
-				base.Unsubscribe();
+				BrushBindingContext.Release(background, this, BackgroundProperty);
+				_backgroundProxy?.Detach();
 			}
 		}
 
@@ -2454,8 +2411,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (!Brush.IsNullOrEmpty(Background))
-					return Background;
+				var background = Background;
+				if (background is not null && !background.IsEmpty)
+					return background.GetPaint();
 				// Build the SolidPaint directly; wrapping the color in a SolidColorBrush first
 				// would allocate a full Element only for the implicit Brush -> Paint conversion.
 				var backgroundColor = BackgroundColor;
@@ -2831,7 +2789,7 @@ namespace Microsoft.Maui.Controls
 		void PropagateBindingContextToBrush()
 		{
 			if (Background != null)
-				SetInheritedBindingContext(Background, BindingContext);
+				BrushBindingContext.Apply(Background, this, BackgroundProperty);
 		}
 
 		void PropagateBindingContextToShadow()

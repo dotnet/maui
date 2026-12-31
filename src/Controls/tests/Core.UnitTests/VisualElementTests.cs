@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -407,6 +408,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			gradient.GradientStops.Add(new GradientStop(Colors.CornflowerBlue, 1));
 			Assert.True(fired, "PropertyChanged did not fire!");
+		}
+
+		[Fact]
+		public void ReassigningSameBackgroundKeepsBrushAttached()
+		{
+			var context = new object();
+			var brush = new SolidColorBrush(Colors.Red);
+			var visual = new VisualElement { BindingContext = context, Background = brush };
+			var contextChanges = 0;
+			var backgroundChanges = 0;
+			brush.BindingContextChanged += (_, _) => contextChanges++;
+			visual.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(VisualElement.Background))
+					backgroundChanges++;
+			};
+
+			visual.SetValueCore(VisualElement.BackgroundProperty, brush, SetValueFlags.RaiseOnEqual,
+				BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
+
+			Assert.Equal(0, contextChanges);
+			Assert.Same(context, brush.BindingContext);
+			Assert.Equal(1, backgroundChanges);
+
+			brush.Color = Colors.Blue;
+			Assert.Equal(2, backgroundChanges);
 		}
 
 		[Theory]

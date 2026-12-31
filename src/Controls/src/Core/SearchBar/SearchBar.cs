@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[SearchBarHandler]
 #else
-	[ElementHandler(typeof(SearchBarHandler))]
+	[ElementHandler<SearchBarHandler>]
 #endif
 	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar, ISearchBarClearButtonVisibility
 	{
@@ -142,7 +142,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<double>]
 		public new static readonly BindableProperty CharacterSpacingProperty = InputView.CharacterSpacingProperty;
 
-		readonly Lazy<PlatformConfigurationRegistry<SearchBar>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<SearchBar> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Determines what the return key on the on-screen keyboard should look like. This is a bindable property.
@@ -276,7 +276,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public SearchBar()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<SearchBar>>(() => new PlatformConfigurationRegistry<SearchBar>(this));
 		}
 
 		private protected override void OnHandlerChangingCore(HandlerChangingEventArgs args)
@@ -327,7 +326,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, SearchBar> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<SearchBar>(this)).On<T>();
 		}
 
 		void ITextAlignmentElement.OnHorizontalTextAlignmentPropertyChanged(TextAlignment oldValue, TextAlignment newValue)

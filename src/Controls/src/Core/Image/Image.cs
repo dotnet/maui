@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[ImageHandler]
 #else
-	[ElementHandler(typeof(ImageHandler))]
+	[ElementHandler<ImageHandler>]
 #endif
 	public partial class Image : View, IImageController, IElementConfiguration<Image>, IViewController, IImageElement, IImage, IImageSourcePartEvents, IImageSourcePartFallbacks, IImageSourcePartLoadingCancelled
 	{
@@ -79,12 +79,11 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<ImageLoadingState>(DefaultBindingMode = BindingMode.OneWayToSource)]
 		public static readonly BindableProperty LoadingStateProperty = LoadingStatePropertyKey.BindableProperty;
 
-		readonly Lazy<PlatformConfigurationRegistry<Image>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Image> _platformConfigurationRegistry;
 
 		/// <summary>Initializes a new instance of the Image class.</summary>
 		public Image()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Image>>(() => new PlatformConfigurationRegistry<Image>(this));
 		}
 
 		/// <summary>Gets or sets the scaling mode for the image. This is a bindable property.</summary>
@@ -232,7 +231,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Image> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Image>(this)).On<T>();
 		}
 
 		bool IImageController.GetLoadAsAnimation() =>

@@ -1,5 +1,6 @@
 #nullable disable
-using System.Collections;
+using System;
+using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls
 {
@@ -96,7 +97,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				foreach (var child in rootController.LogicalChildren)
+				foreach (var child in new LogicalChildren(rootController))
 				{
 					UncheckMatchingDescendants(child, radioButton.GroupName, radioButton);
 				}
@@ -108,7 +109,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				foreach (var child in parentController.LogicalChildren)
+				foreach (var child in new LogicalChildren(parentController))
 				{
 					if (child is RadioButton rb && string.IsNullOrEmpty(rb.GroupName))
 					{
@@ -135,10 +136,39 @@ namespace Microsoft.Maui.Controls
 
 			if (element is IElementController controller)
 			{
-				foreach (var child in controller.LogicalChildren)
+				foreach (var child in new LogicalChildren(controller))
 				{
 					UncheckMatchingDescendants(child, groupName, radioButton);
 				}
+			}
+		}
+
+		readonly struct LogicalChildren(IElementController controller)
+		{
+			public Enumerator GetEnumerator()
+			{
+				var children = controller.LogicalChildren;
+				// Unchecking raises callbacks that can mutate the tree. Keep the list's
+				// fail-fast enumeration, and honor custom logical children collections.
+				return (controller as Element)?.GetLogicalChildrenList(children) is { } list
+					? new Enumerator(list)
+					: new Enumerator(children.GetEnumerator());
+			}
+
+			public struct Enumerator : IDisposable
+			{
+				List<Element>.Enumerator _list;
+				readonly IEnumerator<Element> _other;
+
+				public Enumerator(List<Element> list) => _list = list.GetEnumerator();
+
+				public Enumerator(IEnumerator<Element> other) => _other = other;
+
+				public readonly Element Current => _other is null ? _list.Current : _other.Current;
+
+				public bool MoveNext() => _other is null ? _list.MoveNext() : _other.MoveNext();
+
+				public readonly void Dispose() => _other?.Dispose();
 			}
 		}
 

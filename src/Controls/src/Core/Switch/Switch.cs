@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 	[SwitchHandler]
 #else
-	[ElementHandler(typeof(SwitchHandler))]
+	[ElementHandler<SwitchHandler>]
 #endif
 	public partial class Switch : View, IElementConfiguration<Switch>, ISwitch
 	{
@@ -114,14 +114,13 @@ namespace Microsoft.Maui.Controls
 			set { SetValue((BindableProperty<Color>)ThumbColorProperty, value); }
 		}
 
-		readonly Lazy<PlatformConfigurationRegistry<Switch>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Switch> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Switch"/> class.
 		/// </summary>
 		public Switch()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Switch>>(() => new PlatformConfigurationRegistry<Switch>(this));
 		}
 
 		/// <summary>
@@ -152,10 +151,10 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Switch> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Switch>(this)).On<T>();
 		}
 
-		// TODO This should get moved to a remapped mapper
+		// Not in the mapper: custom handlers that don't use SwitchHandler.Mapper also need this update.
 		protected override void OnPropertyChanged([CallerMemberName] string propertyName = null)
 		{
 			base.OnPropertyChanged(propertyName);

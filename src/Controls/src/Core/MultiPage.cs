@@ -123,7 +123,9 @@ namespace Microsoft.Maui.Controls
 
 		protected abstract T CreateDefault(object item);
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (CurrentPage != null)
 			{
@@ -132,7 +134,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		protected override void OnChildAdded(Element child)

@@ -192,6 +192,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MultiBindingRefreshesAfterAReentrantSlimSourceUpdate()
+		{
+			var person = new Person { First = "Ann", Last = "Lee" };
+			var label = new Label { BindingContext = person };
+			label.SetBinding(Label.TextProperty, new MultiBinding
+			{
+				Converter = new JoinConverter(),
+				Bindings = { FirstOf(BindingMode.OneWay), LastOf(BindingMode.OneWay) },
+			});
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Text) && label.Text == "Ann Li")
+					person.Last = "Lin";
+			};
+
+			person.Last = "Li";
+
+			Assert.Equal("Ann Lin", label.Text);
+		}
+
+		[Fact]
 		public void TwoWayMultiBindingWritesTheConvertedValuesBack()
 		{
 			var person = new Person { First = "Ann", Last = "Lee" };

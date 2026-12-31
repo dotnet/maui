@@ -785,22 +785,29 @@ namespace Microsoft.Maui.Controls.Xaml
 			if (exception != null)
 				return false;
 
-			var addMethod = collection.GetType().GetRuntimeMethods().First(mi => mi.Name == "Add" && mi.GetParameters().Length == 1);
-			if (addMethod == null)
-				return false;
+			var collectionType = collection.GetType();
+			var (addMethod, parameterType) = collectionType.IsCollectible
+				? FindAddMethod(collectionType)
+				: RuntimeXamlReflectionCache.Current.CollectionAddMethods.GetOrAdd(collectionType, static type => FindAddMethod(type));
 
 			if (serviceProvider?.GetService<IProvideValueTarget>() is XamlValueTargetProvider valueTargetProvider)
 				valueTargetProvider.TargetProperty = targetProperty;
 
 			try
 			{
-				addMethod.Invoke(collection, new[] { value.ConvertTo(addMethod.GetParameters()[0].ParameterType, (Func<TypeConverter>)null, serviceProvider, out exception) });
+				addMethod.Invoke(collection, new[] { value.ConvertTo(parameterType, (Func<TypeConverter>)null, serviceProvider, out exception) });
 			}
 			catch (Exception e)
 			{
 				exception = e;
 			}
 			return exception == null;
+
+			static (MethodInfo Method, Type ParameterType) FindAddMethod(Type type)
+			{
+				var method = type.GetRuntimeMethods().First(static mi => mi.Name == "Add" && mi.GetParameters().Length == 1);
+				return (method, method.GetParameters()[0].ParameterType);
+			}
 		}
 
 		static bool TryAddToResourceDictionary(ResourceDictionary resourceDictionary, object value, string xKey, IXmlLineInfo lineInfo, out Exception exception)

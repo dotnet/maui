@@ -140,32 +140,23 @@ namespace Microsoft.Maui.Devices
 			}
 		}
 
-		// a cache so that events aren't fired unnecessarily
-		// this is mainly an issue on Android, but we can stiil do this everywhere
-		static double currentLevel;
-		static BatteryPowerSource currentSource;
-		static BatteryState currentState;
-
-		void SetCurrent()
-		{
-			currentLevel = ChargeLevel;
-			currentSource = PowerSource;
-			currentState = State;
-		}
-
-		void OnBatteryInfoChanged(double level, BatteryState state, BatteryPowerSource source)
-			=> OnBatteryInfoChanged(new BatteryInfoChangedEventArgs(level, state, source));
+		// A cache so that events aren't fired unnecessarily.
+		double currentLevel;
+		BatteryPowerSource currentSource;
+		BatteryState currentState;
 
 		void OnBatteryInfoChanged()
 			=> OnBatteryInfoChanged(ChargeLevel, State, PowerSource);
 
-		void OnBatteryInfoChanged(BatteryInfoChangedEventArgs e)
+		void OnBatteryInfoChanged(double level, BatteryState state, BatteryPowerSource source)
 		{
-			if (currentLevel != e.ChargeLevel || currentSource != e.PowerSource || currentState != e.State)
-			{
-				SetCurrent();
-				BatteryInfoChangedInternal?.Invoke(null, e);
-			}
+			if (currentLevel == level && currentSource == source && currentState == state)
+				return;
+
+			currentLevel = level;
+			currentSource = source;
+			currentState = state;
+			BatteryInfoChangedInternal?.Invoke(null, new BatteryInfoChangedEventArgs(level, state, source));
 		}
 
 		void OnEnergySaverChanged()

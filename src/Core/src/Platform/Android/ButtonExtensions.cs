@@ -1,13 +1,15 @@
-﻿using Android.Widget;
+﻿using System.Runtime.CompilerServices;
+using Android.Graphics.Drawables;
+using Android.Widget;
 using Google.Android.Material.Button;
 using Microsoft.Maui.Graphics;
-using AColor = Android.Graphics.Color;
-using R = Android.Resource;
 
 namespace Microsoft.Maui.Platform
 {
 	public static class ButtonExtensions
 	{
+		static readonly ConditionalWeakTable<MaterialButton, Drawable> s_perCornerBackgrounds = new();
+
 		public static void UpdateBackground(this MaterialButton platformView, IButton button) =>
 			platformView.UpdateButtonBackground(button);
 
@@ -54,38 +56,52 @@ namespace Microsoft.Maui.Platform
 
 				platformView.StrokeWidth = width;
 
-				platformView.CornerRadius = radius;
+				if (radius.IsUniform)
+				{
+					if (s_perCornerBackgrounds.TryGetValue(platformView, out var shapedBackground))
+					{
+						s_perCornerBackgrounds.Remove(platformView);
+
+						// The scalar setter can skip a write when its cached value already matches.
+						// Only update the shape if Material still owns the background we shaped.
+						if (platformView.CornerRadius == radius.TopLeft && ReferenceEquals(platformView.Background, shapedBackground))
+						{
+							platformView.ShapeAppearanceModel = platformView.ShapeAppearanceModel
+								.ToBuilder().SetAllCornerSizes(radius.TopLeft).Build();
+						}
+					}
+
+					platformView.CornerRadius = radius.TopLeft;
+				}
+				else
+				{
+					platformView.ShapeAppearanceModel = radius.ApplyTo(platformView.ShapeAppearanceModel);
+					if (platformView.Background is { } background)
+						s_perCornerBackgrounds.AddOrUpdate(platformView, background);
+				}
 			}
 		}
 
-		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button)
+		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button) =>
+			platformView.UpdateButtonBackground(button, button.Background);
+
+		internal static void UpdateButtonBackground(this MaterialButton platformView, IButton button, Paint? background)
 		{
 			platformView.UpdateMauiRippleDrawableBackground(
-				button.Background,
+				background,
 				button,
-				() =>
-				{
-					// Copy the tints from a temporary button.
-					// TODO: optimize this to avoid creating a new button every time.
-
-					var context = platformView.Context!;
-					using var btn = new MaterialButton(context);
-					var defaultTintList = btn.BackgroundTintList;
-					var defaultColor = defaultTintList?.GetColorForState([R.Attribute.StateEnabled], AColor.Black);
-
-					return defaultColor ?? AColor.Black;
-				},
-				() =>
+				static view => PlatformInterop.GetMaterialButtonDefaultBackgroundColor(view),
+				static view =>
 				{
 					// If some theme or user value has been set, we can override the default, white
 					// ripple color using this button property.
-					return platformView.RippleColor;
+					return view.RippleColor;
 				},
-				() =>
+				static view =>
 				{
 					// We have a background, so we need to null out the tint list to avoid the tint
 					// overriding the background.
-					platformView.BackgroundTintList = null;
+					view.BackgroundTintList = null;
 				});
 		}
 

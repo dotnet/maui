@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.Page"/> that manages the navigation and user-experience of a stack of other pages.</summary>
 #if WINDOWS || ANDROID || IOS || MACCATALYST || TIZEN
-	[ElementHandler(typeof(NavigationViewHandler))]
+	[ElementHandler<NavigationViewHandler>]
 #endif
 	public partial class NavigationPage : Page, IPageContainer<Page>, IBarElement, IElementConfiguration<NavigationPage>, IStackNavigationView, IToolbarElement
 	{
@@ -115,7 +115,6 @@ namespace Microsoft.Maui.Controls
 		internal NavigationPage(bool setforMaui, Page root = null)
 		{
 			_setForMaui = setforMaui;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<NavigationPage>>(() => new PlatformConfigurationRegistry<NavigationPage>(this));
 
 			if (setforMaui)
 				Navigation = new MauiNavigationImpl(this);
@@ -477,7 +476,9 @@ namespace Microsoft.Maui.Controls
 			bindable.SetValue((BindableProperty<Color>)IconColorProperty, value);
 		}
 
-		protected override bool OnBackButtonPressed()
+		private protected override Func<bool> CreatePageOnBackButtonPressed() => base.OnBackButtonPressed;
+
+		private protected override bool OnFrameworkBackButtonPressed()
 		{
 			if (CurrentPage.SendBackButtonPressed())
 				return true;
@@ -488,7 +489,7 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			return base.OnBackButtonPressed();
+			return base.OnFrameworkBackButtonPressed();
 		}
 
 		void SendNavigated(Page previousPage, NavigationType navigationType)
@@ -535,12 +536,12 @@ namespace Microsoft.Maui.Controls
 			});
 		}
 
-		readonly Lazy<PlatformConfigurationRegistry<NavigationPage>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<NavigationPage> _platformConfigurationRegistry;
 
 		/// <inheritdoc/>
 		public new IPlatformElementConfiguration<T, NavigationPage> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<NavigationPage>(this)).On<T>();
 		}
 
 		// If the user is making overlapping navigation requests this is used to fire once all navigation 
@@ -952,7 +953,7 @@ namespace Microsoft.Maui.Controls
 						// InsertPageBefore changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 
 			protected async override Task<Page> OnPopAsync(bool animated)
@@ -1098,7 +1099,7 @@ namespace Microsoft.Maui.Controls
 						// RemovePage changes the stack depth without triggering SendNavigated,
 						// so refresh the predictive back callback here.
 						(Owner.Window as Window)?.NotifyNavigationStateChanged();
-					}).FireAndForget();
+					}).FireAndForget(Owner.Handler);
 			}
 		}
 	}

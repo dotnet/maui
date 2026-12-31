@@ -355,10 +355,16 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			// A custom IInputBorder draws the background itself, clipped to the border.
+			if (platformView.UpdateInputBorder(datePicker))
+			{
+				return;
+			}
+
 			if (datePicker.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider)
+				platformView.UpdateInputBackgroundImageSourceAsync(image.ImageSource, provider)
 					.FireAndForget(handler);
 			}
 			else if (datePicker.Background.IsNullOrEmpty())
