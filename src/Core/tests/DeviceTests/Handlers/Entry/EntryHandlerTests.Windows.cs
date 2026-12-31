@@ -57,7 +57,8 @@ namespace Microsoft.Maui.DeviceTests
 			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
 			handler.UpdateValue(nameof(IInputBorder.CornerRadius));
 			Assert.NotSame(originalBrush, resources[NativeStrokeKey]);
-			Assert.True(resources.TryGetValue(UnsetStrokeKey, out _));
+			Assert.Contains(UnsetStrokeKey, resources.Keys);
+			Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<SolidColorBrush>(resources[UnsetStrokeKey]).Color);
 			Assert.Equal(new UI.Xaml.Thickness(4), Assert.IsType<UI.Xaml.Thickness>(resources[NativeThicknessKey]));
 			Assert.Equal(new UI.Xaml.CornerRadius(8), native.CornerRadius);
 
@@ -72,7 +73,7 @@ namespace Microsoft.Maui.DeviceTests
 			void AssertNativeBorder()
 			{
 				Assert.Same(originalBrush, resources[NativeStrokeKey]);
-				Assert.False(resources.TryGetValue(UnsetStrokeKey, out _));
+				Assert.DoesNotContain(UnsetStrokeKey, resources.Keys);
 				Assert.Equal(new UI.Xaml.Thickness(1, 2, 3, 4), Assert.IsType<UI.Xaml.Thickness>(resources[NativeThicknessKey]));
 				Assert.Equal(new UI.Xaml.CornerRadius(2, 3, 4, 5), native.CornerRadius);
 			}

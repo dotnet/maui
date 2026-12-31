@@ -136,11 +136,15 @@ namespace Microsoft.Maui.Platform
 		static KeyValuePair<string, object>[] Capture(this UI.Xaml.ResourceDictionary resources, string[] keys)
 		{
 			var values = new KeyValuePair<string, object>[keys.Length];
+			// Lookups can resolve theme resources that aren't local overrides.
+			var localKeys = resources.Keys;
 
 			for (int i = 0; i < keys.Length; i++)
 			{
 				var key = keys[i];
-				values[i] = new(key, resources.TryGetValue(key, out var value) && value is not null ? value : DependencyProperty.UnsetValue);
+				values[i] = new(key, localKeys.Contains(key) && resources.TryGetValue(key, out var value) && value is not null
+					? value
+					: DependencyProperty.UnsetValue);
 			}
 
 			return values;
