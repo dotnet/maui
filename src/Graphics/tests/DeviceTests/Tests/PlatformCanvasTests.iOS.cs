@@ -30,6 +30,31 @@ public class PlatformCanvasTests
 	}
 
 	[Fact]
+	public void PictureResetRestoresCallerTextColor()
+	{
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		var actual = new byte[40 * 30 * 4];
+		var expected = new byte[actual.Length];
+		using var context = new CGBitmapContext(actual, 40, 30, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var expectedContext = new CGBitmapContext(expected, 40, 30, 8, 160, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var canvas = new PlatformCanvas(() => colorSpace) { Context = context, FontColor = Colors.Red };
+		using var expectedCanvas = new PlatformCanvas(() => colorSpace) { Context = expectedContext, FontColor = Colors.Red };
+		using var recording = new PictureCanvas(0, 0, 40, 30);
+		recording.FontColor = Colors.Blue;
+		recording.ResetState();
+		recording.DrawString("M", 2, 18, HorizontalAlignment.Left);
+		recording.FontColor = Colors.Blue;
+
+		recording.Picture.Draw(canvas);
+		canvas.DrawString("M", 20, 18, HorizontalAlignment.Left);
+
+		expectedCanvas.DrawString("M", 2, 18, HorizontalAlignment.Left);
+		expectedCanvas.DrawString("M", 20, 18, HorizontalAlignment.Left);
+		Assert.Contains(expected, value => value > 0);
+		Assert.Equal(expected, actual);
+	}
+
+	[Fact]
 	public void ReplacingContextUnwindsOnlyTheOutgoingCanvasSaves()
 	{
 		using var colorSpace = CGColorSpace.CreateDeviceRGB();

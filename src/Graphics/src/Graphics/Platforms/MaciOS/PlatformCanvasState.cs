@@ -4,6 +4,8 @@ namespace Microsoft.Maui.Graphics.Platform
 	{
 		private bool _shadowed;
 
+		internal Color FontColor { get; set; } = Colors.Black;
+
 		public PlatformCanvasState() : base()
 		{
 		}
@@ -11,6 +13,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public PlatformCanvasState(PlatformCanvasState prototype) : base(prototype)
 		{
 			_shadowed = prototype._shadowed;
+			FontColor = prototype.FontColor;
 		}
 
 		public bool Shadowed

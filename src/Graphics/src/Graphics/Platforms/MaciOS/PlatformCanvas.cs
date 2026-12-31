@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Graphics.Platform
 		private CGContext _context;
 		private readonly Func<CGColorSpace> _getColorspace;
 
-		private Color _fontColor = Colors.Black;
 		private IFont _font;
 		private float _fontSize = 10f;
 		private CGGradient _gradient;
@@ -141,7 +140,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override Color FontColor
 		{
-			set => _fontColor = value ?? Colors.Black;
+			set => CurrentState.FontColor = value ?? Colors.Black;
 		}
 
 		public override IFont Font
@@ -1028,7 +1027,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private void DrawString(string value, float x, float y)
 		{
 			using var font = _font?.ToCTFont(_fontSize) ?? FontExtensions.GetDefaultCTFont(_fontSize);
-			var attributes = new CTStringAttributes { Font = font, ForegroundColor = _fontColor.AsCGColor() };
+			var attributes = new CTStringAttributes { Font = font, ForegroundColor = CurrentState.FontColor.AsCGColor() };
 			using var attributedString = new NSAttributedString(value, attributes);
 			using var textLine = new CTLine(attributedString);
 			_context.TextMatrix = new CGAffineTransform(1, 0, 0, -1, x, y);
@@ -1074,7 +1073,7 @@ namespace Microsoft.Maui.Graphics.Platform
 #endif
 
 			_context.SaveState();
-			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, _fontColor, 0, 0);
+			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, CurrentState.FontColor, 0, 0);
 			_context.RestoreState();
 			path.Dispose();
 		}
@@ -1082,7 +1081,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
 		{
 			var rect = new CGRect(x, y, width, height);
-			DrawAttributedText(_context, value, rect, _font, _fontSize, _fontColor);
+			DrawAttributedText(_context, value, rect, _font, _fontSize, CurrentState.FontColor);
 		}
 
 		private void DrawStringInPlatformPath(
@@ -1344,7 +1343,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			base.ResetState();
 
 			ClearFillPaint();
-			_fontColor = Colors.Black;
 		}
 
 		public override bool RestoreState()
