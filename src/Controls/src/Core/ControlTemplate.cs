@@ -25,9 +25,5 @@ namespace Microsoft.Maui.Controls
 		public ControlTemplate(Func<object> createTemplate) : base(createTemplate)
 		{
 		}
-
-		/// <summary>Gets or sets the type of the control that this template targets.</summary>
-		[System.ComponentModel.TypeConverter(typeof(TypeTypeConverter))]
-		public Type TargetType { get; set; }
 	}
 }
