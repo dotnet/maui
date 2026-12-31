@@ -278,20 +278,13 @@ namespace Microsoft.Maui.Handlers
 				nativeCookies = new();
 				foreach (var header in headers)
 				{
-					try
+					if (WebViewCookieHeader.Parse(uri, header) is { } cookie)
 					{
-						// Parse one record at a time: a single container would collapse
-						// native cookies whose names differ only by case.
-						var parser = new CookieContainer(1, 1, int.MaxValue);
-						parser.SetCookies(uri, header);
-						foreach (Cookie cookie in parser.GetCookies(uri))
-							nativeCookies.Add(cookie);
+						nativeCookies.Add(cookie);
+						continue;
 					}
-					catch (CookieException)
-					{
-						completeSnapshot = false;
-						store.LogRejectedCookie();
-					}
+					completeSnapshot = false;
+					store.LogRejectedCookie();
 				}
 			}
 

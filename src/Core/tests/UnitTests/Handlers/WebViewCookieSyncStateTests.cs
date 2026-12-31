@@ -183,6 +183,21 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
+		public void AndroidCookieHeaderPreservesCommaInPathAndFollowingAttributes()
+		{
+			var uri = new Uri("https://example.com/account,settings/profile");
+			var cookie = WebViewCookieHeader.Parse(uri, "token=website; Expires=Wed, 09 Jun 2038 10:18:14 GMT; Path=/account,settings; Secure; HttpOnly");
+
+			Assert.NotNull(cookie);
+			Assert.Equal("token", cookie.Name);
+			Assert.Equal("website", cookie.Value);
+			Assert.Equal("/account,settings", cookie.Path);
+			Assert.True(cookie.Secure);
+			Assert.True(cookie.HttpOnly);
+			Assert.Equal(2038, cookie.Expires.Year);
+		}
+
+		[Fact]
 		public void CaseVariantDoesNotOverwriteTheManagedCookie()
 		{
 			var uri = new Uri("https://example.com/");
