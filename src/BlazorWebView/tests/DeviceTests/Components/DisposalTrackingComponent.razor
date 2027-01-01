@@ -1,0 +1,13 @@
+@implements IDisposable
+
+<div id="controlDiv">Rendered</div>
+
+@code {
+	[Parameter, EditorRequired]
+	public TaskCompletionSource Disposed { get; set; }
+
+	public void Dispose()
+	{
+		Disposed.TrySetResult();
+	}
+}
