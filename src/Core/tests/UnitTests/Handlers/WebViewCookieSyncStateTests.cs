@@ -200,17 +200,19 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.True(Assert.Single(jar.GetCookies(uri)).HttpOnly);
 		}
 
-		[Fact]
-		public void AndroidCookieHeaderPreservesCommaInPathAndFollowingAttributes()
+		[Theory]
+		[InlineData("example.com")]
+		[InlineData(".example.com")]
+		public void AndroidCookieHeaderPreservesCommaInPathAndNativeDomainScope(string domain)
 		{
 			var uri = new Uri("https://example.com/account,settings/profile");
-			var cookie = WebViewCookieHeader.Parse(uri, "token=website; Expires=Wed, 09 Jun 2038 10:18:14 GMT; Path=/account,settings; Secure; HttpOnly; Domain=example.com");
+			var cookie = WebViewCookieHeader.Parse(uri, $"token=website; Expires=Wed, 09 Jun 2038 10:18:14 GMT; Path=/account,settings; Secure; HttpOnly; Domain={domain}");
 
 			Assert.NotNull(cookie);
 			Assert.Equal("token", cookie.Name);
 			Assert.Equal("website", cookie.Value);
 			Assert.Equal("/account,settings", cookie.Path);
-			Assert.Equal(".example.com", cookie.Domain);
+			Assert.Equal(domain, cookie.Domain);
 			Assert.True(cookie.Secure);
 			Assert.True(cookie.HttpOnly);
 			Assert.Equal(2038, cookie.Expires.Year);

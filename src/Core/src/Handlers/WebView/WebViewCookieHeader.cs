@@ -35,7 +35,6 @@ namespace Microsoft.Maui.Handlers
 			var path = ReadOnlySpan<char>.Empty;
 			var attributes = header.AsSpan();
 			var record = header;
-			bool hasDomain = false;
 			int separator;
 			while ((separator = attributes.IndexOf(';')) >= 0)
 			{
@@ -47,8 +46,6 @@ namespace Microsoft.Maui.Handlers
 					continue;
 
 				var name = attribute[..equals].TrimEnd();
-				if (name.Equals("Domain", StringComparison.OrdinalIgnoreCase))
-					hasDomain = true;
 				if (!name.Equals("Path", StringComparison.OrdinalIgnoreCase))
 					continue;
 				var value = attribute[(equals + 1)..].Trim();
@@ -77,8 +74,7 @@ namespace Microsoft.Maui.Handlers
 			var cookie = cookies[0];
 			if (!path.IsEmpty)
 				cookie.Path = path.ToString();
-			if (hasDomain && Uri.CheckHostName(cookie.Domain) == UriHostNameType.Dns && cookie.Domain[0] != '.')
-				cookie.Domain = "." + cookie.Domain;
+			// Chromium serializes both scopes with Domain; only domain cookies have a leading dot.
 			return cookie;
 		}
 	}

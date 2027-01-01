@@ -34,6 +34,7 @@ public partial class WebViewHandlerTests
 					Assert.True(imported.HttpOnly);
 					Assert.True(imported.Secure);
 					Assert.Null(view.Cookies.GetCookies(new Uri("http://example.invalid/account/profile"))[name]);
+					Assert.Null(view.Cookies.GetCookies(new Uri("https://child.example.invalid/account/profile"))[name]);
 					imported.Expired = true;
 					handler.NavigatingCanceled(uri.AbsoluteUri);
 					Assert.DoesNotContain(name + "=website", store.GetCookie(uri.AbsoluteUri) ?? "", StringComparison.Ordinal);
