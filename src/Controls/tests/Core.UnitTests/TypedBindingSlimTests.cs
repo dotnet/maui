@@ -507,6 +507,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ConvertedGetterExceptionAppliesDefaultWhenCompatibilitySwitchIsEnabled()
+		{
+			const string switchName = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, true);
+			try
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, new OneWayBindingSlim<Source, string>(
+					static source => (source.Value < 0 ? throw new NullReferenceException("getter failed") : source.Value).ToString(),
+					0, null));
+				label.BindingContext = new Source { Value = 3 };
+				Assert.Equal("3", label.Text);
+
+				label.BindingContext = new Source { Value = -1 };
+				Assert.Equal(Label.TextProperty.DefaultValue, label.Text);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact]
 		public void CoercedPropertyIsCoerced()
 		{
 			var property = BindableProperty<int>.Create("Coerced", typeof(Target), coerceValue: static (_, value) => Math.Min(value, 10));

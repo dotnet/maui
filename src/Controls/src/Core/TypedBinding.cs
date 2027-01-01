@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Internals
 	{
 		internal const string SwallowCompiledBindingExceptionsSwitch = "Microsoft.Maui.Controls.SwallowCompiledBindingExceptions";
 
-		private protected static bool SwallowCompiledBindingExceptions =>
+		internal static bool SwallowCompiledBindingExceptions =>
 			AppContext.TryGetSwitch(SwallowCompiledBindingExceptionsSwitch, out var enabled) && enabled;
 
 		IValueConverter _converter;
