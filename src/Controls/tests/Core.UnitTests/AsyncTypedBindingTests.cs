@@ -264,6 +264,23 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public async Task PendingCompletionRejectedByDispatcherDoesNotUpdateTarget()
+	{
+		var completion = new TaskCompletionSource<string>();
+		var rejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var binding = new TypedBinding<Model, string>(asyncGetter: (_, _) => completion.Task, 0, null) { FallbackValue = "pending" };
+		var target = new MockBindable { BindingContext = new Model() };
+		target.SetBinding(ValueProperty, binding);
+		_dispatcher.Reject = rejected.SetResult;
+
+		completion.SetResult("ready");
+		await rejected.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+		Assert.Equal("pending", target.GetValue(ValueProperty));
+		Assert.Equal(0, _dispatcher.PendingCount);
+	}
+
+	[Fact]
 	public async Task QueuedCompletionCannotResurrectAnUnappliedBinding()
 	{
 		var task = new TaskCompletionSource<string>();
@@ -1497,7 +1514,18 @@ public class AsyncTypedBindingTests : IDisposable
 		public int PendingCount => _queue.Count;
 		public IDispatcher GetForCurrentThread() => this;
 		public bool IsDispatchRequired { get; set; } = true;
-		public bool Dispatch(Action action) { _queue.Enqueue(action); _delivery.Release(); return true; }
+		public Action Reject { get; set; }
+		public bool Dispatch(Action action)
+		{
+			if (Reject is { } reject)
+			{
+				reject();
+				return false;
+			}
+			_queue.Enqueue(action);
+			_delivery.Release();
+			return true;
+		}
 		public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
 		public async Task WaitForDelivery() => Assert.True(await _delivery.WaitAsync(TimeSpan.FromSeconds(10)));

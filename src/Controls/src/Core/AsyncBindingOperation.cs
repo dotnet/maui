@@ -2,6 +2,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Internals;
@@ -104,7 +105,11 @@ internal sealed class AsyncBindingOperation<T>
 			if (!_dispatcher.IsDispatchRequired)
 				Deliver();
 			else if (!_dispatcher.Dispatch(Deliver))
-				throw new InvalidOperationException("The dispatcher rejected an asynchronous binding update.");
+			{
+				lock (_gate)
+					_delivery = null;
+				MauiLogger<AsyncBindingOperation<T>>.Log(LogLevel.Warning, "The dispatcher rejected an asynchronous binding update.");
+			}
 		}
 		catch
 		{
