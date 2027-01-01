@@ -81,6 +81,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public async Task AppearanceChangeWithDisposedTopTabsDoesNotThrow()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage { Title = "First" };
+			var section = new ShellSection
+			{
+				Items =
+				{
+					new ShellContent { Title = "First", Content = firstPage },
+					new ShellContent { Title = "Second", Content = new ContentPage { Title = "Second" } }
+				}
+			};
+			var shell = await CreateShellAsync(shell =>
+			{
+				// A non-null appearance routes through SetAppearance, matching the theme-change crash.
+				Shell.SetTitleColor(shell, Colors.Red);
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => section.Handler is ShellSectionHandler { ContentTabLayout: not null });
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var tabLayoutField = typeof(ShellSectionHandler).GetField("_contentTabLayout",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				Assert.NotNull(tabLayoutField);
+				var liveTabLayout = sectionHandler.ContentTabLayout;
+
+				// Dispose a stand-in rather than the attached TabLayout so handler cleanup still sees a live view.
+				var staleTabLayout = new Google.Android.Material.Tabs.TabLayout(liveTabLayout.Context);
+				staleTabLayout.Dispose();
+				Assert.Equal(IntPtr.Zero, staleTabLayout.Handle);
+
+				tabLayoutField.SetValue(sectionHandler, staleTabLayout);
+				try
+				{
+					((IShellController)shell).AppearanceChanged(firstPage, false);
+				}
+				finally
+				{
+					tabLayoutField.SetValue(sectionHandler, liveTabLayout);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReattachingTopTabsPreservesShellBackgroundBrush()
 		{
 			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
