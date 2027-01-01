@@ -10,23 +10,21 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// The backing store for the <see cref="ICommandElement.Command" /> bindable property.
 		/// </summary>
-		[BindableProperty<ICommand>]
 		public static readonly BindableProperty CommandProperty;
 
 		/// <summary>
 		/// The backing store for the <see cref="ICommandElement.CommandParameter" /> bindable property.
 		/// </summary>
-		[BindableProperty<object>]
 		public static readonly BindableProperty CommandParameterProperty;
 
 		static ButtonElement()
 		{
-			CommandParameterProperty = BindableProperty<object>.CreateCompatible(
-				nameof(IButtonElement.CommandParameter), typeof(IButtonElement), null,
+			CommandParameterProperty = BindableProperty.Create(
+				nameof(IButtonElement.CommandParameter), typeof(object), typeof(IButtonElement), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
-			CommandProperty = BindableProperty<ICommand>.CreateCompatible(
-				nameof(IButtonElement.Command), typeof(IButtonElement), null,
+			CommandProperty = BindableProperty.Create(
+				nameof(IButtonElement.Command), typeof(ICommand), typeof(IButtonElement), null,
 				propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 			// Register dependency: Command depends on CommandParameter for CanExecute evaluation
@@ -47,7 +45,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="ButtonElementManager">The button element implementation to trigger the commands and events on.</param>
 		public static void ElementClicked(VisualElement visualElement, IButtonElement ButtonElementManager)
 		{
-			if (visualElement.IsEnabled == true && FlyoutBase.GetMenu(visualElement) == null)
+			if (visualElement.IsEnabled == true)
 			{
 				ButtonElementManager.Command?.Execute(ButtonElementManager.CommandParameter);
 				ButtonElementManager.PropagateUpClicked();

@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiTextField;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatEditText;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBox;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -39,18 +39,15 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IEntry.Text)] = MapText,
 			[nameof(IEntry.TextColor)] = MapTextColor,
 			[nameof(IEntry.CursorPosition)] = MapCursorPosition,
-			[nameof(IEntry.SelectionLength)] = MapSelectionLength,
-			[nameof(IInputBorder.Stroke)] = MapStroke,
-			[nameof(IInputBorder.StrokeThickness)] = MapStrokeThickness,
-			[nameof(IInputBorder.CornerRadius)] = MapCornerRadius,
-		}.WithFrameworkMappingsSealed();
+			[nameof(IEntry.SelectionLength)] = MapSelectionLength
+		};
 
-		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new CommandMapper<IEntry, IEntryHandler>(ViewCommandMapper)
+		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IEntry.Focus)] = MapFocus
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public EntryHandler() : this(Mapper)
 		{
@@ -69,29 +66,5 @@ namespace Microsoft.Maui.Handlers
 		IEntry IEntryHandler.VirtualView => VirtualView;
 
 		PlatformView IEntryHandler.PlatformView => PlatformView;
-
-		/// <summary>
-		/// Maps the abstract <see cref="IInputBorder.Stroke"/> property to the platform-specific implementations.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
-		public static void MapStroke(IEntryHandler handler, IEntry entry) =>
-			InputBorderMapping.MapStroke(handler, entry);
-
-		/// <summary>
-		/// Maps the abstract <see cref="IInputBorder.StrokeThickness"/> property to the platform-specific implementations.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
-		public static void MapStrokeThickness(IEntryHandler handler, IEntry entry) =>
-			InputBorderMapping.MapStrokeThickness(handler, entry);
-
-		/// <summary>
-		/// Maps the abstract <see cref="IInputBorder.CornerRadius"/> property to the platform-specific implementations.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="entry">The associated <see cref="IEntry"/> instance.</param>
-		public static void MapCornerRadius(IEntryHandler handler, IEntry entry) =>
-			InputBorderMapping.MapCornerRadius(handler, entry);
 	}
 }

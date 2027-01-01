@@ -11,23 +11,10 @@ namespace Microsoft.Maui.Platform
 	{
 		public static void UpdateTransformation(this UIView platformView, IView? view)
 		{
-			if (view is null)
-				return;
+			CALayer? layer = platformView.Layer;
+			CGPoint? originalAnchor = layer?.AnchorPoint;
 
-			if (!TryCreateTransform(view, out var anchorX, out var anchorY, out var transform))
-				return;
-
-			// UIView.Layer surfaces a new managed CALayer wrapper whenever the previous one was
-			// collected, which allocates and uses reflection in the Objective-C runtime bridge on every
-			// arrange. UIView exposes the layer's anchor point and 3D transform directly on iOS 16+.
-			if (Foundation.NSThread.IsMain && (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16)))
-			{
-				platformView.AnchorPoint = new CGPoint(anchorX, anchorY);
-				platformView.Transform3D = transform;
-				return;
-			}
-
-			ApplyTransform(platformView.Layer, anchorX, anchorY, transform);
+			platformView.UpdateTransformation(view, layer, originalAnchor);
 		}
 
 		public static void UpdateTransformation(this UIView platformView, IView? view, CALayer? layer, CGPoint? originalAnchor)
@@ -35,16 +22,8 @@ namespace Microsoft.Maui.Platform
 			if (view == null)
 				return;
 
-			if (TryCreateTransform(view, out var anchorX, out var anchorY, out var transform))
-				ApplyTransform(layer, anchorX, anchorY, transform);
-		}
-
-		static bool TryCreateTransform(IView view, out float anchorX, out float anchorY, out CATransform3D transform)
-		{
-			TransformationDiagnostics.OnRebuilt(view);
-
-			anchorX = (float)view.AnchorX;
-			anchorY = (float)view.AnchorY;
+			var anchorX = (float)view.AnchorX;
+			var anchorY = (float)view.AnchorY;
 			var translationX = (float)view.TranslationX;
 			var translationY = (float)view.TranslationY;
 			var rotationX = (float)view.RotationX;
@@ -53,22 +32,21 @@ namespace Microsoft.Maui.Platform
 			var scale = (float)view.Scale;
 			var scaleX = (float)view.ScaleX * scale;
 			var scaleY = (float)view.ScaleY * scale;
-			var width = (float)view.Frame.Width;
-			var height = (float)view.Frame.Height;
-			var x = (float)view.Frame.X;
-			var y = (float)view.Frame.Y;
+			var size = view.Handler is IPageHandler ? platformView.Bounds.Size.ToSize() : view.Frame.Size;
+			var width = (float)size.Width;
+			var height = (float)size.Height;
 
 			var shouldUpdate =
 				width > 0 &&
 				height > 0 &&
 				view.Parent != null;
 
-			transform = CATransform3D.Identity;
-
 			if (!shouldUpdate)
-				return false;
+				return;
 
 			const double epsilon = 0.001;
+
+			var transform = CATransform3D.Identity;
 
 			// Position is relative to anchor point
 			if (Math.Abs(anchorX - .5) > epsilon)
@@ -95,11 +73,6 @@ namespace Microsoft.Maui.Platform
 			if (Math.Abs(scaleX - 1) > epsilon || Math.Abs(scaleY - 1) > epsilon)
 				transform = transform.Scale(scaleX, scaleY, scale);
 
-			return true;
-		}
-
-		static void ApplyTransform(CALayer? layer, float anchorX, float anchorY, CATransform3D transform)
-		{
 			// TODO: Use the thread var when porting the Device class.
 			if (Foundation.NSThread.IsMain)
 			{
