@@ -19,9 +19,12 @@ namespace Microsoft.Maui.Handlers
 		protected override UIButton CreatePlatformView()
 		{
 			var button = new UIButton(UIButtonType.System);
+			UsesStockConfiguration = true;
 			SetControlPropertiesFromProxy(button);
 			return button;
 		}
+
+		internal bool UsesStockConfiguration { get; private set; }
 
 		readonly ButtonEventProxy _proxy = new ButtonEventProxy();
 		UIControlContentHorizontalAlignment _defaultHorizontalAlignment;
@@ -48,6 +51,11 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(UIButton platformView)
 		{
+			// A derived handler can supply its own configuration after calling CreatePlatformView.
+			UsesStockConfiguration &= platformView.Configuration is null;
+			if (UsesStockConfiguration)
+				platformView.Configuration = ButtonExtensions.CreateDefaultConfiguration();
+
 			_horizontalTextAlignmentSet = _verticalTextAlignmentSet = false;
 			_proxy.Connect(VirtualView, platformView);
 
