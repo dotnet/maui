@@ -30,9 +30,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="SnapPointsAlignment"/>.</summary>
-		[BindableProperty<SnapPointsAlignment>]
 		public static readonly BindableProperty SnapPointsAlignmentProperty =
-			BindableProperty<SnapPointsAlignment>.CreateCompatible(nameof(SnapPointsAlignment), typeof(ItemsLayout),
+			BindableProperty.Create(nameof(SnapPointsAlignment), typeof(SnapPointsAlignment), typeof(ItemsLayout),
 				SnapPointsAlignment.Start);
 
 		/// <summary>
@@ -45,14 +44,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SnapPointsAlignment SnapPointsAlignment
 		{
-			get => GetValue((BindableProperty<SnapPointsAlignment>)SnapPointsAlignmentProperty);
-			set => SetValue((BindableProperty<SnapPointsAlignment>)SnapPointsAlignmentProperty, value);
+			get => (SnapPointsAlignment)GetValue(SnapPointsAlignmentProperty);
+			set => SetValue(SnapPointsAlignmentProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SnapPointsType"/>.</summary>
-		[BindableProperty<SnapPointsType>]
 		public static readonly BindableProperty SnapPointsTypeProperty =
-			BindableProperty<SnapPointsType>.CreateCompatible(nameof(SnapPointsType), typeof(ItemsLayout),
+			BindableProperty.Create(nameof(SnapPointsType), typeof(SnapPointsType), typeof(ItemsLayout),
 				SnapPointsType.None);
 
 		/// <summary>
@@ -65,8 +63,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SnapPointsType SnapPointsType
 		{
-			get => GetValue((BindableProperty<SnapPointsType>)SnapPointsTypeProperty);
-			set => SetValue((BindableProperty<SnapPointsType>)SnapPointsTypeProperty, value);
+			get => (SnapPointsType)GetValue(SnapPointsTypeProperty);
+			set => SetValue(SnapPointsTypeProperty, value);
 		}
 	}
 }
