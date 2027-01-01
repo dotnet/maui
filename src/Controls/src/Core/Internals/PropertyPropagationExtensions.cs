@@ -91,11 +91,15 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 #if IOS || MACCATALYST
-			// Remap when an explicit ancestor is removed so the ProgressBar clears its stale native direction.
-			if (target is ProgressBar { FlowDirection: FlowDirection.MatchParent } progressBar &&
+			// An explicit ancestor can be removed without changing the effective direction.
+			if ((target is ProgressBar
+#if MACCATALYST
+				or DatePicker or TimePicker
+#endif
+				) && target is VisualElement { FlowDirection: FlowDirection.MatchParent } view &&
 				previousDirection == controller.EffectiveFlowDirection)
 			{
-				progressBar.Handler?.UpdateValue(nameof(VisualElement.FlowDirection));
+				view.Handler?.UpdateValue(nameof(VisualElement.FlowDirection));
 			}
 #endif
 		}
