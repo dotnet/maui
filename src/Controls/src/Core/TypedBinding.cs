@@ -821,7 +821,7 @@ namespace Microsoft.Maui.Controls.Internals
 		readonly int _asyncListenerCount;
 		AsyncBindingOperation<TProperty> _pendingValue;
 		AsyncBindingOperation<TProperty> _pendingSetter;
-		AsyncBindingContext.OwnerCleanup _contextCleanup;
+		AsyncBindingOperation<TProperty>.OwnerCleanup _operationCleanup;
 		int _write;
 
 		/// <summary>Creates an asynchronous binding whose getter tracks dependencies across awaits.</summary>
@@ -971,7 +971,7 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			var pending = _pendingValue;
 			_pendingValue = null;
-			if (_contextCleanup is { } cleanup)
+			if (_operationCleanup is { } cleanup)
 				cleanup.Getter = null;
 			if (pending?.Stop() is { } exception && RuntimeFeature.EnableMauiDiagnostics)
 				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while stopping an asynchronous binding: {exception.Message}");
@@ -1252,13 +1252,12 @@ namespace Microsoft.Maui.Controls.Internals
 					suppressBindingWriteBack: binding._asyncSetter != null, pendingWrite: new(binding, version, refresh));
 			});
 			_pendingValue = pending;
+			(_operationCleanup ??= new()).Getter = pending;
 			var startingThread = Environment.CurrentManagedThreadId;
 			var startupChanged = false;
 			if (_contextGetter != null)
 			{
 				pending.Context = new AsyncBindingContext(_asyncListenerCount, () => DispatchContextChange(null), error => DispatchContextChange(error), !oneTime);
-				if (!oneTime)
-					(_contextCleanup ??= new()).Getter = pending.Context;
 			}
 
 			void DispatchContextChange(Exception error)
@@ -1482,7 +1481,7 @@ namespace Microsoft.Maui.Controls.Internals
 		void ClearPendingSetter()
 		{
 			_pendingSetter = null;
-			if (_contextCleanup is { } cleanup)
+			if (_operationCleanup is { } cleanup)
 				cleanup.Setter = null;
 		}
 
@@ -1510,6 +1509,7 @@ namespace Microsoft.Maui.Controls.Internals
 					binding.Apply();
 			});
 			_pendingSetter = pending;
+			(_operationCleanup ??= new()).Setter = pending;
 			if (UsesSourceBindingContext && sourceObject is BindableObject owner)
 			{
 				var projectedSource = new WeakReference<object>(owner.BindingContext);
@@ -1538,7 +1538,6 @@ namespace Microsoft.Maui.Controls.Internals
 						binding.ReportSetterException(error, currentSource, currentTarget, property);
 					}
 				}, observe: true);
-				(_contextCleanup ??= new()).Setter = pending.Context;
 				pending.Context.Listen(owner, nameof(BindableObject.BindingContext));
 			}
 			try

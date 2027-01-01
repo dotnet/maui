@@ -1334,18 +1334,24 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void ContextAndSetterWaitsDoNotRetainBindingOrTarget(bool write)
+	[InlineData("getter")]
+	[InlineData("context")]
+	[InlineData("one-time")]
+	[InlineData("setter")]
+	public void AbandonedBindingsCancelTheirWaitWithoutCompletingTheSharedTask(string kind)
 	{
 		var completion = new TaskCompletionSource<string>();
 		var model = new Model();
-		var (binding, target) = CreateContextOrSetterWait(model, completion.Task, write);
+		var (binding, target, token) = CreatePendingWait(model, completion.Task, kind);
+		Assert.True(token.CanBeCanceled);
+		Assert.False(token.IsCancellationRequested);
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
 		Assert.False(binding.IsAlive);
 		Assert.False(target.IsAlive);
+		Assert.True(token.IsCancellationRequested);
+		Assert.False(completion.Task.IsCompleted);
 		GC.KeepAlive(model);
 		GC.KeepAlive(completion);
 		completion.SetResult("unused");
@@ -1353,20 +1359,31 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	static (WeakReference Binding, WeakReference Target) CreateContextOrSetterWait(Model model, Task<string> task, bool write)
+	static (WeakReference Binding, WeakReference Target, CancellationToken Token) CreatePendingWait(Model model, Task<string> task, string kind)
 	{
-		var binding = write
-			? new TypedBinding<Model, string>(source => (source.Name, true), 0, null, (source, value, token) => task)
-			: new TypedBinding<Model, string>((source, context, token) =>
+		CancellationToken token = default;
+		Task<string> Read(CancellationToken currentToken)
+		{
+			token = currentToken;
+			return task;
+		}
+		var binding = kind switch
+		{
+			"setter" => new TypedBinding<Model, string>(source => (source.Name, true), 0, null, (_, _, ct) => Read(ct)),
+			"getter" => new TypedBinding<Model, string>((_, ct) => Read(ct), 0, null),
+			_ => new TypedBinding<Model, string>((source, context, ct) =>
 			{
 				context.Listen(source, nameof(Model.Name));
-				return task;
-			}, 1, null);
+				return Read(ct);
+			}, 1, null),
+		};
+		if (kind == "one-time")
+			binding.Mode = BindingMode.OneTime;
 		var target = new MockBindable { BindingContext = model };
 		target.SetBinding(ValueProperty, binding);
-		if (write)
+		if (kind == "setter")
 			target.SetValue(ValueProperty, "edit");
-		return (new WeakReference(binding), new WeakReference(target));
+		return (new WeakReference(binding), new WeakReference(target), token);
 	}
 
 	[Fact]

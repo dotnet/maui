@@ -21,53 +21,40 @@ public sealed class AsyncBindingContext
 	readonly object _gate = new();
 	readonly List<(Listener Proxy, INotifyPropertyChanged? Box)> _listeners;
 	readonly Action _notify;
-	readonly Action<Exception> _report;
+	Action? _notifyHandler;
+	Action<Exception>? _report;
 	bool _stopped;
 	bool _detaching;
 	int _accessors;
 
 	internal AsyncBindingContext(int capacity, Action notify, Action<Exception> report, bool observe)
 	{
-		_report = report;
+		_report = observe ? report : null;
+		_notifyHandler = observe ? notify : null;
 		_notify = Notify;
 		_stopped = !observe;
 		_listeners = new(capacity);
-
-		void Notify()
-		{
-			lock (_gate)
-			{
-				if (!_stopped)
-					notify();
-			}
-		}
 	}
 
 	~AsyncBindingContext() => StopOnAbandon();
 
-	void StopOnAbandon()
+	void Notify()
+	{
+		lock (_gate)
+			_notifyHandler?.Invoke();
+	}
+
+	internal void StopOnAbandon()
 	{
 		try
 		{
+			var report = _report;
 			if (Stop() is { } failure)
-				_report(failure);
+				report?.Invoke(failure);
 		}
 		catch
 		{
 			// A finalizer cannot propagate an exception from an event accessor or diagnostics.
-		}
-	}
-
-	// A producer may retain its context indefinitely. Only the binding owns this cleanup object.
-	internal sealed class OwnerCleanup
-	{
-		internal AsyncBindingContext? Getter;
-		internal AsyncBindingContext? Setter;
-
-		~OwnerCleanup()
-		{
-			Getter?.StopOnAbandon();
-			Setter?.StopOnAbandon();
 		}
 	}
 
@@ -83,6 +70,7 @@ public sealed class AsyncBindingContext
 			if (_stopped || source is not INotifyPropertyChanged notifying)
 				return source;
 
+			var report = _report;
 			var listener = new Listener(propertyName);
 			_listeners.Add((listener, notifying is ValueType ? notifying : null));
 			Exception? failure = null;
@@ -106,7 +94,7 @@ public sealed class AsyncBindingContext
 				failure ??= detached;
 			}
 			if (failure is not null)
-				_report(failure);
+				report?.Invoke(failure);
 		}
 		return source;
 	}
@@ -160,6 +148,9 @@ public sealed class AsyncBindingContext
 		lock (_gate)
 		{
 			_stopped = true;
+			// A producer can still hold this context after the binding stops waiting for it.
+			_notifyHandler = null;
+			_report = null;
 			if (_accessors != 0 || _detaching)
 				return null;
 			Exception? failure = null;
