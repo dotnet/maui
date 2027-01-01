@@ -1931,11 +1931,11 @@ static class SetPropertyHelpers
 	internal static bool HasBindingPathAwaitOperand(ExpressionSyntax expression, ITypeSymbol? dataType = null, Compilation? compilation = null)
 		=> !IsLiteralBindingPath(expression) && HasAwaitOperand(expression, dataType: dataType, compilation: compilation);
 
-	// A string binding path treats bracket contents as literal keys. Parenthesizing the path
-	// opts into expression syntax when the index argument itself needs to be evaluated.
+	// A string binding path treats bracket contents as literal keys, including a leading indexer
+	// parsed as a collection expression. Parenthesize the path to evaluate the index argument.
 	static bool IsLiteralBindingPath(ExpressionSyntax expression) => expression switch
 	{
-		IdentifierNameSyntax or MemberBindingExpressionSyntax or ElementBindingExpressionSyntax => true,
+		IdentifierNameSyntax or MemberBindingExpressionSyntax or ElementBindingExpressionSyntax or CollectionExpressionSyntax => true,
 		MemberAccessExpressionSyntax member when member.IsKind(SyntaxKind.SimpleMemberAccessExpression) => IsLiteralBindingPath(member.Expression),
 		ElementAccessExpressionSyntax element => IsLiteralBindingPath(element.Expression),
 		ConditionalAccessExpressionSyntax access => IsLiteralBindingPath(access.Expression) && IsLiteralBindingPath(access.WhenNotNull),

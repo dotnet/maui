@@ -252,6 +252,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{Binding Path=[await approval]}", "ready")]
+	[InlineData("{Binding [await approval].Length}", "5")]
+	public void AwaitInRootIndexerKeyRemainsAStringPath(string expression, string expected)
+	{
+		var model = ModelCode.Replace("public string Name => User.Name;", """
+			public string this[string key] => key == "await approval" ? "ready" : throw new ArgumentException(key);
+			""", StringComparison.Ordinal);
+		var (page, output, _) = Compile(expression, modelCode: model, typed: false);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Theory]
 	[InlineData("{= Messages[await Value]}")]
 	[InlineData("{Binding Path=(Messages[await Value])}")]
 	public void AwaitInIndexerExpressionStillCompiles(string expression)
