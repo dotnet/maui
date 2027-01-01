@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
@@ -86,7 +85,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			return shellSection;
 		}
 
-#pragma warning disable MAUI1201 // This fixture intentionally exercises handwritten handling with attributes.
 		[QueryProperty("DoubleQueryParameter", "DoubleQueryParameter")]
 		[QueryProperty("SomeQueryParameter", "SomeQueryParameter")]
 		[QueryProperty("CancelNavigationOnBackButtonPressed", "CancelNavigationOnBackButtonPressed")]
@@ -140,31 +138,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				else
 					AppliedQueryAttributes.Add(new Dictionary<string, object>(query));
 			}
-
-			void IQueryAttributable.ApplyQueryProperties(IDictionary<string, object> query, IDictionary<string, object> previousQuery)
-			{
-				if (query.TryGetValue(nameof(DoubleQueryParameter), out var number))
-					DoubleQueryParameter = number is null ? 0 : (double)Convert.ChangeType(number, typeof(double), QueryPropertyConversion.GetFormatProvider(query, nameof(DoubleQueryParameter)));
-				else if (previousQuery.ContainsKey(nameof(DoubleQueryParameter)))
-					DoubleQueryParameter = 0;
-
-				if (query.TryGetValue(nameof(SomeQueryParameter), out var text))
-					SomeQueryParameter = QueryPropertyConversion.ConvertToString(query, nameof(SomeQueryParameter), text);
-				else if (previousQuery.ContainsKey(nameof(SomeQueryParameter)))
-					SomeQueryParameter = null;
-
-				if (query.TryGetValue(nameof(CancelNavigationOnBackButtonPressed), out var cancel))
-					CancelNavigationOnBackButtonPressed = QueryPropertyConversion.ConvertToString(query, nameof(CancelNavigationOnBackButtonPressed), cancel);
-				else if (previousQuery.ContainsKey(nameof(CancelNavigationOnBackButtonPressed)))
-					CancelNavigationOnBackButtonPressed = null;
-
-				if (query.TryGetValue(nameof(ComplexObject), out var value))
-					ComplexObject = value is null ? null : Convert.ChangeType(value, typeof(object), QueryPropertyConversion.GetFormatProvider(query, nameof(ComplexObject)));
-				else if (previousQuery.ContainsKey(nameof(ComplexObject)))
-					ComplexObject = null;
-			}
 		}
-#pragma warning restore MAUI1201
 
 		protected ShellItem CreateShellItem(
 			TemplatedPage page = null,
@@ -412,69 +386,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				base.OnNavigated(args);
 				OnNavigatedHandler?.Invoke(args);
 				OnNavigatedCount++;
-
-				TaskCompletionSource<bool> signal;
-				lock (_navigatedHistory)
-				{
-					_navigatedHistory.Add((++_navigatedEventVersion, args));
-					signal = _navigatedSignal;
-					_navigatedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-				}
-
-				signal.TrySetResult(true);
-			}
-
-			static readonly TimeSpan NavigatedTimeout = TimeSpan.FromSeconds(10);
-
-			readonly List<(long Version, ShellNavigatedEventArgs Args)> _navigatedHistory = new List<(long, ShellNavigatedEventArgs)>();
-			long _navigatedEventVersion;
-			TaskCompletionSource<bool> _navigatedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-			public long NavigatedEventVersion
-			{
-				get
-				{
-					lock (_navigatedHistory)
-						return _navigatedEventVersion;
-				}
-			}
-
-			/// <summary>
-			/// Waits for a matching Navigated event recorded after <paramref name="afterVersion"/>.
-			/// Capture the version before navigation so events raised before the wait are not missed.
-			/// </summary>
-			public async Task<ShellNavigatedEventArgs> WaitForNavigatedAsync(long afterVersion, Func<ShellNavigatedEventArgs, bool> match, TimeSpan? timeout = null)
-			{
-				using var cts = new CancellationTokenSource(timeout ?? NavigatedTimeout);
-
-				while (true)
-				{
-					Task signal;
-					lock (_navigatedHistory)
-					{
-						var found = _navigatedHistory.LastOrDefault(e => e.Version > afterVersion && match(e.Args)).Args;
-						if (found is not null)
-							return found;
-
-						signal = _navigatedSignal.Task;
-					}
-
-					try
-					{
-						await signal.WaitAsync(cts.Token);
-					}
-					catch (OperationCanceledException)
-					{
-						string history;
-						lock (_navigatedHistory)
-						{
-							history = string.Join(", ", _navigatedHistory.Select(e =>
-								$"#{e.Version} {e.Args.Source} {e.Args.Previous?.Location}->{e.Args.Current?.Location}"));
-						}
-
-						throw new XunitException($"Timed out waiting for a matching Navigated event after #{afterVersion}. History: [{history}]");
-					}
-				}
 			}
 
 			protected override void OnNavigating(ShellNavigatingEventArgs args)
@@ -484,27 +395,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				OnNavigatingCount++;
 			}
 
-			public async Task TestNavigationArgs(ShellNavigationSource source, string from, string to, long afterVersion)
+			public async Task TestNavigationArgs(ShellNavigationSource source, string from, string to)
 			{
-				TestNavigatingArgs(source, from, to);
-				await TestNavigatedArgs(source, from, to, afterVersion);
+				await TestNavigatingArgs(source, from, to);
+				await TestNavigatedArgs(source, from, to);
 			}
 
-			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to, long afterVersion)
+			public async Task TestNavigatedArgs(ShellNavigationSource source, string from, string to)
 			{
-				var args = await WaitForNavigatedAsync(afterVersion, e =>
-					e.Source == source &&
-					(from == null ? e.Previous == null : e.Previous?.Location.ToString() == from) &&
-					e.Current?.Location.ToString() == to);
+				// Let shell tasks finish resolving
+				if (source != this.LastShellNavigatedEventArgs.Source)
+					await Task.Delay(10).ConfigureAwait(false);
 
-				Assert.Equal(source, args.Source);
-				Assert.Equal(to, args.Current.Location.ToString());
+				Assert.Equal(source, this.LastShellNavigatedEventArgs.Source);
+
+				if (from == null)
+					Assert.Null(LastShellNavigatedEventArgs.Previous);
+				else
+					Assert.Equal(from, this.LastShellNavigatedEventArgs.Previous.Location.ToString());
+
+				Assert.Equal(to, this.LastShellNavigatedEventArgs.Current.Location.ToString());
 				Assert.Equal(to, this.CurrentState.Location.ToString());
 			}
 
-			public void TestNavigatingArgs(ShellNavigationSource source, string from, string to)
+			public async Task TestNavigatingArgs(ShellNavigationSource source, string from, string to)
 			{
-				Assert.NotNull(LastShellNavigatingEventArgs);
+				// Let shell tasks finish resolving
+				if (source != this.LastShellNavigatingEventArgs.Source)
+					await Task.Delay(10).ConfigureAwait(false);
+
 				Assert.Equal(source, this.LastShellNavigatingEventArgs.Source);
 
 				if (from == null)
@@ -535,11 +454,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					NavigatedCount =
 					NavigatingCount =
 					OnBackButtonPressedCount = 0;
-
-				lock (_navigatedHistory)
-				{
-					_navigatedHistory.Clear();
-				}
 			}
 
 			public void TestCount(int count, string message = null)
