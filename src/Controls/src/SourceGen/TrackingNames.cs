@@ -16,4 +16,6 @@ public class TrackingNames
 	public const string XamlSourceProviderForIC = nameof(XamlSourceProviderForIC);
 	public const string CompilationWithCodeBehindProvider = nameof(CompilationWithCodeBehindProvider);
 	public const string XmlnsDefinitionsProviderForIC = nameof(XmlnsDefinitionsProviderForIC);
+	public const string XamlResourceSummaryProvider = nameof(XamlResourceSummaryProvider);
+	public const string GenericResourceInfoProvider = nameof(GenericResourceInfoProvider);
 }

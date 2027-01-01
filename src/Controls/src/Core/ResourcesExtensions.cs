@@ -367,6 +367,9 @@ namespace Microsoft.Maui.Controls
 			if (Application.Current != null && ((IResourcesProvider)Application.Current).IsResourcesCreated && Application.Current.Resources.TryGetValue(key, out value))
 				return true;
 
+			if (Internals.GenericResourceRegistry.TryGetValue(key, out value))
+				return true;
+
 			value = null;
 			return false;
 		}

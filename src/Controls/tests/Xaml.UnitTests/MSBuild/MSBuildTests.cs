@@ -690,6 +690,30 @@ namespace Microsoft.Maui.Controls.MSBuild.UnitTests
 
 		}
 
+		[Theory]
+		[InlineData("Resources/Defaults.xaml", "true", true)]
+		[InlineData("Themes/Generic.xaml", "false", false)]
+		public void GenericResourceMetadataControlsRegistration(string path, string metadata, bool registers)
+		{
+			SetUp($"{nameof(GenericResourceMetadataControlsRegistration)}_{metadata}");
+			var project = NewProject();
+			var dictionary = AddFile(path, "MauiXaml", """
+				<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+				                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+					<x:String x:Key="Accent">Red</x:String>
+				</ResourceDictionary>
+				""");
+			dictionary.Elements().Single().WithAttribute("Generic", metadata);
+			project.Add(dictionary);
+			var projectFile = IOPath.Combine(tempDirectory, "test.csproj");
+			project.Save(projectFile);
+
+			Build(projectFile, additionalArgs: "-p:MauiXamlGenericResourceResolution=false -p:EmitCompilerGeneratedFiles=True -p:CompilerGeneratedFilesOutputPath=Generated");
+
+			var generated = IOPath.Combine(tempDirectory, "Generated");
+			Assert.Equal(registers, Directory.EnumerateFiles(generated, "GenericResources.xsg.cs", SearchOption.AllDirectories).Any());
+		}
+
 		// Tests the default build behavior with SourceGen inflator
 		[Theory]
 		[InlineData("Debug")]

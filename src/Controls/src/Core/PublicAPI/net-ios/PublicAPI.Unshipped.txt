@@ -753,3 +753,9 @@ static readonly Microsoft.Maui.Controls.TimePicker.CornerRadiusProperty -> Micro
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
 override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewDelegator2<TItemsView, TViewController>.Dispose(bool disposing) -> void
+Microsoft.Maui.Controls.Internals.GenericResourceRegistry
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.Register(System.Func<Microsoft.Maui.Controls.ResourceDictionary!>! factory, bool isApplication) -> void
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.RegisterReferencedLibrary(System.Action! load, string![]? sortedKeys) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.GenericResourcesAttribute(System.Type! type) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.Type.get -> System.Type!
