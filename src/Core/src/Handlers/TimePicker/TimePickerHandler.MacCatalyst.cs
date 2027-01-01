@@ -59,8 +59,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapFlowDirection(TimePickerHandler handler, ITimePicker timePicker)
 		{
-			// handler.PlatformView?.UpdateFlowDirection(timePicker);
-			// handler.PlatformView?.UpdateTextAlignment(timePicker);
+			handler.PlatformView?.UpdateFlowDirection(timePicker);
 		}
 
 		internal static void MapIsOpen(ITimePickerHandler handler, ITimePicker timePicker)
