@@ -192,19 +192,16 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(title.ActualWidth > 0 && title.ActualHeight > 0);
 
 						// Check the displayed title's brush, not just the root's theme or foreground.
-						var initialColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
+						await AssertEventually(() => HasForegroundForTheme(title, initialTheme),
+							message: $"Issue 40066: window title foreground does not match the initial {initialTheme} theme.");
+
 						app.UserAppTheme = changedTheme;
-						await AssertEventually(() =>
-							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color != initialColor,
+						await AssertEventually(() => HasForegroundForTheme(title, changedTheme),
 							message: $"Issue 40066: window title foreground did not update from {initialTheme} to {changedTheme}.");
-						var changedColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
-						Assert.NotEqual(initialColor, changedColor);
 
 						app.UserAppTheme = initialTheme;
-						await AssertEventually(() =>
-							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color == initialColor,
+						await AssertEventually(() => HasForegroundForTheme(title, initialTheme),
 							message: $"Issue 40066: window title foreground did not return from {changedTheme} to {initialTheme}.");
-						Assert.Equal(initialColor, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color);
 					});
 				}
 				finally
@@ -212,6 +209,15 @@ namespace Microsoft.Maui.DeviceTests
 					app.UserAppTheme = originalTheme;
 				}
 			});
+
+			// Title text is black in the light theme and white in the dark theme. Only its opacity depends on whether
+			// the window is active, which can change at any time during the test.
+			static bool HasForegroundForTheme(UI.Xaml.Controls.TextBlock title, AppTheme theme)
+			{
+				byte expected = theme == AppTheme.Dark ? byte.MaxValue : byte.MinValue;
+				return title.Foreground is UI.Xaml.Media.SolidColorBrush { Color: var color }
+					&& color.R == expected && color.G == expected && color.B == expected;
+			}
 		}
 
 		[Fact]

@@ -528,6 +528,7 @@ namespace Microsoft.Maui.DeviceTests
 				SystemInset = new UIEdgeInsets(adjustedTop, 0, 0, 0)
 			};
 			((ICrossPlatformLayoutBacking)scrollView).CrossPlatformLayout = layout;
+			scrollView.Layout = layout;
 			return scrollView;
 		}
 
@@ -539,6 +540,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		class InsetScrollView : MauiScrollView
 		{
+			// MauiScrollView holds its layout weakly, so a GC during a test could otherwise collect it.
+			public SafeAreaLayoutStub Layout { get; set; }
 			public UIResponder Responder { get; set; }
 			public UIEdgeInsets SystemInset { get; set; }
 			public UIEdgeInsets SafeAreaInsetsValue { get; set; } = new UIEdgeInsets(36, 0, 0, 0);
