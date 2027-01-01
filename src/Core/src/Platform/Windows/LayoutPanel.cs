@@ -120,6 +120,17 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		// The background layer is owned by this panel, but handlers clear CachedChildren when
+		// (re)building the logical children. Re-append it afterwards so it stays last and does not
+		// shift logical child indexes.
+		internal void RestoreBackgroundLayer()
+		{
+			if (_backgroundLayer is not null && !CachedChildren.Contains(_backgroundLayer))
+			{
+				CachedChildren.Add(_backgroundLayer);
+			}
+		}
+
 		void RemoveBackgroundLayer()
 		{
 			if (_backgroundLayer == null)
