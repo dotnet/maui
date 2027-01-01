@@ -266,9 +266,14 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalTextAlignment = TextAlignment.End
 			};
 
-			var alignment = await GetValueAsync(searchBarStub, GetNativePlaceholderAlignment);
+			var (alignment, lineBreakMode) = await GetValueAsync(searchBarStub, handler =>
+			{
+				var style = GetNativePlaceholderParagraphStyle(handler);
+				return (style?.Alignment, style?.LineBreakMode);
+			});
 
 			Assert.Equal(UITextAlignment.Right, alignment);
+			Assert.Equal(UILineBreakMode.TailTruncation, lineBreakMode);
 		}
 
 		[Fact(DisplayName = "Placeholder Alignment Updates When Horizontal TextAlignment Changes")]
@@ -285,7 +290,7 @@ namespace Microsoft.Maui.DeviceTests
 				searchBarStub.HorizontalTextAlignment = TextAlignment.Center;
 				handler.UpdateValue(nameof(ISearchBar.HorizontalTextAlignment));
 
-				return GetNativePlaceholderAlignment(handler);
+				return GetNativePlaceholderParagraphStyle(handler)?.Alignment;
 			});
 
 			Assert.Equal(UITextAlignment.Center, alignment);
@@ -436,15 +441,14 @@ namespace Microsoft.Maui.DeviceTests
 			return textField.TextAlignment;
 		}
 
-		UITextAlignment? GetNativePlaceholderAlignment(SearchBarHandler searchBarHandler)
+		NSParagraphStyle? GetNativePlaceholderParagraphStyle(SearchBarHandler searchBarHandler)
 		{
 			var placeholder = GetNativeSearchBar(searchBarHandler).FindDescendantView<UITextField>()?.AttributedPlaceholder;
 
 			if (placeholder is null || placeholder.Length == 0)
 				return null;
 
-			var paragraphStyle = placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, 0, out _) as NSParagraphStyle;
-			return paragraphStyle?.Alignment;
+			return placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, 0, out _) as NSParagraphStyle;
 		}
 
 		UIControlContentVerticalAlignment GetNativeVerticalTextAlignment(SearchBarHandler searchBarHandler)

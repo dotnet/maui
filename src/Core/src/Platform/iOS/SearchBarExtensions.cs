@@ -85,7 +85,8 @@ namespace Microsoft.Maui.Platform
 			// so the alignment has to travel with the attributed string.
 			var paragraphStyle = new NSMutableParagraphStyle
 			{
-				Alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection)
+				Alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection),
+				LineBreakMode = UILineBreakMode.TailTruncation
 			};
 
 			textField.AttributedPlaceholder = new NSAttributedString(placeholder, new UIStringAttributes
@@ -113,6 +114,8 @@ namespace Microsoft.Maui.Platform
 					using var updatedStyle = new NSMutableParagraphStyle();
 					if (style is not null)
 						updatedStyle.SetParagraphStyle(style);
+					else
+						updatedStyle.LineBreakMode = UILineBreakMode.TailTruncation;
 					updatedStyle.Alignment = alignment;
 
 					updatedPlaceholder ??= new NSMutableAttributedString(placeholder);
