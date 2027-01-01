@@ -1,5 +1,7 @@
 using System;
+using System.ComponentModel;
 
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -434,6 +436,126 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TwoWayBoundValueIsRestoredWhenMaximumIncreases()
+		{
+			var source = new Slider
+			{
+				Maximum = 500,
+				Value = 150
+			};
+			var stepper = new Stepper();
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+
+			Assert.Equal(100, source.Value);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(150, source.Value);
+			Assert.Equal(150, stepper.Value);
+		}
+
+		[Fact]
+		public void MaximumIncreasePreservesReplacementBindingContextValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var stepper = new Stepper { BindingContext = source };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					stepper.BindingContext = replacement;
+			};
+
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value)));
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replacement, stepper.BindingContext);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, replacement.Value);
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Theory]
+		[InlineData(false, false, 150)]
+		[InlineData(false, true, 100)]
+		[InlineData(true, false, 150)]
+		[InlineData(true, true, 100)]
+		public void MaximumIncreaseDistinguishesNestedBindingEchoFromReplacement(bool compiled, bool replaceSource, double expected)
+		{
+			var source = new ValueBindingSource(150, 100);
+			var replacement = new ValueBindingSource(100, 100);
+			var viewModel = new ValueBindingSource(0, 0) { SelectedItem = source };
+			var stepper = new Stepper { BindingContext = viewModel };
+			source.PropertyChanged += (_, args) =>
+			{
+				if (replaceSource && args.PropertyName == nameof(ValueBindingSource.Value) && source.Value == 100)
+					viewModel.SelectedItem = replacement;
+			};
+
+			BindingBase binding = compiled
+				? new TypedBinding<ValueBindingSource, double>(
+					static vm => (vm.SelectedItem.Value, true),
+					static (vm, value) => vm.SelectedItem.Value = value,
+					new[]
+					{
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm, nameof(ValueBindingSource.SelectedItem)),
+						Tuple.Create<Func<ValueBindingSource, object>, string>(static vm => vm.SelectedItem, nameof(ValueBindingSource.Value))
+					})
+				: new Binding("SelectedItem.Value");
+			stepper.SetBinding(Stepper.ValueProperty, binding);
+
+			Assert.Equal(100, source.Value);
+			Assert.Same(replaceSource ? replacement : source, viewModel.SelectedItem);
+			Assert.Equal(100, stepper.Value);
+
+			stepper.Maximum = 500;
+
+			Assert.Equal(expected, viewModel.SelectedItem.Value);
+			Assert.Equal(expected, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWayBindingRefreshRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var stepper = new Stepper
+			{
+				BindingContext = source
+			};
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+
+			Assert.Equal(100, stepper.Value);
+
+			source.SetValueWithoutNotification(100);
+			stepper.RefreshBindingFromContext(Stepper.ValueProperty);
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Fact]
+		public void ValueChangeDuringAnotherPropertyWritebackRecordsBoundaryAsRequestedValue()
+		{
+			var source = new ValueBindingSource(150, 100);
+			var stepper = new Stepper
+			{
+				BindingContext = source
+			};
+			stepper.SetBinding(Stepper.ValueProperty, new Binding(nameof(ValueBindingSource.Value), mode: BindingMode.OneWay));
+			stepper.SetBinding(Stepper.IsEnabledProperty, new Binding(nameof(ValueBindingSource.IsEnabled), mode: BindingMode.TwoWay));
+
+			stepper.IsEnabled = false;
+			stepper.Maximum = 500;
+
+			Assert.Equal(100, source.Value);
+			Assert.Equal(100, stepper.Value);
+		}
+
+		[Fact]
 		public void ValueClampedWhenOnlyRangeChanges()
 		{
 			var stepper = new Stepper(); // Value defaults to 0
@@ -474,6 +596,363 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Attempting to decrement below min should not change value
 			stepper.Value -= stepper.Increment;
 			Assert.Equal(1, stepper.Value);
+		}
+
+		sealed class ValueBindingSource : BindableObject
+		{
+			readonly double _valueWhenDisabled;
+			bool _isEnabled = true;
+			double _value;
+			ValueBindingSource _selectedItem;
+
+			public ValueBindingSource(double value, double valueWhenDisabled)
+			{
+				_value = value;
+				_valueWhenDisabled = valueWhenDisabled;
+			}
+
+			public ValueBindingSource SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					_selectedItem = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public bool IsEnabled
+			{
+				get => _isEnabled;
+				set
+				{
+					if (_isEnabled == value)
+						return;
+
+					_isEnabled = value;
+					Value = _valueWhenDisabled;
+					OnPropertyChanged();
+				}
+			}
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					if (_value == value)
+						return;
+
+					_value = value;
+					OnPropertyChanged();
+				}
+			}
+
+			public void SetValueWithoutNotification(double value)
+			{
+				_value = value;
+			}
+		}
+
+		[Fact]
+		public void StyleDoesNotOverwriteTwoWaySourceAfterNativeInput()
+		{
+			var viewModel = new NonNotifyingValueSource { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(NonNotifyingValueSource.Position), BindingMode.TwoWay);
+			((IStepper)stepper).Value = 60;
+			Assert.Equal(60, stepper.Value);
+			Assert.Equal(60, viewModel.Position);
+
+			stepper.Style = new Style(typeof(Stepper))
+			{
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = 20d } }
+			};
+
+			Assert.Equal(60, viewModel.Position);
+			Assert.Equal(60, stepper.Value);
+		}
+
+		sealed class NonNotifyingValueSource
+		{
+			public double Position { get; set; }
+		}
+
+		sealed class OneWayViewModel : INotifyPropertyChanged
+		{
+			double _position;
+			double _duration = 100;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Position
+			{
+				get => _position;
+				set
+				{
+					_position = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Position)));
+				}
+			}
+
+			public double Duration
+			{
+				get => _duration;
+				set
+				{
+					_duration = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Duration)));
+				}
+			}
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMaximumIsBound()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper();
+			stepper.SetBinding(Stepper.MaximumProperty, nameof(OneWayViewModel.Duration));
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			stepper.BindingContext = viewModel;
+
+			Assert.Equal(40, stepper.Value);
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMaximumChanges()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			stepper.SetBinding(Stepper.MaximumProperty, nameof(OneWayViewModel.Duration));
+
+			viewModel.Duration = 200;
+			viewModel.Position = 60;
+
+			Assert.Equal(60, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterMinimumChanges()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			stepper.Minimum = 10;
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWayValueFollowsSourceAfterUserInput()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			((IStepper)stepper).Value = 55;
+
+			Assert.Equal(55, stepper.Value);
+
+			viewModel.Position = 60;
+
+			Assert.Equal(60, stepper.Value);
+		}
+
+		[Fact]
+		public void LowerPriorityStyleDoesNotRestoreUnclampedOneWayValue()
+		{
+			var viewModel = new OneWayViewModel { Position = 80 };
+			var stepper = new Stepper { BindingContext = viewModel, Maximum = 100 };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			((IStepper)stepper).Value = 60;
+			stepper.Maximum = 50;
+			Assert.Equal(50, stepper.Value);
+			int valueChanges = 0;
+			stepper.ValueChanged += (_, _) => valueChanges++;
+
+			stepper.Style = new Style(typeof(Stepper))
+			{
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = 20d } }
+			};
+
+			Assert.Equal(50, stepper.Value);
+			Assert.Equal(0, valueChanges);
+			viewModel.Position = 30;
+			Assert.Equal(30, stepper.Value);
+			Assert.Equal(1, valueChanges);
+		}
+
+		[Fact]
+		public void ValueSetByHandRemainsAboveOneWayBinding()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+
+			stepper.Value = 55;
+			viewModel.Position = 60;
+
+			Assert.Equal(55, stepper.Value);
+		}
+
+		[Fact]
+		public void RemovingStyledValueKeepsValueAtOrAboveMinimum()
+		{
+			var stepper = new Stepper();
+			var style = new Style(typeof(Stepper));
+			style.Setters.Add(new Setter { Property = Stepper.ValueProperty, Value = 10d });
+			stepper.Style = style;
+			Assert.Equal(10, stepper.Value);
+
+			stepper.Minimum = 20;
+			Assert.Equal(20, stepper.Value);
+			stepper.ValueChanged += (_, args) => Assert.InRange(args.NewValue, stepper.Minimum, stepper.Maximum);
+			stepper.Style = null;
+
+			Assert.Equal(20, stepper.Value);
+		}
+
+		[Fact]
+		public void OneWaySourceDoesNotRestoreStaleLocalValueAfterUserInputAndClamp()
+		{
+			var viewModel = new OneWayViewModel { Position = 40 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			stepper.Value = 80;
+			((IStepper)stepper).Value = 60;
+			Assert.Equal(60, stepper.Value);
+
+			stepper.Maximum = 50;
+			Assert.Equal(50, stepper.Value);
+			viewModel.Position = 30;
+
+			Assert.Equal(50, stepper.Value);
+		}
+
+		[Fact]
+		public void ClearValueDoesNotReplaceDefaultWithTemporaryMinimum()
+		{
+			var stepper = new Stepper { Minimum = 20, Value = 40 };
+			stepper.ClearValue(Stepper.ValueProperty);
+			Assert.Equal(20, stepper.Value);
+
+			stepper.Minimum = 0;
+			stepper.Value = 30;
+			stepper.ClearValue(Stepper.ValueProperty);
+
+			Assert.Equal(0, stepper.Value);
+		}
+
+		[Fact]
+		public void RangeChangePreservesTriggerValueWhenOneWaySourceUpdates()
+		{
+			var viewModel = new OneWayViewModel { Position = 10 };
+			var stepper = new Stepper { BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			stepper.Triggers.Add(new Trigger(typeof(Stepper))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = false,
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = 30d } }
+			});
+			stepper.IsEnabled = false;
+			viewModel.Position = 40;
+			Assert.Equal(30, stepper.Value);
+
+			stepper.Maximum = 200;
+			Assert.Equal(30, stepper.Value);
+
+			stepper.IsEnabled = true;
+			Assert.Equal(40, stepper.Value);
+		}
+
+		[Fact]
+		public void TriggerRemovalRestoresMaskedOneWayValueAgainstCurrentRange()
+		{
+			var viewModel = new OneWayViewModel { Position = 10 };
+			var stepper = new Stepper { Maximum = 50, BindingContext = viewModel };
+			stepper.SetBinding(Stepper.ValueProperty, nameof(OneWayViewModel.Position), BindingMode.OneWay);
+			stepper.Triggers.Add(new Trigger(typeof(Stepper))
+			{
+				Property = VisualElement.IsEnabledProperty,
+				Value = false,
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = 30d } }
+			});
+			stepper.IsEnabled = false;
+			viewModel.Position = 80.123456;
+			stepper.Maximum = 100;
+			Assert.Equal(30, stepper.Value);
+
+			stepper.IsEnabled = true;
+
+			Assert.Equal(80.1235, stepper.Value);
+		}
+
+		[Fact]
+		public void NativeValueDoesNotOverrideActiveTrigger()
+		{
+			var stepper = new Stepper();
+			stepper.Triggers.Add(new Trigger(typeof(Stepper))
+			{
+				Property = VisualElement.OpacityProperty,
+				Value = 0.5d,
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = 30d } }
+			});
+			stepper.Opacity = 0.5;
+			Assert.Equal(30, stepper.Value);
+			int valueChanges = 0;
+			stepper.ValueChanged += (_, _) => valueChanges++;
+
+			((IStepper)stepper).Value = 31;
+			Assert.Equal(30, stepper.Value);
+			Assert.Equal(0, valueChanges);
+
+			stepper.Opacity = 1;
+			Assert.Equal(31, stepper.Value);
+			Assert.Equal(1, valueChanges);
+		}
+
+		[Fact]
+		public void StyledResourceRefreshDoesNotReplaceNativeValue()
+		{
+			var stepper = new Stepper();
+			stepper.Resources["InitialLevel"] = 20d;
+			stepper.Style = new Style(typeof(Stepper))
+			{
+				Setters = { new Setter { Property = Stepper.ValueProperty, Value = new DynamicResource("InitialLevel") } }
+			};
+			Assert.Equal(20, stepper.Value);
+
+			((IStepper)stepper).Value = 60;
+			Assert.Equal(60, stepper.Value);
+
+			stepper.Resources["InitialLevel"] = 30d;
+
+			Assert.Equal(60, stepper.Value);
+			stepper.ClearValue(Stepper.ValueProperty);
+			Assert.Equal(30, stepper.Value);
+		}
+
+		[Fact]
+		public void StyleAppliedAfterRangeChangeKeepsValueInsideRange()
+		{
+			var stepper = new Stepper();
+			stepper.Maximum = 10;
+
+			var style = new Style(typeof(Stepper));
+			style.Setters.Add(new Setter { Property = Stepper.ValueProperty, Value = 500d });
+			style.Setters.Add(new Setter { Property = Stepper.MaximumProperty, Value = 1000d });
+			stepper.Style = style;
+
+			Assert.True(stepper.Value <= stepper.Maximum);
 		}
 	}
 }

@@ -19,18 +19,15 @@ public class Issue35216 : _IssuesUITest
 	public void Issue35216SwipeItemInitiallyHiddenBecomesVisibleAfterBindingChanges()
 	{
 		Exception? exception = null;
-		var rect = App.WaitForElement("SwipeContent").GetRect();
-		var centerX = rect.X + rect.Width / 2;
-		var centerY = rect.Y + rect.Height / 2;
-
-		App.DragCoordinates(centerX, centerY, centerX + 200, centerY);
+		App.WaitForElement("SwipeContent");
+		App.SwipeLeftToRight("SwipeContent", swipeSpeed: 250);
 
 		VerifyScreenshotOrSetException(ref exception, "Issue35216SwipeOpen_InitiallyHidden",
 			retryTimeout: TimeSpan.FromSeconds(2), tolerance: 1.0);
 
 		App.Tap("ToggleVisibilityButton");
 
-		App.DragCoordinates(centerX, centerY, centerX + 200, centerY);
+		App.SwipeLeftToRight("SwipeContent", swipeSpeed: 250);
 		VerifyScreenshotOrSetException(ref exception, "Issue35216SwipeOpen_BecomeVisible",
 			retryTimeout: TimeSpan.FromSeconds(2), tolerance: 1.0);
 
@@ -48,19 +45,17 @@ public class Issue35216 : _IssuesUITest
 	public void Issue35216SwipeItemBecomesHiddenAfterBindingChanges()
 	{
 		Exception? exception = null;
-		var rect = App.WaitForElement("SwipeContent").GetRect();
-		var centerX = rect.X + rect.Width / 2;
-		var centerY = rect.Y + rect.Height / 2;
+		App.WaitForElement("SwipeContent");
 
 		App.Tap("ToggleVisibilityButton");
-		App.DragCoordinates(centerX, centerY, centerX + 200, centerY);
+		App.SwipeLeftToRight("SwipeContent", swipeSpeed: 250);
 
 		VerifyScreenshotOrSetException(ref exception, "Issue35216SwipeOpen_DeleteVisible",
 			retryTimeout: TimeSpan.FromSeconds(2), tolerance: 1.0);
 
 		App.Tap("ToggleVisibilityButton");
 
-		App.DragCoordinates(centerX, centerY, centerX + 200, centerY);
+		App.SwipeLeftToRight("SwipeContent", swipeSpeed: 250);
 		VerifyScreenshotOrSetException(ref exception, "Issue35216SwipeOpen_DeleteHidden",
 			retryTimeout: TimeSpan.FromSeconds(2), tolerance: 1.0);
 
