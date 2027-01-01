@@ -123,7 +123,7 @@ internal struct CompiledBindingMarkup
 			return false;
 
 		var setBinding = $"{target.ValueAccessor}.SetBinding({field.ToFQDisplayString()}, ";
-		if (!markup.TryWriteSlimBinding(context.Writer, parts, targetType, parts.Mode ?? BindablePropertyDefaultBindingMode.Get(field, context.Compilation), setBinding, out var binding))
+		if (!markup.TryWriteSlimBinding(context.Writer, parts, targetType, ConvertsLikeTheRuntime(field), parts.Mode ?? BindablePropertyDefaultBindingMode.Get(field, context.Compilation), setBinding, out var binding))
 			return false;
 
 		if (binding is not null)
@@ -156,6 +156,8 @@ internal struct CompiledBindingMarkup
 		ITypeSymbol? targetType;
 		string? realizedMode;
 		string? adapterType = null;
+		// The object property of a multi-binding uses MAUI's runtime conversion.
+		var canCompileRuntimeConversion = true;
 		if (markup.TryGetEnclosingMultiBinding(node, out var multiBinding))
 		{
 			// A relative source of a MultiBinding's binding resolves from the target of the multi-binding, which a slim binding
@@ -178,6 +180,7 @@ internal struct CompiledBindingMarkup
 					|| (targetType = GetSlimValueType(field, context)) is null)
 					return false;
 				realizedMode = parts.Mode ?? BindablePropertyDefaultBindingMode.Get(field, compilation);
+				canCompileRuntimeConversion = ConvertsLikeTheRuntime(field);
 			}
 			else if (isProperty && propertyName.LocalName == "ItemDisplayBinding"
 				&& compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Picker") is { } picker
@@ -190,6 +193,8 @@ internal struct CompiledBindingMarkup
 				targetType = compilation.GetSpecialType(SpecialType.System_String);
 				realizedMode = "OneTime";
 				adapterType = BindingSlimAdapterTypeName;
+				// Leave runtime conversions on TypedBinding so a StringFormat assigned in code sees the original value.
+				canCompileRuntimeConversion = false;
 			}
 			else
 			{
@@ -203,7 +208,7 @@ internal struct CompiledBindingMarkup
 
 		var resultType = compilation.GetTypeByMetadataName(adapterType ?? "Microsoft.Maui.Controls.IBinding");
 		if (resultType is null
-			|| !markup.TryWriteSlimBinding(writer, parts, targetType, realizedMode, setBinding: null, out var binding)
+			|| !markup.TryWriteSlimBinding(writer, parts, targetType, canCompileRuntimeConversion, realizedMode, setBinding: null, out var binding)
 			|| binding is null)
 			return false;
 
@@ -285,6 +290,12 @@ internal struct CompiledBindingMarkup
 			? valueType
 			: null;
 
+	// Whether the runtime converts a value for the property as TargetTypeConversion does. MAUI creates its properties with
+	// BindableProperty<T>.CreateCompatible, which converts the value. Another assembly can only create a strict property with
+	// BindableProperty<T>.Create, which takes values of its type only, so a converting binding keeps a TypedBinding for it.
+	static bool ConvertsLikeTheRuntime(IFieldSymbol field)
+		=> field.ContainingAssembly?.Name is "Microsoft.Maui.Controls" or "Microsoft.Maui.Controls.Maps" or "Microsoft.Maui.Controls.Foldable";
+
 	static bool HasRelativeSource(ElementNode node)
 		=> node.Properties.TryGetValue("Source", out var source)
 			&& source is ElementNode { XmlType.Name: "RelativeSource" or "RelativeSourceExtension" };
@@ -308,6 +319,7 @@ internal struct CompiledBindingMarkup
 	}
 
 	/// <param name="parts">The source type, whether it has a source or a converter, the literal mode and the <c>StringFormat</c> of the binding.</param>
+	/// <param name="canCompileRuntimeConversion">Whether the binding can move runtime conversion into the getter.</param>
 	/// <param name="realizedMode">The mode that the binding realizes for its property, or null when the generator can't tell it.</param>
 	/// <param name="setBinding">
 	/// The start of the <c>SetBinding</c> call that a binding without a source is written into, or null to write the binding
@@ -325,7 +337,7 @@ internal struct CompiledBindingMarkup
 	/// does. The runtime formats the converted value, so a binding with a converter and a format that it applies keeps a
 	/// <c>TypedBinding</c>.
 	/// </remarks>
-	bool TryWriteSlimBinding(IndentedTextWriter code, SlimBindingParts parts, ITypeSymbol targetType, string? realizedMode, string? setBinding, out string? binding)
+	bool TryWriteSlimBinding(IndentedTextWriter code, SlimBindingParts parts, ITypeSymbol targetType, bool canCompileRuntimeConversion, string? realizedMode, string? setBinding, out string? binding)
 	{
 		binding = null;
 		var (sourceType, hasSource, hasConverter, mode, stringFormat) = parts;
@@ -338,12 +350,20 @@ internal struct CompiledBindingMarkup
 		// source, and reports a path that can't be written to.
 		var format = realizedMode == "OneWayToSource" ? null : stringFormat;
 		var formats = format is not null;
-		// A converter takes the value of the path as is, and the runtime formats the value that the converter returns.
+		// A converter takes the value of the path as is, and the runtime formats the value that the converter returns. A
+		// conversion that C# doesn't make implicitly, or makes differently than the runtime (such as an operator of a reference
+		// type, which the runtime doesn't call for null), is compiled into the getter of a binding that only reads the source.
+		var runtimeConversion = false;
+		if (!hasConverter && !formats && !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation))
+		{
+			if (!canCompileRuntimeConversion || realizedMode is not ("OneWay" or "OneTime")
+				|| TargetTypeConversion.TryCreate("value", propertyType, targetType, _context.Compilation) is null)
+				return false;
+			runtimeConversion = true;
+		}
 		if (hasConverter
 			? formats
-			: (formats
-				? realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)
-				: !TargetTypeConversion.CanUseSlimConversion(propertyType, targetType, _context.Compilation)))
+			: formats && (realizedMode is not ("OneWay" or "OneTime") || targetType.SpecialType is not (SpecialType.System_String or SpecialType.System_Object)))
 			return false;
 
 		var converts = !hasConverter && !formats && !SymbolEqualityComparer.Default.Equals(propertyType, targetType);
@@ -368,7 +388,10 @@ internal struct CompiledBindingMarkup
 
 		var argumentGuard = new MethodArgumentGuard("source");
 		var path = GenerateGetterExpression(description, "source", argumentGuard: argumentGuard);
-		var expression = format is null ? path : SlimStringFormat.TryCompile(format, propertyType, path);
+		var expression = format is not null ? SlimStringFormat.TryCompile(format, propertyType, path)
+			// A cast gives the "?? default" of a conditional access its type.
+			: runtimeConversion ? TargetTypeConversion.TryCreate(propertyType.IsValueType ? $"(({description.PropertyType})({path}))" : path, propertyType, targetType, _context.Compilation)
+			: path;
 		if (argumentGuard.HasChecks || expression is null)
 			return false;
 
