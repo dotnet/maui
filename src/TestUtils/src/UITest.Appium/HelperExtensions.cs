@@ -2105,7 +2105,25 @@ namespace UITest.Appium
 				throw new InvalidOperationException($"IsFocused is only supported on AppiumApp");
 			}
 
-			var activeElement = aaa.Driver.SwitchTo().ActiveElement();
+			const int maxAttempts = 10;
+
+			for (int attempt = 1; ; attempt++)
+			{
+				try
+				{
+					return IsActiveElement(app, aaa, id);
+				}
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp && attempt < maxAttempts)
+				{
+					// Focus can move after the active element is found and before its properties are read.
+					Thread.Sleep(100);
+				}
+			}
+		}
+
+		static bool IsActiveElement(IApp app, AppiumApp appiumApp, string id)
+		{
+			var activeElement = appiumApp.Driver.SwitchTo().ActiveElement();
 			var element = (AppiumDriverElement)app.WaitForElement(id);
 
 			if (app.GetTestDevice() == TestDevice.Mac && activeElement is AppiumElement activeAppiumElement)
