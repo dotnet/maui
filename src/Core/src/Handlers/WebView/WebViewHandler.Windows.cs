@@ -178,12 +178,10 @@ namespace Microsoft.Maui.Handlers
 			var uri = sender.Source;
 
 			if (uri is not null)
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Success);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Success).FireAndForget(this);
 
-			if (VirtualView is null)
-				return;
-
-			PlatformView?.UpdateCanGoBackForward(VirtualView);
+			if (this is IElementHandler { VirtualView: IWebView view, PlatformView: WebView2 platformView })
+				platformView.UpdateCanGoBackForward(view);
 		}
 
 		void NavigationFailed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -191,7 +189,7 @@ namespace Microsoft.Maui.Handlers
 			var uri = sender.Source;
 
 			if (!string.IsNullOrEmpty(uri))
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Failure);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Failure).FireAndForget(this);
 		}
 
 		// ProcessFailed is raised when a WebView process ends unexpectedly or becomes unresponsive.
@@ -200,27 +198,28 @@ namespace Microsoft.Maui.Handlers
 			SendProcessFailed(args);
 		}
 
-		async void SendNavigated(string url, WebNavigationEvent evnt, WebNavigationResult result)
+		internal async Task SendNavigatedAsync(string url, WebNavigationEvent evnt, WebNavigationResult result, Func<Task>? syncCookies = null)
 		{
-			if (VirtualView is { } view)
+			IElementHandler handler = this;
+			if (handler.VirtualView is not IWebView view)
+				return;
+
+			await (syncCookies is null ? SyncPlatformCookies(url) : syncCookies());
+			if (!ReferenceEquals(view, handler.VirtualView))
+				return;
+
+			view.Navigated(evnt, url, result);
+			if (ReferenceEquals(view, handler.VirtualView) && handler.PlatformView is WebView2 platformView)
 			{
-				await SyncPlatformCookiesToVirtualView(url);
-				if (!ReferenceEquals(view, VirtualView))
-					return;
-
-				view.Navigated(evnt, url, result);
-				PlatformView?.UpdateCanGoBackForward(VirtualView);
+				platformView.UpdateCanGoBackForward(view);
+				CurrentNavigationEvent = WebNavigationEvent.NewPage;
 			}
-
-			CurrentNavigationEvent = WebNavigationEvent.NewPage;
 		}
 
 		void SendProcessFailed(CoreWebView2ProcessFailedEventArgs args)
 		{
 			VirtualView?.ProcessTerminated(new WebProcessTerminatedEventArgs(PlatformView.CoreWebView2, args));
 		}
-
-		Task SyncPlatformCookiesToVirtualView(string url) => SyncPlatformCookies(url);
 
 		internal async Task SyncPlatformCookies(string url)
 		{

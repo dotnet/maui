@@ -9,6 +9,40 @@ namespace Microsoft.Maui.DeviceTests;
 public partial class WebViewHandlerTests
 {
 	[Fact]
+	public Task NavigationCompletionDoesNotNotifyDisconnectedView() =>
+		InvokeOnMainThreadAsync(async () =>
+		{
+			var navigated = false;
+			var view = new WebViewStub
+			{
+				Cookies = new CookieContainer(),
+				NavigatedDelegate = (_, _, _) => navigated = true,
+			};
+			var handler = CreateHandler(view);
+			var platformView = handler.PlatformView;
+			var sync = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			try
+			{
+				var completion = handler.SendNavigatedAsync("https://example.invalid/", WebNavigationEvent.NewPage,
+					WebNavigationResult.Success, () => sync.Task);
+				Assert.False(completion.IsCompleted);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(((IElementHandler)handler).VirtualView);
+				sync.SetResult();
+
+				await completion;
+				Assert.False(navigated);
+			}
+			finally
+			{
+				sync.TrySetCanceled();
+				((IElementHandler)handler).DisconnectHandler();
+				platformView.Close();
+			}
+		});
+
+	[Fact]
 	public Task WebsiteCookieSurvivesNavigationWithEmptyContainer() =>
 		InvokeOnMainThreadAsync(async () =>
 		{
