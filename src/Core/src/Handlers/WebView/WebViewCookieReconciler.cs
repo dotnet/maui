@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 		WeakReference<CookieContainer>? _container;
 
 		public void Sync<TStore>(CookieContainer container, Uri uri, List<Cookie>? nativeCookies, TStore store,
-			bool completeSnapshot = true, bool reseedWithoutSnapshot = false)
+			bool completeSnapshot = true, bool reseedWithoutSnapshot = false, string? legacyCookieHeader = null)
 			where TStore : IStore
 		{
 			if (_container is null || !_container.TryGetTarget(out var previous) || !ReferenceEquals(container, previous))
@@ -89,7 +89,8 @@ namespace Microsoft.Maui.Handlers
 					_synced.Remove(managed);
 					continue;
 				}
-				else if (nativeCookies is null && reseedWithoutSnapshot)
+				else if (nativeCookies is null && (reseedWithoutSnapshot ||
+					(legacyCookieHeader is not null && !WebViewCookieHeader.ContainsName(legacyCookieHeader, managed.Name))))
 				{
 					store.Write(identity);
 				}

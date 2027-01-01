@@ -6,6 +6,20 @@ namespace Microsoft.Maui.Handlers
 {
 	internal static class WebViewCookieHeader
 	{
+		internal static bool ContainsName(string header, string name)
+		{
+			var pairs = header.AsSpan();
+			foreach (var range in pairs.Split(';'))
+			{
+				var pair = pairs[range];
+				int equals = pair.IndexOf('=');
+				if (equals >= 0 && pair[..equals].Trim().SequenceEqual(name.AsSpan()))
+					return true;
+			}
+
+			return false;
+		}
+
 		internal static string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie)
 		{
 			var domain = cookie.Domain;

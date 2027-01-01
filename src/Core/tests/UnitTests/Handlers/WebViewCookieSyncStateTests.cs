@@ -367,6 +367,30 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal("managed", Assert.Single(store.Writes).Value);
 		}
 
+		[Theory]
+		[InlineData("", true)]
+		[InlineData("token_other=website; Token=website", true)]
+		[InlineData("other=website; token=rotated", false)]
+		public void LinkNavigationReseedsOnlyMissingAppCookiesWhenMetadataIsUnavailable(string legacyCookieHeader, bool reseeds)
+		{
+			var uri = new Uri("https://example.com/");
+			var jar = new CookieContainer();
+			jar.Add(uri, new Cookie("token", "managed", "/"));
+			var state = new WebViewCookieReconciler();
+			var store = new RecordingStore();
+			state.Sync(jar, uri, null, store, reseedWithoutSnapshot: true);
+			store.Writes.Clear();
+
+			state.Sync(jar, new Uri(uri, "account"), null, store, legacyCookieHeader: legacyCookieHeader);
+
+			Assert.Equal("managed", Assert.Single(jar.GetCookies(uri)).Value);
+			Assert.Empty(store.Deletes);
+			if (reseeds)
+				Assert.Equal("managed", Assert.Single(store.Writes).Value);
+			else
+				Assert.Empty(store.Writes);
+		}
+
 		[Fact]
 		public void OversizedNativeCookieDoesNotAbortOtherImports()
 		{

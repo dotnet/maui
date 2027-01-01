@@ -217,12 +217,12 @@ namespace Microsoft.Maui.Handlers
 		protected internal bool NavigatingCanceled(string? url)
 			=> NavigatingCanceled(url, isSourceLoad: false);
 
-		internal bool NavigatingCanceled(string? url, bool isSourceLoad)
+		internal bool NavigatingCanceled(string? url, bool isSourceLoad, bool checkLegacyCookieHeader = false)
 		{
 			if (VirtualView == null || string.IsNullOrWhiteSpace(url))
 				return true;
 
-			SyncPlatformCookies(url, isSourceLoad);
+			SyncPlatformCookies(url, isSourceLoad, checkLegacyCookieHeader);
 			bool cancel = VirtualView.Navigating(CurrentNavigationEvent, url);
 
 			// if the user disconnects from the handler we want to exit
@@ -249,7 +249,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal void SyncPlatformCookiesToVirtualView(string url) => SyncPlatformCookies(url);
 
-		void SyncPlatformCookies(string url, bool isSourceLoad = false)
+		void SyncPlatformCookies(string url, bool isSourceLoad = false, bool checkLegacyCookieHeader = false)
 		{
 			var uri = CreateUriForCookies(url);
 
@@ -268,8 +268,6 @@ namespace Microsoft.Maui.Handlers
 
 			cookieManager.SetAcceptCookie(true);
 			var store = new AndroidCookieStore(this, cookieManager, uri.Scheme == Uri.UriSchemeHttps);
-			// The legacy GetCookie header has no scope or flags. It is not safe to import or
-			// match by name on providers that do not return Set-Cookie metadata.
 			List<Cookie>? nativeCookies = null;
 			bool completeSnapshot = true;
 			if (WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo) &&
@@ -288,7 +286,12 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot, isSourceLoad);
+			// Before a native navigation, reseed only names absent from the legacy header.
+			// A present name cannot identify the cookie's scope or be used for readback.
+			string? legacyCookieHeader = nativeCookies is null && checkLegacyCookieHeader
+				? cookieManager.GetCookie(uri.AbsoluteUri) ?? string.Empty
+				: null;
+			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot, isSourceLoad, legacyCookieHeader);
 		}
 
 		readonly struct AndroidCookieStore(WebViewHandler handler, CookieManager manager, bool isHttps) : WebViewCookieReconciler.IStore
