@@ -1207,6 +1207,18 @@ namespace Microsoft.Maui.Controls.Internals
 
 		void StartPendingValue(TSource source, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool oneTime)
 		{
+			if (TryStartPendingValue(source, sourceObject, target, property, specificity, version, refresh, oneTime, retryOnStartupChange: true)
+				&& version == _version && refresh == _refresh)
+			{
+				refresh = ++_refresh;
+				CancelPendingGetter();
+				if (version == _version && refresh == _refresh)
+					TryStartPendingValue(source, sourceObject, target, property, specificity, version, refresh, oneTime, retryOnStartupChange: false);
+			}
+		}
+
+		bool TryStartPendingValue(TSource source, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool oneTime, bool retryOnStartupChange)
+		{
 			// Resolve on the applying thread, before starting work on a pool thread.
 			var dispatcher = target.Dispatcher;
 			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
@@ -1240,6 +1252,7 @@ namespace Microsoft.Maui.Controls.Internals
 			});
 			_pendingValue = pending;
 			var startingThread = Environment.CurrentManagedThreadId;
+			var startupChanged = false;
 			if (_contextGetter != null)
 			{
 				pending.Context = new AsyncBindingContext(_asyncListenerCount, () => DispatchContextChange(null), error => DispatchContextChange(error), !oneTime);
@@ -1249,9 +1262,11 @@ namespace Microsoft.Maui.Controls.Internals
 
 			void DispatchContextChange(Exception error)
 			{
-				// Don't restart a getter for a notification it raises before returning its task.
 				if (error == null && Volatile.Read(ref startingThread) == Environment.CurrentManagedThreadId)
+				{
+					startupChanged = true;
 					return;
+				}
 
 				dispatcher.DispatchIfRequired(() =>
 				{
@@ -1269,6 +1284,7 @@ namespace Microsoft.Maui.Controls.Internals
 				});
 			}
 			Task<TProperty> task = null;
+			Exception failure = null;
 			try
 			{
 				if (_contextGetter != null)
@@ -1279,17 +1295,26 @@ namespace Microsoft.Maui.Controls.Internals
 			catch (Exception ex) when (IsPathException(ex))
 			{
 				pending.Complete();
-				return;
 			}
 			catch (Exception ex)
 			{
-				pending.Fail(ex);
-				return;
+				failure = ex;
 			}
 			finally
 			{
 				Volatile.Write(ref startingThread, 0);
 			}
+
+			// Retry once after the getter returns; getters that always notify must not restart indefinitely.
+			if (retryOnStartupChange && startupChanged && version == _version && refresh == _refresh)
+			{
+				// Invalidate delivery before observing the discarded task, including faults arriving later.
+				pending.Complete();
+				pending.Observe(task);
+				return true;
+			}
+			if (failure != null)
+				pending.Fail(failure);
 
 			try
 			{
@@ -1302,6 +1327,7 @@ namespace Microsoft.Maui.Controls.Internals
 				else if (RuntimeFeature.EnableMauiDiagnostics)
 					BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while starting an asynchronous binding: {ex.Message}");
 			}
+			return false;
 		}
 
 		// Only TwoWay and OneWayToSource bindings write to the source, so the other bindings don't compile it.
