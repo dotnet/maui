@@ -80,6 +80,8 @@ public class PlatformCanvasTests
 		// Fill the same two rectangles: Core Graphics can round the seam pixel differently for one wider fill.
 		expectedCanvas.SetFillPaint(gradient, bounds);
 		expectedCanvas.FillRectangle(0, 0, 20, 20);
+		// A gradient paint is cleared after one fill, so set it again.
+		expectedCanvas.SetFillPaint(gradient, bounds);
 		expectedCanvas.FillRectangle(20, 0, 20, 20);
 		Assert.Contains(expected, value => value > 0);
 		Assert.Equal(expected, actual);
