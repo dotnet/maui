@@ -1457,7 +1457,9 @@ namespace UITest.Appium
 				var elementToScroll = FindElement(app, marked);
 				app.ScrollDown(elementToScroll, strategy, swipePercentage, swipeSpeed, withInertia);
 			}
-			catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+			// iOS can replace a row's accessibility element right after it is found. The position is read before
+			// the gesture starts, so finding the element again cannot scroll twice.
+			catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 			{
 				app.ScrollDown(app.WaitForElement(marked), strategy, swipePercentage, swipeSpeed, withInertia);
 			}
