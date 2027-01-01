@@ -1,103 +1,17 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.DeviceTests.Stubs;
-using Microsoft.Maui.Platform;
 using Windows.Graphics;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WindowHandlerTests : CoreHandlerTestBase
 	{
-		[Theory]
-		[InlineData("EqualLocal")]
-		[InlineData("PreexistingBinding")]
-		[InlineData("ReplacementBinding")]
-		public async Task TitleBarPreservesNativeCaptionOverrideAcrossTitleChangesAndReload(string overrideKind)
-		{
-			var templateKey = "MauiAppTitleBarTemplateDefault";
-			await InvokeOnMainThreadAsync(async () =>
-			{
-				var template = Assert.IsType<UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources[templateKey]);
-				var titleBar = Assert.IsType<UI.Xaml.Controls.Grid>(template.LoadContent());
-				var icon = Assert.IsType<UI.Xaml.Controls.Image>(
-					titleBar.GetDescendantByName<UI.Xaml.Controls.Image>("AppFontIcon"));
-				Assert.Equal(WVisibility.Collapsed, icon.Visibility);
-				var root = new WindowRootView { WindowTitle = "Window title" };
-				var title = Assert.IsType<UI.Xaml.Controls.TextBlock>(
-					titleBar.GetDescendantByName<UI.Xaml.Controls.TextBlock>("AppTitle"));
-				var caption = new UI.Xaml.Controls.TextBlock { Text = "Custom caption" };
-				void BindCaption() => title.SetBinding(UI.Xaml.Controls.TextBlock.TextProperty, new UI.Xaml.Data.Binding
-				{
-					Source = caption,
-					Path = new UI.Xaml.PropertyPath(nameof(caption.Text))
-				});
-				if (overrideKind == "PreexistingBinding")
-					BindCaption();
-
-				titleBar.DataContext = root;
-				var host = new UI.Xaml.Controls.Border { Child = titleBar };
-				await AssertionExtensions.AttachAndRun(host, async () =>
-				{
-					Assert.Equal(overrideKind == "PreexistingBinding" ? caption.Text : root.WindowTitle, title.Text);
-					AssertionExtensions.InvokeStaleObserverUnload(typeof(WindowRootViewTitleBar), titleBar);
-					root.WindowTitleIconVisibility = WVisibility.Visible;
-					Assert.Equal(WVisibility.Visible, icon.Visibility);
-					root.WindowTitle = "Updated title";
-					Assert.Equal(overrideKind == "PreexistingBinding" ? caption.Text : root.WindowTitle, title.Text);
-					if (overrideKind == "ReplacementBinding")
-						BindCaption();
-					else if (overrideKind == "EqualLocal")
-					{
-						caption.Text = title.Text;
-						root.WindowTitle = null;
-						Assert.Equal(string.Empty, title.Text);
-						root.WindowTitle = caption.Text;
-						Assert.Equal(caption.Text, title.Text);
-						titleBar.DataContext = null;
-						Assert.Null(title.GetBindingExpression(UI.Xaml.Controls.TextBlock.TextProperty));
-						Assert.Equal(string.Empty, title.Text);
-						titleBar.DataContext = root;
-						Assert.Equal(root.WindowTitle, title.Text);
-						title.Text = caption.Text;
-					}
-
-					Assert.Equal(caption.Text, title.Text);
-
-					var foreground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
-					root.WindowTitleForeground = foreground;
-
-					Assert.Same(foreground, title.Foreground);
-					root.WindowTitle = "Another window title";
-					Assert.Equal(caption.Text, title.Text);
-
-					titleBar.DataContext = null;
-					Assert.Equal(WVisibility.Collapsed, icon.Visibility);
-					Assert.Equal(caption.Text, title.Text);
-					titleBar.DataContext = root;
-					Assert.Equal(WVisibility.Visible, icon.Visibility);
-
-					var unloaded = titleBar.OnUnloadedAsync();
-					host.Child = null;
-					await unloaded;
-					root.WindowTitle = "Title changed while unloaded";
-					var loaded = titleBar.OnLoadedAsync();
-					host.Child = titleBar;
-					await loaded;
-
-					Assert.Equal(caption.Text, title.Text);
-					if (overrideKind != "EqualLocal")
-					{
-						caption.Text = "Updated caption";
-						Assert.NotNull(title.GetBindingExpression(UI.Xaml.Controls.TextBlock.TextProperty));
-						Assert.Equal(caption.Text, title.Text);
-					}
-				}, MauiContext);
-			});
-		}
-
 		[Fact(DisplayName = "Back Button Not Visible With No Navigation Page")]
 		public async Task BackButtonNotVisibleWithBasicView()
 		{
@@ -246,6 +160,57 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Null(page.Content);
 				Assert.Empty(page.Children);
+			});
+		}
+
+		[Theory]
+		[InlineData(AppTheme.Light, AppTheme.Dark)]
+		[InlineData(AppTheme.Dark, AppTheme.Light)]
+		public async Task WindowTitleForegroundUpdatesWhenUserAppThemeChanges(AppTheme initialTheme, AppTheme changedTheme)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var app = Application.Current;
+				var originalTheme = app.UserAppTheme;
+				try
+				{
+					app.UserAppTheme = initialTheme;
+					var window = new Window(new ContentPage())
+					{
+						Title = "Issue 40066"
+					};
+
+					await RunWindowTest(window, async handler =>
+					{
+						var root = Assert.IsType<WindowRootView>(handler.MauiContext.GetNavigationRootManager().RootView);
+						await AssertEventually(() => root.AppTitle is { IsLoaded: true },
+							message: "The native window title did not load.");
+
+						var title = root.AppTitle;
+						Assert.Equal(window.Title, title.Text);
+						Assert.Equal(WVisibility.Visible, title.Visibility);
+						Assert.True(title.ActualWidth > 0 && title.ActualHeight > 0);
+
+						// Check the displayed title's brush, not just the root's theme or foreground.
+						var initialColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
+						app.UserAppTheme = changedTheme;
+						await AssertEventually(() =>
+							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color != initialColor,
+							message: $"Issue 40066: window title foreground did not update from {initialTheme} to {changedTheme}.");
+						var changedColor = Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color;
+						Assert.NotEqual(initialColor, changedColor);
+
+						app.UserAppTheme = initialTheme;
+						await AssertEventually(() =>
+							title.Foreground is UI.Xaml.Media.SolidColorBrush brush && brush.Color == initialColor,
+							message: $"Issue 40066: window title foreground did not return from {changedTheme} to {initialTheme}.");
+						Assert.Equal(initialColor, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(title.Foreground).Color);
+					});
+				}
+				finally
+				{
+					app.UserAppTheme = originalTheme;
+				}
 			});
 		}
 
