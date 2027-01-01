@@ -86,8 +86,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateCornerRadius(this RadioButton nativeRadioButton, IRadioButton radioButton)
 		{
-			// Unset (negative) corners are square, as they were before per-corner radii.
-			nativeRadioButton.CornerRadius = WinUIHelpers.CreateCornerRadius(radioButton.CornerRadius, WinUIHelpers.CreateCornerRadius(0));
+			nativeRadioButton.CornerRadius = WinUIHelpers.CreateCornerRadius(radioButton.CornerRadius);
 		}
 	}
 }

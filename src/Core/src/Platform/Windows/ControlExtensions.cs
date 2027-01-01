@@ -1,6 +1,4 @@
 #nullable enable
-using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -74,9 +72,7 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateCharacterSpacing(this Control nativeControl, ITextStyle text) =>
 			nativeControl.CharacterSpacing = text.CharacterSpacing.ToEm();
 
-		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource,
-			IImageSourceServiceProvider? provider, System.Action<ImageBrush>? apply = null,
-			CancellationToken cancellationToken = default)
+		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider)
 		{
 			if (platformView == null)
 				return;
@@ -96,28 +92,14 @@ namespace Microsoft.Maui.Platform
 			if (provider != null && imageSource != null)
 			{
 				var service = provider.GetRequiredImageSourceService(imageSource);
-				IImageSourceServiceResult<ImageSource>? nativeBackgroundImageSource;
-				try
-				{
-					nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource, cancellationToken: cancellationToken);
-				}
-				catch (OperationCanceledException) when (apply is not null)
-				{
-					return;
-				}
-				if (cancellationToken.IsCancellationRequested || !BackgroundImageRequests.IsCurrent(platformView, request))
+				var nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource);
+				if (!BackgroundImageRequests.IsCurrent(platformView, request))
 				{
 					nativeBackgroundImageSource?.Dispose();
 					return;
 				}
 
 				var background = new ImageBrush { ImageSource = nativeBackgroundImageSource?.Value };
-
-				if (apply is not null)
-				{
-					apply(background);
-					return;
-				}
 
 				if (platformView is Panel panel)
 					panel.Background = background;
