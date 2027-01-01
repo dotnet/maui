@@ -100,14 +100,15 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task TabTitle()
 		{
 			SetupBuilder();
-			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(), handler =>
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(), async handler =>
 			{
 				var navView = GetMauiNavigationView(handler.MauiContext);
 				var navItem = GetNavigationViewItems(navView).ToList()[0];
 				Assert.Equal("Page 1", navItem.Content);
 				(handler.VirtualView as TabbedPage).Children[0].Title = "New Page Name";
-				Assert.Equal("New Page Name", navItem.Content);
-				return Task.CompletedTask;
+				// The item only follows the title while it is loaded, and NavigationView can briefly unload it.
+				await AssertEventually(() => Equals(navItem.Content, "New Page Name"),
+					message: $"The tab title did not update. IsLoaded={navItem.IsLoaded}");
 			});
 		}
 
