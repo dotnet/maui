@@ -341,10 +341,10 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			string? propertyName = null;
 			if (text.StartsWith("Path", StringComparison.Ordinal))
 			{
-				var afterName = text.Substring(4).TrimStart();
-				if (afterName.StartsWith("=", StringComparison.Ordinal))
+				var afterName = text.AsSpan(4).TrimStart();
+				if (afterName.Length > 0 && afterName[0] == '=' && (afterName.Length == 1 || afterName[1] is not ('=' or '>')))
 				{
-					text = afterName.Substring(1).TrimStart();
+					text = afterName.Slice(1).TrimStart().ToString();
 					propertyName = "Path";
 				}
 			}

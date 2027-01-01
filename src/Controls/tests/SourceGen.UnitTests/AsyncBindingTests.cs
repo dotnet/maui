@@ -107,6 +107,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public Task<string> Read(string prefix, CancellationToken ct) => Task.FromResult(prefix + "ready");
 			public string PathFor(string value, CancellationToken ct) => ct.CanBeCanceled ? value : "missing token";
 			public bool PathReady => true;
+			public string Path => User.Name;
 			public Task<User> GetPendingUserDataAsync(CancellationToken ct) { LastToken = ct; return pending.Task; }
 			public void CompletePending() => pending.SetResult(User);
 			public void RefreshPending() => PropertyChanged?.Invoke(this, new(nameof(GetPendingUserDataAsync)));
@@ -327,6 +328,17 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	{
 		var (page, _, _) = Compile("{= (await Value) is var __capture_PagePrefix ? __capture_PagePrefix + this.PagePrefix : 'empty'}");
 		Assert.Equal("readypage ", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Theory]
+	[InlineData("Path ==")]
+	[InlineData("Path==")]
+	public void PositionalAsyncBindingCanComparePropertyNamedPath(string comparison)
+	{
+		var (page, _, _) = Compile($"{{Binding {comparison} await Value, Mode=OneWay}}", raw: true);
+		var view = page.Content!;
+		var value = view.GetType().GetProperty("Value")!;
+		Assert.True(Assert.IsType<bool>(value.GetValue(view)));
 	}
 
 	[Theory]
