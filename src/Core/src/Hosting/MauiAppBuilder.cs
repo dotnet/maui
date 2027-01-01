@@ -29,10 +29,9 @@ namespace Microsoft.Maui.Hosting
 		{
 			// Lazy-load these classes, so they aren't created if they are never used.
 			// Don't capture the 'this' variable in AddSingleton, so MauiAppBuilder can be GC'd.
-			var services = Services;
 			var configuration = new Lazy<ConfigurationManager>(() => new ConfigurationManager());
 			var hostEnvironment = new Lazy<MauiHostEnvironment>(() => new MauiHostEnvironment());
-			var metricsBuilder = new Lazy<MauiMetricsBuilder>(() => new MauiMetricsBuilder(services));
+			var metricsBuilder = new Lazy<MauiMetricsBuilder>(() => new MauiMetricsBuilder(Services));
 			Services.AddSingleton<IConfiguration>(sp => configuration.Value);
 			Services.AddSingleton<IHostEnvironment>(sp => hostEnvironment.Value);
 			Services.AddSingleton<IMetricsBuilder>(sp => metricsBuilder.Value);
