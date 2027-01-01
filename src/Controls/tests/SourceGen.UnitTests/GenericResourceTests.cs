@@ -654,7 +654,19 @@ namespace TestApp
 	[InlineData(null, true, "SourceGen", """<Style Class="accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", true)]
 	[InlineData(false, false, "SourceGen", """<DataTemplate x:Key="Template"><Label TextColor="{StaticResource PageAccent}" /></DataTemplate>""", true)]
 	[InlineData(false, false, "Runtime", """<DataTemplate x:Key="Template"><Label TextColor="{StaticResource PageAccent}" /></DataTemplate>""", true)]
-	public void TypedGenericDictionaryRegistrationAccountsForEagerResources(bool? lazy, bool trimmableStyles, string inflator, string resource, bool expectRegistration)
+	[InlineData(null, false, "SourceGen", """
+		<OnPlatform x:TypeArguments="local:AccentValue" x:Key="PlatformAccent">
+			<On Platform="Android"><local:AccentValue Color="{StaticResource PageAccent}" /></On>
+			<On Platform="iOS"><local:AccentValue Color="Red" /></On>
+		</OnPlatform>
+		""", false, "net12.0-android")]
+	[InlineData(null, false, "SourceGen", """
+		<OnPlatform x:TypeArguments="local:AccentValue" x:Key="PlatformAccent">
+			<On Platform="Android"><local:AccentValue Color="{StaticResource PageAccent}" /></On>
+			<On Platform="iOS"><local:AccentValue Color="Red" /></On>
+		</OnPlatform>
+		""", true, "net12.0-ios")]
+	public void TypedGenericDictionaryRegistrationAccountsForEagerResources(bool? lazy, bool trimmableStyles, string inflator, string resource, bool expectRegistration, string? targetFramework = null)
 	{
 		var theme = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -701,7 +713,7 @@ namespace TestApp
 		var result = RunGenerator<XamlGenerator>(compilation,
 		[
 			new AdditionalFile(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes/Generic.xaml"), theme),
-				"Xaml", "Themes/Generic.xaml", null, $"{compilation.AssemblyName}.Themes.Generic.xaml", null, null,
+				"Xaml", "Themes/Generic.xaml", null, $"{compilation.AssemblyName}.Themes.Generic.xaml", targetFramework, null,
 				Inflator: inflator, LazyRD: lazy, TrimmableStyles: trimmableStyles ? "true" : "false"),
 			File("App.xaml", AppXaml()),
 			File("MainPage.xaml", page),

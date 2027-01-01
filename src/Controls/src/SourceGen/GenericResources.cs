@@ -175,7 +175,28 @@ static class GenericResources
 	static bool HasEagerStaticResource(ElementNode dictionary, ProjectItem item, List<PotentiallyEagerResource> potentiallyEager)
 	{
 		// Runtime inflation doesn't use SourceGen's lazy resource factories or trimmable styles.
-		if (!item.LazyRD || (item.Inflator & XamlInflator.Runtime) != 0)
+		if ((item.Inflator & XamlInflator.Runtime) != 0)
+			return HasStaticResourceReference(dictionary);
+
+		if (item.TargetFramework is { } framework && new SimplifyOnPlatformVisitor(framework) is { Target: not null } simplify)
+		{
+			try
+			{
+				dictionary.Accept(simplify, null);
+			}
+			catch (XamlParseException)
+			{
+				// The initializer reports invalid platform markup; don't produce a standalone factory for it.
+				return true;
+			}
+		}
+
+		return HasEagerEntries(dictionary, item, potentiallyEager);
+	}
+
+	static bool HasEagerEntries(ElementNode dictionary, ProjectItem item, List<PotentiallyEagerResource> potentiallyEager)
+	{
+		if (!item.LazyRD)
 			return HasStaticResourceReference(dictionary);
 
 		foreach (var child in dictionary.CollectionItems)
@@ -219,7 +240,7 @@ static class GenericResources
 
 		bool HasEagerMergedResource(INode node)
 			=> node is ElementNode element && IsResourceDictionary(element)
-				? HasEagerStaticResource(element, item, potentiallyEager)
+				? HasEagerEntries(element, item, potentiallyEager)
 				: HasStaticResourceReference(node);
 
 		static bool HasCompileTimeTargetType(ElementNode style)
