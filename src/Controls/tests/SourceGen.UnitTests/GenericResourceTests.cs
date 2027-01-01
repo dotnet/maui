@@ -645,6 +645,39 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void KeyedDictionarySourceIsCheckedWithoutExposingItsKeys(bool eagerLookup)
+	{
+		var theme = GenericXaml.Replace("</ResourceDictionary>", """
+			<ResourceDictionary x:Key="Palette" Source="Nested.xaml" />
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var nested = GenericXaml.Replace("x:Key=\"Primary\"", "x:Key=\"NestedOnly\"", StringComparison.Ordinal)
+			.Replace("</ResourceDictionary>", """<Style TargetType="Label" /></ResourceDictionary>""", StringComparison.Ordinal);
+		if (eagerLookup)
+			nested = nested.Replace("</ResourceDictionary>", """
+				<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
+				</ResourceDictionary>
+				""", StringComparison.Ordinal);
+
+		var run = Generate("", null, ("Themes/Generic.xaml", theme, null), ("Themes/Nested.xaml", nested, null));
+
+		if (eagerLookup)
+		{
+			Assert.Null(run.Registration);
+			Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.NotNull(run.Registration);
+			Assert.Contains("GenericResourceKeys", run.Registration, StringComparison.Ordinal);
+			Assert.Contains("Palette", run.Registration, StringComparison.Ordinal);
+			Assert.DoesNotContain("NestedOnly", run.Registration, StringComparison.Ordinal);
+		}
+	}
+
+	[Theory]
 	[InlineData("net12.0-android", false)]
 	[InlineData("net12.0-ios", true)]
 	public void PlatformSelectedDictionarySourceIsCheckedForEagerResources(string targetFramework, bool expectRegistration)
