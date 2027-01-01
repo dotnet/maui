@@ -722,6 +722,64 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData(false, false, false, true)]
+	[InlineData(false, true, true, false)]
+	[InlineData(true, false, false, true)]
+	[InlineData(true, true, false, false)]
+	[InlineData(true, true, true, true)]
+	public void EagerKeyedDictionaryChecksDependenciesWithoutExposingTheirKeys(bool typed, bool eagerLookup, bool lazy, bool expectRegistration)
+	{
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public partial class Nested : ResourceDictionary
+			{
+				public Nested() => InitializeComponent();
+			}
+			""";
+		var entry = typed ? """<local:Nested x:Key="Palette" />""" : """<controls:ResourceDictionary x:Key="Palette" Source="Nested.xaml" />""";
+		var theme = $"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:TestApp"
+			                    xmlns:controls="clr-namespace:Microsoft.Maui.Controls;assembly=Microsoft.Maui.Controls">
+				{entry}
+			</ResourceDictionary>
+			""";
+		var nested = GenericXaml.Replace("x:Key=\"Primary\"", "x:Key=\"NestedOnly\"", StringComparison.Ordinal);
+		if (typed)
+			nested = nested.Replace("<ResourceDictionary ", """<ResourceDictionary x:Class="TestApp.Nested" """, StringComparison.Ordinal);
+		if (eagerLookup)
+			nested = nested.Replace("</ResourceDictionary>", """
+				<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
+				</ResourceDictionary>
+				""", StringComparison.Ordinal);
+
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var run = RunGenerator<XamlGenerator>(compilation, [File("Themes/Generic.xaml", theme, lazy), File("Themes/Nested.xaml", nested, true)]).Results.Single();
+
+		Assert.Null(run.Exception);
+		Assert.Empty(run.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+		var registration = run.GeneratedSources.SingleOrDefault(source => source.HintName == "GenericResources.xsg.cs");
+		Assert.Equal(expectRegistration, registration.SourceText is not null);
+		if (expectRegistration)
+		{
+			var source = registration.SourceText!.ToString();
+			Assert.Contains("GenericResourceKeys", source, StringComparison.Ordinal);
+			Assert.Contains("Palette", source, StringComparison.Ordinal);
+			Assert.DoesNotContain("NestedOnly", source, StringComparison.Ordinal);
+		}
+		else
+			Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(run.Diagnostics, d => d.Id == "MAUIX2033").GetMessage(), StringComparison.Ordinal);
+
+		AdditionalFile File(string path, string xaml, bool lazyRD)
+			=> new(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, path), xaml), "Xaml", path, null,
+				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null, LazyRD: lazyRD);
+	}
+
+	[Theory]
 	[InlineData("net12.0-android", false)]
 	[InlineData("net12.0-ios", true)]
 	public void PlatformSelectedDictionarySourceIsCheckedForEagerResources(string targetFramework, bool expectRegistration)

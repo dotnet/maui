@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.SourceGen;
 sealed record XamlResourceEntry(string Key, string NamespaceUri, string TypeName, bool HasTypeArguments, int Line, int Column);
 
 /// <summary>A dictionary dependency, by <c>Source</c> or by type.</summary>
-sealed record XamlMergedDictionary(string? Source, string? NamespaceUri, string? TypeName, bool ExposesKeys);
+sealed record XamlMergedDictionary(string? Source, XmlType? Type, bool ExposesKeys, bool IsCollectionEntry = false);
 
 sealed record PotentiallyEagerResource(XmlType Type);
 
@@ -144,9 +144,9 @@ static class GenericResources
 		var isDictionaryRoot = isDictionary || customRootType is not null;
 		var platformSelectionFailed = isDictionaryRoot && !TrySelectPlatform(root, projectItem);
 		if (hasResourcesProperty)
-			AddResources(resourcesNode, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
+			AddResources(resourcesNode, projectItem, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 		else if (isDictionary || customRootType is not null)
-			AddDictionary(root, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
+			AddDictionary(root, projectItem, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 		else if (projectItem.IsGeneric)
 			unanalyzedDictionary = root.XmlType.Name;
 
@@ -296,12 +296,21 @@ static class GenericResources
 
 	static bool IsMauiNamespace(string? namespaceUri) => namespaceUri is XamlParser.MauiUri or XamlParser.MauiGlobalUri;
 
-	static bool IsResourceDictionary(ElementNode node) => node.XmlType.Name == "ResourceDictionary" && IsMauiNamespace(node.XmlType.NamespaceUri);
+	static bool IsResourceDictionary(ElementNode node)
+	{
+		if (node.XmlType.Name != "ResourceDictionary")
+			return false;
+		var xmlns = node.XmlType.NamespaceUri;
+		if (IsMauiNamespace(xmlns))
+			return true;
+		XmlnsHelper.ParseXmlns(xmlns, out _, out var ns, out var assembly, out _);
+		return ns == "Microsoft.Maui.Controls" && assembly is null or "Microsoft.Maui.Controls";
+	}
 
-	static void AddResources(INode resourcesNode, List<XamlResourceEntry> resources, List<XamlMergedDictionary> merged, ref string? unanalyzedDictionary, ref string? unanalyzedMerge, ref bool hasImplicitStyle)
+	static void AddResources(INode resourcesNode, ProjectItem item, List<XamlResourceEntry> resources, List<XamlMergedDictionary> merged, ref string? unanalyzedDictionary, ref string? unanalyzedMerge, ref bool hasImplicitStyle)
 	{
 		if (resourcesNode is ElementNode element && IsResourceDictionary(element))
-			AddDictionary(element, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
+			AddDictionary(element, item, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 		else if (resourcesNode is ListNode list)
 		{
 			foreach (var child in list.CollectionItems)
@@ -311,26 +320,33 @@ static class GenericResources
 			AddResource(resourcesNode, resources, ref unanalyzedDictionary, ref hasImplicitStyle);
 	}
 
-	static void AddDictionary(ElementNode dictionary, List<XamlResourceEntry>? resources, List<XamlMergedDictionary> merged, ref string? unanalyzedDictionary, ref string? unanalyzedMerge, ref bool hasImplicitStyle)
+	static void AddDictionary(ElementNode dictionary, ProjectItem item, List<XamlResourceEntry>? resources, List<XamlMergedDictionary> merged, ref string? unanalyzedDictionary, ref string? unanalyzedMerge, ref bool hasImplicitStyle)
 	{
 		if (TryGetProperty(dictionary, "Source", out var sourceNode))
 		{
 			if ((sourceNode as ValueNode)?.Value is string source)
-				merged.Add(new XamlMergedDictionary(source, null, null, resources is not null));
+				merged.Add(new XamlMergedDictionary(source, null, resources is not null));
 			else
 				unanalyzedMerge ??= "ResourceDictionary.Source";
 		}
 
+		var entriesAreEager = !item.LazyRD || (item.Inflator & XamlInflator.Runtime) != 0
+			|| dictionary.XmlType.Name != "ResourceDictionary";
 		foreach (var child in dictionary.CollectionItems)
 		{
 			if (resources is not null)
 				AddResource(child, resources, ref unanalyzedDictionary, ref hasImplicitStyle);
-			if (child is ElementNode element && IsResourceDictionary(element))
+			if (child is not ElementNode element)
+				continue;
+			var keyed = element.Properties.ContainsKey(XmlName.xKey);
+			if (IsResourceDictionary(element))
 			{
 				// A keyed dictionary is initialized as a resource value, not merged into the parent's key space.
-				AddDictionary(element, element.Properties.ContainsKey(XmlName.xKey) ? null : resources,
+				AddDictionary(element, item, keyed ? null : resources,
 					merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 			}
+			else if (keyed && (entriesAreEager || element.Properties.ContainsKey(XmlName.xName) || element.XmlType.Name == "ResourceDictionary"))
+				merged.Add(new XamlMergedDictionary(null, element.XmlType, ExposesKeys: false, IsCollectionEntry: true));
 		}
 
 		if (!TryGetProperty(dictionary, "MergedDictionaries", out var mergedNode))
@@ -345,9 +361,9 @@ static class GenericResources
 				continue;
 			}
 			if (IsResourceDictionary(mergedElement))
-				AddDictionary(mergedElement, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
+				AddDictionary(mergedElement, item, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 			else
-				merged.Add(new XamlMergedDictionary(null, mergedElement.XmlType.NamespaceUri, mergedElement.XmlType.Name, resources is not null));
+				merged.Add(new XamlMergedDictionary(null, mergedElement.XmlType, resources is not null));
 		}
 	}
 
@@ -668,7 +684,8 @@ static class GenericResources
 		hasImplicitStyle = false;
 		var visitedWithKeys = new HashSet<XamlResourceSummary>();
 		HashSet<XamlResourceSummary>? visitedWithoutKeys = null;
-		Dictionary<XmlType, INamedTypeSymbol>? rootTypes = null;
+		Dictionary<XmlType, INamedTypeSymbol>? types = null;
+		var dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
 		var pending = new Stack<(XamlResourceSummary Summary, bool ExposesKeys)>();
 		pending.Push((root, true));
 		while (pending.Count > 0)
@@ -686,8 +703,8 @@ static class GenericResources
 					if (!summary.HasResourcesProperty)
 						continue;
 				}
-				else if (compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary") is not { } dictionaryType
-					|| !customType.TryResolveTypeSymbol(null, compilation, xmlnsCache, rootTypes ??= new(), out var rootType)
+				else if (dictionaryType is null
+					|| !customType.TryResolveTypeSymbol(null, compilation, xmlnsCache, types ??= new(), out var rootType)
 					|| rootType is null || !rootType.InheritsFrom(dictionaryType, null))
 				{
 					unresolvedMerge ??= summary.RelativePath;
@@ -715,12 +732,20 @@ static class GenericResources
 				var targetExposesKeys = exposesKeys && merged.ExposesKeys;
 				if (applicationRoot && !targetExposesKeys)
 					continue;
-				var target = merged.Source is string source
-					? ResolveSource(summary.RelativePath, source, byPath, compilation.Assembly.Identity)
-					: ResolveType(merged.NamespaceUri!, merged.TypeName!, byClass, xmlnsCache, compilation);
+				XamlResourceSummary? target;
+				if (merged.Source is string source)
+					target = ResolveSource(summary.RelativePath, source, byPath, compilation.Assembly.Identity);
+				else
+				{
+					var type = merged.Type!.TryResolveTypeSymbol(null, compilation, xmlnsCache, types ??= new(), out var resolvedType) ? resolvedType : null;
+					if (merged.IsCollectionEntry && type is not null && (dictionaryType is null || !type.InheritsFrom(dictionaryType, null)))
+						continue;
+					target = type is not null && SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly)
+						&& byClass.TryGetValue(type.OriginalDefinition.GetMetadataFullName(), out var typedSummary) ? typedSummary : null;
+				}
 				if (target is null || target.ParseFailed)
 				{
-					var unresolvedTarget = merged.Source ?? $"{merged.NamespaceUri}:{merged.TypeName}";
+					var unresolvedTarget = merged.Source ?? $"{merged.Type!.NamespaceUri}:{merged.Type.Name}";
 					unresolvedMerge ??= unresolvedTarget;
 					if (targetExposesKeys)
 						unresolved ??= unresolvedTarget;
@@ -753,14 +778,6 @@ static class GenericResources
 		{
 			return null; // CollectClosure reports the unresolved dictionary.
 		}
-	}
-
-	static XamlResourceSummary? ResolveType(string namespaceUri, string typeName, Dictionary<string, XamlResourceSummary> byClass, AssemblyAttributes xmlnsCache, Compilation compilation)
-	{
-		if (!new XmlType(namespaceUri, typeName, null).TryResolveTypeSymbol(null, compilation, xmlnsCache, new Dictionary<XmlType, INamedTypeSymbol>(), out var type)
-			|| type is null || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly))
-			return null;
-		return byClass.TryGetValue(type.GetMetadataFullName(), out var summary) ? summary : null;
 	}
 
 	static List<INamedTypeSymbol> FindApplicationTypes(Compilation compilation, CancellationToken cancellationToken)
