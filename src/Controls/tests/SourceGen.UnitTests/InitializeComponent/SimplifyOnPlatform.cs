@@ -59,11 +59,9 @@ public partial class TestPage : ContentPage
 
 namespace Test;
 
-[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=12.0.0.0, Culture=neutral, PublicKeyToken=null", "12.0.0.0")]
+[global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Maui.Controls.SourceGen, Version=11.0.0.0, Culture=neutral, PublicKeyToken=null", "11.0.0.0")]
 public partial class TestPage
 {
-	static global::System.Uri? __xamlSourceInfoUri;
-
 	private partial void InitializeComponent()
 	{
 		// Fallback to Runtime inflation if the page was updated by HotReload
@@ -92,7 +90,7 @@ public partial class TestPage
 		}
 
 		var __root = this;
-		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
+		global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(__root!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 2, 2);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 		global::Microsoft.Maui.Controls.Internals.INameScope iNameScope = global::Microsoft.Maui.Controls.Internals.NameScope.GetNameScope(__root) ?? new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -102,7 +100,7 @@ public partial class TestPage
 		__root.Resources.AddFactory("style", () =>
 		{
 			var style1 = new global::Microsoft.Maui.Controls.Style(typeof(global::Microsoft.Maui.Controls.Label));
-			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(style1!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 10);
+			global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(style1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 7, 10);
 #if !_MAUIXAML_SG_NAMESCOPE_DISABLE
 			global::Microsoft.Maui.Controls.Internals.INameScope iNameScope1 = new global::Microsoft.Maui.Controls.Internals.NameScope();
 #endif
@@ -114,13 +112,13 @@ public partial class TestPage
 #endif
 			var setter = new global::Microsoft.Maui.Controls.Setter {Property = global::Microsoft.Maui.Controls.Label.TextColorProperty, Value = global::Microsoft.Maui.Graphics.Colors.Pink};
 			if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(setter!) == null)
-				global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(setter!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 14);
+				global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(setter!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 8, 14);
 #line 8 "{{testXamlFilePath}}"
 			((global::System.Collections.Generic.ICollection<global::Microsoft.Maui.Controls.Setter>)style1.Setters).Add((global::Microsoft.Maui.Controls.Setter)setter);
 #line default
-			var setter1 = new global::Microsoft.Maui.Controls.Setter {Property = global::Microsoft.Maui.Controls.VisualElement.IsVisibleProperty, Value = true};
+			var setter1 = new global::Microsoft.Maui.Controls.Setter {Property = global::Microsoft.Maui.Controls.VisualElement.IsVisibleProperty, Value = (bool)new global::Microsoft.Maui.Controls.VisualElement.VisibilityConverter().ConvertFromInvariantString("True")!};
 			if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo(setter1!) == null)
-				global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(setter1!, __xamlSourceInfoUri ??= new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 9, 14);
+				global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo(setter1!, new global::System.Uri(@"Test.xaml;assembly=SourceGeneratorDriver.Generated", global::System.UriKind.Relative), 9, 14);
 #line 9 "{{testXamlFilePath}}"
 			((global::System.Collections.Generic.ICollection<global::Microsoft.Maui.Controls.Setter>)style1.Setters).Add((global::Microsoft.Maui.Controls.Setter)setter1);
 #line default
@@ -439,6 +437,39 @@ public partial class TestPage : ContentPage
 		// Should generate default(double) for the value since no matching platform
 		// The generated code should include: double double0 = default;
 		Assert.Contains("double double0 = default;", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void OnPlatformCollectionWithoutMatchingPlatformAssignsNull()
+	{
+		var xaml = """
+			<Picker xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			        x:Class="Test.TestPicker">
+			    <Picker.ItemsSource>
+			        <OnPlatform x:TypeArguments="Grid" />
+			    </Picker.ItemsSource>
+			</Picker>
+			""";
+
+		var code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPicker : Picker
+			{
+				public TestPicker() => InitializeComponent();
+			}
+			""";
+
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net11.0-android");
+
+		Assert.False(result.Diagnostics.Any(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+		Assert.NotNull(generated);
+		Assert.Matches(@"global::Microsoft\.Maui\.Controls\.Grid (\w+) = default!;[\s\S]*\.SetValue\(global::Microsoft\.Maui\.Controls\.Picker\.ItemsSourceProperty, \(global::System\.Collections\.IList\)\1\);", generated);
 	}
 
 	[Fact]

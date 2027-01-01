@@ -20,7 +20,7 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			_ = App.WaitForElement("lblBig");
 
 			// Try pull to refresh on iOS
-			App.DragCoordinates(100, 100, 100, 500);
+			App.DragViewportCoordinates(100, 100, 100, 500);
 
 			// wait for the fake fresh and the layout to be updated
 			Task.Delay(3000).Wait();
