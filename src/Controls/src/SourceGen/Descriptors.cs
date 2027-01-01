@@ -472,12 +472,20 @@ namespace Microsoft.Maui.Controls.SourceGen
 			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
-		public static DiagnosticDescriptor GenericResourceResolutionDisabled = new DiagnosticDescriptor(
+		public static DiagnosticDescriptor GenericResourceRegistrationDisabled = new DiagnosticDescriptor(
 			id: "MAUIX2033",
-			title: "Generic.xaml registration or build-time resolution is unavailable",
-			messageFormat: "{0} because {1}.",
+			title: "Generic.xaml resource fallback is unavailable",
+			messageFormat: "Generic.xaml isn't registered for resource fallback because {0}.",
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor GenericResourceResolutionDisabled = new DiagnosticDescriptor(
+			id: "MAUIX2034",
+			title: "Generic.xaml build-time resolution is unavailable",
+			messageFormat: "Build-time resolution of Generic.xaml resources is disabled because {0}.",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
 		public static DiagnosticDescriptor ReadOnlyBindableProperty = new DiagnosticDescriptor(

@@ -518,9 +518,9 @@ static class GenericResources
 			}
 		}
 
-		// Opting out isn't worth a warning, but a Generic.xaml that can't be registered still is.
+		// Opting out of the shortcut does not silence registration failures.
 		if ((!generic.GenericResolutionEnabled && registrationType is not null)
-			|| XamlDiagnosticHelpers.IsSuppressed(generic.NoWarn, Descriptors.GenericResourceResolutionDisabled.Id))
+			|| XamlDiagnosticHelpers.IsSuppressed(generic.NoWarn, GetDisabledDescriptor(registrationType).Id))
 			disabledReason = null;
 
 		return new GenericResourceInfo(
@@ -1040,10 +1040,12 @@ static class GenericResources
 		if (!info.Enabled && info.DisabledReason is not null)
 		{
 			context.ReportDiagnostic(Diagnostic.Create(
-				Descriptors.GenericResourceResolutionDisabled,
+				GetDisabledDescriptor(info.RegistrationType),
 				LocationHelpers.LocationCreate(info.GenericPath, 1, 1, 1, 1),
-				info.RegistrationType is null ? "Generic.xaml isn't registered for resource fallback" : "Build-time resolution of Generic.xaml resources is disabled",
 				info.DisabledReason));
 		}
 	}
+
+	static DiagnosticDescriptor GetDisabledDescriptor(string? registrationType)
+		=> registrationType is null ? Descriptors.GenericResourceRegistrationDisabled : Descriptors.GenericResourceResolutionDisabled;
 }

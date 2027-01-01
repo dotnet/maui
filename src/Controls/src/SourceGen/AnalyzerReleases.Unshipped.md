@@ -51,7 +51,8 @@ MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
 MAUIX2030 | XamlInflation | Warning | EventTriggerReflectionFallback
 MAUIX2031 | XamlInflation | Info | GenericResourceShadowed
 MAUIX2032 | XamlInflation | Info | ApplicationResourceCouldBeGeneric
-MAUIX2033 | XamlInflation | Warning | GenericResourceResolutionDisabled
+MAUIX2033 | XamlInflation | Warning | GenericResourceRegistrationDisabled
+MAUIX2034 | XamlInflation | Info | GenericResourceResolutionDisabled
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable
 MAUIG1050 | CssParsing | Warning | CssFailsAtRuntime

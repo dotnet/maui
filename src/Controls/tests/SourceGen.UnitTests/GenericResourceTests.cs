@@ -246,17 +246,28 @@ $"""
 	[Fact]
 	public void UnresolvableMergedApplicationDictionaryDisablesBuildTimeResolution()
 	{
-		var appXaml = AppXaml(
-"""
+		var library = CreateMauiCompilation("OtherLibrary")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+				namespace OtherLibrary;
+				public class AppColors : Microsoft.Maui.Controls.ResourceDictionary;
+				""", cancellationToken: TestContext.Current.CancellationToken));
+		var appXaml = AppXaml("""
 			<ResourceDictionary.MergedDictionaries>
-				<ResourceDictionary Source="Colors.xaml;assembly=OtherLibrary" />
+				<lib:AppColors xmlns:lib="clr-namespace:OtherLibrary;assembly=OtherLibrary" />
 			</ResourceDictionary.MergedDictionaries>
-""");
-		var run = Generate(AppCode, appXaml);
+			""");
+		var compilation = CreateAppCompilation(AppCode).AddReferences(library.ToMetadataReference());
+		compilation = compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+		var run = Generate(compilation, null,
+			("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", appXaml, null), ("MainPage.xaml", MainPageXaml, null));
 
 		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
-		var disabled = Assert.Single(run.WithId("MAUIX2033"));
-		Assert.Contains("Colors.xaml;assembly=OtherLibrary", disabled.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.NotNull(run.Registration);
+		var disabled = Assert.Single(run.WithId("MAUIX2034"));
+		Assert.Equal(DiagnosticSeverity.Info, disabled.Severity);
+		Assert.Contains("AppColors", disabled.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain(run.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
 	}
 
 	[Theory]
@@ -285,7 +296,7 @@ $"""
 		var run = Generate(AppCode + colorsCode, appXaml);
 
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
-		Assert.Single(run.WithId("MAUIX2033"));
+		Assert.Single(run.WithId("MAUIX2034"));
 	}
 
 	[Theory]
@@ -327,7 +338,7 @@ $"""
 			("MainPage.xaml", page, null));
 
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
-		Assert.Contains(reason, Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(reason, Assert.Single(run.WithId(codeBehind ? "MAUIX2034" : "MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 		Assert.Equal(codeBehind, run.Registration is not null);
 	}
 
@@ -371,7 +382,7 @@ namespace TestApp
 		var page = run.Source("MainPage.xaml");
 		Assert.DoesNotContain(GenericResolved, page, StringComparison.Ordinal);
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", page, StringComparison.Ordinal);
-		var disabled = Assert.Single(run.WithId("MAUIX2033"));
+		var disabled = Assert.Single(run.WithId("MAUIX2034"));
 		Assert.Contains("TestApp.App, TestApp.App2", disabled.GetMessage(), StringComparison.Ordinal);
 		Assert.EndsWith("Generic.xaml", disabled.Location.GetLineSpan().Path, StringComparison.Ordinal);
 		Assert.NotNull(run.Registration);
@@ -395,7 +406,7 @@ namespace TestApp
 		var run = Generate(code, AppXaml());
 
 		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
-		var disabled = Assert.Single(run.WithId("MAUIX2033"));
+		var disabled = Assert.Single(run.WithId("MAUIX2034"));
 		Assert.Contains("'TestApp.App' changes its resources in code", disabled.GetMessage(), StringComparison.Ordinal);
 	}
 
@@ -884,7 +895,7 @@ namespace TestApp
 		]).Results.Single();
 
 		Assert.Equal(expectRegistration, result.GeneratedSources.Any(source => source.HintName == "GenericResources.xsg.cs"));
-		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2033");
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == (expectRegistration ? "MAUIX2034" : "MAUIX2033"));
 		if (!expectRegistration)
 			Assert.Contains("may require an explicit merge", diagnostic.GetMessage(), StringComparison.Ordinal);
 
