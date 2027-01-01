@@ -66,6 +66,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if !MACCATALYST
+		// ListView ignores the requested caching strategy on Mac Catalyst (see the ListView constructor), so
+		// cells are never recycled there and these recycling assertions cannot apply.
 		[Fact]
 		public async Task RecycledCellsKeepTheirReuseIdentifiersAndAreReused()
 		{
@@ -194,5 +197,6 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => _select(item);
 		}
+#endif
 	}
 }

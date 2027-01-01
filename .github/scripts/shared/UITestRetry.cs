@@ -366,22 +366,47 @@ public static class UITestRetry
 				((string)test.Attribute("runstate") == "Ignored" || (string)test.Attribute("runstate") == "Runnable") &&
 				FailureCompletedSuccessfully(test, retryReports)).ToList();
 		var originalTests = originalReports.SelectMany(report => report.Descendants("test-case")).ToList();
-		var recoveredIgnoredIds = new HashSet<string>(original.Root.Element(ns + "TestDefinitions")?.Elements(ns + "UnitTest")
+		var retryTests = retryReports.SelectMany(report => report.Descendants("test-case")).ToList();
+		var retryNotExecutedIds = new HashSet<string>(retry.Root.Element(ns + "Results")?.Elements()
+			.Where(result => (string)result.Attribute("outcome") == "NotExecuted")
+			.Select(result => (string)result.Attribute("testId")) ?? Enumerable.Empty<string>());
+		var definitions = original.Root.Element(ns + "TestDefinitions")?.Elements(ns + "UnitTest").ToList() ?? new List<XElement>();
+		// For parameterized fixtures such as EditorFeatureTests(Windows), MTP's TRX className is only the
+		// namespace, so match by test name and class or namespace.
+		List<XElement> FindMatches(XElement definition)
+		{
+			var method = definition.Element(ns + "TestMethod");
+			var className = (string)method?.Attribute("className");
+			return originalTests.Where(test =>
+				(string)test.Attribute("name") == (string)definition.Attribute("name") &&
+				GetAssemblyFullName(test) == (string)method?.Attribute("codeBase") &&
+				((string)test.Attribute("classname") == className ||
+					((string)test.Attribute("classname"))?.StartsWith(className + ".", StringComparison.Ordinal) == true)).ToList();
+		}
+		var recoveredIgnoredIds = new HashSet<string>(definitions
 			.Where(definition =>
 			{
-				// For parameterized fixtures such as EditorFeatureTests(Windows), MTP's TRX className is only the
-				// namespace, so match by test name and class or namespace, and require exactly one NUnit case.
-				var method = definition.Element(ns + "TestMethod");
-				var className = (string)method?.Attribute("className");
-				var matches = originalTests.Where(test =>
-					(string)test.Attribute("name") == (string)definition.Attribute("name") &&
-					GetAssemblyFullName(test) == (string)method?.Attribute("codeBase") &&
-					((string)test.Attribute("classname") == className ||
-						((string)test.Attribute("classname"))?.StartsWith(className + ".", StringComparison.Ordinal) == true))
-					.Take(2).ToList();
-				return matches.Count == 1 && recoveredIgnores.Contains(matches[0]);
+				var matches = FindMatches(definition);
+				if (matches.Count == 1)
+					return recoveredIgnores.Contains(matches[0]);
+				if (matches.Count == 0 || !retryNotExecutedIds.Contains((string)definition.Attribute("id")))
+					return false;
+
+				// Several fixtures in one namespace can share a method name, so the definition cannot be mapped to one
+				// NUnit case. It is still recovered when every same-named case that failed and was skipped on retry is a
+				// recovered ignore, and those cases account for every same-named failed definition skipped on retry.
+				var skippedFailures = matches.Where(test => (string)test.Attribute("result") == "Failed" &&
+					retryTests.Any(retryTest => (string)retryTest.Attribute("fullname") == (string)test.Attribute("fullname") &&
+						GetAssemblyFullName(retryTest) == GetAssemblyFullName(test) &&
+						(string)retryTest.Attribute("result") == "Skipped")).ToList();
+				var skippedDefinitions = definitions.Count(other =>
+					retryNotExecutedIds.Contains((string)other.Attribute("id")) &&
+					failedIds.Contains((string)other.Attribute("id")) &&
+					FindMatches(other).SequenceEqual(matches));
+				return skippedFailures.Count > 0 && skippedFailures.Count == skippedDefinitions &&
+					skippedFailures.All(recoveredIgnores.Contains);
 			})
-			.Select(definition => (string)definition.Attribute("id")) ?? Enumerable.Empty<string>());
+			.Select(definition => (string)definition.Attribute("id")));
 		var unresolvedIds = new HashSet<string>(retry.Root.Element(ns + "Results")?.Elements()
 			.Where(result => (string)result.Attribute("outcome") != "Passed" && (string)result.Attribute("outcome") != "Failed" &&
 				!((string)result.Attribute("outcome") == "NotExecuted" && recoveredIgnoredIds.Contains((string)result.Attribute("testId"))))

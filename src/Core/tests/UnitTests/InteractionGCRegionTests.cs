@@ -8,13 +8,14 @@ namespace Microsoft.Maui.UnitTests
 	public class InteractionGCRegionTests
 	{
 		const long Budget = 32L * 1024 * 1024;
+		const long LohBudget = 4L * 1024 * 1024;
 		static readonly TimeSpan RegionTimeout = TimeSpan.FromSeconds(5);
 
 		[Fact]
 		public void OverlappingInteractionsShareOneRegion()
 		{
 			var runtime = new FakeRuntime();
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var scroll = region.Begin();
 			var animation = region.Begin();
@@ -22,6 +23,7 @@ namespace Microsoft.Maui.UnitTests
 
 			Assert.Equal(1, runtime.Starts);
 			Assert.Equal(Budget, runtime.LastBudget);
+			Assert.Equal(LohBudget, runtime.LastLohBudget);
 			Assert.True(runtime.IsActive);
 
 			region.End(animation);
@@ -34,7 +36,7 @@ namespace Microsoft.Maui.UnitTests
 		public void DoesNotStartOrEndAnotherOwnersRegion()
 		{
 			var runtime = new FakeRuntime { IsActive = true };
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			region.End(region.Begin());
 
@@ -47,7 +49,7 @@ namespace Microsoft.Maui.UnitTests
 		public void DoesNotEndARegionTheRuntimeAlreadyEnded()
 		{
 			var runtime = new FakeRuntime();
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var token = region.Begin();
 			// The interaction allocated more than the budget, so the runtime collected and left the region.
@@ -62,7 +64,7 @@ namespace Microsoft.Maui.UnitTests
 		{
 			var runtime = new FakeRuntime();
 			var time = new ManualTimeProvider();
-			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
 
 			var stale = region.Begin();
 			time.Fire();
@@ -82,11 +84,79 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public void StaleTimeoutCallbackDoesNotEndANewerInteraction()
+		{
+			var runtime = new FakeRuntime();
+			var time = new ManualTimeProvider();
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
+
+			var first = region.Begin();
+			time.Advance(RegionTimeout); // the first interaction's timer is due, its callback is queued
+			region.End(first);
+			Assert.False(runtime.IsActive);
+
+			var second = region.Begin();
+			var started = time.GetTimestamp();
+			var endsBeforeStale = runtime.Ends;
+			Assert.True(runtime.IsActive);
+
+			// The queued callback from the first interaction runs after the second Begin.
+			time.Advance(TimeSpan.FromMilliseconds(300));
+			time.DeliverQueuedCallback();
+
+			Assert.True(runtime.IsActive);
+			Assert.Equal(endsBeforeStale, runtime.Ends);
+			Assert.Equal(TimeSpan.FromMilliseconds(4700), time.DueTime);
+
+			var nested = region.Begin();
+			region.End(nested);
+			Assert.True(runtime.IsActive);
+			Assert.Equal(TimeSpan.FromMilliseconds(4700), time.DueTime);
+
+			time.Fire();
+
+			Assert.Equal(RegionTimeout, time.GetElapsedTime(started));
+			Assert.False(runtime.IsActive);
+			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
+			Assert.Equal(2, runtime.Starts);
+
+			region.End(second);
+			Assert.Equal(endsBeforeStale + 1, runtime.Ends);
+		}
+
+		[Fact]
+		public void EarlyCallbackWithFractionalMillisecondLeft()
+		{
+			var runtime = new FakeRuntime();
+			var time = new ManualTimeProvider();
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
+
+			var first = region.Begin();
+			time.Advance(RegionTimeout);
+			region.End(first);
+
+			var second = region.Begin();
+			// 0.25 ms before the second interaction's deadline.
+			time.Advance(RegionTimeout - TimeSpan.FromTicks(2500));
+			time.DeliverQueuedCallback();
+
+			Assert.True(runtime.IsActive);
+			Assert.Equal(TimeSpan.FromMilliseconds(1), time.DueTime);
+
+			time.Fire();
+
+			Assert.False(runtime.IsActive);
+			Assert.Equal(2, runtime.Ends);
+
+			region.End(second);
+		}
+
+		[Fact]
 		public void EndingTheLastInteractionDisarmsTheTimeout()
 		{
 			var runtime = new FakeRuntime();
 			var time = new ManualTimeProvider();
-			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, time, RegionTimeout, Budget, LohBudget);
 
 			region.End(region.Begin());
 			Assert.Equal(Timeout.InfiniteTimeSpan, time.DueTime);
@@ -99,7 +169,7 @@ namespace Microsoft.Maui.UnitTests
 		public void FailedStartStillTracksTheInteraction()
 		{
 			var runtime = new FakeRuntime { StartSucceeds = false };
-			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget);
+			var region = new InteractionGCRegion(runtime, new ManualTimeProvider(), RegionTimeout, Budget, LohBudget);
 
 			var first = region.Begin();
 			runtime.StartSucceeds = true;
@@ -120,11 +190,13 @@ namespace Microsoft.Maui.UnitTests
 			public int Starts { get; private set; }
 			public int Ends { get; private set; }
 			public long LastBudget { get; private set; }
+			public long LastLohBudget { get; private set; }
 
-			public bool TryStart(long budget)
+			public bool TryStart(long budget, long lohBudget)
 			{
 				Starts++;
 				LastBudget = budget;
+				LastLohBudget = lohBudget;
 				IsActive = StartSucceeds;
 				return StartSucceeds;
 			}
@@ -140,17 +212,41 @@ namespace Microsoft.Maui.UnitTests
 		{
 			TimerCallback _callback;
 			object _state;
+			TimeSpan _now;
+			TimeSpan _dueAt;
 
 			public TimeSpan DueTime { get; private set; } = Timeout.InfiniteTimeSpan;
 
-			public void Fire() => _callback(_state);
+			public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+			public override long GetTimestamp() => _now.Ticks;
+
+			public void Advance(TimeSpan by) => _now += by;
+
+			// Moves the clock to the timer's due time (when armed) and delivers its callback.
+			public void Fire()
+			{
+				if (DueTime != Timeout.InfiniteTimeSpan)
+					_now = _dueAt;
+				_callback(_state);
+			}
+
+			// Delivers a callback the timer had already scheduled before it was re-armed, without moving the clock.
+			public void DeliverQueuedCallback() => _callback(_state);
 
 			public override ITimer CreateTimer(TimerCallback callback, object state, TimeSpan dueTime, TimeSpan period)
 			{
 				_callback = callback;
 				_state = state;
-				DueTime = dueTime;
+				SetDueTime(dueTime);
 				return new ManualTimer(this);
+			}
+
+			void SetDueTime(TimeSpan dueTime)
+			{
+				DueTime = dueTime;
+				if (dueTime != Timeout.InfiniteTimeSpan)
+					_dueAt = _now + dueTime;
 			}
 
 			sealed class ManualTimer : ITimer
@@ -161,7 +257,7 @@ namespace Microsoft.Maui.UnitTests
 
 				public bool Change(TimeSpan dueTime, TimeSpan period)
 				{
-					_owner.DueTime = dueTime;
+					_owner.SetDueTime(dueTime);
 					return true;
 				}
 

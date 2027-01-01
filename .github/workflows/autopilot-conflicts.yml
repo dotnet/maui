@@ -34,7 +34,8 @@ permissions: {}
 
 concurrency:
   # One run per PR for commands; sweeps never overlap each other (a newer pending sweep replaces an older one).
-  group: autopilot-conflicts-${{ github.event.issue.number || inputs.pr_number || 'sweep' }}
+  # Other comments get their own group, so they can't replace a command that is still waiting.
+  group: autopilot-conflicts-${{ (github.event_name == 'issue_comment' && !startsWith(github.event.comment.body, '/review resolve-conflicts') && github.run_id) || github.event.issue.number || inputs.pr_number || 'sweep' }}
   cancel-in-progress: false
 
 jobs:

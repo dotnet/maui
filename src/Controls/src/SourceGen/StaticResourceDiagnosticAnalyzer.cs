@@ -14,7 +14,7 @@ using static Microsoft.Maui.Controls.SourceGen.XamlTypeConflictAnalyzer;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
-sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation)
+sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation, string? genericPath)
 {
 	static readonly SymbolEqualityComparer Symbols = SymbolEqualityComparer.Default;
 	readonly INamedTypeSymbol? _dictionaryType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
@@ -31,15 +31,17 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 	readonly Dictionary<INamedTypeSymbol, bool> _opaqueCode = new(SymbolEqualityComparer.Default);
 	Document? _app;
 	bool _appIsOpaque;
+	bool _hasUnknownReferencedGenericResources;
+	HashSet<string>? _referencedGenericKeys;
 
 	sealed record Document(ProjectItem Item, SourceText Text, SGRootNode Root, INamedTypeSymbol? Class);
 
-	internal static void Analyze(SourceProductionContext output, ImmutableArray<XamlProjectItemForIC?> items, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation)
+	internal static void Analyze(SourceProductionContext output, ImmutableArray<XamlProjectItemForIC?> items, AssemblyAttributes xmlns, Compilation compilation, Compilation inputCompilation, string? genericPath)
 	{
 		if (!items.Any(IsConsumer))
 			return;
 
-		var analyzer = new StaticResourceDiagnosticAnalyzer(output, xmlns, compilation, inputCompilation);
+		var analyzer = new StaticResourceDiagnosticAnalyzer(output, xmlns, compilation, inputCompilation, genericPath);
 		if (analyzer._extensionType is not null && analyzer._dictionaryType is not null)
 			analyzer.Analyze(items);
 	}
@@ -51,6 +53,8 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 
 	void Analyze(ImmutableArray<XamlProjectItemForIC?> items)
 	{
+		CollectReferencedGenericKeys();
+
 		var consumers = new List<Document>();
 		foreach (var item in items)
 		{
@@ -202,6 +206,11 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 			CodeCanSupplyResources(app) || !ResourcesExclude(app, app.Root, key, active))
 			return;
 
+		if (_hasUnknownReferencedGenericResources || _referencedGenericKeys?.Contains(key) == true ||
+			genericPath is not null && (!_paths.TryGetValue(genericPath, out var generic) || generic is null ||
+				!DictionaryExcludes(generic, generic.Root, key, active)))
+			return;
+
 		var lines = document.Text.Lines;
 		if (location.LineNumber <= 0 || location.LineNumber > lines.Count)
 			return;
@@ -211,6 +220,30 @@ sealed class StaticResourceDiagnosticAnalyzer(SourceProductionContext output, As
 		var span = new TextSpan(line.Start + location.LinePosition - 1, 1);
 		var diagnosticLocation = Location.Create(document.Item.RelativePath!, span, lines.GetLinePositionSpan(span));
 		output.ReportDiagnostic(Diagnostic.Create(Descriptors.StaticResourceNotFound, diagnosticLocation, key));
+	}
+
+	void CollectReferencedGenericKeys()
+	{
+		if (compilation.GetTypeByMetadataName(GenericResources.AttributeTypeName) is not { } genericAttribute)
+			return;
+
+		foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+		{
+			output.CancellationToken.ThrowIfCancellationRequested();
+			var attributes = assembly.GetAttributes();
+			if (!attributes.Any(a => Symbols.Equals(a.AttributeClass, genericAttribute)))
+				continue;
+
+			if (GenericResources.ReadKeyList(attributes) is not string keys)
+			{
+				// Older generators and opaque dictionaries do not advertise a complete key list.
+				_hasUnknownReferencedGenericResources = true;
+				return;
+			}
+
+			if (keys.Length != 0)
+				(_referencedGenericKeys ??= new HashSet<string>(StringComparer.Ordinal)).UnionWith(keys.Split('\0').Skip(1));
+		}
 	}
 
 	bool ResourcesExclude(Document document, ElementNode owner, string key, HashSet<ElementNode> active)

@@ -28,6 +28,145 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RemainingItemsThresholdAndScrolledIndexesUseDataItems(bool hasHeaderAndFooter)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int itemCount = 100;
+				var view = new CollectionView
+				{
+					ItemsSource = Enumerable.Range(0, itemCount).ToArray(),
+					ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 }),
+					Header = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+					Footer = hasHeaderAndFooter ? new Label { HeightRequest = 40 } : null,
+				};
+				int thresholdEvents = 0;
+				view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				try
+				{
+					var layout = Assert.IsType<LinearLayoutManager>(recycler.GetLayoutManager());
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+					ItemsViewScrolledEventArgs scrolled = null;
+					void OnScrolled(object sender, ItemsViewScrolledEventArgs args) => scrolled = args;
+
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(hasHeaderAndFooter ? 0 : -1, scrolled.LastVisibleItemIndex);
+					view.Scrolled -= OnScrolled;
+
+					int rowHeight = LayoutAndGetViewHolder(recycler).ItemView.Height;
+					Assert.True(rowHeight > 0);
+
+					int headerOffset = hasHeaderAndFooter ? 1 : 0;
+					int lastBeforeScroll = layout.FindLastVisibleItemPosition() - headerOffset;
+					view.RemainingItemsThreshold = itemCount - 2 - lastBeforeScroll;
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(0, thresholdEvents);
+
+					recycler.ScrollBy(0, rowHeight);
+					int lastAtThreshold = layout.FindLastVisibleItemPosition() - headerOffset;
+					Assert.Equal(lastBeforeScroll + 1, lastAtThreshold);
+					listener.OnScrolled(recycler, 0, rowHeight);
+					Assert.Equal(0, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, thresholdEvents);
+
+					int first = layout.FindFirstVisibleItemPosition();
+					var centerView = recycler.FindChildViewUnder(recycler.Left, recycler.Height / 2);
+					Assert.NotNull(centerView);
+					int center = recycler.GetChildAdapterPosition(centerView!);
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(Math.Max(0, first - headerOffset), scrolled.FirstVisibleItemIndex);
+					Assert.Equal(center, scrolled.CenterItemIndex);
+					Assert.Equal(lastAtThreshold, scrolled.LastVisibleItemIndex);
+
+					view.Scrolled -= OnScrolled;
+					view.RemainingItemsThreshold = 0;
+					recycler.ScrollBy(0, rowHeight * itemCount);
+					Assert.Equal(adapter.ItemCount - 1, layout.FindLastVisibleItemPosition());
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.Equal(1, thresholdEvents);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(2, thresholdEvents);
+
+					scrolled = null;
+					view.Scrolled += OnScrolled;
+					listener.OnScrolled(recycler, 0, 1);
+					Assert.NotNull(scrolled);
+					Assert.Equal(itemCount - 1, scrolled.LastVisibleItemIndex);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public Task CustomLayoutManagerCanSubscribeDuringFirstVisibleItemLookup()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView { ItemsSource = new[] { "item" }, RemainingItemsThreshold = 0 };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				using var layout = new SubscribingScrollLayoutManager(recycler.Context);
+				try
+				{
+					recycler.SetLayoutManager(layout);
+					LayoutAndGetViewHolder(recycler);
+					var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+					using var listener = new RecyclerViewScrollListener<ReorderableItemsView, IGroupableItemsViewSource>(view, adapter);
+
+					int scrolledEvents = 0;
+					int thresholdEvents = 0;
+					view.RemainingItemsThresholdReached += (_, _) => thresholdEvents++;
+					layout.BeforeFirstVisibleItemLookup = () => view.Scrolled += (_, _) =>
+					{
+						scrolledEvents++;
+						view.RemainingItemsThreshold = -1;
+					};
+
+					listener.OnScrolled(recycler, 0, 1);
+					listener.OnScrollStateChanged(recycler, RecyclerView.ScrollStateIdle);
+					Assert.Equal(1, scrolledEvents);
+					Assert.Equal(0, thresholdEvents);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					recycler.SetLayoutManager(null);
+				}
+			});
+		}
+
+		sealed class SubscribingScrollLayoutManager(Context context) : LinearLayoutManager(context)
+		{
+			public Action BeforeFirstVisibleItemLookup { get; set; }
+
+			public override int FindFirstVisibleItemPosition()
+			{
+				var beforeLookup = BeforeFirstVisibleItemLookup;
+				BeforeFirstVisibleItemLookup = null;
+				beforeLookup?.Invoke();
+				return base.FindFirstVisibleItemPosition();
+			}
+		}
+
 		[Fact]
 		public async Task MovesDuringItemBindingKeepOrderAfterLayout()
 		{
@@ -947,6 +1086,146 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(viewHolder is SimpleViewHolder simpleViewHolder && simpleViewHolder.View == view,
 						$"Reload {reload}: position {position} should show {((Label)view).Text}, but shows {Describe(viewHolder)}");
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(ScrollAnchorMode.None)]
+		[InlineData(ScrollAnchorMode.End)]
+		public async Task VerticalListInScrollViewDefersOffscreenItemsUntilAfterFirstLayout(ScrollAnchorMode anchorMode)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<ScrollView, ScrollViewHandler>();
+			}));
+
+			const int itemCount = 40;
+			const double itemHeight = 60;
+			var collectionView = new CollectionView
+			{
+				AnchorMode = anchorMode,
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = itemHeight };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var below = new Label { Text = "Below the list" };
+			var page = new ContentPage
+			{
+				Content = new ScrollView
+				{
+					Content = new VerticalStackLayout
+					{
+						Children = { new Label { Text = "Above the list", HeightRequest = 100 }, collectionView, below }
+					}
+				}
+			};
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			double firstLayoutListHeight = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+					firstLayoutListHeight = collectionView.Height;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+
+				// The first layout realizes only the items that can be on screen, while the page is already laid out
+				// with the estimated height of the whole list. A scroll anchor positions the first layout, so it
+				// keeps laying out the whole list.
+				if (anchorMode == ScrollAnchorMode.None)
+				{
+					Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				}
+				else
+				{
+					Assert.Equal(itemCount, firstLayoutChildCount);
+				}
+
+				Assert.Equal(itemCount * itemHeight, firstLayoutListHeight, 1);
+				Assert.Equal(0, recyclerView.ComputeVerticalScrollOffset());
+
+				Assert.Equal(itemCount * itemHeight, collectionView.Height, 1);
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+				await AssertEventually(() => System.Math.Abs(below.Y - (collectionView.Y + collectionView.Height)) < 1);
+			});
+		}
+
+		[Fact]
+		public async Task ScrolledDoesNotFireWhenDeferredFirstLayoutCompletes()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			const int itemCount = 50;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = Enumerable.Range(0, itemCount).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label { HeightRequest = 60 };
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var scrolledCount = 0;
+			collectionView.Scrolled += (_, _) => scrolledCount++;
+
+			// A vertical stack measures the list with an unbounded height, so its first layout realizes only the visible part.
+			var page = new ContentPage { Content = new VerticalStackLayout { Children = { collectionView } } };
+
+			RecyclerView recyclerView = null;
+			var firstLayoutChildCount = -1;
+			System.EventHandler<AView.LayoutChangeEventArgs> onLayout = (_, _) =>
+			{
+				if (firstLayoutChildCount < 0)
+				{
+					firstLayoutChildCount = recyclerView.ChildCount;
+				}
+			};
+			collectionView.HandlerChanged += (_, _) =>
+			{
+				if (collectionView.Handler?.PlatformView is RecyclerView platformView && recyclerView is null)
+				{
+					recyclerView = platformView;
+					recyclerView.LayoutChange += onLayout;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(page, async _ =>
+			{
+				Assert.NotNull(recyclerView);
+				await AssertEventually(() => recyclerView.ChildCount == itemCount);
+				recyclerView.LayoutChange -= onLayout;
+				await AssertEventually(() => System.Math.Abs(recyclerView.Height - MauiContext.Context.ToPixels(collectionView.Height)) < 2);
+
+				Assert.InRange(firstLayoutChildCount, 1, itemCount - 1);
+				Assert.Equal(0, scrolledCount);
 			});
 		}
 

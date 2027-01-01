@@ -359,10 +359,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (List != null)
 			{
-				foreach (ViewToHandlerConverter.WrapperControl wrapperControl in FindDescendants<ViewToHandlerConverter.WrapperControl>(List))
-				{
-					wrapperControl.CleanUp();
-				}
+				CleanUpWrapperControls(List);
 
 				if (_subscribedToTapped)
 				{
@@ -394,6 +391,21 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_zoom = null;
 			}
 		}
+
+		static void CleanUpWrapperControls(DependencyObject root)
+		{
+			int count = VisualTreeHelper.GetChildrenCount(root);
+			for (var i = 0; i < count; i++)
+			{
+				DependencyObject child = VisualTreeHelper.GetChild(root, i);
+				if (child is ViewToHandlerConverter.WrapperControl wrapperControl)
+					wrapperControl.CleanUp();
+
+				// Cleanup can change the child's subtree, so read its children only afterward.
+				CleanUpWrapperControls(child);
+			}
+		}
+
 		static IEnumerable<T> FindDescendants<T>(DependencyObject dobj) where T : DependencyObject
 		{
 			int count = VisualTreeHelper.GetChildrenCount(dobj);

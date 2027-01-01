@@ -89,12 +89,11 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateCompatible(nameof(IDatePicker.IsOpen), typeof(DatePicker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
-		readonly Lazy<PlatformConfigurationRegistry<DatePicker>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<DatePicker> _platformConfigurationRegistry;
 
 		/// <summary>Initializes a new instance of the DatePicker class.</summary>
 		public DatePicker()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<DatePicker>>(() => new PlatformConfigurationRegistry<DatePicker>(this));
 		}
 
 		/// <summary>Gets or sets the displayed date. This is a bindable property.</summary>
@@ -348,7 +347,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, DatePicker> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<DatePicker>(this)).On<T>();
 		}
 
 		void ITextElement.OnTextColorPropertyChanged(Color oldValue, Color newValue)

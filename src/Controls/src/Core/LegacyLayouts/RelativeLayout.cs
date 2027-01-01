@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 		readonly RelativeElementCollection _children;
 
 		IEnumerable<View> _childrenInSolveOrder;
-		readonly Lazy<PlatformConfigurationRegistry<RelativeLayout>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<RelativeLayout> _platformConfigurationRegistry;
 
 		public RelativeLayout()
 		{
@@ -48,15 +48,12 @@ namespace Microsoft.Maui.Controls.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 			_children = new RelativeElementCollection(InternalChildren, this);
 			_children.Parent = this;
-
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<RelativeLayout>>(() =>
-				new PlatformConfigurationRegistry<RelativeLayout>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, RelativeLayout> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<RelativeLayout>(this)).On<T>();
 		}
 
 		public new IRelativeList<View> Children

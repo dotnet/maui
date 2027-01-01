@@ -21,7 +21,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool KeepItemViewsParented { get; }
 	}
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling, IReportsFocusChanges, IConnectingAdapterReuse
+	internal interface IFirstLayoutDeferralTarget
+	{
+		// True when the first layout must position the list (a scroll anchor or a pending or animated scroll request),
+		// so it cannot be laid out with only its visible part.
+		bool PositionsFirstLayout { get; }
+
+		// The next size change of this layout pass only changes the height (e.g. from an estimated height),
+		// so the realized items' measures remain valid.
+		void KeepItemMeasuresOnNextHeightChange();
+
+		// The next layout pass completes a first layout that realized only the visible part of the list.
+		// It reports a changed child range with OnScrolled(0, 0), which is not a scroll.
+		void CompleteDeferredFirstLayoutOnNextLayout();
+
+		// True while that layout pass runs.
+		bool IsCompletingDeferredFirstLayout { get; }
+	}
+
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling, IReportsFocusChanges, IConnectingAdapterReuse, IFirstLayoutDeferralTarget
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -1135,9 +1153,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
+			// Any size change from this layout pass was already handled in OnSizeChanged.
+			_keepItemMeasuresOnNextHeightChange = false;
 			_scrollAnchor?.LayoutStarting();
 			var jumps = _scrollHelper?.Jumps ?? 0;
 			base.OnLayout(changed, l, t, r, b);
+			_completingDeferredFirstLayout = false;
 			PlatformInterop.SetClipBounds(this, 0, 0, Width, Height);
 			// After a direct (non-animated) scroll operation, we may need to make adjustments
 			// to align the target item; if an adjustment is pending, execute it here.
@@ -1475,11 +1496,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// When the RecyclerView's size changes (e.g., after an orientation change while
 			// the CollectionView was not visible), we need to invalidate all visible item views
 			// to ensure they are re-measured with the new dimensions.
-			if (oldw > 0 && oldh > 0 && (Math.Abs(w - oldw) > 1 || Math.Abs(h - oldh) > 1))
+			var keepItemMeasures = _keepItemMeasuresOnNextHeightChange && w == oldw;
+			_keepItemMeasuresOnNextHeightChange = false;
+
+			if (!keepItemMeasures && oldw > 0 && oldh > 0 && (Math.Abs(w - oldw) > 1 || Math.Abs(h - oldh) > 1))
 			{
 				InvalidateItemMeasures();
 			}
 		}
+
+		bool _keepItemMeasuresOnNextHeightChange;
+
+		void IFirstLayoutDeferralTarget.KeepItemMeasuresOnNextHeightChange() => _keepItemMeasuresOnNextHeightChange = true;
+
+		bool _completingDeferredFirstLayout;
+
+		void IFirstLayoutDeferralTarget.CompleteDeferredFirstLayoutOnNextLayout() => _completingDeferredFirstLayout = true;
+
+		bool IFirstLayoutDeferralTarget.IsCompletingDeferredFirstLayout => _completingDeferredFirstLayout;
+
+		bool IFirstLayoutDeferralTarget.PositionsFirstLayout =>
+			_scrollAnchor is not null || _scrollHelper?.IsJumpPending == true || GetLayoutManager()?.IsSmoothScrolling == true;
 
 		void InvalidateItemMeasures()
 		{

@@ -118,7 +118,7 @@ on:
 
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
           - Fix: GPT-6.2 Sol, for up to 6 rounds, until the review has no blocking findings and relevant tests pass
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -166,7 +166,7 @@ on:
 
           - Fix: GPT-6.2 Sol, for up to 6 rounds on the failing tests, then up to 6 rounds in the full loop
           - Review: GPT-6.2 Sol (MAUI expert reviewer)
-          - Test selection: GPT-6.2 Sol and MAI Code 2
+          - Test selection: GPT-6.2 Sol and MAI Code 2, plus the whole `maui-pr` pipeline
 
           </details>
 
@@ -175,7 +175,7 @@ on:
           | Label | Meaning |
           |---|---|
           | `s/autopilot-fixing` | Fixing failing tests, then blocking review findings |
-          | `s/autopilot-testing` | Running the relevant UI and device tests (and `maui-pr` while fixing the readiness failures) |
+          | `s/autopilot-testing` | Running the relevant UI and device tests and `maui-pr` |
           | `s/autopilot-reviewing` | The MAUI expert reviewer is reviewing the PR, once the tests pass |
           | `s/autopilot-waiting-for-maintainer-review` | Ready to merge: no blocking findings, and the relevant tests pass (or fail only for reasons unrelated to this PR) |
           | `s/autopilot-needs-maintainer-decision` | The loop stopped; its result comment says why and what to decide |
@@ -518,12 +518,25 @@ jobs:
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
           REQUESTED_BY: ${{ needs.pre_activation.outputs.autopilot_requested_by }}
           FULL_REVIEW: ${{ needs.pre_activation.outputs.autopilot_full_review }}
-          # fix-tests mode also runs the whole maui-pr pipeline, as the readiness gate did.
-          MODE: ${{ needs.pre_activation.outputs.autopilot_mode }}
         with:
           retries: 3
           script: |
             const review = process.env.STAGE === 'review';
+            // A review or test request for this PR that hasn't posted its result yet continues the loop when it ends: don't start a second.
+            const active = async () => {
+              for (const workflow_id of review ? ['copilot-review-expert.lock.yml']
+                : ['copilot-review-run-tests.lock.yml', 'copilot-review-run-tests-mai.lock.yml', 'review-run-tests-dispatch.yml']) {
+                const { data } = await github.rest.actions.listWorkflowRuns({ ...context.repo, workflow_id, event: 'workflow_dispatch', per_page: 50 });
+                const run = data.workflow_runs.find(r => r.status !== 'completed' && (r.display_title || '').endsWith(` #${process.env.PR_NUMBER}`));
+                if (run) return run;
+              }
+            };
+            if (await active()) {
+              // The run that started this step may still be finishing.
+              await new Promise(r => setTimeout(r, 45000));
+              const run = await active();
+              if (run) return core.info(`#${process.env.PR_NUMBER}: ${run.html_url} is already ${review ? 'reviewing the PR' : 'selecting or queuing the tests'}; it continues the loop.`);
+            }
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo,
               workflow_id: review ? 'copilot-review-expert.lock.yml' : 'copilot-review-run-tests.lock.yml',
@@ -532,7 +545,8 @@ jobs:
                 ? { pr_number: process.env.PR_NUMBER, requested_by: process.env.REQUESTED_BY,
                   ...(process.env.FULL_REVIEW === 'true' ? { full_review: 'true' } : {}) }
                 : { pr_number: process.env.PR_NUMBER, suite: 'all', requested_by: process.env.REQUESTED_BY,
-                  ...(process.env.MODE === 'fix-tests' ? { origin: 'fix-tests' } : {}) },
+                  // Also runs the whole maui-pr pipeline: its unit tests and builds are in no other suite.
+                  origin: 'autopilot' },
             });
             core.info(`#${process.env.PR_NUMBER}: requested ${review ? 'a MAUI expert review' : '/review run-tests'}.`);
       - name: Run the fix round as a dispatch
@@ -1981,6 +1995,11 @@ allowed commands and retry; never stop a round for that. Check files with `ls` o
        the round, the loop lists the finding in a `Behavioral changes` section of the PR description; the change is
        then disclosed, so the next review reports it as a suggestion and doesn't block on it.
      If the finding is wrong (the behavior doesn't change), answer `❌ Not changed` with why, as for any finding.
+   - **A missing screenshot baseline is not work for this round** (a finding that a new `VerifyScreenshot` test has no
+     baseline). Only the test run can capture it, and it runs after this round. Unless `test-failures.md` already lists
+     the new screenshot, answer `❌ Not changed. The UI test run captures this baseline, and the round after it commits it.`,
+     leave the thread open and go on with the other items. Never create the image yourself, and never report
+     `MAUI_AUTOPILOT_INCOMPLETE` for it. The tests round that commits the baseline answers the thread and resolves it.
    - `tests`: every failing test or job in the run-tests comment. `/tmp/gh-aw/autopilot/test-failures.md` has each
      failed job, task, and its error lines. **Triage them before fixing anything:**
      - List the failures in `/tmp/gh-aw/autopilot/failures.md`.

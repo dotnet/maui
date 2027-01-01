@@ -102,7 +102,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<object>]
 		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(ReturnCommandParameter), typeof(Editor), default(object));
 
-		readonly Lazy<PlatformConfigurationRegistry<Editor>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<Editor> _platformConfigurationRegistry;
 
 		/// <summary>Gets or sets a value that controls whether the editor will change size to accommodate input as the user enters it. This is a bindable property.</summary>
 		/// <value>An <see cref="EditorAutoSizeOption"/> value. The default is <see cref="EditorAutoSizeOption.Disabled"/>.</value>
@@ -180,13 +180,12 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>The following example creates a Editor with a Chat keyboard that fills the available space.</remarks>
 		public Editor()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Editor>>(() => new PlatformConfigurationRegistry<Editor>(this));
 		}
 
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, Editor> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Editor>(this)).On<T>();
 		}
 
 		/// <summary>Internal API for Microsoft.Maui.Controls platform use.</summary>

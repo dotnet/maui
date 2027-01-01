@@ -179,3 +179,6 @@ override Microsoft.Maui.Platform.MauiScrollView.StartNestedScroll(Android.Views.
 override Microsoft.Maui.Platform.MauiScrollView.StopNestedScroll(int type) -> void
 override Microsoft.Maui.Platform.MauiHorizontalScrollView.DispatchTouchEvent(Android.Views.MotionEvent? ev) -> bool
 override Microsoft.Maui.Platform.MauiHorizontalScrollView.OnDetachedFromWindow() -> void
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void
+override Microsoft.Maui.Platform.MauiWebViewClient.OnPageCommitVisible(Android.Webkit.WebView? view, string? url) -> void

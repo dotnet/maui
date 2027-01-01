@@ -2,6 +2,7 @@ using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.Maui.Controls.SourceGen.TypeConverters;
 using Microsoft.Maui.Controls.Xaml;
@@ -42,6 +43,13 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 	public IDictionary<INode, ILocalValue> Variables { get; } = new Dictionary<INode, ILocalValue>();
 	public IReadOnlyDictionary<ElementNode, string>? NodeIds { get; set; }
 	public bool UseLocalResourceFactories { get; set; }
+	GenericResourceLookup? _genericResources;
+	/// <summary>The project's Generic.xaml resources, when it has a Generic.xaml.</summary>
+	public GenericResourceLookup? GenericResources
+	{
+		get => _genericResources ?? ParentContext?.GenericResources;
+		set => _genericResources = value;
+	}
 	/// <summary>
 	/// When true, <c>{Binding}</c> and <c>{TemplateBinding}</c> extensions whose values are all known at compile time
 	/// are not instantiated; the binding is created directly from the XAML property values.
@@ -137,7 +145,26 @@ class SourceGenContext(IndentedTextWriter writer, Compilation compilation, Sourc
 		}
 	}
 
+	public IReadOnlyList<(ITypeSymbol Type, int MemberTypes)> TypeDependencies
+		=> ParentContext?.TypeDependencies ?? _typeDependencies;
+
+	public void AddTypeDependency(ITypeSymbol type, int memberTypes)
+	{
+		if (ParentContext is not null)
+		{
+			ParentContext.AddTypeDependency(type, memberTypes);
+			return;
+		}
+
+		if (!_typeDependencies.Any(dependency =>
+			SymbolEqualityComparer.Default.Equals(dependency.Type, type) && dependency.MemberTypes == memberTypes))
+		{
+			_typeDependencies.Add((type, memberTypes));
+		}
+	}
+
 	readonly HashSet<string> _emittedTemplateMethods = new HashSet<string>();
+	readonly List<(ITypeSymbol Type, int MemberTypes)> _typeDependencies = new();
 
 	// Reserves a generated DataTemplate LoadTemplate method name once per compilation unit, so a
 	// template whose value is set more than once in the same scope (e.g. a `required` property set

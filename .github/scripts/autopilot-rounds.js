@@ -60,14 +60,21 @@ const GROWTH_FACTOR = 3;
 const MIN_GROWTH = 200;
 async function growth({ github, repo, number, since, pr }) {
   const commits = await github.paginate(github.rest.pulls.listCommits, { ...repo, pull_number: number, per_page: 100 });
+  const fixes = commits.filter(c => c.parents.length === 1 && c.commit.author?.name === BOT && (c.commit.author?.date || '') > since);
   let net = 0, changed = 0;
-  for (const c of commits.filter(c => c.parents.length === 1 && c.commit.author?.name === BOT && (c.commit.author?.date || '') > since)) {
+  for (const c of fixes) {
     const stats = (await github.rest.repos.getCommit({ ...repo, ref: c.sha })).data.stats || {};
     net += (stats.additions || 0) - (stats.deletions || 0);
     changed += (stats.additions || 0) + (stats.deletions || 0);
   }
   const total = (pr.additions || 0) + (pr.deletions || 0);
-  const before = Math.max(total - changed, 1);
+  // Measure the diff before the first fix: subtracting every fix's changes counts lines a later round rewrote twice.
+  // The compare API lists at most 300 files, so keep the subtraction as a lower bound.
+  let before = Math.max(total - changed, 1);
+  if (fixes.length) {
+    const { files = [] } = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${pr.base.sha}...${fixes[0].parents[0].sha}` })).data;
+    before = Math.max(before, files.reduce((sum, f) => sum + f.additions + f.deletions, 0));
+  }
   const stop = net >= MAX_NET ? `this loop's fixes already add ${net} net lines`
     : total >= GROWTH_FACTOR * before && net >= MIN_GROWTH ? `this loop's fixes grew the PR from ${before} to ${total} changed lines`
     : '';

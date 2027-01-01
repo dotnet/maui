@@ -448,6 +448,9 @@ Microsoft.Maui.Controls.Button.VerticalTextAlignment.set -> void
 ~static readonly Microsoft.Maui.Controls.Button.HorizontalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.Button.VerticalTextAlignmentProperty -> Microsoft.Maui.Controls.BindableProperty
 static Microsoft.Maui.Controls.FlyoutBase.ShowContextFlyout(Microsoft.Maui.Controls.VisualElement! target) -> void
+~Microsoft.Maui.Controls.UrlWebViewSource.Headers.get -> System.Collections.Generic.IDictionary<string, string>
+~Microsoft.Maui.Controls.UrlWebViewSource.Headers.set -> void
+~static readonly Microsoft.Maui.Controls.UrlWebViewSource.HeadersProperty -> Microsoft.Maui.Controls.BindableProperty
 ~Microsoft.Maui.Controls.Span.StyleClass.get -> System.Collections.Generic.IList<string>
 ~Microsoft.Maui.Controls.Span.StyleClass.set -> void
 ~Microsoft.Maui.Controls.Span.class.get -> System.Collections.Generic.IList<string>
@@ -743,6 +746,12 @@ static readonly Microsoft.Maui.Controls.Picker.StrokeThicknessProperty -> Micros
 static readonly Microsoft.Maui.Controls.TimePicker.CornerRadiusProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeProperty -> Microsoft.Maui.Controls.BindableProperty!
 static readonly Microsoft.Maui.Controls.TimePicker.StrokeThicknessProperty -> Microsoft.Maui.Controls.BindableProperty!
+Microsoft.Maui.Controls.Internals.GenericResourceRegistry
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.Register(System.Func<Microsoft.Maui.Controls.ResourceDictionary!>! factory, bool isApplication) -> void
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.RegisterReferencedLibrary(System.Action! load, string![]? sortedKeys) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.GenericResourcesAttribute(System.Type! type) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.Type.get -> System.Type!
 ~Microsoft.Maui.Controls.Internals.TypedBinding<TSource, TProperty>.TypedBinding(System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.Task<TProperty>> asyncGetter, int listenerCount, Microsoft.Maui.Controls.Internals.TypedBindingSubscriber<TSource> subscriber) -> void
 Microsoft.Maui.Controls.Internals.AsyncBindingContext
 Microsoft.Maui.Controls.Internals.AsyncBindingContext.Listen<T>(T source, string! propertyName) -> T

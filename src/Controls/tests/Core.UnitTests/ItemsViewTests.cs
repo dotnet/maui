@@ -156,6 +156,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(new CollectionViewNotOverridingOnScrolled().HasScrolledObservers);
 		}
 
+		// The Windows handlers skip finding the visible items on scroll only while neither Scrolled nor the
+		// remaining items threshold uses them.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ScrollNeedsVisibleItemsOnlyWhenObservedOrThresholdSet(bool carousel)
+		{
+			ItemsView itemsView = carousel ? new CarouselView() : new CollectionView();
+			Assert.False(itemsView.NeedsVisibleItemsOnScroll);
+
+			itemsView.RemainingItemsThreshold = 0;
+			Assert.True(itemsView.NeedsVisibleItemsOnScroll);
+			itemsView.RemainingItemsThreshold = -1;
+			Assert.False(itemsView.NeedsVisibleItemsOnScroll);
+
+			EventHandler<ItemsViewScrolledEventArgs> handler = (_, _) => { };
+			itemsView.Scrolled += handler;
+			Assert.True(itemsView.NeedsVisibleItemsOnScroll);
+			itemsView.Scrolled -= handler;
+			Assert.False(itemsView.NeedsVisibleItemsOnScroll);
+
+			Assert.True(new CollectionViewNotOverridingOnScrolled().NeedsVisibleItemsOnScroll);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

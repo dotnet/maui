@@ -86,14 +86,13 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public event EventHandler Released;
 
-		readonly Lazy<PlatformConfigurationRegistry<ImageButton>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ImageButton> _platformConfigurationRegistry;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="ImageButton"/> class.
 		/// </summary>
 		public ImageButton()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<ImageButton>>(() => new PlatformConfigurationRegistry<ImageButton>(this));
 		}
 
 		/// <summary>
@@ -239,7 +238,7 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0672 // Member overrides obsolete member
 
 		/// <inheritdoc/>
-		public IPlatformElementConfiguration<T, ImageButton> On<T>() where T : IConfigPlatform => _platformConfigurationRegistry.Value.On<T>();
+		public IPlatformElementConfiguration<T, ImageButton> On<T>() where T : IConfigPlatform => (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ImageButton>(this)).On<T>();
 
 		int IBorderElement.CornerRadius => (int)CornerRadius.TopLeft;
 

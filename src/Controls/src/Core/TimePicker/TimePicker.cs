@@ -83,12 +83,11 @@ namespace Microsoft.Maui.Controls
 			BindableProperty<bool>.CreateCompatible(nameof(ITimePicker.IsOpen), typeof(TimePicker), default, BindingMode.TwoWay,
 				propertyChanged: OnIsOpenPropertyChanged);
 
-		readonly Lazy<PlatformConfigurationRegistry<TimePicker>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<TimePicker> _platformConfigurationRegistry;
 
 		/// <summary>Initializes a new instance of the TimePicker class.</summary>
 		public TimePicker()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<TimePicker>>(() => new PlatformConfigurationRegistry<TimePicker>(this));
 		}
 
 		/// <summary>Gets or sets the format string for displaying the time. This is a bindable property.</summary>
@@ -247,7 +246,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, TimePicker> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<TimePicker>(this)).On<T>();
 		}
 
 		void ITextElement.OnTextColorPropertyChanged(Color oldValue, Color newValue)

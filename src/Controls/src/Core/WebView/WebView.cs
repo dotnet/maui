@@ -22,8 +22,13 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler<WebViewHandler>]
-	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView
+	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView, IWebViewSourceChangeState
 	{
+		(int Count, bool ClearsSource)? IWebViewSourceChangeState.QueuedSourceChanges =>
+			GetContext(SourceProperty)?.DelayedSetters is { } queued
+				? (queued.Count, queued.TryPeek(out var next) && next.Value is null)
+				: null;
+
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
 		[BindableProperty<WebViewSource>]
 		public static readonly BindableProperty SourceProperty = BindableProperty<WebViewSource>.CreateCompatible(nameof(Source), typeof(WebView), default(WebViewSource),
@@ -63,7 +68,7 @@ namespace Microsoft.Maui.Controls
 		[BindableProperty<CookieContainer>]
 		public static readonly BindableProperty CookiesProperty = BindableProperty<CookieContainer>.CreateCompatible(nameof(Cookies), typeof(WebView), null);
 
-		readonly Lazy<PlatformConfigurationRegistry<WebView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<WebView> _platformConfigurationRegistry;
 
 		bool _canGoBack;
 		bool _canGoForward;
@@ -73,7 +78,6 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public WebView()
 		{
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<WebView>>(() => new PlatformConfigurationRegistry<WebView>(this));
 		}
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -351,7 +355,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, WebView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<WebView>(this)).On<T>();
 		}
 
 		/// <inheritdoc/>

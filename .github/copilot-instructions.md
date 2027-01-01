@@ -391,6 +391,22 @@ All PRs are required to have this at the top of the description:
 
 Always put that at the top, without the block quotes. Without it, users will NOT be able to try the PR and your work will have been in vain!
 
+#### Before / after visual comparison (required)
+
+Every PR description must fill in the template's **Before / After Visual Comparison**
+section. PRs without it will not be accepted. It proves the change was validated by
+running it, not only generated and pushed.
+
+- Reproduce the issue on a simulator, emulator or device **before** changing code, and
+  record it. Record the same steps again **after** the fix on the same target.
+- Prefer videos; use screenshots only when a video is not possible. Include a row per
+  platform changed or tested.
+- Never fabricate, reuse or describe media you did not capture. If you cannot run the
+  affected platform, state that explicitly, ask a human to supply the comparison, and
+  keep the PR in draft until it is present.
+- There are no exceptions and "N/A" is not accepted. For a change without UI, capture
+  the observable before and after behavior (app, terminal, build or test output).
+
 
 
 ## Custom Agents and Skills

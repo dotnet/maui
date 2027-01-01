@@ -133,24 +133,32 @@ namespace Microsoft.Maui.Platform
 			return state;
 		}
 
-		static KeyValuePair<string, object>[] Capture(this UI.Xaml.ResourceDictionary resources, string[] keys)
+		static KeyValuePair<string, object?>[] Capture(this UI.Xaml.ResourceDictionary resources, string[] keys)
 		{
-			var values = new KeyValuePair<string, object>[keys.Length];
+			var values = new KeyValuePair<string, object?>[keys.Length];
 
 			for (int i = 0; i < keys.Length; i++)
+				values[i] = new(keys[i], null);
+
+			// WinRT's Keys.Contains delegates to HasKey, which can resolve theme resources.
+			foreach (var (key, value) in resources)
 			{
-				var key = keys[i];
-				values[i] = new(key, resources.TryGetValue(key, out var value) && value is not null ? value : DependencyProperty.UnsetValue);
+				if (key is not string resourceKey)
+					continue;
+
+				var index = System.Array.IndexOf(keys, resourceKey);
+				if (index >= 0)
+					values[index] = new(resourceKey, value);
 			}
 
 			return values;
 		}
 
-		static void Restore(this UI.Xaml.ResourceDictionary resources, KeyValuePair<string, object>[] values)
+		static void Restore(this UI.Xaml.ResourceDictionary resources, KeyValuePair<string, object?>[] values)
 		{
 			foreach (var (key, value) in values)
 			{
-				if (value == DependencyProperty.UnsetValue)
+				if (value is null)
 					resources.Remove(key);
 				else
 					resources[key] = value;
@@ -226,10 +234,10 @@ namespace Microsoft.Maui.Platform
 
 		sealed class InputBorderState
 		{
-			// The control's own values for the overridden resource keys, UnsetValue where it had none.
-			public KeyValuePair<string, object>[]? Stroke { get; set; }
+			// The control's own values for the overridden resource keys, null where it had none.
+			public KeyValuePair<string, object?>[]? Stroke { get; set; }
 
-			public KeyValuePair<string, object>[]? StrokeThickness { get; set; }
+			public KeyValuePair<string, object?>[]? StrokeThickness { get; set; }
 
 			// The local CornerRadius value (UnsetValue when there was none), valid while HasCornerRadius is set.
 			public object? CornerRadius { get; set; }

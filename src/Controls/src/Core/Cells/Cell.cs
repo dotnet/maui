@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Controls
 
 		ObservableCollection<MenuItem> _contextActions;
 		List<MenuItem> _currentContextActions;
-		readonly Lazy<ElementConfiguration> _elementConfiguration;
+		PlatformConfigurationRegistry<Cell> _platformConfigurationRegistry;
 		PropertyChangedEventHandler _parentPropertyChangedHandler;
 		PropertyChangingEventHandler _parentPropertyChangingHandler;
 
@@ -47,7 +47,6 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 		public Cell()
 		{
-			_elementConfiguration = new Lazy<ElementConfiguration>(() => new ElementConfiguration(this));
 		}
 
 		EffectiveFlowDirection _effectiveFlowDirection = default(EffectiveFlowDirection);
@@ -391,38 +390,10 @@ namespace Microsoft.Maui.Controls
 			return children;
 		}
 
-		#region Nested IElementConfiguration<Cell> Implementation
-		// This creates a nested class to keep track of IElementConfiguration<Cell> because adding 
-		// IElementConfiguration<Cell> to the Cell itself tanks performance on UWP ListViews
-		// Issue has been logged with UWP
 		public IPlatformElementConfiguration<T, Cell> On<T>() where T : IConfigPlatform
 		{
-			return GetElementConfiguration().On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<Cell>(this)).On<T>();
 		}
-
-		IElementConfiguration<Cell> GetElementConfiguration()
-		{
-			return _elementConfiguration.Value;
-		}
-
-		class ElementConfiguration : IElementConfiguration<Cell>
-		{
-			readonly Lazy<PlatformConfigurationRegistry<Cell>> _platformConfigurationRegistry;
-			public ElementConfiguration(Cell cell)
-			{
-				_platformConfigurationRegistry =
-					new Lazy<PlatformConfigurationRegistry<Cell>>(() => new PlatformConfigurationRegistry<Cell>(cell));
-			}
-
-			/// <inheritdoc/>
-			public IPlatformElementConfiguration<T, Cell> On<T>() where T : IConfigPlatform
-			{
-				return _platformConfigurationRegistry.Value.On<T>();
-			}
-
-			internal PlatformConfigurationRegistry<Cell> Registry => _platformConfigurationRegistry.Value;
-		}
-		#endregion
 
 	}
 }

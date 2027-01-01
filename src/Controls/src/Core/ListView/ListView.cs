@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Controls
 
 		static readonly ToStringValueConverter _toStringValueConverter = new ToStringValueConverter();
 
-		readonly Lazy<PlatformConfigurationRegistry<ListView>> _platformConfigurationRegistry;
+		PlatformConfigurationRegistry<ListView> _platformConfigurationRegistry;
 
 		BindingBase _groupDisplayBinding;
 
@@ -139,7 +139,6 @@ namespace Microsoft.Maui.Controls
 
 			TemplatedItems.IsGroupingEnabledProperty = IsGroupingEnabledProperty;
 			TemplatedItems.GroupHeaderTemplateProperty = GroupHeaderTemplateProperty;
-			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<ListView>>(() => new PlatformConfigurationRegistry<ListView>(this));
 		}
 
 		/// <summary>Creates and initializes a new instance of the <see cref="Microsoft.Maui.Controls.ListView"/> class.</summary>
@@ -830,7 +829,7 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		public IPlatformElementConfiguration<T, ListView> On<T>() where T : IConfigPlatform
 		{
-			return _platformConfigurationRegistry.Value.On<T>();
+			return (_platformConfigurationRegistry ??= new PlatformConfigurationRegistry<ListView>(this)).On<T>();
 		}
 
 		protected override bool ValidateItemTemplate(DataTemplate template)

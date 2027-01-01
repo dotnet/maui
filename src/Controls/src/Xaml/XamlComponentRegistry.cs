@@ -313,7 +313,7 @@ public static class XamlComponentRegistry
 	/// <summary>
 	/// Resolves <paramref name="key"/> using full StaticResource lookup semantics: walks the
 	/// element parent chain and checks each resource provider's <c>Resources</c>,
-	/// then falls back to <c>Application.Current.Resources</c> and system resources.
+	/// then falls back to <c>Application.Current.Resources</c> and Generic.xaml.
 	/// Returns <see langword="null"/> if not found.
 	/// </summary>
 	/// <remarks>
@@ -343,7 +343,7 @@ public static class XamlComponentRegistry
 		var appCurrent = Microsoft.Maui.Controls.Application.Current;
 		if (appCurrent is Microsoft.Maui.Controls.IResourcesProvider appRp && appRp.IsResourcesCreated && appRp.Resources.TryGetValue(key, out var appValue))
 			return appValue;
-		return null;
+		return global::Microsoft.Maui.Controls.Internals.GenericResourceRegistry.TryGetValue(key, out var genericValue) ? genericValue : null;
 	}
 
 	/// <summary>

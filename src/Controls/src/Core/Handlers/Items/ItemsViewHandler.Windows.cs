@@ -538,16 +538,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void HandleScroll(ScrollViewer scrollViewer)
 		{
+			var horizontalOffset = scrollViewer.HorizontalOffset;
+			var verticalOffset = scrollViewer.VerticalOffset;
+			var horizontalDelta = horizontalOffset - _previousHorizontalOffset;
+			var verticalDelta = verticalOffset - _previousVerticalOffset;
+
+			// Keep tracking the offsets so the deltas of the first Scrolled event after subscribing are correct.
+			_previousHorizontalOffset = horizontalOffset;
+			_previousVerticalOffset = verticalOffset;
+
+			// Finding the visible items walks the visual tree, so skip it while nothing uses them. App subclasses
+			// can override ComputeVisibleIndexes, so keep calling it for them.
+			if (!Element.NeedsVisibleItemsOnScroll && FrameworkHandlerTypes.IsDeclaredInControls(this))
+			{
+				return;
+			}
+
 			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
-				HorizontalOffset = scrollViewer.HorizontalOffset,
-				HorizontalDelta = scrollViewer.HorizontalOffset - _previousHorizontalOffset,
-				VerticalOffset = scrollViewer.VerticalOffset,
-				VerticalDelta = scrollViewer.VerticalOffset - _previousVerticalOffset,
+				HorizontalOffset = horizontalOffset,
+				HorizontalDelta = horizontalDelta,
+				VerticalOffset = verticalOffset,
+				VerticalDelta = verticalDelta,
 			};
-
-			_previousHorizontalOffset = scrollViewer.HorizontalOffset;
-			_previousVerticalOffset = scrollViewer.VerticalOffset;
 
 			var layoutOrientaton = ItemsLayoutOrientation.Vertical;
 			bool advancing = true;
@@ -603,26 +616,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				firstVisibleItemIndex = itemsWrapGrid.FirstVisibleIndex;
 				lastVisibleItemIndex = itemsWrapGrid.LastVisibleIndex;
 			}
-			else
+			else if (_scrollViewer != null)
 			{
-				var presenters = ListViewBase.GetChildren<ListViewItemPresenter>();
-
-				if (presenters != null && _scrollViewer != null)
-				{
-					int count = 0;
-					foreach (ListViewItemPresenter presenter in presenters)
+				var visible = (Handler: this, Orientation: itemsLayoutOrientation, Count: 0, First: -1, Last: -1);
+				ListViewBase.VisitChildren<ListViewItemPresenter, (ItemsViewHandler<TItemsView> Handler, ItemsLayoutOrientation Orientation, int Count, int First, int Last)>(
+					ref visible, static (presenter, ref state) =>
 					{
-						if (IsElementVisibleInContainer(presenter, _scrollViewer, itemsLayoutOrientation))
+						if (state.Handler.IsElementVisibleInContainer(presenter, state.Handler._scrollViewer, state.Orientation))
 						{
-							if (firstVisibleItemIndex == -1)
-								firstVisibleItemIndex = count;
+							if (state.First == -1)
+								state.First = state.Count;
 
-							lastVisibleItemIndex = count;
+							state.Last = state.Count;
 						}
 
-						count++;
-					}
-				}
+						state.Count++;
+					});
+				firstVisibleItemIndex = visible.First;
+				lastVisibleItemIndex = visible.Last;
 			}
 
 			double center = (lastVisibleItemIndex + firstVisibleItemIndex) / 2.0;

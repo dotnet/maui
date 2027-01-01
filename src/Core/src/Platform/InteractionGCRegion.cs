@@ -34,6 +34,10 @@ namespace Microsoft.Maui.Platform
 		// 32-bit runtimes use the segment-based GC, where the budget cannot exceed the gen0 segment.
 		internal static long DefaultBudget => (Environment.Is64BitProcess ? 32L : 15L) * 1024 * 1024;
 
+		// Part of DefaultBudget reserved for the large object heap. Without an explicit LOH size, the
+		// runtime reserves the whole budget for the LOH in addition to the small object heap.
+		internal const long DefaultLohBudget = 4L * 1024 * 1024;
+
 		static readonly InteractionGCRegion? s_shared = CreateShared();
 
 		readonly object _lock = new();
@@ -41,23 +45,26 @@ namespace Microsoft.Maui.Platform
 		readonly TimeProvider _timeProvider;
 		readonly TimeSpan _timeout;
 		readonly long _budget;
+		readonly long _lohBudget;
 		ITimer? _timer;
 		int _count;
 		long _generation = 1;
+		long _armedAt;
 		bool _ownsRegion;
 
-		internal InteractionGCRegion(INoGCRegionRuntime runtime, TimeProvider timeProvider, TimeSpan timeout, long budget)
+		internal InteractionGCRegion(INoGCRegionRuntime runtime, TimeProvider timeProvider, TimeSpan timeout, long budget, long lohBudget)
 		{
 			_runtime = runtime;
 			_timeProvider = timeProvider;
 			_timeout = timeout;
 			_budget = budget;
+			_lohBudget = lohBudget;
 		}
 
 		static InteractionGCRegion? CreateShared()
 		{
 #if ANDROID || (IOS && !MACCATALYST)
-			return new InteractionGCRegion(new RuntimeNoGCRegion(), TimeProvider.System, DefaultTimeout, DefaultBudget);
+			return new InteractionGCRegion(new RuntimeNoGCRegion(), TimeProvider.System, DefaultTimeout, DefaultBudget, DefaultLohBudget);
 #else
 			return null;
 #endif
@@ -82,9 +89,10 @@ namespace Microsoft.Maui.Platform
 			{
 				if (_count++ == 0)
 				{
-					_ownsRegion = !_runtime.IsActive && _runtime.TryStart(_budget);
+					_ownsRegion = !_runtime.IsActive && _runtime.TryStart(_budget, _lohBudget);
 
 					_timer ??= _timeProvider.CreateTimer(static state => ((InteractionGCRegion)state!).OnTimeout(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+					_armedAt = _timeProvider.GetTimestamp();
 					_timer.Change(_timeout, Timeout.InfiniteTimeSpan);
 				}
 
@@ -112,6 +120,14 @@ namespace Microsoft.Maui.Platform
 				if (_count == 0)
 					return;
 
+				// A callback from a previous interaction may already be queued.
+				var remaining = _timeout - _timeProvider.GetElapsedTime(_armedAt);
+				if (remaining > TimeSpan.Zero)
+				{
+					_timer?.Change(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+					return;
+				}
+
 				_count = 0;
 				Release();
 			}
@@ -136,7 +152,7 @@ namespace Microsoft.Maui.Platform
 		{
 			bool IsActive { get; }
 
-			bool TryStart(long budget);
+			bool TryStart(long budget, long lohBudget);
 
 			void End();
 		}
@@ -145,12 +161,12 @@ namespace Microsoft.Maui.Platform
 		{
 			public bool IsActive => GCSettings.LatencyMode == GCLatencyMode.NoGCRegion;
 
-			public bool TryStart(long budget)
+			public bool TryStart(long budget, long lohBudget)
 			{
 				try
 				{
 					// Never run a full blocking collection just to make room for the region.
-					return GC.TryStartNoGCRegion(budget, disallowFullBlockingGC: true);
+					return GC.TryStartNoGCRegion(budget, lohBudget, disallowFullBlockingGC: true);
 				}
 				catch (ArgumentOutOfRangeException)
 				{

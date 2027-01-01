@@ -122,7 +122,7 @@ tools:
     # Scanner issues are published by this bot, not a repository collaborator.
     trusted-users: ["github-actions[bot]"]
   edit:
-  bash: ["dotnet", "git", "gh", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "chmod", "curl"]
+  bash: ["dotnet", "git", "gh", "find", "ls", "cat", "grep", "head", "tail", "wc", "jq", "tee", "sed", "awk", "tr", "cut", "sort", "uniq", "xargs", "echo", "date", "mkdir", "test", "env", "basename", "dirname", "bash", "sh", "chmod", "curl", "exit"]
 
 checkout:
   fetch-depth: 50
@@ -158,21 +158,23 @@ safe-outputs:
 
 # Daily Memory Leak Tests — dotnet/maui
 
-You run a **memory-leak test pass** per run. It does not need an emulator/simulator or a
-MAUI source build.
+You write **object-lifetime unit tests** for MAUI's managed code: each test checks that an element
+is garbage-collected once it is no longer used. It does not need an emulator/simulator or a MAUI
+source build.
 
-- **Find as many *new* cross-platform managed leaks as you can this run** — **cover every focus
-  area**, not just one — prove **each** with a `dotnet test` against the shipped
-  `Microsoft.Maui.Controls` package, and file a **`[leak-scan]`** issue for **each DISTINCT
-  empirically-confirmed leak** (up to the 8-issue cap). Filing several strong, test-proven
-  leaks in one run is the goal — do not stop after the first.
+- Review **every focus area** below for objects that stay alive longer than they should, write a
+  `dotnet test` for each one against the shipped `Microsoft.Maui.Controls` package, and file a
+  **`[leak-scan]`** bug report for **each DISTINCT test-confirmed retention** (up to the 8-issue
+  cap). Several confirmed reports in one run is a good outcome — do not stop after the first.
 
 You file **ONLY empirically-proven leaks**. There is **no** coverage-gap / "missing test" mode —
 never file a `[leak-test-gap]` or any "this control has no test" issue. If a run confirms no new
 leak, it files **nothing** (a quiet run is a perfectly good outcome).
 
 All intermediate state goes under `/tmp/gh-aw/agent/` (each bash call is a fresh subshell;
-persist anything you need). The only write you may perform is the `create-issue` safe-output.
+persist anything you need). Keep the conversation small: write long command output to a file
+under `/tmp/gh-aw/agent/` and read only the lines you need (`| head -n 200`, `grep`), never
+dump whole inventories or repository-wide search results. The only write you may perform is the `create-issue` safe-output.
 Never push, never open a PR, never comment, never edit product or test code in the repo.
 
 ## Hard rules — non-negotiable
@@ -227,7 +229,14 @@ The pre_activation job already fetched every issue and PR labeled `perf/memory-l
 INV=/tmp/gh-aw/agent/leak-inventory
 test -s "$INV/inventory.json" && test -s "$INV/covered-keys.tsv"
 jq length "$INV/inventory.json"
-cut -f1 "$INV/covered-keys.tsv" | sort | uniq -c | sort -rn
+cut -f1 "$INV/covered-keys.tsv" | sort -u | wc -l
+```
+
+Do **not** print every title or key. Look items up per candidate instead:
+
+```
+grep -F -- 'Picker.ItemsSource' "$INV/covered-keys.tsv"
+jq -r --arg t 'Picker' '.[] | select((.title // "") | contains($t)) | "\(.number) \(.state) \(.title)"' "$INV/inventory.json" | head -n 20
 ```
 
 If either file is missing or empty, emit `report_incomplete` and stop. The inventory is the
@@ -241,7 +250,7 @@ only de-dup source; do not rebuild it from GitHub issue listings.
 
 # ===================== MEMORY-LEAK TESTS =====================
 
-## Step 3 — Scan for the leak signature
+## Step 3 — Review the source for long-lived references
 
 ### Step 3.0 — Cover ALL focus areas this run
 
@@ -356,6 +365,10 @@ Choose candidates that are **purely managed** and testable on plain `net11.0`: b
 ```
 cd /tmp/gh-aw/agent/leaktests && dotnet test --logger "console;verbosity=normal"
 ```
+
+Run `dotnet restore`, `dotnet test` and `dotnet list package` as plain commands like the one above.
+Do not wrap them in `exit`, `$?` bookkeeping or other shell scripting; the tool policy can reject
+those and there is no one to approve them.
 
 This restores `Microsoft.Maui.Controls` from nuget.org and runs on the runner — no workload,
 no MAUI source build, no emulator.
