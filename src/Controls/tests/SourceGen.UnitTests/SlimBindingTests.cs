@@ -524,8 +524,6 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Name, x:DataType=local:Model}\" />", "getter: static source => source.Name")]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Child.Name, Mode=OneWay, x:DataType=local:Model}\" />", "getter: static source => source.Child?.Name")]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, StringFormat='#{0}', x:DataType=local:Model}\" />", "getter: static source => $\"#{source.Count}\"")]
-	// The getter converts the value to a string as the runtime would.
-	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, x:DataType=local:Model}\" />", "getter: static source => ((int)(source.Count)).ToString()")]
 	public void ItemDisplayBindingIsAOneTimeSlimBindingOfAString(string control, string expected)
 	{
 		var generated = Generate(control);
@@ -538,6 +536,8 @@ public class SlimBindingTests : SourceGenXamlInitializeComponentTestBase
 
 	[Theory]
 	[InlineData("<Picker ItemDisplayBinding=\"{Binding Name, Mode=TwoWay, x:DataType=local:Model}\" />")]
+	// A converting display binding needs to honor a StringFormat assigned in code.
+	[InlineData("<Picker ItemDisplayBinding=\"{Binding Count, x:DataType=local:Model}\" />")]
 	// The runtime converts the value of the multi-binding back to a string or a value type.
 	[InlineData("<Entry><Entry.Text><MultiBinding StringFormat=\"{}{0}\"><Binding Path=\"Name\" /></MultiBinding></Entry.Text></Entry>")]
 	// A relative source of a multi-binding's binding resolves from the multi-binding's target.
