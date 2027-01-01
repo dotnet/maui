@@ -351,6 +351,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void FirstNamedBindingArgumentMayContainAwaitAsLiteralText()
+	{
+		var (page, _, _) = Compile("{Binding FallbackValue=await approval, Path=Missing}", typed: false);
+		Assert.Equal("await approval", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
 	public void CustomBindingExtensionKeepsOrdinaryPathParsing()
 	{
 		const string expression = "{test:Binding Path=await 'x'}";

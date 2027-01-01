@@ -353,7 +353,9 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			// Commas in C# arguments belong to the expression, not to the markup.
 			const string prefix = "async () => ";
 			var expression = (SyntaxFactory.ParseExpression(prefix + text, consumeFullText: false) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody;
-			if (expression is null || !SetPropertyHelpers.HasAwaitOperand(expression))
+			if (expression is null
+				|| (propertyName is null && expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax })
+				|| !SetPropertyHelpers.HasAwaitOperand(expression))
 				return false;
 			var tail = text.Substring(expression.Span.End - prefix.Length).TrimStart();
 			if (tail.Length == 0 || tail[0] is not (',' or '}'))
