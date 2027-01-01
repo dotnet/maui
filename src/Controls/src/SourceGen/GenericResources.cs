@@ -189,8 +189,8 @@ static class GenericResources
 
 			var isStyle = IsMauiNamespace(entry.XmlType.NamespaceUri) && entry.XmlType.Name == "Style";
 			var hasKnownTarget = isStyle && HasCompileTimeTargetType(entry);
-			// Named entries and class styles bypass the lazy dictionary factory.
-			var eager = entry.Properties.ContainsKey(XmlName.xName)
+			// SourceGen recognizes direct children of ResourceDictionary, but not its subclasses, as lazy.
+			var eager = dictionary.XmlType.Name != "ResourceDictionary" || entry.Properties.ContainsKey(XmlName.xName)
 				|| (isStyle && entry.Properties.ContainsKey(new XmlName("", "Class")))
 				|| (!entry.Properties.ContainsKey(XmlName.xKey) && !hasKnownTarget);
 			if (eager && (item.TrimmableStyles && hasKnownTarget

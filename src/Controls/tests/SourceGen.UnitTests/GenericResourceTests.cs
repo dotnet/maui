@@ -538,9 +538,10 @@ namespace TestApp
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void MergedDictionaryWithAnEagerLookupPreventsStandaloneRegistration(bool derivedRoot)
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	public void MergedDictionaryWithAnEagerLookupPreventsStandaloneRegistration(bool derivedRoot, bool namedEntry)
 	{
 		var generic = GenericXaml.Replace("</ResourceDictionary>", """
 			<ResourceDictionary.MergedDictionaries>
@@ -554,6 +555,8 @@ namespace TestApp
 				<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
 			</ResourceDictionary>
 			""";
+		if (!namedEntry)
+			nested = nested.Replace(" x:Name=\"AccentBrush\"", "", StringComparison.Ordinal);
 		var code = AppCode;
 		if (derivedRoot)
 		{
