@@ -315,7 +315,7 @@ $"""
 				</ResourceDictionary>
 				""", StringComparison.Ordinal).Replace("""<Color x:Key="Primary">#512BD4</Color>""", "", StringComparison.Ordinal);
 		var run = Generate(codeBehind ? AppCode + colorsCode : AppCode, null,
-			("Themes/Generic.xaml", generic, null),
+			("Themes/Generic.xaml", generic, codeBehind ? true : null),
 			("Themes/KnownColors.xaml", GenericXaml, null),
 			("App.xaml", AppXaml(), null),
 			("MainPage.xaml", page, null));
@@ -616,6 +616,32 @@ namespace TestApp
 
 		Assert.Null(run.Registration);
 		Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData(true, true)]
+	public void StandaloneGenericFactoryRequiresExplicitSelectionForCustomInitialization(bool? generic, bool expectRegistration)
+	{
+		var theme = GenericXaml.Replace("<ResourceDictionary ", """<ResourceDictionary x:Class="TestApp.Theme" """, StringComparison.Ordinal);
+		var code = AppCode + """
+			namespace TestApp
+			{
+				public partial class Theme : ResourceDictionary
+				{
+					public Theme()
+					{
+						InitializeComponent();
+						this["ThemeAccent"] = Application.Current!.Resources["PageAccent"];
+					}
+				}
+			}
+			""";
+		var run = Generate(code, null, ("Themes/Generic.xaml", theme, generic), ("App.xaml", AppXaml(), null));
+
+		Assert.Equal(expectRegistration, run.Registration is not null);
+		if (!expectRegistration)
+			Assert.Contains("initialization", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Theory]

@@ -386,7 +386,7 @@ static class GenericResources
 		var genericEntries = new List<(XamlResourceEntry Entry, string Path)>();
 		var closure = new HashSet<XamlResourceSummary>();
 		var genericClosureKnown = CollectClosure(generic, byPath, byClass, xmlnsCache, compilation, genericEntries, out var unknownGeneric, out var unknownMerge, visited: closure);
-		var registrationType = GetRegistrationType(generic, compilation, out var registrationError);
+		var registrationType = GetRegistrationType(generic, compilation, cancellationToken, out var registrationError);
 		if (summaries.Count(static s => s.IsExplicitGeneric) > 1)
 		{
 			registrationType = null;
@@ -508,7 +508,7 @@ static class GenericResources
 		return null;
 	}
 
-	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, out string? error)
+	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, CancellationToken cancellationToken, out string? error)
 	{
 		error = null;
 
@@ -553,7 +553,46 @@ static class GenericResources
 			}
 		}
 
+		if (!generic.IsExplicitGeneric && generic.XClass is not null &&
+			(!SymbolEqualityComparer.Default.Equals(rootType.BaseType, resourceDictionary) || HasCustomInitialization(constructor, cancellationToken)))
+		{
+			error = $"'{rootType.GetMetadataFullName()}' may run custom initialization; only use Generic=\"true\" if it can be created without an explicit merge";
+			return null;
+		}
+
 		return rootType.ToFQDisplayString();
+	}
+
+	static bool HasCustomInitialization(IMethodSymbol constructor, CancellationToken cancellationToken)
+	{
+		if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration
+			|| (declaration.Initializer is { } initializer
+				&& (!initializer.ThisOrBaseKeyword.IsKind(SyntaxKind.BaseKeyword) || initializer.ArgumentList.Arguments.Count != 0)))
+			return true;
+
+		var expression = declaration.ExpressionBody?.Expression;
+		if (declaration.Body is { Statements.Count: 1 } body && body.Statements[0] is ExpressionStatementSyntax statement)
+			expression = statement.Expression;
+		if (expression is not InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } invocation
+			|| invocation.Expression is not (IdentifierNameSyntax { Identifier.ValueText: "InitializeComponent" }
+				or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name.Identifier.ValueText: "InitializeComponent" }))
+			return true;
+
+		foreach (var member in constructor.ContainingType.GetMembers())
+		{
+			if (member is IMethodSymbol { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false })
+				return true;
+			if (member is not (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
+				continue;
+			foreach (var syntax in member.DeclaringSyntaxReferences)
+			{
+				if (syntax.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer: not null }
+					or PropertyDeclarationSyntax { Initializer: not null })
+					return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>
