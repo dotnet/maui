@@ -14293,7 +14293,8 @@ namespace Microsoft.Maui.DeviceTests
 						AView.MeasureSpec.MakeMeasureSpec(0, global::Android.Views.MeasureSpecMode.Unspecified));
 					itemView.Layout(0, 0, itemWidth, itemView.MeasuredHeight);
 
-					int expectedButtonWidth = (int)context.ToPixels(200);
+					// MaximumWidthRequest caps the content; the margins sit outside that cap (#42316).
+					int expectedButtonWidth = (int)context.ToPixels(System.Math.Min(600 - grid.Margin.HorizontalThickness, grid.MaximumWidthRequest));
 					Assert.InRange(platformButton.Width, expectedButtonWidth - 1, expectedButtonWidth + 1);
 					Assert.NotNull(platformButton.Layout);
 					Assert.True(platformButton.LineCount > 1);
