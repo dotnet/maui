@@ -66,6 +66,9 @@ public static class TimePickerExtensions
 		textField.TextAlignment = (updateValue == UISemanticContentAttribute.ForceRightToLeft) ? UITextAlignment.Right : UITextAlignment.Left;
 	}
 
+	internal static void UpdateTextColor(this UIDatePicker picker, ITimePicker timePicker) =>
+		picker.SetValueForKey(timePicker.TextColor?.ToPlatform() ?? UIColor.Label, new NSString("textColor"));
+
 	internal static void UpdateIsOpen(this UIDatePicker picker, ITimePicker timePicker)
 	{
 		if (timePicker.IsOpen)
