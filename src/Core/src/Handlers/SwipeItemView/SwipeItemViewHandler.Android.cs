@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Handlers
 			PlatformView.RemoveAllViews();
 
 			if (VirtualView.PresentedContent is IView view)
-				PlatformView.AddView(view.ToPlatformForHandler(MauiContext));
+				PlatformView.AddView(view.ToPlatform(MauiContext));
 		}
 
 		public static void MapContent(ISwipeItemViewHandler handler, ISwipeItemView page)
@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapVisibility(ISwipeItemViewHandler handler, ISwipeItemView view)
 		{
-			var swipeView = handler.PlatformView?.Parent.GetParentOfType<IMauiSwipeView>();
+			var swipeView = handler.PlatformView?.Parent.GetParentOfType<MauiSwipeView>();
 			swipeView?.UpdateIsVisibleSwipeItem(view);
 		}
 
@@ -57,10 +57,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			// If we're being disconnected from the xplat element, then we should no longer be managing its children
 			platformView.CrossPlatformLayout = null;
-			if (platformView.IsAlive())
-			{
-				platformView.RemoveAllViews();
-			}
+			platformView.RemoveAllViews();
 			base.DisconnectHandler(platformView);
 		}
 	}

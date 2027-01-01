@@ -77,6 +77,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void MultiBindingOnBindingContextClearsWithInheritedContext()
+		{
+			var label = new Label();
+			label.SetBinding(BindableObject.BindingContextProperty, new MultiBinding
+			{
+				Converter = new JoinConverter(),
+				Bindings = { new Binding("."), new Binding(".") }
+			});
+			var parent = new StackLayout { Children = { label }, BindingContext = "item" };
+			Assert.Equal("item|item", label.BindingContext);
+
+			parent.BindingContext = null;
+
+			Assert.Equal("|", label.BindingContext);
+		}
+
+		[Fact]
 		public void MultiBindingOnBindingContextFollowsSourceAndInheritedContextChanges()
 		{
 			var label = new Label();

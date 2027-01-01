@@ -8,8 +8,7 @@ namespace Microsoft.Maui.Resizetizer
 	/// <summary>
 	/// Generates the splash assets file for Windows
 	/// </summary>
-	[MSBuildMultiThreadableTask]
-	public class GenerateSplashAssets : MauiTask, ILogger
+	public class GenerateSplashAssets : Task, ILogger
 	{
 		[Required]
 		public string IntermediateOutputPath { get; set; }
@@ -21,10 +20,9 @@ namespace Microsoft.Maui.Resizetizer
 		{
 			var splash = MauiSplashScreen[0];
 
-			var img = ResizeImageInfo.Parse(splash, TaskEnvironment);
+			var img = ResizeImageInfo.Parse(splash);
 
-			var intermediateOutputPath = TaskEnvironment.GetAbsolutePath(IntermediateOutputPath);
-			Directory.CreateDirectory(intermediateOutputPath);
+			Directory.CreateDirectory(IntermediateOutputPath);
 
 			var appTool = new SkiaSharpAppIconTools(img, this);
 
@@ -34,7 +32,7 @@ namespace Microsoft.Maui.Resizetizer
 			{
 				Log.LogMessage(MessageImportance.Low, $"Splash Screen: " + dpi);
 
-				var destination = Resizer.GetRasterFileDestination(img, dpi, intermediateOutputPath);
+				var destination = Resizer.GetRasterFileDestination(img, dpi, IntermediateOutputPath);
 
 				Log.LogMessage(MessageImportance.Low, $"Splash Screen Destination: " + destination);
 

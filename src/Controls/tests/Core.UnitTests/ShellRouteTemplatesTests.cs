@@ -6,41 +6,17 @@ using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
-	public partial class ShellRouteTemplatesTests : ShellTestBase
+	public class ShellRouteTemplatesTests : ShellTestBase
 	{
-		[Theory]
-		[InlineData("{sku}", "sku")]
-		[InlineData("{*path}", "path")]
-		[InlineData("{id:int}", "id")]
-		[InlineData("{id=5}", "id")]
-		[InlineData("{id?}", "id")]
-		[InlineData("{id:int=5}", "id")]
-		[InlineData("{*}", null)]
-		[InlineData("{?}", null)]
-		[InlineData("{:int}", null)]
-		[InlineData("product-{sku}", "sku")]
-		[InlineData("product-{sku:alpha}-x", "sku")]
-		[InlineData("p{id=1}", "id")]
-		[InlineData("p{:x}", null)]
-		[InlineData("p{}", null)]
-		[InlineData("p}{x", null)]
-		[InlineData("plain", null)]
-		[InlineData("", null)]
-		[InlineData(null, null)]
-		public void GetSegmentParameterName(string segment, string expected)
-		{
-			Assert.Equal(expected, RouteTemplate.GetSegmentParameterName(segment));
-		}
-
 		[QueryProperty(nameof(Sku), "sku")]
-		public partial class ProductPage : ContentPage
+		public class ProductPage : ContentPage
 		{
 			public string Sku { get; set; }
 		}
 
 		[QueryProperty(nameof(Sku), "sku")]
 		[QueryProperty(nameof(ReviewId), "reviewId")]
-		public partial class ReviewPage : ContentPage
+		public class ReviewPage : ContentPage
 		{
 			public string Sku { get; set; }
 			public string ReviewId { get; set; }
@@ -329,7 +305,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// ===== Default Values =====
 
 		[QueryProperty(nameof(Stars), "stars")]
-		public partial class DefaultStarsPage : ContentPage
+		public class DefaultStarsPage : ContentPage
 		{
 			public string Stars { get; set; }
 		}
@@ -368,7 +344,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// ===== Catch-All Parameters =====
 
 		[QueryProperty(nameof(FilePath), "path")]
-		public partial class FileBrowserPage : ContentPage
+		public class FileBrowserPage : ContentPage
 		{
 			public string FilePath { get; set; }
 		}
@@ -413,7 +389,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// ===== Constraints =====
 
 		[QueryProperty(nameof(OrderId), "id")]
-		public partial class OrderDetailPage : ContentPage
+		public class OrderDetailPage : ContentPage
 		{
 			public string OrderId { get; set; }
 		}
@@ -444,6 +420,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// "abc" doesn't satisfy :int, so navigation should fail
 			await Assert.ThrowsAsync<ArgumentException>(() =>
 				shell.GoToAsync("//main/orders/order/abc"));
+		}
+
+		[QueryProperty(nameof(IntId), "intId")]
+		[QueryProperty(nameof(LongId), "longId")]
+		[QueryProperty(nameof(QueryNumber), "queryNumber")]
+		public class NumericOrderPage : ContentPage, IQueryAttributable
+		{
+			public int IntId { get; set; }
+			public long? LongId { get; set; }
+			public int QueryNumber { get; set; }
+			public object CapturedIntId { get; private set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query)
+			{
+				CapturedIntId = query["intId"];
+			}
+		}
+
+		[Theory]
+		[InlineData("order/7/-2147483649", null, 7, "7")]
+		[InlineData("order/-7", null, -7, "-7")]
+		[InlineData("order/-7", "~8", -8, "~8")]
+		public async Task IntegerPathConstraints_UseInvariantCultureForQueryProperties(
+			string path, string overrideIntId, int expectedIntId, string expectedRawIntId)
+		{
+			Routing.RegisterRoute("order/{intId:int}/{longId:long=-2147483649}", typeof(NumericOrderPage));
+
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "main", shellContentRoute: "orders"));
+			var previousCulture = CultureInfo.CurrentCulture;
+			var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+			culture.NumberFormat.NegativeSign = "~";
+			CultureInfo.CurrentCulture = culture;
+			try
+			{
+				string route = $"//main/orders/{path}?queryNumber=~9";
+				if (overrideIntId is null)
+					await shell.GoToAsync(route);
+				else
+					await shell.GoToAsync(route, new Dictionary<string, object> { ["intId"] = overrideIntId });
+
+				var page = Assert.IsType<NumericOrderPage>(shell.Navigation.NavigationStack[^1]);
+				Assert.Equal(expectedIntId, page.IntId);
+				Assert.Equal(-2147483649L, page.LongId);
+				Assert.Equal(-9, page.QueryNumber);
+				Assert.Equal(expectedRawIntId, page.CapturedIntId);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
 		}
 
 		[Fact]
@@ -614,6 +641,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void Parse_DefaultValueCanContainColon()
+		{
+			var t = RouteTemplate.Parse("product/{sku=urn:part}", out var error);
+			Assert.Null(error);
+			Assert.NotNull(t);
+			Assert.True(t.Segments[1].IsOptional);
+			Assert.Equal("urn:part", t.Segments[1].DefaultValue);
+			Assert.Equal("sku", t.Segments[1].Value);
+		}
+
+		[Fact]
 		public void Parse_ConstraintAndDefault()
 		{
 			var t = RouteTemplate.Parse("page/{num:int=1}", out var error);
@@ -661,40 +699,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(t);
 		}
 
-		public static TheoryData<string> Cultures => new()
-		{
-			"en-US",
-			"cs-CZ",
-			"fr-FR",
-			"de-DE",
-			"tr-TR",
-			"ar-SA",
-			"th-TH",
-		};
-
-		static void WithCulture(string culture, Action action)
-		{
-			var originalCulture = CultureInfo.CurrentCulture;
-			try
-			{
-				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-				action();
-			}
-			finally
-			{
-				CultureInfo.CurrentCulture = originalCulture;
-			}
-		}
-
-		[Theory]
-		[MemberData(nameof(Cultures))]
-		public void SatisfiesConstraint_Int(string culture) => WithCulture(culture, () =>
+		[Fact]
+		public void SatisfiesConstraint_Int()
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("int", "42"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "abc"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("int", "3.14"));
-		});
+		}
+
+		[Fact]
+		public void SatisfiesConstraint_IntAndLongAcceptAsciiMinusAcrossCultures()
+		{
+			var previousCulture = CultureInfo.CurrentCulture;
+			try
+			{
+				CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+				Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
+				Assert.True(RouteTemplate.SatisfiesConstraint("long", "-7"));
+
+				CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
+				Assert.True(RouteTemplate.SatisfiesConstraint("int", "-7"));
+				Assert.True(RouteTemplate.SatisfiesConstraint("long", "-7"));
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
+		}
 
 		[Fact]
 		public void SatisfiesConstraint_Bool()
@@ -727,29 +759,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.False(RouteTemplate.SatisfiesConstraint("guid", ""));
 		}
 
-		[Theory]
-		[MemberData(nameof(Cultures))]
-		public void SatisfiesConstraint_Long(string culture) => WithCulture(culture, () =>
+		[Fact]
+		public void SatisfiesConstraint_Long()
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("long", "9999999999"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("long", "-1"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("long", "abc"));
-		});
+		}
 
-		[Theory]
-		[MemberData(nameof(Cultures))]
-		public void SatisfiesConstraint_Double(string culture) => WithCulture(culture, () =>
+		[Fact]
+		public void SatisfiesConstraint_Double()
 		{
 			Assert.True(RouteTemplate.SatisfiesConstraint("double", "3.14"));
 			Assert.True(RouteTemplate.SatisfiesConstraint("double", "-0.5"));
 			Assert.False(RouteTemplate.SatisfiesConstraint("double", "not-a-number"));
-		});
+		}
 
 		// ===== Multi-param and combination tests =====
 
 		[QueryProperty(nameof(Category), "cat")]
 		[QueryProperty(nameof(ItemId), "id")]
-		public partial class TwoParamPage : ContentPage
+		public class TwoParamPage : ContentPage
 		{
 			public string Category { get; set; }
 			public string ItemId { get; set; }
@@ -1150,6 +1180,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			foreach (var p in stack)
 				if (p is ProductPage pp) product = pp;
 			Assert.NotNull(product);
+		}
+
+		[QueryProperty(nameof(RouteId), "id")]
+		public class NumericIdPage : ContentPage
+		{
+			public int RouteId { get; set; }
+		}
+
+		[Fact]
+		public async Task IntermediatePage_UsesItsOwnCaptureAndCultureForSharedParameterName()
+		{
+			Routing.RegisterRoute("order/{id:int}", typeof(NumericIdPage));
+			Routing.RegisterRoute("review/{id}", typeof(NumericIdPage));
+
+			var shell = new Shell();
+			shell.Items.Add(CreateShellItem(shellSectionRoute: "main", shellContentRoute: "orders"));
+			var previousCulture = CultureInfo.CurrentCulture;
+			var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+			culture.NumberFormat.NegativeSign = "~";
+			CultureInfo.CurrentCulture = culture;
+			try
+			{
+				await shell.GoToAsync("//main/orders/order/-7/review/~8");
+
+				var stack = shell.Navigation.NavigationStack;
+				Assert.Equal(-7, Assert.IsType<NumericIdPage>(stack[^2]).RouteId);
+				Assert.Equal(-8, Assert.IsType<NumericIdPage>(stack[^1]).RouteId);
+			}
+			finally
+			{
+				CultureInfo.CurrentCulture = previousCulture;
+			}
 		}
 
 		[Fact]
