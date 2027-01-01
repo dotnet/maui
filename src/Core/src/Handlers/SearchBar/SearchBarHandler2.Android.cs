@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Handlers;
 public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTextInputLayout>
 {
     public static PropertyMapper<ISearchBar, SearchBarHandler2> Mapper =
-    new PropertyMapper<ISearchBar, SearchBarHandler2>(ViewMapper)
+    new(ViewMapper)
     {
         [nameof(ISearchBar.Background)] = MapBackground,
         [nameof(ISearchBar.CharacterSpacing)] = MapCharacterSpacing,
@@ -28,7 +28,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         [nameof(ISearchBar.Text)] = MapText,
         [nameof(ISearchBar.TextColor)] = MapTextColor,
         [nameof(ISearchBar.CancelButtonColor)] = MapCancelButtonColor,
-        [nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility)] = MapClearButtonVisibility,
         [nameof(ISearchBar.SearchIconColor)] = MapSearchIconColor,
         [nameof(ISearchBar.Keyboard)] = MapKeyboard,
         [nameof(ISearchBar.ReturnType)] = MapReturnType,
@@ -36,7 +35,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         [nameof(ISearchBar.IsEnabled)] = MapIsEnabled,
         [nameof(ISearchBar.CursorPosition)] = MapCursorPosition,
         [nameof(ISearchBar.SelectionLength)] = MapSelectionLength,
-    }.WithFrameworkMappingsSealed();
+    };
 
     public static CommandMapper<ISearchBar, SearchBarHandler2> CommandMapper =
             new(ViewCommandMapper)
@@ -45,47 +44,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             };
 
     public EditText? QueryEditor => PlatformView?.EditText;
-
-    internal int AttachmentVersion { get; private set; }
-    internal int TextChangeVersion { get; private set; }
-    bool _settingQueryText;
-
-    private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
-
-    /// <summary>
-    /// Gets whether to stop a bulk mapper pass when this handler detaches from its virtual view. The default is <see langword="true"/>.
-    /// </summary>
-    /// <remarks>
-    /// Previously, if a mapping callback replaced the virtual view or disconnected the handler,
-    /// the remaining callbacks still ran for the outgoing view. By default, the outgoing pass
-    /// now stops and a replacement starts its own pass, regardless of the clear button visibility setting.
-    /// If your app relies on the outgoing callbacks, register a custom <see cref="SearchBarHandler2"/>
-    /// subclass that overrides this property to return <see langword="false"/>. Do this only if the
-    /// remaining callbacks can run without assuming the outgoing view is still attached or using
-    /// the handler's native view on its behalf.
-    /// </remarks>
-    protected virtual bool CancelBulkMappingOnAttachmentChange => true;
-
-    /// <inheritdoc/>
-    public override void SetVirtualView(IView view)
-    {
-        var handler = (IElementHandler)this;
-        var retainedPlatformView = handler.PlatformView as MauiMaterialSearchBarTextInputLayout;
-        var replacing = !ReferenceEquals(handler.VirtualView, view);
-        if (replacing)
-            AttachmentVersion++;
-
-        base.SetVirtualView(view);
-
-        if (replacing && ReferenceEquals(handler.VirtualView, view) &&
-            handler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView &&
-            (retainedPlatformView is null || ReferenceEquals(retainedPlatformView, platformView)) &&
-            platformView.EditText is EditText editor)
-        {
-            var isFocused = editor.HasFocus;
-            handler.SynchronizeRetainedFocus(view, platformView, isFocused);
-        }
-    }
 
     public SearchBarHandler2() : base(Mapper, CommandMapper)
     {
@@ -96,7 +54,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var layout = new MauiMaterialSearchBarTextInputLayout(Context);
         layout.BoxBackgroundMode = TextInputLayout.BoxBackgroundFilled;
         layout.AddView(new MauiMaterialSearchBarTextInputEditText(layout.Context!));
-        layout.UpdateCloseButtonVisibility(false);
         return layout;
     }
 
@@ -117,8 +74,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     protected override void DisconnectHandler(MauiMaterialSearchBarTextInputLayout platformView)
     {
-        AttachmentVersion++;
-
         if (platformView.EditText is not null)
         {
             platformView.EditText.TextChanged -= OnTextChanged;
@@ -131,7 +86,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
             }
         }
 
-        platformView.SetCloseButtonVisibilityOverride(null);
         platformView.SetEndIconOnClickListener(null);
 
         base.DisconnectHandler(platformView);
@@ -165,13 +119,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapIsReadOnly(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        IElementHandler elementHandler = handler;
-        var platformView = elementHandler.PlatformView as MauiMaterialSearchBarTextInputLayout;
         handler.UpdateValue(nameof(ISearchBar.Text));
 
-        if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
-            ReferenceEquals(elementHandler.VirtualView, searchBar))
-            platformView.EditText?.UpdateIsReadOnly(searchBar);
+        handler.PlatformView?.EditText?.UpdateIsReadOnly(searchBar);
     }
 
     public static void MapIsTextPredictionEnabled(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -201,32 +151,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapText(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        var elementHandler = (IElementHandler)handler;
-        if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
-            elementHandler.PlatformView is not MauiMaterialSearchBarTextInputLayout { EditText: { } editor } platformView)
-            return;
-
-        int attachmentVersion = handler.AttachmentVersion;
-        string text = searchBar.Text ?? string.Empty;
-        if ((editor.Text ?? string.Empty) != text)
-            handler.SetQueryText(editor, text);
-
-        if (handler.AttachmentVersion == attachmentVersion && ReferenceEquals(platformView.EditText, editor))
-            handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-    }
-
-    internal void SetQueryText(EditText editor, string text)
-    {
-        bool settingQueryText = _settingQueryText;
-        _settingQueryText = true;
-        try
-        {
-            editor.Text = text;
-        }
-        finally
-        {
-            _settingQueryText = settingQueryText;
-        }
+        handler.PlatformView?.EditText?.UpdateText(searchBar);
+        handler.PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(searchBar.Text));
     }
 
     public static void MapTextColor(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -239,22 +165,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         handler.PlatformView?.UpdateCancelButtonColor(searchBar);
     }
 
-    /// <summary>Maps the search bar's cancel and clear button visibility.</summary>
-    /// <param name="handler">The search bar handler.</param>
-    /// <param name="searchBar">The search bar.</param>
-    public static void MapClearButtonVisibility(SearchBarHandler2 handler, ISearchBar searchBar)
-    {
-        var elementHandler = (IElementHandler)handler;
-        if (ReferenceEquals(elementHandler.VirtualView, searchBar) &&
-            elementHandler.PlatformView is MauiMaterialSearchBarTextInputLayout platformView)
-        {
-            var visibility = searchBar.GetClearButtonVisibilityOverride();
-            platformView.SetCloseButtonVisibilityOverride(visibility is null ? null :
-                visibility == ClearButtonVisibility.WhileEditing && searchBar.IsFocused &&
-                platformView.EditText?.Length() > 0);
-        }
-    }
-
     public static void MapSearchIconColor(SearchBarHandler2 handler, ISearchBar searchBar)
     {
         handler.PlatformView?.UpdateSearchIconColor(searchBar);
@@ -262,13 +172,8 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapKeyboard(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        IElementHandler elementHandler = handler;
-        var platformView = elementHandler.PlatformView as MauiMaterialSearchBarTextInputLayout;
         handler.UpdateValue(nameof(ISearchBar.Text));
-
-        if (platformView is not null && ReferenceEquals(elementHandler.PlatformView, platformView) &&
-            ReferenceEquals(elementHandler.VirtualView, searchBar))
-            platformView.EditText?.SetInputType(searchBar);
+        handler.PlatformView?.EditText?.SetInputType(searchBar);
     }
 
     public static void MapReturnType(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -308,7 +213,6 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
     {
         if (args is FocusRequest request)
         {
-            ViewHandler.RememberForFocusTracking(handler);
             handler.PlatformView?.EditText?.Focus(request);
         }
     }
@@ -325,22 +229,16 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        var handler = (IViewHandler)this;
-        if (handler.VirtualView is not ISearchBar searchBar ||
-            handler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
-            sender is not EditText editText || !ReferenceEquals(platformView.EditText, editText))
+        if (VirtualView is null || sender is not EditText editText)
         {
             return;
         }
 
-        TextChangeVersion++;
         var newText = editText.Text ?? string.Empty;
-        platformView.OnQueryTextChanged(newText.Length != 0);
-        searchBar.UpdateText(newText);
-        // A visibility mapper can reenter text or attachment changes. Wait for a managed native write
-        // to finish before invoking it so Android can finish updating the current editable and its spans.
-        if (!_settingQueryText && ReferenceEquals(handler.VirtualView, searchBar) && ReferenceEquals(handler.PlatformView, platformView))
-            UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+        VirtualView.UpdateText(newText);
+
+        // Update clear button visibility based on text content
+        PlatformView?.UpdateCloseButtonVisibility(!string.IsNullOrEmpty(newText));
     }
 
     void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)
@@ -418,21 +316,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
-        var handler = (IViewHandler)this;
-        if (handler.VirtualView is not ISearchBar searchBar ||
-            handler.PlatformView is not MauiMaterialSearchBarTextInputLayout platformView ||
-            sender is not EditText editor || !ReferenceEquals(editor, platformView.EditText))
-            return;
+        VirtualView?.IsFocused = e.HasFocus;
 
-        searchBar.IsFocused = e.HasFocus;
-
-        // Focused can replace the virtual view while retaining the native editor.
-        if (handler.VirtualView is not ISearchBar currentSearchBar ||
-            !ReferenceEquals(handler.PlatformView, platformView) ||
-            !ReferenceEquals(platformView.EditText, editor) || editor.HasFocus != e.HasFocus)
-            return;
-
-        platformView.HideSoftInputIfReadOnly(currentSearchBar, e.HasFocus);
-        UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+        if (VirtualView is not null)
+            PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
     }
 }
