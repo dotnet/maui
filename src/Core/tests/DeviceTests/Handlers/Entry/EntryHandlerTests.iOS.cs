@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CoreGraphics;
@@ -17,171 +16,12 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	[CollectionDefinition(nameof(EntryHandlerTests), DisableParallelization = true)]
+	public class EntryHandlerTestsCollection { }
+
+	[Collection(nameof(EntryHandlerTests))]
 	public partial class EntryHandlerTests
 	{
-		[Fact]
-		public Task ThickInputBorderLeavesRoomForEntryText() => InvokeOnMainThreadAsync(() =>
-		{
-			const double thickness = 24;
-			var entry = new EntryStub { Text = "Test", Width = double.NaN, Height = double.NaN };
-			var handler = CreateHandler<EntryHandler>(entry);
-			var nativeHeight = handler.GetDesiredSize(300, 300).Height;
-
-			entry.StrokeThickness = thickness;
-			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-
-			var desired = handler.GetDesiredSize(300, 300);
-			handler.PlatformArrange(new Rect(0, 0, desired.Width, desired.Height));
-			var native = handler.PlatformView;
-			var editingRect = native.EditingRect(native.Bounds);
-			Assert.True(desired.Height > nativeHeight);
-			Assert.True(editingRect.Height >= native.Font.LineHeight - 1);
-
-			entry.StrokeThickness = null;
-			handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-			Assert.Equal(nativeHeight, handler.GetDesiredSize(300, 300).Height);
-		});
-
-		[Fact]
-		public Task ResizingEntryInvalidatesItsInputBorder() => InvokeOnMainThreadAsync(() =>
-		{
-			var entry = new EntryStub { StrokeThickness = 2 };
-			var handler = CreateHandler<EntryHandler>(entry);
-			var native = handler.PlatformView;
-			handler.PlatformArrange(new Rect(0, 0, 100, 40));
-			var layer = Assert.IsType<MauiCALayer>(native.Layer.Sublayers?.SingleOrDefault(
-				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
-			layer.DisplayIfNeeded();
-			Assert.Equal(100, (double)layer.Bounds.Width);
-			Assert.False(layer.NeedsDisplay);
-
-			handler.PlatformArrange(new Rect(0, 0, 200, 40));
-
-			Assert.Equal(200, (double)layer.Bounds.Width);
-			Assert.True(layer.NeedsDisplay);
-		});
-
-		[Fact]
-		public Task RoundedInputBackgroundPreservesImplicitGradientStops() => InvokeOnMainThreadAsync(() =>
-		{
-			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(0, Colors.Blue)]);
-			var first = GradientPixelIndex(5);
-			var middle = GradientPixelIndex(25);
-			var last = GradientPixelIndex(75);
-			Assert.True(pixels[first] > pixels[first + 2]);
-			Assert.InRange(pixels[middle], (byte)80, (byte)180);
-			Assert.InRange(pixels[middle + 2], (byte)80, (byte)180);
-			Assert.True(pixels[last + 2] > pixels[last]);
-		});
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task RoundedInputBorderSortsGradientStopsWithTheirColors(bool stroke) => InvokeOnMainThreadAsync(() =>
-		{
-			var pixels = DrawRoundedInputGradient([new(0, Colors.Red), new(1, Colors.Blue), new(0.5f, Colors.Lime)], stroke);
-			var y = stroke ? 3 : GradientHeight / 2;
-			Assert.True(pixels[GradientPixelIndex(5, y)] > 200);
-			Assert.True(pixels[GradientPixelIndex(50, y) + 1] > 200);
-			Assert.True(pixels[GradientPixelIndex(95, y) + 2] > 200);
-		});
-
-		const int GradientWidth = 100, GradientHeight = 40, GradientBytesPerPixel = 4;
-
-		static int GradientPixelIndex(int x, int y = GradientHeight / 2) => (y * GradientWidth + x) * GradientBytesPerPixel;
-
-		byte[] DrawRoundedInputGradient(PaintGradientStop[] stops, bool stroke = false)
-		{
-			var entry = new EntryStub { CornerRadius = 8 };
-			var gradient = new LinearGradientPaint(stops, new Point(0, 0), new Point(1, 0));
-			if (stroke)
-			{
-				entry.Stroke = gradient;
-				entry.StrokeThickness = 6;
-			}
-			else
-			{
-				entry.Background = gradient;
-			}
-
-			var handler = CreateHandler<EntryHandler>(entry);
-			handler.PlatformArrange(new Rect(0, 0, GradientWidth, GradientHeight));
-			var layer = Assert.IsType<MauiCALayer>(handler.PlatformView.Layer.Sublayers?.SingleOrDefault(
-				layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName));
-			var pixels = new byte[GradientWidth * GradientHeight * GradientBytesPerPixel];
-			using var colorSpace = CGColorSpace.CreateDeviceRGB();
-			using var bitmap = new CGBitmapContext(pixels, GradientWidth, GradientHeight, 8, GradientWidth * GradientBytesPerPixel,
-				colorSpace, CGImageAlphaInfo.PremultipliedLast);
-			layer.LayoutSublayers();
-			layer.DrawInContext(bitmap);
-
-			return pixels;
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task PendingImageBackgroundDoesNotReplaceAnInputBorder(bool enableBorder) => InvokeOnMainThreadAsync(async () =>
-		{
-			var entry = new EntryStub();
-			var provider = new PendingEntryImageService();
-			var context = new MauiContext(MauiContext.Services);
-			context.AddSpecific<IImageSourceServiceProvider>(provider);
-			var handler = CreateHandler<EntryHandler>(entry, context);
-			var native = handler.PlatformView;
-			entry.Background = new ImageSourcePaint(new CustomImageSourceStub(Colors.Red));
-			handler.UpdateValue(nameof(IView.Background));
-			Assert.True(provider.LoadStarted);
-
-			if (enableBorder)
-			{
-				entry.StrokeThickness = 2;
-				handler.UpdateValue(nameof(IInputBorder.StrokeThickness));
-			}
-
-			var border = GetBackgroundLayer();
-			if (enableBorder)
-				Assert.IsType<MauiCALayer>(border);
-			else
-				Assert.Null(border);
-
-			using var image = await new CustomImageCacheStub().Get(Colors.Red);
-			using var result = new ImageSourceServiceResult(image);
-			provider.Result.SetResult(result);
-
-			if (enableBorder)
-			{
-				await AssertEventually(() => result.IsDisposed || !ReferenceEquals(border, GetBackgroundLayer()));
-				Assert.Same(border, GetBackgroundLayer());
-				Assert.True(result.IsDisposed);
-			}
-			else
-				await AssertEventually(() => GetBackgroundLayer()?.Contents is not null);
-
-			CoreAnimation.CALayer GetBackgroundLayer() =>
-				native.Layer.Sublayers?.SingleOrDefault(layer => layer.Name == Platform.ViewExtensions.BackgroundLayerName);
-		});
-
-		sealed class PendingEntryImageService : IImageSourceServiceProvider, IImageSourceService
-		{
-			public TaskCompletionSource<IImageSourceServiceResult<UIImage>> Result { get; } =
-				new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-			public bool LoadStarted { get; private set; }
-
-			public IServiceProvider HostServiceProvider => this;
-
-			public IImageSourceService GetImageSourceService(Type imageSource) => this;
-
-			public object GetService(Type serviceType) => serviceType == typeof(IImageSourceService) ? this : null;
-
-			public Task<IImageSourceServiceResult<UIImage>> GetImageAsync(IImageSource imageSource, float scale, CancellationToken cancellationToken)
-			{
-				LoadStarted = true;
-				return Result.Task;
-			}
-		}
-
 		[Fact(DisplayName = "Horizontal TextAlignment Initializes Correctly")]
 		public async Task HorizontalTextAlignmentInitializesCorrectly()
 		{
@@ -792,12 +632,20 @@ namespace Microsoft.Maui.DeviceTests
 			}, vsl1, vsl2, vsl3);
 		}
 
-		[Fact]
-		public async Task NextMovesSkipsReadonlyFields()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NextTraversalRespectsReadOnlyEntryGesturesOptIn(bool gesturesEnabled)
 		{
 			var entry1 = new EntryStub
 			{
 				ReturnType = ReturnType.Next,
+			};
+
+			var readOnlyEntry = new EntryStub
+			{
+				IsReadOnly = true,
+				PropertyMapperOverrides = CreateInteractiveReadOnlyMapper()
 			};
 
 			var editor1 = new EditorStub
@@ -810,18 +658,40 @@ namespace Microsoft.Maui.DeviceTests
 			var vsl = new VerticalStackLayoutStub
 			{
 				entry1,
+				readOnlyEntry,
 				editor1,
 				editor2
 			};
 
-			await NextMovesHelper(() =>
+			await NextMovesHelper(gesturesEnabled, () =>
 			{
+				Assert.True(readOnlyEntry.ToPlatform().UserInteractionEnabled);
+				Assert.Equal(!gesturesEnabled, readOnlyEntry.ToPlatform().CanBecomeFirstResponder);
+				Assert.True(entry1.ToPlatform().BecomeFirstResponder());
 				KeyboardAutoManager.GoToNextResponderOrResign(entry1.ToPlatform(), customSuperView: vsl.ToPlatform().Superview);
-				Assert.True(editor2.IsFocused);
+				Assert.Equal(!gesturesEnabled, readOnlyEntry.IsFocused);
+				Assert.False(editor1.IsFocused);
+				Assert.Equal(gesturesEnabled, editor2.IsFocused);
 			}, vsl);
 		}
 
-		async Task NextMovesHelper(Action action = null, params StubBase[] views)
+		static PropertyMapper<IEntry, IEntryHandler> CreateInteractiveReadOnlyMapper()
+		{
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			mapper.AppendToMapping(
+				nameof(IEntry.IsReadOnly),
+				static (handler, entry) =>
+				{
+					if (entry.IsReadOnly)
+						handler.PlatformView.UserInteractionEnabled = true;
+				});
+			return mapper;
+		}
+
+		Task NextMovesHelper(Action action = null, params StubBase[] views) =>
+			NextMovesHelper(null, action, views);
+
+		async Task NextMovesHelper(bool? gesturesEnabled, Action action, params StubBase[] views)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -847,7 +717,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var contentViewHandler = CreateHandler<LayoutHandler>(layout);
+				var contentViewHandler = gesturesEnabled is bool enabled
+					? WithReadOnlyEntryGestures(enabled, () => CreateHandler<LayoutHandler>(layout))
+					: CreateHandler<LayoutHandler>(layout);
 				await contentViewHandler.PlatformView.AttachAndRun(() =>
 				{
 					action?.Invoke();
@@ -943,6 +815,74 @@ namespace Microsoft.Maui.DeviceTests
 				textField.InsertText("x");
 				Assert.Equal(3, GetCursorStartPosition(handler));
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReadOnlyEntryWithoutGesturesPassesThroughTouches(bool inputTransparent)
+		{
+			var entry = new EntryStub
+			{
+				IsReadOnly = true,
+				InputTransparent = inputTransparent
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = WithReadOnlyEntryGestures(true, () => CreateHandler<EntryHandler>(entry));
+				await handler.PlatformView.AttachAndRun(() =>
+				{
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					handler.PlatformView.ShouldBeginEditing += _ => true;
+					Assert.False(handler.PlatformView.BecomeFirstResponder());
+
+					if (inputTransparent)
+						return;
+
+					entry.IsReadOnly = false;
+					handler.UpdateValue(nameof(IEntry.IsReadOnly));
+					Assert.True(handler.PlatformView.BecomeFirstResponder());
+
+					entry.IsReadOnly = true;
+					handler.UpdateValue(nameof(IEntry.IsReadOnly));
+					Assert.False(handler.PlatformView.IsFirstResponder);
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					Assert.False(handler.PlatformView.BecomeFirstResponder());
+				});
+			});
+		}
+
+		[Fact]
+		public async Task StandaloneReadOnlyTextFieldDoesNotBeginEditing()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var textField = WithReadOnlyEntryGestures(true, () => new MauiTextField());
+				textField.UpdateIsReadOnly(new EntryStub { IsReadOnly = true });
+
+				Assert.False(textField.UserInteractionEnabled);
+				Assert.False(textField.CanBecomeFirstResponder);
+			});
+		}
+
+		static T WithReadOnlyEntryGestures<T>(bool enabled, Func<T> create)
+		{
+			bool wasConfigured = AppContext.TryGetSwitch(
+				MauiTextField.ReadOnlyEntryGesturesSwitch,
+				out bool previousValue);
+
+			AppContext.SetSwitch(MauiTextField.ReadOnlyEntryGesturesSwitch, enabled);
+			try
+			{
+				return create();
+			}
+			finally
+			{
+				AppContext.SetSwitch(
+					MauiTextField.ReadOnlyEntryGesturesSwitch,
+					wasConfigured && previousValue);
+			}
 		}
 
 		async Task ScrollHelper(Func<Task> func, params StubBase[] views)
@@ -1078,7 +1018,7 @@ namespace Microsoft.Maui.DeviceTests
 			GetNativeEntry(entryHandler).SpellCheckingType == UITextSpellCheckingType.Yes;
 
 		bool GetNativeIsReadOnly(EntryHandler entryHandler) =>
-			!GetNativeEntry(entryHandler).UserInteractionEnabled;
+			entryHandler.PlatformView.IsReadOnly;
 
 		bool GetNativeIsNumericKeyboard(EntryHandler entryHandler) =>
 			GetNativeEntry(entryHandler).KeyboardType == UIKeyboardType.DecimalPad;

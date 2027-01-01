@@ -1,6 +1,5 @@
 using System;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 
@@ -27,30 +26,11 @@ namespace Microsoft.Maui.Platform
 
 		public async void RunAfterInitialize(Action action)
 		{
-			try
+			var isWebViewInitialized = await WebViewReadyTask!;
+
+			if (isWebViewInitialized)
 			{
-				await EnsureInitializedAsync();
 				action();
-			}
-			catch (Exception ex)
-			{
-				if (_handler.TryGetTarget(out var handler))
-				{
-					handler.MauiContext?.CreateLogger<MauiHybridWebView>()?.LogError(ex, "HybridWebView operation failed.");
-				}
-			}
-		}
-
-		internal async Task EnsureInitializedAsync()
-		{
-			if (WebViewReadyTask is null)
-			{
-				throw new InvalidOperationException("HybridWebView initialization has not started.");
-			}
-
-			if (!await WebViewReadyTask || CoreWebView2 is null)
-			{
-				throw new InvalidOperationException("HybridWebView is not initialized or has been disconnected.");
 			}
 		}
 	}
