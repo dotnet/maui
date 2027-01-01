@@ -2057,10 +2057,22 @@ static class SetPropertyHelpers
 		var rootParameter = "__root";
 		while (callerTokens.Any(token => token.ValueText == rootParameter))
 			rootParameter += "_";
+		string? tokenParameter = null;
+		if (isAsync)
+		{
+			tokenParameter = "ct";
+			if (callerTokens.Any(static token => token.IsKind(SyntaxKind.IdentifierToken)
+				&& token.ValueText == "ct" && token.Parent is not SimpleNameSyntax))
+			{
+				tokenParameter = "__cancellationToken";
+				while (callerTokens.Any(token => token.ValueText == tokenParameter))
+					tokenParameter += "_";
+			}
+		}
 		analysis = isSelfPath
-			? new ExpressionAnalysisResult([], [], sourceParameter, sourceParameterName: sourceParameter, rootParameterName: rootParameter)
+			? new ExpressionAnalysisResult([], [], sourceParameter, sourceParameterName: sourceParameter, rootParameterName: rootParameter, cancellationTokenParameterName: tokenParameter)
 			: ExpressionAnalyzer.Analyze(code, sourceParameter, getterDataType, rootType, compilation,
-				hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
+				cancellationTokenParameterName: tokenParameter, preserveCallbackScope: true, rootParameterName: rootParameter);
 		if (isAsync && referencedBindingContextType is not null
 			&& TryGetOwnerExpression($"{sourceParameter}.BindingContext", dataType, context: null, compilation, out _, out var contextType, sourceParameter)
 			&& contextType?.SpecialType == SpecialType.System_Object)
@@ -2071,7 +2083,8 @@ static class SetPropertyHelpers
 			var typeName = referencedBindingContextType.ToFQDisplayString();
 			transformed = transformed.ReplaceNodes(contextReads, (member, _) => SyntaxFactory.ParseExpression(
 				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
-			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable, sourceParameter, rootParameter);
+			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable,
+				sourceParameter, rootParameter, tokenParameter);
 		}
 		var contextParameter = "__context";
 		if (isAsync)
@@ -2150,7 +2163,7 @@ static class SetPropertyHelpers
 				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
 		}
 		var sourceTypeName = (parentContextOwnerType ?? dataType).ToFQDisplayString();
-		var getter = $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}";
+		var getter = $"asyncGetter: async ({sourceParameter}, {contextParameter}, {tokenParameter}) => {rewritten}";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, getterDataType, null, compilation, sourceParameter);
 		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
 		var getterParameter = sourceParameter;
@@ -2168,7 +2181,7 @@ static class SetPropertyHelpers
 				read += "_";
 			if (isAsync)
 			{
-				getter = $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
+				getter = $"asyncGetter: ({ownerParameter}, {contextParameter}, {tokenParameter}) => {{ " +
 					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} {sourceParameter}) return null!; " +
 					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() " +
 					(blockGetter ? $"{rewritten} }}" : $"=> {rewritten}; }}");

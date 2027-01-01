@@ -2680,7 +2680,7 @@ static class CSharpExpressionHelpers
 						&& HasShallowVariableDeclaration(binaryExpr.Left, identifier, safePosition):
 					return true;
 				case ConditionalExpressionSyntax condExpr
-					when condExpr.WhenTrue.Span.Contains(safePosition)
+					when (condExpr.WhenTrue.Span.Contains(safePosition) || condExpr.WhenFalse.Span.Contains(safePosition))
 						&& HasShallowVariableDeclaration(condExpr.Condition, identifier, safePosition):
 					return true;
 				case JoinClauseSyntax joinClause
@@ -4266,9 +4266,18 @@ static class CSharpExpressionHelpers
 	{
 		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
 		var sourceParameter = valueType is null ? getter.SourceParameterName : "__source";
+		var tokenParameter = valueType is null ? getter.CancellationTokenParameterName : null;
+		if (passToken && tokenParameter is null)
+		{
+			tokenParameter = "__cancellationToken";
+			var tokens = SyntaxFactory.ParseExpression(value).DescendantTokens();
+			while (tokens.Any(token => token.ValueText == tokenParameter))
+				tokenParameter += "_";
+		}
 		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
-			$"{sourceParameter}.{name}({value}{(passToken ? ", ct" : "")})",
-			sourceParameterName: sourceParameter, rootParameterName: valueType is null ? getter.RootParameterName : "__root");
+			$"{sourceParameter}.{name}({value}{(passToken ? $", {tokenParameter}" : "")})",
+			sourceParameterName: sourceParameter, rootParameterName: valueType is null ? getter.RootParameterName : "__root",
+			cancellationTokenParameterName: tokenParameter);
 		ResolveBindingExpression(analysis, sourceType, rootType, compilation, getterIsAsync, out _, out var method);
 		return method;
 	}
@@ -4287,6 +4296,9 @@ static class CSharpExpressionHelpers
 		var namespaceEnd = namespaceName is null ? string.Empty : "}";
 		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
 		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} {analysis.RootParameterName}" : string.Empty;
+		var tokenParameter = analysis.CancellationTokenParameterName is { } tokenName
+			? $", global::System.Threading.CancellationToken {tokenName}"
+			: string.Empty;
 		var localCaptures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
 		var captures = hasCaptures
 			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = {analysis.RootParameterName}.{capture.InvocationExpression};"))
@@ -4296,7 +4308,7 @@ static class CSharpExpressionHelpers
 		while (expressionTokens.Any(token => token.ValueText == resultName))
 			resultName += "_";
 		var probe = $$"""
-			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} {{analysis.SourceParameterName}}, global::System.Threading.CancellationToken ct{{rootParameter}})
+			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} {{analysis.SourceParameterName}}{{tokenParameter}}{{rootParameter}})
 			{
 				{{captures}}
 				{{contextualType?.ToFQDisplayString() ?? "var"}} {{resultName}} = {{analysis.TransformedExpression}};

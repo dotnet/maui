@@ -82,9 +82,10 @@ internal readonly struct ExpressionAnalysisResult
 
 	public string SourceParameterName { get; }
 	public string RootParameterName { get; }
+	public string? CancellationTokenParameterName { get; }
 
 	public ExpressionAnalysisResult(List<BindingHandler> handlers, List<LocalCapture> captures, string transformedExpression, bool isSettable = false,
-		string sourceParameterName = "__source", string rootParameterName = "__root")
+		string sourceParameterName = "__source", string rootParameterName = "__root", string? cancellationTokenParameterName = null)
 	{
 		Handlers = handlers;
 		Captures = captures;
@@ -92,6 +93,7 @@ internal readonly struct ExpressionAnalysisResult
 		IsSettable = isSettable;
 		SourceParameterName = sourceParameterName;
 		RootParameterName = rootParameterName;
+		CancellationTokenParameterName = cancellationTokenParameterName;
 	}
 }
 
@@ -100,20 +102,20 @@ internal readonly struct ExpressionAnalysisResult
 /// </summary>
 internal static class ExpressionAnalyzer
 {
-	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, bool preserveCallbackScope, Compilation? compilation,
+	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, string? cancellationTokenParameterName, bool preserveCallbackScope, Compilation? compilation,
 		string sourceParameterName, string rootParameterName)
 		: CSharpSyntaxRewriter
 	{
 		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
 		readonly HashSet<string> _captureVariables = new(StringComparer.Ordinal);
-		readonly HashSet<string>? _legacyExplicitCaptures = !hasCancellationToken && !preserveCallbackScope ? new(StringComparer.Ordinal) : null;
+		readonly HashSet<string>? _legacyExplicitCaptures = cancellationTokenParameterName is null && !preserveCallbackScope ? new(StringComparer.Ordinal) : null;
 		bool _captureBareMethods;
 		public List<LocalCapture> Captures { get; } = [];
 		public HashSet<string> MemberNames { get; } = new(StringComparer.Ordinal);
 
 		public string Rewrite(string expression)
 		{
-			var syntax = hasCancellationToken
+			var syntax = cancellationTokenParameterName is not null
 				? SetPropertyHelpers.ParseBindingExpression(expression)
 				: SyntaxFactory.ParseExpression(expression);
 			foreach (var token in syntax.DescendantTokens())
@@ -125,6 +127,12 @@ internal static class ExpressionAnalyzer
 				// Explicit page captures are evaluated before implicit ones.
 				_captureBareMethods = true;
 				rewritten = Visit(rewritten)!;
+			}
+			if (cancellationTokenParameterName is not null and not "ct")
+			{
+				var references = rewritten.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Where(IsFreeCancellationToken);
+				rewritten = rewritten.ReplaceNodes(references, (identifier, _) =>
+					SyntaxFactory.IdentifierName(cancellationTokenParameterName).WithTriviaFrom(identifier));
 			}
 			return rewritten.ToFullString();
 		}
@@ -148,7 +156,7 @@ internal static class ExpressionAnalyzer
 				&& (_captureBareMethods || !_capturesByExpression.ContainsKey((invocation, false))))
 				return node.WithArgumentList((ArgumentListSyntax)Visit(node.ArgumentList)!);
 
-			var inGetter = (hasCancellationToken && (node.ArgumentList.Arguments.Any(static argument => SetPropertyHelpers.HasAwaitOperand(argument.Expression))
+			var inGetter = (cancellationTokenParameterName is not null && (node.ArgumentList.Arguments.Any(static argument => SetPropertyHelpers.HasAwaitOperand(argument.Expression))
 				|| NeedsGetterScope(invocation, dataType, compilation, sourceParameterName, rootParameterName)))
 				|| (preserveCallbackScope && node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
 					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
@@ -199,14 +207,18 @@ internal static class ExpressionAnalyzer
 	static bool NeedsGetterScope(string invocation, ITypeSymbol? dataType, Compilation? compilation, string sourceParameterName, string rootParameterName)
 	{
 		var pageCall = rootParameterName + "." + invocation;
-		if (SyntaxFactory.ParseExpression(pageCall).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
-			identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
-			&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
-			&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)))
+		if (SyntaxFactory.ParseExpression(pageCall).DescendantNodes().OfType<IdentifierNameSyntax>().Any(IsFreeCancellationToken))
 			return true;
 
 		return dataType is not null && TransformRootIdentifiers(pageCall, sourceParameterName, dataType, [rootParameterName, "ct"], compilation) != pageCall;
 	}
+
+	static bool IsFreeCancellationToken(IdentifierNameSyntax identifier)
+		=> identifier.Identifier.ValueText == "ct"
+			&& identifier.Parent is not (NameColonSyntax or NameEqualsSyntax or MemberBindingExpressionSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax)
+			&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+			&& !SyntaxFacts.IsInTypeOnlyContext(identifier)
+			&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier);
 
 	/// <summary>
 	/// Checks if a type has a method with the given name.
@@ -247,7 +259,7 @@ internal static class ExpressionAnalyzer
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false, bool preserveCallbackScope = false, string rootParameterName = "__root")
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, string? cancellationTokenParameterName = null, bool preserveCallbackScope = false, string rootParameterName = "__root")
 	{
 		var transformedExpression = expression;
 
@@ -270,17 +282,18 @@ internal static class ExpressionAnalyzer
 			transformedExpression = trimmed.Substring("BindingContext.".Length);
 		}
 
-		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, preserveCallbackScope || hasCancellationToken, compilation, sourceParameterName, rootParameterName);
-		if (rootType is not null || transformedExpression.Contains("this"))
+		var hasCancellationToken = cancellationTokenParameterName is not null;
+		var rewriter = new PageCaptureRewriter(rootType, dataType, cancellationTokenParameterName, preserveCallbackScope || hasCancellationToken, compilation, sourceParameterName, rootParameterName);
+		if (rootType is not null || hasCancellationToken || transformedExpression.Contains("this"))
 			transformedExpression = rewriter.Rewrite(transformedExpression);
 		var captures = rewriter.Captures;
 		var seenCaptures = rewriter.MemberNames;
 
-		if (hasCancellationToken)
+		if (cancellationTokenParameterName is not null)
 		{
 			// A bare source member can share a name with an explicit page capture.
 			seenCaptures.Clear();
-			seenCaptures.Add("ct");
+			seenCaptures.Add(cancellationTokenParameterName);
 			seenCaptures.Add(rootParameterName);
 		}
 		else if (preserveCallbackScope)
@@ -346,7 +359,7 @@ internal static class ExpressionAnalyzer
 		// Determine if this is a simple settable property chain (no captures, just member access)
 		var isSettable = captures.Count == 0 && IsSimplePropertyChain(expression);
 
-		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable, sourceParameterName, rootParameterName);
+		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable, sourceParameterName, rootParameterName, cancellationTokenParameterName);
 	}
 
 	private static bool IsStaticTypeHandler(BindingHandler handler, string sourceParameterName, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation? compilation)

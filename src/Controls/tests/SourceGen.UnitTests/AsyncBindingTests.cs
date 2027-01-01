@@ -551,10 +551,14 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
-	[Fact]
-	public void ExplicitAwaitProbeAvoidsPatternVariableCollision()
+	[Theory]
+	[InlineData("{= (await Value) is var __result ? __result : 'empty'}")]
+	[InlineData("{= (await Value) is var ct ? ct : 'empty'}")]
+	[InlineData("{= !((await Value) is string ct) ? 'empty' : ct}")]
+	[InlineData("{= (await GetUserDataAsync(ct)).Name is var __cancellationToken ? await ReadWithFormatter(ct => ct == __cancellationToken ? ct : 'wrong') : 'empty'}")]
+	public void ExplicitAwaitProbeAvoidsLocalIdentifierCollision(string expression)
 	{
-		var (page, _, _) = Compile("{= (await Value) is var __result ? __result : 'empty'}");
+		var (page, _, _) = Compile(expression);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
