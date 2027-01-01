@@ -383,13 +383,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				await scrollTask;
 
-				// WinUI can end an animated scroll short of its target. Finish it while _gotoPosition still
-				// suppresses reconciliation, which would otherwise select whichever item the scroll stopped at.
+				// The task can complete on a ViewChanged left over from an earlier scroll, before the list reaches
+				// the item. Keep the item as the target until it is centered, so that reconciliation doesn't
+				// select whichever item the scroll is passing or stopped at.
 				if (userScrollVersion == _userScrollVersion
 					&& collectionChangeVersion == _collectionChangeVersion
-					&& IsAnimatedScrollShortOfTarget(args))
+					&& ShouldKeepAnimatedScrollTarget(args))
 				{
-					await base.ScrollTo(new ScrollToRequestEventArgs(args.Index, args.GroupIndex, args.ScrollToPosition, isAnimated: false));
+					_collectionScrollTargetItem = ItemsView.CurrentItem;
+					_collectionScrollTargetPosition = args.Index;
+					_collectionScrollTargetAttempts = 0;
+					QueueCenterCarouselItem(args.Index);
 				}
 			}
 			finally
@@ -400,23 +404,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool IsAnimatedScrollShortOfTarget(ScrollToRequestEventArgs args)
-		{
-			if (!args.IsAnimated
-				|| args.Mode != ScrollToMode.Position
-				|| args.ScrollToPosition != ScrollToPosition.Center
-				|| _gotoPosition != args.Index
-				|| _scrollViewer is null
-				|| !ShouldCenterCarouselItem()
-				|| ItemsView.Loop
-				|| ItemsView.Position != args.Index)
-			{
-				return false;
-			}
-
-			return !TryGetClosestVisibleItem(args.Index, out _, out _, out _, out var distance)
-				|| distance > CenteringTolerance;
-		}
+		bool ShouldKeepAnimatedScrollTarget(ScrollToRequestEventArgs args) =>
+			args.IsAnimated
+				&& args.Mode == ScrollToMode.Position
+				&& args.ScrollToPosition == ScrollToPosition.Center
+				&& _gotoPosition == args.Index
+				&& _scrollViewer is not null
+				&& ShouldCenterCarouselItem()
+				&& !ItemsView.Loop
+				&& ItemsView.Position == args.Index
+				&& ItemsView.CurrentItem is not null;
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
@@ -1109,7 +1106,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		/// <summary>
-		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Moves a collection current-item override's or animated scroll toward its item when the scroll landed elsewhere.
 		/// Returns false when the target no longer applies and normal reconciliation should run.
 		/// </summary>
 		bool TryAdvanceCollectionScrollTarget()
