@@ -1,12 +1,19 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
+using ColumnDefinition = Microsoft.Maui.Controls.ColumnDefinition;
+using Grid = Microsoft.Maui.Controls.Grid;
+using ResourceDictionary = Microsoft.Maui.Controls.ResourceDictionary;
+using Setter = Microsoft.Maui.Controls.Setter;
+using Style = Microsoft.Maui.Controls.Style;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -34,6 +41,133 @@ namespace Microsoft.Maui.DeviceTests
 
 		TextBlock GetPlatformLabel(LabelHandler labelHandler) =>
 			labelHandler.PlatformView;
+
+		[Theory]
+		[InlineData(-1)]
+		[InlineData(200)]
+		public async Task GridStarColumnsKeepNativeLabelWithinCell(double widthRequest)
+		{
+			SetupBuilder();
+
+			var layout = new VerticalStackLayout
+			{
+				HorizontalOptions = LayoutOptions.Center,
+				WidthRequest = widthRequest
+			};
+
+			await AttachAndRun(layout, async (LayoutHandler handler) =>
+			{
+				(string Title, string Value)[] items =
+				[
+					("Motion", "2 - Run Monitor"),
+					("Calls", "2 - Run Monitor"),
+					("Speed", "3 - Selector"),
+					("Lockouts", "0 - Automatic"),
+					("Automatic", "2 - No Calls"),
+					("Run Monitor", "1 - Non-Emergency"),
+					("Selector", "1 - Selector lost")
+				];
+				var grids = new Grid[items.Length];
+				var titles = new Label[items.Length];
+				var values = new Label[items.Length];
+				var layoutCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				bool rowsAdded = false;
+
+				void OnLayoutUpdated(object sender, object args)
+				{
+					if (!rowsAdded)
+						return;
+
+					for (int i = 0; i < items.Length; i++)
+					{
+						if (grids[i].Handler?.PlatformView is not FrameworkElement { IsLoaded: true, ActualWidth: > 0 } ||
+							values[i].Handler is not LabelHandler label || !label.PlatformView.IsLoaded ||
+							label.PlatformView.ActualWidth <= 0 || values[i].Width <= 0 ||
+							titles[i].Text != items[i].Title || values[i].Text != items[i].Value)
+						{
+							return;
+						}
+					}
+
+					layoutCompleted.TrySetResult();
+				}
+
+				handler.PlatformView.LayoutUpdated += OnLayoutUpdated;
+				try
+				{
+					for (int i = 0; i < items.Length; i++)
+					{
+						var title = new Label { FontSize = 16, VerticalTextAlignment = TextAlignment.Center };
+						title.SetBinding(Label.TextProperty, "Title");
+						var valueLabel = new Label
+						{
+							FontSize = 14,
+							FontAttributes = FontAttributes.Bold,
+							LineBreakMode = LineBreakMode.TailTruncation,
+							VerticalTextAlignment = TextAlignment.Center
+						};
+						valueLabel.SetBinding(Label.TextProperty, "Value");
+						var rowGrid = new Grid
+						{
+							Padding = 10,
+							ColumnDefinitions =
+							{
+								new ColumnDefinition(new GridLength(0.6, GridUnitType.Star)),
+								new ColumnDefinition(new GridLength(0.2, GridUnitType.Star)),
+								new ColumnDefinition(new GridLength(0.6, GridUnitType.Star))
+							}
+						};
+						rowGrid.Add(title);
+						rowGrid.Add(valueLabel, 2, 0);
+						grids[i] = rowGrid;
+						titles[i] = title;
+						values[i] = valueLabel;
+						layout.Add(new Microsoft.Maui.Controls.ContentView
+						{
+							BindingContext = new { items[i].Title, items[i].Value },
+							Content = rowGrid
+						});
+					}
+
+					rowsAdded = true;
+					handler.PlatformView.InvalidateMeasure();
+					handler.PlatformView.UpdateLayout();
+					await layoutCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					handler.PlatformView.LayoutUpdated -= OnLayoutUpdated;
+				}
+
+				var grid = grids[5];
+				var value = values[5];
+				var labelHandler = Assert.IsType<LabelHandler>(value.Handler);
+				var cellWidth = (grid.Width - grid.Padding.HorizontalThickness) * 3 / 7;
+				var expectedX = grid.Padding.Left + (grid.Width - grid.Padding.HorizontalThickness) * 4 / 7;
+
+				for (int i = 0; i < items.Length; i++)
+				{
+					Assert.Equal(grid.Width, grids[i].Width, 1.0);
+					Assert.Equal(value.X, values[i].X, 1.0);
+				}
+
+				Assert.Equal(expectedX, value.X, 1.0);
+				Assert.InRange(labelHandler.PlatformView.ActualWidth, 1, cellWidth + 1);
+				Assert.InRange(labelHandler.PlatformView.ActualWidth, 1, value.Width + 1);
+				if (labelHandler.ContainerView is not null)
+					Assert.InRange(labelHandler.ContainerView.ActualWidth, 1, cellWidth + 1);
+				Assert.Equal(TextTrimming.CharacterEllipsis, labelHandler.PlatformView.TextTrimming);
+				if (widthRequest > 0)
+				{
+					Assert.True(labelHandler.PlatformView.IsTextTrimmed);
+				}
+				else
+				{
+					Assert.False(labelHandler.PlatformView.IsTextTrimmed);
+					Assert.InRange(((IView)value).DesiredSize.Width, 1, value.Width + 1);
+				}
+			});
+		}
 
 		// Yes, this looks wrong (because ultimately, it is)
 		// We're returning TextTrimming instead of the obviously more correct TextWrapping because
@@ -132,6 +266,310 @@ namespace Microsoft.Maui.DeviceTests
 				var container = Assert.IsType<WrapperView>(handler.ContainerView);
 				Assert.False(container.IsHitTestVisible);
 				Assert.False(handler.PlatformView.IsHitTestVisible);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ThemeChangeKeepsLabelVisible(bool navigateAway)
+		{
+			EnsureHandlerCreated(builder => builder.SetupShellHandlers());
+
+			const string styleKey = "Headline";
+			const string backgroundKey = "LabelBackgroundColor";
+			const string foregroundKey = "LabelTextColor";
+			const string text = "Theme label";
+			var defaultTheme = CreateTheme(Colors.White, Colors.Black);
+			var alternateTheme = CreateTheme(Colors.Black, Colors.White);
+			var label = new Label { Text = text };
+			label.SetDynamicResource(VisualElement.StyleProperty, styleKey);
+			var layout = new VerticalStackLayout { label };
+			var page = new ContentPage { Content = layout };
+			var shell = new Shell { Items = { page } };
+			var themes = shell.Resources.MergedDictionaries;
+			themes.Add(defaultTheme);
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertHelpers.AssertEventually(IsLabelLaidOut);
+				AssertTheme(Colors.White, Colors.Black);
+				var initialContainer = Assert.IsType<LabelHandler>(label.Handler).ContainerView;
+
+				var themePage = new ContentPage { Title = "Theme selection" };
+				if (navigateAway)
+				{
+					await shell.Navigation.PushAsync(themePage, false);
+					Assert.Same(themePage, shell.CurrentPage);
+				}
+
+				themes.Clear();
+				themes.Add(alternateTheme);
+
+				if (navigateAway)
+				{
+					Assert.Same(themePage, await shell.Navigation.PopAsync(false));
+					Assert.Same(page, shell.CurrentPage);
+				}
+				else
+				{
+					Assert.Same(initialContainer, Assert.IsType<LabelHandler>(label.Handler).ContainerView);
+				}
+
+				await AssertHelpers.AssertEventually(IsLabelLaidOut);
+				AssertTheme(Colors.Black, Colors.White);
+
+				bool IsLabelLaidOut() =>
+					label.Handler is LabelHandler handler &&
+					handler.PlatformView is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } textBlock &&
+					textBlock.Visibility == Microsoft.UI.Xaml.Visibility.Visible;
+
+				void AssertTheme(Color background, Color foreground)
+				{
+					var handler = Assert.IsType<LabelHandler>(label.Handler);
+					var container = Assert.IsType<WrapperView>(handler.ContainerView);
+					var textBlock = handler.PlatformView;
+					Assert.Same(layout.Handler.PlatformView, container.Parent);
+					Assert.Same(container, textBlock.Parent);
+					Assert.Equal(text, textBlock.Text);
+					Assert.Equal(background, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(container.Background).Color.ToColor());
+					Assert.Equal(foreground, Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(textBlock.Foreground).Color.ToColor());
+				}
+			});
+
+			static ResourceDictionary CreateTheme(Color background, Color foreground)
+			{
+				var style = new Style(typeof(Label));
+				style.Setters.AddDynamicResource(VisualElement.BackgroundColorProperty, backgroundKey);
+				style.Setters.AddDynamicResource(Label.TextColorProperty, foregroundKey);
+				return new ResourceDictionary
+				{
+					{ backgroundKey, background },
+					{ foregroundKey, foreground },
+					{ styleKey, style }
+				};
+			}
+		}
+
+		[Theory]
+		[InlineData(false, 0d)]
+		[InlineData(true, 0d)]
+		[InlineData(true, 24d)]
+		public async Task ClearingBackgroundReplacesContainerWithTextBlock(bool throughStyle, double translationX)
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			if (throughStyle)
+			{
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				};
+			}
+			else
+			{
+				label.BackgroundColor = Colors.White;
+			}
+			var layout = new VerticalStackLayout { label };
+
+			await AttachAndRun(layout, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				var panel = Assert.IsType<LayoutPanel>(layout.Handler.PlatformView);
+				var index = panel.CachedChildren.IndexOf(container);
+				Assert.InRange(index, 0, panel.CachedChildren.Count - 1);
+				Assert.True(handler.PlatformView.IsLoaded);
+
+				if (throughStyle)
+				{
+					var replacement = new Style(typeof(Label));
+					if (translationX != 0)
+					{
+						replacement.Setters.Add(new Setter { Property = VisualElement.TranslationXProperty, Value = translationX });
+					}
+
+					label.Style = replacement;
+				}
+				else
+				{
+					label.ClearValue(VisualElement.BackgroundColorProperty);
+				}
+
+				Assert.False(handler.HasContainer);
+				Assert.Null(handler.ContainerView);
+				Assert.Same(handler.PlatformView, label.ToPlatform(MauiContext));
+				Assert.Same(handler.PlatformView, panel.CachedChildren[index]);
+				if (translationX != 0)
+				{
+					var transform = Assert.IsType<Microsoft.UI.Xaml.Media.CompositeTransform>(handler.PlatformView.RenderTransform);
+					Assert.Equal(translationX, transform.TranslateX);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task StyleRemovingBackgroundMapsToolTipToTextBlock()
+		{
+			SetupBuilder();
+			var label = new Label
+			{
+				Text = "Label",
+				Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				}
+			};
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.IsType<WrapperView>(handler.ContainerView);
+				const string toolTip = "Label hint";
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = ToolTipProperties.TextProperty, Value = toolTip } }
+				};
+
+				Assert.Null(handler.ContainerView);
+				Assert.Equal(toolTip, Assert.IsType<string>(ToolTipService.GetToolTip(handler.PlatformView)));
+			});
+		}
+
+		[Fact]
+		public async Task StyleAddingBackgroundMovesToolTipToContainer()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			const string toolTip = "Label hint";
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters =
+					{
+						new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+						new Setter { Property = ToolTipProperties.TextProperty, Value = toolTip }
+					}
+				};
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Equal(toolTip, Assert.IsType<string>(ToolTipService.GetToolTip(container)));
+				Assert.Null(ToolTipService.GetToolTip(handler.PlatformView));
+
+				label.Style = new Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White } }
+				};
+
+				Assert.Same(container, handler.ContainerView);
+				Assert.Null(ToolTipService.GetToolTip(container));
+				Assert.Null(ToolTipService.GetToolTip(handler.PlatformView));
+			});
+		}
+
+		[Theory]
+		[InlineData(0d, false)]
+		[InlineData(30d, false)]
+		[InlineData(0d, true)]
+		[InlineData(30d, true)]
+		public async Task StyleAddingBackgroundMovesTransformToContainer(double rotationY, bool centerVertically)
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			var layout = new VerticalStackLayout { label };
+			const double translationX = 24;
+
+			await AttachAndRun(layout, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+
+				var style = new Style(typeof(Label))
+				{
+					Setters =
+					{
+						new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+						new Setter { Property = VisualElement.TranslationXProperty, Value = translationX }
+					}
+				};
+				if (rotationY != 0)
+				{
+					style.Setters.Add(new Setter { Property = VisualElement.RotationYProperty, Value = rotationY });
+				}
+
+				if (centerVertically)
+				{
+					style.Setters.Add(new Setter { Property = Label.VerticalTextAlignmentProperty, Value = TextAlignment.Center });
+				}
+
+				label.Style = style;
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(container, handler.PlatformView.Parent);
+				Assert.Null(handler.PlatformView.Projection);
+				var origin = new global::Windows.Foundation.Point(0, 0);
+				var unit = new global::Windows.Foundation.Point(1, 1);
+				var childTransform = handler.PlatformView.RenderTransform;
+				Assert.Equal(origin, childTransform?.TransformPoint(origin) ?? origin);
+				Assert.Equal(unit, childTransform?.TransformPoint(unit) ?? unit);
+				if (rotationY == 0)
+				{
+					var transform = Assert.IsType<Microsoft.UI.Xaml.Media.CompositeTransform>(container.RenderTransform);
+					Assert.Equal(translationX, transform.TranslateX);
+				}
+				else
+				{
+					var projection = Assert.IsType<Microsoft.UI.Xaml.Media.PlaneProjection>(container.Projection);
+					Assert.Equal(translationX, projection.GlobalOffsetX);
+					Assert.Equal(-rotationY, projection.RotationY);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task StyleAddingContainerClearsChildTransformWhenFinalTranslationIsZero()
+		{
+			SetupBuilder();
+			var label = new Label { Text = "Label" };
+			var baseStyle = new Style(typeof(Label))
+			{
+				Setters =
+				{
+					new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.White },
+					new Setter { Property = VisualElement.TranslationXProperty, Value = 24d }
+				}
+			};
+			var style = new Style(typeof(Label))
+			{
+				BasedOn = baseStyle,
+				Setters =
+				{
+					new Setter { Property = Label.VerticalTextAlignmentProperty, Value = TextAlignment.Center },
+					new Setter { Property = VisualElement.TranslationXProperty, Value = 0d }
+				}
+			};
+
+			await AttachAndRun(new VerticalStackLayout { label }, _ =>
+			{
+				var handler = Assert.IsType<LabelHandler>(label.Handler);
+				Assert.Null(handler.ContainerView);
+				var nativeProjection = new Microsoft.UI.Xaml.Media.PlaneProjection { RotationY = 15 };
+				handler.PlatformView.Projection = nativeProjection;
+
+				label.Style = style;
+
+				var container = Assert.IsType<WrapperView>(handler.ContainerView);
+				Assert.Same(container, handler.PlatformView.Parent);
+				Assert.Equal(0d, label.TranslationX);
+				var origin = new global::Windows.Foundation.Point(0, 0);
+				Assert.Equal(origin, handler.PlatformView.RenderTransform?.TransformPoint(origin) ?? origin);
+				Assert.Same(nativeProjection, handler.PlatformView.Projection);
 			});
 		}
 
