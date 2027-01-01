@@ -2393,6 +2393,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
 				var nativeView = handler.Controller.CollectionView;
+				Assert.Equal(Visibility.Collapsed, ((IView)collectionView).Visibility);
 				Assert.True(nativeView.Hidden);
 
 				const string item = "Loaded while hidden";
@@ -2400,6 +2401,7 @@ namespace Microsoft.Maui.DeviceTests
 				hiddenParent.IsVisible = true;
 
 				var firstRow = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal(Visibility.Visible, ((IView)collectionView).Visibility);
 				Assert.False(nativeView.Hidden);
 				await AssertEventually(() =>
 					nativeView.CellForItem(firstRow) is TemplatedCell2 cell &&
@@ -2444,6 +2446,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				visibilityTarget.IsVisible = false;
+				Assert.Equal(Visibility.Collapsed, ((IView)collectionView).Visibility);
 				Assert.True(nativeView.Hidden, "The native collection must be hidden before removing the item.");
 
 				if (!hideAncestor)
@@ -2459,6 +2462,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(nativeView.NeedsCellLayout, "Layout must not consume the pending resize while the native item count is stale.");
 
 				visibilityTarget.IsVisible = true;
+				Assert.Equal(Visibility.Visible, ((IView)collectionView).Visibility);
 				Assert.False(nativeView.Hidden);
 				controller.ViewWillLayoutSubviews();
 				Assert.Equal(11, (int)nativeView.NumberOfItemsInSection(0));

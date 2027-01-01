@@ -98,28 +98,44 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		static void MapEffectiveVisibility(CollectionViewHandler2 handler, CollectionView itemsView)
 		{
-			Items.MauiCollectionView collectionViewToRelayout = null;
-			if (itemsView is not null && ((IView)itemsView).Visibility == Visibility.Visible &&
-				handler.Controller is { CollectionView: Items.MauiCollectionView { Hidden: true } collectionView } controller)
+			if (itemsView is null)
+				return;
+
+			var visibility = ((IView)itemsView).Visibility;
+			var controller = handler.Controller;
+			var collectionView = controller?.CollectionView as Items.MauiCollectionView;
+			var revealing = visibility == Visibility.Visible && collectionView is { Hidden: true };
+			var hasSeparateCollectionView = collectionView is not null &&
+				!ReferenceEquals(((IElementHandler)handler).PlatformView, collectionView);
+
+			// The controller's collection view can differ from the view mapped by the base handler.
+			// Hide the actual collection before the outer view can trigger a layout pass.
+			if (hasSeparateCollectionView && visibility != Visibility.Visible)
+				collectionView.Hidden = true;
+
+			if (revealing)
 			{
 				// Reload replaces pending cell reconfiguration against the old item count.
 				collectionView.NeedsCellLayout = false;
 				controller.ReloadDataForVisibility();
-				collectionViewToRelayout = collectionView;
 			}
 
 			ItemsViewMapper.UpdateProperty(handler, itemsView, nameof(IView.Visibility));
 
-			// The collection can still have the layout of its empty, collapsed state.
-			if (collectionViewToRelayout is { Hidden: false } &&
+			if (revealing &&
 				ReferenceEquals(handler.VirtualView, itemsView) &&
-				ReferenceEquals(handler.Controller?.CollectionView, collectionViewToRelayout))
+				((IView)itemsView).Visibility == Visibility.Visible &&
+				ReferenceEquals(handler.Controller?.CollectionView, collectionView))
 			{
-				collectionViewToRelayout.CollectionViewLayout.InvalidateLayout();
-				collectionViewToRelayout.SetNeedsLayout();
-				if (!collectionViewToRelayout.Bounds.IsEmpty)
+				if (hasSeparateCollectionView)
+					collectionView.Hidden = false;
+
+				// The visibility mapper runs before descendants receive their effective visibility.
+				// Defer layout so cells and siblings are measured in the revealed tree.
+				if (!collectionView.Hidden)
 				{
-					collectionViewToRelayout.LayoutIfNeeded();
+					collectionView.CollectionViewLayout.InvalidateLayout();
+					collectionView.SetNeedsLayout();
 				}
 			}
 		}
