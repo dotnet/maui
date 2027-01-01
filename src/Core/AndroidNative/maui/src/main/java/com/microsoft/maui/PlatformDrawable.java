@@ -39,12 +39,6 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
     // State flags
     private boolean invalidatePath = true;
 
-    // Native shape description (see PlatformShapes); NONE means paths are built in .NET
-    private int nativeShapeKind = PlatformShapes.NONE;
-    private float nativeShapeCornerRadius;
-    private float nativeShapeStrokeThickness;
-    private final float[] nativeShapeGeometry = new float[PlatformShapes.GEOMETRY_SIZE];
-
     // Constructor (note: we're keeping Context here in case we need it for future style computations)
     public PlatformDrawable(Context context) {
         super();
@@ -141,10 +135,6 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
         this.backgroundStyle.setStyle(PlatformPaintType.LINEAR, 0, colors, positions, bounds);
         invalidateSelf();
     }
-
-    public void setLinearGradientBackground(float x1, float y1, float x2, float y2, int color1, float position1, int color2, float position2) {
-        setLinearGradientBackground(x1, y1, x2, y2, new int[] { color1, color2 }, new float[] { position1, position2 });
-    }
     
     public void setRadialGradientBackground(float x, float y, float radius, int[] colors, float[] positions) {
         float[] bounds = { x, y, radius };
@@ -182,23 +172,6 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
     public void setNoBorder() {
         this.borderStyle.setStyle(PlatformPaintType.NONE, 0, null, null, null);
         invalidateSelf();
-    }
-
-    /**
-     * Describes the shape so the clip paths can be built without calling into .NET.
-     * All values are in pixels. Pass PlatformShapes.NONE to use updateClipPath() instead.
-     */
-    public void setNativeShape(int kind, float cornerRadius, float shapeStrokeThickness) {
-        if (this.nativeShapeKind == kind
-            && this.nativeShapeCornerRadius == cornerRadius
-            && this.nativeShapeStrokeThickness == shapeStrokeThickness) {
-            return;
-        }
-
-        this.nativeShapeKind = kind;
-        this.nativeShapeCornerRadius = cornerRadius;
-        this.nativeShapeStrokeThickness = shapeStrokeThickness;
-        invalidateShapePath();
     }
 
     // State management
@@ -266,9 +239,7 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
             this.invalidatePath = false;
             
             if (this.hasShape) {
-                if (!tryBuildNativeClipPaths()) {
-                    updateClipPath(this.width, this.height);
-                }
+                updateClipPath(this.width, this.height);
             } else {
                 this.fullClipPath = null;
                 this.clipPath = null;
@@ -276,28 +247,6 @@ public abstract class PlatformDrawable extends PaintDrawable implements Platform
         }
     }
     
-    private boolean tryBuildNativeClipPaths() {
-        if (this.nativeShapeKind == PlatformShapes.NONE) {
-            return false;
-        }
-
-        Path path = this.clipPath != null ? this.clipPath : new Path();
-        if (!PlatformShapes.buildPath(path, this.nativeShapeGeometry, this.nativeShapeKind, this.width, this.height,
-                this.strokeThickness, this.nativeShapeCornerRadius, this.nativeShapeStrokeThickness)) {
-            return false;
-        }
-
-        Path fullPath = this.fullClipPath != null ? this.fullClipPath : new Path();
-        if (!PlatformShapes.buildPath(fullPath, this.nativeShapeGeometry, this.nativeShapeKind, this.width, this.height,
-                0, this.nativeShapeCornerRadius, this.nativeShapeStrokeThickness)) {
-            return false;
-        }
-
-        this.clipPath = path;
-        this.fullClipPath = fullPath;
-        return true;
-    }
-
     protected abstract void updateClipPath(int width, int height);
 
     // PlatformShadowDrawable implementation

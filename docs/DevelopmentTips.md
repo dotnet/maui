@@ -16,6 +16,26 @@ for IntelliSense and other tasks to initialize. If the project hasn't 'settled' 
 
 *Note:* When you are committing your PR, do not include your changes to the Sandbox project.
 
+### Android navigation animation compatibility
+
+Android navigation stacks using MAUI's default transitions use `maui_nav_default_*`
+animation resources. These names avoid collisions with AndroidX Navigation's
+fade-only `nav_default_*` resources. This applies to `NavigationPage`, including
+one presented as a modal inside Shell, and Shell handlers using the same navigation
+manager. Forward and back transitions are mirrored for right-to-left layouts.
+
+Apps that override `nav_default_*` resources can move their overrides to the
+corresponding `maui_nav_default_*` names. To retain the previous resource lookup
+and animation-direction behavior instead, set this switch before creating the
+MAUI app:
+
+```csharp
+AppContext.SetSwitch("Microsoft.Maui.Platform.Android.UseLegacyNavigationAnimations", true);
+```
+
+The switch does not affect modal presentation or dismissal animations. A custom
+`StackNavigationManager.OnCreateNavigationAnimation` override remains available
+for applications that need to select their own transitions.
 
 ### Cake Commands
 
@@ -39,13 +59,6 @@ use the same 10.0.12 framework, reference, linker and compiler packs through
 `src/Templates/TemplateTestExtraTargets.targets`. Remove both compatibility
 overrides together once all required 10.0.15 packs are publicly available;
 the current .NET 11 and Apple SDK pins are unchanged.
-
-For .NET 11 servicing, Mono/Emscripten manifest versions use the SDK's full numeric version
-and the runtime's release suffix, matching the VMR's workload manifest versioning.
-For example, SDK `11.0.101-servicing.*` with runtime `11.0.1` requires manifest
-version `11.0.101`, while the package ID retains its `11.0.100` feature band.
-Adding a source for the older `11.0.100` manifests would restore `11.0.0`
-runtime packs rather than the servicing update.
 
 CI compiles Apple frameworks, apps and packages on the GoldenGate Aces image
 until standard hosted images provide Xcode 27. Prebuilt iOS and Mac Catalyst
@@ -109,52 +122,15 @@ dotnet cake --target=VS --workloads=global --android --ios
 
 To build and run Blazor Desktop samples, check out the [Blazor Desktop](https://github.com/dotnet/maui/wiki/Blazor-Desktop) wiki topic.
 
-To render a Razor component as the host document, use `AppType="{x:Type components:App}"`
-in source-generated XAML or call `blazorWebView.SetAppType<App>()` in C#. Both
-preserve the statically specified host component for trimming. A dynamically
-assigned `AppType` or a runtime XAML assignment requires explicit preservation.
-
-When `AppType` is set, the handler renders it once for that connection and
-doesn't use `HostPage` or add generated mounts to the public `RootComponents`
-collection. To use a physical HTML host, leave `AppType` unset. A failed Razor
-host render is logged as a startup error; it doesn't fall back to a physical file.
-Static host components can read the initial navigation URI; navigating or
-handling a Blazor form submission requires an interactive component.
-
-An interactive boundary in the host can receive direct data parameters. Values
-must remain usable after the static renderer and its DI scope are disposed.
-Don't pass callbacks, child content, or component instances across this boundary;
-put them inside the interactive component instead.
-
-Generated mounts use private selectors. To reuse styles targeting `#app` from a
-previous `index.html`, set `AppRootElementId="app"` on the `BlazorWebView`. This
-sets the HTML id of the first interactive mount other than `HeadOutlet`. Ensure
-the id is not already used in the document.
-
-Use ordinary stylesheet URLs (such as `app.css`) for CSS Hot Reload.
-Fingerprinted stylesheet URLs from `@Assets` don't currently participate in
-CSS Hot Reload.
-
 # Advanced Scenarios
 
 ### Public CI Apple toolchains
 
-The macOS template `Build` and `AOT` categories separate current- and
-previous-framework cases. Previous-framework iOS-only jobs select Xcode 27.0,
-matching the .NET 11 iOS compatibility SDK. Template `Build` cases can target
-multiple platforms and use the default compilation pool: the .NET 11
-MacCatalyst compatibility SDK recommends Xcode 27.1, as does the .NET 12 iOS
-SDK. The pool must provide the Xcode 27.1 SDK for .NET 12 iOS builds; Xcode 27.0
-is not sufficient. Apple SDK version validation is currently bypassed in the
-integration tests. Compound test filters use single-quoted arguments in the
-shared PowerShell runner.
-
-Internal jobs that install the pinned Xcode Universal Package select that exact
-application and verify its build version before compiling.
-
-The iOS simulator x64 NativeAOT cases target .NET 11 because the .NET 12 Apple
-workload no longer provides an x64 simulator runtime pack. They do not provide
-.NET 12 x64 simulator coverage.
+The macOS template `Build` category uses separate toolchains without removing
+coverage. Previous-framework (.NET 10) cases run on the hosted `macOS-26` image
+with Xcode 26.5, matching their Apple compatibility SDK. The complementary cases
+retain the main branch's GoldenGate/Xcode 27 compilation pool. Compound test
+filters use single-quoted arguments in the shared PowerShell runner.
 
 macOS jobs, public and internal, select the agent image's Xcode that matches
 `XCODE` in `eng/pipelines/common/variables.yml`, because the iOS SDK requires that
@@ -312,6 +288,24 @@ You will be able to set breakpoints in Tasks (but not Targets) and step through 
 If you want to test in-tree in VSCode, the `Build Platform Sample` command will ask you if you want to debug MSBuild tasks and fill in the `MSBUILDDEBUGONSTART` for you. The PID text will appear in the `Terminal` window in VSCode. You can then use the `Attach to Process` Run and Debug option to attach to the process.
 
 
+### Unit-test hang diagnostics
+
+The PR and official unit-test stages enable MTP's HangDump extension with
+`-p:EnableUnitTestHangDump=true --hangdump --hangdump-timeout 10m --hangdump-type Mini`.
+`TestUtils.UnitTests` registers the extension explicitly in its custom MTP entry
+point when this property is enabled.
+After ten minutes without test activity, MTP records the in-progress tests, takes
+a small dump, and terminates the hung test process. Each build/test step also has
+a thirty-minute limit as a fallback for hangs outside test execution, leaving
+time for result validation and artifact publication before the job limit.
+
+Download the `UnitTests-<job>-<configuration>-<attempt>` pipeline artifact.
+Each project's results directory contains its TRX/binlog and, on a hang, the
+`*_hang.dmp` and companion `.log` listing the in-progress tests when the host can
+respond. A completely unresponsive host may only produce a dump. Mini dumps
+preserve thread stacks without the size of full heap dumps; inspect them with
+`dotnet-dump` or a native debugger. A fallback step timeout may not produce a dump.
+
 ### Integration Tests
 
 The Integration test project under `src/TestUtils/src/Microsoft.Maui.IntegrationTests` contains tests that build and/or run MAUI templates or other projects.
@@ -382,8 +376,8 @@ The device test projects include:
 
 The direct matrix currently uses these execution environments:
 
-- **iOS / Mac Catalyst**: macOS 27 arm64, CoreCLR iOS and Catalyst
-- **Android**: Ubuntu 22.04 x64, API 33, CoreCLR
+- **iOS / Mac Catalyst**: macOS 27 arm64, both iOS runtimes and CoreCLR Catalyst
+- **Android**: Ubuntu 22.04 x64, API 33, both CoreCLR and Mono
 - **Windows**: interactive Windows x64, packaged and unpackaged
 
 The Android jobs use the emulator-capable `MAUI-DNCENG` execution pool, not the
@@ -435,14 +429,6 @@ Build the device test projects:
 Select an exact device, not a shared default/booted device. The native host accepts
 `MauiTestFilter=Category=Shell` or
 `MauiTestFilter=SkipCategories=CollectionView,Shell,HybridWebView`.
-
-HybridWebView device-test helpers allow 60 seconds for page readiness and 25
-seconds for status polling, including time spent awaiting each JavaScript
-evaluation. Test operations have a separate 60-second limit. On Windows,
-initialization errors are reported by `EvaluateJavaScriptAsync`; inspect the
-inner exception for WebView2's native controller-creation error. Successful
-completion of WinUI's `EnsureCoreWebView2Async` alone does not establish that
-`CoreWebView2` was created.
 
 ```bash
 # Android: substitute the serial of your emulator

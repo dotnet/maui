@@ -40,7 +40,8 @@ namespace Microsoft.Maui.Controls.Platform
 				label.TextTransform,
 				label.LineBreakMode,
 				label.CharacterSpacing,
-				flowDirection);
+				flowDirection,
+				label.TextDecorations);
 		}
 
 		public static NSAttributedString ToNSAttributedString(
@@ -63,7 +64,8 @@ namespace Microsoft.Maui.Controls.Platform
 			TextTransform defaultTextTransform,
 			LineBreakMode lineBreakMode,
 			double defaultCharacterSpacing = 0d,
-			FlowDirection defaultFlowDirection = FlowDirection.MatchParent)
+			FlowDirection defaultFlowDirection = FlowDirection.MatchParent,
+			TextDecorations defaultTextDecorations = TextDecorations.None)
 		{
 			if (formattedString == null)
 			{
@@ -80,7 +82,7 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 
 				attributed.Append(span.ToNSAttributedString(fontManager, defaultLineHeight, defaultHorizontalAlignment,
-					defaultFont, defaultColor, defaultTextTransform, lineBreakMode, defaultCharacterSpacing, defaultFlowDirection));
+					defaultFont, defaultColor, defaultTextTransform, lineBreakMode, defaultCharacterSpacing, defaultFlowDirection, defaultTextDecorations));
 			}
 
 			return attributed;
@@ -106,7 +108,8 @@ namespace Microsoft.Maui.Controls.Platform
 			TextTransform defaultTextTransform,
 			LineBreakMode lineBreakMode,
 			double defaultCharacterSpacing = 0d,
-			FlowDirection defaultFlowDirection = FlowDirection.MatchParent)
+			FlowDirection defaultFlowDirection = FlowDirection.MatchParent,
+			TextDecorations defaultTextDecorations = TextDecorations.None)
 		{
 			var defaultFontSize = defaultFont?.Size ?? fontManager.DefaultFontSize;
 
@@ -164,19 +167,13 @@ namespace Microsoft.Maui.Controls.Platform
 			};
 
 			var font = span.GetEffectiveFont(defaultFontSize, defaultFont);
-			var hasUnderline = false;
-			var hasStrikethrough = false;
-			if (span.IsSet(Span.TextDecorationsProperty))
-			{
-				var textDecorations = span.TextDecorations;
-				hasUnderline = (textDecorations & TextDecorations.Underline) != 0;
-				hasStrikethrough = (textDecorations & TextDecorations.Strikethrough) != 0;
-			}
+			var textDecorations = span.IsSet(Span.TextDecorationsProperty)
+				? span.TextDecorations
+				: defaultTextDecorations;
+			var hasUnderline = (textDecorations & TextDecorations.Underline) != 0;
+			var hasStrikethrough = (textDecorations & TextDecorations.Strikethrough) != 0;
 
 			var platformFont = font.IsDefault ? null : font.ToUIFont(fontManager);
-
-			// UIKit has no exact decoration thickness, only styles: use the nearer of Single (about 1) and Thick (about 2).
-			var decorationStyle = span.TextDecorationThickness >= 1.5 ? NSUnderlineStyle.Thick : NSUnderlineStyle.Single;
 
 			// CharacterSpacing with validation
 			var characterSpacing = span.IsSet(Span.CharacterSpacingProperty)
@@ -190,8 +187,8 @@ namespace Microsoft.Maui.Controls.Platform
 				platformFont,
 				(span.TextColor ?? defaultColor)?.ToPlatform(),
 				span.BackgroundColor?.ToPlatform(),
-				underlineStyle: hasUnderline ? decorationStyle : NSUnderlineStyle.None,
-				strikethroughStyle: hasStrikethrough ? decorationStyle : NSUnderlineStyle.None,
+				underlineStyle: hasUnderline ? NSUnderlineStyle.Single : NSUnderlineStyle.None,
+				strikethroughStyle: hasStrikethrough ? NSUnderlineStyle.Single : NSUnderlineStyle.None,
 				paragraphStyle: style,
 				kerning: (float)characterSpacing);
 #else
@@ -200,29 +197,10 @@ namespace Microsoft.Maui.Controls.Platform
 				platformFont,
 				(span.TextColor ?? defaultColor)?.ToPlatform(),
 				span.BackgroundColor?.ToPlatform(),
-				underlineStyle: hasUnderline ? decorationStyle : NSUnderlineStyle.None,
-				strikethroughStyle: hasStrikethrough ? decorationStyle : NSUnderlineStyle.None,
+				underlineStyle: hasUnderline ? NSUnderlineStyle.Single : NSUnderlineStyle.None,
+				strikethroughStyle: hasStrikethrough ? NSUnderlineStyle.Single : NSUnderlineStyle.None,
 				paragraphStyle: style,
 				kerningAdjustment: (float)characterSpacing);
-#endif
-
-#if !MACOS
-			// A decoration color draws the underline / strikethrough in its own color instead of the text color.
-			if ((hasUnderline || hasStrikethrough) && span.TextDecorationColor is Color decorationColor && attrString.Length > 0)
-			{
-				var platformDecorationColor = decorationColor.ToPlatform();
-				var decorated = new NSMutableAttributedString(attrString);
-				var range = new NSRange(0, decorated.Length);
-				if (hasUnderline)
-				{
-					decorated.AddAttribute(UIStringAttributeKey.UnderlineColor, platformDecorationColor, range);
-				}
-				if (hasStrikethrough)
-				{
-					decorated.AddAttribute(UIStringAttributeKey.StrikethroughColor, platformDecorationColor, range);
-				}
-				return decorated;
-			}
 #endif
 
 			return attrString;
@@ -292,8 +270,20 @@ namespace Microsoft.Maui.Controls.Platform
 			// size for this arrange pass. On Mac Catalyst (and iOS 26+ with NavigationPage),
 			// control.Bounds may be stale or {0,0,0,0} during ArrangeOverride because UIKit
 			// frame updates can lag behind MAUI's layout.
+			var insets = UIEdgeInsets.Zero;
+			if (control is MauiLabel mauiLabel)
+			{
+				insets = mauiLabel.TextInsets;
+				if (control.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+				{
+					insets = new UIEdgeInsets(insets.Top, insets.Right, insets.Bottom, insets.Left);
+				}
+			}
+
 			var containerWidth = (nfloat)finalSize.Width > 0 ? (nfloat)finalSize.Width : control.Bounds.Width;
 			var containerHeight = (nfloat)finalSize.Height > 0 ? (nfloat)finalSize.Height : control.Bounds.Height;
+			containerWidth = (nfloat)Math.Max(0, containerWidth - insets.Left - insets.Right);
+			containerHeight = (nfloat)Math.Max(0, containerHeight - insets.Top - insets.Bottom);
 			textContainer.Size = new(containerWidth, control.Lines == 0 ? nfloat.MaxValue : containerHeight);
 
 			textStorage.SetString(attributedText);
@@ -364,7 +354,7 @@ namespace Microsoft.Maui.Controls.Platform
 					var rects = new List<Rect>();
 					foreach (var r in spanRects)
 					{
-						rects.Add(new Rect(r.X, r.Y, r.Width, r.Height));
+						rects.Add(new Rect(r.X + insets.Left, r.Y + insets.Top, r.Width, r.Height));
 					}
 					spatialElement.Region = Region.FromRectangles(rects);
 				}

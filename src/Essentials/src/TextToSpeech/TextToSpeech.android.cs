@@ -60,7 +60,7 @@ namespace Microsoft.Maui.Media
 	{
 		AndroidTextToSpeech tts;
 		TaskCompletionSource<bool> tcsInitialize;
-		TaskCompletionSource<bool> tcsUtterances;
+		SpeechRequest activeSpeech;
 
 		Task<bool> Initialize()
 		{
@@ -97,33 +97,9 @@ namespace Microsoft.Maui.Media
 			base.Dispose(disposing);
 		}
 
-		int numExpectedUtterances = 0;
-		int numCompletedUtterances = 0;
-
 		public async Task SpeakAsync(string text, int max, SpeechOptions options, CancellationToken cancelToken)
 		{
 			await Initialize();
-
-			// Wait for any previous calls to finish up
-			if (tcsUtterances?.Task != null)
-				await tcsUtterances.Task;
-
-			tcsUtterances = new TaskCompletionSource<bool>();
-
-			using var registration = cancelToken.CanBeCanceled
-				? cancelToken.Register(() =>
-				{
-					try
-					{
-						tts?.Stop();
-
-						tcsUtterances?.TrySetResult(true);
-					}
-					catch
-					{
-					}
-				})
-				: default;
 
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
@@ -151,10 +127,7 @@ namespace Microsoft.Maui.Media
 				}
 			}
 
-			if (options?.Pitch.HasValue ?? false)
-				tts.SetPitch(options.Pitch.Value);
-			else
-				tts.SetPitch(TextToSpeechImplementation.PitchDefault);
+			ApplyPitch(options, tts.SetPitch);
 
 			if (options?.Rate.HasValue ?? false)
 				tts.SetSpeechRate((float)options.Rate);
@@ -162,30 +135,68 @@ namespace Microsoft.Maui.Media
 				tts.SetSpeechRate(1.0f);
 
 			var parts = TextToSpeech.SplitSpeak(text, max);
+			var requestId = Guid.NewGuid();
+			var utteranceIds = Enumerable.Range(0, parts.Count).Select(i => $"{requestId}.{i}").ToArray();
+			var request = new SpeechRequest(utteranceIds);
+			// The shared speech queue holds its slot until this request is cleaned up.
+			Volatile.Write(ref activeSpeech, request);
 
-			numExpectedUtterances = parts.Count;
-
-			var guid = Guid.NewGuid().ToString();
-
-			for (var i = 0; i < parts.Count && !cancelToken.IsCancellationRequested; i++)
+			try
 			{
-				// We require the utterance id to be set if we want the completed listener to fire
-				var map = new Dictionary<string, string>(StringComparer.Ordinal)
+				using var cancellation = cancelToken.Register(() => request.Completion.TrySetResult(true));
+
+				for (var i = 0; i < parts.Count && !cancelToken.IsCancellationRequested; i++)
 				{
-					{ AndroidTextToSpeech.Engine.KeyParamUtteranceId, $"{guid}.{i}" }
-				};
+					// We require the utterance id to be set if we want the completed listener to fire
+					var map = new Dictionary<string, string>(StringComparer.Ordinal)
+					{
+						{ AndroidTextToSpeech.Engine.KeyParamUtteranceId, utteranceIds[i] }
+					};
 
-				if (options != null && options.Volume.HasValue)
-					map.Add(AndroidTextToSpeech.Engine.KeyParamVolume, options.Volume.Value.ToString(CultureInfo.InvariantCulture));
+					if (options != null && options.Volume.HasValue)
+						map.Add(AndroidTextToSpeech.Engine.KeyParamVolume, options.Volume.Value.ToString(CultureInfo.InvariantCulture));
 
-				// We use an obsolete overload here so it works on older API levels at runtime
-				// Flush on first entry and add (to not flush our own previous) subsequent entries
+					// We use an obsolete overload here so it works on older API levels at runtime
+					// Flush on first entry and add (to not flush our own previous) subsequent entries
 #pragma warning disable CS0618
-				tts.Speak(parts[i], i == 0 ? QueueMode.Flush : QueueMode.Add, map);
+					tts.Speak(parts[i], i == 0 ? QueueMode.Flush : QueueMode.Add, map);
 #pragma warning restore CS0618
-			}
+				}
 
-			await tcsUtterances.Task;
+				await request.Completion.Task;
+			}
+			finally
+			{
+				Volatile.Write(ref activeSpeech, null);
+
+				// Stop after the enqueue loop exits so no chunks can be queued after cancellation stops playback.
+				if (cancelToken.IsCancellationRequested)
+				{
+					try
+					{
+						tts?.Stop();
+					}
+					catch (Exception ex)
+					{
+						Debug.WriteLine($"Unable to stop text-to-speech playback: {ex}");
+					}
+				}
+			}
+		}
+
+		internal static void ApplyPitch(SpeechOptions options, Func<float, OperationResult> setPitch)
+		{
+			if (options?.Pitch.HasValue ?? false)
+			{
+				const float minimumPitch = 0.01f;
+				var pitch = options.Pitch.Value;
+				// Android truncates pitch * 100 to an integer and rejects zero without updating the pitch.
+				setPitch(pitch < minimumPitch ? minimumPitch : pitch);
+			}
+			else
+			{
+				setPitch(TextToSpeechImplementation.PitchDefault);
+			}
 		}
 
 		public void OnInit(OperationResult status)
@@ -234,11 +245,25 @@ namespace Microsoft.Maui.Media
 			return false;
 		}
 
-		public void OnUtteranceCompleted(string utteranceId)
+		public void OnUtteranceCompleted(string utteranceId) =>
+			Volatile.Read(ref activeSpeech)?.CompleteUtterance(utteranceId);
+
+		internal sealed class SpeechRequest(string[] utteranceIds)
 		{
-			numCompletedUtterances++;
-			if (numCompletedUtterances >= numExpectedUtterances)
-				tcsUtterances?.TrySetResult(true);
+			readonly HashSet<string> pendingUtterances = new(utteranceIds, StringComparer.Ordinal);
+
+			public TaskCompletionSource<bool> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public void CompleteUtterance(string utteranceId)
+			{
+				lock (pendingUtterances)
+				{
+					if (pendingUtterances.Remove(utteranceId) && pendingUtterances.Count == 0)
+					{
+						Completion.TrySetResult(true);
+					}
+				}
+			}
 		}
 
 #pragma warning disable 0618

@@ -8,7 +8,8 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that resolves a resource from a <see cref="ResourceDictionary"/>.
 	/// </summary>
 	[ContentProperty(nameof(Key))]
-	[RequireService([typeof(XamlLineInfo), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
+	[RequireService([typeof(IXmlLineInfoProvider), typeof(IProvideParentValues), typeof(IRootObjectProvider)])]
+	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.StaticResourceExtension")]
 	public sealed class StaticResourceExtension : IMarkupExtension
 	{
 		/// <summary>
@@ -29,8 +30,35 @@ namespace Microsoft.Maui.Controls.Xaml
 				&& !ResourceDictionary.TryGetValueFromMergeTargets(Key, out resource, out resourceDictionary)
 				&& !TryGetApplicationLevelResource(Key, out resource, out resourceDictionary))
 			{
-				var rootObject = (serviceProvider.GetService(typeof(IRootObjectProvider)) as IRootObjectProvider)?.RootObject;
-				return OnResourceNotFound(Key, valueProvider.TargetObject, valueProvider.TargetProperty as PropertyInfo, rootObject, XamlLineInfo.FromServiceProvider(serviceProvider));
+				// A base style living in a sibling merged dictionary isn't reachable while this
+				// ResourceDictionary is still being loaded (#24667): defer the lookup to apply time.
+				if (valueProvider.TargetObject is Style style
+					&& valueProvider.TargetProperty is PropertyInfo propertyInfo
+					&& propertyInfo.Name == nameof(Style.BasedOn)
+					&& serviceProvider.GetService(typeof(IRootObjectProvider)) is IRootObjectProvider rootProvider
+					&& rootProvider.RootObject is ResourceDictionary)
+				{
+					style.BaseResourceKey = Key;
+					return null;
+				}
+
+				var xmlLineInfo = serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider xmlLineInfoProvider ? xmlLineInfoProvider.XmlLineInfo : null;
+				var ex = new XamlParseException($"StaticResource not found for key {Key}", xmlLineInfo);
+				if (Controls.Internals.ResourceLoader.ExceptionHandler2 is var ehandler && ehandler != null)
+				{
+					var rootObjectProvider = (IRootObjectProvider)serviceProvider.GetService(typeof(IRootObjectProvider));
+					var root = rootObjectProvider.RootObject;
+					ehandler.Invoke((ex, XamlFilePathAttribute.GetFilePathForObject(root)));
+					// During Hot Reload the IDE sets ExceptionHandler2 to collect errors.
+					// Return null so the page loads with degraded styling instead of crashing.
+					// On iOS, throwing here propagates through UIKit lifecycle callbacks during
+					// Shell item setup, corrupting Shell state (#35018).
+					// Note: null clears reference-type properties (Style, ImageSource). For
+					// non-nullable value-type properties (FontSize, Thickness), the assignment
+					// is skipped and an additional diagnostic may be reported.
+					return null;
+				}
+				throw ex;
 			}
 
 			Diagnostics.ResourceDictionaryDiagnostics.OnStaticResourceResolved(resourceDictionary, Key, valueProvider.TargetObject, valueProvider.TargetProperty);
@@ -38,42 +66,14 @@ namespace Microsoft.Maui.Controls.Xaml
 			return CastTo(resource, valueProvider.TargetProperty);
 		}
 
-		internal static object OnResourceNotFound(string key, object targetObject, PropertyInfo targetProperty, object rootObject, XamlLineInfo xamlLineInfo)
-		{
-			// A base style living in a sibling merged dictionary isn't reachable while this
-			// ResourceDictionary is still being loaded (#24667): defer the lookup to apply time.
-			if (targetObject is Style style
-				&& targetProperty is not null
-				&& targetProperty.Name == nameof(Style.BasedOn)
-				&& rootObject is ResourceDictionary)
-			{
-				style.BaseResourceKey = key;
-				return null;
-			}
-
-			var ex = new XamlParseException($"StaticResource not found for key {key}", xamlLineInfo);
-			if (Controls.Internals.ResourceLoader.ExceptionHandler2 is var ehandler && ehandler != null)
-			{
-				ehandler.Invoke((ex, XamlFilePathAttribute.GetFilePathForObject(rootObject)));
-				// During Hot Reload the IDE sets ExceptionHandler2 to collect errors.
-				// Return null so the page loads with degraded styling instead of crashing.
-				// On iOS, throwing here propagates through UIKit lifecycle callbacks during
-				// Shell item setup, corrupting Shell state (#35018).
-				// Note: null clears reference-type properties (Style, ImageSource). For
-				// non-nullable value-type properties (FontSize, Thickness), the assignment
-				// is skipped and an additional diagnostic may be reported.
-				return null;
-			}
-			throw ex;
-		}
-
 		//used by X.HR.F
 		internal static object CastTo(object value, object targetProperty)
-			=> CastTo(value, (targetProperty as BindableProperty)?.ReturnType ?? (targetProperty as PropertyInfo)?.PropertyType);
-
-		internal static object CastTo(object value, Type propertyType)
 		{
+			var bp = targetProperty as BindableProperty;
+			var pi = targetProperty as PropertyInfo;
+
 			Type valueType = value.GetType();
+			var propertyType = bp?.ReturnType ?? pi?.PropertyType;
 			if (propertyType is null || propertyType.IsAssignableFrom(valueType))
 				return value;
 
@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Controls.Xaml
 			return false;
 		}
 
-		internal static bool TryGetApplicationLevelResource(string key, out object resource, out ResourceDictionary resourceDictionary)
+		static bool TryGetApplicationLevelResource(string key, out object resource, out ResourceDictionary resourceDictionary)
 		{
 			resource = null;
 			resourceDictionary = null;
