@@ -704,6 +704,46 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData(false, null, false, false)]
+	[InlineData(false, true, false, true)]
+	[InlineData(true, null, false, true)]
+	[InlineData(true, null, true, false)]
+	[InlineData(true, null, false, false, "struct")]
+	public void ConventionalGenericDoesNotConstructCustomResourcesEagerly(bool lazy, bool? generic, bool named, bool expectRegistration, string kind = "class")
+	{
+		var code = $$"""
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public {{kind}} Palette
+			{
+				public Palette() => Accent = Application.Current!.Resources["PageAccent"];
+				public object Accent { get; }
+			}
+			""";
+		var name = named ? " x:Name=\"NamedPalette\"" : "";
+		var theme = $$"""
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:TestApp">
+				<local:Palette x:Key="Palette"{{name}} />
+			</ResourceDictionary>
+			""";
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var file = new AdditionalFile(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes", "Generic.xaml"), theme),
+			"Xaml", "Themes/Generic.xaml", null, $"{compilation.AssemblyName}.Themes.Generic.xaml", null, null,
+			Inflator: "SourceGen", LazyRD: lazy, Generic: generic);
+		var result = RunGenerator<XamlGenerator>(compilation, file).Results.Single();
+
+		Assert.Null(result.Exception);
+		Assert.DoesNotContain(result.Diagnostics, static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Equal(expectRegistration, result.GeneratedSources.Any(source => source.HintName == "GenericResources.xsg.cs"));
+		if (!expectRegistration)
+			Assert.Contains("'TestApp.Palette' may run custom initialization", Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2033").GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(null, false)]
 	[InlineData(true, true)]
 	public void ConventionalGenericChecksCustomInitializationOfTypedMerges(bool? generic, bool expectRegistration)

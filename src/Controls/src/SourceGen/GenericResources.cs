@@ -18,8 +18,8 @@ namespace Microsoft.Maui.Controls.SourceGen;
 /// <summary>A keyed resource defined directly in a resource dictionary.</summary>
 sealed record XamlResourceEntry(string Key, string NamespaceUri, string TypeName, bool HasTypeArguments, int Line, int Column);
 
-/// <summary>A dictionary dependency, by <c>Source</c> or by type.</summary>
-sealed record XamlMergedDictionary(string? Source, XmlType? Type, bool ExposesKeys, bool IsCollectionEntry = false);
+/// <summary>A dictionary dependency or a collection entry that may be initialized with the dictionary.</summary>
+sealed record XamlMergedDictionary(string? Source, XmlType? Type, bool ExposesKeys, bool IsCollectionEntry = false, bool MayBeLazy = false);
 
 sealed record PotentiallyEagerResource(XmlType Type);
 
@@ -347,6 +347,8 @@ static class GenericResources
 			}
 			else if (!keyed || entriesAreEager || element.Properties.ContainsKey(XmlName.xName) || element.XmlType.Name == "ResourceDictionary")
 				merged.Add(new XamlMergedDictionary(null, element.XmlType, ExposesKeys: !keyed && resources is not null, IsCollectionEntry: true));
+			else
+				merged.Add(new XamlMergedDictionary(null, element.XmlType, ExposesKeys: false, IsCollectionEntry: true, MayBeLazy: true));
 		}
 
 		if (!TryGetProperty(dictionary, "MergedDictionaries", out var mergedNode))
@@ -428,7 +430,8 @@ static class GenericResources
 		// Generic.xaml resources. A key defined more than once could resolve to any of its definitions, so it isn't typed.
 		var genericEntries = new List<(XamlResourceEntry Entry, string Path)>();
 		var closure = new HashSet<XamlResourceSummary>();
-		var genericClosureKnown = CollectClosure(generic, byPath, byClass, xmlnsCache, compilation, genericEntries, out var unknownGeneric, out var unknownMerge, out var hasImplicitStyle, visited: closure);
+		var genericClosureKnown = CollectClosure(generic, byPath, byClass, xmlnsCache, compilation, genericEntries, out var unknownGeneric, out var unknownMerge,
+			out var hasImplicitStyle, out var eagerCustomResource, visited: closure);
 		var registrationType = GetRegistrationType(generic, compilation, cancellationToken, out var registrationError);
 		if (summaries.Count(static s => s.IsExplicitGeneric) > 1)
 		{
@@ -446,7 +449,7 @@ static class GenericResources
 			registrationError = $"the merged dictionary '{unknownMerge}' can't be analyzed for eager StaticResource references";
 		}
 		else if (registrationType is not null && !generic.IsExplicitGeneric
-			&& GetCustomInitializationType(closure, generic, compilation, cancellationToken) is { } customType)
+			&& (eagerCustomResource ?? GetCustomInitializationType(closure, generic, compilation, cancellationToken)) is { } customType)
 		{
 			registrationType = null;
 			registrationError = CustomInitializationReason(customType);
@@ -492,7 +495,7 @@ static class GenericResources
 			else
 			{
 				var applicationEntries = new List<(XamlResourceEntry Entry, string Path)>();
-				if (!CollectClosure(applicationXaml, byPath, byClass, xmlnsCache, compilation, applicationEntries, out var unresolved, out _, out _, applicationRoot: true))
+				if (!CollectClosure(applicationXaml, byPath, byClass, xmlnsCache, compilation, applicationEntries, out var unresolved, out _, out _, out _, applicationRoot: true))
 				{
 					enabled = false;
 					disabledReason ??= $"the application resources include a resource dictionary that can't be analyzed at build time ('{unresolved}')";
@@ -574,6 +577,17 @@ static class GenericResources
 
 	static string CustomInitializationReason(string typeName)
 		=> $"'{typeName}' may run custom initialization; only use Generic=\"true\" if it can be created without an explicit merge";
+
+	static bool HasCustomResourceInitialization(INamedTypeSymbol type, Compilation compilation)
+	{
+		if (type.SpecialType != SpecialType.None
+			|| type.ContainingAssembly.Name is "Microsoft.Maui.Controls" or "Microsoft.Maui.Controls.Xaml" or "Microsoft.Maui.Graphics" or "Microsoft.Maui" or "Microsoft.Maui.Essentials")
+			return false;
+
+		// SourceGen constructs value types eagerly even when keyed. Plain local structs do not run constructor code.
+		return !type.IsValueType || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly)
+			|| !type.StaticConstructors.IsEmpty || type.InstanceConstructors.Any(static c => !c.IsImplicitlyDeclared);
+	}
 
 	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, CancellationToken cancellationToken, out string? error)
 	{
@@ -676,12 +690,15 @@ static class GenericResources
 		out string? unresolved,
 		out string? unresolvedMerge,
 		out bool hasImplicitStyle,
+		out string? eagerCustomResource,
 		bool applicationRoot = false,
 		HashSet<XamlResourceSummary>? visited = null)
 	{
 		unresolved = null;
 		unresolvedMerge = null;
 		hasImplicitStyle = false;
+		eagerCustomResource = null;
+		var checkCustomInitialization = !applicationRoot && !root.IsExplicitGeneric;
 		var visitedWithKeys = new HashSet<XamlResourceSummary>();
 		HashSet<XamlResourceSummary>? visitedWithoutKeys = null;
 		Dictionary<XmlType, INamedTypeSymbol>? types = null;
@@ -737,9 +754,18 @@ static class GenericResources
 					target = ResolveSource(summary.RelativePath, source, byPath, compilation.Assembly.Identity);
 				else
 				{
-					var type = merged.Type!.TryResolveTypeSymbol(null, compilation, xmlnsCache, types ??= new(), out var resolvedType) ? resolvedType : null;
-					if (merged.IsCollectionEntry && type is not null && (dictionaryType is null || !type.InheritsFrom(dictionaryType, null)))
+					if (merged.MayBeLazy && !checkCustomInitialization)
 						continue;
+					var type = merged.Type!.TryResolveTypeSymbol(null, compilation, xmlnsCache, types ??= new(), out var resolvedType) ? resolvedType : null;
+					// A keyed value type is still constructed during dictionary initialization.
+					if (merged.MayBeLazy && type is not { IsValueType: true })
+						continue;
+					if (merged.IsCollectionEntry && type is not null && (dictionaryType is null || !type.InheritsFrom(dictionaryType, null)))
+					{
+						if (checkCustomInitialization && eagerCustomResource is null && HasCustomResourceInitialization(type, compilation))
+							eagerCustomResource = type.GetMetadataFullName();
+						continue;
+					}
 					target = type is not null && SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly)
 						&& byClass.TryGetValue(type.OriginalDefinition.GetMetadataFullName(), out var typedSummary) ? typedSummary : null;
 				}
