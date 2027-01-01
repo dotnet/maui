@@ -872,7 +872,8 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
         {
-            if (_tabLayoutAppearanceTracker is not null && _contentTabLayout is not null)
+            // A theme change can reach this observer after the TabLayout's Java peer has been disposed.
+            if (_tabLayoutAppearanceTracker is not null && _contentTabLayout.IsAlive())
             {
                 if (appearance is not null)
                 {
