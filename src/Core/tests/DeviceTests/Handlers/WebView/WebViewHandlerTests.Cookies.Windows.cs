@@ -61,4 +61,44 @@ public partial class WebViewHandlerTests
 			Assert.Contains(await store.GetCookiesAsync(uri.AbsoluteUri), item => item.Name == name && item.Value == "website");
 			store.DeleteCookie(cookie);
 		});
+
+	[Fact]
+	public Task ExplicitManagedDomainUpdatesExistingDomainCookie() =>
+		InvokeOnMainThreadAsync(async () =>
+		{
+			var uri = new Uri("https://example.invalid/");
+			var childUri = new Uri("https://child.example.invalid/");
+			var name = "session" + Guid.NewGuid().ToString("N");
+			var view = new WebViewStub { Cookies = new CookieContainer() };
+			view.Cookies.Add(uri, new Cookie(name, "managed", "/", uri.Host));
+			Assert.Equal("managed", view.Cookies.GetCookies(childUri)[name]?.Value);
+
+			var handler = CreateHandler(view);
+			var platformView = handler.PlatformView;
+			try
+			{
+				await platformView.EnsureCoreWebView2Async();
+				var store = platformView.CoreWebView2.CookieManager;
+				var cookie = store.CreateCookie(name, "website", "." + uri.Host, "/");
+				store.AddOrUpdateCookie(cookie);
+				try
+				{
+					Assert.Equal("website", Assert.Single(await store.GetCookiesAsync(childUri.AbsoluteUri), item => item.Name == name).Value);
+
+					await handler.SyncPlatformCookies(uri.AbsoluteUri);
+
+					Assert.Equal("managed", Assert.Single(await store.GetCookiesAsync(childUri.AbsoluteUri), item => item.Name == name).Value);
+					Assert.Single(await store.GetCookiesAsync(uri.AbsoluteUri), item => item.Name == name);
+				}
+				finally
+				{
+					store.DeleteCookie(cookie);
+					store.DeleteCookie(store.CreateCookie(name, "managed", uri.Host, "/"));
+				}
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		});
 }

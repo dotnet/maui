@@ -279,6 +279,9 @@ namespace Microsoft.Maui.Handlers
 
 		readonly struct WindowsCookieStore(WebViewHandler handler, CoreWebView2CookieManager manager) : WebViewCookieReconciler.IStore
 		{
+			public string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie) =>
+				WebViewCookieHeader.GetNativeDomain(container, uri, cookie);
+
 			public void Write(Cookie cookie)
 			{
 				var created = manager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
