@@ -132,6 +132,11 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			}
 			public Task SaveAsyncOptionalToken(string value, CancellationToken ct = default)
 				=> SaveAsyncWithToken(value, ct);
+			public Task SaveOptionalFlag(object value) => throw new InvalidOperationException();
+			public Task SaveOptionalFlag(string value, bool validate = true) => SaveAsync(validate ? value : "not validated");
+			public Task SaveTokenAndOptionalFlag(object value, CancellationToken ct) => throw new InvalidOperationException();
+			public Task SaveTokenAndOptionalFlag(string value, CancellationToken ct, bool validate = true)
+				=> SaveAsyncWithToken(validate ? value : "not validated", ct);
 			public void SaveOverloaded(object value) => throw new InvalidOperationException();
 			public Task SaveOverloaded(string value, CancellationToken ct = default)
 				=> SaveAsyncWithToken(value, ct);
@@ -767,6 +772,20 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var user = type.GetProperty("User")!.GetValue(model)!;
 		user.GetType().GetProperty("Name")!.SetValue(user, "changed");
 		Assert.Equal("changed", entry.Text);
+	}
+
+	[Theory]
+	[InlineData("SaveOptionalFlag", false)]
+	[InlineData("SaveTokenAndOptionalFlag", true)]
+	public void BindBackPassesArgumentsSelectedByOverloadResolution(string method, bool expectsToken)
+	{
+		var (page, _, model) = Compile($"{{Binding Path=await Value, BindBack={method}, Mode=TwoWay}}");
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		var type = model.GetType();
+		Assert.Equal("edited", type.GetProperty("Written")!.GetValue(model));
+		Assert.Equal(expectsToken, ((System.Threading.CancellationToken)type.GetProperty("SetterToken")!.GetValue(model)!).CanBeCanceled);
 	}
 
 	[Theory]

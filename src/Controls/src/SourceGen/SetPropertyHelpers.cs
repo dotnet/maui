@@ -2104,8 +2104,16 @@ static class SetPropertyHelpers
 		// a different overload with omitted optional parameters.
 		if (!isAsync && legacySetter is not null && setter is not null)
 			return false;
+		var passToken = false;
 		if (setter is not { Parameters.Length: 1 } && tokenSetter is not null)
-			setter = CSharpExpressionHelpers.ResolveBindingSetter(bindBack!, dataType, resultType, rootType, compilation, passToken: true);
+		{
+			var setterWithToken = CSharpExpressionHelpers.ResolveBindingSetter(bindBack!, dataType, resultType, rootType, compilation, passToken: true);
+			if (setterWithToken is not null)
+			{
+				setter = setterWithToken;
+				passToken = true;
+			}
+		}
 		if (bindBack is not null && setter is null)
 		{
 			error = "No BindBack overload accepts the binding value.";
@@ -2160,7 +2168,7 @@ static class SetPropertyHelpers
 		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {listenerCount}, subscriber: {subscriber}";
 		if (setter is not null)
 		{
-			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
+			var call = $"__source.{bindBack}(__value{(passToken ? ", ct" : "")})";
 			var returnsTask = IsTaskReturnType(setter.ReturnType, compilation);
 			binding += parentContextOwnerType is not null
 				? $", asyncSetter: (__owner, __value, ct) => {{ if (__owner.BindingContext is {dataType.ToFQDisplayString()} __source) " +
