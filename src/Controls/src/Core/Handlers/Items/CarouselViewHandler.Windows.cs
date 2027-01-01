@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _centerItemIndexFromScroll = -1;
 		int _centerRequestVersion;
 		int _gotoPosition = -1;
+		int _userScrollVersion;
 		bool _isCollectionChanged;
 		bool _isCollectionChangeScrollPending;
 		int _collectionChangeVersion;
@@ -351,6 +352,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ClearCollectionScrollTarget();
 
 			_centerRequestVersion++;
+			var userScrollVersion = _userScrollVersion;
+			var collectionChangeVersion = _collectionChangeVersion;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
 				: null;
@@ -379,6 +382,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				await scrollTask;
+
+				// WinUI can end an animated scroll short of its target. Finish it while _gotoPosition still
+				// suppresses reconciliation, which would otherwise select whichever item the scroll stopped at.
+				if (userScrollVersion == _userScrollVersion
+					&& collectionChangeVersion == _collectionChangeVersion
+					&& IsAnimatedScrollShortOfTarget(args))
+				{
+					await base.ScrollTo(new ScrollToRequestEventArgs(args.Index, args.GroupIndex, args.ScrollToPosition, isAnimated: false));
+				}
 			}
 			finally
 			{
@@ -386,6 +398,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_gotoPosition == args.Index)
 					_gotoPosition = -1;
 			}
+		}
+
+		bool IsAnimatedScrollShortOfTarget(ScrollToRequestEventArgs args)
+		{
+			if (!args.IsAnimated
+				|| args.Mode != ScrollToMode.Position
+				|| args.ScrollToPosition != ScrollToPosition.Center
+				|| _gotoPosition != args.Index
+				|| _scrollViewer is null
+				|| !ShouldCenterCarouselItem()
+				|| ItemsView.Loop
+				|| ItemsView.Position != args.Index)
+			{
+				return false;
+			}
+
+			return !TryGetClosestVisibleItem(args.Index, out _, out _, out _, out var distance)
+				|| distance > CenteringTolerance;
 		}
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
@@ -905,8 +935,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.IsScrolling = true;
 		}
 
-		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
+		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
 			_isPointerPressed = true;
+			_userScrollVersion++;
+		}
 
 		void OnScrollViewerPointerReleased(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
 			_isPointerPressed = false;
@@ -916,6 +949,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting()
 		{
+			_userScrollVersion++;
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
