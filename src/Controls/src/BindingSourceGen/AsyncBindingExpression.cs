@@ -107,11 +107,17 @@ public static class AsyncBindingExpression
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
 			var resultType = model.GetTypeInfo(node).Type;
 			// A sibling generator can define the receiver after this semantic model was built.
-			// Recover reference-typed property chains without guessing at nullable value-type lifting.
 			if (resultType is null or IErrorTypeSymbol
 				&& node.WhenNotNull is MemberAccessExpressionSyntax
-				&& GetReadType(node.WhenNotNull) is { IsReferenceType: true, TypeKind: not (TypeKind.Error or TypeKind.Dynamic) } propertyType)
-				resultType = propertyType.WithNullableAnnotation(NullableAnnotation.Annotated);
+				&& GetReadType(node.WhenNotNull) is { TypeKind: not (TypeKind.Error or TypeKind.Dynamic) } propertyType)
+			{
+				if (propertyType.IsReferenceType)
+					resultType = propertyType.WithNullableAnnotation(NullableAnnotation.Annotated);
+				else if (propertyType is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, SpecialType: not SpecialType.System_Void } valueType
+					&& !ContainsAnonymousType(valueType))
+					resultType = valueType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+						? valueType : model.Compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(valueType);
+			}
 			var containsAnonymousType = resultType is not null && ContainsAnonymousType(resultType);
 			var needsAnonymousLift = containsAnonymousType && resultType is { IsValueType: true }
 				&& !SymbolEqualityComparer.Default.Equals(resultType, model.GetTypeInfo(node.WhenNotNull).Type);

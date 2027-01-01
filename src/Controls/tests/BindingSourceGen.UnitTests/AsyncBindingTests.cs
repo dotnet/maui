@@ -1337,6 +1337,58 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("int")]
+	[InlineData("int?")]
+	public void ExplicitAsyncGetterObservesLiftedValueAfterSiblingGeneratedProperty(string propertyType)
+	{
+		var source = $$"""
+			using System;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class ObservablePropertyAttribute : Attribute { }
+			public sealed partial class VM { [ObservableProperty] User? _user = new(); }
+			public sealed class User : INotifyPropertyChanged
+			{
+				public Counter Nested { get; private set; } = new() { Count = 1 };
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Replace()
+				{
+					Nested = new() { Count = 2 };
+					PropertyChanged?.Invoke(this, new(nameof(Nested)));
+				}
+			}
+			public sealed class Counter : INotifyPropertyChanged
+			{
+				public {{propertyType}} Count { get; set; }
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Increment()
+				{
+					Count++;
+					PropertyChanged?.Invoke(this, new(nameof(Count)));
+				}
+			}
+			public static class Scenario
+			{
+				public static (string, string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<int?> (VM vm)
+						=> await Task.FromResult(vm.User?.Nested.Count)));
+					var initial = label.Text;
+					vm.User!.Replace();
+					var replacement = label.Text;
+					vm.User.Nested.Increment();
+					return (initial, replacement, label.Text);
+				}
+			}
+			""";
+		const string sibling = "public sealed partial class VM { public User? User => _user; }";
+		Assert.Equal(("1", "2", "3"), Assert.IsType<(string, string, string)>(RunScenario(source, sibling)));
+	}
+
+	[Theory]
 	[InlineData("(await (vm.Child?.EchoAsync(new { Name = \"ready\" }) ?? Task.FromResult(new { Name = \"missing\" }))).Name")]
 	[InlineData("(await Task.FromResult(vm.Child?.Echo(new { Name = \"ready\" })))?.Name ?? \"missing\"")]
 	[InlineData("(await Task.FromResult(vm.Child?.EchoPair(new { Name = \"ready\" })))?.Item1.Name ?? \"missing\"")]
