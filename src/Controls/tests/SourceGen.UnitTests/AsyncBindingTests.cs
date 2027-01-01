@@ -433,6 +433,18 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void CancellationAwareBindBackUsesFallbackUntilSynchronousPathIsAvailable()
+	{
+		var (page, _, model) = Compile("{Binding Path=Child.Name, BindBack=SaveAsyncWithToken, FallbackValue=Loading, Mode=TwoWay}");
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("Loading", entry.Text);
+		model.GetType().GetMethod("RestoreChild")!.Invoke(model, [false]);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+	}
+
+	[Fact]
 	public void CancellationAwareBindBackKeepsReferencedContextPath()
 	{
 		var code = ModelCode

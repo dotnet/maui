@@ -2134,11 +2134,11 @@ static class SetPropertyHelpers
 				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
 		}
 		var sourceTypeName = (parentContextOwnerType ?? dataType).ToFQDisplayString();
-		var getter = isAsync
-			? $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}"
-			: $"getter: {sourceParameter} => ({rewritten}, true)";
+		var getter = $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, getterDataType, null, compilation, sourceParameter);
 		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
+		var getterParameter = sourceParameter;
+		var getterPrologue = "";
 		if (getterContextOwnerType is not null)
 		{
 			var dataTypeName = getterDataType.ToFQDisplayString();
@@ -2150,18 +2150,33 @@ static class SetPropertyHelpers
 			var read = "__read";
 			while (tokens.Any(token => token.ValueText == read))
 				read += "_";
-			getter = isAsync
-				? $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
+			if (isAsync)
+			{
+				getter = $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
 					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} {sourceParameter}) return null!; " +
 					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() " +
-					(blockGetter ? $"{rewritten} }}" : $"=> {rewritten}; }}")
-				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} {sourceParameter} ? ({rewritten}, true) : (default!, false)";
-			if (!isAsync)
+					(blockGetter ? $"{rewritten} }}" : $"=> {rewritten}; }}");
+			}
+			else
 			{
+				getterParameter = ownerParameter;
+				getterPrologue = $"if ({ownerParameter}.BindingContext is not {dataTypeName} {sourceParameter}) return (default!, false); ";
 				listeners = [$"__listeners.Listen(__owner, \"BindingContext\");",
 					$"if (__owner.BindingContext is {dataTypeName} {sourceParameter}) {{ {string.Join(" ", listeners)} }}"];
 			}
 			listenerCount++;
+		}
+		if (!isAsync)
+		{
+			var (value, guard, checks) = RewriteExpressionGetter(rewritten, getterDataType, getterDataType.ToFQDisplayString(),
+				rootType as INamedTypeSymbol, null, compilation, analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList(), sourceParameter);
+			var read = $"return ({value}, true);";
+			if (guard.HasChecks)
+				getter = $"getter: {getterParameter} => {{ {getterPrologue}{guard.GetSetup()} {string.Join(" ", checks ?? [])} try {{ {read} }} {guard.GetCatch()} {{ return (default!, false); }} }}";
+			else
+				getter = getterPrologue.Length == 0
+					? $"getter: {getterParameter} => ({value}, true)"
+					: $"getter: {getterParameter} => {{ {getterPrologue}{read} }}";
 		}
 		var subscriber = listeners.Count == 0 ? "null"
 			: $"static ({sourceTypeName} {(getterContextOwnerType is null ? sourceParameter : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
@@ -2483,17 +2498,24 @@ static class SetPropertyHelpers
 		ITypeSymbol? type, ITypeSymbol dataType, INamedTypeSymbol? rootType, SourceGenContext? context, Compilation compilation, List<LocalCapture> captures)
 	{
 		var parameter = inferGetterType ? $"({sourceTypeName} __source)" : "__source";
-		var syntax = SyntaxFactory.ParseExpression(getterExpression);
-		var model = BindExpressionReceivers(ref syntax, sourceTypeName, rootType, compilation, captures);
-		var guard = CreateExpressionGuard(syntax);
-		var rewriter = new ExpressionReceiverRewriter(syntax, dataType, context, compilation, guard, model);
-		var expression = rewriter.Visit(syntax)!.ToFullString();
+		var (expression, guard, checks) = RewriteExpressionGetter(getterExpression, dataType, sourceTypeName, rootType, context, compilation, captures, "__source");
 		// Null-conditional access lifts a non-nullable value result; don't turn a missing owner into a successful default.
 		var value = type is { IsValueType: true } && !IsNullableValueType(type)
 			&& (getterExpression.Contains("?.") || getterExpression.Contains("?["))
 				? $"({expression}) is {{ }} __result ? (__result, true) : (default, false)"
 				: $"({expression}, true)";
-		WriteGuardedExpression(writer, parameter, value, getter: true, guard, rewriter.HandlerChecks);
+		WriteGuardedExpression(writer, parameter, value, getter: true, guard, checks);
+	}
+
+	static (string Expression, MethodArgumentGuard Guard, IReadOnlyList<string>? Checks) RewriteExpressionGetter(
+		string expression, ITypeSymbol dataType, string sourceTypeName, INamedTypeSymbol? rootType, SourceGenContext? context,
+		Compilation compilation, List<LocalCapture> captures, string sourceParameter)
+	{
+		var syntax = SyntaxFactory.ParseExpression(expression);
+		var model = BindExpressionReceivers(ref syntax, sourceTypeName, rootType, compilation, captures, sourceParameter: sourceParameter);
+		var guard = CreateExpressionGuard(syntax, sourceParameter);
+		var rewriter = new ExpressionReceiverRewriter(syntax, dataType, context, compilation, guard, model, sourceParameter);
+		return (rewriter.Visit(syntax)!.ToFullString(), guard, rewriter.HandlerChecks);
 	}
 
 	static void WriteExpressionBindingSetter(IndentedTextWriter writer, string setterExpression, ITypeSymbol dataType,
@@ -2529,8 +2551,8 @@ static class SetPropertyHelpers
 		writer.WriteLine("},");
 	}
 
-	static MethodArgumentGuard CreateExpressionGuard(ExpressionSyntax expression)
-		=> new("__source", UnusedExpressionIdentifier(expression, "__mauiArgumentUnavailable"),
+	static MethodArgumentGuard CreateExpressionGuard(ExpressionSyntax expression, string sourceParameter = "__source")
+		=> new(sourceParameter, UnusedExpressionIdentifier(expression, "__mauiArgumentUnavailable"),
 			name => UnusedExpressionIdentifier(expression, name));
 
 	static string UnusedExpressionIdentifier(SyntaxNode expression, string name)
@@ -2541,7 +2563,7 @@ static class SetPropertyHelpers
 	}
 
 	static SemanticModel? BindExpressionReceivers(ref ExpressionSyntax syntax, string sourceTypeName, INamedTypeSymbol? rootType,
-		Compilation compilation, List<LocalCapture> captures, bool always = false)
+		Compilation compilation, List<LocalCapture> captures, bool always = false, string sourceParameter = "__source")
 	{
 		if (rootType is null || !always && !syntax.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax
 			or MemberAccessExpressionSyntax { Expression: not IdentifierNameSyntax }
@@ -2559,7 +2581,7 @@ static class SetPropertyHelpers
 			name += "_";
 		var captureCode = string.Join("\n", captures.Select(capture => $"var {capture.CaptureVariable} = this.{capture.InvocationExpression};"));
 		var probe = (MethodDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration($$"""
-			private void {{name}}({{sourceTypeName}} __source)
+			private void {{name}}({{sourceTypeName}} {{sourceParameter}})
 			{
 				{{captureCode}}
 				_ = (__mauiExpressionPlaceholder);
@@ -2575,7 +2597,7 @@ static class SetPropertyHelpers
 	}
 
 	sealed class ExpressionReceiverRewriter(ExpressionSyntax expression, ITypeSymbol dataType, SourceGenContext? context, Compilation compilation, MethodArgumentGuard guard,
-		SemanticModel? model = null)
+		SemanticModel? model = null, string sourceParameter = "__source")
 		: CSharpSyntaxRewriter
 	{
 		Dictionary<ConditionalAccessExpressionSyntax, string>? _conditionalReceivers;
@@ -2933,7 +2955,8 @@ static class SetPropertyHelpers
 			=> IsInertByRefArgument(argument)
 				|| (argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword
 					&& UnwrapBindBackGetter(argument.Expression) is MemberAccessExpressionSyntax
-						{ Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" } } field
+						{ Expression: IdentifierNameSyntax source } field
+					&& source.Identifier.ValueText == sourceParameter
 					&& model?.GetSymbolInfo(field).Symbol is IFieldSymbol { IsStatic: false })
 				|| (argument.RefKindKeyword.IsKind(SyntaxKind.None) && model?.GetConstantValue(argument.Expression).HasValue == true);
 
@@ -3015,9 +3038,10 @@ static class SetPropertyHelpers
 			// A direct source member does not need a semantic probe. Ordinary methods are not chain members.
 			return UnwrapBindBackGetter(node.Expression) is MemberAccessExpressionSyntax
 				{
-					Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" },
+					Expression: IdentifierNameSyntax source,
 					Name: IdentifierNameSyntax name,
 				}
+				&& source.Identifier.ValueText == sourceParameter
 				&& TryResolveChainMember(dataType, name.Identifier.ValueText, context, compilation, out var type, out _, out _)
 				&& type.TypeKind is TypeKind.Delegate or TypeKind.Dynamic;
 		}
@@ -3069,19 +3093,19 @@ static class SetPropertyHelpers
 				return receiverType.IsReferenceType
 					&& IsSourceRead(original) ? receiverType : null;
 
-			const string prefix = "__source.";
+			var prefix = sourceParameter + ".";
 			var path = UnwrapBindBackGetter(original).ToString();
 			return path.StartsWith(prefix, StringComparison.Ordinal)
 				&& ResolveExpressionType(path.Substring(prefix.Length), dataType, context, compilation) is { IsReferenceType: true } type
 				? type : null;
 		}
 
-		static bool IsSourceRead(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
+		bool IsSourceRead(ExpressionSyntax expression) => UnwrapBindBackGetter(expression) switch
 		{
 			MemberAccessExpressionSyntax member => IsSourceRead(member.Expression),
 			ElementAccessExpressionSyntax element => IsSourceRead(element.Expression),
 			InvocationExpressionSyntax invocation => IsSourceRead(invocation.Expression)
-				|| invocation.ArgumentList.Arguments.Any(static argument => IsSourceRead(argument.Expression)),
+				|| invocation.ArgumentList.Arguments.Any(argument => IsSourceRead(argument.Expression)),
 			ConditionalAccessExpressionSyntax conditional => IsSourceRead(conditional.Expression),
 			CastExpressionSyntax cast => IsSourceRead(cast.Expression),
 			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => IsSourceRead(binary.Left),
@@ -3089,7 +3113,7 @@ static class SetPropertyHelpers
 			ConditionalExpressionSyntax conditional => IsSourceRead(conditional.WhenTrue) || IsSourceRead(conditional.WhenFalse),
 			SwitchExpressionSyntax @switch => @switch.Arms.Any(arm => IsSourceRead(arm.Expression)),
 			MemberBindingExpressionSyntax or ElementBindingExpressionSyntax => ConditionalOwner(expression) is { } conditional && IsSourceRead(conditional.Expression),
-			IdentifierNameSyntax { Identifier.ValueText: "__source" } => true,
+			IdentifierNameSyntax identifier => identifier.Identifier.ValueText == sourceParameter,
 			_ => false,
 		};
 	}
