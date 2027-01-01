@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -12,6 +13,7 @@ internal record CodeGeneratorResult(
 	ImmutableArray<Diagnostic> SourceCompilationDiagnostics,
 	ImmutableArray<Diagnostic> SourceGeneratorDiagnostics,
 	ImmutableArray<Diagnostic> GeneratedCodeCompilationDiagnostics,
+	Compilation GeneratedCompilation,
 	BindingInvocationDescription? Binding);
 
 internal static class SourceGenHelpers
@@ -23,12 +25,12 @@ internal static class SourceGenHelpers
 
 	internal static List<string> StepsForComparison = [TrackingNames.Bindings, TrackingNames.BindingsWithDiagnostics];
 
-	internal static CSharpGeneratorDriver CreateDriver(IEnumerable<ISourceGenerator> generators, CSharpParseOptions? parseOptions = null)
+	internal static CSharpGeneratorDriver CreateDriver(IEnumerable<ISourceGenerator> generators)
 	{
 		return CSharpGeneratorDriver.Create(
 			generators: generators,
 			driverOptions: new GeneratorDriverOptions(disabledOutputs: IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true),
-			parseOptions: parseOptions ?? ParseOptions);
+			parseOptions: ParseOptions);
 	}
 
 	internal static CodeGeneratorResult Run(string source)
@@ -88,7 +90,7 @@ internal static class SourceGenHelpers
 
 	private static CodeGeneratorResult Run(Compilation inputCompilation, IEnumerable<IIncrementalGenerator> generators)
 	{
-		var driver = CreateDriver(generators.Select(g => g.AsSourceGenerator()), (CSharpParseOptions?)inputCompilation.SyntaxTrees.FirstOrDefault()?.Options);
+		var driver = CreateDriver(generators.Select(g => g.AsSourceGenerator()));
 
 		var result = driver.RunGeneratorsAndUpdateCompilation(inputCompilation, out Compilation compilation, out _).GetRunResult().Results.FirstOrDefault();
 		var generatedCode = result.GeneratedSources.FirstOrDefault().SourceText.ToString();
@@ -103,27 +105,16 @@ internal static class SourceGenHelpers
 			SourceCompilationDiagnostics: inputCompilation.GetDiagnostics(),
 			SourceGeneratorDiagnostics: result.Diagnostics,
 			GeneratedCodeCompilationDiagnostics: compilation.GetDiagnostics(),
+			GeneratedCompilation: compilation,
 			Binding: resultBinding);
 	}
 
-	internal static CodeGeneratorResult RunWithMemorySafetyRules(string source, bool updatedMemorySafetyRules, bool allowUnsafe)
-	{
-		var parseOptions = updatedMemorySafetyRules
-			? ParseOptions.WithFeatures(ParseOptions.Features.Append(new KeyValuePair<string, string>("updated-memory-safety-rules", "")))
-			: ParseOptions;
-		var compilation = CreateCompilationFromSyntaxTrees([CSharpSyntaxTree.ParseText(source, parseOptions, path: @"Path\To\Program.cs")]);
-		compilation = compilation.WithOptions(((CSharpCompilationOptions)compilation.Options)
-			.WithOutputKind(OutputKind.DynamicallyLinkedLibrary)
-			.WithAllowUnsafe(allowUnsafe));
-
-		return Run(compilation, new[] { new BindingSourceGenerator() });
-	}
-
-	private static CSharpCompilation CreateCompilationFromSyntaxTrees(List<SyntaxTree> syntaxTrees)
+	private static Compilation CreateCompilationFromSyntaxTrees(List<SyntaxTree> syntaxTrees)
 		=> CSharpCompilation.Create("compilation",
 			syntaxTrees,
 			[
 				MetadataReference.CreateFromFile(typeof(Microsoft.Maui.Controls.BindableObject).GetTypeInfo().Assembly.Location),
+				MetadataReference.CreateFromFile(typeof(INotifyPropertyChanged).GetTypeInfo().Assembly.Location),
 				MetadataReference.CreateFromFile(typeof(object).GetTypeInfo().Assembly.Location),
 				MetadataReference.CreateFromFile(AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("System.Runtime")).Location),
 			],

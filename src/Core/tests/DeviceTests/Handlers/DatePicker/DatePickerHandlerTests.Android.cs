@@ -110,6 +110,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task Material3ClearingTextColorRestoresDefault()
+		{
+			var picker = new DatePickerStub { Date = DateTime.Today };
+			await AttachAndRun<DatePickerHandler2>(picker, handler =>
+			{
+				var input = handler.PlatformView.InputEditText!;
+				var initial = input.CurrentTextColor;
+				picker.TextColor = Colors.Red;
+				handler.UpdateValue(nameof(IDatePicker.TextColor));
+				Assert.Equal(unchecked((int)0xffff0000), input.CurrentTextColor);
+				picker.TextColor = null;
+				handler.UpdateValue(nameof(IDatePicker.TextColor));
+				Assert.Equal(initial, input.CurrentTextColor);
+			});
+		}
+
 		[Fact(DisplayName = "Material3 DatePicker Honors AtMost Height")]
 		public async Task Material3DatePickerHonorsAtMostHeight()
 		{

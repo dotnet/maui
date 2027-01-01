@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Android;
 using Android.App;
@@ -14,21 +13,15 @@ namespace Microsoft.Maui.ApplicationModel
 {
 	public static partial class Permissions
 	{
-		static HashSet<string> declaredPermissions;
-
-		public static bool IsDeclaredInManifest(string permission) =>
-			LazyInitializer.EnsureInitialized(ref declaredPermissions, LoadDeclaredPermissions).Contains(permission);
-
-		static HashSet<string> LoadDeclaredPermissions()
+		public static bool IsDeclaredInManifest(string permission)
 		{
 			var context = Application.Context;
 #pragma warning disable CS0618, CA1416, CA1422 // Deprecated in API 33: https://developer.android.com/reference/android/content/pm/PackageManager#getPackageInfo(java.lang.String,%20int)
-			using var packageInfo = context.PackageManager.GetPackageInfo(context.PackageName, PackageInfoFlags.Permissions);
+			var packageInfo = context.PackageManager.GetPackageInfo(context.PackageName, PackageInfoFlags.Permissions);
 #pragma warning restore CS0618, CA1416, CA1422
-			var permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			if (packageInfo?.RequestedPermissions is { } requestedPermissions)
-				permissions.UnionWith(requestedPermissions);
-			return permissions;
+			var requestedPermissions = packageInfo?.RequestedPermissions;
+
+			return requestedPermissions?.Any(r => r.Equals(permission, StringComparison.OrdinalIgnoreCase)) ?? false;
 		}
 
 		private static bool HasFlagInManifest(string permission, RequestedPermission flag)
@@ -158,11 +151,10 @@ namespace Microsoft.Maui.ApplicationModel
 
 			public override void EnsureDeclared()
 			{
-				var permissions = RequiredPermissions;
-				if (permissions == null || permissions.Length == 0)
+				if (RequiredPermissions == null || RequiredPermissions.Length <= 0)
 					return;
 
-				foreach (var (androidPermission, _) in permissions)
+				foreach (var (androidPermission, isRuntime) in RequiredPermissions)
 				{
 					var ap = androidPermission;
 					if (!IsDeclaredInManifest(ap))
@@ -332,29 +324,78 @@ namespace Microsoft.Maui.ApplicationModel
 
 		public partial class LocationWhenInUse : BasePlatformPermission
 		{
-			public override (string androidPermission, bool isRuntime)[] RequiredPermissions =>
-				new (string, bool)[]
+			public override (string androidPermission, bool isRuntime)[] RequiredPermissions
+			{
+				get
 				{
-					(Manifest.Permission.AccessCoarseLocation, true),
-					(Manifest.Permission.AccessFineLocation, true)
-				};
+					var permissions = new List<(string, bool)> { (Manifest.Permission.AccessCoarseLocation, true) };
+					if (IsFineLocationDeclared())
+						permissions.Add((Manifest.Permission.AccessFineLocation, true));
+
+					return permissions.ToArray();
+				}
+			}
+
+			internal virtual bool IsFineLocationDeclared() => IsDeclaredInManifest(Manifest.Permission.AccessFineLocation);
+
+			public override async Task<PermissionStatus> CheckStatusAsync()
+			{
+				var status = await base.CheckStatusAsync();
+				if (status == PermissionStatus.Granted &&
+					RequiredPermissions is { } requiredPermissions &&
+					requiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessCoarseLocation) &&
+					!requiredPermissions.Any(p => p.androidPermission == Manifest.Permission.AccessFineLocation))
+					return PermissionStatus.Restricted;
+
+				return status;
+			}
 
 			public override async Task<PermissionStatus> RequestAsync()
 			{
 				// Check status before requesting first
-				if (await CheckStatusAsync() == PermissionStatus.Granted)
-					return PermissionStatus.Granted;
+				var status = await CheckStatusAsync();
+				if (status == PermissionStatus.Granted || status == PermissionStatus.Restricted)
+					return status;
 
-				var permissionResult = await DoRequest(new string[] { Manifest.Permission.AccessCoarseLocation, Manifest.Permission.AccessFineLocation });
+				var runtimePermissions = RequiredPermissions.Where(p => p.isRuntime)
+					.Select(p => p.androidPermission).ToArray();
+				if (runtimePermissions.Length == 0)
+					return status;
 
-				// when requesting fine location, user can decline and set coarse instead
-				var count = permissionResult.GrantResults.Count(x => x == Permission.Granted);
-				return count switch
+				var permissionResult = await DoRequest(runtimePermissions);
+				if (permissionResult.Permissions.Length != permissionResult.GrantResults.Length)
+					return PermissionStatus.Denied;
+
+				var hasCoarseLocation = false;
+				var hasFineLocation = false;
+				var fineLocationGranted = false;
+				foreach (var permission in runtimePermissions)
 				{
-					2 => PermissionStatus.Granted,
-					1 => PermissionStatus.Restricted,
-					_ => PermissionStatus.Denied
-				};
+					var index = Array.IndexOf(permissionResult.Permissions, permission);
+					if (index < 0)
+						return PermissionStatus.Denied;
+
+					var granted = permissionResult.GrantResults[index] == Permission.Granted;
+					if (permission == Manifest.Permission.AccessFineLocation)
+					{
+						hasFineLocation = true;
+						fineLocationGranted = granted;
+					}
+					else if (!granted)
+					{
+						return PermissionStatus.Denied;
+					}
+					else if (permission == Manifest.Permission.AccessCoarseLocation)
+					{
+						hasCoarseLocation = true;
+					}
+				}
+
+				if (fineLocationGranted)
+					return PermissionStatus.Granted;
+				if (hasCoarseLocation)
+					return PermissionStatus.Restricted;
+				return hasFineLocation ? PermissionStatus.Denied : PermissionStatus.Granted;
 			}
 		}
 
