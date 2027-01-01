@@ -342,12 +342,15 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			if (text.StartsWith("Path", StringComparison.Ordinal))
 			{
 				var afterName = text.Substring(4).TrimStart();
-				if (!afterName.StartsWith("=", StringComparison.Ordinal))
-					return false;
-				text = afterName.Substring(1).TrimStart();
-				propertyName = "Path";
+				if (afterName.StartsWith("=", StringComparison.Ordinal))
+				{
+					text = afterName.Substring(1).TrimStart();
+					propertyName = "Path";
+				}
 			}
-			else if (!first)
+			if (propertyName is null && !first)
+				return false;
+			if (text.IndexOf("await", StringComparison.Ordinal) < 0)
 				return false;
 
 			// Commas in C# arguments belong to the expression, not to the markup.

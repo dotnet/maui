@@ -105,6 +105,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				return Task.FromResult(User);
 			}
 			public Task<string> Read(string prefix, CancellationToken ct) => Task.FromResult(prefix + "ready");
+			public string PathFor(string value, CancellationToken ct) => ct.CanBeCanceled ? value : "missing token";
+			public bool PathReady => true;
 			public Task<User> GetPendingUserDataAsync(CancellationToken ct) { LastToken = ct; return pending.Task; }
 			public void CompletePending() => pending.SetResult(User);
 			public void RefreshPending() => PropertyChanged?.Invoke(this, new(nameof(GetPendingUserDataAsync)));
@@ -333,6 +335,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{Binding Path=await Read(Prefix, ct)}", "asyncGetter:")]
 	[InlineData("{= await Read(Prefix, ct)}", "asyncGetter:")]
 	[InlineData("{Binding Path=await Deferred}", "asyncGetter:")]
+	[InlineData("{Binding PathFor(await Value, ct), Mode=OneWay}", "asyncGetter:")]
+	[InlineData("{Binding PathReady ? await Value : 'disabled', Mode=OneWay}", "asyncGetter:")]
 	[InlineData("{= await Deferred}", "asyncGetter:")]
 	[InlineData("{= await Loader.Load(Value)}", "asyncGetter:")]
 	[InlineData("{= await (this.Cached ?? Value)}", "asyncGetter:")]
