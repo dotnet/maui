@@ -645,6 +645,39 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData(null, false)]
+	[InlineData(true, true)]
+	public void ConventionalGenericChecksCustomInitializationOfTypedMerges(bool? generic, bool expectRegistration)
+	{
+		const string code = """
+			using Microsoft.Maui.Controls;
+
+			namespace TestApp;
+
+			public partial class Nested : ResourceDictionary
+			{
+				public Nested()
+				{
+					InitializeComponent();
+					this["ThemeAccent"] = Application.Current!.Resources["PageAccent"];
+				}
+			}
+			""";
+		var theme = GenericXaml.Replace("<ResourceDictionary ", """<ResourceDictionary xmlns:local="clr-namespace:TestApp" """, StringComparison.Ordinal)
+			.Replace("</ResourceDictionary>", """
+				<ResourceDictionary.MergedDictionaries><local:Nested /></ResourceDictionary.MergedDictionaries>
+				</ResourceDictionary>
+				""", StringComparison.Ordinal);
+		var nested = GenericXaml.Replace("<ResourceDictionary ", """<ResourceDictionary x:Class="TestApp.Nested" """, StringComparison.Ordinal);
+
+		var run = Generate(code, null, ("Themes/Generic.xaml", theme, generic), ("Themes/Nested.xaml", nested, null));
+
+		Assert.Equal(expectRegistration, run.Registration is not null);
+		if (!expectRegistration)
+			Assert.Contains("'TestApp.Nested' may run custom initialization", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void KeyedDictionarySourceIsCheckedWithoutExposingItsKeys(bool eagerLookup)

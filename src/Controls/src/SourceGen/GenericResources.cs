@@ -424,6 +424,12 @@ static class GenericResources
 			registrationType = null;
 			registrationError = $"the merged dictionary '{unknownMerge}' can't be analyzed for eager StaticResource references";
 		}
+		else if (registrationType is not null && !generic.IsExplicitGeneric
+			&& GetCustomInitializationType(closure, generic, compilation, cancellationToken) is { } customType)
+		{
+			registrationType = null;
+			registrationError = CustomInitializationReason(customType);
+		}
 		if (registrationType is null)
 		{
 			enabled = false;
@@ -530,6 +536,24 @@ static class GenericResources
 		return null;
 	}
 
+	static string? GetCustomInitializationType(IEnumerable<XamlResourceSummary> closure, XamlResourceSummary generic, Compilation compilation, CancellationToken cancellationToken)
+	{
+		var resourceDictionary = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary");
+		foreach (var dictionary in closure)
+		{
+			if (ReferenceEquals(dictionary, generic) || dictionary.XClass is not { } xClass)
+				continue;
+			var type = compilation.GetTypeByMetadataName(xClass);
+			if (type is null || !SymbolEqualityComparer.Default.Equals(type.BaseType, resourceDictionary)
+				|| type.InstanceConstructors.Any(c => HasCustomInitialization(c, cancellationToken)))
+				return xClass;
+		}
+		return null;
+	}
+
+	static string CustomInitializationReason(string typeName)
+		=> $"'{typeName}' may run custom initialization; only use Generic=\"true\" if it can be created without an explicit merge";
+
 	static string? GetRegistrationType(XamlResourceSummary generic, Compilation compilation, CancellationToken cancellationToken, out string? error)
 	{
 		error = null;
@@ -578,7 +602,7 @@ static class GenericResources
 		if (!generic.IsExplicitGeneric && generic.XClass is not null &&
 			(!SymbolEqualityComparer.Default.Equals(rootType.BaseType, resourceDictionary) || HasCustomInitialization(constructor, cancellationToken)))
 		{
-			error = $"'{rootType.GetMetadataFullName()}' may run custom initialization; only use Generic=\"true\" if it can be created without an explicit merge";
+			error = CustomInitializationReason(rootType.GetMetadataFullName());
 			return null;
 		}
 
