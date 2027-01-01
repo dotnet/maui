@@ -11,8 +11,8 @@ public class Bugzilla41424 : _IssuesUITest
 	const string DatePickerActionButton = "Cancel";
 #elif IOS
 	const string DatePickerActionButton = "Done";
-#elif WINDOWS // No Action button for Windows DatePicker, so picking any date will close the dialog on windows.
-	const string DatePickerActionButton = "1";
+#elif WINDOWS // The Windows DatePicker has no action button. Picking a new date closes it, but tapping the selected date (today) only deselects it.
+	static string DatePickerActionButton => System.DateTime.Today.Day == 15 ? "16" : "15";
 #elif MACCATALYST // Appium cannot locate the dialog elements on a Mac, so tapping outside the dialog closes it.
 	const string DatePickerActionButton = "GetFocusState";
 #endif
