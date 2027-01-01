@@ -48,6 +48,13 @@ namespace Microsoft.Maui.Handlers
 		{
 			var path = ReadOnlySpan<char>.Empty;
 			var attributes = header.AsSpan();
+			int firstSeparator = attributes.IndexOf(';');
+			var pair = firstSeparator < 0 ? attributes : attributes[..firstSeparator];
+			int valueStart = pair.IndexOf('=') + 1;
+			if (valueStart == 0)
+				return null;
+			var name = pair[..(valueStart - 1)].Trim();
+			var value = pair[valueStart..].Trim();
 			var record = header;
 			int separator;
 			while ((separator = attributes.IndexOf(';')) >= 0)
@@ -59,18 +66,26 @@ namespace Microsoft.Maui.Handlers
 				if (equals < 0)
 					continue;
 
-				var name = attribute[..equals].TrimEnd();
-				if (!name.Equals("Path", StringComparison.OrdinalIgnoreCase))
+				var attributeName = attribute[..equals].TrimEnd();
+				if (!attributeName.Equals("Path", StringComparison.OrdinalIgnoreCase))
 					continue;
-				var value = attribute[(equals + 1)..].Trim();
-				if (value.Contains(',') && value[0] == '/')
+				var attributeValue = attribute[(equals + 1)..].Trim();
+				if (attributeValue.Contains(',') && attributeValue[0] == '/')
 				{
-					path = value;
+					path = attributeValue;
 					int offset = header.Length - attributes.Length;
 					// Android supplies a single record. Prevent the .NET list parser from
 					// taking a literal path comma as the start of a second record.
 					record = string.Concat(header.AsSpan(0, offset), " Path=/", header.AsSpan(end < 0 ? header.Length : offset + end));
 				}
+			}
+
+			string? literalValue = null;
+			if (value.Contains(',') && value[0] != '"')
+			{
+				literalValue = value.ToString();
+				record = string.Concat(record.AsSpan(0, valueStart), MaskValueCommas(literalValue),
+					firstSeparator < 0 ? ReadOnlySpan<char>.Empty : record.AsSpan(firstSeparator));
 			}
 
 			var parser = new CookieContainer(1, 1, int.MaxValue);
@@ -86,11 +101,18 @@ namespace Microsoft.Maui.Handlers
 			if (cookies.Count != 1)
 				return null;
 			var cookie = cookies[0];
+			if (!name.SequenceEqual(cookie.Name.AsSpan()))
+				return null;
+			if (literalValue is not null)
+				cookie.Value = literalValue;
 			if (!path.IsEmpty)
 				cookie.Path = path.ToString();
 			// Chromium serializes both scopes with Domain; only domain cookies have a leading dot.
 			return cookie;
 		}
+
+		// Validate the rest of an unquoted value without treating its commas as delimiters.
+		internal static string MaskValueCommas(string value) => value.Length > 0 && value[0] == '"' ? value : value.Replace(',', '_');
 	}
 }
 #endif

@@ -218,6 +218,35 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			Assert.Equal(2038, cookie.Expires.Year);
 		}
 
+		[Theory]
+		[InlineData("first,second", "/account")]
+		[InlineData("first,second", "/account,settings")]
+		[InlineData("\"first,second\"", "/account,settings")]
+		public void AndroidCookieHeaderImportsLiteralCommaInValue(string value, string path)
+		{
+			var uri = new Uri($"https://example.com{path}/profile");
+			var cookie = WebViewCookieHeader.Parse(uri, $"token={value}; Path={path}; Secure; HttpOnly; Domain=example.com");
+			Assert.NotNull(cookie);
+
+			var jar = new CookieContainer(1, 1, value.Length);
+			var store = new RecordingStore();
+			var state = new WebViewCookieReconciler();
+			state.Sync(jar, uri, new List<Cookie> { cookie }, store);
+			state.Sync(jar, uri, new List<Cookie> { cookie }, store);
+
+			var imported = Assert.Single(jar.GetCookies(uri));
+			Assert.Equal("token", imported.Name);
+			Assert.Equal(value, imported.Value);
+			Assert.Equal($"token={value}", jar.GetCookieHeader(uri));
+			Assert.Equal(path, imported.Path);
+			Assert.True(imported.Secure);
+			Assert.True(imported.HttpOnly);
+			Assert.Empty(jar.GetCookies(new Uri($"https://child.example.com{path}/profile")));
+			Assert.Empty(jar.GetCookies(new Uri(uri, $"{path}-other/profile")));
+			Assert.Empty(store.Writes);
+			Assert.Equal(0, store.RejectedCount);
+		}
+
 		[Fact]
 		public void AndroidNativeDomainDistinguishesExplicitAndImplicitDomains()
 		{

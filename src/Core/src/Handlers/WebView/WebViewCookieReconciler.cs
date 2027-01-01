@@ -113,7 +113,12 @@ namespace Microsoft.Maui.Handlers
 
 				try
 				{
-					var cookie = new Cookie(native.Name, native.Value, native.Path)
+					var value = WebViewCookieHeader.MaskValueCommas(native.Value);
+					var path = native.Path;
+					if (path.Length > 0 && path[0] == '/' && path.AsSpan().Contains(',') && !path.AsSpan().ContainsAny('"', ';'))
+						path = "\"" + path + "\"";
+
+					var cookie = new Cookie(native.Name, value, path)
 					{
 						HttpOnly = native.HttpOnly,
 						Secure = native.Secure,
@@ -123,8 +128,17 @@ namespace Microsoft.Maui.Handlers
 						cookie.Domain = native.Domain;
 
 					container.Add(uri, cookie);
-					if (Find(container.GetAllCookies(), native, StringComparison.Ordinal) is { } imported)
+					if (Find(container.GetAllCookies(), native, StringComparison.Ordinal, path) is { } imported)
+					{
+						if (path != native.Path)
+						{
+							// CookieContainer indexes quoted and unquoted paths equivalently.
+							imported.Path = native.Path;
+						}
+						if (value != native.Value)
+							imported.Value = native.Value;
 						_synced[imported] = (Copy(native), false);
+					}
 				}
 				catch (CookieException)
 				{
@@ -146,11 +160,11 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
-		static Cookie? Find(IEnumerable<Cookie> cookies, Cookie identity, StringComparison nameComparison)
+		static Cookie? Find(IEnumerable<Cookie> cookies, Cookie identity, StringComparison nameComparison, string? path = null)
 		{
 			foreach (var cookie in cookies)
 			{
-				if (!cookie.Expired && Matches(cookie, identity, nameComparison))
+				if (!cookie.Expired && Matches(cookie, identity, nameComparison, path))
 					return cookie;
 			}
 
@@ -181,8 +195,8 @@ namespace Microsoft.Maui.Handlers
 			return false;
 		}
 
-		internal static bool Matches(Cookie cookie, Cookie identity, StringComparison nameComparison) =>
-			string.Equals(cookie.Name, identity.Name, nameComparison) && cookie.Path == identity.Path &&
+		internal static bool Matches(Cookie cookie, Cookie identity, StringComparison nameComparison, string? path = null) =>
+			string.Equals(cookie.Name, identity.Name, nameComparison) && cookie.Path == (path ?? identity.Path) &&
 			string.Equals(cookie.Domain, identity.Domain, StringComparison.OrdinalIgnoreCase);
 
 		static bool SameContent(Cookie left, Cookie right) =>
