@@ -584,6 +584,23 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData("Part.xaml", true)]
+	[InlineData("part.xaml", false)]
+	public void GenericMergeUsesExactResourceIdCasing(string source, bool expectRegistration)
+	{
+		var generic = GenericXaml.Replace("</ResourceDictionary>", $$"""
+			<ResourceDictionary.MergedDictionaries>
+				<ResourceDictionary Source="{{source}}" />
+			</ResourceDictionary.MergedDictionaries>
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var run = Generate(AppCode, null, ("Themes/Generic.xaml", generic, null),
+			("Themes/Part.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null));
+
+		Assert.Equal(expectRegistration, run.Registration is not null);
+	}
+
+	[Theory]
 	[InlineData(false, false, "SourceGen", """<Style TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
 	[InlineData(null, false, "SourceGen", """<local:AccentValue x:Key="Accent" Color="{StaticResource PageAccent}" />""", false)]
 	[InlineData(null, false, "SourceGen", """<Style Class="accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]

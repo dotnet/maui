@@ -360,7 +360,7 @@ static class GenericResources
 		if (generic is null || compilation.GetTypeByMetadataName(RegistryTypeName) is null)
 			return GenericResourceInfo.None;
 
-		var byPath = new Dictionary<string, XamlResourceSummary>(StringComparer.OrdinalIgnoreCase);
+		var byPath = new Dictionary<string, XamlResourceSummary>(StringComparer.Ordinal);
 		var byClass = new Dictionary<string, XamlResourceSummary>(StringComparer.Ordinal);
 		foreach (var summary in summaries)
 		{
