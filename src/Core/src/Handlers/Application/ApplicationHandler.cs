@@ -25,14 +25,16 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS
 			[nameof(IApplication.UserAppTheme)] = MapAppTheme,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IApplication, ApplicationHandler> CommandMapper = new(ElementCommandMapper)
 		{
 			[TerminateCommandKey] = MapTerminate,
+#pragma warning disable CA1416 // TODO: should we propagate SupportedOSPlatform("ios13.0") here
 			[nameof(IApplication.OpenWindow)] = MapOpenWindow,
 			[nameof(IApplication.CloseWindow)] = MapCloseWindow,
 			[nameof(IApplication.ActivateWindow)] = MapActivateWindow,
+#pragma warning restore CA1416
 		};
 
 		ILogger<ApplicationHandler>? _logger;
@@ -55,7 +57,7 @@ namespace Microsoft.Maui.Handlers
 		ILogger? Logger =>
 			_logger ??= MauiContext?.Services.CreateLogger<ApplicationHandler>();
 
-#if PLATFORM
+#if !(NETSTANDARD || !PLATFORM)
 		protected override PlatformView CreatePlatformElement() =>
 			MauiContext?.Services.GetService<PlatformView>() ?? throw new InvalidOperationException($"MauiContext did not have a valid application.");
 #endif

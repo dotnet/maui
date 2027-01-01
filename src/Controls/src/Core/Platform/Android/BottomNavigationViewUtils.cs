@@ -98,6 +98,8 @@ namespace Microsoft.Maui.Controls.Platform
 			(string title, ImageSource icon, bool tabEnabled) item,
 			IMenu menu,
 			int index,
+			int currentIndex,
+			BottomNavigationView bottomView,
 			IMauiContext mauiContext,
 			Func<bool> isCurrent,
 			out IMenuItem menuItem,
@@ -113,6 +115,11 @@ namespace Microsoft.Maui.Controls.Platform
 				isCurrent,
 				onIconLoaded);
 			UpdateEnabled(item.tabEnabled, menuItem);
+			if (index == currentIndex)
+			{
+				menuItem.SetChecked(true);
+				bottomView.SelectedItemId = index;
+			}
 
 			return returnValue;
 		}
@@ -125,136 +132,173 @@ namespace Microsoft.Maui.Controls.Platform
 			BottomNavigationView bottomView,
 			IMauiContext mauiContext,
 			Action<IReadOnlyList<IMenuItem>> menuItemsUpdated = null,
-			Action<IMenuItem> onIconLoaded = null,
-			Func<bool> shouldContinue = null)
+			Action<IMenuItem> onIconLoaded = null) =>
+			await SetupMenuAsync(menu, maxBottomItems, items, currentIndex, bottomView, mauiContext, menuItemsUpdated, onIconLoaded);
+
+		internal static async Task SetupMenuAsync(
+			IMenu menu,
+			int maxBottomItems,
+			List<(string title, ImageSource icon, bool tabEnabled)> items,
+			int currentIndex,
+			BottomNavigationView bottomView,
+			IMauiContext mauiContext,
+			Action<IReadOnlyList<IMenuItem>> menuItemsUpdated = null,
+			Action<IMenuItem> onIconLoaded = null)
 		{
 			maxBottomItems = Math.Min(maxBottomItems, MaxBottomNavigationItems);
 			Context context = mauiContext.Context;
 			var generation = s_menuGenerations.GetOrCreateValue(bottomView);
 			var generationValue = Interlocked.Increment(ref generation.Value);
 
-			while (items.Count < menu.Size())
-			{
-				menu.RemoveItem(menu.GetItem(menu.Size() - 1).ItemId);
-			}
-
-			int numberOfMenuItems = items.Count;
-			bool showMore = numberOfMenuItems > maxBottomItems;
-			int end = showMore ? maxBottomItems - 1 : numberOfMenuItems;
-
 			List<IMenuItem> menuItems = new List<IMenuItem>();
 			List<Task> loadTasks = new List<Task>();
-			for (int i = 0; i < end && IsCurrentMenu(); i++)
-			{
-				var item = items[i];
-				var isCurrent = CreateMenuIconValidator(generation, generationValue, i);
 
-				IMenuItem menuItem;
-				if (i >= menu.Size())
-					loadTasks.Add(SetupMenuItem(
-						item,
-						menu,
-						i,
-						mauiContext,
-						isCurrent,
-						out menuItem,
-						onIconLoaded));
-				else
+			// The menu view re-creates all of its item views whenever the number of items changes, and the menu reports every
+			// added item on its own, so adding N items would build 1 + 2 + ... + N item views. Suspend the presenter while the
+			// menu changes and update the menu view once, as BottomNavigationView.InflateMenu does.
+#pragma warning disable XAOBS001 // NavigationBarView.Presenter is Material internal API
+			var presenter = bottomView.Presenter;
+#pragma warning restore XAOBS001
+			var initialItemCount = menu.Size();
+			presenter?.SetUpdateSuspended(true);
+			try
+			{
+				while (items.Count < menu.Size())
 				{
-					menuItem = menu.GetItem(i);
-					if (menuItem.ItemId != i)
-					{
-						menu.RemoveItem(menuItem.ItemId);
+					menu.RemoveItem(menu.GetItem(menu.Size() - 1).ItemId);
+				}
+
+				int numberOfMenuItems = items.Count;
+				bool showMore = numberOfMenuItems > maxBottomItems;
+				int end = showMore ? maxBottomItems - 1 : numberOfMenuItems;
+
+				for (int i = 0; i < end; i++)
+				{
+					var item = items[i];
+					var isCurrent = CreateMenuIconValidator(generation, generationValue, i);
+
+					IMenuItem menuItem;
+					if (i >= menu.Size())
 						loadTasks.Add(SetupMenuItem(
 							item,
 							menu,
 							i,
+							currentIndex,
+							bottomView,
 							mauiContext,
 							isCurrent,
 							out menuItem,
 							onIconLoaded));
-					}
 					else
 					{
-						SetMenuItemTitle(menuItem, item.title);
-						loadTasks.Add(SetMenuItemIcon(
-							menuItem,
-							item.icon,
-							mauiContext,
-							isCurrent,
-							onIconLoaded));
-						// Reapply enabled state since this IMenuItem is being reused, not recreated.
-						UpdateEnabled(item.tabEnabled, menuItem);
+						menuItem = menu.GetItem(i);
+						if (menuItem.ItemId != i)
+						{
+							menu.RemoveItem(menuItem.ItemId);
+							loadTasks.Add(SetupMenuItem(
+								item,
+								menu,
+								i,
+								currentIndex,
+								bottomView,
+								mauiContext,
+								isCurrent,
+								out menuItem,
+								onIconLoaded));
+						}
+						else
+						{
+							SetMenuItemTitle(menuItem, item.title);
+							loadTasks.Add(SetMenuItemIcon(
+								menuItem,
+								item.icon,
+								mauiContext,
+								isCurrent,
+								onIconLoaded,
+								allowReuse: true));
+							// Reapply enabled/selected state since this IMenuItem is being reused, not recreated.
+							UpdateEnabled(item.tabEnabled, menuItem);
+							if (i == currentIndex)
+							{
+								menuItem.SetChecked(true);
+								bottomView.SelectedItemId = i;
+							}
+						}
 					}
+
+					if (i == currentIndex)
+						menuItem.SetChecked(true);
+
+					menuItems.Add(menuItem);
 				}
 
-				if (!IsCurrentMenu())
-					break;
-
-				// Setting SelectedItemId invokes item listeners, even during menu synchronization.
-				if (i == currentIndex)
-					menuItem.SetChecked(true);
-
-				menuItems.Add(menuItem);
-			}
-
-			if (!IsCurrentMenu())
-			{
-				await ObserveIconLoads();
-				return;
-			}
-
-			var menuSize = menu.Size();
-			IMenuItem moreMenuItem = null;
-			if (showMore && menu.GetItem(menuSize - 1).ItemId != MoreTabId)
-			{
-				var moreString = context.Resources.GetText(Resource.String.overflow_tab_title);
-				if (menuSize == maxBottomItems)
-					menu.RemoveItem(menu.GetItem(menuSize - 1).ItemId);
-				moreMenuItem = menu.Add(0, MoreTabId, 0, moreString);
-				menuItems.Add(moreMenuItem);
-
-				moreMenuItem.SetIcon(Resource.Drawable.abc_ic_menu_overflow_material);
-			}
-			else if (showMore)
-			{
-				// The More item already exists (reused, not recreated) — still need to
-				// reapply its selected state below in case currentIndex has changed.
-				moreMenuItem = menu.GetItem(menuSize - 1);
-			}
-
-			if (moreMenuItem is not null)
-			{
-				if (!menuItems.Contains(moreMenuItem))
+				var menuSize = menu.Size();
+				IMenuItem moreMenuItem = null;
+				if (showMore && menu.GetItem(menuSize - 1).ItemId != MoreTabId)
+				{
+					var moreString = context.Resources.GetText(Resource.String.overflow_tab_title);
+					if (menuSize == maxBottomItems)
+						menu.RemoveItem(menu.GetItem(menuSize - 1).ItemId);
+					moreMenuItem = menu.Add(0, MoreTabId, 0, moreString);
 					menuItems.Add(moreMenuItem);
 
-				if (currentIndex >= maxBottomItems - 1)
-				{
-					// Use SetChecked only — setting SelectedItemId would trigger ShowMoreBottomSheet().
-					moreMenuItem.SetChecked(true);
+					moreMenuItem.SetIcon(Resource.Drawable.abc_ic_menu_overflow_material);
 				}
+				else if (showMore)
+				{
+					// The More item already exists (reused, not recreated) — still need to
+					// reapply its selected state below in case currentIndex has changed.
+					moreMenuItem = menu.GetItem(menuSize - 1);
+				}
+
+				if (moreMenuItem is not null)
+				{
+					if (!menuItems.Contains(moreMenuItem))
+						menuItems.Add(moreMenuItem);
+
+					if (currentIndex >= maxBottomItems - 1)
+					{
+						// Use SetChecked only — setting SelectedItemId would trigger ShowMoreBottomSheet().
+						moreMenuItem.SetChecked(true);
+					}
+				}
+			}
+			finally
+			{
+				presenter?.SetUpdateSuspended(false);
+				// Without a change of the item count, an update keeps the item views; with one (or before the first build),
+				// only a full rebuild creates them
+				presenter?.UpdateMenuView(menu.Size() != initialItemCount);
 			}
 
 			bottomView.SetShiftMode(false, false);
+
+			// When the item count changed, the menu view has just re-created its item views, which drops the per-item tint of
+			// icons that were already loaded (kept or loaded synchronously above), so tint them again
+			if (onIconLoaded is not null)
+			{
+				for (int i = 0; i < menuItems.Count; i++)
+				{
+					if (menuItems[i].Icon is not null)
+						onIconLoaded(menuItems[i]);
+				}
+			}
+
 			menuItemsUpdated?.Invoke(menuItems);
 
-			await ObserveIconLoads();
-
-			bool IsCurrentMenu() => Volatile.Read(ref generation.Value) == generationValue &&
-				shouldContinue?.Invoke() != false;
-
-			async Task ObserveIconLoads()
+			if (loadTasks.Count > 0)
 			{
-				if (loadTasks.Count == 0)
-					return;
-
 				try
 				{
 					await Task.WhenAll(loadTasks);
 				}
 				catch (Exception ex)
 				{
-					// SetupMenu is async void; observe failures even if population was interrupted.
+					// SetupMenu is async void — an unhandled exception here would crash
+					// the app. SetMenuItemIcon itself no longer swallows exceptions so
+					// its other caller (ShellItemRenderer.UpdateShellSectionIcon, via
+					// FireAndForget) can still observe/log a faulted Task; this catch
+					// only protects SetupMenu's own async-void boundary.
 					System.Diagnostics.Debug.WriteLine($"SetupMenu: one or more icon loads failed: {ex}");
 				}
 			}
@@ -266,59 +310,99 @@ namespace Microsoft.Maui.Controls.Platform
 			menuItem.SetTitle(jTitle);
 		}
 
-		static readonly ConditionalWeakTable<IMenuItem, object> s_pendingIconRequests = new();
+		static readonly ConditionalWeakTable<IMenuItem, MenuIconState> s_menuIcons = new();
+		static readonly ConditionalWeakTable<ImageSource, IconSourceRevision> s_iconSourceRevisions = new();
 
-		internal static bool InvalidatePendingMenuIcon(IMenuItem menuItem) =>
-			s_pendingIconRequests.Remove(menuItem);
+		sealed class MenuIconState
+		{
+			internal int RequestVersion;
+			internal ImageSource AppliedSource;
+			internal int AppliedVersion;
+			internal float AppliedTextSize;
+		}
+
+		sealed class IconSourceRevision
+		{
+			int _version;
+
+			internal IconSourceRevision(ImageSource source) => source.SourceChanged += OnSourceChanged;
+
+			internal int Version => Volatile.Read(ref _version);
+
+			void OnSourceChanged(object sender, EventArgs e) => Interlocked.Increment(ref _version);
+		}
 
 		internal static async Task SetMenuItemIcon(
 			IMenuItem menuItem,
 			ImageSource source,
 			IMauiContext context,
 			Func<bool> isCurrent = null,
-			Action<IMenuItem> onIconLoaded = null)
+			Action<IMenuItem> onIconLoaded = null,
+			bool allowReuse = false)
 		{
 			if (!menuItem.IsAlive() || isCurrent?.Invoke() == false)
 				return;
 
 			if (source is null)
 			{
-				InvalidatePendingMenuIcon(menuItem);
+				s_menuIcons.Remove(menuItem);
 				// Clear any stale icon left on this (possibly reused) menu item.
 				menuItem.SetIcon(null);
 				onIconLoaded?.Invoke(menuItem);
 				return;
 			}
 
-			var request = new object();
-			s_pendingIconRequests.AddOrUpdate(menuItem, request);
-
+			var icon = s_menuIcons.GetOrCreateValue(menuItem);
+			var requestVersion = ++icon.RequestVersion;
 			// Exceptions are intentionally allowed to propagate here (not swallowed) so
 			// callers can observe/log failures via the returned Task — e.g. the legacy
 			// ShellItemRenderer.UpdateShellSectionIcon relies on FireAndForget's error
 			// handler seeing a faulted Task. SetupMenu (the other caller) guards its own
 			// async-void boundary separately when awaiting these tasks.
-			try
-			{
-				var provider = context.Services.GetRequiredService<IImageSourceServiceProvider>();
-				var imageSourceService = provider.GetRequiredImageSourceService(source);
-				var result = await imageSourceService.GetDrawableAsync(source, context.Context);
+			var services = context.Services;
+			var provider = services.GetRequiredService<IImageSourceServiceProvider>();
+			var imageSourceService = provider.GetRequiredImageSourceService(source);
 
-				if (menuItem.IsAlive() && isCurrent?.Invoke() != false && IsPending())
-				{
-					menuItem.SetIcon(result?.Value);
-					// Reapply per-item tint (e.g. to preserve a FontImageSource's own Color).
-					onIconLoaded?.Invoke(menuItem);
-				}
-			}
-			finally
+			// Custom sources, services, and font managers can change their results without raising SourceChanged.
+			var fontService = imageSourceService as FontImageSourceService;
+			var revision = source.GetType() == typeof(FontImageSource) &&
+				fontService is not null &&
+				fontService.GetType() == typeof(FontImageSourceService) &&
+				fontService.FontManager.GetType() == typeof(FontManager)
+				? s_iconSourceRevisions.GetValue(source, static source => new IconSourceRevision(source)) : null;
+			// Snapshot before loading so a change during the await cannot mark an old drawable as current.
+			var sourceVersion = revision?.Version ?? 0;
+			var platformContext = context.Context;
+			var textSize = revision is not null ? fontService.GetTextSize((IFontImageSource)source, platformContext) : 0;
+			if (allowReuse && revision is not null &&
+				ReferenceEquals(icon.AppliedSource, source) &&
+				icon.AppliedVersion == sourceVersion &&
+				icon.AppliedTextSize == textSize &&
+				menuItem.Icon is not null)
 			{
-				if (IsPending())
-					InvalidatePendingMenuIcon(menuItem);
+				// SetupMenu reapplies tint once the menu is complete.
+				return;
 			}
 
-			bool IsPending() => s_pendingIconRequests.TryGetValue(menuItem, out var pending) &&
-				ReferenceEquals(pending, request);
+			var result = await imageSourceService.GetDrawableAsync(
+				source,
+				platformContext);
+
+			// A newer request can supersede this load even if it uses the same source instance.
+			if (menuItem.IsAlive() &&
+				isCurrent?.Invoke() != false &&
+				s_menuIcons.TryGetValue(menuItem, out var pending) &&
+				ReferenceEquals(pending, icon) &&
+				icon.RequestVersion == requestVersion)
+			{
+				menuItem.SetIcon(result?.Value);
+				icon.AppliedSource = revision is not null && result?.Value is not null ? source : null;
+				icon.AppliedVersion = sourceVersion;
+				icon.AppliedTextSize = textSize;
+				// Let the caller reapply per-item icon tint (e.g. to preserve a
+				// FontImageSource's own Color) now that the drawable is installed.
+				onIconLoaded?.Invoke(menuItem);
+			}
 		}
 
 		internal static Func<bool> BeginMenuIconUpdate(
