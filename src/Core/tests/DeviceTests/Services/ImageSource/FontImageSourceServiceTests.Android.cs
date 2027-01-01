@@ -121,7 +121,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			using var result = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
 
-			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value);
+			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value.UnwrapDrawable());
 			var bitmap = bitmapDrawable.Bitmap;
 
 			await bitmap.AssertContainsColor(Colors.Magenta.ToPlatform()).ConfigureAwait(false);
@@ -176,7 +176,7 @@ namespace Microsoft.Maui.DeviceTests
 			};
 
 			using var result = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
-			var bitmap = Assert.IsType<BitmapDrawable>(result.Value).Bitmap;
+			var bitmap = Assert.IsType<BitmapDrawable>(result.Value.UnwrapDrawable()).Bitmap;
 
 			// These glyphs have only horizontal overhang and a one-em advance.
 			var textSize = fontSize * MauiProgram.DefaultContext.Resources.DisplayMetrics.Density;
