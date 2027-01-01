@@ -122,23 +122,6 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal delegate void ChildVisitor<T, TState>(T child, ref TState state);
-
-		// Like GetChildren, visit matches in index order without descending into them.
-		internal static void VisitChildren<T, TState>(this DependencyObject parent, ref TState state, ChildVisitor<T, TState> visit)
-			where T : DependencyObject
-		{
-			int count = VisualTreeHelper.GetChildrenCount(parent);
-			for (int i = 0; i < count; i++)
-			{
-				var child = VisualTreeHelper.GetChild(parent, i);
-				if (child is T match)
-					visit(match, ref state);
-				else
-					child.VisitChildren(ref state, visit);
-			}
-		}
-
 		internal static bool IsLoaded(this FrameworkElement frameworkElement)
 		{
 			if (frameworkElement == null)

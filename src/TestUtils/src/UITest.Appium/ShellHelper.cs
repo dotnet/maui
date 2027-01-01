@@ -4,97 +4,63 @@ namespace UITest.Appium
 {
 	public static class ShellHelper
 	{
-		static readonly TimeSpan OutputDrainTimeout = TimeSpan.FromSeconds(10);
-
 		public static void ExecuteShellCommand(string command)
 		{
-			RunAndDiscard(CreateShellStartInfo(command));
+			var shell = GetShell();
+			var shellArgument = GetShellArgument(shell, command);
+
+			var processInfo = new ProcessStartInfo(shell, shellArgument)
+			{
+				CreateNoWindow = true,
+				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true
+			};
+
+			var process = new Process { StartInfo = processInfo };
+
+			process.Start();
+			process.WaitForExit();
 		}
 
 		public static string ExecuteShellCommandWithOutput(string command)
 		{
-			var output = RunAndCapture(CreateShellStartInfo(command));
-			return string.IsNullOrWhiteSpace(output.StandardOutput) ? output.StandardError : output.StandardOutput;
-		}
+			var shell = GetShell();
+			var shellArgument = GetShellArgument(shell, command);
 
-		public static void ExecuteCommand(string fileName, params string[] arguments)
-		{
-			RunAndDiscard(CreateStartInfo(fileName, arguments));
-		}
-
-		public static string ExecuteCommandWithOutput(string fileName, params string[] arguments)
-		{
-			var output = RunAndCapture(CreateStartInfo(fileName, arguments));
-			return string.IsNullOrWhiteSpace(output.StandardOutput) ? output.StandardError : output.StandardOutput;
-		}
-
-		static void RunAndDiscard(ProcessStartInfo startInfo)
-		{
-			using var process = new Process { StartInfo = startInfo };
-			using var drainCancellation = new CancellationTokenSource();
-			process.Start();
-			var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, drainCancellation.Token);
-			var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, drainCancellation.Token);
-
-			process.WaitForExit(int.MaxValue);
-			var drains = Task.WhenAll(stdout, stderr);
-			try
-			{
-				drains.WaitAsync(OutputDrainTimeout).GetAwaiter().GetResult();
-			}
-			catch (TimeoutException)
-			{
-				drainCancellation.Cancel();
-				_ = drains.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
-					TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-					TaskScheduler.Default);
-			}
-		}
-
-		static ProcessTextOutput RunAndCapture(ProcessStartInfo startInfo)
-		{
-			return Process.RunAndCaptureTextAsync(startInfo).GetAwaiter().GetResult();
-		}
-
-		static ProcessStartInfo CreateStartInfo(string fileName, IEnumerable<string> arguments)
-		{
-			var processInfo = new ProcessStartInfo(fileName)
+			var processInfo = new ProcessStartInfo(shell, shellArgument)
 			{
 				CreateNoWindow = true,
-				RedirectStandardOutput = true,
-				RedirectStandardError = true,
 				UseShellExecute = false,
+				RedirectStandardOutput = true,
+				RedirectStandardError = true
 			};
-			foreach (var argument in arguments)
-				processInfo.ArgumentList.Add(argument);
 
-			if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
-				processInfo.KillOnParentExit = true;
+			using var process = new Process { StartInfo = processInfo };
+			process.Start();
 
-			return processInfo;
-		}
+			string output = process.StandardOutput.ReadToEnd();
+			string error = process.StandardError.ReadToEnd();
 
-		static ProcessStartInfo CreateShellStartInfo(string command)
-		{
-			var shell = GetShell();
-			var processInfo = CreateStartInfo(shell, Array.Empty<string>());
-			if (shell == "cmd.exe")
-				processInfo.Arguments = $"/C {command}";
-			else
-			{
-				processInfo.ArgumentList.Add("-c");
-				processInfo.ArgumentList.Add(command);
-			}
+			process.WaitForExit();
 
-			return processInfo;
+			return string.IsNullOrWhiteSpace(output) ? error : output;
 		}
 
 		internal static string GetShell()
 		{
-			if (OperatingSystem.IsWindows())
+			if (Environment.OSVersion.Platform == PlatformID.Win32NT)
 				return "cmd.exe";
 			else
 				return "/bin/bash";
+		}
+
+		internal static string GetShellArgument(string shell, string command)
+		{
+			if (shell == "cmd.exe")
+				return $"/C {command}";
+			else
+				return $"-c \"{command}\"";
 		}
 	}
 }
