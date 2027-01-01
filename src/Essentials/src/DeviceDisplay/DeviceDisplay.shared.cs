@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Devices
 
 	abstract class DeviceDisplayImplementationBase : IDeviceDisplay
 	{
-		ScalableEventHandler<EventHandler<DisplayInfoChangedEventArgs>> _mainDisplayInfoChanged;
+		event EventHandler<DisplayInfoChangedEventArgs>? MainDisplayInfoChangedInternal;
 
 		DisplayInfo _currentMetrics;
 
@@ -113,18 +113,18 @@ namespace Microsoft.Maui.Devices
 				if (value is null)
 					return;
 
-				if (!_mainDisplayInfoChanged.HasHandlers)
+				if (MainDisplayInfoChangedInternal is null)
 				{
 					SetCurrent(MainDisplayInfo);
 					StartScreenMetricsListeners();
 				}
-				_mainDisplayInfoChanged.Add(value);
+				MainDisplayInfoChangedInternal += value;
 			}
 			remove
 			{
-				var hadHandlers = _mainDisplayInfoChanged.HasHandlers;
-				_mainDisplayInfoChanged.Remove(value);
-				if (hadHandlers && !_mainDisplayInfoChanged.HasHandlers)
+				var wasStopped = MainDisplayInfoChangedInternal is null;
+				MainDisplayInfoChangedInternal -= value;
+				if (!wasStopped && MainDisplayInfoChangedInternal is null)
 					StopScreenMetricsListeners();
 			}
 		}
@@ -137,19 +137,19 @@ namespace Microsoft.Maui.Devices
 				metrics.Rotation,
 				metrics.RefreshRate);
 
-		protected void OnMainDisplayInfoChanged(DisplayInfo metrics)
+		protected void OnMainDisplayInfoChanged(DisplayInfoChangedEventArgs e)
 		{
-			if (!_currentMetrics.Equals(metrics))
+			if (!_currentMetrics.Equals(e.DisplayInfo))
 			{
-				SetCurrent(metrics);
-				_mainDisplayInfoChanged.Invoke(null, new DisplayInfoChangedEventArgs(metrics));
+				SetCurrent(e.DisplayInfo);
+				MainDisplayInfoChangedInternal?.Invoke(null, e);
 			}
 		}
 
 		protected void OnMainDisplayInfoChanged()
 		{
-			if (_mainDisplayInfoChanged.HasHandlers)
-				OnMainDisplayInfoChanged(GetMainDisplayInfo());
+			var metrics = GetMainDisplayInfo();
+			OnMainDisplayInfoChanged(new DisplayInfoChangedEventArgs(metrics));
 		}
 
 		protected abstract DisplayInfo GetMainDisplayInfo();

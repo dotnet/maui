@@ -82,7 +82,10 @@ namespace Microsoft.Maui.Controls
 			if (!uri.OriginalString.StartsWith("//", StringComparison.Ordinal))
 				return uri;
 
-			string[] parts = uri.OriginalString.TrimEnd(Routing.PathSeparator[0]).Split(Routing.PathSeparator[0]);
+			int suffixIndex = uri.OriginalString.IndexOfAny(new[] { '?', '#' });
+			string path = suffixIndex >= 0 ? uri.OriginalString.Substring(0, suffixIndex) : uri.OriginalString;
+			string suffix = suffixIndex >= 0 ? uri.OriginalString.Substring(suffixIndex) : string.Empty;
+			string[] parts = path.TrimEnd(Routing.PathSeparator[0]).Split(Routing.PathSeparator[0]);
 
 			List<string> toKeep = new List<string>();
 
@@ -110,7 +113,7 @@ namespace Microsoft.Maui.Controls
 
 			toKeep.Insert(0, "");
 			toKeep.Insert(0, "");
-			return new Uri(string.Join(Routing.PathSeparator, toKeep), UriKind.Relative);
+			return new Uri(string.Join(Routing.PathSeparator, toKeep) + suffix, UriKind.Relative);
 		}
 #nullable enable
 		private sealed class ShellNavigationStateTypeConverter : TypeConverter
