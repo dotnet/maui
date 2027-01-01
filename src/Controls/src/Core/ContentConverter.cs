@@ -16,12 +16,12 @@ namespace Microsoft.Maui.Controls
 				return ConfigureView(view, presenter);
 			}
 
-			if (value is string textContent)
+			if (value is null || ReferenceEquals(value, MultiBinding.DoNothing) || ReferenceEquals(value, BindableProperty.UnsetValue))
 			{
-				return ConvertToLabel(textContent, presenter);
+				return value;
 			}
 
-			return value;
+			return ConvertToLabel(value.ToString(), presenter);
 		}
 
 		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
@@ -100,6 +100,12 @@ namespace Microsoft.Maui.Controls
 			if (ShouldSetBinding(content, FontElement.FontFamilyProperty))
 			{
 				content.SetBinding(FontElement.FontFamilyProperty, static (IFontElement fe) => fe.FontFamily, source: source);
+			}
+
+			if (ShouldSetBinding(content, FontElement.FontAutoScalingEnabledProperty))
+			{
+				// Keep generated template content in sync with the parent's font scaling setting.
+				content.SetBinding(FontElement.FontAutoScalingEnabledProperty, static (IFontElement fe) => fe.FontAutoScalingEnabled, source: source);
 			}
 		}
 
