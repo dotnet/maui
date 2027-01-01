@@ -141,7 +141,7 @@ namespace Microsoft.Maui.Platform
 
 		void IWebViewDelegate.LoadUrl(string? url)
 		{
-			if (!_handler.NavigatingCanceled(url))
+			if (!_handler.NavigatingCanceled(url, isSourceLoad: true))
 			{
 				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 

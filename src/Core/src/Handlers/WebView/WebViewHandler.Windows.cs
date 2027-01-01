@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
@@ -16,7 +16,8 @@ namespace Microsoft.Maui.Handlers
 		WebNavigationResult _navigationResult;
 		WebNavigationEvent _eventState;
 		readonly WebView2Proxy _proxy = new();
-		readonly HashSet<string> _loadedCookies = new();
+		SemaphoreSlim? _cookieSyncLock;
+		WebViewCookieReconciler? _cookieReconciler;
 
 		// Reparenting a loaded WebView2 into a WrapperView throws (https://github.com/dotnet/maui/issues/42194).
 		public override bool NeedsContainer => true;
@@ -69,6 +70,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(WebView2 platformView)
 		{
+			_cookieReconciler = null;
 			Disconnect(platformView);
 			base.DisconnectHandler(platformView);
 		}
@@ -176,12 +178,10 @@ namespace Microsoft.Maui.Handlers
 			var uri = sender.Source;
 
 			if (uri is not null)
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Success);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Success).FireAndForget(this);
 
-			if (VirtualView is null)
-				return;
-
-			PlatformView?.UpdateCanGoBackForward(VirtualView);
+			if (this is IElementHandler { VirtualView: IWebView view, PlatformView: WebView2 platformView })
+				platformView.UpdateCanGoBackForward(view);
 		}
 
 		void NavigationFailed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -189,7 +189,7 @@ namespace Microsoft.Maui.Handlers
 			var uri = sender.Source;
 
 			if (!string.IsNullOrEmpty(uri))
-				SendNavigated(uri, CurrentNavigationEvent, WebNavigationResult.Failure);
+				SendNavigatedAsync(uri, CurrentNavigationEvent, WebNavigationResult.Failure).FireAndForget(this);
 		}
 
 		// ProcessFailed is raised when a WebView process ends unexpectedly or becomes unresponsive.
@@ -198,17 +198,22 @@ namespace Microsoft.Maui.Handlers
 			SendProcessFailed(args);
 		}
 
-		async void SendNavigated(string url, WebNavigationEvent evnt, WebNavigationResult result)
+		internal async Task SendNavigatedAsync(string url, WebNavigationEvent evnt, WebNavigationResult result, Func<Task>? syncCookies = null)
 		{
-			if (VirtualView is not null)
+			IElementHandler handler = this;
+			if (handler.VirtualView is not IWebView view)
+				return;
+
+			await (syncCookies is null ? SyncPlatformCookies(url) : syncCookies());
+			if (!ReferenceEquals(view, handler.VirtualView))
+				return;
+
+			view.Navigated(evnt, url, result);
+			if (ReferenceEquals(view, handler.VirtualView) && handler.PlatformView is WebView2 platformView)
 			{
-				await SyncPlatformCookiesToVirtualView(url);
-
-				VirtualView.Navigated(evnt, url, result);
-				PlatformView?.UpdateCanGoBackForward(VirtualView);
+				platformView.UpdateCanGoBackForward(view);
+				CurrentNavigationEvent = WebNavigationEvent.NewPage;
 			}
-
-			CurrentNavigationEvent = WebNavigationEvent.NewPage;
 		}
 
 		void SendProcessFailed(CoreWebView2ProcessFailedEventArgs args)
@@ -216,123 +221,85 @@ namespace Microsoft.Maui.Handlers
 			VirtualView?.ProcessTerminated(new WebProcessTerminatedEventArgs(PlatformView.CoreWebView2, args));
 		}
 
-		async Task SyncPlatformCookiesToVirtualView(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri is null)
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-
-			var platformCookies = await PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(uri.AbsoluteUri);
-
-			foreach (Cookie cookie in cookies)
-			{
-				var httpCookie = platformCookies
-					.FirstOrDefault(x => x.Name == cookie.Name);
-
-				if (httpCookie is null)
-					cookie.Expired = true;
-				else
-					cookie.Value = httpCookie.Value;
-			}
-
-			await SyncPlatformCookies(url);
-		}
-
 		internal async Task SyncPlatformCookies(string url)
 		{
 			var uri = CreateUriForCookies(url);
-
-			if (uri is null)
-				return;
-
 			IElementHandler handler = this;
-			var view = handler.VirtualView as IWebView;
-			if (view is null || view.Cookies is not CookieContainer myCookieJar ||
-				handler.PlatformView is not WebView2 platformView ||
-				platformView.CoreWebView2 is not CoreWebView2 coreWebView)
+			if (uri is null || handler.VirtualView is not IWebView view ||
+				view.Cookies is not CookieContainer container ||
+				handler.PlatformView is not WebView2 webView ||
+				webView.CoreWebView2 is not CoreWebView2 coreWebView)
 				return;
 
-			await InitialCookiePreloadIfNecessary(url);
-			if (!HasSameWebView())
-				return;
+			bool IsCurrent() =>
+				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, webView) &&
+				ReferenceEquals(view.Cookies, container) && ReferenceEquals(webView.CoreWebView2, coreWebView);
 
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is null)
-				return;
-
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-			if (!HasSameWebView())
-				return;
-
-			foreach (Cookie cookie in cookies)
+			var syncLock = _cookieSyncLock ??= new(1);
+			await syncLock.WaitAsync();
+			try
 			{
-				var createdCookie = coreWebView.CookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
-				createdCookie.IsHttpOnly = cookie.HttpOnly;
-				coreWebView.CookieManager.AddOrUpdateCookie(createdCookie);
-			}
-
-			foreach (CoreWebView2Cookie cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] is not null)
-					continue;
-
-				coreWebView.CookieManager.DeleteCookie(cookie);
-			}
-
-			bool HasSameWebView() =>
-				ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView) &&
-				ReferenceEquals(view.Cookies, myCookieJar) && ReferenceEquals(platformView.CoreWebView2, coreWebView);
-		}
-
-		async Task InitialCookiePreloadIfNecessary(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar is null)
-				return;
-
-			var uri = new Uri(url);
-
-			if (!_loadedCookies.Add(uri.Host))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies is not null)
-			{
-				var existingCookies = await GetCookiesFromPlatformStore(url);
-
-				if (existingCookies.Count == 0)
+				if (!IsCurrent())
 					return;
 
-				foreach (CoreWebView2Cookie cookie in existingCookies)
+				var manager = coreWebView.CookieManager;
+				var snapshot = await manager.GetCookiesAsync(uri.AbsoluteUri);
+				if (!IsCurrent())
+					return;
+
+				var store = new WindowsCookieStore(this, manager);
+				var nativeCookies = new List<Cookie>(snapshot.Count);
+				bool completeSnapshot = true;
+				foreach (var native in snapshot)
 				{
-					// TODO Ideally we use cookie.ToSystemNetCookie() here, but it's not available for some reason check back later
-					if (cookies[cookie.Name] is null)
-						myCookieJar.SetCookies(uri,
-							new Cookie(cookie.Name, cookie.Value, cookie.Path, cookie.Domain)
-							{
-								Expires = DateTimeOffset.FromUnixTimeMilliseconds((long)cookie.Expires).DateTime,
-								HttpOnly = cookie.IsHttpOnly,
-								Secure = cookie.IsSecure,
-							}.ToString());
+					if (!WebViewCookieSyncState.AppliesToUri(uri, native.Domain, native.Path, native.IsSecure))
+						continue;
+					try
+					{
+						nativeCookies.Add(new Cookie(native.Name, native.Value, native.Path, native.Domain)
+						{
+							HttpOnly = native.IsHttpOnly,
+							Secure = native.IsSecure,
+							Expires = native.IsSession ? DateTime.MinValue : DateTimeOffset.FromUnixTimeSeconds((long)native.Expires).UtcDateTime,
+						});
+					}
+					catch (CookieException)
+					{
+						completeSnapshot = false;
+						store.LogRejectedCookie();
+					}
 				}
+				(_cookieReconciler ??= new()).Sync(container, uri, nativeCookies, store, completeSnapshot);
+			}
+			finally
+			{
+				syncLock.Release();
 			}
 		}
 
-		Task<IReadOnlyList<CoreWebView2Cookie>> GetCookiesFromPlatformStore(string url)
+		readonly struct WindowsCookieStore(WebViewHandler handler, CoreWebView2CookieManager manager) : WebViewCookieReconciler.IStore
 		{
-			return PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url).AsTask();
+			public string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie) =>
+				WebViewCookieHeader.GetNativeDomain(container, uri, cookie);
+
+			public void Write(Cookie cookie)
+			{
+				var created = manager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
+				created.IsHttpOnly = cookie.HttpOnly;
+				created.IsSecure = cookie.Secure;
+				if (cookie.Expires != DateTime.MinValue)
+					created.Expires = new DateTimeOffset(cookie.Expires).ToUnixTimeSeconds();
+				manager.AddOrUpdateCookie(created);
+			}
+
+			public bool TryDelete(Cookie cookie)
+			{
+				manager.DeleteCookie(manager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path));
+				return true;
+			}
+
+			public void LogRejectedCookie() =>
+				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("A WebView cookie could not be imported into the managed cookie container.");
 		}
 
 		static Uri? CreateUriForCookies(string url)
