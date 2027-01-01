@@ -380,7 +380,8 @@ steps:
         DOWNLOAD_LOG=$(mktemp) || exit 1
         sudo xcodebuild "${DOWNLOAD_ARGS[@]}" 2>&1 | tee "$DOWNLOAD_LOG"
         RC=${PIPESTATUS[0]}
-        if grep -Fq "is not available for download." "$DOWNLOAD_LOG"; then
+        # The download lookup can fail even though the image already provides the runtime.
+        if grep -Fq "is not available for download." "$DOWNLOAD_LOG" && ! required_runtime_create_usable; then
           rm -f "$DOWNLOAD_LOG"
           echo "##vso[task.logissue type=error]iOS ${MAJOR}.${MINOR} (${RUNTIME_ARCHITECTURE}) is unavailable for download. Check the selected Xcode and runtime architecture; simulator recovery cannot fix an unavailable download."
           exit 1
@@ -388,7 +389,7 @@ steps:
         # xcodebuild exits 70 when the requested runtime is already installed. That is not a
         # wedged CoreSimulatorService, so don't delete runtimes the image already provides.
         ALREADY_DOWNLOADED=0
-        if grep -Fq "is already downloaded." "$DOWNLOAD_LOG"; then
+        if grep -Fq -e "is already downloaded." -e "is not available for download." "$DOWNLOAD_LOG"; then
           ALREADY_DOWNLOADED=1
         fi
         rm -f "$DOWNLOAD_LOG"
