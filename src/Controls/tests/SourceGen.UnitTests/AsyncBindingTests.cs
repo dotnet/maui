@@ -153,6 +153,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			string PagePrefix => "page ";
 			string Format() => "outer";
 			string Format(string value) => value;
+			string FormatName(int form) => form == 1 ? "short" : throw new InvalidOperationException("The long name is not loaded.");
 			public int Loads { get; private set; }
 			Task<string> LoadAsync(CancellationToken token)
 			{
@@ -224,6 +225,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		var (page, output, _) = Compile($"{{Binding Path={path}}}", modelCode: model, typed: false);
 		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void SynchronousExpressionDoesNotCaptureASecondCallToTheSamePageMethod()
+	{
+		var (page, _, _) = Compile("{= Active ? this.FormatName(1) : this.FormatName(2), BindBack=Save}");
+		Assert.Equal("short", Assert.IsType<Entry>(page.Content).Text);
 	}
 
 	[Fact]

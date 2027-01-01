@@ -106,6 +106,7 @@ internal static class ExpressionAnalyzer
 	{
 		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
 		readonly HashSet<string> _captureVariables = new(StringComparer.Ordinal);
+		readonly HashSet<string>? _legacyExplicitCaptures = !hasCancellationToken && !preserveCallbackScope ? new(StringComparer.Ordinal) : null;
 		bool _captureBareMethods;
 		public List<LocalCapture> Captures { get; } = [];
 		public HashSet<string> MemberNames { get; } = new(StringComparer.Ordinal);
@@ -143,6 +144,10 @@ internal static class ExpressionAnalyzer
 				return base.VisitInvocationExpression(node);
 
 			var invocation = name.ToString() + node.ArgumentList;
+			if (_legacyExplicitCaptures is { } explicitCaptures && explicitCaptures.Contains(name.Identifier.ValueText)
+				&& (_captureBareMethods || !_capturesByExpression.ContainsKey((invocation, false))))
+				return node.WithArgumentList((ArgumentListSyntax)Visit(node.ArgumentList)!);
+
 			var inGetter = (hasCancellationToken && (node.ArgumentList.Arguments.Any(static argument => SetPropertyHelpers.HasAwaitOperand(argument.Expression))
 				|| NeedsGetterScope(invocation, dataType, compilation, sourceParameterName, rootParameterName)))
 				|| (preserveCallbackScope && node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
@@ -171,6 +176,8 @@ internal static class ExpressionAnalyzer
 
 		LocalCapture GetCapture(string memberName, string memberExpression, bool inGetter)
 		{
+			if (!_captureBareMethods)
+				_legacyExplicitCaptures?.Add(memberName);
 			var key = (memberExpression, inGetter);
 			if (!_capturesByExpression.TryGetValue(key, out var capture))
 			{
