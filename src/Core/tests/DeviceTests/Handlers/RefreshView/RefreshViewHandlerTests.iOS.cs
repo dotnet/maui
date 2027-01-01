@@ -100,6 +100,354 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if !MACCATALYST
+		[Theory]
+		[InlineData(0)]
+		[InlineData(100)]
+		public async Task RefreshStartedBeforeBeingInAWindowRevealsTheIndicator(int topInset)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200),
+					ContentInset = new UIEdgeInsets(topInset, 0, 0, 0)
+				};
+				scrollView.ContentOffset = new CGPoint(0, -topInset);
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.SetNeedsLayout();
+					await Task.Delay(500);
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					var refreshingOffset = scrollView.ContentOffset.Y;
+					var indicatorHeight = refreshView.RefreshControl.Frame.Height;
+
+					refreshView.IsRefreshing = false;
+					await AssertHelpers.AssertEventually(
+						() => Math.Abs(scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top) < 1,
+						timeout: 2000,
+						message: $"ContentOffset.Y was {scrollView.ContentOffset.Y} and the top inset {scrollView.AdjustedContentInset.Top} after the refresh ended");
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.InRange((double)(scrollView.ContentOffset.Y - refreshingOffset), (double)indicatorHeight - 1, (double)indicatorHeight + 1);
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(100)]
+		public async Task PendingRefreshOnReattachKeepsScrollPosition(int topInset)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200),
+					ContentInset = new UIEdgeInsets(topInset, 0, 0, 0)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+
+				await refreshView.AttachAndRun(() =>
+				{
+					scrollView.ContentOffset = new CGPoint(0, 500);
+				});
+
+				refreshView.IsRefreshing = true;
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.SetNeedsLayout();
+					await Task.Delay(500);
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.InRange((double)scrollView.ContentOffset.Y, 500 - (double)refreshView.RefreshControl.Frame.Height - 1, 500);
+
+					refreshView.IsRefreshing = false;
+					await AssertHelpers.AssertEventually(
+						() => Math.Abs(scrollView.ContentOffset.Y - 500) < 1,
+						timeout: 2000,
+						message: $"ContentOffset.Y was {scrollView.ContentOffset.Y} after the refresh ended");
+				});
+			});
+		}
+
+		[Fact]
+		public async Task RefreshIndicatorAnimatesAfterBeingReattachedToAWindow()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.IsRefreshing = true;
+					await Task.Delay(500);
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.True(CountAnimations(refreshView.RefreshControl) > 0);
+				});
+
+				// UIKit stops the spinner animation while the view is out of a window
+				await refreshView.AttachAndRun(async () =>
+				{
+					await AssertHelpers.AssertEventually(
+						() => CountAnimations(refreshView.RefreshControl) > 0,
+						timeout: 2000,
+						message: "The refresh indicator was not animating after the view returned to a window");
+
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.True(refreshView.IsRefreshing);
+				});
+			});
+		}
+
+		static int CountAnimations(UIView view)
+		{
+			var count = view.Layer.AnimationKeys?.Length ?? 0;
+
+			foreach (var subview in view.Subviews)
+				count += CountAnimations(subview);
+
+			return count;
+		}
+
+		[Fact]
+		public async Task PendingRefreshCancelledBeforeBeingInAWindowDoesNotStart()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+				refreshView.IsRefreshing = false;
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.SetNeedsLayout();
+					await Task.Delay(500);
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal(0, (double)scrollView.ContentOffset.Y);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task PendingRefreshStartsOnlyOnce()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await refreshView.AttachAndRun(async () =>
+				{
+					refreshView.SetNeedsLayout();
+					await Task.Delay(500);
+					Assert.True(refreshView.RefreshControl.Refreshing);
+
+					refreshView.RefreshControl.EndRefreshing();
+					refreshView.SetNeedsLayout();
+					refreshView.LayoutIfNeeded();
+					await Task.Delay(100);
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.True(refreshView.IsRefreshing);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task PendingRefreshStartsAfterTheLayoutPass()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var host = new UIView(new CGRect(0, 0, 300, 300));
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await host.AttachAndRun(async () =>
+				{
+					host.AddSubview(refreshView);
+					refreshView.LayoutIfNeeded();
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+
+					await AssertHelpers.AssertEventually(
+						() => refreshView.RefreshControl.Refreshing,
+						timeout: 2000,
+						message: "The pending refresh did not start after the layout pass");
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PendingRefreshWaitsForReattachmentWhenDetachedAfterLayout(bool endNativeRefresh)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const double scrollY = 500;
+				using var host = new UIView(new CGRect(0, 0, 300, 300));
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				static Task DrainMainQueueAsync()
+				{
+					var marker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => marker.SetResult());
+					return marker.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await host.AttachAndRun(async () =>
+				{
+					host.AddSubview(refreshView);
+					scrollView.ContentOffset = new CGPoint(0, scrollY);
+					Assert.NotNull(refreshView.Window);
+					refreshView.SetNeedsLayout();
+					refreshView.LayoutIfNeeded();
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal(scrollY, (double)scrollView.ContentOffset.Y);
+
+					// Detach on the same queue turn as layout, before the queued start can run.
+					refreshView.RemoveFromSuperview();
+					Assert.Null(refreshView.Window);
+					Assert.NotNull(refreshView.RefreshControl.Superview);
+					await DrainMainQueueAsync();
+
+					Assert.True(refreshView.IsRefreshing);
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal(scrollY, (double)scrollView.ContentOffset.Y);
+
+					host.AddSubview(refreshView);
+					refreshView.LayoutIfNeeded();
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					await DrainMainQueueAsync();
+
+					Assert.True(refreshView.RefreshControl.Refreshing);
+					Assert.InRange((double)scrollView.ContentOffset.Y, scrollY - (double)refreshView.RefreshControl.Frame.Height - 1, scrollY + 1);
+
+					if (endNativeRefresh)
+					{
+						// Keep the request set to detect a pending start that wasn't consumed.
+						refreshView.RefreshControl.EndRefreshing();
+						refreshView.SetNeedsLayout();
+						refreshView.LayoutIfNeeded();
+						await DrainMainQueueAsync();
+						Assert.True(refreshView.IsRefreshing);
+					}
+					else
+					{
+						refreshView.IsRefreshing = false;
+						await AssertHelpers.AssertEventually(
+							() => Math.Abs(scrollView.ContentOffset.Y - scrollY) < 1,
+							timeout: 2000,
+							message: $"ContentOffset.Y was {scrollView.ContentOffset.Y} after the refresh ended");
+					}
+					Assert.False(refreshView.RefreshControl.Refreshing);
+				});
+			});
+		}
+
+		[Fact]
+		public async Task PendingRefreshCancelledAfterTheLayoutPassDoesNotStart()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				using var host = new UIView(new CGRect(0, 0, 300, 300));
+				using var refreshView = new MauiRefreshView
+				{
+					Frame = new CGRect(0, 0, 300, 300)
+				};
+				using var scrollView = new UIScrollView(new CGRect(0, 0, 300, 300))
+				{
+					ContentSize = new CGSize(300, 1200)
+				};
+
+				refreshView.AddSubview(scrollView);
+				refreshView.UpdateIsRefreshEnabled(true);
+				refreshView.IsRefreshing = true;
+
+				await host.AttachAndRun(async () =>
+				{
+					host.AddSubview(refreshView);
+					refreshView.LayoutIfNeeded();
+					var offset = scrollView.ContentOffset.Y;
+
+					refreshView.IsRefreshing = false;
+					await Task.Delay(500);
+
+					Assert.False(refreshView.RefreshControl.Refreshing);
+					Assert.Equal((double)offset, (double)scrollView.ContentOffset.Y);
+				});
+			});
+		}
+#endif
+
 		[Fact]
 		public async Task DisablingRefreshPreservesNewAlwaysBounceVerticalValue()
 		{

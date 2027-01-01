@@ -8,40 +8,55 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
+/// <summary>
+/// An <see cref="XmlType"/> naming an exact CLR type (e.g. the x:Class), resolved by metadata name
+/// without the XAML <c>Extension</c>-suffix lookup, so <c>Foo</c> never resolves to <c>FooExtension</c>.
+/// </summary>
+sealed class ClrXmlType(string clrNamespace, string name)
+	: XmlType($"clr-namespace:{clrNamespace}", name, null)
+{
+	public string MetadataName { get; } = string.IsNullOrEmpty(clrNamespace) ? name : $"{clrNamespace}.{name}";
+}
+
 static class XmlTypeExtensions
 {
-	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context, IXmlLineInfo? lineInfo)
-		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, context.ProjectItem.AdditionalText.Path, lineInfo);
+	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context)
+		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache);
 
-	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, string? filePath = null, IXmlLineInfo? lineInfo = null)
+	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache)
 	{
 		if (TryResolveTypeSymbol(xmlType, reportDiagnostic, compilation, xmlnsCache, typeCache, out var symbol))
 			return symbol!;
 		if (reportDiagnostic is not null)
 		{
-			var location = filePath is not null && lineInfo?.HasLineInfo() == true
-				? LocationHelpers.LocationCreate(filePath, lineInfo, xmlType.Name)
-				: Location.None;
-			reportDiagnostic(Diagnostic.Create(Descriptors.TypeResolution, location, $"{xmlType.NamespaceUri}:{xmlType.Name}"));
+			//FIXME report location
+			reportDiagnostic(Diagnostic.Create(Descriptors.TypeResolution, null, $"{xmlType.NamespaceUri}:{xmlType.Name}"));
 			return null;
 		}
 		throw new Exception($"Unable to resolve {xmlType.NamespaceUri}:{xmlType.Name}");
 	}
 
 	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, SourceGenContext context, INode node)
-		=> GetTypeSymbol(nameAndPrefix, context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node, context.ProjectItem.AdditionalText.Path);
+		=> GetTypeSymbol(nameAndPrefix, context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache, node);
 
-	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, INode node, string? filePath = null)
-		=> GetTypeSymbol(nameAndPrefix, reportDiagnostic, compilation, xmlnsCache, typeCache, node.NamespaceResolver, (IXmlLineInfo)node, filePath);
+	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, INode node)
+		=> GetTypeSymbol(nameAndPrefix, reportDiagnostic, compilation, xmlnsCache, typeCache, node.NamespaceResolver, (IXmlLineInfo)node);
 
-	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, IXmlNamespaceResolver resolver, IXmlLineInfo lineInfo, string? filePath = null)
+	public static INamedTypeSymbol? GetTypeSymbol(this string nameAndPrefix, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, IXmlNamespaceResolver resolver, IXmlLineInfo lineInfo)
 	{
 		XmlType xmlType = TypeArgumentsParser.ParseSingle(nameAndPrefix, resolver, lineInfo);
-		return xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache, filePath, lineInfo);
+		return xmlType.GetTypeSymbol(reportDiagnostic, compilation, xmlnsCache, typeCache);
 	}
 
 	public static bool TryResolveTypeSymbol(this XmlType xmlType, Action<Diagnostic>? reportDiagnostic, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache, out INamedTypeSymbol? symbol)
 	{
+		// Checked before the cache: ClrXmlType equals a plain XmlType that may be cached as its Extension-suffixed type.
+		if (xmlType is ClrXmlType clrType)
+		{
+			symbol = compilation.GetTypeByMetadataName(clrType.MetadataName);
+			return symbol is not null;
+		}
+
 		if (typeCache.TryGetValue(xmlType, out symbol))
 			return true;
 
