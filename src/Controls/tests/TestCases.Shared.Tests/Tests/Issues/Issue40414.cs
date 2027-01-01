@@ -20,6 +20,8 @@ public class Issue40414 : _IssuesUITest
 
 		App.TapInShellFlyout("Flyout2Content");
 		App.WaitForElement("GroupedCollectionView");
+		// Leave only once an item has been realized, so returning exercises wrapper reuse.
+		App.WaitForElement("A");
 
 		App.TapInShellFlyout("Flyout1Content");
 		App.WaitForElement("Flyout1Label");

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -408,6 +409,407 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(((IElementHandler)sectionHandler).VirtualView);
 				return Task.CompletedTask;
 			});
+		}
+
+		[Fact]
+		public async Task CachedItemsDoNotRetainRemovedDisplayedTabAfterShellDisconnects()
+		{
+			SetupBuilder();
+
+			var (tab, items) = await RemoveDisplayedTabAndDisconnectShellAsync();
+
+			await AssertionExtensions.WaitForGC(tab);
+			GC.KeepAlive(items);
+		}
+
+		[Fact]
+		public async Task ShellTabContainersAreNotReusedByAnotherShell()
+		{
+			SetupBuilder();
+			var usedContainers = new List<WNavigationViewItem>();
+
+			for (int i = 0; i < 3; i++)
+			{
+				var firstPage = new ContentPage();
+				var secondPage = new ContentPage();
+				var second = new ShellContent { Content = secondPage };
+				var tab = new Tab { Items = { new ShellContent { Content = firstPage }, second } };
+				var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar { Items = { tab } }));
+
+				await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+				{
+					await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+					var navigationView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+					await AssertEventually(() => navigationView.TopNavMenuItemsHost?.TryGetElement(0) is WNavigationViewItem { IsLoaded: true });
+
+					var container = (WNavigationViewItem)navigationView.TopNavMenuItemsHost.TryGetElement(0);
+					Assert.DoesNotContain(container, usedContainers);
+					usedContainers.Add(container);
+
+					tab.CurrentItem = second;
+					await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				});
+			}
+		}
+
+		[Theory]
+		[InlineData(20)]
+		[InlineData(100)]
+		[InlineData(300)]
+		public async Task ClearingAndRecreatingShellElementsWithSubTabsDoesNotCrash(int delay)
+		{
+			SetupBuilder();
+			var model = new RecreateViewModel();
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.BindingContext = model;
+				PopulateRecreatedShell(shell);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertEventually(() => shell.CurrentPage?.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				model.Item3 = false;
+				shell.FlyoutIsPresented = true;
+				await Task.Delay(500);
+				shell.FlyoutIsPresented = false;
+
+				// The crash depends on timing, so one round isn't enough to catch it
+				for (int i = 0; i < 15; i++)
+				{
+					await RecreateAsync(shell);
+					await Task.Delay(delay);
+					await RecreateAsync(shell);
+					await AssertEventually(() => shell.CurrentPage?.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				}
+			});
+
+			static async Task RecreateAsync(Shell shell)
+			{
+				shell.Items[0].Items[0].Items.Clear();
+				await Task.Delay(10);
+				shell.Items[0].Items.Clear();
+				await Task.Delay(10);
+				shell.Items.Clear();
+				PopulateRecreatedShell(shell);
+			}
+		}
+
+		static void PopulateRecreatedShell(Shell shell)
+		{
+			var page1 = CreatePage("Item Title Page");
+			var item1 = AddPage(page1);
+			var page2 = CreatePage("Item 2");
+			var item2 = AddPage(page2);
+			var item3 = AddPage(CreatePage("Item 3"));
+			(item1.Title, item1.Route) = ("Item1 Flyout", "Item1");
+			(item2.Title, item2.Route) = ("Item2 Flyout", "Item2");
+			(item3.Title, item3.Route) = ("Item3 Flyout", "Item3");
+
+			foreach (var title in new[] { "Top Tab 1", "Top Tab 2" })
+			{
+				var content = new ShellContent { Title = title, Content = new ContentPage { Title = title, Content = new Label { Text = title } }, AutomationId = title };
+				shell.Items[0].Items[0].Items.Add(content);
+				content.Route = title;
+			}
+
+			page1.SetBinding(Microsoft.Maui.Controls.Page.IsVisibleProperty, "Item1");
+			page2.SetBinding(Microsoft.Maui.Controls.Page.IsVisibleProperty, "Item2");
+			item3.SetBinding(Shell.FlyoutItemIsVisibleProperty, "Item3");
+			shell.Items.Add(new MenuShellItem(new Microsoft.Maui.Controls.MenuItem { Text = "Hide Flyout" }));
+
+			static ContentPage CreatePage(string title)
+			{
+				var layout = new VerticalStackLayout();
+				for (int i = 0; i < 8; i++)
+					layout.Add(new Microsoft.Maui.Controls.Button { Text = $"{title} {i}" });
+				return new ContentPage { Title = title, Content = layout };
+			}
+
+			ShellItem AddPage(ContentPage page)
+			{
+				var item = new ShellItem { Title = page.Title };
+				var section = new ShellSection();
+				shell.Items.Add(item);
+				item.Items.Add(section);
+				section.Title = page.Title;
+				section.Items.Add(new ShellContent { ContentTemplate = new Microsoft.Maui.Controls.DataTemplate(() => page), Title = page.Title, Route = page.Title });
+				return item;
+			}
+		}
+
+		class RecreateViewModel : System.ComponentModel.INotifyPropertyChanged
+		{
+			bool _item3 = true;
+			public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+			public bool Item1 => true;
+			public bool Item2 => true;
+			public bool Item3
+			{
+				get => _item3;
+				set
+				{
+					_item3 = value;
+					PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Item3)));
+				}
+			}
+		}
+
+		[Fact]
+		public async Task ShellUsesTabItemTemplateOverriddenByApp()
+		{
+			const string templateKey = "TabBarNavigationViewMenuItem";
+			SetupBuilder();
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar { Items = { new ShellContent { Content = page } } }));
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var resources = UI.Xaml.Application.Current.Resources;
+				var template = (UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+					"<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><NavigationViewItem /></DataTemplate>");
+				resources[templateKey] = template;
+
+				try
+				{
+					await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+					{
+						await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+						var navigationView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+						Assert.Same(template, navigationView.MenuItemTemplate);
+					});
+				}
+				finally
+				{
+					resources.Remove(templateKey);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShellDisconnectCompletesRemovalOfPreviouslyDisplayedTabContent(bool reuseContents)
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var tabBar = new TabBar { Items = { tab } };
+			var pending = new TabBar();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				// The page can load before the native tab has applied its nested menu items.
+				await AssertEventually(() =>
+					tabBar.Handler?.PlatformView is MauiNavigationView { IsLoaded: true } navigationView &&
+					GetNavigationViewItems(navigationView).Any(item =>
+						item.IsLoaded && IsNavigationViewItemFor(item, tab) &&
+						item.MenuItemsSource is IEnumerable<NavigationViewItemViewModel> contents &&
+						contents.Any(content => content.Data == second)),
+					message: "The native tab did not load the second ShellContent.");
+
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				Assert.True(firstPage.IsPlatformEnabled);
+
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				Assert.Same(pending, shell.CurrentItem);
+				tab.Items.Clear();
+				Assert.True(tabBar.Items.Remove(tab));
+				Assert.Same(tab, first.Parent);
+				Assert.Same(tab, second.Parent);
+
+				var bindingContext = new object();
+				var destination = new Tab { BindingContext = bindingContext };
+				Shell destinationShell = null;
+				if (reuseContents)
+				{
+					var activeTab = new Tab { Items = { new ShellContent { Content = new ContentPage() } } };
+					var destinationBar = new TabBar { Items = { activeTab, destination } };
+					destinationShell = new Shell { Items = { destinationBar } };
+					destination.Items.Add(first);
+					destination.Items.Add(second);
+					Assert.Same(activeTab, destinationShell.CurrentItem.CurrentItem);
+					Assert.Same(bindingContext, first.BindingContext);
+					Assert.Same(bindingContext, second.BindingContext);
+				}
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.Null(secondPage.Handler);
+				Assert.True(firstPage.IsPlatformEnabled);
+				if (reuseContents)
+				{
+					Assert.Same(destination, first.Parent);
+					Assert.Same(destination, second.Parent);
+					Assert.Same(bindingContext, first.BindingContext);
+					Assert.Same(bindingContext, second.BindingContext);
+					GC.KeepAlive(destinationShell);
+				}
+				else
+				{
+					Assert.Null(first.Parent);
+					Assert.Null(second.Parent);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ShellDisconnectDoesNotDisconnectRehostedPage()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var content = new ShellContent { Content = page };
+			var tab = new Tab { Items = { content } };
+			var tabBar = new TabBar { Items = { tab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => page.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				var oldHandler = page.Handler;
+				var pending = new TabBar();
+				shell.Items.Add(pending);
+				shell.CurrentItem = pending;
+				tab.Items.Clear();
+				Assert.True(tabBar.Items.Remove(tab));
+				Assert.Same(tab, Assert.IsType<ShellSectionHandler>(tab.Handler).VirtualView);
+
+				var destination = new Tab { Items = { content } };
+				var newHandler = page.ToHandler(new MauiContext(handler.MauiContext.Services));
+				Assert.NotSame(oldHandler, newHandler);
+				try
+				{
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.Same(destination, content.Parent);
+					Assert.Same(newHandler, page.Handler);
+				}
+				finally
+				{
+					newHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SwitchingTabsCompletesDeferredRemovalFromPreviousTab()
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var nextPage = new ContentPage();
+			var nextTab = new Tab { Items = { new ShellContent { Content = nextPage } } };
+			var tabBar = new TabBar { Items = { tab, nextTab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				var secondHandler = secondPage.Handler;
+				Assert.True(tab.Items.Remove(first));
+				Assert.Same(tab, first.Parent);
+
+				tabBar.CurrentItem = nextTab;
+				await AssertEventually(() => nextPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+
+				Assert.Null(tab.Handler);
+				Assert.True(firstPage.IsPlatformEnabled);
+				Assert.Null(first.Parent);
+				Assert.Same(secondHandler, secondPage.Handler);
+				Assert.True(tabBar.Items.Remove(tab));
+			});
+		}
+
+		[Fact]
+		public async Task ShellDisconnectCompletesRemovalOfOffStackContentInDeclaredTab()
+		{
+			SetupBuilder();
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var first = new ShellContent { Content = firstPage };
+			var second = new ShellContent { Content = secondPage };
+			var tab = new Tab { Items = { first, second } };
+			var tabBar = new TabBar { Items = { tab } };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async handler =>
+			{
+				await AssertEventually(() => firstPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+				tab.CurrentItem = second;
+				await AssertEventually(() => secondPage.Handler?.PlatformView is WFrameworkElement { IsLoaded: true });
+
+				Assert.True(tab.Items.Remove(first));
+				Assert.Same(tab, first.Parent);
+				Assert.Same(tabBar, tab.Parent);
+				Assert.Same(second, tab.CurrentItem);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				Assert.True(firstPage.IsPlatformEnabled);
+				Assert.Null(first.Parent);
+			});
+		}
+
+		async Task<(WeakReference Tab, IList<ShellContent> Items)> RemoveDisplayedTabAndDisconnectShellAsync()
+		{
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.Items.Add(new TabBar
+				{
+					Items = { new Tab { Items = { new ShellContent { Content = new ContentPage() } } } }
+				});
+			});
+
+			(WeakReference Tab, IList<ShellContent> Items) result = default;
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, handler =>
+			{
+				result = RemoveDisplayedTabAndDisconnectShell(handler, shell);
+				return Task.CompletedTask;
+			});
+			return result;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference Tab, IList<ShellContent> Items) RemoveDisplayedTabAndDisconnectShell(ShellHandler handler, Shell shell)
+		{
+			var tabBar = Assert.IsType<TabBar>(shell.CurrentItem);
+			var tab = Assert.IsType<Tab>(tabBar.CurrentItem);
+			var items = tab.Items;
+			var content = Assert.Single(items);
+			var page = Assert.IsType<ContentPage>(content.Content);
+			var sectionHandler = Assert.IsType<ShellSectionHandler>(tab.Handler);
+
+			var pending = new TabBar();
+			shell.Items.Add(pending);
+			shell.CurrentItem = pending;
+			Assert.Same(pending, shell.CurrentItem);
+			items.Clear();
+			Assert.Empty(items);
+			Assert.True(tabBar.Items.Remove(tab));
+			Assert.Null(tab.Parent);
+			Assert.Null(tabBar.CurrentItem);
+			Assert.Same(tab, ((IElementHandler)sectionHandler).VirtualView);
+			Assert.NotNull(page.Handler);
+			Assert.Same(tab, content.Parent);
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			Assert.Null(((IElementHandler)sectionHandler).VirtualView);
+			Assert.Null(page.Handler);
+			Assert.Null(content.Parent);
+			return (new WeakReference(tab), items);
 		}
 
 		[Fact]

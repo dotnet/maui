@@ -13,6 +13,15 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ToolbarTests
 	{
+		[Fact]
+		public Task SecondaryActionAcceptsNullTitle() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var item = new ToolbarItem { Order = ToolbarItemOrder.Secondary };
+				using var action = ToolbarItemExtensions.CreateSecondaryPlatformAction(item);
+				Assert.Equal(string.Empty, action.Title);
+			});
+
 		[Theory(DisplayName = "Navigation and Shell Toolbar Items Use Platform Metadata")]
 		[InlineData(false)]
 		[InlineData(true)]

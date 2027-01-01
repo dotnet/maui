@@ -95,21 +95,20 @@ namespace Microsoft.Maui.Graphics.Text
 
 		public static void Optimize(this List<IAttributedTextRun> runs, int textLength)
 		{
-			runs.RemoveAll(static run => run.Length == 0);
+			runs.RemoveAll(static run => run.Length <= 0);
 
 			// Loop through the runs and make sure that they don't extend beyond the bounds of the text.
 			for (int i = 0; i < runs.Count; i++)
 			{
 				var run = runs[i];
-				var end = run.GetEnd();
+				var end = (long)run.Start + run.Length;
 
 				if (run.Start < 0 || end > textLength)
 				{
 					var start = Math.Max(run.Start, 0);
-					var maxLength = textLength - start;
-					var length = Math.Min(run.Length, maxLength);
-					if (length > 0)
-						runs[i] = new AttributedTextRun(start, length, run.Attributes);
+					var clippedEnd = Math.Min(end, textLength);
+					if (clippedEnd > start)
+						runs[i] = new AttributedTextRun(start, (int)clippedEnd - start, run.Attributes);
 					else
 						runs.RemoveAt(i--);
 				}

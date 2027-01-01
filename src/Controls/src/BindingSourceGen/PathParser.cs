@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -275,7 +276,23 @@ internal class PathParser
 				&& !IsWithinFileLocalType(enumType)
 				? $"({enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal})"
 				: null;
-			indexValue = new EnumIndex(enumExpression, indexValue);
+			string? notificationName = null;
+			if (enumExpression is null)
+			{
+				var enumMember = _context.SemanticModel.GetSymbolInfo(indexExpression).Symbol as IFieldSymbol;
+				if (enumMember is not { HasConstantValue: true } ||
+					!SymbolEqualityComparer.Default.Equals(enumMember.ContainingType, enumType))
+				{
+					var argument = _context.SemanticModel.GetOperation(argumentList[0]) as IArgumentOperation;
+					var convertedConstant = argument?.Value.ConstantValue ?? default;
+					var enumConstant = convertedConstant.HasValue ? convertedConstant.Value : indexValue;
+					enumMember = enumType.GetMembers().OfType<IFieldSymbol>()
+						.FirstOrDefault(field => field.HasConstantValue && Equals(field.ConstantValue, enumConstant));
+				}
+				notificationName = enumMember?.Name;
+			}
+
+			indexValue = new EnumIndex(enumExpression, indexValue) { NotificationName = notificationName };
 		}
 
 		var name = elementAccessSymbol.GetIndexerName();

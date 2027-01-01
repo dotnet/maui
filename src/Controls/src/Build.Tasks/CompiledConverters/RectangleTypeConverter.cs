@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using Microsoft.Maui.Controls.Build.Tasks;
 using Microsoft.Maui.Controls.Xaml;
 using Microsoft.Maui.Graphics;
@@ -14,18 +13,10 @@ namespace Microsoft.Maui.Controls.XamlC
 		{
 			var module = context.Body.Method.Module;
 
-			if (string.IsNullOrEmpty(value))
-				throw new BuildException(BuildExceptionCode.Conversion, node, null, value, typeof(Rect));
-			double x, y, w, h;
-			var xywh = value.Split(',');
-			if (xywh.Length != 4 ||
-				!double.TryParse(xywh[0], NumberStyles.Number, CultureInfo.InvariantCulture, out x) ||
-				!double.TryParse(xywh[1], NumberStyles.Number, CultureInfo.InvariantCulture, out y) ||
-				!double.TryParse(xywh[2], NumberStyles.Number, CultureInfo.InvariantCulture, out w) ||
-				!double.TryParse(xywh[3], NumberStyles.Number, CultureInfo.InvariantCulture, out h))
+			if (!Rect.TryParse(value, out var rect))
 				throw new BuildException(BuildExceptionCode.Conversion, node, null, value, typeof(Rect));
 
-			return GenerateIL(context, x, y, w, h, module);
+			return GenerateIL(context, rect.X, rect.Y, rect.Width, rect.Height, module);
 		}
 
 		IEnumerable<Instruction> GenerateIL(ILContext context, double x, double y, double w, double h, ModuleDefinition module)

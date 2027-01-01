@@ -37,6 +37,7 @@
 		/// </summary>
 		/// <param name="gradientStops">The color stops for the gradient.</param>
 		public RadialGradientPaint(PaintGradientStop[] gradientStops)
+			: this()
 		{
 			GradientStops = gradientStops;
 		}

@@ -340,18 +340,21 @@ namespace Microsoft.Maui.Controls
 
 		internal void PreserveUnboundTemplateRoot(View root)
 		{
-			if (_templatedItemViews is null)
-				return;
+			if (_templatedItemViews is not null)
+				PreserveUnboundRoot(root, ref _unboundTemplateRoots);
+		}
 
-			PreserveForDescendants(root, root);
+		internal static void PreserveUnboundRoot(View root, ref ConditionalWeakTable<IVisualTreeElement, View> unboundRoots)
+		{
+			PreserveForDescendants(root, root, ref unboundRoots);
 
-			void PreserveForDescendants(IVisualTreeElement element, View root)
+			static void PreserveForDescendants(IVisualTreeElement element, View root, ref ConditionalWeakTable<IVisualTreeElement, View> unboundRoots)
 			{
 				var children = element.GetVisualChildren();
 				for (var i = 0; i < children.Count; i++)
 				{
 					var child = children[i];
-					var roots = _unboundTemplateRoots ??= new();
+					var roots = unboundRoots ??= new();
 					// A surviving descendant must keep its detached root reachable, but
 					// a template tree with no surviving members should still be collectible.
 					if (!roots.TryGetValue(child, out var previousRoot) || !ReferenceEquals(previousRoot, root))
@@ -360,7 +363,7 @@ namespace Microsoft.Maui.Controls
 						roots.Add(child, root);
 					}
 
-					PreserveForDescendants(child, root);
+					PreserveForDescendants(child, root, ref unboundRoots);
 				}
 			}
 		}

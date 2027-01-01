@@ -204,6 +204,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ShadowWithNullColorClearsExistingShadow()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var wrapper = new WrapperView(MauiContext.Context);
+				var child = new AView(MauiContext.Context);
+				wrapper.AddView(child);
+				wrapper.Shadow = new ShadowStub { Paint = new SolidPaint(Colors.Black), Opacity = 1 };
+
+				Assert.True(wrapper.ShouldInvalidateShadow(child, child));
+
+				wrapper.Shadow = new ShadowStub { Paint = new SolidPaint(), Opacity = 1 };
+
+				Assert.False(wrapper.ShouldInvalidateShadow(child, child));
+			});
+		}
+
+		[Fact]
 		public async Task OpacityChangesOnShadowedWrapperInvalidateWithoutCreatingGlobalReferences()
 		{
 			await InvokeOnMainThreadAsync(async () =>

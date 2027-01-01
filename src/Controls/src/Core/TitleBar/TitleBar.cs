@@ -390,12 +390,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void Cleanup()
 		{
-			PropertyChanged -= TitleBar_PropertyChanged;
-
-#if MACCATALYST
-			SizeChanged -= OnSizeChanged;
-#endif
-
+			// The same title bar can be reattached. Only detach listeners on the old window.
 			if (Window is not null)
 			{
 				Window.Activated -= Window_Activated;

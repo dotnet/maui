@@ -291,7 +291,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
+					colors[i] = vStops[i].Color.ToColor();
 					stops[i] = vStops[i].Offset;
 				}
 
@@ -321,7 +321,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
+					colors[i] = vStops[i].Color.ToColor();
 					stops[i] = vStops[i].Offset;
 				}
 
@@ -685,6 +685,7 @@ namespace Microsoft.Maui.Graphics.Skia
 			if (string.IsNullOrEmpty(value))
 				return;
 
+			CurrentState.FontPaint.Color = (CurrentState.FontColor ?? Colors.Black).AsSKColorMultiplyAlpha(CurrentState.Alpha);
 			if (horizAlignment == HorizontalAlignment.Left)
 			{
 				_canvas.DrawText(value, x, y, SKTextAlign.Left, CurrentState.FontFont, CurrentState.FontPaint);
@@ -721,6 +722,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 			var rect = new RectF(x, y, width, height);
 
+			CurrentState.FontPaint.Color = (CurrentState.FontColor ?? Colors.Black).AsSKColorMultiplyAlpha(CurrentState.Alpha);
 			var attributes = new StandardTextAttributes()
 			{
 				FontSize = CurrentState.FontFont.Size,

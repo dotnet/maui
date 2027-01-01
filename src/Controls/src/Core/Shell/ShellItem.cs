@@ -141,17 +141,34 @@ namespace Microsoft.Maui.Controls
 				var shellContent = CurrentItem?.CurrentItem;
 				Element currentPage = displayedPage;
 
-				// If TabBarIsVisible is set on ShellContent, then pass the ShellContent
-				if (shellContent is not null && shellContent.IsSet(Shell.TabBarIsVisibleProperty))
+				var property = Shell.TabBarIsVisibleProperty;
+				var pageSpecificity = displayedPage?.GetContext(property)?.Values.GetSpecificity();
+				var pageOverrides = HasTabBarVisibilityOverride(pageSpecificity);
+				if (shellContent is not null && shellContent.IsSet(property) &&
+					(!pageOverrides || (shellContent.HasDeferredTabBarVisibility && displayedPage == ((IShellContentController)shellContent).Page)))
 				{
 					currentPage = shellContent;
 				}
+				else if (pageSpecificity == SetterSpecificity.ShellTabBarPropagation)
+				{
+					currentPage = displayedPage.Parent;
+				}
 
-				return shell.GetEffectiveValue<bool>(Shell.TabBarIsVisibleProperty, () => defaultShowTabs, null, currentPage);
+				return shell.GetEffectiveValue<bool>(property, () => defaultShowTabs, null, currentPage);
 			}
 		}
 
 		#endregion IShellItemController
+
+		internal static bool HasTabBarVisibilityOverride(SetterSpecificity? specificity) =>
+			specificity.HasValue && specificity.Value != SetterSpecificity.DefaultValue &&
+			specificity.Value != SetterSpecificity.ShellTabBarPropagation;
+
+		internal void RefreshTabBarVisibility()
+		{
+			Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+			OnPropertyChanged(nameof(IShellItemController.ShowTabs));
+		}
 
 		#region IPropertyPropagationController
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
@@ -298,9 +315,14 @@ namespace Microsoft.Maui.Controls
 			if (CurrentItem == child)
 			{
 				if (ShellItemController.GetItems().Count == 0)
-					ClearValue(CurrentItemProperty, specificity: SetterSpecificity.FromHandler);
+				{
+					// This also drops the value set by the handler
+					ClearValue(CurrentItemProperty);
+				}
 				else
+				{
 					SetValueFromRenderer(CurrentItemProperty, ShellItemController.GetItems()[0]);
+				}
 			}
 		}
 

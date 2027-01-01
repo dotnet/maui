@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
@@ -1367,6 +1368,52 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(nestedItem.IsExpanded);
 				Assert.Equal(shell.CurrentItem.Items[0], shell.CurrentItem.CurrentItem);
 			});
+		}
+
+		[Fact(DisplayName = "Tab Bar Can Overflow After Its Template Is Applied Again And The Old One Is Collected")]
+		public async Task TabBarCanOverflowAfterItsTemplateIsAppliedAgainAndTheOldOneIsCollected()
+		{
+			var lastTab = new Tab() { Title = "Last", Items = { new ShellContent() { Content = new ContentPage() } } };
+
+			await RunTabBarOverflowMenuTest(lastTab, async (shell, navView, overflowButton) =>
+			{
+				var tabCount = shell.CurrentItem.Items.Count;
+
+				for (int i = 0; i < 5; i++)
+				{
+					navView.Width = 2000;
+					await AssertEventually(() => navView.TopNavMenuItemsHost.ItemsSourceView.Count == tabCount, message: "The wide tab bar does not show all tabs");
+
+					ApplyTemplateAgain(navView);
+					navView.UpdateLayout();
+					await AssertEventually(() => navView.TopNavMenuItemsHost.ItemsSourceView?.Count == tabCount && navView.TopNavMenuItemsHost.TryGetElement(tabCount - 1) is not null, message: "The new tab bar does not show all tabs");
+
+					// Move tabs to the overflow menu right after the collection, before XAML can release the old repeaters
+					GC.Collect();
+					navView.Width = 400;
+					navView.UpdateLayout();
+
+					await AssertEventually(() => navView.TopNavMenuItemsHost.ItemsSourceView.Count < tabCount, message: "The narrow tab bar does not overflow");
+				}
+			});
+		}
+
+		// Not inlined, so that the async test doesn't keep the old repeaters alive
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static void ApplyTemplateAgain(MauiNavigationView navView)
+		{
+			var oldHost = navView.TopNavMenuItemsHost;
+			var oldOverflowHost = navView.TopNavMenuItemsOverflowHost;
+
+			var template = navView.Template;
+			navView.Template = null;
+			navView.Template = template;
+			navView.ApplyTemplate();
+
+			Assert.NotSame(oldHost, navView.TopNavMenuItemsHost);
+			Assert.NotSame(oldOverflowHost, navView.TopNavMenuItemsOverflowHost);
+			Assert.Null(oldHost.ItemsSource);
+			Assert.Null(oldOverflowHost.ItemsSource);
 		}
 
 		// Tabs with one ShellContent each and then lastTab, in a tab bar narrow enough

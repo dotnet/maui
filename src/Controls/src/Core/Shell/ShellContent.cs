@@ -212,6 +212,8 @@ namespace Microsoft.Maui.Controls
 				Navigation?.ModalStack?.Count == 0
 			);
 
+		internal bool HasDeferredTabBarVisibility { get; set; }
+
 		bool IsSelectedContent =>
 			Parent is ShellSection shellSection &&
 			shellSection.IsVisibleSection &&
@@ -791,7 +793,7 @@ namespace Microsoft.Maui.Controls
 								}
 								else
 								{
-									var culture = query.IsShellContentParameter(attrib.QueryId)
+									var culture = query.IsShellContentParameter(attrib.QueryId) || query.IsInvariantPathParameter(attrib.QueryId, value)
 										? global::System.Globalization.CultureInfo.InvariantCulture
 										: global::System.Globalization.CultureInfo.CurrentCulture;
 									var castValue = Convert.ChangeType(value, targetType, culture);

@@ -610,6 +610,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				templatedItemViewHolder.Recycle(ItemsView);
 			}
+			else if (holder is RebindableFooterViewHolder footerViewHolder)
+			{
+				footerViewHolder.Recycle(ItemsView);
+			}
 
 			base.OnViewRecycled(holder);
 		}

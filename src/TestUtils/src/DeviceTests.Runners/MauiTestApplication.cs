@@ -105,8 +105,9 @@ class MauiTestApplication : Application
 	}
 
 #if WINDOWS
-	const uint GdiObjectSnapshotThreshold = 8000;
+	const uint GdiObjectReportThreshold = 8000;
 	static int _windowsDumpStarted;
+	static int _windowsResourcePressureReported;
 	static string? _windowsResourceDumpDirectory;
 
 	/// <summary>
@@ -125,7 +126,7 @@ class MauiTestApplication : Application
 	internal static void ConfigureWindowsResourceDiagnostics(string directory)
 	{
 		Volatile.Write(ref _windowsResourceDumpDirectory, directory);
-		Console.WriteLine($"Native resource diagnostics: process={Environment.ProcessId}, GDI snapshot threshold={GdiObjectSnapshotThreshold}.");
+		Console.WriteLine($"Native resource diagnostics: process={Environment.ProcessId}, GDI report threshold={GdiObjectReportThreshold}.");
 	}
 
 	internal static void CaptureWindowsTestFailureDump(string testName)
@@ -138,10 +139,13 @@ class MauiTestApplication : Application
 		WriteWindowsProcessDump(directory);
 	}
 
-	internal static void CaptureWindowsResourcePressureDump()
+	/// <summary>
+	/// Logs once when the process holds many GDI objects. This only logs: a self-dump suspends every other
+	/// thread, so it can deadlock a healthy run, and the frozen process cannot time the capture out.
+	/// </summary>
+	internal static void ReportWindowsResourcePressure()
 	{
-		var directory = Volatile.Read(ref _windowsResourceDumpDirectory);
-		if (directory is null || Volatile.Read(ref _windowsDumpStarted) != 0)
+		if (Volatile.Read(ref _windowsResourceDumpDirectory) is null || Volatile.Read(ref _windowsResourcePressureReported) != 0)
 			return;
 
 		try
@@ -151,15 +155,12 @@ class MauiTestApplication : Application
 			var error = Marshal.GetLastPInvokeError();
 			if (gdiObjects == 0 && error != 0)
 				throw new Win32Exception(error);
-			if (gdiObjects >= GdiObjectSnapshotThreshold)
-			{
-				Console.Error.WriteLine($"Native resource pressure: process={process.Id}, GDI objects={gdiObjects}. Capturing an owned-process snapshot.");
-				WriteWindowsProcessDump(directory);
-			}
+			if (gdiObjects >= GdiObjectReportThreshold && Interlocked.Exchange(ref _windowsResourcePressureReported, 1) == 0)
+				Console.Error.WriteLine($"Native resource pressure: process={process.Id}, GDI objects={gdiObjects}.");
 		}
 		catch (Win32Exception exception)
 		{
-			Volatile.Write(ref _windowsResourceDumpDirectory, null);
+			Volatile.Write(ref _windowsResourcePressureReported, 1);
 			Console.Error.WriteLine($"Could not inspect native GDI resource usage: {exception}");
 		}
 	}

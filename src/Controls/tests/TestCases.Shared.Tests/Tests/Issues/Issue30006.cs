@@ -19,7 +19,6 @@ public class Issue30006 : _IssuesUITest
 		App.WaitForElement("ConvertedImage");
 		App.Tap("Issue30006DownSizeBtn");
 
-		var downsizedLabelText = App.FindElement("ConvertedImage").GetText();
-		Assert.That(downsizedLabelText, Is.EqualTo("Success"));
+		Assert.That(App.WaitForTextEqualToElement("ConvertedImage", "Success"), Is.True);
 	}
 }

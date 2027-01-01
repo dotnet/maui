@@ -218,7 +218,8 @@ namespace Microsoft.Maui.Controls
 				string paramConstraint = null;
 				bool optionalFromConstraint = false;
 				var cIdx = inner.IndexOf(":", StringComparison.Ordinal);
-				if (cIdx >= 0)
+				var defaultIdx = inner.IndexOf("=", StringComparison.Ordinal);
+				if (cIdx >= 0 && (defaultIdx < 0 || cIdx < defaultIdx))
 				{
 					var constraintAndRest = inner.Substring(cIdx + 1);
 					inner = inner.Substring(0, cIdx);
@@ -331,9 +332,11 @@ namespace Microsoft.Maui.Controls
 			switch (constraint)
 			{
 				case "int":
-					return int.TryParse(value, out _);
+					return int.TryParse(value, System.Globalization.NumberStyles.Integer,
+						System.Globalization.CultureInfo.InvariantCulture, out _);
 				case "long":
-					return long.TryParse(value, out _);
+					return long.TryParse(value, System.Globalization.NumberStyles.Integer,
+						System.Globalization.CultureInfo.InvariantCulture, out _);
 				case "double":
 					return double.TryParse(value, System.Globalization.NumberStyles.Any,
 						System.Globalization.CultureInfo.InvariantCulture, out _);

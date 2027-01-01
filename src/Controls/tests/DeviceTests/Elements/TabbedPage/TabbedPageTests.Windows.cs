@@ -206,6 +206,103 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "Issue 42447 - ItemsSource Tabs Display Content After Native Selection")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ItemsSourceTabsDisplayContentAfterNativeSelection(bool replaceItemsSource, bool cancelFirstNavigation)
+		{
+			SetupBuilder();
+
+			var items = new[] { "One", "Two", "Three" };
+			var tabbedPage = new TabbedPage
+			{
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					var page = new ContentPage { Content = label };
+					page.SetBinding(Page.TitleProperty, ".");
+					return page;
+				}),
+				ItemsSource = items
+			};
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, handler =>
+			{
+				var navView = GetMauiNavigationView(handler.MauiContext);
+				var frame = Assert.IsType<WFrame>(handler.PlatformView);
+
+				AssertCurrentPageContent(0);
+
+				if (replaceItemsSource)
+				{
+					var originalPage = tabbedPage.CurrentPage;
+					items = new[] { "Four", "Five", "Six" };
+					tabbedPage.ItemsSource = items;
+
+					Assert.NotSame(originalPage, tabbedPage.CurrentPage);
+					AssertCurrentPageContent(0);
+				}
+
+				var navigationItems = ((IEnumerable<NavigationViewItemViewModel>)navView.MenuItemsSource).ToList();
+				if (cancelFirstNavigation)
+				{
+					var retainedPage = Assert.IsType<WPage>(frame.Content);
+					var retainedPresenter = Assert.IsType<WContentPresenter>(retainedPage.Content);
+					var navigationCancelled = false;
+					void CancelNavigation(object sender, UI.Xaml.Navigation.NavigatingCancelEventArgs args)
+					{
+						args.Cancel = true;
+						navigationCancelled = true;
+					}
+
+					frame.Navigating += CancelNavigation;
+					try
+					{
+						navView.SelectedItem = navigationItems[1];
+					}
+					finally
+					{
+						frame.Navigating -= CancelNavigation;
+					}
+
+					Assert.True(navigationCancelled);
+					Assert.Same(retainedPage, frame.Content);
+					Assert.Same(retainedPresenter, retainedPage.Content);
+					AssertCurrentPageContent(1);
+				}
+
+				foreach (var index in new[] { 2, 1, 0, 2, 1, 0 })
+				{
+					var oldPage = Assert.IsType<WPage>(frame.Content);
+					var oldPresenter = Assert.IsType<WContentPresenter>(oldPage.Content);
+
+					// Select through WinUI so CurrentPage is updated by the native selection callback.
+					navView.SelectedItem = navigationItems[index];
+
+					AssertCurrentPageContent(index);
+					Assert.NotSame(oldPage, frame.Content);
+					Assert.Null(oldPresenter.Content);
+				}
+
+				return Task.CompletedTask;
+
+				void AssertCurrentPageContent(int index)
+				{
+					var expectedPage = tabbedPage.Children[index];
+					Assert.Same(expectedPage, tabbedPage.CurrentPage);
+					Assert.Equal(items[index], tabbedPage.SelectedItem);
+
+					var platformPage = Assert.IsType<WPage>(frame.Content);
+					var presenter = Assert.IsType<WContentPresenter>(platformPage.Content);
+					Assert.NotNull(expectedPage.Handler);
+					Assert.Same(expectedPage.ToPlatform(handler.MauiContext), presenter.Content);
+				}
+			});
+		}
+
 		MauiNavigationView GetMauiNavigationView(TabbedPage tabbedPage)
 		{
 			return (tabbedPage.Handler as IPlatformViewHandler)
