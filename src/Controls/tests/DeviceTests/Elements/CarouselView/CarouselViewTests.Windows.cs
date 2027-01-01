@@ -298,6 +298,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task AnimatedPositionChangeAcrossSeveralItemsSettlesOnTarget()
+		{
+			SetupBuilder();
+			string[] items = ["First Item", "Middle Item", "Last Item"];
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				// Stopping short depends on timing, so one round isn't enough to catch it.
+				for (int i = 0; i < 10; i++)
+				{
+					foreach (var target in new[] { items.Length - 1, 0 })
+					{
+						await WaitForSettleAsync(scrollViewer, () => carouselView.Position = target);
+						await WaitForCenteredPositionAsync(handler, scrollViewer, target);
+						Assert.Equal(target, carouselView.Position);
+						Assert.Equal(items[target], carouselView.CurrentItem);
+					}
+				}
+			});
+		}
+
+		[Fact]
 		public async Task LoopedPhysicalPositionMapsWithoutProgrammaticFeedback()
 		{
 			SetupBuilder();
