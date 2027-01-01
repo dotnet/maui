@@ -425,7 +425,21 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void ClearCookiesForCurrentSource()
 	{
-		Cookies = new CookieContainer();
+		var uri = Source switch
+		{
+			UrlWebViewSource urlSource when Uri.TryCreate(urlSource.Url, UriKind.Absolute, out var url) => url,
+			HtmlWebViewSource => new Uri("https://localhost"),
+			_ => null,
+		};
+		if (Cookies is not { } container || uri is null)
+			return;
+
+		foreach (Cookie cookie in container.GetCookies(uri))
+			cookie.Expired = true;
+
+		// CookieContainer.Count includes expired cookies until they are pruned by a lookup.
+		container.GetCookies(uri);
+		OnPropertyChanged(nameof(CookiesDisplay));
 	}
 	private string GetCookieDomain()
 	{
