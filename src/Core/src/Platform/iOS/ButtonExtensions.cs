@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using UIKit;
@@ -10,87 +9,41 @@ namespace Microsoft.Maui.Platform
 	{
 		public const double AlmostZero = 0.00001;
 
-		static readonly ConditionalWeakTable<UIButton, StrongBox<ButtonCornerMaskExtensions.NativeBorder>> s_nativeBorders = new();
-
-		// Capture before the first mapped stroke or mask overwrites the layer, not when switching to a mask later.
-		static ButtonCornerMaskExtensions.NativeBorder GetOrCaptureNativeBorder(this UIButton button) =>
-			s_nativeBorders.GetValue(button, static view => new(new(view.Layer.BorderWidth, view.Layer.BorderColor))).Value;
-
-		internal static void UpdateCornerMask(this UIButton button, IButtonStroke stroke) =>
-			button.UpdateCornerMask(stroke, default, button.GetOrCaptureNativeBorder());
-
 		public static void UpdateStrokeColor(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
-			// Differing corner radii draw the stroke through a mask layer instead of the layer border.
-			if (platformButton.UpdateCornerMaskStroke(buttonStroke))
-				return;
-
 			if (buttonStroke.StrokeColor is not null)
-			{
-				platformButton.GetOrCaptureNativeBorder();
 				platformButton.Layer.BorderColor = buttonStroke.StrokeColor.ToCGColor();
-			}
 		}
 
 		public static void UpdateStrokeThickness(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
-			if (platformButton.UpdateCornerMaskStroke(buttonStroke))
-				return;
-
 			if (buttonStroke.StrokeThickness >= 0)
-			{
-				platformButton.GetOrCaptureNativeBorder();
 				platformButton.Layer.BorderWidth = (float)buttonStroke.StrokeThickness;
-			}
 		}
 
 		public static void UpdateCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
 		{
-			if (platformButton.UpdateUniformCornerRadius(buttonStroke))
-				platformButton.Layer.CornerRadius = (nfloat)buttonStroke.CornerRadius.TopLeft;
+			if (buttonStroke.CornerRadius >= 0)
+				platformButton.Layer.CornerRadius = buttonStroke.CornerRadius;
 		}
 
-		/// <summary>
-		/// Updates the corner radius and reports whether the button switched between a single layer radius
-		/// and a corner mask, which changes how a framework gradient background must be shaped.
-		/// </summary>
-		internal static bool UpdateCornerRadiusAndDetectMaskChange(this UIButton platformButton, IButtonStroke buttonStroke)
+		public static void UpdateText(this UIButton platformButton, IText button)
 		{
-			var hadMask = platformButton.HasCornerMask();
-			platformButton.UpdateCornerRadius(buttonStroke);
-			return hadMask != platformButton.HasCornerMask();
-		}
-
-		/// <summary>
-		/// Draws differing corner radii through a mask, or removes a mask that is no longer needed and
-		/// reapplies the stroke to the layer border.
-		/// </summary>
-		/// <returns>
-		/// <see langword="true"/> when the corners are uniform and set, so the caller should apply
-		/// <see cref="CornerRadius.TopLeft"/> to the layer as the single radius.
-		/// </returns>
-		internal static bool UpdateUniformCornerRadius(this UIButton platformButton, IButtonStroke buttonStroke)
-		{
-			var hadMask = platformButton.HasCornerMask();
-			if (!buttonStroke.CornerRadius.IsUniformOrPlatformDefault())
-			{
-				platformButton.UpdateCornerMask(buttonStroke);
-				return false;
-			}
-
-			if (hadMask)
-			{
-				platformButton.RemoveCornerMask();
-				// Removing the mask restored the native defaults; reapply any explicit stroke.
-				platformButton.UpdateStrokeColor(buttonStroke);
-				platformButton.UpdateStrokeThickness(buttonStroke);
-			}
-
-			return buttonStroke.CornerRadius.TopLeft >= 0;
-		}
-
-		public static void UpdateText(this UIButton platformButton, IText button) =>
 			platformButton.SetTitle(button.Text, UIControlState.Normal);
+			platformButton.ApplyPendingConfigurationUpdate();
+		}
+
+		/// <summary>
+		/// Applies pending title changes to the <see cref="UIButtonConfiguration"/> immediately.
+		/// </summary>
+		/// <remarks>
+		/// Buttons with a configuration defer title updates until the next layout pass, so the button would otherwise be measured with stale content.
+		/// </remarks>
+		internal static void ApplyPendingConfigurationUpdate(this UIButton platformButton)
+		{
+			if (platformButton.Configuration is not null)
+				platformButton.UpdateConfiguration();
+		}
 
 		public static void UpdateTextColor(this UIButton platformButton, ITextStyle button)
 		{
@@ -184,19 +137,44 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateCharacterSpacing(this UIButton platformButton, ITextStyle textStyle)
 		{
-			var attributedText = platformButton?.TitleLabel.AttributedText?.WithCharacterSpacing(textStyle.CharacterSpacing);
+			// Buttons with a UIButtonConfiguration only populate the TitleLabel during layout, so build the text from the current title.
+			var title = platformButton?.CurrentTitle;
+			var attributedText = string.IsNullOrEmpty(title)
+				? null
+				: new NSAttributedString(title, new UIStringAttributes { Font = platformButton!.TitleLabel.Font }).WithCharacterSpacing(textStyle.CharacterSpacing);
 			if (textStyle.TextColor != null)
 				attributedText = attributedText?.WithTextColor(textStyle.TextColor);
 
 			platformButton?.SetAttributedTitle(attributedText, UIControlState.Normal);
+			platformButton?.ApplyPendingConfigurationUpdate();
 		}
 
 		public static void UpdateFont(this UIButton platformButton, ITextStyle textStyle, IFontManager fontManager)
 		{
 			platformButton.TitleLabel.UpdateFont(textStyle, fontManager, UIFont.ButtonFontSize);
+			var font = platformButton.TitleLabel.Font;
+
+			// Buttons with a UIButtonConfiguration ignore TitleLabel.Font, the font must be applied through the configuration.
+			platformButton.UpdateConfigurationFont(font);
 
 			// UIButton renders the attributed title (set by CharacterSpacing) instead of TitleLabel.Font
-			UpdateAttributedTitleFont(platformButton, platformButton.TitleLabel.Font);
+			UpdateAttributedTitleFont(platformButton, font);
+
+			platformButton.ApplyPendingConfigurationUpdate();
+		}
+
+		internal static void UpdateConfigurationFont(this UIButton platformButton, UIFont font)
+		{
+			if (platformButton.Configuration is not { } config)
+				return;
+
+			config.TitleTextAttributesTransformer = (attributes) =>
+			{
+				var updatedAttributes = new UIStringAttributes((NSMutableDictionary)attributes.MutableCopy()) { Font = font };
+				return updatedAttributes.Dictionary;
+			};
+
+			platformButton.Configuration = config;
 		}
 
 		public static void UpdatePadding(this UIButton platformButton, IButton button, Thickness? defaultPadding = null) =>
@@ -207,54 +185,78 @@ namespace Microsoft.Maui.Platform
 			if (padding.IsNaN)
 				padding = defaultPadding ?? Thickness.Zero;
 
-			// While a corner mask draws the border, the layer border is cleared but the stroke still needs room.
-			int additionalPadding = (int)platformButton.GetEffectiveBorderWidth();
+			int additionalPadding = (int)platformButton.Layer.BorderWidth;
 			padding = new Thickness(padding.Left + additionalPadding, padding.Top + additionalPadding, padding.Right + additionalPadding, padding.Bottom + additionalPadding);
 
-			// top and bottom insets reset to a "default" if they are exactly 0
-			// however, internally they are floor-ed, so there is no actual fractions
-			var top = padding.Top;
-			if (top == 0.0)
-				top = AlmostZero;
-			var bottom = padding.Bottom;
-			if (bottom == 0.0)
-				bottom = AlmostZero;
-
-			// The downside of using the ContentEdgeInsets is that in non-UIButtonConfiguration instances, it will truncate the title for buttons with images on top or bottom more than necessary.
-#pragma warning disable CA1416 // TODO: 'UIButton.ContentEdgeInsets' is unsupported on: 'ios' 15.0 and later.
-#pragma warning disable CA1422 // Validate platform compatibility
-			platformButton.ContentEdgeInsets = new UIEdgeInsets(
-				(float)top,
-				(float)padding.Left,
-				(float)bottom,
-				(float)padding.Right);
-#pragma warning restore CA1422 // Validate platform compatibility
-#pragma warning restore CA1416
+			platformButton.UpdateContentInsets(padding);
 		}
 
-		internal static void UpdateContentEdgeInsets(this UIButton platformButton, IButton button, Thickness? defaultPadding = null) =>
-			UpdateContentEdgeInsets(platformButton, button.Padding, defaultPadding);
+		/// <summary>
+		/// Gets the button's <see cref="UIButtonConfiguration"/>, or a new plain configuration if the button does not have one yet.
+		/// </summary>
+		/// <remarks>
+		/// <see cref="UIButton.Configuration"/> returns a copy, so changes must be assigned back to the button.
+		/// </remarks>
+		internal static UIButtonConfiguration GetOrCreateConfiguration(this UIButton platformButton) =>
+			platformButton.Configuration ?? CreateDefaultConfiguration();
 
-		internal static void UpdateContentEdgeInsets(this UIButton platformButton, Thickness padding, Thickness? defaultPadding = null)
+		internal static UIButtonConfiguration CreateDefaultConfiguration()
 		{
-			// top and bottom insets reset to a "default" if they are exactly 0
-			// however, internally they are floor-ed, so there is no actual fractions
-			var top = padding.Top;
-			if (top == 0.0)
-				top = AlmostZero;
-			var bottom = padding.Bottom;
-			if (bottom == 0.0)
-				bottom = AlmostZero;
+			var config = UIButtonConfiguration.PlainButtonConfiguration;
+#if MACCATALYST
+			// Mac optimized interfaces render buttons with the bordered style.
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Mac)
+				config = UIButtonConfiguration.BorderedButtonConfiguration;
+#endif
 
-#pragma warning disable CA1416 // TODO: 'UIButton.ContentEdgeInsets' is unsupported on: 'ios' 15.0 and later.
-#pragma warning disable CA1422 // Validate platform compatibility
-			platformButton.ContentEdgeInsets = new UIEdgeInsets(
-				(float)top,
-				(float)padding.Left,
-				(float)bottom,
-				(float)padding.Right);
-#pragma warning restore CA1422 // Validate platform compatibility
-#pragma warning restore CA1416
+			// Configuration titles wrap by default, keep the single line title of the legacy UIButton.
+			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
+				config.TitleLineBreakMode = UILineBreakMode.MiddleTruncation;
+
+			return config;
+		}
+
+		internal static void UpdateContentInsets(this UIButton platformButton, Thickness insets) =>
+			platformButton.UpdateContentLayout(insets, NSDirectionalRectEdge.Leading, 0);
+
+		/// <summary>
+		/// Updates the content insets and the image placement of the button using <see cref="UIButtonConfiguration"/>.
+		/// </summary>
+		/// <param name="platformButton">The platform button.</param>
+		/// <param name="insets">The absolute (left/top/right/bottom) insets around the button content.</param>
+		/// <param name="imagePlacement">The edge of the title that the image is placed against.</param>
+		/// <param name="imagePadding">The space between the image and the title.</param>
+		internal static void UpdateContentLayout(this UIButton platformButton, Thickness insets, NSDirectionalRectEdge imagePlacement, double imagePadding)
+		{
+			var layoutDirection = platformButton.EffectiveUserInterfaceLayoutDirection;
+			var isRightToLeft = layoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			if (platformButton is MauiImageButton imageButton)
+				imageButton.InsetsLayoutDirection = layoutDirection;
+
+			var contentInsets = new NSDirectionalEdgeInsets(
+				(nfloat)insets.Top,
+				(nfloat)(isRightToLeft ? insets.Right : insets.Left),
+				(nfloat)insets.Bottom,
+				(nfloat)(isRightToLeft ? insets.Left : insets.Right));
+
+			var current = platformButton.Configuration;
+			if (current is not null &&
+				current.ContentInsets.Top == contentInsets.Top &&
+				current.ContentInsets.Leading == contentInsets.Leading &&
+				current.ContentInsets.Bottom == contentInsets.Bottom &&
+				current.ContentInsets.Trailing == contentInsets.Trailing &&
+				current.ImagePlacement == imagePlacement &&
+				current.ImagePadding == (nfloat)imagePadding)
+			{
+				// Assigning the configuration triggers a new layout pass, so avoid redundant updates.
+				return;
+			}
+
+			var config = current ?? CreateDefaultConfiguration();
+			config.ContentInsets = contentInsets;
+			config.ImagePlacement = imagePlacement;
+			config.ImagePadding = (nfloat)imagePadding;
+			platformButton.Configuration = config;
 		}
 	}
 }
