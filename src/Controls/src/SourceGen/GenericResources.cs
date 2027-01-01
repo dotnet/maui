@@ -420,10 +420,10 @@ static class GenericResources
 		var isAppOutput = generic.IsAndroidApplication
 			|| compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication or OutputKind.WindowsRuntimeApplication;
 		var applications = isAppOutput ? FindApplicationTypes(compilation, cancellationToken) : [];
-		var isApplicationProject = applications.Count > 0;
+		var isApplicationProject = isAppOutput || ConfiguresLocalMauiApplication(compilation, cancellationToken);
 
 		string? disabledReason = null;
-		var enabled = generic.GenericResolutionEnabled && isApplicationProject && !generic.ParseFailed;
+		var enabled = generic.GenericResolutionEnabled && applications.Count > 0 && !generic.ParseFailed;
 
 		// Generic.xaml resources. A key defined more than once could resolve to any of its definitions, so it isn't typed.
 		var genericEntries = new List<(XamlResourceEntry Entry, string Path)>();
@@ -457,7 +457,7 @@ static class GenericResources
 			disabledReason = registrationError;
 		}
 
-		if (!genericClosureKnown && isApplicationProject)
+		if (!genericClosureKnown && applications.Count > 0)
 		{
 			enabled = false;
 			disabledReason ??= $"the generic resources include a resource dictionary that can't be analyzed at build time ('{unknownGeneric}')";
@@ -778,6 +778,40 @@ static class GenericResources
 		{
 			return null; // CollectClosure reports the unresolved dictionary.
 		}
+	}
+
+	// In a multi-project app, the shared DLL configures its own Application on the platform host's builder.
+	static bool ConfiguresLocalMauiApplication(Compilation compilation, CancellationToken cancellationToken)
+	{
+		// Controls and Controls.Xaml both define AppHostBuilderExtensions; UseMauiApp lives in Controls.Xaml.
+		var xamlAssembly = compilation.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(static assembly => assembly.Name == "Microsoft.Maui.Controls.Xaml");
+		if (xamlAssembly?.GetTypeByMetadataName("Microsoft.Maui.Controls.Hosting.AppHostBuilderExtensions") is not { } extensions)
+			return false;
+
+		foreach (var tree in compilation.SyntaxTrees)
+		{
+			SemanticModel? model = null;
+			foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes())
+			{
+				if (node is not GenericNameSyntax { Identifier.ValueText: "UseMauiApp", Arity: 1 } name)
+					continue;
+
+				ExpressionSyntax target = name.Parent switch
+				{
+					MemberAccessExpressionSyntax access when access.Name == name => access,
+					MemberBindingExpressionSyntax binding => binding,
+					_ => name,
+				};
+				if (target.Parent is InvocationExpressionSyntax invocation && invocation.Expression == target
+					&& (model ??= compilation.GetSemanticModel(tree)).GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method
+					&& SymbolEqualityComparer.Default.Equals((method.ReducedFrom ?? method).ContainingType, extensions)
+					&& method.TypeArguments[0] is INamedTypeSymbol { TypeKind: TypeKind.Class } app
+					&& SymbolEqualityComparer.Default.Equals(app.ContainingAssembly, compilation.Assembly))
+					return true;
+			}
+		}
+
+		return false;
 	}
 
 	static List<INamedTypeSymbol> FindApplicationTypes(Compilation compilation, CancellationToken cancellationToken)

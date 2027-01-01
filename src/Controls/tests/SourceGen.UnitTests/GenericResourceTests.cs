@@ -141,6 +141,43 @@ $"""
 	}
 
 	[Fact]
+	public void AppHostWithoutLocalApplicationRegistersApplicationDictionaryWithoutShortcut()
+	{
+		var compilation = CreateAppCompilation("public static class Program { public static void Main() { } }");
+		var run = Generate(compilation, null, ("Themes/Generic.xaml", GenericXaml, null));
+
+		Assert.Contains("isApplication: true", run.Registration, StringComparison.Ordinal);
+		Assert.Empty(run.Diagnostics);
+	}
+
+	[Fact]
+	public void SharedMauiAppRegistersApplicationDictionaryWithoutShortcut()
+	{
+		const string configuration = """
+			namespace TestApp
+			{
+				using Microsoft.Maui.Controls.Hosting;
+
+				public static class MauiProgramExtensions
+				{
+					public static Microsoft.Maui.Hosting.MauiAppBuilder UseSharedMauiApp(this Microsoft.Maui.Hosting.MauiAppBuilder builder)
+						=> builder.UseMauiApp<App>();
+				}
+			}
+			""";
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode + configuration,
+			cancellationToken: TestContext.Current.CancellationToken));
+		var run = Generate(compilation, null,
+			("Themes/Generic.xaml", GenericXaml, null),
+			("App.xaml", AppXaml(), null),
+			("MainPage.xaml", MainPageXaml, null));
+
+		Assert.Contains("isApplication: true", run.Registration, StringComparison.Ordinal);
+		Assert.DoesNotContain(GenericResolved, run.Source("MainPage.xaml"), StringComparison.Ordinal);
+		Assert.Empty(run.Diagnostics);
+	}
+
+	[Fact]
 	public void ApplicationResourceTakesPrecedence()
 	{
 		var run = Generate(AppCode, AppXaml("""<Color x:Key="Primary">Red</Color>"""));
@@ -716,7 +753,7 @@ namespace TestApp
 				</ResourceDictionary>
 				""", StringComparison.Ordinal);
 
-		var run = Generate("", null, ("Themes/Generic.xaml", theme, null), ("Themes/Nested.xaml", nested, null));
+		var run = Generate(CreateMauiCompilation(), null, ("Themes/Generic.xaml", theme, null), ("Themes/Nested.xaml", nested, null));
 
 		if (eagerLookup)
 		{
@@ -1072,7 +1109,9 @@ namespace TestApp
 	}
 }
 """;
-		var run = Generate(code, null,
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code,
+			cancellationToken: TestContext.Current.CancellationToken));
+		var run = Generate(compilation, null,
 			("Themes/Generic.xaml", GenericXaml, null),
 			("MainPage.xaml", MainPageXaml.Replace("Primary", "DefinedByTheApp", StringComparison.Ordinal), null));
 
