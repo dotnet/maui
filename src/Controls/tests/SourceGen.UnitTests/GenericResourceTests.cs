@@ -218,6 +218,25 @@ $"""
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void OverridingAnExplicitlyMergedGenericResourceIsNotAWarning(bool enableShortcut)
+	{
+		var app = AppXaml("""
+			<ResourceDictionary.MergedDictionaries>
+				<ResourceDictionary Source="Themes/Generic.xaml" />
+			</ResourceDictionary.MergedDictionaries>
+			<Color x:Key="Primary">Red</Color>
+			""");
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		compilation = compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+		var run = Generate(compilation, enableShortcut,
+			("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", app, null), ("MainPage.xaml", MainPageXaml, null));
+
+		Assert.Equal(DiagnosticSeverity.Info, Assert.Single(run.WithId("MAUIX2031")).Severity);
+	}
+
 	[Fact]
 	public void UnresolvableMergedApplicationDictionaryDisablesBuildTimeResolution()
 	{

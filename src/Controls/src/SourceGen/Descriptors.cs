@@ -461,7 +461,7 @@ namespace Microsoft.Maui.Controls.SourceGen
 			title: "Application resource hides a Generic.xaml resource",
 			messageFormat: "Resource '{0}' is defined in both '{1}' and Generic.xaml. The definition in '{1}' takes precedence, so references to it are resolved at runtime. Move it to Generic.xaml to resolve them at build time.",
 			category: "XamlInflation",
-			defaultSeverity: DiagnosticSeverity.Warning,
+			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
 		public static DiagnosticDescriptor ApplicationResourceCouldBeGeneric = new DiagnosticDescriptor(

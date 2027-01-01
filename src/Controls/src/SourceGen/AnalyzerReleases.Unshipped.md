@@ -49,7 +49,7 @@ MAUIX2027 | XamlInflation | Warning | RelativeSourceBindingOnNonElement
 MAUIX2028 | XamlParsing | Error | BindBackRequiresBinding
 MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
 MAUIX2030 | XamlInflation | Warning | EventTriggerReflectionFallback
-MAUIX2031 | XamlInflation | Warning | GenericResourceShadowed
+MAUIX2031 | XamlInflation | Info | GenericResourceShadowed
 MAUIX2032 | XamlInflation | Info | ApplicationResourceCouldBeGeneric
 MAUIX2033 | XamlInflation | Warning | GenericResourceResolutionDisabled
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
