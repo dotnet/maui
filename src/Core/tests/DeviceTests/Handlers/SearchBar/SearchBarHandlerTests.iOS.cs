@@ -441,7 +441,7 @@ namespace Microsoft.Maui.DeviceTests
 			return textField.TextAlignment;
 		}
 
-		NSParagraphStyle? GetNativePlaceholderParagraphStyle(SearchBarHandler searchBarHandler)
+		NSParagraphStyle GetNativePlaceholderParagraphStyle(SearchBarHandler searchBarHandler)
 		{
 			var placeholder = GetNativeSearchBar(searchBarHandler).FindDescendantView<UITextField>()?.AttributedPlaceholder;
 
