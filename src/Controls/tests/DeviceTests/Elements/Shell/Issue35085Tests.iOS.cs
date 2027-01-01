@@ -1,4 +1,6 @@
+using System;
 using System.Threading.Tasks;
+using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -23,37 +25,85 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				HorizontalTextAlignment = TextAlignment.Center,
 				VerticalTextAlignment = TextAlignment.Center,
-				Query = "Alignment sample",
+				Query = "Test",
 				SearchBoxVisibility = SearchBoxVisibility.Expanded
 			};
-			var (shell, page) = CreateSearchShell(searchHandler);
+			var (shell, page) = CreateSearchShell(searchHandler, FlowDirection.LeftToRight);
 
 			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
 			{
 				await OnLoadedAsync(page);
 				await OnNavigatedToAsync(page);
 
-				UISearchBar searchBar = null;
+				UITextField textField = null;
 				await AssertEventually(() =>
 				{
-					searchBar = handler.ViewController.View.FindDescendantView<UISearchBar>();
-					return searchBar?.SearchTextField.Bounds.Width > 0 &&
-						searchBar.SearchTextField.Text == searchHandler.Query;
+					textField = handler.ViewController.View.FindDescendantView<UISearchBar>()?.SearchTextField;
+					return textField?.Bounds.Width > 0 && textField.Bounds.Height > 0 &&
+						textField.Text == searchHandler.Query;
 				});
 
-				var textField = searchBar.SearchTextField;
-				var initialCaret = textField.GetCaretRectForPosition(textField.EndOfDocument);
+				// Color only the query, not the search bar icons, so the bitmap identifies the displayed glyphs.
+				textField.TextColor = UIColor.Red;
+				(int X, int Y) centered = default;
+				await AssertEventually(async () =>
+				{
+					if (await GetQueryOriginAsync(textField) is not { } origin)
+						return false;
+
+					centered = origin;
+					return true;
+				}, message: "Expected the centered query to be visible before changing alignment.");
+
+				searchHandler.VerticalTextAlignment = TextAlignment.Start;
+				(int X, int Y) top = default;
+				await AssertEventually(async () =>
+				{
+					if (await GetQueryOriginAsync(textField) is not { } origin || origin.Y >= centered.Y)
+						return false;
+
+					top = origin;
+					return true;
+				}, message: "Expected the displayed query to move up when only vertical alignment changes.");
 
 				searchHandler.HorizontalTextAlignment = TextAlignment.End;
-				searchHandler.VerticalTextAlignment = TextAlignment.Start;
-
-				await AssertEventually(() =>
+				await AssertEventually(async () =>
 				{
-					var updatedCaret = textField.GetCaretRectForPosition(textField.EndOfDocument);
-					return updatedCaret.X > initialCaret.X + (textField.Bounds.Width / 4) &&
-						updatedCaret.Y < initialCaret.Y - 1;
-				}, message: "SearchHandler query text should visibly move to horizontal End and vertical Start.");
+					var end = await GetQueryOriginAsync(textField);
+					return end is { } origin && origin.X > top.X + textField.Bounds.Width / 8;
+				}, message: "Expected the displayed query to move right when only horizontal alignment changes.");
 			});
+		}
+
+		async Task<(int X, int Y)?> GetQueryOriginAsync(UITextField textField)
+		{
+			using var bitmap = await textField.ToBitmap(MauiContext);
+			var image = bitmap.CGImage;
+			var width = (int)image.Width;
+			var height = (int)image.Height;
+			var stride = width * 4;
+			var pixels = new byte[stride * height];
+			using var colorSpace = CGColorSpace.CreateDeviceRGB();
+			using var context = new CGBitmapContext(pixels, width, height, 8, stride, colorSpace,
+				CGBitmapFlags.ByteOrder32Big | CGBitmapFlags.PremultipliedLast);
+			context.DrawImage(new CGRect(0, 0, width, height), image);
+
+			var left = width;
+			var top = height;
+			for (var y = 0; y < height; y++)
+			{
+				for (var x = 0; x < width; x++)
+				{
+					var offset = y * stride + x * 4;
+					if (pixels[offset] > 200 && pixels[offset + 1] < 80 && pixels[offset + 2] < 80)
+					{
+						left = Math.Min(left, x);
+						top = Math.Min(top, y);
+					}
+				}
+			}
+
+			return left < width ? (left, top) : null;
 		}
 
 		[Theory]
