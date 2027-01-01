@@ -542,7 +542,7 @@ namespace Microsoft.Maui.Controls
 			while (delayQueue.Count > 0)
 			{
 				SetValueArgs s = delayQueue.Dequeue();
-				if (s != null && !s.IsCanceled)
+				if (s != null && !s.IsCanceled && s.PendingWrite.IsCurrent)
 				{
 					if (s.AnimationOwner is { } owner)
 					{
@@ -559,6 +559,8 @@ namespace Microsoft.Maui.Controls
 						continue;
 
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
+					if (!s.PendingWrite.IsCurrent)
+						continue;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
 						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest, isValueProjection: s.IsValueProjection, onlyIfNull: s.OnlyIfNull,
 						suppressBindingWriteBack: s.SuppressBindingWriteBack);

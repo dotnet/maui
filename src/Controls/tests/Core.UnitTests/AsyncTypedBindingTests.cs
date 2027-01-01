@@ -1102,6 +1102,38 @@ public class AsyncTypedBindingTests : IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void SupersededAsyncResultQueuedBehindTargetEditDoesNotOverwriteIt(bool typed)
+	{
+		_dispatcher.IsDispatchRequired = false;
+		var completion = new TaskCompletionSource();
+		var writes = new List<string>();
+		var model = new Model { Name = "initial" };
+		BindableProperty property = typed ? TypedValueProperty : ValueProperty;
+		var binding = new TypedBinding<Model, string>((source, context, _) =>
+			Task.FromResult(context.Listen(source, nameof(Model.Name)).Name), 1, null,
+			(_, value, _) => { writes.Add(value); return completion.Task; });
+		var target = new MockBindable { BindingContext = model };
+		target.SetBinding(property, binding);
+		target.PropertyChanging += (_, args) =>
+		{
+			if (args.PropertyName == property.PropertyName && model.Name == "initial")
+			{
+				model.Name = "source";
+				model.Raise(nameof(Model.Name));
+			}
+		};
+
+		target.SetValue(property, "edited");
+
+		Assert.Equal("edited", Assert.Single(writes));
+		Assert.Equal("edited", target.GetValue(property));
+		target.RemoveBinding(property);
+		completion.SetResult();
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void ThrowingCallbackDuringSuppressedBindingDeliveryDoesNotLeaveTypedPropertyStuck(bool beforeStore)
 	{
 		var model = new Model { Name = "initial" };

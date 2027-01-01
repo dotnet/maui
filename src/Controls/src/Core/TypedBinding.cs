@@ -123,6 +123,12 @@ namespace Microsoft.Maui.Controls.Internals
 		// one read, but doesn't cancel the update of the source that a TwoWay edit makes.
 		private protected int _refresh;
 
+		internal readonly struct PendingTargetWrite(TypedBindingBase binding, int version, int refresh)
+		{
+			internal bool IsCurrent => binding is null || (version == binding._version && refresh == binding._refresh);
+			internal bool IsGuarded => binding is not null;
+		}
+
 		// The target and property that the binding is being removed from, which user code that runs until then doesn't apply
 		// it to again.
 		private protected BindableObject _removingTarget;
@@ -423,7 +429,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply after the source was read: updates the target with the value that the getter returned, or the
 		// fallback or default value.
-		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool suppressBindingWriteBack = false)
+		private protected void UpdateTarget(object value, bool isSubstitute, Exception pathException, object sourceObject, BindableObject target, BindableProperty property, SetterSpecificity specificity, int version, int refresh, bool suppressBindingWriteBack = false, PendingTargetWrite pendingWrite = default)
 		{
 			if (pathException != null)
 				ReportPathException(pathException, sourceObject, target, property);
@@ -463,7 +469,7 @@ namespace Microsoft.Maui.Controls.Internals
 				return;
 			}
 
-			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity, refreshOnQueue: coercibleBinding);
+			target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, flags, specificity, refreshOnQueue: coercibleBinding, pendingWrite: pendingWrite);
 		}
 
 		// The part of an update of the source before the setter runs: converts the value of the target to the type of the
@@ -1082,7 +1088,8 @@ namespace Microsoft.Maui.Controls.Internals
 				if (asyncValue)
 				{
 					var write = _write;
-					UpdateTarget(value, true, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
+					UpdateTarget(value, true, pathException, sourceObject, target, property, specificity, version, refresh,
+						suppressBindingWriteBack: _asyncSetter != null, pendingWrite: new(this, version, refresh));
 					// A reentrant edit can invalidate this delivery before the first getter starts. Still
 					// establish its dependencies, unless a newer getter has already taken ownership.
 					if (isTSource && version == _version
@@ -1228,7 +1235,8 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				if (error != null && RuntimeFeature.EnableMauiDiagnostics)
 					BindingDiagnostics.SendBindingFailure(binding, currentSource, currentTarget, property, "Binding", $"Exception thrown from asynchronous binding: {error.Message}");
-				binding.UpdateTarget(value, isSubstitute, null, currentSource, currentTarget, property, specificity, version, refresh, suppressBindingWriteBack: binding._asyncSetter != null);
+				binding.UpdateTarget(value, isSubstitute, null, currentSource, currentTarget, property, specificity, version, refresh,
+					suppressBindingWriteBack: binding._asyncSetter != null, pendingWrite: new(binding, version, refresh));
 			});
 			_pendingValue = pending;
 			var startingThread = Environment.CurrentManagedThreadId;
