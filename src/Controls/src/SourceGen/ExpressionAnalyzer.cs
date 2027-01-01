@@ -143,7 +143,8 @@ internal static class ExpressionAnalyzer
 				return base.VisitInvocationExpression(node);
 
 			var invocation = name.ToString() + node.ArgumentList;
-			var inGetter = (hasCancellationToken && NeedsGetterScope(invocation, dataType, compilation, sourceParameterName, rootParameterName))
+			var inGetter = (hasCancellationToken && (node.ArgumentList.Arguments.Any(static argument => SetPropertyHelpers.HasAwaitOperand(argument.Expression))
+				|| NeedsGetterScope(invocation, dataType, compilation, sourceParameterName, rootParameterName)))
 				|| (preserveCallbackScope && node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
 					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
 					&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)

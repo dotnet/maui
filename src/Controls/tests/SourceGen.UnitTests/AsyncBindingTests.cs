@@ -462,6 +462,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(calls, page.GetType().GetProperty("Loads")!.GetValue(page));
 	}
 
+	[Theory]
+	[InlineData("this.Format")]
+	[InlineData("Format")]
+	public void PageMethodWithAwaitedArgumentRunsInAsyncGetter(string method)
+	{
+		var (page, _, _) = Compile($"{{= {method}(await global::System.Threading.Tasks.Task.FromResult('ready'))}}");
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Fact]
 	public void ExplicitAwaitProbeAvoidsPatternVariableCollision()
 	{
