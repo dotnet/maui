@@ -6,7 +6,6 @@ using Foundation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.LifecycleEvents;
-using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -114,7 +113,9 @@ namespace Microsoft.Maui
 						command.Image = platformMenuElement.Image;
 				}
 
-				command.Attributes = menuElement.ToUIMenuElementAttributes(isEnabled);
+				command.Attributes = isEnabled
+					? (UIMenuElementAttributes)0
+					: UIMenuElementAttributes.Disabled;
 				return;
 			}
 
