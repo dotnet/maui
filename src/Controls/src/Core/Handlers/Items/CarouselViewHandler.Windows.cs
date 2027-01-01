@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _centerItemIndexFromScroll = -1;
 		int _centerRequestVersion;
 		int _gotoPosition = -1;
+		int _userScrollVersion;
 		bool _isCollectionChanged;
 		bool _isCollectionChangeScrollPending;
 		int _collectionChangeVersion;
@@ -351,6 +352,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ClearCollectionScrollTarget();
 
 			_centerRequestVersion++;
+			var userScrollVersion = _userScrollVersion;
+			var collectionChangeVersion = _collectionChangeVersion;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
 				: null;
@@ -379,6 +382,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				await scrollTask;
+
+				// The task can complete on a ViewChanged left over from an earlier scroll, before the list reaches
+				// the item. Keep the item as the target until it is centered, so that reconciliation doesn't
+				// select whichever item the scroll is passing or stopped at.
+				if (userScrollVersion == _userScrollVersion
+					&& collectionChangeVersion == _collectionChangeVersion
+					&& ShouldKeepAnimatedScrollTarget(args))
+				{
+					_collectionScrollTargetItem = ItemsView.CurrentItem;
+					_collectionScrollTargetPosition = args.Index;
+					_collectionScrollTargetAttempts = 0;
+					QueueCenterCarouselItem(args.Index);
+				}
 			}
 			finally
 			{
@@ -387,6 +403,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_gotoPosition = -1;
 			}
 		}
+
+		bool ShouldKeepAnimatedScrollTarget(ScrollToRequestEventArgs args) =>
+			args.IsAnimated
+				&& args.Mode == ScrollToMode.Position
+				&& args.ScrollToPosition == ScrollToPosition.Center
+				&& _gotoPosition == args.Index
+				&& _scrollViewer is not null
+				&& ShouldCenterCarouselItem()
+				&& !ItemsView.Loop
+				&& ItemsView.Position == args.Index
+				&& ItemsView.CurrentItem is not null;
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
@@ -905,8 +932,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.IsScrolling = true;
 		}
 
-		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
+		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
 			_isPointerPressed = true;
+			_userScrollVersion++;
+		}
 
 		void OnScrollViewerPointerReleased(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
 			_isPointerPressed = false;
@@ -916,6 +946,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting()
 		{
+			_userScrollVersion++;
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
@@ -1075,7 +1106,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		/// <summary>
-		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Moves a collection current-item override's or animated scroll toward its item when the scroll landed elsewhere.
 		/// Returns false when the target no longer applies and normal reconciliation should run.
 		/// </summary>
 		bool TryAdvanceCollectionScrollTarget()
