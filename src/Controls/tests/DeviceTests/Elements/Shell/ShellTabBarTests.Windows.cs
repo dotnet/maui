@@ -776,6 +776,39 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task ReparentedStockTabItemKeepsFollowingItsModel() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<WNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Content = "Tab 0" };
+			item.DataContext = model;
+			var first = new UI.Xaml.Controls.Grid { Children = { item } };
+			var second = new UI.Xaml.Controls.Grid();
+			var host = new UI.Xaml.Controls.StackPanel { Children = { first, second } };
+
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded && Equals(item.Content, "Tab 0"));
+
+				for (int i = 1; i <= 5; i++)
+				{
+					var (source, target) = i % 2 == 1 ? (first, second) : (second, first);
+					source.Children.Remove(item);
+					target.Children.Add(item);
+
+					// Let WinUI raise the Loaded and Unloaded events of the move.
+					await Task.Delay(100);
+					await AssertEventually(() => item.IsLoaded);
+
+					model.Content = $"Tab {i}";
+					await AssertEventually(() => Equals(item.Content, $"Tab {i}"),
+						message: $"The tab item stopped following its model after move {i}.");
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task DetachingStockTabBadgeRestoresNativeStyleColors() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();

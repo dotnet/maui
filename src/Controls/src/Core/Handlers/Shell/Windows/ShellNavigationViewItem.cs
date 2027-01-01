@@ -156,7 +156,12 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			void OnUnloaded(object sender, RoutedEventArgs e) => StopTracking();
+			void OnUnloaded(object sender, RoutedEventArgs e)
+			{
+				// WinUI can raise Unloaded from the old parent after Loaded in the new one when an item is reparented.
+				if (!_item.IsLoaded)
+					StopTracking();
+			}
 
 			void StopTracking()
 			{
