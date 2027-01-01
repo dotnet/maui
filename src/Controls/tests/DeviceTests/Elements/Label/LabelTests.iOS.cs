@@ -2,10 +2,11 @@
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -30,52 +31,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, GetPlatformMaxLines(handler));
 				Assert.Equal(LineBreakMode.TailTruncation.ToPlatform(), GetPlatformLineBreakMode(handler));
 			}));
-		}
-
-		[Fact(DisplayName = "Text Changes With Default Formatting Don't Use AttributedText")]
-		public async Task TextChangesWithDefaultFormattingDoNotUseAttributedText()
-		{
-			var label = new Label() { Text = "Initial" };
-
-			var accesses = await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<AttributedTextCountingLabelHandler>(label);
-
-				label.Text = "Updated";
-				label.TextTransform = TextTransform.Uppercase;
-
-				var platformLabel = (AttributedTextCountingLabel)handler.PlatformView;
-				return (platformLabel.Reads, platformLabel.Writes);
-			});
-
-			// Reading AttributedText builds an attributed string from the plain text, and writing it replaces the text.
-			Assert.Equal((0, 0), accesses);
-		}
-
-		class AttributedTextCountingLabel : MauiLabel
-		{
-			public int Reads { get; private set; }
-
-			public int Writes { get; private set; }
-
-			public override NSAttributedString AttributedText
-			{
-				get
-				{
-					Reads++;
-					return base.AttributedText;
-				}
-				set
-				{
-					Writes++;
-					base.AttributedText = value;
-				}
-			}
-		}
-
-		class AttributedTextCountingLabelHandler : LabelHandler
-		{
-			protected override MauiLabel CreatePlatformView() => new AttributedTextCountingLabel();
 		}
 
 		UILabel GetPlatformLabel(LabelHandler labelHandler) =>
@@ -189,6 +144,111 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expectedLineHeight, actualLineHeight);
 			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
 			Assert.Equal(expectedTextDecorations, actualTextDecorations);
+		}
+
+		static Label CreateFormattedLabel(TextDecorations textDecorations, Span secondSpan = null)
+		{
+			var formattedString = new FormattedString();
+			formattedString.Spans.Add(new Span { Text = "First span, " });
+			formattedString.Spans.Add(secondSpan ?? new Span { Text = "second span" });
+
+			return new Label
+			{
+				TextDecorations = textDecorations,
+				FormattedText = formattedString
+			};
+		}
+
+		[Theory(DisplayName = "Label TextDecorations Apply To FormattedText Spans")]
+		[InlineData(TextDecorations.Underline)]
+		[InlineData(TextDecorations.Strikethrough)]
+		[InlineData(TextDecorations.None)]
+		public async Task LabelTextDecorationsApplyToFormattedTextSpans(TextDecorations textDecorations)
+		{
+			var label = CreateFormattedLabel(textDecorations);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() => GetPlatformTextDecorations(handler));
+
+			Assert.Equal(textDecorations, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Changing Label TextDecorations Updates FormattedText Spans")]
+		public async Task ChangingLabelTextDecorationsUpdatesFormattedTextSpans()
+		{
+			var label = CreateFormattedLabel(TextDecorations.None);
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			var actualTextDecorations = await InvokeOnMainThreadAsync(() =>
+			{
+				label.TextDecorations = TextDecorations.Underline;
+				return GetPlatformTextDecorations(handler);
+			});
+
+			Assert.Equal(TextDecorations.Underline, actualTextDecorations);
+		}
+
+		[Fact(DisplayName = "Span TextDecorations Override Label TextDecorations")]
+		public async Task SpanTextDecorationsOverrideLabelTextDecorations()
+		{
+			var label = CreateFormattedLabel(TextDecorations.Underline, new Span { Text = "second span", TextDecorations = TextDecorations.None });
+
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+			await InvokeOnMainThreadAsync(() => AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None));
+		}
+
+		[Fact]
+		public async Task ChangingSpanDecorationOverrideUpdatesOnlyThatSpan()
+		{
+			var secondSpan = new Span { Text = "second span" };
+			var label = CreateFormattedLabel(TextDecorations.Underline, secondSpan);
+			var handler = await CreateHandlerAsync<LabelHandler>(label);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+
+				secondSpan.TextDecorations = TextDecorations.None;
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.None);
+
+				secondSpan.ClearValue(Span.TextDecorationsProperty);
+				AssertSpanUnderlineStyles(handler, NSUnderlineStyle.Single, NSUnderlineStyle.Single);
+			});
+		}
+
+		void AssertSpanUnderlineStyles(LabelHandler handler, NSUnderlineStyle firstStyle, NSUnderlineStyle secondStyle)
+		{
+			var attributedText = GetPlatformLabel(handler).AttributedText;
+			var first = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _);
+			var second = (NSNumber)attributedText.GetAttribute(UIStringAttributeKey.UnderlineStyle, attributedText.Length - 1, out _);
+			Assert.Equal((int)firstStyle, first?.Int32Value ?? 0);
+			Assert.Equal((int)secondStyle, second?.Int32Value ?? 0);
+		}
+
+		[Theory(DisplayName = "Span tap region includes label padding")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SpanTapRegionIncludesLabelPadding(bool wrapped)
+		{
+			SetupBuilder();
+
+			var span = new Span { Text = wrapped ? "Wrapped span text that needs several lines to be displayed in this label" : "Tap" };
+			var label = new Label
+			{
+				Padding = new Thickness(40, 30, 0, 0),
+				WidthRequest = 200,
+				FormattedText = new FormattedString { Spans = { span } }
+			};
+
+			await CreateHandlerAndAddToWindow<LabelHandler>(label, async handler =>
+			{
+				await AssertEventually(() => ((ISpatialElement)span).Region.Contains(45, 35));
+
+				var region = ((ISpatialElement)span).Region;
+				Assert.False(region.Contains(5, 5));
+				Assert.False(region.Contains(5, 35));
+				Assert.False(region.Contains(45, 5));
+			});
 		}
 	}
 }

@@ -171,6 +171,16 @@ void EnableLocationAndTraffic(Map map)
 }
 ```
 
+## NativeAOT and trimming
+
+The modern .NET targets declare `IsAotCompatible` and enable trimming, AOT, and
+single-file analyzers. The .NET Standard targets do not declare AOT compatibility.
+This does not enable NativeAOT publishing automatically; configure `PublishAot`
+in the app project on a supported platform.
+
+Use compiled bindings in map and pin templates when publishing with NativeAOT.
+The app and its other dependencies must also be trimming and AOT compatible.
+
 ## 📚 Learn more
 
 - [.NET MAUI Map control docs](https://learn.microsoft.com/dotnet/maui/user-interface/controls/map) – capabilities, events, and platform guidance

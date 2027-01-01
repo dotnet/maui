@@ -2,22 +2,21 @@
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Foundation;
-using Microsoft.Maui.Graphics;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
 {
 
-	public class MauiTextField : UITextField, IUIViewLifeCycleEvents, IInputBorderTextField
+	public class MauiTextField : UITextField, IUIViewLifeCycleEvents
 	{
+		internal const string ReadOnlyEntryGesturesSwitch = "Microsoft.Maui.RuntimeFeature.EnableReadOnlyEntryGestures";
+
 		// UITextField's RoundedRect border uses an approximately 5pt corner radius.
 		const float roundedRectCornerRadius = 5f;
 
 		CGSize _lastFocusHaloBoundsSize;
 		UITextBorderStyle _lastFocusHaloBorderStyle;
-		InputBorderShape? _inputBorderShape;
-		InputBorderShape? _lastFocusHaloInputBorderShape;
-		UIEdgeInsets _inputBorderTextInsets;
+		WeakReference<IEntry>? _mauiGestureEntry;
 
 		public MauiTextField(CGRect frame)
 			: base(frame)
@@ -28,52 +27,36 @@ namespace Microsoft.Maui.Platform
 		{
 		}
 
+		internal bool IsReadOnly { get; set; }
+
+		internal bool ReadOnlyEntryGesturesEnabled { get; } =
+			AppContext.TryGetSwitch(ReadOnlyEntryGesturesSwitch, out var enabled) && enabled;
+
+		internal bool RestrictsReadOnlyFocus => ReadOnlyEntryGesturesEnabled && IsReadOnly;
+
+		// The manager for the incoming Entry can install gestures before the outgoing one is disposed.
+		internal IEntry? MauiGestureEntry
+		{
+			get => _mauiGestureEntry?.TryGetTarget(out var entry) == true ? entry : null;
+			set
+			{
+				if (value is null)
+					_mauiGestureEntry = null;
+				else if (_mauiGestureEntry is null)
+					_mauiGestureEntry = new(value);
+				else
+					_mauiGestureEntry.SetTarget(value);
+			}
+		}
+
+		internal bool IsEntryInteractionEnabled(IEntry entry) =>
+			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && ReferenceEquals(MauiGestureEntry, entry)));
+
+		public override bool CanBecomeFirstResponder => !RestrictsReadOnlyFocus && base.CanBecomeFirstResponder;
+
 		public override void WillMoveToWindow(UIWindow? window)
 		{
 			base.WillMoveToWindow(window);
-		}
-
-		/// <inheritdoc/>
-		/// <remarks>Adds the items of the context flyout of the text input, or of one of its parents, to the edit menu.</remarks>
-		[System.Runtime.Versioning.SupportedOSPlatform("ios16.0")]
-		[System.Runtime.Versioning.SupportedOSPlatform("maccatalyst16.0")]
-		public override UIMenu? GetEditMenu(UITextRange textRange, UIMenuElement[] suggestedActions) =>
-			ContextFlyoutEditMenu.AddItems(this, base.GetEditMenu(textRange, suggestedActions), suggestedActions);
-
-		public override CGRect TextRect(CGRect forBounds) =>
-			base.TextRect(forBounds.InsetForInputBorder(_inputBorderTextInsets));
-
-		public override CGRect EditingRect(CGRect forBounds) =>
-			base.EditingRect(forBounds.InsetForInputBorder(_inputBorderTextInsets));
-
-		public override CGRect PlaceholderRect(CGRect forBounds) =>
-			base.PlaceholderRect(forBounds.InsetForInputBorder(_inputBorderTextInsets));
-
-		/// <inheritdoc/>
-		public override CGSize SizeThatFits(CGSize size)
-		{
-			var desired = base.SizeThatFits(size);
-			return new CGSize(desired.Width, desired.Height + _inputBorderTextInsets.Top + _inputBorderTextInsets.Bottom);
-		}
-
-		void IInputBorderTextField.UpdateInputBorder(InputBorderShape? shape, UIEdgeInsets textInsets)
-		{
-			var insetsChanged = !_inputBorderTextInsets.Equals(textInsets);
-
-			_inputBorderShape = shape;
-			_inputBorderTextInsets = textInsets;
-
-			if (shape is null && _lastFocusHaloInputBorderShape is not null)
-			{
-				// Let LayoutSubviews rebuild the native halo for the restored border style.
-				_lastFocusHaloInputBorderShape = null;
-				_lastFocusHaloBoundsSize = default;
-				if (OperatingSystem.IsMacCatalystVersionAtLeast(26))
-					FocusEffect = null;
-			}
-
-			if (insetsChanged || shape is not null)
-				SetNeedsLayout();
 		}
 
 		public override void LayoutSubviews()
@@ -88,19 +71,7 @@ namespace Microsoft.Maui.Platform
 			// See: https://developer.apple.com/documentation/uikit/uifocushaloeffect
 			if (OperatingSystem.IsMacCatalystVersionAtLeast(26))
 			{
-				// A custom IInputBorder replaces the rounded-rect border, so the halo follows its shape instead.
-				if (_inputBorderShape is not null)
-				{
-					if (Bounds.Width > 0 && Bounds.Height > 0
-					 && (Bounds.Size != _lastFocusHaloBoundsSize || !ReferenceEquals(_inputBorderShape, _lastFocusHaloInputBorderShape)))
-					{
-						_lastFocusHaloBoundsSize = Bounds.Size;
-						_lastFocusHaloBorderStyle = BorderStyle;
-						_lastFocusHaloInputBorderShape = _inputBorderShape;
-						FocusEffect = _inputBorderShape.CreateInputBorderFocusHalo(Bounds);
-					}
-				}
-				else if (BorderStyle == UITextBorderStyle.RoundedRect
+				if (BorderStyle == UITextBorderStyle.RoundedRect
 				 && Bounds.Width > 0 && Bounds.Height > 0
 				 && (Bounds.Size != _lastFocusHaloBoundsSize || BorderStyle != _lastFocusHaloBorderStyle))
 				{
