@@ -345,8 +345,8 @@ static class GenericResources
 				AddDictionary(element, item, keyed ? null : resources,
 					merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 			}
-			else if (keyed && (entriesAreEager || element.Properties.ContainsKey(XmlName.xName) || element.XmlType.Name == "ResourceDictionary"))
-				merged.Add(new XamlMergedDictionary(null, element.XmlType, ExposesKeys: false, IsCollectionEntry: true));
+			else if (!keyed || entriesAreEager || element.Properties.ContainsKey(XmlName.xName) || element.XmlType.Name == "ResourceDictionary")
+				merged.Add(new XamlMergedDictionary(null, element.XmlType, ExposesKeys: !keyed && resources is not null, IsCollectionEntry: true));
 		}
 
 		if (!TryGetProperty(dictionary, "MergedDictionaries", out var mergedNode))

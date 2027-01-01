@@ -775,7 +775,9 @@ namespace TestApp
 	[InlineData(true, false, false, true)]
 	[InlineData(true, true, false, false)]
 	[InlineData(true, true, true, true)]
-	public void EagerKeyedDictionaryChecksDependenciesWithoutExposingTheirKeys(bool typed, bool eagerLookup, bool lazy, bool expectRegistration)
+	[InlineData(true, false, true, true, false)]
+	[InlineData(true, true, true, false, false)]
+	public void DictionaryCollectionEntryChecksEagerDependencies(bool typed, bool eagerLookup, bool lazy, bool expectRegistration, bool keyed = true)
 	{
 		const string code = """
 			using Microsoft.Maui.Controls;
@@ -787,7 +789,8 @@ namespace TestApp
 				public Nested() => InitializeComponent();
 			}
 			""";
-		var entry = typed ? """<local:Nested x:Key="Palette" />""" : """<controls:ResourceDictionary x:Key="Palette" Source="Nested.xaml" />""";
+		var entry = !keyed ? "<local:Nested />"
+			: typed ? """<local:Nested x:Key="Palette" />""" : """<controls:ResourceDictionary x:Key="Palette" Source="Nested.xaml" />""";
 		var theme = $"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -806,7 +809,8 @@ namespace TestApp
 				""", StringComparison.Ordinal);
 
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
-		var run = RunGenerator<XamlGenerator>(compilation, [File("Themes/Generic.xaml", theme, lazy), File("Themes/Nested.xaml", nested, true)]).Results.Single();
+		var run = RunGenerator<XamlGenerator>(compilation, [File("Themes/Generic.xaml", theme, lazy, keyed ? "SourceGen" : "Runtime"),
+			File("Themes/Nested.xaml", nested, true)]).Results.Single();
 
 		Assert.Null(run.Exception);
 		Assert.Empty(run.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
@@ -815,16 +819,19 @@ namespace TestApp
 		if (expectRegistration)
 		{
 			var source = registration.SourceText!.ToString();
-			Assert.Contains("GenericResourceKeys", source, StringComparison.Ordinal);
-			Assert.Contains("Palette", source, StringComparison.Ordinal);
-			Assert.DoesNotContain("NestedOnly", source, StringComparison.Ordinal);
+			if (keyed)
+			{
+				Assert.Contains("GenericResourceKeys", source, StringComparison.Ordinal);
+				Assert.Contains("Palette", source, StringComparison.Ordinal);
+				Assert.DoesNotContain("NestedOnly", source, StringComparison.Ordinal);
+			}
 		}
 		else
 			Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(run.Diagnostics, d => d.Id == "MAUIX2033").GetMessage(), StringComparison.Ordinal);
 
-		AdditionalFile File(string path, string xaml, bool lazyRD)
+		AdditionalFile File(string path, string xaml, bool lazyRD, string inflator = "SourceGen")
 			=> new(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, path), xaml), "Xaml", path, null,
-				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null, LazyRD: lazyRD);
+				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", null, null, Inflator: inflator, LazyRD: lazyRD);
 	}
 
 	[Theory]
