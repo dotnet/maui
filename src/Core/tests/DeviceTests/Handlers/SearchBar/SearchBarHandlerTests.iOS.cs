@@ -304,7 +304,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var customizedPlaceholder = new NSMutableAttributedString(textField.AttributedPlaceholder);
 				using var style = new NSMutableParagraphStyle { HeadIndent = 8 };
 				using var underline = NSNumber.FromInt32((int)NSUnderlineStyle.Single);
-				customizedPlaceholder.AddAttribute(UIStringAttributeKey.ParagraphStyle, style, new NSRange(0, 1));
+				customizedPlaceholder.AddAttribute(UIStringAttributeKey.ParagraphStyle, style, new NSRange(0, customizedPlaceholder.Length));
 				customizedPlaceholder.AddAttribute(UIStringAttributeKey.UnderlineStyle, underline, new NSRange(0, 1));
 				textField.AttributedPlaceholder = customizedPlaceholder;
 				var originalKerning = Assert.IsAssignableFrom<NSNumber>(textField.AttributedPlaceholder.GetAttribute(UIStringAttributeKey.KerningAdjustment, 0, out _));
@@ -321,7 +321,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UITextAlignment.Center, firstStyle.Alignment);
 				Assert.Equal(UITextAlignment.Center, remainingStyle.Alignment);
 				Assert.Equal(8d, (double)firstStyle.HeadIndent);
-				Assert.Equal(0d, (double)remainingStyle.HeadIndent);
+				Assert.Equal(8d, (double)remainingStyle.HeadIndent);
 				var underlineStyle = Assert.IsAssignableFrom<NSNumber>(placeholder.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _));
 				Assert.Equal((int)NSUnderlineStyle.Single, underlineStyle.Int32Value);
 			});
