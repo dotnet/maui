@@ -1198,6 +1198,9 @@ namespace Microsoft.Maui.DeviceTests
 			await AssertionExtensions.WaitForGC(pageReference);
 		}
 
+		// The iOS/Mac Catalyst counterpart of this leak fix (#42763, #42769) was reverted, so only
+		// platforms with the fix from #42540 can release the first Shell and Window.
+#if !IOS && !MACCATALYST
 		[Fact(DisplayName = "Shell And Window Do Not Leak When Page Is Shared Across Windows")]
 		public async Task ShellAndWindowDoNotLeakWhenPageIsSharedAcrossWindows()
 		{
@@ -1242,6 +1245,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			return references;
 		}
+#endif
 
 		static Shell CreateSharedPageShell()
 		{
