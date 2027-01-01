@@ -2728,6 +2728,21 @@ namespace UITest.Appium
 				app.TapFlyoutPageIcon();
 			}
 
+			if (isShellFlyout && app is AppiumIOSApp iOSApp)
+			{
+				// XCTest can fail to rebind the flyout row it just found, and WebDriverAgent then reports success
+				// without tapping. Tap the row's current position so no cached element is needed.
+				var bounds = app.WaitForElementAndGetRect(flyoutItem);
+				var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+
+				if (new Rectangle(Point.Empty, iOSApp.Driver.Manage().Window.Size).Contains(center))
+				{
+					app.TapCoordinates(center.X, center.Y);
+					return;
+				}
+			}
+
+			// On iOS, an element tap scrolls a row that is outside the window into view.
 			app.WaitForElement(flyoutItem);
 			app.Tap(flyoutItem);
 		}

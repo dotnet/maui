@@ -18,9 +18,9 @@ public class Issue5831 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void CollectionViewRenderingWhenLeavingAndReturningViaFlyout()
 	{
-		TapFlyoutItem(flyoutOtherTitle);
+		App.TapInShellFlyout(flyoutOtherTitle);
 		App.WaitForElementTillPageNavigationSettled("Label");
-		TapFlyoutItem(flyoutMainTitle);
+		App.TapInShellFlyout(flyoutMainTitle);
 		App.WaitForElement("Baboon");
 		App.WaitForElement("Capuchin Monkey");
 		App.WaitForElement("Blue Monkey");
@@ -28,19 +28,5 @@ public class Issue5831 : _IssuesUITest
 		App.WaitForElement("Golden Lion Tamarin");
 		App.WaitForElement("Howler Monkey");
 		App.WaitForElement("Japanese Macaque");
-	}
-
-	void TapFlyoutItem(string title)
-	{
-#if IOS
-		App.TapShellFlyoutIcon();
-
-		// XCTest can fail to rebind the flyout row it just found, and WebDriverAgent then reports success
-		// without tapping. Tap the row's current position so no cached element is needed.
-		var bounds = App.WaitForElementAndGetRect(AppiumQuery.ByXPath($"//XCUIElementTypeButton[@name='{title}']"));
-		App.TapCoordinates(bounds.CenterX(), bounds.CenterY());
-#else
-		App.TapInShellFlyout(title);
-#endif
 	}
 }
