@@ -99,8 +99,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapHorizontalTextAlignment(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.QueryEditor?.UpdateHorizontalTextAlignment(searchBar);
-			handler.PlatformView?.UpdatePlaceholder(searchBar, handler.QueryEditor);
+			var textField = handler.QueryEditor;
+			textField?.UpdateHorizontalTextAlignment(searchBar);
+			(textField ?? handler.PlatformView?.GetSearchTextField())?.UpdatePlaceholderAlignment(searchBar);
 		}
 
 		public static void MapVerticalTextAlignment(ISearchBarHandler handler, ISearchBar searchBar)

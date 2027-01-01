@@ -96,6 +96,39 @@ namespace Microsoft.Maui.Platform
 			textField.AttributedPlaceholder.WithCharacterSpacing(searchBar.CharacterSpacing);
 		}
 
+		internal static void UpdatePlaceholderAlignment(this UITextField textField, ISearchBar searchBar)
+		{
+			if (textField.AttributedPlaceholder is not { Length: > 0 } placeholder)
+				return;
+
+			var alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection);
+			NSMutableAttributedString? updatedPlaceholder = null;
+			var length = placeholder.Length;
+
+			for (nint index = 0; index < length;)
+			{
+				var style = placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, index, out var range) as NSParagraphStyle;
+				if (style?.Alignment != alignment)
+				{
+					using var updatedStyle = new NSMutableParagraphStyle();
+					if (style is not null)
+						updatedStyle.SetParagraphStyle(style);
+					updatedStyle.Alignment = alignment;
+
+					updatedPlaceholder ??= new NSMutableAttributedString(placeholder);
+					updatedPlaceholder.AddAttribute(UIStringAttributeKey.ParagraphStyle, updatedStyle, range);
+				}
+
+				index = range.Location + range.Length;
+			}
+
+			if (updatedPlaceholder is not null)
+			{
+				textField.AttributedPlaceholder = updatedPlaceholder;
+				updatedPlaceholder.Dispose();
+			}
+		}
+
 		public static void UpdateFont(this UISearchBar uiSearchBar, ITextStyle textStyle, IFontManager fontManager)
 		{
 			uiSearchBar.UpdateFont(textStyle, fontManager, null);

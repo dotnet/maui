@@ -291,6 +291,42 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(UITextAlignment.Center, alignment);
 		}
 
+		[Fact(DisplayName = "Placeholder Formatting Survives Horizontal TextAlignment Changes")]
+		public async Task PlaceholderFormattingSurvivesHorizontalTextAlignmentChanges()
+		{
+			var searchBar = new SearchBarStub { Placeholder = "Placeholder" };
+			await AttachAndRun(searchBar, handler =>
+			{
+				searchBar.CharacterSpacing = 4;
+				handler.UpdateValue(nameof(ISearchBar.CharacterSpacing));
+
+				var textField = handler.QueryEditor;
+				using var customizedPlaceholder = new NSMutableAttributedString(textField.AttributedPlaceholder);
+				using var style = new NSMutableParagraphStyle { HeadIndent = 8 };
+				using var underline = NSNumber.FromInt32((int)NSUnderlineStyle.Single);
+				customizedPlaceholder.AddAttribute(UIStringAttributeKey.ParagraphStyle, style, new NSRange(0, 1));
+				customizedPlaceholder.AddAttribute(UIStringAttributeKey.UnderlineStyle, underline, new NSRange(0, 1));
+				textField.AttributedPlaceholder = customizedPlaceholder;
+				var originalKerning = Assert.IsAssignableFrom<NSNumber>(textField.AttributedPlaceholder.GetAttribute(UIStringAttributeKey.KerningAdjustment, 0, out _));
+				Assert.Equal(4d, originalKerning.DoubleValue);
+
+				searchBar.HorizontalTextAlignment = TextAlignment.Center;
+				handler.UpdateValue(nameof(ISearchBar.HorizontalTextAlignment));
+
+				var placeholder = textField.AttributedPlaceholder;
+				var kerning = Assert.IsAssignableFrom<NSNumber>(placeholder.GetAttribute(UIStringAttributeKey.KerningAdjustment, 0, out _));
+				Assert.Equal(4d, kerning.DoubleValue);
+				var firstStyle = Assert.IsAssignableFrom<NSParagraphStyle>(placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, 0, out _));
+				var remainingStyle = Assert.IsAssignableFrom<NSParagraphStyle>(placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, 1, out _));
+				Assert.Equal(UITextAlignment.Center, firstStyle.Alignment);
+				Assert.Equal(UITextAlignment.Center, remainingStyle.Alignment);
+				Assert.Equal(8d, (double)firstStyle.HeadIndent);
+				Assert.Equal(0d, (double)remainingStyle.HeadIndent);
+				var underlineStyle = Assert.IsAssignableFrom<NSNumber>(placeholder.GetAttribute(UIStringAttributeKey.UnderlineStyle, 0, out _));
+				Assert.Equal((int)NSUnderlineStyle.Single, underlineStyle.Int32Value);
+			});
+		}
+
 		[Fact(DisplayName = "Horizontal TextAlignment Updates Correctly")]
 		public async Task VerticalTextAlignmentInitializesCorrectly()
 		{
