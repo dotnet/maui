@@ -73,6 +73,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public static PropertyMapper<CollectionView, CollectionViewHandler2> Mapper = new(ItemsViewMapper)
 		{
+			[nameof(IView.Visibility)] = MapEffectiveVisibility,
 			[ReorderableItemsView.CanReorderItemsProperty.PropertyName] = MapCanReorderItems,
 			[GroupableItemsView.IsGroupedProperty.PropertyName] = MapIsGrouped,
 			[SelectableItemsView.SelectedItemProperty.PropertyName] = MapSelectedItem,
@@ -94,6 +95,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// Reorderable
 		protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
 			 => new ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout);
+
+		static void MapEffectiveVisibility(CollectionViewHandler2 handler, CollectionView itemsView)
+		{
+			if (itemsView is null)
+				return;
+
+			var visibility = ((IView)itemsView).Visibility;
+			var controller = handler.Controller;
+			var collectionView = controller?.CollectionView as Items.MauiCollectionView;
+			var revealing = visibility == Visibility.Visible && collectionView is { Hidden: true };
+			var hasSeparateCollectionView = collectionView is not null &&
+				!ReferenceEquals(((IElementHandler)handler).PlatformView, collectionView);
+
+			// The controller's collection view can differ from the view mapped by the base handler.
+			// Hide the actual collection before the outer view can trigger a layout pass.
+			if (hasSeparateCollectionView && visibility != Visibility.Visible)
+				collectionView.Hidden = true;
+
+			if (revealing)
+			{
+				// Reload replaces pending cell reconfiguration against the old item count.
+				collectionView.NeedsCellLayout = false;
+				controller.ReloadDataForVisibility();
+			}
+
+			ItemsViewMapper.UpdateProperty(handler, itemsView, nameof(IView.Visibility));
+
+			if (revealing &&
+				ReferenceEquals(handler.VirtualView, itemsView) &&
+				((IView)itemsView).Visibility == Visibility.Visible &&
+				ReferenceEquals(handler.Controller?.CollectionView, collectionView))
+			{
+				if (hasSeparateCollectionView)
+					collectionView.Hidden = false;
+
+				// The visibility mapper runs before descendants receive their effective visibility.
+				// Defer layout so cells and siblings are measured in the revealed tree.
+				if (!collectionView.Hidden)
+				{
+					collectionView.CollectionViewLayout.InvalidateLayout();
+					collectionView.SetNeedsLayout();
+				}
+			}
+		}
 
 		public static void MapCanReorderItems(CollectionViewHandler2 handler, ReorderableItemsView itemsView)
 		{
