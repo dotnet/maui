@@ -192,16 +192,17 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(title.ActualWidth > 0 && title.ActualHeight > 0);
 
 						// Check the displayed title's brush, not just the root's theme or foreground.
-						await AssertEventually(() => HasForegroundForTheme(title, initialTheme),
-							message: $"Issue 40066: window title foreground does not match the initial {initialTheme} theme.");
+						await AssertForegroundForTheme(root, title, initialTheme, "initially");
 
-						app.UserAppTheme = changedTheme;
-						await AssertEventually(() => HasForegroundForTheme(title, changedTheme),
-							message: $"Issue 40066: window title foreground did not update from {initialTheme} to {changedTheme}.");
+						// A missed update depends on timing, so one round isn't enough to catch it.
+						for (int round = 1; round <= 5; round++)
+						{
+							app.UserAppTheme = changedTheme;
+							await AssertForegroundForTheme(root, title, changedTheme, $"after changing to it in round {round}");
 
-						app.UserAppTheme = initialTheme;
-						await AssertEventually(() => HasForegroundForTheme(title, initialTheme),
-							message: $"Issue 40066: window title foreground did not return from {changedTheme} to {initialTheme}.");
+							app.UserAppTheme = initialTheme;
+							await AssertForegroundForTheme(root, title, initialTheme, $"after returning to it in round {round}");
+						}
 					});
 				}
 				finally
@@ -212,12 +213,19 @@ namespace Microsoft.Maui.DeviceTests
 
 			// Title text is black in the light theme and white in the dark theme. Only its opacity depends on whether
 			// the window is active, which can change at any time during the test.
-			static bool HasForegroundForTheme(UI.Xaml.Controls.TextBlock title, AppTheme theme)
+			static async Task AssertForegroundForTheme(WindowRootView root, UI.Xaml.Controls.TextBlock title, AppTheme theme, string step)
 			{
 				byte expected = theme == AppTheme.Dark ? byte.MaxValue : byte.MinValue;
-				return title.Foreground is UI.Xaml.Media.SolidColorBrush { Color: var color }
-					&& color.R == expected && color.G == expected && color.B == expected;
+				bool matches = await Wait(() => title.Foreground is UI.Xaml.Media.SolidColorBrush { Color: var color }
+					&& color.R == expected && color.G == expected && color.B == expected);
+
+				Assert.True(matches, $"Issue 40066: window title foreground does not match the {theme} theme {step}. " +
+					$"Title={Describe(title.Foreground)}, Root={Describe(root.WindowTitleForeground)}, " +
+					$"Container={Describe((root.AppTitleBarContainer as UI.Xaml.Controls.Control)?.Foreground)}, ActualTheme={root.ActualTheme}.");
 			}
+
+			static string Describe(UI.Xaml.Media.Brush brush) =>
+				brush is UI.Xaml.Media.SolidColorBrush solid ? solid.Color.ToString() : brush?.GetType().Name ?? "null";
 		}
 
 		[Fact]

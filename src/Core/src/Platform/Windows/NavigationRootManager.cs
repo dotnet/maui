@@ -239,7 +239,8 @@ namespace Microsoft.Maui.Platform
 			VisualStateManager.GoToState(_rootView, _isWindowActive ? "WindowActivated" : "WindowDeactivated", false);
 
 			// The root theme event can run before WinUI refreshes the container's theme resource.
-			if (!_rootView.DispatcherQueue.TryEnqueue(SyncWindowTitleForeground))
+			// Low priority lets theme work that is already queued finish first.
+			if (!_rootView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SyncWindowTitleForeground))
 			{
 				System.Diagnostics.Debug.WriteLine("Could not queue the window title foreground refresh.");
 			}
