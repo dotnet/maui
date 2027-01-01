@@ -80,7 +80,19 @@ namespace Microsoft.Maui.Platform
 
 			var placeholder = searchBar.Placeholder ?? string.Empty;
 			var placeholderColor = searchBar.PlaceholderColor is Color color ? color.ToPlatform() : ColorExtensions.PlaceholderColor;
-			textField.AttributedPlaceholder = new NSAttributedString(str: placeholder, foregroundColor: placeholderColor);
+
+			// The search field does not apply its TextAlignment to the placeholder,
+			// so the alignment has to travel with the attributed string.
+			var paragraphStyle = new NSMutableParagraphStyle
+			{
+				Alignment = searchBar.HorizontalTextAlignment.ToPlatformHorizontal(textField.EffectiveUserInterfaceLayoutDirection)
+			};
+
+			textField.AttributedPlaceholder = new NSAttributedString(placeholder, new UIStringAttributes
+			{
+				ForegroundColor = placeholderColor,
+				ParagraphStyle = paragraphStyle
+			});
 			textField.AttributedPlaceholder.WithCharacterSpacing(searchBar.CharacterSpacing);
 		}
 

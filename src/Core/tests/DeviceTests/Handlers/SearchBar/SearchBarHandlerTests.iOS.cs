@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -256,6 +257,40 @@ namespace Microsoft.Maui.DeviceTests
 			values.PlatformViewValue.AssertHasFlag(expectedValue);
 		}
 
+		[Fact(DisplayName = "Horizontal TextAlignment Applies To Placeholder")]
+		public async Task HorizontalTextAlignmentAppliesToPlaceholder()
+		{
+			var searchBarStub = new SearchBarStub()
+			{
+				Placeholder = "Placeholder",
+				HorizontalTextAlignment = TextAlignment.End
+			};
+
+			var alignment = await GetValueAsync(searchBarStub, GetNativePlaceholderAlignment);
+
+			Assert.Equal(UITextAlignment.Right, alignment);
+		}
+
+		[Fact(DisplayName = "Placeholder Alignment Updates When Horizontal TextAlignment Changes")]
+		public async Task PlaceholderAlignmentUpdatesWhenHorizontalTextAlignmentChanges()
+		{
+			var searchBarStub = new SearchBarStub()
+			{
+				Placeholder = "Placeholder",
+				HorizontalTextAlignment = TextAlignment.Start
+			};
+
+			var alignment = await GetValueAsync(searchBarStub, handler =>
+			{
+				searchBarStub.HorizontalTextAlignment = TextAlignment.Center;
+				handler.UpdateValue(nameof(ISearchBar.HorizontalTextAlignment));
+
+				return GetNativePlaceholderAlignment(handler);
+			});
+
+			Assert.Equal(UITextAlignment.Center, alignment);
+		}
+
 		[Fact(DisplayName = "Horizontal TextAlignment Updates Correctly")]
 		public async Task VerticalTextAlignmentInitializesCorrectly()
 		{
@@ -363,6 +398,17 @@ namespace Microsoft.Maui.DeviceTests
 				return UITextAlignment.Left;
 
 			return textField.TextAlignment;
+		}
+
+		UITextAlignment? GetNativePlaceholderAlignment(SearchBarHandler searchBarHandler)
+		{
+			var placeholder = GetNativeSearchBar(searchBarHandler).FindDescendantView<UITextField>()?.AttributedPlaceholder;
+
+			if (placeholder is null || placeholder.Length == 0)
+				return null;
+
+			var paragraphStyle = placeholder.GetAttribute(UIStringAttributeKey.ParagraphStyle, 0, out _) as NSParagraphStyle;
+			return paragraphStyle?.Alignment;
 		}
 
 		UIControlContentVerticalAlignment GetNativeVerticalTextAlignment(SearchBarHandler searchBarHandler)
