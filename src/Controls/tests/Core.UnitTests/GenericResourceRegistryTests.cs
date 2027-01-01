@@ -28,6 +28,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void LaterApplicationGenericIsSearchedBeforeEarlierLibraries()
+		{
+			const string key = "GenericRegistry.SharedColor";
+			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.HostOnly", Colors.Green), isApplication: true);
+			GenericResourceRegistry.Register(() => Dictionary(key, Colors.Blue), isApplication: false);
+			GenericResourceRegistry.Register(() => Dictionary(key, Colors.Red), isApplication: true);
+			GenericResourceRegistry.Register(() => Dictionary(key, Colors.Black), isApplication: true);
+
+			Assert.True(GenericResourceRegistry.TryGetValue(key, out var value));
+			Assert.Equal(Colors.Red, value);
+			Assert.True(StaticResourceResolver.TryResolveGeneric(key, [], typeof(Color), out var shortcut));
+			Assert.Same(value, shortcut);
+		}
+
+		[Fact]
 		public void LibrariesAreSearchedInRegistrationOrder()
 		{
 			GenericResourceRegistry.Register(() => Dictionary("GenericRegistry.Library", 1), isApplication: false);

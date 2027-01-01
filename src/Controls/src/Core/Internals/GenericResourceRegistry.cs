@@ -11,16 +11,16 @@ namespace Microsoft.Maui.Controls.Internals
 	/// Holds the Generic.xaml resource dictionaries of the application and of the libraries it uses.
 	/// </summary>
 	/// <remarks>
-	/// Resource lookups fall back to these dictionaries after <see cref="Application.Resources"/>: the application's
-	/// Generic.xaml first, then the registered libraries' in registration order. Only after those miss does a
-	/// lookup activate eligible referenced libraries. Each dictionary is created the first time a lookup reaches it.
+	/// Resource lookups fall back to these dictionaries after <see cref="Application.Resources"/>: application
+	/// dictionaries first, then library dictionaries, in registration order within each group. Only after those miss
+	/// does a lookup activate eligible referenced libraries. Each dictionary is created the first time a lookup reaches it.
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static class GenericResourceRegistry
 	{
 		static readonly object s_lock = new();
 		static readonly object s_creationLock = new();
-		static volatile Entry? s_application;
+		static volatile Entry[] s_applications = Array.Empty<Entry>();
 		static volatile Entry[] s_libraries = Array.Empty<Entry>();
 		static volatile ReferencedLibrary[] s_referencedLibraries = Array.Empty<ReferencedLibrary>();
 		static volatile bool s_hasEntries;
@@ -35,16 +35,14 @@ namespace Microsoft.Maui.Controls.Internals
 
 			lock (s_lock)
 			{
-				var entry = new Entry(factory);
-				if (isApplication && s_application is null)
-					s_application = entry;
+				var entries = isApplication ? s_applications : s_libraries;
+				var updated = new Entry[entries.Length + 1];
+				Array.Copy(entries, updated, entries.Length);
+				updated[^1] = new Entry(factory);
+				if (isApplication)
+					s_applications = updated;
 				else
-				{
-					var libraries = new Entry[s_libraries.Length + 1];
-					Array.Copy(s_libraries, libraries, s_libraries.Length);
-					libraries[s_libraries.Length] = entry;
-					s_libraries = libraries;
-				}
+					s_libraries = updated;
 				s_hasEntries = true;
 			}
 		}
@@ -66,10 +64,7 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		internal static bool TryGetApplicationGenericResource(string key, out object? value)
-		{
-			value = null;
-			return s_application is { } application && application.TryGetValueAndSource(key, out value, out _);
-		}
+			=> TryGetRegisteredResource(s_applications, 0, key, out value, out _);
 
 		internal static bool TryGetValue(string key, [NotNullWhen(true)] out object? value)
 			=> TryGetValueAndSource(key, out value, out _);
@@ -81,11 +76,11 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!s_hasEntries || key is null)
 				return false;
 
-			if (s_application is { } application && application.TryGetValueAndSource(key, out value, out source))
+			if (TryGetRegisteredResource(s_applications, 0, key, out value, out source))
 				return true;
 
 			var libraries = s_libraries;
-			if (TryGetLibraryResource(libraries, 0, key, out value, out source))
+			if (TryGetRegisteredResource(libraries, 0, key, out value, out source))
 				return true;
 
 			// A referenced library can register more references when its module is loaded.
@@ -96,17 +91,17 @@ namespace Microsoft.Maui.Controls.Internals
 					return false;
 				references[i].TryLoad(key);
 				var registered = s_libraries;
-				if (TryGetLibraryResource(registered, libraries.Length, key, out value, out source))
+				if (TryGetRegisteredResource(registered, libraries.Length, key, out value, out source))
 					return true;
 				libraries = registered;
 			}
 		}
 
-		static bool TryGetLibraryResource(Entry[] libraries, int start, string key, [NotNullWhen(true)] out object? value, out ResourceDictionary? source)
+		static bool TryGetRegisteredResource(Entry[] entries, int start, string key, [NotNullWhen(true)] out object? value, out ResourceDictionary? source)
 		{
-			for (int i = start; i < libraries.Length; i++)
+			for (int i = start; i < entries.Length; i++)
 			{
-				if (libraries[i].TryGetValueAndSource(key, out value, out source))
+				if (entries[i].TryGetValueAndSource(key, out value, out source))
 					return true;
 			}
 
@@ -119,7 +114,7 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			lock (s_lock)
 			{
-				s_application = null;
+				s_applications = Array.Empty<Entry>();
 				s_libraries = Array.Empty<Entry>();
 				s_referencedLibraries = Array.Empty<ReferencedLibrary>();
 				s_hasEntries = false;
