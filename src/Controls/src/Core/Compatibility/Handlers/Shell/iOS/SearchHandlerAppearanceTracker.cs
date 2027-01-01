@@ -128,9 +128,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				var textField = _uiSearchBar.FindDescendantView<UITextField>();
 				UpdateSearchBarVerticalTextAlignment(textField);
 
-				// UITextField does not lay out its text again when only the content alignment changes,
-				// so a runtime change would not show until something else triggered a layout pass.
+				// Refresh the displayed text without reassigning it and disturbing the selection.
 				textField?.SetNeedsLayout();
+				textField?.SetNeedsDisplay();
 			}
 		}
 

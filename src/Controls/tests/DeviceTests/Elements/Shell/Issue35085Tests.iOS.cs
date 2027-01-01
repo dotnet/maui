@@ -39,16 +39,17 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() =>
 				{
 					textField = handler.ViewController.View.FindDescendantView<UISearchBar>()?.SearchTextField;
-					return textField?.Bounds.Width > 0 && textField.Bounds.Height > 0 &&
+					return textField?.Window is not null && textField.Bounds.Width > 0 && textField.Bounds.Height > 0 &&
 						textField.Text == searchHandler.Query;
 				});
 
 				// Color only the query, not the search bar icons, so the bitmap identifies the displayed glyphs.
 				textField.TextColor = UIColor.Red;
+				Assert.Equal(UIControlContentVerticalAlignment.Center, textField.VerticalAlignment);
 				(int X, int Y) centered = default;
-				await AssertEventually(async () =>
+				await AssertEventually(() =>
 				{
-					if (await GetQueryOriginAsync(textField) is not { } origin)
+					if (GetQueryOrigin(textField) is not { } origin)
 						return false;
 
 					centered = origin;
@@ -56,10 +57,11 @@ namespace Microsoft.Maui.DeviceTests
 				}, message: "Expected the centered query to be visible before changing alignment.");
 
 				searchHandler.VerticalTextAlignment = TextAlignment.Start;
+				Assert.Equal(UIControlContentVerticalAlignment.Top, textField.VerticalAlignment);
 				(int X, int Y) top = default;
-				await AssertEventually(async () =>
+				await AssertEventually(() =>
 				{
-					if (await GetQueryOriginAsync(textField) is not { } origin || origin.Y >= centered.Y)
+					if (GetQueryOrigin(textField) is not { } origin || origin.Y >= centered.Y)
 						return false;
 
 					top = origin;
@@ -67,17 +69,28 @@ namespace Microsoft.Maui.DeviceTests
 				}, message: "Expected the displayed query to move up when only vertical alignment changes.");
 
 				searchHandler.HorizontalTextAlignment = TextAlignment.End;
-				await AssertEventually(async () =>
+				await AssertEventually(() =>
 				{
-					var end = await GetQueryOriginAsync(textField);
+					var end = GetQueryOrigin(textField);
 					return end is { } origin && origin.X > top.X + textField.Bounds.Width / 8;
 				}, message: "Expected the displayed query to move right when only horizontal alignment changes.");
 			});
 		}
 
-		async Task<(int X, int Y)?> GetQueryOriginAsync(UITextField textField)
+		static (int X, int Y)? GetQueryOrigin(UITextField textField)
 		{
-			using var bitmap = await textField.ToBitmap(MauiContext);
+			var bounds = textField.Bounds;
+			if (textField.Window is null || bounds.Width <= 0 || bounds.Height <= 0)
+				return null;
+
+			using var format = new UIGraphicsImageRendererFormat { Scale = 1 };
+			using var renderer = new UIGraphicsImageRenderer(bounds.Size, format);
+			var captured = false;
+			using var bitmap = renderer.CreateImage(_ =>
+				captured = textField.DrawViewHierarchy(bounds, afterScreenUpdates: true));
+			if (!captured)
+				return null;
+
 			var image = bitmap.CGImage;
 			var width = (int)image.Width;
 			var height = (int)image.Height;
