@@ -427,6 +427,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (targetProperty.IsReadOnly && binding is TypedBindingBase { IsAsync: true }
+				&& binding.GetRealizedMode(targetProperty) != BindingMode.OneWayToSource)
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Cannot set an asynchronous binding that writes to the read-only property \"{targetProperty.PropertyName}\".");
+				return;
+			}
+
 			if (binding is MultiBinding multiBinding)
 				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
 

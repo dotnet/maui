@@ -38,6 +38,26 @@ public class AsyncTypedBindingTests : IDisposable
 
 	static void Listen(Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Value));
 
+	[Theory]
+	[InlineData(BindingMode.Default)]
+	[InlineData(BindingMode.OneTime)]
+	public void AsyncGetterCannotWriteReadOnlyTarget(BindingMode mode)
+	{
+		var target = new Button { BindingContext = new Model() };
+		var calls = 0;
+		var binding = new TypedBinding<Model, bool>(asyncGetter: (_, _) =>
+		{
+			calls++;
+			return Task.FromResult(true);
+		}, 0, null) { Mode = mode };
+
+		target.SetBinding(Button.IsPressedProperty, binding);
+		_dispatcher.Drain();
+
+		Assert.False(target.IsPressed);
+		Assert.Equal(0, calls);
+	}
+
 	[Fact]
 	public async Task OneTimeContextGetterDeliversWithoutObservingDependencies()
 	{
