@@ -370,6 +370,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void SingleQuotedBindingInterpolationKeepsTheOriginalMarkupBoundary()
+	{
+		var (page, output, _) = Compile(
+			"{Binding Path=$'Name: &quot;{await GetPendingUserDataAsync(ct)}&quot;', FallbackValue='waiting, now'}");
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("waiting, now", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
 	public void CustomBindingExtensionKeepsOrdinaryPathParsing()
 	{
 		const string expression = "{test:Binding Path=await 'x'}";
@@ -890,6 +899,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("{= $'Name: {Name}', BindBack=SaveFormatted}")]
 	[InlineData("{= $'Name: {await Value}', BindBack=SaveFormatted}")]
+	[InlineData("{Binding Path=$'Name: {await Value}', BindBack=SaveFormatted}")]
 	[InlineData("{Binding Path=$&quot;Name: {await Value}&quot;, BindBack=SaveFormatted}")]
 	public void CancellationAwareBindBackPreservesContextualInterpolation(string expression)
 	{

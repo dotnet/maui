@@ -1427,6 +1427,34 @@ static class CSharpExpressionHelpers
 		return TransformNonInterpolatedQuotes(code);
 	}
 
+	internal static string NormalizeBindingPathQuotes(string markup, out List<(int NormalizedEnd, int OriginalEnd)>? offsets)
+	{
+		offsets = null;
+		if (markup.IndexOf('\'') < 0)
+			return markup;
+
+		var normalized = new StringBuilder(markup.Length);
+		int offset = 0;
+		for (int i = 0; i < markup.Length;)
+		{
+			if (!TryMatchStringStart(markup, i, out _, out _, out _, out _))
+			{
+				normalized.Append(markup[i++]);
+				continue;
+			}
+
+			int end = SkipQuotedLiteral(markup, i);
+			normalized.Append(TransformQuotes(markup.Substring(i, end - i)));
+			if (normalized.Length - end != offset)
+			{
+				offset = normalized.Length - end;
+				(offsets ??= []).Add((normalized.Length, end));
+			}
+			i = end;
+		}
+		return normalized.ToString();
+	}
+
 	static string TransformNonInterpolatedQuotes(string code)
 	{
 		var result = new StringBuilder(code.Length);

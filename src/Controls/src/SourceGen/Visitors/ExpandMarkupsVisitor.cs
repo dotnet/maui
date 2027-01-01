@@ -355,18 +355,27 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 
 			// Commas in C# arguments belong to the expression, not to the markup.
 			const string prefix = "async () => ";
-			var expression = (SyntaxFactory.ParseExpression(prefix + text, consumeFullText: false) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody;
+			var normalized = CSharpExpressionHelpers.NormalizeBindingPathQuotes(text, out var offsets);
+			var expression = (SyntaxFactory.ParseExpression(prefix + normalized, consumeFullText: false) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody;
 			if (expression is null
+				|| expression.ContainsDiagnostics
 				|| (propertyName is null && expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax })
 				|| !SetPropertyHelpers.HasAwaitOperand(expression))
 				return false;
-			var tail = text.Substring(expression.Span.End - prefix.Length).TrimStart();
+			int end = expression.Span.End - prefix.Length;
+			int originalEnd = end;
+			// Quote normalization can change the length of the path, but must not change later arguments.
+			if (offsets is not null)
+				foreach (var (normalizedEnd, sourceEnd) in offsets)
+				{
+					if (normalizedEnd > end)
+						break;
+					originalEnd = end + sourceEnd - normalizedEnd;
+				}
+			var tail = text.Substring(originalEnd).TrimStart();
 			if (tail.Length == 0 || tail[0] is not (',' or '}'))
 				return false;
-			var path = CSharpExpressionHelpers.TransformQuotes(expression.ToString());
-			if (SetPropertyHelpers.ParseBindingExpression(path).ContainsDiagnostics)
-				return false;
-			property = new Property(tail[0] == '}', propertyName, path, null);
+			property = new Property(tail[0] == '}', propertyName, expression.ToString(), null);
 			remaining = tail.Substring(1);
 			return true;
 		}
