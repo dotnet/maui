@@ -1812,7 +1812,7 @@ internal class KnownMarkups
 			return false;
 
 		// Only conversions the generated cast performs; anything else keeps the runtime conversion.
-		var (bpFieldSymbol, propertySymbol, _) = node.GetValueTargetMembers(context);
+		var (bpFieldSymbol, propertySymbol, extensionProperty) = node.GetValueTargetMembers(context);
 		var targetType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? propertySymbol?.Type;
 		if (targetType is null || targetType.TypeKind is TypeKind.Dynamic or TypeKind.TypeParameter)
 			return false;
@@ -1827,9 +1827,9 @@ internal class KnownMarkups
 		var resolved = NamingHelpers.CreateUniqueVariableName(context, context.Compilation.ObjectType);
 		var parentsExpression = GetStaticResourceParentObjectsExpression(node, context);
 		var tryResolve = $"{resolver.ToFQDisplayString()}.TryResolveGeneric({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, typeof({target}), out var {resolved})";
-		if (bpFieldSymbol is not null)
+		if (bpFieldSymbol is not null || extensionProperty is not null)
 		{
-			// A runtime override need not have the same type as Generic.xaml. Let SetValue convert it.
+			// A runtime override may need the bindable or extension property's converter.
 			value = $"({tryResolve} ? {resolved} : {runtimeValue})";
 			return true;
 		}

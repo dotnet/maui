@@ -657,12 +657,68 @@ namespace TestApp
 	[Fact]
 	public void BindablePropertyConvertsNumericRuntimeOverrideOfGenericResource()
 	{
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
 		var page = MainPageXaml.Replace("TextColor=\"{StaticResource Primary}\" Style=\"{StaticResource Headline}\"",
 			"FontSize=\"{StaticResource HeadlineSize}\"", StringComparison.Ordinal);
+		Assert.Equal(24d, InflateLabelWithOverride(AppCode, GenericXaml, page, "HeadlineSize", 24).FontSize);
+	}
+
+	[Fact]
+	public void ExtensionPropertyConvertsStringRuntimeOverrideOfGenericResource()
+	{
+		var code = AppCode + """
+
+			namespace TestApp
+			{
+				public sealed class ExtensionValue
+				{
+					public string Text { get; } = "Generic";
+					public ExtensionValue() { }
+					public ExtensionValue(string text) => Text = text;
+				}
+
+				public sealed class ExtensionValueConverter : System.ComponentModel.TypeConverter
+				{
+					public override object ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context,
+						System.Globalization.CultureInfo? culture, object value) => new ExtensionValue((string)value);
+				}
+
+				public static class LabelExtensions
+				{
+					extension(Label label)
+					{
+						[System.ComponentModel.TypeConverter(typeof(ExtensionValueConverter))]
+						public ExtensionValue ConvertedTag
+						{
+							set => label.Text = value.Text;
+						}
+					}
+				}
+			}
+			""";
+		const string generic = """
+			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			                    xmlns:local="clr-namespace:TestApp">
+			    <local:ExtensionValue x:Key="Tag" />
+			</ResourceDictionary>
+			""";
+		const string page = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.MainPage">
+			    <Label local:LabelExtensions.ConvertedTag="{StaticResource Tag}" />
+			</ContentPage>
+			""";
+		Assert.Equal("overridden", InflateLabelWithOverride(code, generic, page, "Tag", "overridden").Text);
+	}
+
+	static Label InflateLabelWithOverride(string code, string generic, string page, string key, object value)
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var run = Generate(compilation, null,
-			("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
-		Assert.Contains($"{GenericResolved}\"HeadlineSize\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
+			("Themes/Generic.xaml", generic, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
+		Assert.Contains($"{GenericResolved}\"{key}\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 
 		using var image = new MemoryStream();
 		// The override doesn't need the registration; omit it so the process-wide registry doesn't retain this test assembly.
@@ -678,9 +734,9 @@ namespace TestApp
 		{
 			var assembly = loadContext.LoadFromStream(image);
 			var application = Assert.IsAssignableFrom<Application>(Activator.CreateInstance(assembly.GetType("TestApp.App", throwOnError: true)!));
-			application.Resources["HeadlineSize"] = 24;
+			application.Resources[key] = value;
 			var contentPage = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("TestApp.MainPage", throwOnError: true)!));
-			Assert.Equal(24d, Assert.IsType<Label>(contentPage.Content).FontSize);
+			return Assert.IsType<Label>(contentPage.Content);
 		}
 		finally
 		{
