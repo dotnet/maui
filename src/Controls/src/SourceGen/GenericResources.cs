@@ -140,6 +140,8 @@ static class GenericResources
 		var isDictionary = IsResourceDictionary(root);
 		var customRootType = IsMauiNamespace(root.XmlType.NamespaceUri) ? null : root.XmlType;
 		var hasResourcesProperty = TryGetProperty(root, "Resources", out var resourcesNode);
+		var isDictionaryRoot = isDictionary || customRootType is not null;
+		var platformSelectionFailed = isDictionaryRoot && !TrySelectPlatform(root, projectItem);
 		if (hasResourcesProperty)
 			AddResources(resourcesNode, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 		else if (isDictionary || customRootType is not null)
@@ -147,9 +149,9 @@ static class GenericResources
 		else if (projectItem.IsGeneric)
 			unanalyzedDictionary = root.XmlType.Name;
 
-		var hasEagerStaticResource = isDictionary || customRootType is not null
-			? HasEagerStaticResource(root, projectItem, potentiallyEager)
-			: projectItem.IsGeneric && HasStaticResourceReference(root);
+		var hasEagerStaticResource = platformSelectionFailed || (isDictionaryRoot && (projectItem.Inflator & XamlInflator.Runtime) == 0
+			? HasEagerEntries(root, projectItem, potentiallyEager)
+			: (isDictionaryRoot || projectItem.IsGeneric) && HasStaticResourceReference(root));
 		return new XamlResourceSummary(
 			path,
 			projectItem.IsGeneric,
@@ -172,13 +174,10 @@ static class GenericResources
 			projectItem.GenericResourceResolution, true, null, projectItem.NoWarn, null, false, false, default, null, null, false, default, default);
 	}
 
-	static bool HasEagerStaticResource(ElementNode dictionary, ProjectItem item, List<PotentiallyEagerResource> potentiallyEager)
+	static bool TrySelectPlatform(ElementNode dictionary, ProjectItem item)
 	{
-		// Runtime inflation doesn't use SourceGen's lazy resource factories or trimmable styles.
-		if ((item.Inflator & XamlInflator.Runtime) != 0)
-			return HasStaticResourceReference(dictionary);
-
-		if (item.TargetFramework is { } framework && new SimplifyOnPlatformVisitor(framework) is { Target: not null } simplify)
+		if ((item.Inflator & XamlInflator.Runtime) == 0
+			&& item.TargetFramework is { } framework && new SimplifyOnPlatformVisitor(framework) is { Target: not null } simplify)
 		{
 			try
 			{
@@ -187,11 +186,11 @@ static class GenericResources
 			catch (XamlParseException)
 			{
 				// The initializer reports invalid platform markup; don't produce a standalone factory for it.
-				return true;
+				return false;
 			}
 		}
 
-		return HasEagerEntries(dictionary, item, potentiallyEager);
+		return true;
 	}
 
 	static bool HasEagerEntries(ElementNode dictionary, ProjectItem item, List<PotentiallyEagerResource> potentiallyEager)

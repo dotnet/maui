@@ -645,6 +645,35 @@ namespace TestApp
 	}
 
 	[Theory]
+	[InlineData("net12.0-android", false)]
+	[InlineData("net12.0-ios", true)]
+	public void PlatformSelectedDictionarySourceIsCheckedForEagerResources(string targetFramework, bool expectRegistration)
+	{
+		var theme = GenericXaml.Replace("</ResourceDictionary>", """
+			<OnPlatform x:TypeArguments="ResourceDictionary">
+				<On Platform="Android"><ResourceDictionary Source="Nested.xaml" /></On>
+				<On Platform="iOS"><ResourceDictionary /></On>
+			</OnPlatform>
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var nested = GenericXaml.Replace("</ResourceDictionary>", """
+			<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var compilation = CreateMauiCompilation();
+		var result = RunGenerator<XamlGenerator>(compilation, [File("Themes/Generic.xaml", theme), File("Themes/Nested.xaml", nested)]).Results.Single();
+
+		Assert.Null(result.Exception);
+		Assert.Equal(expectRegistration, result.GeneratedSources.Any(source => source.HintName == "GenericResources.xsg.cs"));
+		if (!expectRegistration)
+			Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2033").GetMessage(), StringComparison.Ordinal);
+
+		AdditionalFile File(string path, string xaml)
+			=> new(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, path), xaml), "Xaml", path, null,
+				$"{compilation.AssemblyName}.{path.Replace('/', '.')}", targetFramework, null);
+	}
+
+	[Theory]
 	[InlineData(false, false, "SourceGen", """<Style TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
 	[InlineData(null, false, "SourceGen", """<local:AccentValue x:Key="Accent" Color="{StaticResource PageAccent}" />""", false)]
 	[InlineData(null, false, "SourceGen", """<Style Class="accent" TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
