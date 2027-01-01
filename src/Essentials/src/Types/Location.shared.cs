@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 			Latitude = point.Latitude;
 			Longitude = point.Longitude;
-			Timestamp = DateTime.UtcNow;
+			Timestamp = point.Timestamp;
 			Altitude = point.Altitude;
 			AltitudeReferenceSystem = point.AltitudeReferenceSystem;
 			Accuracy = point.Accuracy;

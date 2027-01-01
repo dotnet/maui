@@ -49,6 +49,12 @@ namespace UITest.Appium
 
 			if (appiumElement is not null)
 			{
+				if (_app.UsesWinCore)
+				{
+					new Actions(_app.Driver).ContextClick(appiumElement).Perform();
+					return CommandResponse.SuccessEmptyResponse;
+				}
+
 				OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
 				var longPress = new ActionSequence(touchDevice, 0);
 
