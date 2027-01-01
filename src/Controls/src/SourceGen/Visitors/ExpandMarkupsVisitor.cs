@@ -360,7 +360,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			if (expression is null
 				|| expression.ContainsDiagnostics
 				|| (propertyName is null && expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax })
-				|| !SetPropertyHelpers.HasAwaitOperand(expression))
+				|| !SetPropertyHelpers.HasBindingPathAwaitOperand(expression))
 				return false;
 			int end = expression.Span.End - prefix.Length;
 			int originalEnd = end;

@@ -1928,6 +1928,20 @@ static class SetPropertyHelpers
 	internal static bool IsExplicitAsyncBinding(string expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
 		=> HasAwaitOperand(ParseBindingExpression(expression), rootType, dataType, compilation);
 
+	internal static bool HasBindingPathAwaitOperand(ExpressionSyntax expression, ITypeSymbol? dataType = null, Compilation? compilation = null)
+		=> !IsLiteralBindingPath(expression) && HasAwaitOperand(expression, dataType: dataType, compilation: compilation);
+
+	// A string binding path treats bracket contents as literal keys. Parenthesizing the path
+	// opts into expression syntax when the index argument itself needs to be evaluated.
+	static bool IsLiteralBindingPath(ExpressionSyntax expression) => expression switch
+	{
+		IdentifierNameSyntax or MemberBindingExpressionSyntax or ElementBindingExpressionSyntax => true,
+		MemberAccessExpressionSyntax member when member.IsKind(SyntaxKind.SimpleMemberAccessExpression) => IsLiteralBindingPath(member.Expression),
+		ElementAccessExpressionSyntax element => IsLiteralBindingPath(element.Expression),
+		ConditionalAccessExpressionSyntax access => IsLiteralBindingPath(access.Expression) && IsLiteralBindingPath(access.WhenNotNull),
+		_ => false,
+	};
+
 	internal static bool HasAwaitOperand(ExpressionSyntax expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
 	{
 		foreach (var node in expression.DescendantNodesAndSelf(static node => node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax))
@@ -2000,7 +2014,9 @@ static class SetPropertyHelpers
 		error = null;
 		analysis = default;
 		var syntax = ParseBindingExpression(expression);
-		var isAsync = HasAwaitOperand(syntax, isBindingPath ? null : rootType, dataType, compilation);
+		var isAsync = isBindingPath
+			? HasBindingPathAwaitOperand(syntax, dataType, compilation)
+			: HasAwaitOperand(syntax, rootType, dataType, compilation);
 		IMethodSymbol? legacySetter = null, tokenSetter = null;
 		if (bindBack is not null)
 		{

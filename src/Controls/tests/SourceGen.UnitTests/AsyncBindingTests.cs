@@ -235,6 +235,36 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
+	[Theory]
+	[InlineData("{Binding Path=Messages[await approval].Name, Mode=TwoWay, StringFormat='{0}'}", true)]
+	[InlineData("{Binding Messages[await approval].Name, Mode=OneWay}", false)]
+	public void AwaitInLiteralIndexerKeyRemainsAStringPath(string expression, bool typed)
+	{
+		var model = ModelCode.Replace("public string Name => User.Name;", """
+			public System.Collections.Generic.Dictionary<string, User> Messages { get; } =
+				new() { ["await approval"] = new User() };
+			""", StringComparison.Ordinal);
+		var (page, output, _) = Compile(expression, modelCode: model, typed: typed);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		if (typed)
+			Assert.Contains("[\"await approval\"]", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Theory]
+	[InlineData("{= Messages[await Value]}")]
+	[InlineData("{Binding Path=(Messages[await Value])}")]
+	public void AwaitInIndexerExpressionStillCompiles(string expression)
+	{
+		var model = ModelCode.Replace("public string Name => User.Name;", """
+			public System.Collections.Generic.Dictionary<string, string> Messages { get; } =
+				new() { ["ready"] = "value from awaited key" };
+			""", StringComparison.Ordinal);
+		var (page, output, _) = Compile(expression, modelCode: model);
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("value from awaited key", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Fact]
 	public void SynchronousExpressionDoesNotCaptureASecondCallToTheSamePageMethod()
 	{

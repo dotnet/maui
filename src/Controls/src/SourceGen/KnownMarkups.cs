@@ -718,7 +718,7 @@ internal class KnownMarkups
 			}
 		}
 
-		if (!bindBackErrorReported && SetPropertyHelpers.IsExplicitAsyncBinding(GetBindingPath(markupNode)))
+		if (!bindBackErrorReported && SetPropertyHelpers.HasBindingPathAwaitOperand(SetPropertyHelpers.ParseBindingExpression(GetBindingPath(markupNode))))
 		{
 			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
 				LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)markupNode, "Binding"),
