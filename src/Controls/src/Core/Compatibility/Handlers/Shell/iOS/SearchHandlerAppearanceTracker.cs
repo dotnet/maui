@@ -70,6 +70,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var uiTextField = _uiSearchBar.FindDescendantView<UITextField>();
 			UpdateSearchBarHorizontalTextAlignment(uiTextField, shell);
+			UpdateSearchBarPlaceholder(uiTextField);
 		}
 
 		void SearchHandlerFocusChangeRequested(object sender, VisualElement.FocusRequestArgs e)
@@ -221,7 +222,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var formatted = (FormattedString)_searchHandler.Placeholder ?? string.Empty;
 			var targetColor = _searchHandler.PlaceholderColor;
 			var placeHolderColor = targetColor ?? Microsoft.Maui.Platform.ColorExtensions.PlaceholderColor.ToColor();
-			textField.AttributedPlaceholder = formatted.ToNSAttributedString(_fontManager, defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment, defaultColor: placeHolderColor);
+			var flowDirection = textField.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+				? FlowDirection.RightToLeft
+				: FlowDirection.LeftToRight;
+			textField.AttributedPlaceholder = formatted.ToNSAttributedString(
+				_fontManager,
+				defaultLineHeight: -1,
+				defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment,
+				defaultFont: null,
+				defaultColor: placeHolderColor,
+				defaultTextTransform: TextTransform.Default,
+				lineBreakMode: LineBreakMode.WordWrap,
+				defaultFlowDirection: flowDirection);
 			UpdateCharacterSpacing(textField);
 
 			//Center placeholder
