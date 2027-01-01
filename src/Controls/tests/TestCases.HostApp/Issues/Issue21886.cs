@@ -68,9 +68,9 @@ public class Issue21886 : ContentPage
 
 	void UpdateStatusLabels(IImage resultImage, IImage originalImage, string operation)
 	{
-		_originalImageStatusLabel.Text = TryAccessImage(originalImage)
-			? "Success"
-			: originalImage.Width == 0 && originalImage.Height == 0 ? "Success" : "Failure";
+		var isDisposed = TryAccessImage(originalImage)
+			|| (originalImage.Width == 0 && originalImage.Height == 0);
+		_originalImageStatusLabel.Text = $"{operation}: {(isDisposed ? "Success" : "Failure")}";
 	}
 
 	bool TryAccessImage(IImage image)
