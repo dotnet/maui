@@ -13,37 +13,18 @@ namespace Microsoft.Maui.Handlers
 
 		public UITextField? QueryEditor => _editor;
 
-		/// <inheritdoc/>
-		public override void SetVirtualView(IView view)
+		protected override MauiSearchBar CreatePlatformView()
 		{
-			var handler = (IElementHandler)this;
-			var retainedPlatformView = handler.PlatformView as MauiSearchBar;
-			var replacing = !ReferenceEquals(handler.VirtualView, view);
-			if (replacing && retainedPlatformView is not null)
-			{
-				retainedPlatformView.AttachmentVersion++;
-				_proxy.SubscribeToAttachmentEvents(retainedPlatformView, _editor);
-			}
+			var searchBar = new MauiSearchBar() { BarStyle = UIBarStyle.Default };
 
-			base.SetVirtualView(view);
+			_editor = searchBar.GetSearchTextField();
 
-			// Focus callbacks can disconnect the handler. Wait until bulk mapping has completed.
-			if (replacing && ReferenceEquals(handler.VirtualView, view) &&
-				handler.PlatformView is MauiSearchBar platformView &&
-				(retainedPlatformView is null || ReferenceEquals(platformView, retainedPlatformView)) &&
-				QueryEditor is UITextField editor)
-			{
-				var isFocused = editor.IsFirstResponder;
-				handler.SynchronizeRetainedFocus(view, platformView, isFocused);
-			}
+			return searchBar;
 		}
-
-		protected override MauiSearchBar CreatePlatformView() => new() { BarStyle = UIBarStyle.Default };
 
 		protected override void ConnectHandler(MauiSearchBar platformView)
 		{
-			_editor = platformView.GetSearchTextField();
-			_proxy.Connect(this, platformView);
+			_proxy.Connect(this, VirtualView, platformView);
 
 			base.ConnectHandler(platformView);
 
@@ -53,12 +34,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MauiSearchBar platformView)
 		{
-			platformView.AttachmentVersion++;
-			_proxy.Disconnect(platformView);
-			platformView.UpdateClearButtonMode(null);
-			platformView.RestoreCancelButtonVisibility();
-			platformView.RestoreClearButtonVisibility();
-			_editor = null;
+			_proxy.Disconnect(platformView, _editor);
 
 			base.DisconnectHandler(platformView);
 		}
@@ -98,30 +74,10 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapText(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			var elementHandler = (IElementHandler)handler;
-			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
-				elementHandler.PlatformView is not MauiSearchBar platformView)
-				return;
+			handler.PlatformView?.UpdateText(searchBar);
 
-			var attachmentVersion = platformView.AttachmentVersion;
-			platformView.UpdateText(searchBar);
-			UpdateTextFormattingAndVisibility(handler, searchBar, platformView, attachmentVersion);
-		}
-
-		internal static void UpdateTextFormattingAndVisibility(ISearchBarHandler handler, ISearchBar searchBar, MauiSearchBar platformView, int attachmentVersion)
-		{
-			// Both assigning and truncating native text can invoke a visibility customization.
-			var elementHandler = (IElementHandler)handler;
-			if (!IsCurrentAttachment())
-				return;
-
+			// Any text update requires that we update any attributed string formatting
 			MapFormatting(handler, searchBar);
-
-			if (IsCurrentAttachment())
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-
-			bool IsCurrentAttachment() => platformView.AttachmentVersion == attachmentVersion &&
-				ReferenceEquals(elementHandler.PlatformView, platformView) && ReferenceEquals(elementHandler.VirtualView, searchBar);
 		}
 
 		public static void MapPlaceholder(ISearchBarHandler handler, ISearchBar searchBar)
@@ -197,48 +153,20 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapCursorPosition(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.QueryEditor?.UpdateCursorPosition(searchBar, ((IElementHandler)handler).PlatformView as MauiSearchBar);
+			handler.QueryEditor?.UpdateCursorPosition(searchBar);
 		}
 
 		public static void MapSelectionLength(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.QueryEditor?.UpdateSelectionLength(searchBar, ((IElementHandler)handler).PlatformView as MauiSearchBar);
+			handler.QueryEditor?.UpdateSelectionLength(searchBar);
 		}
 
 		public static void MapCancelButtonColor(ISearchBarHandler handler, ISearchBar searchBar)
 		{
-			handler.PlatformView?.UpdateCancelButtonColor(searchBar);
-		}
+			handler.PlatformView?.UpdateCancelButton(searchBar);
+			if (handler is SearchBarHandler searchBarHandler)
+				handler.PlatformView?.UpdateClearButtonVisibility(!string.IsNullOrEmpty(searchBar.Text));
 
-		/// <summary>
-		/// Maps the search bar's cancel and clear button visibility.
-		/// </summary>
-		/// <param name="handler">The search bar handler.</param>
-		/// <param name="searchBar">The search bar.</param>
-		public static void MapClearButtonVisibility(ISearchBarHandler handler, ISearchBar searchBar)
-		{
-			var elementHandler = (IElementHandler)handler;
-			if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
-				elementHandler.PlatformView is not MauiSearchBar platformView)
-				return;
-
-			var visibilityOverride = searchBar.GetClearButtonVisibilityOverride();
-			platformView.UpdateClearButtonMode(visibilityOverride);
-			var visibilityChanged = platformView.ApplyCancelButtonVisibility(searchBar.ShouldShowCancelButton(), visibilityOverride.HasValue);
-			if (platformView.ShowsCancelButton &&
-				(visibilityChanged || (searchBar.CancelButtonColor is not null && platformView.HasStaleCancelButtonOverlay())))
-			{
-				handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
-
-				// The nested mapper can disconnect the handler or change its attachment.
-				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
-					!ReferenceEquals(elementHandler.VirtualView, searchBar))
-				{
-					return;
-				}
-			}
-
-			platformView.UpdateClearButtonVisibility(searchBar);
 		}
 
 		internal static void MapSearchIconColor(ISearchBarHandler handler, ISearchBar searchBar)
@@ -255,46 +183,55 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdateReturnType(searchBar);
 		}
 
-		void UpdateButtonVisibility()
+		void UpdateCancelButtonVisibility()
 		{
-			UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+			if (PlatformView.ShowsCancelButton != VirtualView.ShouldShowCancelButton())
+				UpdateValue(nameof(ISearchBar.CancelButtonColor));
 		}
 
 		class MauiSearchBarProxy
 		{
 			WeakReference<SearchBarHandler>? _handler;
-			AttachmentSubscription? _attachment;
+			WeakReference<ISearchBar>? _virtualView;
 
-			ISearchBar? VirtualView => Handler is SearchBarHandler handler
-				? ((IViewHandler)handler).VirtualView as ISearchBar
-				: null;
+			ISearchBar? VirtualView => _virtualView is not null && _virtualView.TryGetTarget(out var v) ? v : null;
 
 			SearchBarHandler? Handler => _handler is not null && _handler.TryGetTarget(out var h) ? h : null;
 
-			public void Connect(SearchBarHandler handler, MauiSearchBar platformView)
+			public void Connect(SearchBarHandler handler, ISearchBar virtualView, MauiSearchBar platformView)
 			{
 				_handler = new(handler);
+				_virtualView = new(virtualView);
 
-				SubscribeToAttachmentEvents(platformView, handler.QueryEditor);
+				platformView.CancelButtonClicked += OnCancelClicked;
+				platformView.SearchButtonClicked += OnSearchButtonClicked;
 				platformView.TextSetOrChanged += OnTextPropertySet;
 				platformView.OnMovedToWindow += OnMovedToWindow;
 				platformView.ShouldChangeTextInRange += ShouldChangeText;
 				platformView.OnEditingStarted += OnEditingStarted;
 				platformView.OnEditingStopped += OnEditingStopped;
 				platformView.SelectionChanged += OnSelectionChanged;
+
+				if (handler.QueryEditor is UITextField editor)
+					editor.EditingChanged += OnEditingChanged;
 			}
 
-			public void Disconnect(MauiSearchBar platformView)
+			public void Disconnect(MauiSearchBar platformView, UITextField? editor)
 			{
+				_virtualView = null;
 				_handler = null;
 
-				UnsubscribeFromAttachmentEvents(platformView);
+				platformView.CancelButtonClicked -= OnCancelClicked;
+				platformView.SearchButtonClicked -= OnSearchButtonClicked;
 				platformView.TextSetOrChanged -= OnTextPropertySet;
 				platformView.ShouldChangeTextInRange -= ShouldChangeText;
 				platformView.OnMovedToWindow -= OnMovedToWindow;
 				platformView.OnEditingStarted -= OnEditingStarted;
 				platformView.OnEditingStopped -= OnEditingStopped;
 				platformView.SelectionChanged -= OnSelectionChanged;
+
+				if (editor is not null)
+					editor.EditingChanged -= OnEditingChanged;
 			}
 
 			void OnMovedToWindow(object? sender, EventArgs e)
@@ -303,95 +240,32 @@ namespace Microsoft.Maui.Handlers
 				// so we fire this off again so it can set the color
 				if (Handler is SearchBarHandler handler)
 				{
-					if (sender is MauiSearchBar { ShowsCancelButton: true })
-						handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
-
-					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					handler.UpdateValue(nameof(ISearchBar.CancelButtonColor));
 				}
 			}
 
-			public void SubscribeToAttachmentEvents(MauiSearchBar platformView, UITextField? editor)
+			void OnCancelClicked(object? sender, EventArgs args)
 			{
-				UnsubscribeFromAttachmentEvents(platformView);
-
-				// An earlier native subscriber can replace the attachment while the outgoing delegate is in flight.
-				_attachment = new(this, editor);
-				platformView.CancelButtonClicked += _attachment.OnCancelClicked;
-				platformView.SearchButtonClicked += _attachment.OnSearchButtonClicked;
-				if (editor is not null)
-					editor.EditingChanged += _attachment.EditingChanged;
+				if (VirtualView is ISearchBar virtualView)
+					virtualView.Text = string.Empty;
 			}
 
-			void UnsubscribeFromAttachmentEvents(MauiSearchBar platformView)
+			void OnSearchButtonClicked(object? sender, EventArgs e)
 			{
-				if (_attachment is not { } attachment)
-					return;
-
-				_attachment = null;
-				platformView.CancelButtonClicked -= attachment.OnCancelClicked;
-				platformView.SearchButtonClicked -= attachment.OnSearchButtonClicked;
-				if (attachment.Editor is { } editor)
-					editor.EditingChanged -= attachment.EditingChanged;
-			}
-
-			sealed class AttachmentSubscription
-			{
-				readonly MauiSearchBarProxy _proxy;
-
-				public AttachmentSubscription(MauiSearchBarProxy proxy, UITextField? editor)
-				{
-					_proxy = proxy;
-					Editor = editor;
-					if (editor is not null)
-						EditingChanged = OnEditingChanged;
-				}
-
-				public UITextField? Editor { get; }
-				public EventHandler? EditingChanged { get; }
-
-				bool IsCurrent => ReferenceEquals(_proxy._attachment, this);
-
-				ISearchBar? GetVirtualView(object? sender) =>
-					IsCurrent &&
-					sender is MauiSearchBar platformView &&
-					_proxy.Handler is SearchBarHandler handler &&
-					ReferenceEquals(((IElementHandler)handler).PlatformView, platformView)
-						? ((IViewHandler)handler).VirtualView as ISearchBar
-						: null;
-
-				public void OnCancelClicked(object? sender, EventArgs args)
-				{
-					if (GetVirtualView(sender) is ISearchBar virtualView)
-						virtualView.Text = string.Empty;
-				}
-
-				public void OnSearchButtonClicked(object? sender, EventArgs args) =>
-					GetVirtualView(sender)?.SearchButtonPressed();
-
-				void OnEditingChanged(object? sender, EventArgs args)
-				{
-					if (!IsCurrent || sender is not UITextField editor || !ReferenceEquals(Editor, editor) ||
-						_proxy.Handler is not SearchBarHandler handler || !ReferenceEquals(handler.QueryEditor, editor) ||
-						((IViewHandler)handler).VirtualView is not ISearchBar virtualView)
-						return;
-
-					virtualView.UpdateText(editor.Text);
-
-					if (IsCurrent)
-						handler.UpdateButtonVisibility();
-				}
+				VirtualView?.SearchButtonPressed();
 			}
 
 			void OnTextPropertySet(object? sender, UISearchBarTextChangedEventArgs a)
 			{
-				if (sender is not MauiSearchBar { IsTextNotificationCurrent: true } platformView ||
-					Handler is not SearchBarHandler handler ||
-					!ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) ||
-					((IViewHandler)handler).VirtualView is not ISearchBar virtualView)
-					return;
+				if (VirtualView is ISearchBar virtualView)
+				{
+					virtualView.UpdateText(a.SearchText);
 
-				virtualView.UpdateText(a.SearchText);
-				handler.UpdateButtonVisibility();
+					if (Handler is SearchBarHandler handler)
+					{
+						handler.UpdateCancelButtonVisibility();
+					}
+				}
 			}
 
 			bool ShouldChangeText(UISearchBar searchBar, NSRange range, string text)
@@ -400,21 +274,24 @@ namespace Microsoft.Maui.Handlers
 				return newLength <= VirtualView?.MaxLength;
 			}
 
-			void OnEditingStarted(object? sender, EventArgs e) => UpdateFocus(sender, true);
-
-			void UpdateFocus(object? sender, bool isFocused)
+			void OnEditingStarted(object? sender, EventArgs e)
 			{
-				if (sender is not MauiSearchBar platformView || Handler is not SearchBarHandler handler ||
-					!ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) ||
-					VirtualView is not ISearchBar virtualView || virtualView.IsFocused == isFocused ||
-					handler.QueryEditor is not UITextField editor || editor.IsFirstResponder != isFocused)
-					return;
+				if (VirtualView is ISearchBar virtualView)
+					virtualView.IsFocused = true;
+			}
 
-				var attachmentVersion = platformView.AttachmentVersion;
-				virtualView.IsFocused = isFocused;
+			void OnEditingChanged(object? sender, EventArgs e)
+			{
+				if (Handler?.QueryEditor is UITextField textField && VirtualView is ISearchBar virtualView)
+				{
+					virtualView.UpdateText(textField.Text);
+				}
 
-				if (platformView.AttachmentVersion == attachmentVersion && editor.IsFirstResponder == isFocused)
-					handler.UpdateButtonVisibility();
+				if (Handler is SearchBarHandler handler)
+				{
+					handler.UpdateCancelButtonVisibility();
+					handler.PlatformView?.UpdateClearButtonVisibility(!string.IsNullOrEmpty(VirtualView?.Text));
+				}
 			}
 
 			void OnSelectionChanged(object? sender, EventArgs e)
@@ -440,7 +317,11 @@ namespace Microsoft.Maui.Handlers
 				}
 			}
 
-			void OnEditingStopped(object? sender, EventArgs e) => UpdateFocus(sender, false);
+			void OnEditingStopped(object? sender, EventArgs e)
+			{
+				if (VirtualView is ISearchBar virtualView)
+					virtualView.IsFocused = false;
+			}
 		}
 	}
 }

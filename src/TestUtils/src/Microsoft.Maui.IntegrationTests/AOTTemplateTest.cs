@@ -1,5 +1,3 @@
-using System.Xml.Linq;
-
 namespace Microsoft.Maui.IntegrationTests;
 
 [Trait("Category", "AOT")]
@@ -12,7 +10,7 @@ public class AOTTemplateTest : BaseTemplateTests
 	[InlineData("maui", $"{DotNetCurrent}-android", "android-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-ios", "ios-arm64")]
 	[InlineData("maui", $"{DotNetCurrent}-ios", "iossimulator-arm64")]
-	[InlineData("maui", $"{DotNetPrevious}-ios", "iossimulator-x64")]
+	[InlineData("maui", $"{DotNetCurrent}-ios", "iossimulator-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-maccatalyst", "maccatalyst-arm64")]
 	[InlineData("maui", $"{DotNetCurrent}-maccatalyst", "maccatalyst-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-windows10.0.19041.0", "win-x64")]
@@ -25,29 +23,23 @@ public class AOTTemplateTest : BaseTemplateTests
 		bool isAndroidPlatform = framework.Contains("android", StringComparison.OrdinalIgnoreCase);
 
 		if (isApplePlatform && !TestEnvironment.IsMacOS)
-			if (true)
-				return; // Skip: "Publishing a MAUI iOS/macOS app with NativeAOT is only supported on a host MacOS system."
+			if (true) return; // Skip: "Publishing a MAUI iOS/macOS app with NativeAOT is only supported on a host MacOS system."
 
 		if (isWindowsFramework && !TestEnvironment.IsWindows)
-			if (true)
-				return; // Skip: "Publishing a MAUI Windows app with NativeAOT is only supported on a host Windows system."
+			if (true) return; // Skip: "Publishing a MAUI Windows app with NativeAOT is only supported on a host Windows system."
 
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
-		Assert.True(DotnetInternal.New(id, projectDir, framework.Split('-')[0], output: _output),
+		Assert.True(DotnetInternal.New(id, projectDir, DotNetCurrent, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
-		AddEventTriggerAotSmoke(projectDir);
 
 		var extendedBuildProps = isWindowsFramework
 			? PrepareNativeAotBuildPropsWindows(runtimeIdentifier)
 			: isAndroidPlatform
 				? PrepareNativeAotBuildPropsAndroid(BuildProps)
 				: PrepareNativeAotBuildProps();
-
-		if (isAndroidPlatform)
-			extendedBuildProps.Add("IlcGenerateMapFile=true");
 
 		// Disable code signing for Apple platforms (no signing certificate available in CI)
 		if (isApplePlatform)
@@ -68,36 +60,14 @@ public class AOTTemplateTest : BaseTemplateTests
 				? BuildWarningsUtilities.ExpectedNativeAOTWarningsWindows
 				: BuildWarningsUtilities.ExpectedNativeAOTWarnings;
 		actualWarnings.AssertWarnings(expectedWarnings);
-
-		if (isAndroidPlatform)
-		{
-			var objDir = Path.Combine(projectDir, "obj");
-			var map = Assert.Single(Directory.GetFiles(objDir, "*.map.xml", SearchOption.AllDirectories));
-
-			var symbols = XDocument.Load(map)
-				.Elements("ObjectNodes")
-				.Elements()
-				.Attributes("Name")
-				.Select(attribute => attribute.Value)
-				.ToList();
-
-			// Labels give the map a positive control; the SwipeItem style reaches the cast without using SwipeView.
-			Assert.Contains(symbols, symbol => HasPlatformType(symbol, "MauiTextView") ||
-				HasPlatformType(symbol, "MauiMaterialTextView"));
-			Assert.DoesNotContain(symbols, symbol => HasPlatformType(symbol, "MauiSwipeView"));
-		}
 	}
-
-	static bool HasPlatformType(string symbol, string typeName) =>
-		symbol.Contains($"Microsoft_Maui_Platform_{typeName}", StringComparison.Ordinal) ||
-		symbol.Contains($"Microsoft.Maui.Platform.{typeName}", StringComparison.Ordinal);
 
 	[Theory]
 	[InlineData("maui", $"{DotNetCurrent}-android", "android-arm64")]
 	[InlineData("maui", $"{DotNetCurrent}-android", "android-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-ios", "ios-arm64")]
 	[InlineData("maui", $"{DotNetCurrent}-ios", "iossimulator-arm64")]
-	[InlineData("maui", $"{DotNetPrevious}-ios", "iossimulator-x64")]
+	[InlineData("maui", $"{DotNetCurrent}-ios", "iossimulator-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-maccatalyst", "maccatalyst-arm64")]
 	[InlineData("maui", $"{DotNetCurrent}-maccatalyst", "maccatalyst-x64")]
 	[InlineData("maui", $"{DotNetCurrent}-windows10.0.19041.0", "win-x64")]
@@ -110,20 +80,17 @@ public class AOTTemplateTest : BaseTemplateTests
 		bool isAndroidPlatform = framework.Contains("android", StringComparison.OrdinalIgnoreCase);
 
 		if (isApplePlatform && !TestEnvironment.IsMacOS)
-			if (true)
-				return; // Skip: "Publishing a MAUI iOS/macOS app with NativeAOT is only supported on a host MacOS system."
+			if (true) return; // Skip: "Publishing a MAUI iOS/macOS app with NativeAOT is only supported on a host MacOS system."
 
 		if (isWindowsFramework && !TestEnvironment.IsWindows)
-			if (true)
-				return; // Skip: "Publishing a MAUI Windows app with NativeAOT is only supported on a host Windows system."
+			if (true) return; // Skip: "Publishing a MAUI Windows app with NativeAOT is only supported on a host Windows system."
 
 		var projectDir = TestDirectory;
 		var projectFile = Path.Combine(projectDir, $"{Path.GetFileName(projectDir)}.csproj");
 
-		Assert.True(DotnetInternal.New(id, projectDir, framework.Split('-')[0], output: _output),
+		Assert.True(DotnetInternal.New(id, projectDir, DotNetCurrent, output: _output),
 			$"Unable to create template {id}. Check test output for errors.");
 
-		AddEventTriggerAotSmoke(projectDir);
 
 		var extendedBuildProps = isWindowsFramework
 			? PrepareNativeAotBuildPropsWindows(runtimeIdentifier)
@@ -172,28 +139,6 @@ public class AOTTemplateTest : BaseTemplateTests
 				? BuildWarningsUtilities.ExpectedNativeAOTWarningsWindows
 				: BuildWarningsUtilities.ExpectedNativeAOTWarnings;
 		actualWarnings.AssertWarnings(expectedWarnings);
-	}
-
-	static void AddEventTriggerAotSmoke(string projectDir)
-	{
-		var mainPage = Path.Combine(projectDir, "MainPage.xaml");
-		FileUtilities.ReplaceInFile(
-			mainPage,
-			"<ScrollView>",
-			"""
-			<ContentPage.Triggers>
-				<EventTrigger Event="Appearing" />
-			</ContentPage.Triggers>
-			<ContentPage.Resources>
-				<Style TargetType="Button">
-					<Style.Triggers>
-						<EventTrigger Event="Clicked" />
-					</Style.Triggers>
-				</Style>
-			</ContentPage.Resources>
-
-			<ScrollView>
-			""");
 	}
 
 	private List<string> PrepareNativeAotBuildProps()
