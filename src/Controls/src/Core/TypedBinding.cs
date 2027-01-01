@@ -1223,6 +1223,7 @@ namespace Microsoft.Maui.Controls.Internals
 				binding.UpdateTarget(value, isSubstitute, null, currentSource, currentTarget, property, specificity, version, refresh, suppressBindingWriteBack: binding._asyncSetter != null);
 			});
 			_pendingValue = pending;
+			var startingThread = Environment.CurrentManagedThreadId;
 			if (_contextGetter != null)
 			{
 				pending.Context = new AsyncBindingContext(_asyncListenerCount, () => DispatchContextChange(null), error => DispatchContextChange(error), !oneTime);
@@ -1232,6 +1233,10 @@ namespace Microsoft.Maui.Controls.Internals
 
 			void DispatchContextChange(Exception error)
 			{
+				// Don't restart a getter for a notification it raises before returning its task.
+				if (error == null && Volatile.Read(ref startingThread) == Environment.CurrentManagedThreadId)
+					return;
+
 				dispatcher.DispatchIfRequired(() =>
 				{
 					if (!weakBinding.TryGetTarget(out var binding) || !weakTarget.TryGetTarget(out var currentTarget))
@@ -1264,6 +1269,10 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				pending.Fail(ex);
 				return;
+			}
+			finally
+			{
+				Volatile.Write(ref startingThread, 0);
 			}
 
 			try

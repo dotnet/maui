@@ -491,6 +491,32 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void NotificationDuringContextGetterStartupDoesNotRestartIt()
+	{
+		_dispatcher.IsDispatchRequired = false;
+		var source = new Model { Name = "first" };
+		var calls = 0;
+		var binding = new TypedBinding<Model, string>((model, context, _) =>
+		{
+			context.Listen(model, nameof(Model.Name));
+			if (++calls == 1)
+				model.Raise(null);
+			return Task.FromResult(model.Name);
+		}, 1, null);
+		var target = new MockBindable { BindingContext = source };
+		target.SetBinding(ValueProperty, binding);
+
+		Assert.Equal(1, calls);
+		Assert.Equal("first", target.GetValue(ValueProperty));
+
+		source.Name = "second";
+		source.Raise(nameof(Model.Name));
+
+		Assert.Equal(2, calls);
+		Assert.Equal("second", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
 	public void ContextDependencyNotificationUsesCapturedTargetDispatcher()
 	{
 		var target = new MockBindable();
