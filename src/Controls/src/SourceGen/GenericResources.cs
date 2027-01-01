@@ -32,6 +32,8 @@ sealed record XamlResourceSummary(
 	bool ParseFailed,
 	string? XClass,
 	string NoWarn,
+	XmlType? CustomRootType,
+	bool HasResourcesProperty,
 	bool HasEagerStaticResource,
 	EquatableArray<PotentiallyEagerResource> PotentiallyEagerResources,
 	string? UnanalyzedDictionary,
@@ -136,14 +138,16 @@ static class GenericResources
 		string? unanalyzedMerge = null;
 		var hasImplicitStyle = false;
 		var isDictionary = IsResourceDictionary(root);
-		if (TryGetProperty(root, "Resources", out var resourcesNode))
+		var customRootType = IsMauiNamespace(root.XmlType.NamespaceUri) ? null : root.XmlType;
+		var hasResourcesProperty = TryGetProperty(root, "Resources", out var resourcesNode);
+		if (hasResourcesProperty)
 			AddResources(resourcesNode, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
-		else if (isDictionary)
+		else if (isDictionary || customRootType is not null)
 			AddDictionary(root, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
 		else if (projectItem.IsGeneric)
 			unanalyzedDictionary = root.XmlType.Name;
 
-		var hasEagerStaticResource = isDictionary
+		var hasEagerStaticResource = isDictionary || customRootType is not null
 			? HasEagerStaticResource(root, projectItem, potentiallyEager)
 			: projectItem.IsGeneric && HasStaticResourceReference(root);
 		return new XamlResourceSummary(
@@ -154,6 +158,8 @@ static class GenericResources
 			false,
 			xClass,
 			projectItem.NoWarn,
+			customRootType,
+			hasResourcesProperty,
 			hasEagerStaticResource,
 			new EquatableArray<PotentiallyEagerResource>(potentiallyEager.ToArray()),
 			unanalyzedDictionary,
@@ -163,7 +169,7 @@ static class GenericResources
 			new EquatableArray<XamlMergedDictionary>(merged.ToArray()));
 
 		XamlResourceSummary ParseFailed() => new(path, projectItem.IsGeneric, projectItem.IsExplicitGeneric,
-			projectItem.GenericResourceResolution, true, null, projectItem.NoWarn, false, default, null, null, false, default, default);
+			projectItem.GenericResourceResolution, true, null, projectItem.NoWarn, null, false, false, default, null, null, false, default, default);
 	}
 
 	static bool HasEagerStaticResource(ElementNode dictionary, ProjectItem item, List<PotentiallyEagerResource> potentiallyEager)
@@ -562,6 +568,7 @@ static class GenericResources
 		unresolved = null;
 		unresolvedMerge = null;
 		visited ??= new HashSet<XamlResourceSummary>();
+		Dictionary<XmlType, INamedTypeSymbol>? rootTypes = null;
 		var pending = new Stack<XamlResourceSummary>();
 		pending.Push(root);
 		while (pending.Count > 0)
@@ -570,10 +577,28 @@ static class GenericResources
 			if (!visited.Add(summary))
 				continue;
 
+			var isApplicationRoot = applicationRoot && ReferenceEquals(root, summary);
+			if (summary.CustomRootType is { } customType)
+			{
+				if (isApplicationRoot)
+				{
+					if (!summary.HasResourcesProperty)
+						continue;
+				}
+				else if (compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary") is not { } dictionaryType
+					|| !customType.TryResolveTypeSymbol(null, compilation, xmlnsCache, rootTypes ??= new(), out var rootType)
+					|| rootType is null || !rootType.InheritsFrom(dictionaryType, null))
+				{
+					unresolvedMerge ??= summary.RelativePath;
+					unresolved ??= summary.RelativePath;
+					continue;
+				}
+			}
+
 			unresolvedMerge ??= summary.UnanalyzedMerge;
 			unresolved ??= summary.UnanalyzedDictionary ?? summary.UnanalyzedMerge;
 			// Dictionary code-behind can add or replace entries declared in the XAML.
-			if (!applicationRoot || !ReferenceEquals(root, summary))
+			if (!isApplicationRoot)
 				unresolved ??= summary.XClass;
 
 			foreach (var entry in summary.Resources.AsSpan())

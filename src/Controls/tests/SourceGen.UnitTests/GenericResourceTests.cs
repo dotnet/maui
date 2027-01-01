@@ -537,8 +537,10 @@ namespace TestApp
 		Assert.Contains("required members", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void MergedDictionaryWithAnEagerLookupPreventsStandaloneRegistration()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void MergedDictionaryWithAnEagerLookupPreventsStandaloneRegistration(bool derivedRoot)
 	{
 		var generic = GenericXaml.Replace("</ResourceDictionary>", """
 			<ResourceDictionary.MergedDictionaries>
@@ -546,13 +548,32 @@ namespace TestApp
 			</ResourceDictionary.MergedDictionaries>
 			</ResourceDictionary>
 			""", StringComparison.Ordinal);
-		const string nested = """
+		var nested = """
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 				<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
 			</ResourceDictionary>
 			""";
-		var run = Generate(AppCode, null, ("Themes/Generic.xaml", generic, null), ("Themes/Nested.xaml", nested, null),
+		var code = AppCode;
+		if (derivedRoot)
+		{
+			nested = nested.Replace("ResourceDictionary", "local:BaseDictionary", StringComparison.Ordinal)
+				.Replace("""xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">""",
+					"""xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:TestApp" x:Class="TestApp.Nested">""",
+					StringComparison.Ordinal);
+			code += """
+
+				namespace TestApp
+				{
+					public class BaseDictionary : ResourceDictionary;
+					public partial class Nested : BaseDictionary
+					{
+						public Nested() => InitializeComponent();
+					}
+				}
+				""";
+		}
+		var run = Generate(code, null, ("Themes/Generic.xaml", generic, null), ("Themes/Nested.xaml", nested, null),
 			("App.xaml", AppXaml(), null), ("MainPage.xaml", MainPageXaml, null));
 
 		Assert.Null(run.Registration);
