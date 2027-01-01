@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
@@ -14,39 +13,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.MenuBarTests
 			var tracker = new MenuBarTracker();
 			Assert.Null(tracker.Target);
 			Assert.False(tracker.ToolbarItems.Any());
-		}
-
-		[Fact]
-		public void RetargetingAReusedShellDoesNotAccumulateSubscriptions()
-		{
-			// Like Window.Page switching between a singleton Shell and a login page.
-			var tracker = new MenuBarTracker();
-			var shellPage = new ContentPage();
-			var shell = new Shell { Items = { new ShellContent { Content = shellPage } } };
-			var login = new ContentPage();
-
-			for (int i = 0; i < 10; i++)
-			{
-				tracker.Target = shell;
-				tracker.Target = login;
-			}
-
-			int changes = 0;
-			tracker.CollectionChanged += (_, _) => changes++;
-
-			// While the Shell is not the target, its changes must not reach the tracker.
-			shell.MenuBarItems.Add(new MenuBarItem());
-			shellPage.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(0, changes);
-
-			tracker.Target = shell;
-			changes = 0;
-
-			// Once it is the target again, each change is reported once.
-			shell.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(1, changes);
-			shellPage.MenuBarItems.Add(new MenuBarItem());
-			Assert.Equal(2, changes);
 		}
 
 		[Fact]
@@ -257,6 +223,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.MenuBarTests
 
 			subPage1.MenuBarItems.Add(menubarItem2);
 			Assert.True(changed);
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void RetargetingDuringShellNavigationTracksOnlyTheReplacementPage(bool retargetWhileNavigating)
+		{
+			var tracker = new MenuBarTracker();
+			var outgoingPage = new ContentPage();
+			var oldTabBar = new TabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = outgoingPage } }
+			};
+			var oldShell = new Shell { Items = { oldTabBar } };
+			_ = new Window(oldShell);
+			var replacementPage = new ContentPage();
+			var replacementShell = new Shell { Items = { new ShellContent { Content = replacementPage } } };
+			if (retargetWhileNavigating)
+				oldShell.Navigating += (_, _) => tracker.Target = replacementShell;
+			else
+				oldShell.Navigated += (_, _) => tracker.Target = replacementShell;
+
+			tracker.Target = oldShell;
+			Assert.True(((IShellItemController)oldTabBar).ProposeSection(oldTabBar.Items[1]));
+			Assert.Same(replacementShell, tracker.Target);
+
+			var changes = 0;
+			tracker.CollectionChanged += (_, _) => changes++;
+
+			outgoingPage.MenuBarItems.Add(new MenuBarItem());
+			Assert.Equal(0, changes);
+			var replacementItem = new MenuBarItem();
+			replacementPage.MenuBarItems.Add(replacementItem);
+			Assert.Equal(1, changes);
+			Assert.Same(replacementItem, Assert.Single(tracker.ToolbarItems));
 		}
 	}
 }

@@ -187,20 +187,10 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		/// <summary>
-		/// Maps the abstract <see cref="IView.Background"/> property to the platform-specific implementation.
-		/// </summary>
-		/// <param name="handler">The associated handler.</param>
-		/// <param name="datePicker">The associated <see cref="IDatePicker"/> instance.</param>
-		public static void MapBackground(IDatePickerHandler handler, IDatePicker datePicker)
+		//TODO: Make it public in .NET 11.
+		internal static void MapBackground(IDatePickerHandler handler, IDatePicker datePicker)
 		{
 			if (handler.PlatformView is not MauiDatePicker platformView)
-			{
-				return;
-			}
-
-			// A custom IInputBorder draws the background itself, clipped to the border.
-			if (platformView.UpdateInputBorder(datePicker))
 			{
 				return;
 			}
@@ -208,7 +198,7 @@ namespace Microsoft.Maui.Handlers
 			if (datePicker.Background is ImageSourcePaint image)
 			{
 				var provider = handler.GetRequiredService<IImageSourceServiceProvider>();
-				platformView.UpdateInputBackgroundImageSourceAsync(image.ImageSource, provider)
+				platformView.UpdateBackgroundImageSourceAsync(image.ImageSource, provider)
 					.FireAndForget(handler);
 			}
 			else if (datePicker.Background.IsNullOrEmpty())

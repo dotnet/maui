@@ -8,8 +8,10 @@ namespace Microsoft.Maui.Controls
 	{
 		public static void MapUpdateMode(IDatePickerHandler handler, DatePicker datePicker)
 		{
+#if !MACCATALYST
 			if (handler is DatePickerHandler dph)
 				dph.UpdateImmediately = datePicker.OnThisPlatform().UpdateMode() == UpdateMode.Immediately;
+#endif
 		}
 
 		public static void MapUpdateMode(DatePickerHandler handler, DatePicker datePicker) =>
