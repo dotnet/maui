@@ -178,6 +178,14 @@ namespace Microsoft.Maui.Platform
 
 		static UISemanticContentAttribute GetParentMatchingSemanticContentAttribute(IView view)
 		{
+#if MACCATALYST
+			// Controls can remap an inheriting picker before its parent's native direction is updated.
+			if (view is IDatePicker or ITimePicker)
+			{
+				return GetExplicitSemanticContentAttribute(view.Parent);
+			}
+#endif
+
 			var parent = view.Parent?.Handler?.PlatformView as UIView;
 
 			if (parent == null)
@@ -195,6 +203,24 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// The parent view isn't using an explicit direction, so there's nothing for us to match
+			return UISemanticContentAttribute.Unspecified;
+		}
+
+		internal static UISemanticContentAttribute GetExplicitSemanticContentAttribute(IElement? element)
+		{
+			while (element is IView view)
+			{
+				switch (view.FlowDirection)
+				{
+					case FlowDirection.LeftToRight:
+						return UISemanticContentAttribute.ForceLeftToRight;
+					case FlowDirection.RightToLeft:
+						return UISemanticContentAttribute.ForceRightToLeft;
+				}
+
+				element = view.Parent;
+			}
+
 			return UISemanticContentAttribute.Unspecified;
 		}
 
