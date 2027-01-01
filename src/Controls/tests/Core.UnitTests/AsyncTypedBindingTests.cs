@@ -485,8 +485,14 @@ public class AsyncTypedBindingTests : IDisposable
 	public void AsyncBindingsRejectSourceUpdates(BindingMode mode)
 	{
 		var binding = new TypedBinding<Model, string>(asyncGetter: (_, _) => Task.FromResult("value"), 0, null) { Mode = mode };
-		var target = new MockBindable { BindingContext = new Model() };
+		var target = new MockBindable { BindingContext = new Model { Name = "original" } };
+		var original = new TypedBinding<Model, string>(static model => (model.Name, true), null, 0, null);
+		target.SetBinding(ValueProperty, original);
+		Assert.Equal("original", target.GetValue(ValueProperty));
+
 		Assert.Throws<InvalidOperationException>(() => target.SetBinding(ValueProperty, binding));
+		target.BindingContext = new Model { Name = "replacement context" };
+		Assert.Equal("replacement context", target.GetValue(ValueProperty));
 	}
 
 	[Fact]

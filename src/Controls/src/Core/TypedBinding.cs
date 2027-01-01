@@ -354,6 +354,8 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal virtual bool IsAsync => false;
 
+		internal virtual void ValidateMode(BindingMode mode) { }
+
 		internal virtual void CancelPendingValue() { }
 
 		// The part of an apply before the path is read. Returns the mode of the binding, or BindingMode.Default when the apply
@@ -943,6 +945,12 @@ namespace Microsoft.Maui.Controls.Internals
 		internal override BindingMode GetDefaultBindingMode(BindableProperty property)
 			=> IsAsync && _asyncSetter == null ? BindingMode.OneWay : base.GetDefaultBindingMode(property);
 
+		internal override void ValidateMode(BindingMode mode)
+		{
+			if (IsAsync && _asyncSetter == null && mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
+				throw new InvalidOperationException("Asynchronous bindings without a setter support only OneWay and OneTime modes.");
+		}
+
 		internal override void CancelPendingValue()
 		{
 			_write++;
@@ -1016,8 +1024,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (mode == BindingMode.Default)
 				return;
 
-			if (asyncValue && _asyncSetter == null && mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
-				throw new InvalidOperationException("Asynchronous bindings without a setter support only OneWay and OneTime modes.");
+			if (asyncValue)
+				ValidateMode(mode);
 
 			var needsGetter = (mode == BindingMode.TwoWay && !fromTarget) || mode == BindingMode.OneWay || mode == BindingMode.OneTime;
 			var refresh = needsGetter ? ++_refresh : _refresh;

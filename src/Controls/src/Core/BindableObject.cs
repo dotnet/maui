@@ -436,6 +436,8 @@ namespace Microsoft.Maui.Controls
 
 			if (binding is MultiBinding multiBinding)
 				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
+			else if (binding is TypedBindingBase { IsAsync: true } typedBinding)
+				typedBinding.ValidateMode(typedBinding.GetRealizedMode(targetProperty));
 
 			var context = GetOrCreateContext(targetProperty);
 
