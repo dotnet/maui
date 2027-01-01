@@ -20,23 +20,17 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private bool _antialias = true;
 		private CGContext _context;
-		private CGAffineTransform _baseTransform = CGAffineTransform.MakeIdentity();
 		private readonly Func<CGColorSpace> _getColorspace;
 
-		private Color _fontColor = Colors.Black;
 		private IFont _font;
 		private float _fontSize = 10f;
-		private CGGradient _gradient;
 
 		private PlatformCanvas _fillPatternCanvas;
-
-		private IPattern _fillPattern;
 		private CGRect _fillPatternRect;
 
-		IImage _fillImage;
-
-		private RectF _gradientRectangle = RectF.Zero;
-		private Paint _paint;
+		private CGGradient Gradient => CurrentState.Gradient;
+		private IPattern FillPattern => CurrentState.FillPattern;
+		private IImage FillImage => CurrentState.FillImage;
 
 		// A local instance of a rectangle to avoid lots of object creation.
 		private CGRect _rect = new CGRect(0, 0, 0, 0);
@@ -55,6 +49,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			get => _context;
 			set
 			{
+				// Saved native states belong to the outgoing context.
+				ResetState();
 				_context = value;
 				if (_context != null)
 				{
@@ -62,8 +58,6 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.SetFillColorSpace(colorspace);
 					_context.SetStrokeColorSpace(colorspace);
 				}
-				ResetState();
-				CaptureBaseTransform();
 			}
 		}
 
@@ -142,7 +136,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override Color FontColor
 		{
-			set => _fontColor = value ?? Colors.Black;
+			set => CurrentState.FontColor = value ?? Colors.Black;
 		}
 
 		public override IFont Font
@@ -168,12 +162,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					_context.SetFillColor(1, 1, 1, 1); // White
 				}
 
-				_gradient?.Dispose();
-				_gradient = null;
-
-				_fillPattern = null;
-				_fillImage = null;
-				_paint = null;
+				CurrentState.ClearFillPaint();
 			}
 		}
 
@@ -308,19 +297,12 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void SetFillPaint(Paint paint, RectF rectangle)
 		{
-			_gradientRectangle = rectangle;
-
 			if (paint == null)
 			{
 				paint = Colors.White.AsPaint();
 			}
 
-			_gradient?.Dispose();
-			_gradient = null;
-
-			_fillPattern = null;
-			_fillImage = null;
-			_paint = null;
+			CurrentState.ClearFillPaint();
 
 			if (paint is SolidPaint solidPaint)
 			{
@@ -347,8 +329,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 
 				var colorspace = _getColorspace?.Invoke() ?? CGColorSpace.CreateDeviceRGB();
-				_gradient = new CGGradient(colorspace, gradientColors, offsets);
-				_paint = paint;
+				CurrentState.SetGradient(new CGGradient(colorspace, gradientColors, offsets), paint, rectangle);
 			}
 			else if (paint is RadialGradientPaint radialGradientPaint)
 			{
@@ -371,16 +352,15 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 
 				var colorspace = _getColorspace?.Invoke() ?? CGColorSpace.CreateDeviceRGB();
-				_gradient = new CGGradient(colorspace, gradientColors, offsets);
-				_paint = paint;
+				CurrentState.SetGradient(new CGGradient(colorspace, gradientColors, offsets), paint, rectangle);
 			}
 			else if (paint is PatternPaint patternPaint)
 			{
-				_fillPattern = patternPaint.Pattern;
+				CurrentState.FillPattern = patternPaint.Pattern;
 			}
 			else if (paint is ImagePaint imagePaint)
 			{
-				_fillImage = imagePaint.Image;
+				CurrentState.FillImage = imagePaint.Image;
 			}
 			else
 			{
@@ -474,7 +454,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			if (width == height)
 			{
-				if (_gradient != null)
+				if (Gradient != null)
 				{
 					FillWithGradient(
 						() =>
@@ -483,12 +463,12 @@ namespace Microsoft.Maui.Graphics.Platform
 							return true;
 						});
 				}
-				else if (_fillPattern != null)
+				else if (FillPattern != null)
 				{
 					_context.AddArc(_rect.GetMidX(), _rect.GetMidY(), _rect.Width / 2, startAngleInRadians, endAngleInRadians, !clockwise);
 					FillWithPattern(x, y, () => _context.FillPath());
 				}
-				else if (_fillImage != null)
+				else if (FillImage != null)
 				{
 					_context.AddArc(_rect.GetMidX(), _rect.GetMidY(), _rect.Width / 2, startAngleInRadians, endAngleInRadians, !clockwise);
 					FillWithImage(x, y, () => _context.FillPath());
@@ -508,7 +488,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				var path = new CGPath();
 				path.AddArc(transform, 0, 0, _rect.Width / 2, startAngleInRadians, endAngleInRadians, !clockwise);
 
-				if (_gradient != null)
+				if (Gradient != null)
 				{
 					FillWithGradient(
 						() =>
@@ -518,12 +498,12 @@ namespace Microsoft.Maui.Graphics.Platform
 							return true;
 						});
 				}
-				else if (_fillPattern != null)
+				else if (FillPattern != null)
 				{
 					_context.AddPath(path);
 					FillWithPattern(x, y, () => _context.FillPath());
 				}
-				else if (_fillImage != null)
+				else if (FillImage != null)
 				{
 					_context.AddPath(path);
 					FillWithImage(x, y, () => _context.FillPath());
@@ -549,7 +529,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			// If we are doing a fill, then we need to fill the shape with a solid color
 			// to get the shadow because the gradient fills are done withing a clipped
 			// area.
-			if (CurrentState.Shadowed && _paint is GradientPaint gradientPaint)
+			if (CurrentState.Shadowed && CurrentState.GradientPaint is GradientPaint gradientPaint)
 			{
 				float minimumTransparent = Math.Min(gradientPaint.StartColor.Alpha, gradientPaint.EndColor.Alpha);
 				var color = Colors.White.WithAlpha(minimumTransparent);
@@ -584,38 +564,37 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private void DrawGradient()
 		{
-			if (_paint is LinearGradientPaint linearGradientPaint)
+			var bounds = CurrentState.GradientRectangle;
+			if (CurrentState.GradientPaint is LinearGradientPaint linearGradientPaint)
 			{
-				float x1 = _gradientRectangle.Left + (float)linearGradientPaint.StartPoint.X * _gradientRectangle.Width;
-				float y1 = _gradientRectangle.Top + (float)linearGradientPaint.StartPoint.Y * _gradientRectangle.Height;
+				float x1 = bounds.Left + (float)linearGradientPaint.StartPoint.X * bounds.Width;
+				float y1 = bounds.Top + (float)linearGradientPaint.StartPoint.Y * bounds.Height;
 
-				float x2 = _gradientRectangle.Left + (float)linearGradientPaint.EndPoint.X * _gradientRectangle.Width;
-				float y2 = _gradientRectangle.Top + (float)linearGradientPaint.EndPoint.Y * _gradientRectangle.Height;
+				float x2 = bounds.Left + (float)linearGradientPaint.EndPoint.X * bounds.Width;
+				float y2 = bounds.Top + (float)linearGradientPaint.EndPoint.Y * bounds.Height;
 
-				_context.DrawLinearGradient(_gradient, new CGPoint(x1, y1), new CGPoint(x2, y2), CGGradientDrawingOptions.DrawsAfterEndLocation | CGGradientDrawingOptions.DrawsBeforeStartLocation);
+				_context.DrawLinearGradient(Gradient, new CGPoint(x1, y1), new CGPoint(x2, y2), CGGradientDrawingOptions.DrawsAfterEndLocation | CGGradientDrawingOptions.DrawsBeforeStartLocation);
 			}
-			else if (_paint is RadialGradientPaint radialGradientPaint)
+			else if (CurrentState.GradientPaint is RadialGradientPaint radialGradientPaint)
 			{
-				float centerX = (float)radialGradientPaint.Center.X * _gradientRectangle.Width + _gradientRectangle.Left;
-				float centerY = (float)radialGradientPaint.Center.Y * _gradientRectangle.Height + _gradientRectangle.Top;
+				float centerX = (float)radialGradientPaint.Center.X * bounds.Width + bounds.Left;
+				float centerY = (float)radialGradientPaint.Center.Y * bounds.Height + bounds.Top;
 				CGPoint center = new CGPoint(centerX, centerY);
 
-				float radius = (float)radialGradientPaint.Radius * Math.Max(_gradientRectangle.Height, _gradientRectangle.Width);
+				float radius = (float)radialGradientPaint.Radius * Math.Max(bounds.Height, bounds.Width);
 
 				if (radius == 0)
 				{
-					CGPoint point1 = new CGPoint(_gradientRectangle.Left, _gradientRectangle.Top);
-					CGPoint point2 = new CGPoint(_gradientRectangle.Right, _gradientRectangle.Bottom);
+					CGPoint point1 = new CGPoint(bounds.Left, bounds.Top);
+					CGPoint point2 = new CGPoint(bounds.Right, bounds.Bottom);
 					radius = GetDistance(point1, point2);
 				}
 
-				_context.DrawRadialGradient(_gradient, center, 0, center, radius,
+				_context.DrawRadialGradient(Gradient, center, 0, center, radius,
 					CGGradientDrawingOptions.DrawsBeforeStartLocation | CGGradientDrawingOptions.DrawsAfterEndLocation);
 			}
 
-			_gradient.Dispose();
-			_gradient = null;
-			_paint = null;
+			CurrentState.ClearGradient();
 			//System.Diagnostics.Debug.WriteLine("Gradient Painted and Cleared");
 		}
 
@@ -686,7 +665,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_rect.Width = width;
 			_rect.Height = height;
 
-			if (_gradient != null)
+			if (Gradient != null)
 			{
 				FillWithGradient(
 					() =>
@@ -695,11 +674,11 @@ namespace Microsoft.Maui.Graphics.Platform
 						return true;
 					});
 			}
-			else if (_fillPattern != null)
+			else if (FillPattern != null)
 			{
 				FillWithPattern(x, y, () => _context.FillRect(_rect));
 			}
-			else if (_fillImage != null)
+			else if (FillImage != null)
 			{
 				FillWithImage(x, y, () => _context.FillRect(_rect));
 			}
@@ -721,8 +700,9 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_fillPatternRect.X = 0;
 			_fillPatternRect.Y = 0;
-			_fillPatternRect.Width = _fillPattern.Width;
-			_fillPatternRect.Height = _fillPattern.Height;
+			var patternToDraw = FillPattern;
+			_fillPatternRect.Width = patternToDraw.Width;
+			_fillPatternRect.Height = patternToDraw.Height;
 
 			var currentTransform = CurrentState.Transform.AsCGAffineTransform();
 			var transform = CGAffineTransform.MakeTranslation(x, y);
@@ -734,8 +714,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			// Note: We need to create a local variable for the pattern, and send that to the callback to be drawn because when
 			// creating PDF documents, the callback is called with the PDF context is closed, not immediately as when rendering
 			// to the screen.
-			var patternToDraw = _fillPattern;
-			var pattern = new CGPattern(_fillPatternRect, transform, _fillPattern.StepX, _fillPattern.StepY, CGPatternTiling.ConstantSpacing, true,
+			var pattern = new CGPattern(_fillPatternRect, transform, patternToDraw.StepX, patternToDraw.StepY, CGPatternTiling.ConstantSpacing, true,
 				(handle) => DrawPatternCallback(handle, patternToDraw));
 			_context.SetFillPattern(pattern, new nfloat[] { 1 });
 			drawingAction();
@@ -761,16 +740,16 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_fillPatternRect.X = 0;
 			_fillPatternRect.Y = 0;
-			_fillPatternRect.Width = _fillImage.Width;
-			_fillPatternRect.Height = _fillImage.Height;
+			var imageToDraw = FillImage;
+			_fillPatternRect.Width = imageToDraw.Width;
+			_fillPatternRect.Height = imageToDraw.Height;
 
 			var currentTransform = CurrentState.Transform.AsCGAffineTransform();
 			var transform = CGAffineTransform.MakeTranslation(x, y);
 			transform.Multiply(currentTransform);
 			transform.Multiply(new CGAffineTransform(1.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f));
 
-			var imageToDraw = _fillImage;
-			var pattern = new CGPattern(_fillPatternRect, transform, _fillImage.Width, _fillImage.Height, CGPatternTiling.NoDistortion, true, (handle) => DrawImageCallback(handle, imageToDraw));
+			var pattern = new CGPattern(_fillPatternRect, transform, imageToDraw.Width, imageToDraw.Height, CGPatternTiling.NoDistortion, true, (handle) => DrawImageCallback(handle, imageToDraw));
 			_context.SetFillPattern(pattern, new nfloat[] { 1 });
 			drawingAction();
 
@@ -800,7 +779,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				cornerRadius = halfWidth;
 			}
 
-			if (_gradient != null)
+			if (Gradient != null)
 			{
 				FillWithGradient(
 					() =>
@@ -809,12 +788,12 @@ namespace Microsoft.Maui.Graphics.Platform
 						return true;
 					});
 			}
-			else if (_fillPattern != null)
+			else if (FillPattern != null)
 			{
 				_context.AddRoundedRectangle(x, y, width, height, cornerRadius);
 				FillWithPattern(x, y, _context.FillPath);
 			}
-			else if (_fillImage != null)
+			else if (FillImage != null)
 			{
 				_context.AddRoundedRectangle(x, y, width, height, cornerRadius);
 				FillWithImage(x, y, _context.FillPath);
@@ -842,7 +821,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_rect.Width = width;
 			_rect.Height = height;
 
-			if (_gradient != null)
+			if (Gradient != null)
 			{
 				FillWithGradient(
 					() =>
@@ -851,11 +830,11 @@ namespace Microsoft.Maui.Graphics.Platform
 						return true;
 					});
 			}
-			else if (_fillPattern != null)
+			else if (FillPattern != null)
 			{
 				FillWithPattern(x, y, () => _context.FillEllipseInRect(_rect));
 			}
-			else if (_fillImage != null)
+			else if (FillImage != null)
 			{
 				FillWithImage(x, y, () => _context.FillEllipseInRect(_rect));
 			}
@@ -896,7 +875,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			var platformPath = GetPlatformPath(path);
 
-			if (_gradient != null)
+			if (Gradient != null)
 			{
 				FillWithGradient(() =>
 				{
@@ -946,7 +925,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			var platformPath = GetPlatformPath(path);
 
-			if (_gradient != null)
+			if (Gradient != null)
 			{
 				FillWithGradient(
 					() =>
@@ -961,7 +940,7 @@ namespace Microsoft.Maui.Graphics.Platform
 						return true;
 					});
 			}
-			else if (_fillPattern != null)
+			else if (FillPattern != null)
 			{
 				var boundingBox = platformPath.PathBoundingBox;
 				var x = boundingBox.Left;
@@ -977,7 +956,7 @@ namespace Microsoft.Maui.Graphics.Platform
 					FillWithPattern(x, y, _context.FillPath);
 				}
 			}
-			else if (_fillImage != null)
+			else if (FillImage != null)
 			{
 				var boundingBox = platformPath.PathBoundingBox;
 				var x = boundingBox.Left;
@@ -1029,8 +1008,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		private void DrawString(string value, float x, float y)
 		{
 			using var font = _font?.ToCTFont(_fontSize) ?? FontExtensions.GetDefaultCTFont(_fontSize);
-			using var color = _fontColor.AsCGColor();
-			var attributes = new CTStringAttributes { Font = font, ForegroundColor = color };
+			var attributes = new CTStringAttributes { Font = font, ForegroundColor = CurrentState.FontColor.AsCGColor() };
 			using var attributedString = new NSAttributedString(value, attributes);
 			using var textLine = new CTLine(attributedString);
 			_context.TextMatrix = new CGAffineTransform(1, 0, 0, -1, x, y);
@@ -1076,7 +1054,7 @@ namespace Microsoft.Maui.Graphics.Platform
 #endif
 
 			_context.SaveState();
-			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, _fontColor, 0, 0);
+			DrawStringInPlatformPath(path, value, horizontalAlignment, verticalAlignment, textFlow, _context, _font, _fontSize, CurrentState.FontColor, 0, 0);
 			_context.RestoreState();
 			path.Dispose();
 		}
@@ -1084,7 +1062,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public override void DrawText(IAttributedText value, float x, float y, float width, float height)
 		{
 			var rect = new CGRect(x, y, width, height);
-			DrawAttributedText(_context, value, rect, _font, _fontSize, _fontColor);
+			DrawAttributedText(_context, value, rect, _font, _fontSize, CurrentState.FontColor);
 		}
 
 		private void DrawStringInPlatformPath(
@@ -1114,14 +1092,21 @@ namespace Microsoft.Maui.Graphics.Platform
 			var attributes = new CTStringAttributes();
 
 			// Create a color and add it as an attribute to the string.
-			using var color = fontColor.AsCGColor();
-			attributes.ForegroundColor = color;
+			attributes.ForegroundColor = new CGColor(fontColor.Red, fontColor.Green, fontColor.Blue, fontColor.Alpha);
 
-			using var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
+			var ctFont = font?.ToCTFont(fontSize) ?? FontExtensions.GetDefaultCTFont(fontSize);
 
 			if (ctFont != null && ctFont.Handle != IntPtr.Zero)
 				attributes.Font = ctFont;
 
+			if (verticalAlignment == VerticalAlignment.Center)
+			{
+				iy += -(float)(ctFont.DescentMetric / 2);
+			}
+			else if (verticalAlignment == VerticalAlignment.Bottom)
+			{
+				iy += -(float)(ctFont.DescentMetric);
+			}
 
 			// Set the horizontal alignment
 			var paragraphSettings = new CTParagraphStyleSettings();
@@ -1184,6 +1169,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			frameSetter.Dispose();
 			attributedString.Dispose();
 			paragraphStyle.Dispose();
+			//font.Dispose();
 			path.Dispose();
 
 			context.RestoreState();
@@ -1327,56 +1313,23 @@ namespace Microsoft.Maui.Graphics.Platform
 			_context.ConcatCTM(transform.AsCGAffineTransform());
 		}
 
-		protected override void PlatformSetTransform(Matrix3x2 transform)
-		{
-			// CoreGraphics only supports concatenating, so apply the difference from the current CTM.
-			var current = _context.GetCTM();
-			var determinant = (double)(current.A * current.D - current.B * current.C);
-			if (determinant == 0)
-			{
-				throw new InvalidOperationException("The current transform is not invertible, so it cannot be replaced.");
-			}
-
-			var target = CGAffineTransform.Multiply(transform.AsCGAffineTransform(), _baseTransform);
-			_context.ConcatCTM(CGAffineTransform.Multiply(target, current.Invert()));
-		}
-
-		internal override void PlatformCaptureBaseTransform()
-		{
-			_baseTransform = _context?.GetCTM() ?? CGAffineTransform.MakeIdentity();
-		}
-
 		public override void SaveState()
 		{
-			base.SaveState();
 			_context.SaveState();
+			base.SaveState();
 		}
 
 		public override void ResetState()
 		{
 			base.ResetState();
-
-			_gradient = null;
-			_fillPattern = null;
-			_fillImage = null;
-			_paint = null;
-
-			_fontColor = Colors.Black;
+			InvalidateStrokeDashPattern();
 		}
 
-		public override bool RestoreState()
+		public override bool RestoreState() => base.RestoreState();
+
+		protected override void StateRestored(PlatformCanvasState state)
 		{
-			var success = base.RestoreState();
-
-			_gradient?.Dispose();
-			_gradient = null;
-
-			_fillPattern = null;
-			_fillImage = null;
-			_paint = null;
 			_context.RestoreState();
-
-			return success;
 		}
 	}
 

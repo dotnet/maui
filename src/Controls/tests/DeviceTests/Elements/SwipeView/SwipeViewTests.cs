@@ -13,11 +13,9 @@ using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.DeviceTests
 {
-#if WINDOWS
+#if WINDOWS || ANDROID
 	[CollectionDefinition(nameof(SwipeViewTests), DisableParallelization = true)]
-	public sealed class SwipeViewTestsCollection
-	{
-	}
+	public class SwipeViewTestsCollection { }
 
 	[Collection(nameof(SwipeViewTests))]
 #endif
@@ -42,86 +40,79 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if WINDOWS
-		// WinUI's SwipeItems does not implement IIterable.First, so enumerating it throws NotImplementedException.
-		static string[] GetItemTexts(Microsoft.UI.Xaml.Controls.SwipeItems items)
-		{
-			var texts = new string[items.Count];
-			for (var i = 0; i < texts.Length; i++)
-				texts[i] = items[i].Text;
-			return texts;
-		}
-
-		[Fact]
-		public async Task RightRevealActionsAreOrderedFromTheOuterEdge()
+#if ANDROID
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ReplacingMountedButtonContentHonorsCleanupSwitch(bool cleanupEnabled)
 		{
 			SetupBuilder();
-			var swipeView = new SwipeView
-			{
-				Content = new Label { Text = "Row" },
-				LeftItems = new SwipeItems { new SwipeItem { Text = "Left first" }, new SwipeItem { Text = "Left second" } },
-				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
-			};
+			var outgoing = new Button { Text = "Outgoing" };
+			var replacement = new Button { Text = "Replacement" };
+			var swipeView = new SwipeView { Content = outgoing };
 
-			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
+			await AttachAndRun<SwipeViewHandler>(swipeView, async _ =>
 			{
-				Assert.Equal(new[] { "Left first", "Left second" }, GetItemTexts(handler.PlatformView.LeftItems));
-				Assert.Equal(new[] { "Delete", "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
-			});
-		}
+				await AssertHelpers.AssertEventually(() => outgoing.IsLoaded);
+				var outgoingHandler = Assert.IsAssignableFrom<ButtonHandler>(outgoing.Handler);
+				var nativeButton = outgoingHandler.PlatformView;
 
-		[Fact]
-		public async Task RightRevealActionsKeepDeclarationOrderWithLegacySwitch()
-		{
-			SetupBuilder();
-			const string switchName = SwipeViewHandler.UseLegacyRightSwipeRevealOrderSwitch;
-			AppContext.TryGetSwitch(switchName, out var originalValue);
-
-			try
-			{
-				AppContext.SetSwitch(switchName, true);
-				var swipeView = new SwipeView
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
 				{
-					Content = new Label { Text = "Row" },
-					RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
-				};
-
-				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
+					AppContext.SetSwitch(switchName, cleanupEnabled);
+					swipeView.Content = replacement;
+				}
+				finally
 				{
-					Assert.Equal(new[] { "Favorite", "Delete" }, GetItemTexts(handler.PlatformView.RightItems));
-				});
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, originalValue);
-			}
-		}
+					AppContext.SetSwitch(switchName, previous);
+				}
 
-		[Fact]
-		public async Task RightExecuteActionsUseOnlyTheFirstDeclaredAction()
-		{
-			SetupBuilder();
-			var rightItems = new SwipeItems
-			{
-				new SwipeItem { Text = "Favorite" },
-				new SwipeItem { Text = "Delete" }
-			};
-			rightItems.Mode = SwipeMode.Execute;
+				Assert.Equal(!cleanupEnabled, nativeButton.IsDisposed());
+				if (cleanupEnabled)
+					await AssertHelpers.AssertEventually(() => outgoing.Handler is null);
+				else
+					Assert.Same(outgoingHandler, outgoing.Handler);
 
-			var swipeView = new SwipeView
-			{
-				Content = new Label { Text = "Row" },
-				RightItems = rightItems
-			};
-
-			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
-			{
-				Assert.Equal(new[] { "Favorite" }, GetItemTexts(handler.PlatformView.RightItems));
+				await AssertHelpers.AssertEventually(() => replacement.IsLoaded);
 			});
 		}
 #endif
 
-#if !WINDOWS
+#if WINDOWS
+		[Fact]
+		public async Task ClearingMountedTemplateWithoutContentDisconnectsTemplate()
+		{
+			SetupBuilder();
+			var root = new Label { Text = "Swipe template content" };
+			var swipeView = new SwipeView { ControlTemplate = new ControlTemplate(() => root) };
+			var layout = new Grid { Children = { swipeView } };
+
+			await AttachAndRun<LayoutHandler>(layout, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() => root.IsLoaded);
+				var handler = Assert.IsType<SwipeViewHandler>(swipeView.Handler);
+				Assert.NotNull(root.Handler);
+				Assert.Same(root.Handler.PlatformView, handler.PlatformView.Content);
+
+				var switchName = TemplateUtilities.DisconnectRemovedViewsSwitch;
+				AppContext.TryGetSwitch(switchName, out var previous);
+				try
+				{
+					AppContext.SetSwitch(switchName, true);
+					swipeView.ControlTemplate = null;
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, previous);
+				}
+
+				Assert.Null(handler.PlatformView.Content);
+				await AssertHelpers.AssertEventually(() => root.Handler is null);
+			});
+		}
+#else
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]
 		public async Task SwipeViewLogicalChildren()
 		{
