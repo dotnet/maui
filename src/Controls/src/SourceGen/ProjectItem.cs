@@ -181,6 +181,8 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	/// </summary>
 	public bool GenericResourceResolution => !Options.IsFalse("build_property.MauiXamlGenericResourceResolution");
 
+	public bool IsAndroidApplication => Options.IsTrue("build_property.AndroidApplication");
+
 	/// <summary>
 	/// Uses the absolute XAML path to isolate Hot Reload state across projects in the shared
 	/// compiler process. Test harnesses without an absolute path fall back to the relative path.

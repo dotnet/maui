@@ -116,12 +116,12 @@ public static class SourceGeneratorDriver
 		return (runResult1, runResult2, updatedCompilation2, diagnostics2);
 	}
 
-	public static Compilation CreateMauiCompilation(string name = $"{nameof(SourceGeneratorDriver)}.Generated")
+	public static Compilation CreateMauiCompilation(string name = $"{nameof(SourceGeneratorDriver)}.Generated", OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary)
 	{
 		var references = GetMauiReferences();
 
 		var compilation = CSharpCompilation.Create(name,
-			options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+			options: new CSharpCompilationOptions(outputKind),
 			references: references);
 
 		return compilation;

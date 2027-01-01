@@ -29,6 +29,7 @@ sealed record XamlResourceSummary(
 	bool IsGeneric,
 	bool IsExplicitGeneric,
 	bool GenericResolutionEnabled,
+	bool IsAndroidApplication,
 	bool ParseFailed,
 	string? XClass,
 	string NoWarn,
@@ -157,6 +158,7 @@ static class GenericResources
 			projectItem.IsGeneric,
 			projectItem.IsExplicitGeneric,
 			projectItem.GenericResourceResolution,
+			projectItem.IsAndroidApplication,
 			false,
 			xClass,
 			projectItem.NoWarn,
@@ -171,7 +173,7 @@ static class GenericResources
 			new EquatableArray<XamlMergedDictionary>(merged.ToArray()));
 
 		XamlResourceSummary ParseFailed() => new(path, projectItem.IsGeneric, projectItem.IsExplicitGeneric,
-			projectItem.GenericResourceResolution, true, null, projectItem.NoWarn, null, false, false, default, null, null, false, default, default);
+			projectItem.GenericResourceResolution, projectItem.IsAndroidApplication, true, null, projectItem.NoWarn, null, false, false, default, null, null, false, default, default);
 	}
 
 	static bool TrySelectPlatform(ElementNode dictionary, ProjectItem item)
@@ -398,7 +400,10 @@ static class GenericResources
 				byClass[summary.XClass] = summary;
 		}
 
-		var applications = FindApplicationTypes(compilation, cancellationToken);
+		// Android apps compile as DLLs. Other app targets can be distinguished from reusable libraries by output kind.
+		var isAppOutput = generic.IsAndroidApplication
+			|| compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication or OutputKind.WindowsRuntimeApplication;
+		var applications = isAppOutput ? FindApplicationTypes(compilation, cancellationToken) : [];
 		var isApplicationProject = applications.Count > 0;
 
 		string? disabledReason = null;

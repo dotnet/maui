@@ -51,6 +51,8 @@ namespace TestApp
 {
 	public partial class App : Application
 	{
+		public static void Main() { }
+
 		public App() => InitializeComponent();
 
 		protected override Window CreateWindow(IActivationState? activationState) => new Window();
@@ -86,7 +88,11 @@ $"""
 	}
 
 	static Run Generate(string code, bool? genericResourceResolution = null, params (string RelativePath, string Xaml, bool? Generic)[] files)
-		=> Generate(CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code)), genericResourceResolution, files);
+		=> Generate(CreateAppCompilation(code), genericResourceResolution, files);
+
+	static Compilation CreateAppCompilation(string code)
+		=> CreateMauiCompilation(outputKind: OutputKind.ConsoleApplication)
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 
 	internal static void ResetGenericResourceRegistry()
 		=> typeof(Internals.GenericResourceRegistry).GetMethod("ResetForTests", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
@@ -229,7 +235,7 @@ $"""
 			</ResourceDictionary.MergedDictionaries>
 			<Color x:Key="Primary">Red</Color>
 			""");
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var compilation = CreateAppCompilation(AppCode);
 		compilation = compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
 		var run = Generate(compilation, enableShortcut,
 			("Themes/Generic.xaml", GenericXaml, null), ("App.xaml", app, null), ("MainPage.xaml", MainPageXaml, null));
@@ -333,8 +339,7 @@ $"""
 				namespace OtherLibrary;
 				public class ThemePart : Microsoft.Maui.Controls.ResourceDictionary;
 				""", cancellationToken: TestContext.Current.CancellationToken));
-		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference())
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateAppCompilation(AppCode).AddReferences(library.ToMetadataReference());
 		var generic = GenericXaml.Replace("<ResourceDictionary ",
 			"""<ResourceDictionary xmlns:lib="clr-namespace:OtherLibrary;assembly=OtherLibrary" """, StringComparison.Ordinal)
 			.Replace("</ResourceDictionary>", """
@@ -395,10 +400,11 @@ namespace TestApp
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	public void LibraryUsedOnlyByResourceKeyIsReferencedByGeneratedCode(bool hasImplicitStyle, bool replaceWithOptedOutLibrary)
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	public void LibraryUsedOnlyByResourceKeyIsReferencedByGeneratedCode(bool hasImplicitStyle, bool replaceWithOptedOutLibrary, bool declaresApplication)
 	{
 		var themeXaml = $$"""
 			<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -408,15 +414,20 @@ namespace TestApp
 			</ResourceDictionary>
 			""";
 		var library = CreateMauiCompilation("ThemeLibrary");
+		if (declaresApplication)
+			library = library.AddSyntaxTrees(CSharpSyntaxTree.ParseText("public class ReusableApp : Microsoft.Maui.Controls.Application;",
+				cancellationToken: TestContext.Current.CancellationToken));
 		var theme = new AdditionalFile(
 			ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes/Generic.xaml"), themeXaml),
 			"Xaml", "Themes/Generic.xaml", null, "ThemeLibrary.Themes.Generic.xaml", null, null);
 		var generated = RunGenerator<XamlGenerator>(library, theme);
 		library = library.AddSyntaxTrees(generated.GeneratedTrees);
+		if (declaresApplication)
+			Assert.Contains("isApplication: false", generated.Results.Single().GeneratedSources
+				.Single(source => source.HintName == "GenericResources.xsg.cs").SourceText.ToString(), StringComparison.Ordinal);
 		using var libraryStream = new MemoryStream();
 		Emit(library, libraryStream);
-		var app = CreateMauiCompilation().AddReferences(MetadataReference.CreateFromImage(libraryStream.ToArray()))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateAppCompilation(AppCode).AddReferences(MetadataReference.CreateFromImage(libraryStream.ToArray()));
 		const string page = """
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -804,7 +815,7 @@ namespace TestApp
 			    }
 			}
 			""";
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var compilation = CreateAppCompilation(code);
 		var result = RunGenerator<XamlGenerator>(compilation,
 		[
 			new AdditionalFile(ToAdditionalText(Path.Combine(Environment.CurrentDirectory, "Themes/Generic.xaml"), theme),
@@ -931,7 +942,7 @@ namespace TestApp
 
 	static Label InflateLabelWithOverride(string code, string generic, string page, string key, object value)
 	{
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+		var compilation = CreateAppCompilation(code);
 		var run = Generate(compilation, null,
 			("Themes/Generic.xaml", generic, null), ("App.xaml", AppXaml(), null), ("MainPage.xaml", page, null));
 		Assert.Contains($"{GenericResolved}\"{key}\",", run.Source("MainPage.xaml"), StringComparison.Ordinal);
@@ -1067,7 +1078,7 @@ namespace TestApp
 				public PaletteView() => Resources["Primary"] = Microsoft.Maui.Graphics.Colors.Red;
 			}
 			""", cancellationToken: TestContext.Current.CancellationToken));
-		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateAppCompilation(AppCode).AddReferences(library.ToMetadataReference());
 		const string page = """
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
