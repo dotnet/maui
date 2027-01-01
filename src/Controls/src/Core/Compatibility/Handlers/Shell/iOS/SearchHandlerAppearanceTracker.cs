@@ -114,11 +114,22 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.Is(SearchHandler.HorizontalTextAlignmentProperty))
 			{
-				UpdateSearchBarHorizontalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateSearchBarHorizontalTextAlignment(textField);
+
+				// The placeholder is an attributed string that carries its own paragraph alignment,
+				// so it has to be rebuilt for the new alignment to show while the field is empty.
+				UpdateSearchBarPlaceholder(textField);
+				textField?.SetNeedsLayout();
 			}
 			else if (e.Is(SearchHandler.VerticalTextAlignmentProperty))
 			{
-				UpdateSearchBarVerticalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateSearchBarVerticalTextAlignment(textField);
+
+				// UITextField does not lay out its text again when only the content alignment changes,
+				// so a runtime change would not show until something else triggered a layout pass.
+				textField?.SetNeedsLayout();
 			}
 		}
 
