@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Controls.Internals
 		}
 
 		/// <summary>Calls the getter.</summary>
-		/// <returns><see langword="false"/> when a missing key or index of the path gives the target its default value.</returns>
+		/// <returns><see langword="false"/> when a path failure or a swallowed getter exception gives the target its default value.</returns>
 		public static bool TryRead<TSource, TValue>(Func<TSource, TValue> getter, TSource source, BindableObject target,
 			BindableObject.BindablePropertyContext context, [MaybeNullWhen(false)] out TValue value)
 		{
@@ -88,8 +88,14 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 			catch (Exception ex)
 			{
-				ReportException(ex, BindingExpression.GetterExceptionErrorMessage, source, target, context.Property);
-				throw;
+				var swallow = TypedBindingBase.SwallowCompiledBindingExceptions;
+				if (!swallow || ex is not NullReferenceException)
+					ReportException(ex, BindingExpression.GetterExceptionErrorMessage, source, target, context.Property);
+				if (!swallow)
+					throw;
+
+				value = default;
+				return false;
 			}
 		}
 
@@ -205,7 +211,7 @@ namespace Microsoft.Maui.Controls.Internals
 		static BindableProperty<TProperty> PropertyOf<TProperty>(BindableObject.BindablePropertyContext<TProperty> context)
 			=> (BindableProperty<TProperty>)context.Property;
 
-		// Reports an exception of user code, which the caller rethrows.
+		// Reports an exception of user code.
 		static void ReportException(Exception exception, string message, object? source, BindableObject target, BindableProperty property)
 		{
 			if (RuntimeFeature.EnableMauiDiagnostics)
