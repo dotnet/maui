@@ -122,6 +122,58 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(view.RotationY % 360, rY % 360);
 		}
 
+		[Theory(DisplayName = "RotationX Back To Zero Removes PlaneProjection")]
+		[InlineData(0.5, 0)]
+		[InlineData(1, 50)]
+		public async Task RotationXBackToZeroRemovesPlaneProjection(double scale, double translationX)
+		{
+			var view = new TStub()
+			{
+				Scale = scale,
+				TranslationX = translationX,
+				RotationX = 30
+			};
+
+			var result = await GetValueAsync(view, handler =>
+			{
+				view.RotationX = 0;
+				handler.UpdateValue(nameof(IView.RotationX));
+
+				return (handler.ToPlatform().Projection, GetRotationX(handler), GetTranslationX(handler), GetScaleX(handler));
+			});
+
+			Assert.Null(result.Projection);
+			Assert.Equal(0, result.Item2);
+			Assert.Equal(translationX, result.Item3);
+			Assert.Equal(scale, result.Item4);
+		}
+
+		[Theory(DisplayName = "RotationY Back To Zero Removes PlaneProjection")]
+		[InlineData(0.5, 0)]
+		[InlineData(1, 50)]
+		public async Task RotationYBackToZeroRemovesPlaneProjection(double scale, double translationX)
+		{
+			var view = new TStub()
+			{
+				Scale = scale,
+				TranslationX = translationX,
+				RotationY = 30
+			};
+
+			var result = await GetValueAsync(view, handler =>
+			{
+				view.RotationY = 0;
+				handler.UpdateValue(nameof(IView.RotationY));
+
+				return (handler.ToPlatform().Projection, GetRotationY(handler), GetTranslationX(handler), GetScaleX(handler));
+			});
+
+			Assert.Null(result.Projection);
+			Assert.Equal(0, result.Item2);
+			Assert.Equal(translationX, result.Item3);
+			Assert.Equal(scale, result.Item4);
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
