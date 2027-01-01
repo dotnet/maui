@@ -80,15 +80,10 @@ namespace Microsoft.Maui
 
 			CGSize sizeThatFits;
 
-			if (virtualView is IContentButton && (platformView is MauiContentButton || platformView is WrapperView))
+			// Calling SizeThatFits on an ImageView always returns the image's dimensions, so we need to call the extension method
+			// This also affects ImageButtons
+			if (platformView is UIImageView imageView)
 			{
-				widthConstraint = ResolveConstraints(widthConstraint, virtualView.Width, virtualView.MinimumWidth, virtualView.MaximumWidth);
-				heightConstraint = ResolveConstraints(heightConstraint, virtualView.Height, virtualView.MinimumHeight, virtualView.MaximumHeight);
-				sizeThatFits = platformView.SizeThatFits(new CGSize((float)widthConstraint, (float)heightConstraint));
-			}
-			else if (platformView is UIImageView imageView)
-			{
-				// Calling SizeThatFits on an ImageView always returns the image's dimensions, so we need to call the extension method.
 				var widthIsExplicit = IsExplicitSet(virtualView.Width);
 				var heightIsExplicit = IsExplicitSet(virtualView.Height);
 				widthConstraint = widthIsExplicit ? virtualView.Width : widthConstraint;
@@ -99,8 +94,8 @@ namespace Microsoft.Maui
 			else if (platformView is LayoutView || platformView is MauiLabel)
 			{
 				widthConstraint = IsExplicitSet(virtualView.Width) ? virtualView.Width : widthConstraint;
-				heightConstraint = IsExplicitSet(virtualView.Height) ? virtualView.Height : heightConstraint;
-
+			   	heightConstraint = IsExplicitSet(virtualView.Height) ? virtualView.Height : heightConstraint;
+				
 				sizeThatFits = platformView.SizeThatFits(new CGSize((float)widthConstraint, (float)heightConstraint));
 			}
 			else if (platformView is WrapperView wrapper)
@@ -149,8 +144,10 @@ namespace Microsoft.Maui
 				parent is not MauiScrollView)
 			{
 				// We'll need to adjust the center point to reflect the RTL layout
-				// Find the center of the parent
-				var parentCenter = parent.Bounds.Right - (parent.Bounds.Width / 2);
+				// Find the center of the area the parent arranges its children in. Safe area insets are physical,
+				// so they stay on their edge in RTL (e.g. the iPhone Duo's side status bar)
+				var safeArea = parent is MauiView mauiView ? mauiView.ArrangeSafeArea : SafeAreaPadding.Empty;
+				var parentCenter = parent.Bounds.Right - (parent.Bounds.Width / 2) + (safeArea.Left - safeArea.Right) / 2;
 
 				// Figure out how far the center of the destination rect is from the center of the parent
 				var distanceFromParentCenter = parentCenter - centerX;
@@ -164,7 +161,7 @@ namespace Microsoft.Maui
 			platformView.Center = new CGPoint(centerX, rect.Center.Y);
 			platformView.Bounds = new CGRect(platformView.Bounds.X, platformView.Bounds.Y, rect.Width, rect.Height);
 
-			Handlers.ViewHandler.InvokeFrame(viewHandler, rect);
+			viewHandler.Invoke(nameof(IView.Frame), rect);
 		}
 
 		internal static double ResolveConstraints(double measured, double exact, double min, double max)
