@@ -276,6 +276,8 @@ static class GenericResources
 
 	static bool IsResourceDictionary(ElementNode node) => node.XmlType.Name == "ResourceDictionary" && IsMauiNamespace(node.XmlType.NamespaceUri);
 
+	static bool IsDirectDictionaryMerge(ElementNode node) => IsResourceDictionary(node) && !node.Properties.ContainsKey(XmlName.xKey);
+
 	static void AddResources(INode resourcesNode, List<XamlResourceEntry> resources, List<XamlMergedDictionary> merged, ref string? unanalyzedDictionary, ref string? unanalyzedMerge, ref bool hasImplicitStyle)
 	{
 		if (resourcesNode is ElementNode element && IsResourceDictionary(element))
@@ -300,7 +302,12 @@ static class GenericResources
 		}
 
 		foreach (var child in dictionary.CollectionItems)
+		{
 			AddResource(child, resources, ref unanalyzedDictionary, ref hasImplicitStyle);
+			// Direct merges remain opaque for key inference, but their sources can affect standalone initialization.
+			if (child is ElementNode element && IsDirectDictionaryMerge(element))
+				AddDictionary(element, resources, merged, ref unanalyzedDictionary, ref unanalyzedMerge, ref hasImplicitStyle);
+		}
 
 		if (!TryGetProperty(dictionary, "MergedDictionaries", out var mergedNode))
 			return;

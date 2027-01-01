@@ -600,6 +600,24 @@ namespace TestApp
 		Assert.Equal(expectRegistration, run.Registration is not null);
 	}
 
+	[Fact]
+	public void DirectDictionaryMergeChecksSourceForEagerResources()
+	{
+		var generic = GenericXaml.Replace("</ResourceDictionary>", """
+			<ResourceDictionary Source="Nested.xaml" />
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var nested = GenericXaml.Replace("</ResourceDictionary>", """
+			<SolidColorBrush x:Key="Brush" x:Name="AccentBrush" Color="{StaticResource PageAccent}" />
+			</ResourceDictionary>
+			""", StringComparison.Ordinal);
+		var run = Generate(AppCode, null, ("Themes/Generic.xaml", generic, null),
+			("Themes/Nested.xaml", nested, null), ("App.xaml", AppXaml(), null));
+
+		Assert.Null(run.Registration);
+		Assert.Contains("'Themes/Nested.xaml' contains eager StaticResource references", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
+	}
+
 	[Theory]
 	[InlineData(false, false, "SourceGen", """<Style TargetType="Label"><Setter Property="TextColor" Value="{StaticResource PageAccent}" /></Style>""", false)]
 	[InlineData(null, false, "SourceGen", """<local:AccentValue x:Key="Accent" Color="{StaticResource PageAccent}" />""", false)]
