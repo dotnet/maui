@@ -1104,18 +1104,28 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void SupersededAsyncResultQueuedBehindTargetEditDoesNotOverwriteIt(bool typed)
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void SupersededResultQueuedBehindTargetEditDoesNotOverwriteIt(bool typed, bool asyncGetter)
 	{
 		_dispatcher.IsDispatchRequired = false;
 		var completion = new TaskCompletionSource();
 		var writes = new List<string>();
 		var model = new Model { Name = "initial" };
 		BindableProperty property = typed ? TypedValueProperty : ValueProperty;
-		var binding = new TypedBinding<Model, string>((source, context, _) =>
-			Task.FromResult(context.Listen(source, nameof(Model.Name)).Name), 1, null,
-			(_, value, _) => { writes.Add(value); return completion.Task; });
+		Task Save(Model source, string value, CancellationToken token)
+		{
+			writes.Add(value);
+			return completion.Task;
+		}
+
+		var binding = asyncGetter
+			? new TypedBinding<Model, string>((source, context, _) =>
+				Task.FromResult(context.Listen(source, nameof(Model.Name)).Name), 1, null, Save)
+			: new TypedBinding<Model, string>(source => (source.Name, true), 1,
+				static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)), Save);
 		var target = new MockBindable { BindingContext = model };
 		target.SetBinding(property, binding);
 		target.PropertyChanging += (_, args) =>

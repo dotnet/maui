@@ -1136,7 +1136,8 @@ namespace Microsoft.Maui.Controls.Internals
 					}
 				}
 
-				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh, suppressBindingWriteBack: _asyncSetter != null);
+				UpdateTarget(value, isSubstitute, pathException, sourceObject, target, property, specificity, version, refresh,
+					suppressBindingWriteBack: _asyncSetter != null, pendingWrite: _asyncSetter != null ? new(this, version, refresh) : default);
 				return;
 			}
 
