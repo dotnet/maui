@@ -9,9 +9,8 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisitor
 {
-	internal const string InferredTypeArgumentNamespace = "urn:microsoft-maui-sourcegen";
 	static readonly XmlName DefaultProperty = new("", "Default");
-	internal static readonly HashSet<string> ValueProperties =
+	static readonly HashSet<string> ValueProperties =
 	[
 		"Default",
 		"Phone",
@@ -27,10 +26,8 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 	public bool StopOnDataTemplate => false;
 	public bool StopOnResourceDictionary => false;
 	public bool VisitNodeOnDataTemplate => true;
-	public bool StopOnStyle => false;
 	public bool SkipChildren(INode node, INode parentNode) => false;
 	public bool IsResourceDictionary(ElementNode node) => node.IsResourceDictionary(Context);
-	public bool IsStyle(ElementNode node) => false;
 
 	public void Visit(ValueNode node, INode parentNode)
 	{
@@ -57,7 +54,7 @@ class InferOnIdiomTypeArgumentsVisitor(SourceGenContext context) : IXamlNodeVisi
 
 		// The constructed symbol is authoritative; the synthetic argument only gives the cache key stable identity.
 		var typeArgument = new XmlType(
-			InferredTypeArgumentNamespace,
+			"urn:microsoft-maui-sourcegen",
 			$"{targetType.ToFQDisplayString()},{targetType.ContainingAssembly?.Identity}",
 			null);
 		var genericXmlType = new XmlType(XamlParser.MauiUri, "OnIdiom", [typeArgument]);
