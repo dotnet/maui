@@ -20,28 +20,22 @@ namespace Microsoft.Maui.Platform
 			// update continue to work correctly.
 			if (progressBar.IsInLayout || !progressBar.IsAttachedToWindow)
 			{
-				PostIsRunningUpdate(progressBar, activityIndicator);
+				progressBar.Post(() =>
+				{
+					// Guard: skip if the view was disposed before the runnable fired.
+					if (!progressBar.IsDisposed())
+					{
+						// Re-read the LIVE visibility here instead of capturing a snapshot before the
+						// Post(). Capturing a stale "show" value caused this deferred runnable to
+						// resurrect an indicator that was hidden after it was queued.
+						progressBar.Visibility = GetActivityIndicatorVisibility(activityIndicator);
+					}
+				});
 			}
 			else
 			{
 				progressBar.Visibility = GetActivityIndicatorVisibility(activityIndicator);
 			}
-		}
-
-		// Kept separate so the closure is only allocated when the update is actually deferred.
-		static void PostIsRunningUpdate(ProgressBar progressBar, IActivityIndicator activityIndicator)
-		{
-			progressBar.Post(() =>
-			{
-				// Guard: skip if the view was disposed before the runnable fired.
-				if (!progressBar.IsDisposed())
-				{
-					// Re-read the LIVE visibility here instead of capturing a snapshot before the
-					// Post(). Capturing a stale "show" value caused this deferred runnable to
-					// resurrect an indicator that was hidden after it was queued.
-					progressBar.Visibility = GetActivityIndicatorVisibility(activityIndicator);
-				}
-			});
 		}
 
 		internal static ViewStates GetActivityIndicatorVisibility(this IActivityIndicator activityIndicator)

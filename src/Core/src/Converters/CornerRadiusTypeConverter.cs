@@ -26,45 +26,42 @@ namespace Microsoft.Maui.Converters
 			if (strValue != null)
 			{
 				strValue = strValue.Trim();
-				ReadOnlySpan<char> span = strValue.AsSpan();
-				Span<Range> ranges = stackalloc Range[5];
-
 				if (strValue.ContainsChar(','))
 				{ //Xaml
-					int count = span.Split(ranges, ',');
-					if (count == 4
-						&& TryParse(span[ranges[0]], out double tl)
-						&& TryParse(span[ranges[1]], out double tr)
-						&& TryParse(span[ranges[2]], out double bl)
-						&& TryParse(span[ranges[3]], out double br))
+					var cornerRadius = strValue.Split(',');
+					if (cornerRadius.Length == 4
+						&& double.TryParse(cornerRadius[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double tl)
+						&& double.TryParse(cornerRadius[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double tr)
+						&& double.TryParse(cornerRadius[2], NumberStyles.Number, CultureInfo.InvariantCulture, out double bl)
+						&& double.TryParse(cornerRadius[3], NumberStyles.Number, CultureInfo.InvariantCulture, out double br))
 						return new CornerRadius(tl, tr, bl, br);
-					if (count > 1
-						&& count < 4
-						&& TryParse(span[ranges[0]], out double l))
+					if (cornerRadius.Length > 1
+						&& cornerRadius.Length < 4
+						&& double.TryParse(cornerRadius[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double l))
 						return new CornerRadius(l);
 				}
 				else if (strValue.ContainsChar(' '))
 				{ //CSS
-					int count = span.Split(ranges, ' ');
-					if (count == 2
-						&& TryParse(span[ranges[0]], out double t)
-						&& TryParse(span[ranges[1]], out double b))
+					var cornerRadius = strValue.Split(' ');
+					if (cornerRadius.Length == 2
+						&& double.TryParse(cornerRadius[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double t)
+						&& double.TryParse(cornerRadius[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double b))
 						return new CornerRadius(t, b, b, t);
-					if (count == 3
-						&& TryParse(span[ranges[0]], out double tl)
-						&& TryParse(span[ranges[1]], out double trbl)
-						&& TryParse(span[ranges[2]], out double br))
+					if (cornerRadius.Length == 3
+						&& double.TryParse(cornerRadius[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double tl)
+						&& double.TryParse(cornerRadius[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double trbl)
+						&& double.TryParse(cornerRadius[2], NumberStyles.Number, CultureInfo.InvariantCulture, out double br))
 						return new CornerRadius(tl, trbl, trbl, br);
-					if (count == 4
-						&& TryParse(span[ranges[0]], out tl)
-						&& TryParse(span[ranges[1]], out double tr)
-						&& TryParse(span[ranges[2]], out double bl)
-						&& TryParse(span[ranges[3]], out br))
+					if (cornerRadius.Length == 4
+						&& double.TryParse(cornerRadius[0], NumberStyles.Number, CultureInfo.InvariantCulture, out tl)
+						&& double.TryParse(cornerRadius[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double tr)
+						&& double.TryParse(cornerRadius[2], NumberStyles.Number, CultureInfo.InvariantCulture, out double bl)
+						&& double.TryParse(cornerRadius[3], NumberStyles.Number, CultureInfo.InvariantCulture, out br))
 						return new CornerRadius(tl, tr, bl, br);
 				}
 				else
 				{ //single uniform CornerRadius
-					if (TryParse(span, out double l))
+					if (double.TryParse(strValue, NumberStyles.Number, CultureInfo.InvariantCulture, out double l))
 						return new CornerRadius(l);
 				}
 			}
@@ -77,10 +74,9 @@ namespace Microsoft.Maui.Converters
 			if (value is not CornerRadius cr)
 				throw new NotSupportedException();
 
-			return string.Create(CultureInfo.InvariantCulture, $"{cr.TopLeft}, {cr.TopRight}, {cr.BottomLeft}, {cr.BottomRight}");
-		}
+			return $"{cr.TopLeft.ToString(CultureInfo.InvariantCulture)}, {cr.TopRight.ToString(CultureInfo.InvariantCulture)}, " +
+				$"{cr.BottomLeft.ToString(CultureInfo.InvariantCulture)}, {cr.BottomRight.ToString(CultureInfo.InvariantCulture)}";
 
-		static bool TryParse(ReadOnlySpan<char> s, out double result)
-			=> double.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
+		}
 	}
 }
