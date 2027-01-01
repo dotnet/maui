@@ -243,10 +243,13 @@ namespace Microsoft.Maui.Graphics
 
 		public Color BlendStartAndEndColors()
 		{
-			if (_gradientStops == null || _gradientStops.Length < 2)
+			if (_gradientStops == null || _gradientStops.Length == 0)
 			{
 				return Colors.White;
 			}
+
+			if (_gradientStops.Length == 1)
+				return _gradientStops[0]?.Color ?? Colors.White;
 
 			return BlendStartAndEndColors(StartColor, EndColor, .5f);
 		}

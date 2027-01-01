@@ -10,6 +10,7 @@ using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -456,13 +457,17 @@ namespace Microsoft.Maui.DeviceTests
 
 			int completedCount = 0;
 			editor.Completed += (_, _) => completedCount++;
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun(editor, async (handler) =>
 			{
-				var handler = CreateHandler(editor);
-				TapDoneOnInputAccessoryView(handler.PlatformView);
-			});
+				await AssertEventually(() => handler.PlatformView.IsLoaded());
+				Assert.True(handler.PlatformView.BecomeFirstResponder());
+				await AssertEventually(() => handler.PlatformView.IsFirstResponder);
 
-			Assert.Equal(1, completedCount);
+				TapDoneOnInputAccessoryView(handler.PlatformView);
+
+				await AssertEventually(() => !handler.PlatformView.IsFirstResponder);
+				Assert.Equal(1, completedCount);
+			});
 		}
 #endif
 	}

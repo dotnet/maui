@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Maui.Controls;
 
@@ -215,10 +216,25 @@ public class PlatformWebViewWebResourceRequestedEventArgs
 			ToPlatformHeaders(headers)));
 
 		// get the actual content
-		var data = await contentTask;
+		Foundation.NSData? nsdata;
+		try
+		{
+			var data = await contentTask;
+			nsdata = data is null ? null : Foundation.NSData.FromStream(data);
+		}
+		catch (Exception ex)
+		{
+			MauiLogger<PlatformWebViewWebResourceRequestedEventArgs>.Log(LogLevel.Error, ex, "Failed to get the response content for an intercepted web request.");
+
+			// the request stays pending forever unless the webview is told that it failed
+			UrlSchemeTask.DidFailWithError(new Foundation.NSError(
+				Foundation.NSError.NSUrlErrorDomain,
+				(nint)(long)Foundation.NSUrlError.ResourceUnavailable));
+			return;
+		}
 
 		// send the data
-		if (data is not null && Foundation.NSData.FromStream(data) is { } nsdata)
+		if (nsdata is not null)
 		{
 			UrlSchemeTask.DidReceiveData(nsdata);
 		}

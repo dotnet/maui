@@ -227,6 +227,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				FillColor = solidPaint.Color;
 			}
+			else if (paint is GradientPaint gradient && gradient.GradientStops.Length == 1)
+			{
+				FillColor = gradient.GradientStops[0].Color ?? Colors.Transparent;
+			}
 			else if (paint is LinearGradientPaint linearGradientPaint)
 			{
 				var colors = new int[linearGradientPaint.GradientStops.Length];

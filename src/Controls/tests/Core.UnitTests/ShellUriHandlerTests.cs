@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("item-{id}/details", request.Request.GlobalRoutes[0]);
-			Assert.Equal("42", request.Request.PathParameters["id"]);
+			Assert.Equal("42", request.Request.PathParameters["id"].Value);
 		}
 
 		[Fact]
@@ -178,7 +178,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("product/{id}/details", request.Request.GlobalRoutes[0]);
-			Assert.Equal("42", request.Request.PathParameters["id"]);
+			Assert.Equal("42", request.Request.PathParameters["id"].Value);
 			Assert.False(request.Request.PathParameters.ContainsKey("category"));
 		}
 
@@ -196,7 +196,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, request.Request.GlobalRoutes.Count);
 			Assert.Equal("product/{id:int}", request.Request.GlobalRoutes[0]);
 			Assert.Equal("product/{id:int}/details", request.Request.GlobalRoutes[1]);
-			Assert.Equal("5", request.Request.PathParameters["id"]);
+			Assert.Equal("5", request.Request.PathParameters["id"].Value);
 		}
 
 		[Theory]
@@ -223,7 +223,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("a{id}", request.Request.GlobalRoutes[0]);
-			Assert.Equal(expectedId, request.Request.PathParameters["id"]);
+			Assert.Equal(expectedId, request.Request.PathParameters["id"].Value);
 			Assert.False(request.Request.PathParameters.ContainsKey("other"));
 		}
 
@@ -463,6 +463,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 
 			}
+		}
+
+		[Theory]
+		[InlineData("//path?value=first?second")]
+		[InlineData("app://shell/IMPL_shell/path?value=first?second")]
+		public void ConvertToStandardFormatPreservesQuestionMarksInQueryValue(string uri)
+		{
+			var shell = new Shell();
+			var request = ShellUriHandler.ConvertToStandardFormat(shell, CreateUri(uri));
+
+			Assert.Equal("?value=first?second", request.Query);
 		}
 	}
 }

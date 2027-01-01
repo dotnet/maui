@@ -244,10 +244,10 @@ namespace Microsoft.Maui.Graphics
 			{
 				string[] xywh = value.Split(',');
 				if (xywh.Length == 4
-					&& float.TryParse(xywh[0], NumberStyles.Number, CultureInfo.InvariantCulture, out float x)
-					&& float.TryParse(xywh[1], NumberStyles.Number, CultureInfo.InvariantCulture, out float y)
-					&& float.TryParse(xywh[2], NumberStyles.Number, CultureInfo.InvariantCulture, out float w)
-					&& float.TryParse(xywh[3], NumberStyles.Number, CultureInfo.InvariantCulture, out float h))
+					&& float.TryParse(xywh[0], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out float x)
+					&& float.TryParse(xywh[1], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out float y)
+					&& float.TryParse(xywh[2], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out float w)
+					&& float.TryParse(xywh[3], NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out float h))
 				{
 					rectangleF = new RectF(x, y, w, h);
 					return true;

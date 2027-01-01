@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using WebKit;
 
 namespace Microsoft.Maui.Handlers
@@ -14,6 +16,8 @@ namespace Microsoft.Maui.Handlers
 	public partial class WebViewHandler : ViewHandler<IWebView, WKWebView>
 	{
 		readonly HashSet<string> _loadedCookies = new HashSet<string>();
+		readonly WebViewCookieSyncState _cookieSyncState = new();
+		readonly SemaphoreSlim _cookieSyncLock = new(1, 1);
 
 		protected virtual float MinimumSize => 44f;
 
@@ -215,157 +219,152 @@ namespace Microsoft.Maui.Handlers
 			return cookies.Count > 0;
 		}
 
-		internal async Task SyncPlatformCookiesToVirtualViewAsync(string url)
+		internal Task SyncPlatformCookiesToVirtualViewAsync(string url) =>
+			SyncCookiesAsync(url, readBack: true);
+
+		internal Task SyncPlatformCookiesAsync(string url) =>
+			SyncCookiesAsync(url, readBack: false);
+
+		static NSHttpCookie? FindPlatformCookie(List<NSHttpCookie> platformCookies, Cookie cookie)
 		{
-			if (string.IsNullOrWhiteSpace(url))
-				return;
-
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-
-			foreach (var nscookie in retrieveCurrentWebCookies)
+			foreach (var platformCookie in platformCookies)
 			{
-				if (cookies[nscookie.Name] == null)
-				{
-					string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
-
-					myCookieJar.SetCookies(uri, cookieH);
-				}
+				if (WebViewCookieSyncState.MatchesIdentity(cookie, platformCookie.Domain, platformCookie.Path, platformCookie.Name))
+					return platformCookie;
 			}
 
-			foreach (Cookie cookie in cookies)
-			{
-				NSHttpCookie? nSHttpCookie = null;
-
-				foreach (var findCookie in retrieveCurrentWebCookies)
-				{
-					if (findCookie.Name == cookie.Name)
-					{
-						nSHttpCookie = findCookie;
-						break;
-					}
-				}
-
-				if (nSHttpCookie == null)
-					cookie.Expired = true;
-				else
-					cookie.Value = nSHttpCookie.Value;
-			}
-
-			await SyncPlatformCookiesAsync(url);
+			return null;
 		}
 
-		internal async Task SyncPlatformCookiesAsync(string url)
+		static Cookie? FindContainerCookie(CookieCollection cookies, NSHttpCookie platformCookie, StringComparison nameComparison = StringComparison.Ordinal)
 		{
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			await InitialCookiePreloadIfNecessary(url);
-			var cookies = myCookieJar.GetCookies(uri);
-			if (cookies == null)
-				return;
-
-			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(url);
-
-			List<NSHttpCookie> deleteCookies = new List<NSHttpCookie>();
-			foreach (var cookie in retrieveCurrentWebCookies)
-			{
-				if (cookies[cookie.Name] != null)
-					continue;
-
-				deleteCookies.Add(cookie);
-			}
-
-			List<Cookie> cookiesToSet = new List<Cookie>();
 			foreach (Cookie cookie in cookies)
 			{
-				bool changeCookie = true;
+				if (!cookie.Expired && WebViewCookieSyncState.MatchesIdentity(cookie, platformCookie.Domain, platformCookie.Path, platformCookie.Name, nameComparison))
+					return cookie;
+			}
 
-				// This code is used to only push updates to cookies that have changed.
-				// This doesn't quite work on on iOS 10 if we have to delete any cookies.
-				// I haven't found a way on iOS 10 to remove individual cookies. 
-				// The trick we use on Android with writing a cookie that expires doesn't work
-				// So on iOS10 if the user wants to remove any cookies we just delete 
-				// the cookie for the entire domain inside of DeleteCookies and then rewrite
-				// all the cookies
-				if (OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || deleteCookies.Count == 0)
+			return null;
+		}
+
+		static DateTime GetCookieExpiration(NSHttpCookie? cookie) =>
+			cookie?.ExpiresDate is NSDate date ? DateTime.SpecifyKind(date.ToDateTime(), DateTimeKind.Utc) : DateTime.MinValue;
+
+		async Task SyncCookiesAsync(string url, bool readBack)
+		{
+			var uri = CreateUriForCookies(url);
+			var platformView = PlatformView;
+			var virtualView = VirtualView;
+			var container = virtualView?.Cookies;
+			if (uri is null || platformView is null || container is null)
+				return;
+
+			await _cookieSyncLock.WaitAsync();
+
+			try
+			{
+				bool IsCurrent() => ReferenceEquals(platformView, PlatformView) && ReferenceEquals(virtualView, VirtualView) &&
+					ReferenceEquals(container, virtualView?.Cookies);
+
+				if (!IsCurrent())
+					return;
+
+				var platformCookies = await GetCookiesFromPlatformStore(platformView, uri);
+				if (!IsCurrent())
+					return;
+
+				_cookieSyncState.UseContainer(container);
+				var cookies = container.GetCookies(uri);
+				if (_loadedCookies.Add(uri.Host) || readBack)
 				{
-					foreach (var nsCookie in retrieveCurrentWebCookies)
+					foreach (var native in platformCookies)
 					{
-						// if the cookie value hasn't changed don't set it again
-						if (nsCookie.Domain == cookie.Domain &&
-							nsCookie.Name == cookie.Name &&
-							nsCookie.Value == cookie.Value)
+						// CookieContainer.Add can replace a cookie even if its name casing differs.
+						if (FindContainerCookie(cookies, native, StringComparison.OrdinalIgnoreCase) is null &&
+							!_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name))
 						{
-							changeCookie = false;
-							break;
+							var cookie = new Cookie(native.Name, native.Value, native.Path)
+							{
+								Secure = native.IsSecure,
+								HttpOnly = native.IsHttpOnly,
+								Expires = GetCookieExpiration(native),
+							};
+							if (native.Domain.Length > 0 && native.Domain[0] == '.')
+								cookie.Domain = native.Domain;
+							container.Add(uri, cookie);
 						}
 					}
+					cookies = container.GetCookies(uri);
 				}
 
-				if (changeCookie)
-					cookiesToSet.Add(cookie);
-			}
-
-			await SetCookie(cookiesToSet);
-			await DeleteCookies(deleteCookies);
-		}
-
-		async Task InitialCookiePreloadIfNecessary(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
-
-			if (myCookieJar == null)
-				return;
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return;
-
-			if (!_loadedCookies.Add(uri.Host))
-				return;
-
-			// Pre ios 11 we sync cookies after navigated
-			if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
-				return;
-
-			var cookies = myCookieJar.GetCookies(uri);
-			var existingCookies = await GetCookiesFromPlatformStore(url);
-			foreach (var nscookie in existingCookies)
-			{
-				if (cookies[nscookie.Name] == null)
+				List<Cookie> cookiesToSet = new();
+				foreach (Cookie cookie in cookies)
 				{
-					string cookieH = $"{nscookie.Name}={nscookie.Value}; domain={nscookie.Domain}; path={nscookie.Path}";
-					myCookieJar.SetCookies(uri, cookieH);
+					if (cookie.Expired)
+						continue;
+
+					var native = FindPlatformCookie(platformCookies, cookie);
+					var nativeExpires = GetCookieExpiration(native);
+					if (readBack)
+					{
+						switch (_cookieSyncState.ResolveContainerCookie(cookie, native is not null))
+						{
+							case CookieSyncResult.Expire:
+								cookie.Expired = true;
+								_cookieSyncState.Forget(cookie.Domain, cookie.Path, cookie.Name);
+								continue;
+							case CookieSyncResult.TakePlatformValue:
+								cookie.Value = native!.Value;
+								cookie.Expires = nativeExpires;
+								break;
+						}
+					}
+
+					if (_cookieSyncState.ShouldPushToPlatform(cookie, native?.Value, nativeExpires))
+						cookiesToSet.Add(cookie);
 				}
+
+				List<NSHttpCookie> deleteCookies = new();
+				foreach (var native in platformCookies)
+				{
+					if (_cookieSyncState.WasSynced(native.Domain, native.Path, native.Name) && FindContainerCookie(cookies, native) is null)
+						deleteCookies.Add(native);
+				}
+
+				await SetCookie(platformView, cookiesToSet);
+				if (!IsCurrent())
+					return;
+				await DeleteCookies(platformView, deleteCookies);
+				if (!IsCurrent())
+					return;
+
+				foreach (var deleted in deleteCookies)
+					_cookieSyncState.Forget(deleted.Domain, deleted.Path, deleted.Name);
+
+				var currentCookies = await GetCookiesFromPlatformStore(platformView, uri);
+				if (!IsCurrent())
+					return;
+
+				foreach (var current in currentCookies)
+				{
+					if (FindContainerCookie(cookies, current) is { } match &&
+						WebViewCookieSyncState.HasSameContent(match, current.Value, GetCookieExpiration(current)))
+						_cookieSyncState.Record(current.Domain, current.Path, current.Name, match.Value, match.Expires);
+				}
+			}
+			finally
+			{
+				_cookieSyncLock.Release();
 			}
 		}
 
-		async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(string url)
+		static async Task<List<NSHttpCookie>> GetCookiesFromPlatformStore(WKWebView platformView, Uri uri)
 		{
 			NSHttpCookie[]? _initialCookiesLoaded = null;
 
 			if (OperatingSystem.IsIOSVersionAtLeast(11))
 			{
-				_initialCookiesLoaded = await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+				_initialCookiesLoaded = await platformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
 			}
 			else
 			{
@@ -376,51 +375,41 @@ namespace Microsoft.Maui.Handlers
 
 			List<NSHttpCookie> existingCookies = new List<NSHttpCookie>();
 
-			var uriForCookies = CreateUriForCookies(url);
-
-			if (uriForCookies != null)
+			foreach (var cookie in _initialCookiesLoaded)
 			{
-				string domain = uriForCookies.Host;
-				foreach (var cookie in _initialCookiesLoaded)
-				{
-					// we don't care that much about this being accurate
-					// the cookie container will split the cookies up more correctly
-					if (!cookie.Domain.Contains(domain, StringComparison.Ordinal) && !domain.Contains(cookie.Domain, StringComparison.Ordinal))
-						continue;
-
+				if (WebViewCookieSyncState.AppliesToUri(uri, cookie.Domain, cookie.Path, cookie.IsSecure))
 					existingCookies.Add(cookie);
-				}
 			}
 
 			return existingCookies;
 		}
 
-		async Task SetCookie(List<Cookie> cookies)
+		static async Task SetCookie(WKWebView platformView, List<Cookie> cookies)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(11))
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.SetCookieAsync(new NSHttpCookie(cookie));
 			}
 			else
 			{
-				PlatformView.Configuration.UserContentController.RemoveAllUserScripts();
+				platformView.Configuration.UserContentController.RemoveAllUserScripts();
 
 				if (cookies.Count > 0)
 				{
 					WKUserScript wKUserScript = new WKUserScript(new NSString(GetCookieString(cookies)), WKUserScriptInjectionTime.AtDocumentStart, false);
 
-					PlatformView.Configuration.UserContentController.AddUserScript(wKUserScript);
+					platformView.Configuration.UserContentController.AddUserScript(wKUserScript);
 				}
 			}
 		}
 
-		async Task DeleteCookies(List<NSHttpCookie> cookies)
+		static async Task DeleteCookies(WKWebView platformView, List<NSHttpCookie> cookies)
 		{
 			if (OperatingSystem.IsIOSVersionAtLeast(11))
 			{
 				foreach (var cookie in cookies)
-					await PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
+					await platformView.Configuration.WebsiteDataStore.HttpCookieStore.DeleteCookieAsync(cookie);
 			}
 			else
 			{

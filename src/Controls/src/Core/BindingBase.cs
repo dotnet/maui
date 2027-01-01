@@ -4,6 +4,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Maui.Controls
@@ -27,6 +29,7 @@ namespace Microsoft.Maui.Controls
 		object _targetNullValue;
 		object _fallbackValue;
 		WeakReference<Element> _relativeSourceTargetOverride;
+		CancellationTokenSource _pendingTemplatedParentLookup;
 
 		internal BindingBase()
 		{
@@ -307,6 +310,50 @@ namespace Microsoft.Maui.Controls
 			return SynchronizedCollections.TryGetValue(collection, out synchronizationContext);
 		}
 
-		internal virtual void Unapply(bool fromBindingContextChanged = false) => IsApplied = false;
+		internal async Task ApplyToTemplatedParentAsync(Element target, Action<Element> apply)
+		{
+			CancelPendingTemplatedParentLookup();
+			var lookup = new CancellationTokenSource();
+			_pendingTemplatedParentLookup = lookup;
+			var token = lookup.Token;
+
+			try
+			{
+				var parent = await TemplateUtilities.FindTemplatedParentAsync(target, token);
+				if (!token.IsCancellationRequested)
+				{
+					apply(parent);
+				}
+			}
+			finally
+			{
+				if (_pendingTemplatedParentLookup == lookup)
+				{
+					_pendingTemplatedParentLookup = null;
+					lookup.Dispose();
+				}
+			}
+		}
+
+		internal void CancelPendingTemplatedParentLookup()
+		{
+			var lookup = _pendingTemplatedParentLookup;
+			if (lookup is null)
+			{
+				return;
+			}
+
+			_pendingTemplatedParentLookup = null;
+			using (lookup)
+			{
+				lookup.Cancel();
+			}
+		}
+
+		internal virtual void Unapply(bool fromBindingContextChanged = false)
+		{
+			IsApplied = false;
+			CancelPendingTemplatedParentLookup();
+		}
 	}
 }

@@ -1,6 +1,5 @@
 ﻿using System;
 using Android.App;
-using Android.Content.Res;
 
 namespace Microsoft.Maui.Platform
 {
@@ -18,15 +17,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTextColor(this MauiDatePicker platformDatePicker, IDatePicker datePicker)
 		{
-			var textColor = datePicker.TextColor;
-
-			if (textColor is not null)
-			{
-				if (PlatformInterop.CreateEditTextColorStateList(platformDatePicker.TextColors, textColor.ToPlatform()) is ColorStateList c)
-				{
-					platformDatePicker.SetTextColor(c);
-				}
-			}
+			platformDatePicker.UpdateTextColor(datePicker.TextColor);
 		}
 
 		public static void UpdateMinimumDate(this MauiDatePicker platformDatePicker, IDatePicker datePicker)
@@ -90,15 +81,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTextColor(this MauiMaterialEditText editText, IDatePicker datePicker)
 		{
-			var textColor = datePicker.TextColor;
-
-			if (textColor is not null)
-			{
-				if (PlatformInterop.CreateEditTextColorStateList(editText.TextColors, textColor.ToPlatform()) is ColorStateList c)
-				{
-					editText.SetTextColor(c);
-				}
-			}
+			editText.UpdateTextColor(datePicker.TextColor);
 		}
 
 		internal static void SetText(this MauiMaterialEditText editText, IDatePicker datePicker)

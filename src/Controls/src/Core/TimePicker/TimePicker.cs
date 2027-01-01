@@ -240,6 +240,23 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TimeProperty, value, SetterSpecificity.FromHandler);
 		}
 
+		bool ITimePicker.IsOpen
+		{
+			get => IsOpen;
+			set
+			{
+				var context = GetContext(IsOpenProperty);
+				var specificity = context?.Values.GetSpecificity();
+				if (specificity == SetterSpecificity.FromHandler)
+					specificity = context.Values.GetClearedSpecificity();
+
+				// Replace a local value rather than letting a masked binding update expose it again.
+				SetValue(IsOpenProperty, value, specificity == SetterSpecificity.ManualValueSetter
+					? SetterSpecificity.ManualValueSetter
+					: SetterSpecificity.FromHandler);
+			}
+		}
+
 		static void TimePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (bindable is TimePicker timePicker)

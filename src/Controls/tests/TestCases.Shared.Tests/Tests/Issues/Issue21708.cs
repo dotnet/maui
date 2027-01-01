@@ -18,6 +18,7 @@ public class Issue21708 : _IssuesUITest
 		App.ScrollDown("CollectionView");
 		Assert.That(App.FindElement("Label").GetText(), Is.GreaterThan("0"));
 		App.Tap("Empty");
-		Assert.That(App.FindElement("Label").GetText(), Is.EqualTo("0"));
+		// The offset label is updated by the asynchronous Scrolled event after the items are cleared.
+		Assert.That(App.WaitForTextEqualToElement("Label", "0"), Is.True);
 	}
 }

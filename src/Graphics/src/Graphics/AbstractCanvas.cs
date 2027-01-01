@@ -141,6 +141,8 @@ namespace Microsoft.Maui.Graphics
 			}
 		}
 
+		internal void InvalidateStrokeDashPattern() => _strokeDashPatternDirty = true;
+
 		public abstract void ClipRectangle(float x, float y, float width, float height);
 
 		public void DrawLine(float x1, float y1, float x2, float y2)

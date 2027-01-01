@@ -13,6 +13,9 @@ namespace Microsoft.Maui.DeviceTests;
 [Category(TestCategory.HybridWebView)]
 public partial class HybridWebViewTestsBase : ControlsHandlerTestBase
 {
+	// A JavaScript call that never completes must fail its own test instead of blocking the whole run.
+	static readonly TimeSpan TestActionTimeout = TimeSpan.FromMinutes(3);
+
 	void SetupBuilder()
 	{
 		EnsureHandlerCreated(builder =>
@@ -58,7 +61,7 @@ public partial class HybridWebViewTestsBase : ControlsHandlerTestBase
 		{
 			await WebViewHelpers.WaitForHybridWebViewLoaded(hybridWebView);
 
-			await test((HybridWebViewHandler)handler, hybridWebView);
+			await test((HybridWebViewHandler)handler, hybridWebView).WaitAsync(TestActionTimeout);
 		});
 	}
 

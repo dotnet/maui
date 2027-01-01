@@ -84,7 +84,8 @@ namespace Microsoft.Maui.Graphics
 		{
 			var orderStops = gradientPaint.GradientStops;
 
-			var data = new GradientData(orderStops.Length);
+			// Android shaders require at least two colors. A single stop fills the entire gradient.
+			var data = new GradientData(Math.Max(2, orderStops.Length));
 
 			int count = 0;
 			foreach (var orderStop in orderStops.OrderBy(s => s.Offset))
@@ -96,6 +97,13 @@ namespace Microsoft.Maui.Graphics
 				data.Colors[count] = color.ToPlatform().ToArgb();
 				data.Offsets[count] = orderStop.Offset;
 				count++;
+			}
+
+			if (count == 1)
+			{
+				data.Colors[1] = data.Colors[0];
+				data.Offsets[0] = 0;
+				data.Offsets[1] = 1;
 			}
 
 			return data;
@@ -123,7 +131,8 @@ namespace Microsoft.Maui.Graphics
 			float centerX = (float)center.X;
 			float centerY = (float)center.Y;
 
-			float radius = (float)radialGradientPaint.Radius;
+			// The duplicated colors are uniform, so use a positive radius independent of the brush geometry.
+			float radius = radialGradientPaint.GradientStops.Length == 1 ? 1f : (float)radialGradientPaint.Radius;
 
 			var data = ((GradientPaint)radialGradientPaint).GetGradientData(alphaOverride);
 			var radialData = new RadialGradientData(data.Colors, data.Offsets, centerX, centerY, radius);

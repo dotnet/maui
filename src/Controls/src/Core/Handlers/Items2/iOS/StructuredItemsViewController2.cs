@@ -244,7 +244,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ViewWillLayoutSubviews()
 		{
-			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true })
+			if (CollectionView is Items.MauiCollectionView collectionView && ShouldUpdateCellLayout(collectionView))
 			{
 				InvalidateLayoutIfItemsMeasureChanged();
 			}

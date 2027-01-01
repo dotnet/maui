@@ -130,7 +130,7 @@ namespace Microsoft.Maui.Controls
 
 		protected override Page CreateDefault(object item)
 		{
-			var page = new Page();
+			var page = new ContentPage();
 			if (item != null)
 				page.Title = item.ToString();
 

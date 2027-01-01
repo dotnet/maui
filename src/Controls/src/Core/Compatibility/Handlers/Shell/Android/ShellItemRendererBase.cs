@@ -342,7 +342,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			if (e.PropertyName == ShellItem.CurrentItemProperty.PropertyName)
 				ShellSection = ShellItem.CurrentItem;
+			else if (e.PropertyName == nameof(IShellItemController.ShowTabs) && DisplayedPage is not null)
+				RefreshTabBarVisibility();
 		}
+
+		internal virtual void RefreshTabBarVisibility() { }
 
 		protected virtual void OnShellItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{

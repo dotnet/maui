@@ -240,9 +240,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CollectionView = collectionView;
 		}
 
+		// Hidden CollectionViews skip incremental item updates. Neither item nor supplementary
+		// layout should use the stale native item count before the visibility reload.
+		internal bool ShouldUpdateCellLayout(Items.MauiCollectionView collectionView) =>
+			collectionView.NeedsCellLayout &&
+			(!collectionView.Hidden || ItemsView is not Microsoft.Maui.Controls.CollectionView);
+
 		public override void ViewWillLayoutSubviews()
 		{
-			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true, IsPerformingItemsUpdate: false } collectionView)
+			if (CollectionView is Items.MauiCollectionView { IsPerformingItemsUpdate: false } collectionView && ShouldUpdateCellLayout(collectionView))
 			{
 				InvalidateLayoutIfItemsMeasureChanged();
 				collectionView.NeedsCellLayout = false;
@@ -392,6 +398,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			CollectionView.ReloadData();
+		}
+
+		internal void ReloadDataForVisibility()
+		{
+			ReloadData();
+			// UIKit can defer data-source callbacks while the collection has zero bounds.
+			CheckForEmptySource();
 		}
 
 		internal void DisposeItemsSource()
@@ -898,7 +911,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal protected virtual void UpdateVisibility()
 		{
-			if (ItemsView.IsVisible)
+			if (ItemsView is not IView itemsView)
+				return;
+
+			if (itemsView.Visibility == Visibility.Visible)
 			{
 				if (CollectionView.Hidden)
 				{

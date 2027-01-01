@@ -1,7 +1,9 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -13,6 +15,7 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>
 	/// The DatePicker displays a date selection interface. Users can select a date within the range 
 	/// specified by <see cref="MinimumDate"/> and <see cref="MaximumDate"/>. The selected date is stored in the <see cref="Date"/> property.
+	/// When the bounds and date are updated together by a binding, the date is checked against the new range.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public partial class DatePicker : View, IFontElement, ITextElement, IElementConfiguration<DatePicker>, IDatePicker
@@ -232,6 +235,281 @@ namespace Microsoft.Maui.Controls
 		public event EventHandler<DatePickerOpenedEventArgs> Opened;
 		public event EventHandler<DatePickerClosedEventArgs> Closed;
 
+		ConditionalWeakTable<INotifyPropertyChanged, BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup> _dateRangeBindingGroups;
+		ConditionalWeakTable<Element, AncestorBindingGroup> _ancestorBindingGroups;
+		List<DateRangeBindingUpdate> _pendingDateRangeBindings;
+		List<DateRangeBindingUpdate> _dateRangeBindingsToApply;
+		bool _applyingDateRange;
+
+		internal static bool IsDateRangeBindingProperty(BindableProperty property) =>
+			property == DateProperty || property == MinimumDateProperty || property == MaximumDateProperty || property == IsOpenProperty;
+
+		internal bool IsCollectingDateRangeBinding(BindableProperty property) =>
+			_pendingDateRangeBindings != null && IsDateRangeBindingProperty(property);
+
+		internal BindingExpression.WeakPropertyChangedProxy.DateRangeBindingGroup GetDateRangeBindingGroup(INotifyPropertyChanged source) =>
+			(_dateRangeBindingGroups ??= new()).GetValue(source, _ => new(this));
+
+		internal void AddAncestorBinding(Element ancestor, EventHandler contextRefresh, EventHandler parentRefresh)
+		{
+			var group = (_ancestorBindingGroups ??= new()).GetValue(ancestor, static _ => new());
+			group.Context.Add(ancestor, this, contextRefresh);
+			if (parentRefresh != null)
+				(group.Parent ??= new(parentSet: true)).Add(ancestor, this, parentRefresh);
+		}
+
+		internal void RemoveAncestorBinding(Element ancestor, EventHandler contextRefresh, EventHandler parentRefresh)
+		{
+			if (_ancestorBindingGroups?.TryGetValue(ancestor, out var group) == true)
+			{
+				group.Context.Remove(contextRefresh);
+				group.Parent?.Remove(parentRefresh);
+			}
+		}
+
+		private protected override void ApplyBindings(bool fromBindingContextChanged)
+		{
+			if (fromBindingContextChanged && (GetIsBound(MinimumDateProperty) || GetIsBound(MaximumDateProperty)))
+				ApplyDateRangeBindings(() => base.ApplyBindings(fromBindingContextChanged));
+			else
+				base.ApplyBindings(fromBindingContextChanged);
+		}
+
+		internal override void SetValueFromBinding(BindableProperty property, object value, SetterSpecificity specificity, BindingWriteBack writeBack, bool sourceChanged, BindingBase queuedBinding)
+		{
+			if (IsCollectingDateRangeBinding(property))
+				_pendingDateRangeBindings.Add(new(property, value, specificity, writeBack, sourceChanged, queuedBinding));
+			else
+				base.SetValueFromBinding(property, value, specificity, writeBack, sourceChanged, queuedBinding);
+		}
+
+		private protected override bool HasPendingBindingUpdate(BindableProperty property, SetterSpecificity specificity)
+		{
+			if (_dateRangeBindingsToApply is { } updates)
+			{
+				foreach (var update in updates)
+				{
+					if (update.Property == property && update.Specificity == specificity && IsCurrentDateRangeBinding(update))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		// A MultiBinding's child-triggered writes use manual value precedence, not its registration specificity.
+		bool IsCurrentDateRangeBinding(DateRangeBindingUpdate update) =>
+			update.QueuedBinding == null || ReferenceEquals(update.QueuedBinding, GetContext(update.Property)?.Bindings.GetValue(
+				update.QueuedBinding is MultiBinding multiBinding ? multiBinding.BindingSpecificity : update.Specificity));
+
+		internal void CancelPendingDateRangeBinding(BindableProperty property, BindingBase binding)
+		{
+			if (!IsCollectingDateRangeBinding(property))
+				return;
+
+			RemovePendingDateRangeBinding(_pendingDateRangeBindings, property, binding);
+			RemovePendingDateRangeBinding(_dateRangeBindingsToApply, property, binding);
+		}
+
+		static void RemovePendingDateRangeBinding(List<DateRangeBindingUpdate> updates, BindableProperty property, BindingBase binding)
+		{
+			if (updates == null)
+				return;
+
+			for (var i = updates.Count - 1; i >= 0; i--)
+			{
+				if (updates[i].Property == property && ReferenceEquals(updates[i].QueuedBinding, binding))
+					updates.RemoveAt(i);
+			}
+		}
+
+		internal void ApplyDateRangeBindings(Action apply)
+		{
+			if (_pendingDateRangeBindings != null)
+			{
+				apply();
+				return;
+			}
+
+			var updates = new List<DateRangeBindingUpdate>(3);
+			_pendingDateRangeBindings = updates;
+			try
+			{
+				apply();
+			}
+			finally
+			{
+				_pendingDateRangeBindings = null;
+			}
+
+			if (updates.Count == 0)
+				return;
+
+			if (_dateRangeBindingsToApply is { } pending)
+			{
+				// A property notification can select another item. Replace superseded values, but let
+				// the active setter finish before applying its replacement and checking the new date.
+				foreach (var update in updates)
+					pending.RemoveAll(older => older.Property == update.Property);
+				pending.AddRange(updates);
+				return;
+			}
+
+			_dateRangeBindingsToApply = updates;
+			try
+			{
+				while (true)
+				{
+					for (var i = updates.Count - 1; i >= 0; i--)
+					{
+						if (!IsCurrentDateRangeBinding(updates[i]))
+							updates.RemoveAt(i);
+					}
+
+					var index = GetNextDateRangeBindingIndex(updates);
+					if (index >= 0 && updates[index].Property != IsOpenProperty)
+					{
+						_applyingDateRange = _applyingDateRange || updates.FindIndex(static update => update.Property != IsOpenProperty) !=
+							updates.FindLastIndex(static update => update.Property != IsOpenProperty);
+					}
+					else if (_applyingDateRange)
+					{
+						// Bounds can return to their starting values while the selected date changes.
+						var date = Date;
+						var coerced = (DateTime?)CoerceDate(this, date);
+						if (coerced != date)
+						{
+							Date = coerced;
+							_applyingDateRange = false;
+							continue;
+						}
+
+						_applyingDateRange = false;
+					}
+
+					if (index < 0)
+						break;
+
+					var next = updates[index];
+					updates.RemoveAt(index);
+					base.SetValueFromBinding(next.Property, next.Value, next.Specificity, next.WriteBack, next.SourceChanged, next.QueuedBinding);
+				}
+			}
+			finally
+			{
+				_applyingDateRange = false;
+				_dateRangeBindingsToApply = null;
+			}
+		}
+
+		int GetNextDateRangeBindingIndex(List<DateRangeBindingUpdate> updates)
+		{
+			if (updates.Count <= 1)
+				return updates.Count - 1;
+
+			var minimum = updates.FindIndex(static update => update.Property == MinimumDateProperty);
+			var maximum = updates.FindIndex(static update => update.Property == MaximumDateProperty);
+
+			// For disjoint ranges, expand the side that would otherwise reject the opposite bound.
+			if (minimum >= 0 && maximum >= 0 && ((DateTime?)updates[minimum].Value)?.Date > MaximumDate)
+				return maximum;
+
+			if (minimum >= 0)
+				return minimum;
+
+			if (maximum >= 0)
+				return maximum;
+
+			var date = updates.FindIndex(static update => update.Property == DateProperty);
+			return date >= 0 ? date : 0;
+		}
+
+		readonly record struct DateRangeBindingUpdate(BindableProperty Property, object Value, SetterSpecificity Specificity, BindingWriteBack WriteBack, bool SourceChanged, BindingBase QueuedBinding);
+
+		sealed class AncestorBindingGroup
+		{
+			internal readonly AncestorBindingEvent Context = new(parentSet: false);
+			internal AncestorBindingEvent Parent;
+		}
+
+		sealed class AncestorBindingEvent(bool parentSet)
+		{
+			readonly AncestorSubscription _subscription = new(parentSet);
+			EventHandler _onChanged;
+			EventHandler _refresh;
+
+			internal void Add(Element ancestor, DatePicker picker, EventHandler refresh)
+			{
+				if (_refresh == null)
+				{
+					_onChanged ??= (sender, args) =>
+					{
+						var listeners = _refresh;
+						if (listeners != null)
+							picker.ApplyDateRangeBindings(() => listeners(sender, args));
+					};
+					_subscription.Proxy.Subscribe(ancestor, _onChanged);
+				}
+
+				_refresh += refresh;
+			}
+
+			internal void Remove(EventHandler refresh)
+			{
+				_refresh -= refresh;
+				if (_refresh == null)
+					_subscription.Proxy.Unsubscribe();
+			}
+
+			sealed class AncestorSubscription(bool parentSet)
+			{
+				internal readonly WeakAncestorChangedProxy Proxy = new(parentSet);
+
+				~AncestorSubscription() => Proxy.Unsubscribe();
+			}
+
+			sealed class WeakAncestorChangedProxy : WeakEventProxy<Element, EventHandler>
+			{
+				readonly bool _parentSet;
+				readonly EventHandler _handler;
+
+				internal WeakAncestorChangedProxy(bool parentSet)
+				{
+					_parentSet = parentSet;
+					_handler = OnChanged;
+				}
+
+				public override void Subscribe(Element source, EventHandler handler)
+				{
+					base.Subscribe(source, handler);
+					if (_parentSet)
+						source.ParentSet += _handler;
+					else
+						source.BindingContextChanged += _handler;
+				}
+
+				public override void Unsubscribe()
+				{
+					if (TryGetSource(out var source))
+					{
+						if (_parentSet)
+							source.ParentSet -= _handler;
+						else
+							source.BindingContextChanged -= _handler;
+					}
+					base.Unsubscribe();
+				}
+
+				void OnChanged(object sender, EventArgs args)
+				{
+					if (TryGetHandler(out var handler))
+						handler(sender, args);
+					else
+						Unsubscribe();
+				}
+			}
+		}
+
 		static object CoerceDate(BindableObject bindable, object value)
 		{
 			var picker = (DatePicker)bindable;
@@ -255,7 +533,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = ((DateTime?)value)?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (picker.Date > dateValue)
+			if (!picker._applyingDateRange && picker.Date > dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -268,7 +546,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = ((DateTime?)value)?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (picker.Date < dateValue)
+			if (!picker._applyingDateRange && picker.Date < dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -333,7 +611,12 @@ namespace Microsoft.Maui.Controls
 		DateTime? IDatePicker.Date
 		{
 			get => Date;
-			set => SetValue(DateProperty, value, SetterSpecificity.FromHandler);
+			set
+			{
+				// Native pickers can change their selection while the new limits are being applied.
+				if (!_applyingDateRange)
+					SetValue(DateProperty, value, SetterSpecificity.FromHandler);
+			}
 		}
 
 		string IDatePicker.Format

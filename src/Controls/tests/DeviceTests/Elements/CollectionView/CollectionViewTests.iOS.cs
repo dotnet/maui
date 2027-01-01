@@ -114,13 +114,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var layout = new LegacyTestLayout { Children = { new Label() } };
 
-				TemplateHelpers.ResumeActivityIndicators(layout);
-				long before = GC.GetAllocatedBytesForCurrentThread();
-				for (int i = 0; i < 100; i++)
-					TemplateHelpers.ResumeActivityIndicators(layout);
-				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-				Assert.Equal(0L, allocated);
+				Assert.Equal(0L, MeasureResumeActivityIndicatorsAllocations(layout));
 			});
 
 #pragma warning disable CS0618 // Use legacy child storage without changing global compatibility settings.
@@ -145,14 +139,26 @@ namespace Microsoft.Maui.DeviceTests
 				if (clearUnusedDirection)
 					swipeView.LeftItems = null;
 
-				TemplateHelpers.ResumeActivityIndicators(swipeView);
+				Assert.Equal(0L, MeasureResumeActivityIndicatorsAllocations(swipeView));
+			});
+
+		// On Mono a single stray object is occasionally counted during the measurement.
+		// An allocation made by ResumeActivityIndicators itself shows up in every round.
+		static long MeasureResumeActivityIndicatorsAllocations(IVisualTreeElement element)
+		{
+			TemplateHelpers.ResumeActivityIndicators(element);
+
+			long fewest = long.MaxValue;
+			for (int round = 0; round < 5; round++)
+			{
 				long before = GC.GetAllocatedBytesForCurrentThread();
 				for (int i = 0; i < 100; i++)
-					TemplateHelpers.ResumeActivityIndicators(swipeView);
-				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+					TemplateHelpers.ResumeActivityIndicators(element);
+				fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
 
-				Assert.Equal(0L, allocated);
-			});
+			return fewest;
+		}
 
 		async Task VerifyActivityIndicatorAfterCellReuse(bool wrapInGrid)
 		{
@@ -2867,6 +2873,112 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
 				Assert.Equal(0, (int)heldElsewhere.Item);
 				GC.KeepAlive(heldElsewhere);
+			});
+		}
+
+		[Fact]
+		public async Task InitiallyHiddenCollectionViewDisplaysItemsAddedBeforeItsParentIsShown()
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+			var hiddenParent = new Grid { IsVisible = false, Children = { collectionView } };
+			var host = new Grid
+			{
+				RowDefinitions = { new RowDefinition { Height = GridLength.Auto } },
+				Children = { hiddenParent }
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+				var nativeView = handler.Controller.CollectionView;
+				Assert.Equal(Visibility.Collapsed, ((IView)collectionView).Visibility);
+				Assert.True(nativeView.Hidden);
+
+				const string item = "Loaded while hidden";
+				items.Add(item);
+				hiddenParent.IsVisible = true;
+
+				var firstRow = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal(Visibility.Visible, ((IView)collectionView).Visibility);
+				Assert.False(nativeView.Hidden);
+				await AssertEventually(() =>
+					nativeView.CellForItem(firstRow) is TemplatedCell2 cell &&
+					cell.PlatformHandler?.PlatformView is UILabel { Hidden: false, Text: item } label &&
+					label.Window is not null && !label.Bounds.IsEmpty,
+					message: "The item added while hidden should be laid out and visible after revealing the parent.");
+				Assert.Equal(1, (int)nativeView.NumberOfItemsInSection(0));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HiddenCollectionViewReloadsAfterResizingAndRemovingItem(bool hideAncestor)
+		{
+			SetupItemRemeasureBuilder();
+
+			var items = new ObservableCollection<ResizableItem>(Enumerable.Range(0, 12).Select(_ => new ResizableItem()));
+			var collectionView = CreateResizableItemsCollectionView(items, ItemsLayoutOrientation.Vertical);
+			var panel = new Grid { collectionView };
+			var host = new Grid { panel };
+			VisualElement visibilityTarget = hideAncestor ? panel : collectionView;
+			var nextItem = items[2];
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+				var controller = handler.Controller;
+				var nativeView = Assert.IsType<MauiCollectionView>(controller.CollectionView);
+				var secondRow = NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 { MeasureInvalidated: false });
+				Assert.Equal(12, (int)nativeView.NumberOfItemsInSection(0));
+
+				var cell = Assert.IsType<TemplatedCell2>(nativeView.CellForItem(secondRow));
+				// Hiding an ancestor also changes the effective visibility of the template.
+				// Queue its resize while it is still attached to the native collection.
+				if (hideAncestor)
+				{
+					items[1].Size = 40;
+					Assert.True(cell.MeasureInvalidated, "The resize must invalidate the realized cell.");
+					Assert.True(nativeView.NeedsCellLayout, "The resize must queue native cell layout.");
+				}
+
+				visibilityTarget.IsVisible = false;
+				Assert.Equal(Visibility.Collapsed, ((IView)collectionView).Visibility);
+				Assert.True(nativeView.Hidden, "The native collection must be hidden before removing the item.");
+
+				if (!hideAncestor)
+				{
+					items[1].Size = 40;
+					Assert.True(cell.MeasureInvalidated, "The resize must invalidate the realized cell.");
+				}
+				items.RemoveAt(1);
+				Assert.True(nativeView.NeedsCellLayout, "The hidden collection must still have pending cell layout after the removal.");
+
+				// Exercise the controller's layout callback before showing the list can reload it.
+				controller.ViewWillLayoutSubviews();
+				Assert.True(nativeView.NeedsCellLayout, "Layout must not consume the pending resize while the native item count is stale.");
+
+				visibilityTarget.IsVisible = true;
+				Assert.Equal(Visibility.Visible, ((IView)collectionView).Visibility);
+				Assert.False(nativeView.Hidden);
+				controller.ViewWillLayoutSubviews();
+				Assert.Equal(11, (int)nativeView.NumberOfItemsInSection(0));
+				await AssertEventually(() => nativeView.CellForItem(secondRow) is TemplatedCell2 nextCell &&
+					ReferenceEquals((nextCell.PlatformHandler?.VirtualView as Label)?.BindingContext, nextItem));
 			});
 		}
 

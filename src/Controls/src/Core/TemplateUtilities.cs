@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Handlers;
 
@@ -25,14 +26,14 @@ namespace Microsoft.Maui.Controls
 #endif
 			controlTemplated?.ControlTemplate is not null;
 
-		public static async Task<Element> FindTemplatedParentAsync(Element element)
+		public static async Task<Element> FindTemplatedParentAsync(Element element, CancellationToken cancellationToken = default)
 		{
 			if (element.RealParent is Application)
 				return null;
 
 			var skipCount = 0;
-			element = await GetRealParentAsync(element);
-			while (!Application.IsApplicationOrNull(element))
+			element = await GetRealParentAsync(element, cancellationToken);
+			while (!cancellationToken.IsCancellationRequested && !Application.IsApplicationOrNull(element))
 			{
 				var controlTemplated = element as IControlTemplated;
 				if (HasControlTemplate(controlTemplated))
@@ -43,13 +44,13 @@ namespace Microsoft.Maui.Controls
 				}
 				if (element is ContentPresenter)
 					skipCount++;
-				element = await GetRealParentAsync(element);
+				element = await GetRealParentAsync(element, cancellationToken);
 			}
 
 			return null;
 		}
 
-		public static Task<Element> GetRealParentAsync(Element element)
+		static Task<Element> GetRealParentAsync(Element element, CancellationToken cancellationToken)
 		{
 			Element parent = element.RealParent;
 			if (parent is Application)
@@ -58,16 +59,26 @@ namespace Microsoft.Maui.Controls
 			if (parent != null)
 				return Task.FromResult(parent);
 
+			return WaitForParentAsync(element, cancellationToken);
+		}
+
+		static async Task<Element> WaitForParentAsync(Element element, CancellationToken cancellationToken)
+		{
 			var tcs = new TaskCompletionSource<Element>();
 			EventHandler handler = null;
 			handler = (sender, args) =>
 			{
-				tcs.TrySetResult(element.RealParent);
 				element.ParentSet -= handler;
+				tcs.TrySetResult(element.RealParent);
 			};
 			element.ParentSet += handler;
 
-			return tcs.Task;
+			using var registration = cancellationToken.Register(() =>
+			{
+				element.ParentSet -= handler;
+				tcs.TrySetResult(null);
+			});
+			return await tcs.Task;
 		}
 
 		public static void OnContentChanged(BindableObject bindable, object oldValue, object newValue)

@@ -133,6 +133,9 @@ namespace Microsoft.Maui.Platform
 
 				switch (shadowPaint)
 				{
+					case SolidPaint { Color: null }:
+						SetNoShadow();
+						break;
 					case SolidPaint solidPaint:
 						// If the alpha is set in the color value, the shadow transparency is applied based on that alpha. 
 						// If the Opacity property is set directly, the shadow transparency is applied based on the Opacity. 

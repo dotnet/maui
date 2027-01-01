@@ -364,8 +364,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					RequestOrientation(window, UIInterfaceOrientationMask.Landscape);
-					await AssertEventually(IsLandscape, timeout: 5000, message: "The window did not rotate to landscape");
+					await RotateAsync(window, UIInterfaceOrientationMask.Landscape, IsLandscape, "landscape");
 
 					var bar = navController.NavigationBar;
 					var barFrame = bar.ConvertRectToView(bar.Bounds, window);
@@ -375,17 +374,55 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
-					RequestOrientation(window, UIInterfaceOrientationMask.Portrait);
-					await AssertEventually(() => window.Bounds.Height > window.Bounds.Width, timeout: 5000, message: "The window did not rotate back to portrait");
+					await RotateAsync(window, UIInterfaceOrientationMask.Portrait, () => window.Bounds.Height > window.Bounds.Width, "portrait");
 				}
 			});
 
-			static void RequestOrientation(UIWindow window, UIInterfaceOrientationMask orientation)
+			// While the test window is being set up, the scene's supported orientations can briefly be
+			// portrait only. UIKit rejects a geometry request made then and does not retry it, so ask
+			// again until the window rotates.
+			static async Task RotateAsync(UIWindow window, UIInterfaceOrientationMask orientation, Func<bool> isRotated, string name)
 			{
-				if (OperatingSystem.IsIOSVersionAtLeast(16))
+				Foundation.NSError lastError = null;
+				var requestFailed = false;
+				var sinceRequest = System.Diagnostics.Stopwatch.StartNew();
+
+				void Request(bool refreshSupportedOrientations)
 				{
-					window.WindowScene.RequestGeometryUpdate(new UIWindowSceneGeometryPreferencesIOS(orientation), _ => { });
+					requestFailed = false;
+					sinceRequest.Restart();
+					if (OperatingSystem.IsIOSVersionAtLeast(16))
+					{
+						if (refreshSupportedOrientations)
+						{
+							window.RootViewController?.SetNeedsUpdateOfSupportedInterfaceOrientations();
+						}
+
+						window.WindowScene.RequestGeometryUpdate(new UIWindowSceneGeometryPreferencesIOS(orientation), error =>
+						{
+							lastError = error;
+							requestFailed = true;
+						});
+					}
 				}
+
+				Request(refreshSupportedOrientations: false);
+				var rotated = await Wait(() =>
+				{
+					if (isRotated())
+					{
+						return true;
+					}
+
+					if (requestFailed || sinceRequest.ElapsedMilliseconds >= 1000)
+					{
+						Request(refreshSupportedOrientations: true);
+					}
+
+					return false;
+				}, timeout: 5000);
+
+				Assert.True(rotated, $"The window did not rotate to {name}. Window bounds: {window.Bounds}. Last geometry request error: {lastError?.LocalizedDescription ?? "none"}");
 			}
 		}
 #endif
