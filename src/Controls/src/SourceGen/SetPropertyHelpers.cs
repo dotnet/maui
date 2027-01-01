@@ -2008,7 +2008,7 @@ static class SetPropertyHelpers
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
 		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null, bool isSelfPath = false,
-		bool isBindingPath = false)
+		bool isBindingPath = false, Func<string, string, string>? lowerIndexerPath = null)
 	{
 		binding = "";
 		error = null;
@@ -2057,6 +2057,8 @@ static class SetPropertyHelpers
 		var rootParameter = "__root";
 		while (callerTokens.Any(token => token.ValueText == rootParameter))
 			rootParameter += "_";
+		if (!isAsync && lowerIndexerPath is not null && IsLiteralBindingPath(syntax))
+			code = lowerIndexerPath(expression, sourceParameter);
 		string? tokenParameter = null;
 		if (isAsync)
 		{

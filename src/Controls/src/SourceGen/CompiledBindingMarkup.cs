@@ -606,10 +606,14 @@ internal struct CompiledBindingMarkup
 			return false;
 
 		var path = ParentContextPath ?? _path;
+		var bindingMarkup = this;
 		if (SetPropertyHelpers.TryGetExplicitBinding(path, bindBack, bindBackSourceType, _context.RootType, _context.Compilation,
 			out var explicitBinding, out var analysis, out var error, IsParentContextBinding ? null : ReferencedBindingContextType,
 			parentContextOwnerType: IsParentContextBinding ? sourceType : null,
-			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty, isBindingPath: true))
+			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty, isBindingPath: true,
+			lowerIndexerPath: bindBack is not null && path.IndexOf('[') >= 0
+				? (text, parameter) => bindingMarkup.LowerIndexerPath(text, parameter, sourceType)
+				: null))
 		{
 			if (error is not null || analysis.HasLocalCaptures)
 			{
@@ -1038,6 +1042,34 @@ internal struct CompiledBindingMarkup
 		}
 		code.Indent--;
 		code.WriteLine("},");
+	}
+
+	string LowerIndexerPath(string path, string sourceParameter, ITypeSymbol sourceType)
+	{
+		if (!TryParsePath(ref sourceType, out _, out _, out var parsedPath, out _) || parsedPath is not { } parsed)
+			return path;
+
+		var parts = SplitPath(path.Trim('.', ' '));
+		var pathPart = 0;
+		for (var i = 0; i < parts.Count; i++)
+		{
+			var part = parts[i].Trim();
+			var open = FindTopLevelIndexer(part);
+			if (open < 0)
+				continue;
+			var close = part.IndexOf(']', open + 1);
+			IndexAccess? index = null;
+			while (pathPart < parsed.Length && index is null)
+			{
+				var access = parsed[pathPart++];
+				index = (access is ConditionalAccess conditional ? conditional.Part : access) as IndexAccess;
+			}
+			if (close < 0 || index is null)
+				return path;
+			var receiver = open == 0 ? sourceParameter : part.Substring(0, open);
+			parts[i] = AccessExpressionBuilder.ExtendExpression(receiver, index) + part.Substring(close + 1);
+		}
+		return string.Join(".", parts);
 	}
 
 	bool TryParsePath(

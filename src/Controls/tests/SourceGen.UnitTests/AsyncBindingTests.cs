@@ -834,6 +834,27 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("Settings[theme]")]
+	[InlineData("Settings[dark.theme]")]
+	[InlineData("[theme]")]
+	public void BindBackWithTokenPreservesLiteralIndexerKey(string path)
+	{
+		const string members = """
+			public System.Collections.Generic.Dictionary<string, string> Settings { get; } =
+				new() { ["theme"] = "ready", ["dark.theme"] = "ready" };
+			public string this[string key] => Settings[key];
+			public string theme => "not a literal key";
+			""";
+		var (page, _, model) = Compile($"{{Binding Path={path}, BindBack=SaveWithToken, Mode=TwoWay}}",
+			modelCode: ModelCode.Replace("public string Name => User.Name;", members, StringComparison.Ordinal));
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+		Assert.True(Assert.IsType<System.Threading.CancellationToken>(model.GetType().GetProperty("SetterToken")!.GetValue(model)).CanBeCanceled);
+	}
+
+	[Theory]
 	[InlineData("SaveOptionalFlag", false)]
 	[InlineData("SaveTokenAndOptionalFlag", true)]
 	public void BindBackPassesArgumentsSelectedByOverloadResolution(string method, bool expectsToken)
