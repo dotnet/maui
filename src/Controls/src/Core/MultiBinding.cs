@@ -259,11 +259,17 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			var rejectsAsync = hasOneTimeParent || mode == BindingMode.OneTime;
-			foreach (var binding in _bindings)
+			for (var i = 0; i < _bindings.Count; i++)
 			{
-				if (rejectsAsync && binding is TypedBindingBase { IsAsync: true })
-					throw new InvalidOperationException("A OneTime MultiBinding does not support asynchronous child bindings.");
-				if (binding is MultiBinding nested)
+				var binding = _bindings[i];
+				if (binding is TypedBindingBase { IsAsync: true } child)
+				{
+					if (rejectsAsync)
+						throw new InvalidOperationException("A OneTime MultiBinding does not support asynchronous child bindings.");
+					if (child.Mode != BindingMode.Default)
+						child.ValidateMode(child.Mode);
+				}
+				else if (binding is MultiBinding nested)
 					nested.ValidateAsyncChildren(nested.Mode == BindingMode.Default ? mode : nested.Mode, rejectsAsync, ancestors ??= new HashSet<MultiBinding> { this });
 			}
 

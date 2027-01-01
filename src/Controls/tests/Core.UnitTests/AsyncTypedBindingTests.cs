@@ -180,6 +180,36 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.False(getterCalled);
 	}
 
+	[Theory]
+	[InlineData(BindingMode.TwoWay, false)]
+	[InlineData(BindingMode.OneWayToSource, true)]
+	public void MultiBindingRejectsGetterOnlyAsyncChildWithWriteBackWithoutReplacingExistingBinding(BindingMode childMode, bool nested)
+	{
+		BindingBase child = new TypedBinding<Model, string>(asyncGetter: (_, _) => Task.FromResult("invalid"), 0, null)
+		{
+			Mode = childMode,
+		};
+		if (nested)
+			child = new MultiBinding { Bindings = [child], StringFormat = "{0}" };
+
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
+		var binding = new TypedBinding<Model, string>(source => (source.Name, true), null, 1,
+			static (Model source, ref TypedBindingListeners listeners) => listeners.Listen(source, nameof(Model.Name)))
+		{
+			Mode = BindingMode.OneWay,
+		};
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal("initial", target.GetValue(ValueProperty));
+
+		Assert.Throws<InvalidOperationException>(() => target.SetBinding(ValueProperty,
+			new MultiBinding { Mode = BindingMode.OneWay, Bindings = [child], StringFormat = "{0}" }));
+		model.Name = "changed";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal("changed", target.GetValue(ValueProperty));
+	}
+
 	[Fact]
 	public void OneTimeMultiBindingIgnoresUpdatesFromExplicitOneWayChild()
 	{
