@@ -322,7 +322,31 @@ $"""
 
 		Assert.Contains("StaticResourceResolver.Resolve(\"Primary\"", run.Source("MainPage.xaml"), StringComparison.Ordinal);
 		Assert.Contains(reason, Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
-		Assert.NotNull(run.Registration);
+		Assert.Equal(codeBehind, run.Registration is not null);
+	}
+
+	[Fact]
+	public void ExternalTypedMergePreventsStandaloneRegistration()
+	{
+		var library = CreateMauiCompilation("OtherLibrary")
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+				namespace OtherLibrary;
+				public class ThemePart : Microsoft.Maui.Controls.ResourceDictionary;
+				""", cancellationToken: TestContext.Current.CancellationToken));
+		var app = CreateMauiCompilation().AddReferences(library.ToMetadataReference())
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(AppCode, cancellationToken: TestContext.Current.CancellationToken));
+		var generic = GenericXaml.Replace("<ResourceDictionary ",
+			"""<ResourceDictionary xmlns:lib="clr-namespace:OtherLibrary;assembly=OtherLibrary" """, StringComparison.Ordinal)
+			.Replace("</ResourceDictionary>", """
+				<ResourceDictionary.MergedDictionaries>
+					<lib:ThemePart />
+				</ResourceDictionary.MergedDictionaries>
+				</ResourceDictionary>
+				""", StringComparison.Ordinal);
+		var run = Generate(app, null, ("Themes/Generic.xaml", generic, null), ("App.xaml", AppXaml(), null));
+
+		Assert.Null(run.Registration);
+		Assert.Contains("can't be analyzed for eager StaticResource references", Assert.Single(run.WithId("MAUIX2033")).GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]
