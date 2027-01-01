@@ -11,8 +11,6 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class ShellHandler
 	{
-		internal override bool IsFrameworkHandlerType => FrameworkHandlerTypes.IsDeclaredInControls(this);
-
 		public static PropertyMapper<Shell, ShellHandler> Mapper =
 				new PropertyMapper<Shell, ShellHandler>(ElementMapper)
 				{
@@ -37,6 +35,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				[nameof(Shell.Items)] = MapItems,
 				[nameof(Shell.FlyoutItems)] = MapFlyoutItems,
 				[nameof(Shell.FlyoutIcon)] = MapFlyoutIcon,
+				[Shell.ForegroundColorProperty.PropertyName] = MapFlyoutIconForeground,
 #endif
 				[nameof(Shell.FlyoutContentTemplate)] = MapFlyout,
 				[nameof(Shell.FlowDirection)] = MapFlowDirection,
