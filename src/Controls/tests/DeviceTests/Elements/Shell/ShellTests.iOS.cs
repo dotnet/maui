@@ -179,6 +179,51 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task ShellHandlerUpdatesScrolledMoreRowsByTheirIndexPath()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupShellHandlerHierarchy();
+			var contents = Enumerable.Range(1, 40).Select(i => new ShellContent
+			{
+				Title = $"Tab {i}",
+				Content = new ContentPage()
+			}).ToArray();
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				foreach (var content in contents)
+					bar.Items.Add(content);
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+				var renderer = handler._tabBarController;
+				var more = renderer.MoreNavigationController;
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length > 0);
+
+				var lastRowIndex = contents.Length - 5;
+				Assert.Equal(lastRowIndex + 1, table.NumberOfRowsInSection(0));
+				table.ScrollToRow(NSIndexPath.FromRowSection(lastRowIndex, 0), UITableViewScrollPosition.Bottom, false);
+				await AssertEventually(() => table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == lastRowIndex) &&
+					!table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == 0));
+
+				contents[4].IsEnabled = false;
+				Assert.All(table.VisibleCells, cell => Assert.True(cell.UserInteractionEnabled));
+
+				contents[^1].IsEnabled = false;
+				var lastRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == lastRowIndex);
+				Assert.False(lastRow.UserInteractionEnabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

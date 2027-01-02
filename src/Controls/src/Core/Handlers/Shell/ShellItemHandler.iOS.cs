@@ -21,8 +21,6 @@ namespace Microsoft.Maui.Controls.Handlers
     /// </summary>
     public partial class ShellItemHandler : ElementHandler<ShellItem, UIView>, IAppearanceObserver, IDisconnectable, ITabBarManagerDelegate
     {
-        readonly static UITableViewCell[] EmptyUITableViewCellArray = Array.Empty<UITableViewCell>();
-
         IShellContext? _shellContext;
         TabBarControllerManager? _tabManager;
         internal UITabBarController _tabBarController = null!;
@@ -896,7 +894,11 @@ namespace Microsoft.Maui.Controls.Handlers
 
         void UpdateMoreCellsEnabled()
         {
-            var moreNavigationCells = GetMoreNavigationCells();
+            if (_tabBarController.MoreNavigationController?.TopViewController?.View is not UITableView { Window: not null } moreTableView)
+            {
+                return;
+            }
+
             var viewControllers = _tabBarController.ViewControllers;
 
             if (viewControllers is null)
@@ -904,23 +906,27 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            var viewControllersLength = viewControllers.Length;
-
-            for (int i = 4; i < viewControllersLength; i++)
+            foreach (var cell in moreTableView.VisibleCells)
             {
-                if ((i - 4) >= moreNavigationCells.Length)
+                var indexPath = moreTableView.IndexPathForCell(cell);
+                if (indexPath is null)
                 {
-                    break;
+                    continue;
                 }
 
-                var renderer = RendererForViewController(viewControllers[i]);
+                var sectionIndex = 4 + (int)indexPath.Row;
+                if (sectionIndex < 4 || sectionIndex >= viewControllers.Length)
+                {
+                    continue;
+                }
+
+                var renderer = RendererForViewController(viewControllers[sectionIndex]);
 
                 if (renderer is null)
                 {
                     continue;
                 }
 
-                var cell = moreNavigationCells[i - 4];
                 cell.AccessibilityIdentifier = GetAutomationId(renderer.ShellSection);
 
 #pragma warning disable CA1416, CA1422 // TODO: 'UITableViewCell.TextLabel' is unsupported on: 'ios' 14.0 and later
@@ -951,16 +957,6 @@ namespace Microsoft.Maui.Controls.Handlers
                     }
                 }
 #pragma warning restore CA1416, CA1422
-            }
-
-            UITableViewCell[] GetMoreNavigationCells()
-            {
-                if (_tabBarController.MoreNavigationController?.TopViewController?.View is UITableView uITableView && uITableView.Window is not null)
-                {
-                    return uITableView.VisibleCells;
-                }
-
-                return EmptyUITableViewCellArray;
             }
         }
 
