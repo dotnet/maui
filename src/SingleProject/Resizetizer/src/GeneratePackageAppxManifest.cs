@@ -40,8 +40,25 @@ namespace Microsoft.Maui.Resizetizer
 
 		public ITaskItem[]? SplashScreen { get; set; }
 
+		public string? MetadataOutputPath { get; set; }
+
 		[Output]
 		public ITaskItem GeneratedAppxManifest { get; set; } = null!;
+
+		[Output]
+		public string? PackageName { get; set; }
+
+		[Output]
+		public string? PackageVersion { get; set; }
+
+		[Output]
+		public string? PublisherDisplayName { get; set; }
+
+		[Output]
+		public string? DisplayName { get; set; }
+
+		[Output]
+		public string? ApplicationExecutable { get; set; }
 
 		public override bool Execute()
 		{
@@ -54,8 +71,29 @@ namespace Microsoft.Maui.Resizetizer
 				var appx = XDocument.Load(TaskEnvironment.GetAbsolutePath(AppxManifest.ItemSpec));
 
 				UpdateManifest(appx);
+				if (Log.HasLoggedErrors)
+					return false;
+
+				PopulateOutputMetadata(appx);
 
 				appx.Save(TaskEnvironment.GetAbsolutePath(filename));
+
+				if (!string.IsNullOrEmpty(MetadataOutputPath))
+				{
+					var metadataPath = TaskEnvironment.GetAbsolutePath(MetadataOutputPath!);
+					var metadataDirectory = Path.GetDirectoryName(metadataPath);
+					if (!string.IsNullOrEmpty(metadataDirectory))
+						Directory.CreateDirectory(metadataDirectory);
+
+					File.WriteAllLines(metadataPath, new[]
+					{
+						$"Identity={PackageName}",
+						$"Version={PackageVersion}",
+						$"Publisher={PublisherDisplayName}",
+						$"DisplayName={DisplayName}",
+						$"Executable={ApplicationExecutable}",
+					});
+				}
 
 				GeneratedAppxManifest = new TaskItem(filename);
 			}
@@ -346,6 +384,24 @@ namespace Microsoft.Maui.Resizetizer
 					}
 				}
 			}
+		}
+
+		void PopulateOutputMetadata(XDocument appx)
+		{
+			var root = appx.Root;
+			if (root == null)
+				return;
+
+			var xmlns = root.GetDefaultNamespace();
+			var identity = root.Element(xmlns + "Identity");
+			var properties = root.Element(xmlns + "Properties");
+			var firstApplication = root.Element(xmlns + "Applications")?.Element(xmlns + "Application");
+
+			PackageName = identity?.Attribute("Name")?.Value;
+			PackageVersion = identity?.Attribute("Version")?.Value;
+			PublisherDisplayName = properties?.Element(xmlns + "PublisherDisplayName")?.Value;
+			DisplayName = properties?.Element(xmlns + "DisplayName")?.Value;
+			ApplicationExecutable = firstApplication?.Attribute("Executable")?.Value;
 		}
 
 		public static bool TryMergeVersionNumbers(string? displayVersion, string? version, out string? finalVersion)

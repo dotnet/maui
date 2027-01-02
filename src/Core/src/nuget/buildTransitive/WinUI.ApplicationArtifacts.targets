@@ -1,0 +1,334 @@
+<Project>
+
+  <!--
+    Reports the final Windows App SDK application outputs as @(ApplicationArtifact), following the
+    contract shipped by .NET for Android and .NET for iOS/Mac Catalyst:
+
+      dotnet build   -t:GetApplicationArtifacts -getItem:ApplicationArtifact
+      dotnet publish -getItem:ApplicationArtifact
+
+    Set EnableWindowsApplicationArtifacts=false to opt out.
+  -->
+  <PropertyGroup>
+    <_MauiWindowsApplicationArtifactsEnabled
+        Condition="'$(EnableWindowsApplicationArtifacts)' != 'false'
+          and '$(MicrosoftWindowsAppSDKPackageDir)' != ''
+          and '$(MSBuildProjectExtension)' != '.wapproj'
+          and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'
+          and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">true</_MauiWindowsApplicationArtifactsEnabled>
+  </PropertyGroup>
+
+  <Target Name="GetApplicationArtifacts"
+          Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
+            and '$(DesignTimeBuild)' != 'true'"
+          DependsOnTargets="Build;_FinalizeMauiWindowsApplicationArtifacts"
+          Returns="@(ApplicationArtifact)" />
+
+  <!-- Do not spend the collector or extension targets on an earlier build that did not package. -->
+  <Target Name="_FinalizeMauiWindowsApplicationArtifacts"
+          Condition="'$(WindowsPackageType)' == 'None'
+            or '$(WindowsPackageType)' == 'Sparse'
+            or '$(GenerateAppxPackageOnBuild)' == 'true'
+            or '$(_MauiWindowsArtifactsCollectingForPublish)' == 'true'"
+          DependsOnTargets="_CollectMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish;$(GetApplicationArtifactsDependsOn)" />
+
+  <!--
+    MSBuild runs a target's dependencies before its BeforeTargets hooks. Collect immediately before
+    the Publish body so its output files already exist and AfterTargets="Publish" consumers observe
+    the publish-path items in the same invocation.
+  -->
+  <Target Name="_CollectMauiWindowsApplicationArtifactsForPublish"
+          Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
+            and '$(DesignTimeBuild)' != 'true'
+            and '$(BuildingProject)' == 'true'"
+          BeforeTargets="Publish"
+          DependsOnTargets="_PrepareMauiWindowsApplicationArtifactsForPublish;_GenerateMsixPackageForMauiWindowsApplicationArtifacts;_GenerateAppxBundleForMauiWindowsApplicationArtifacts;_FinalizeMauiWindowsApplicationArtifacts;_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish" />
+
+  <Target Name="_PrepareMauiWindowsApplicationArtifactsForPublish">
+    <PropertyGroup>
+      <_MauiWindowsArtifactsCollectingForPublish>true</_MauiWindowsArtifactsCollectingForPublish>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_GenerateMsixPackageForMauiWindowsApplicationArtifacts"
+          Condition="'$(WindowsPackageType)' != 'None'"
+          DependsOnTargets="_ComputeAppxPackageOutput;GenerateMsixPackage" />
+
+  <Target Name="_GenerateAppxBundleForMauiWindowsApplicationArtifacts"
+          Condition="'$(WindowsPackageType)' != 'None' and '$(AppxPackage)' == 'true' and '$(ProduceAppxBundle)' == 'true' and '$(PublishAppxPackage)' == 'true'"
+          DependsOnTargets="_GenerateAppxPackage" />
+
+  <Target Name="_ComputeMauiWindowsApplicationArtifactPaths"
+          Condition="'$(WindowsPackageType)' != 'None'"
+          DependsOnTargets="_ComputeAppxPackageOutput" />
+
+  <!--
+    MSBuild executes each target at most once per project instance. If GetApplicationArtifacts ran
+    before Publish, the main collector cannot run again, so refresh the unpackaged directory item
+    with a distinct target after the Publish output has been created.
+  -->
+  <Target Name="_RefreshMauiWindowsUnpackagedApplicationArtifactsForPublish"
+          Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
+            and '$(WindowsPackageType)' == 'None'
+            and '$(_MauiWindowsArtifactsCollectingForPublish)' == 'true'
+            and '$(PublishDir)' != ''
+            and Exists('$(PublishDir)')">
+    <PropertyGroup>
+      <_MauiWindowsArtifactUnpackagedDirectory>$([System.IO.Path]::GetDirectoryName($([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(PublishDir)'))))))</_MauiWindowsArtifactUnpackagedDirectory>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_MauiWindowsArtifactPrevious Include="@(ApplicationArtifact)"
+          Condition="'%(ApplicationArtifact._MauiWindowsApplicationArtifact)' == 'true'" />
+      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)"
+          MatchOnMetadata="_MauiWindowsApplicationArtifact" MatchOnMetadataOptions="CaseInsensitive" />
+      <ApplicationArtifact Include="@(_MauiWindowsArtifactPrevious->'$(_MauiWindowsArtifactUnpackagedDirectory)')" />
+      <_MauiWindowsArtifactPrevious Remove="@(_MauiWindowsArtifactPrevious)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_CollectMauiWindowsApplicationArtifacts"
+          Condition="'$(_MauiWindowsApplicationArtifactsEnabled)' == 'true'
+            and '$(DesignTimeBuild)' != 'true'
+            and '$(BuildingProject)' == 'true'"
+          DependsOnTargets="_ComputeMauiWindowsApplicationArtifactPaths">
+
+    <ItemGroup>
+      <_MauiWindowsArtifactPrevious Include="@(ApplicationArtifact)"
+          Condition="'%(ApplicationArtifact._MauiWindowsApplicationArtifact)' == 'true'" />
+      <ApplicationArtifact Remove="@(_MauiWindowsArtifactPrevious)"
+          MatchOnMetadata="_MauiWindowsApplicationArtifact" MatchOnMetadataOptions="CaseInsensitive" />
+      <_MauiWindowsArtifactPrevious Remove="@(_MauiWindowsArtifactPrevious)" />
+      <_MauiWindowsArtifactRaw Remove="@(_MauiWindowsArtifactRaw)" />
+      <_MauiWindowsArtifactReportedOutput Remove="@(_MauiWindowsArtifactReportedOutput)" />
+      <_MauiWindowsArtifactNormalized Remove="@(_MauiWindowsArtifactNormalized)" />
+      <_MauiWindowsArtifactDistinct Remove="@(_MauiWindowsArtifactDistinct)" />
+    </ItemGroup>
+
+    <!--
+      Fast path: when Resizetizer generated @(AppxManifest) and no custom manifest or token
+      replacements are active, reuse the manifest metadata already captured during the build
+      (reloading $(_MauiManifestMetadataFile) on incremental builds when GetAssemblyAttributes
+      was disabled or skipped) without opening or XML-parsing $(FinalAppxManifestName). Otherwise
+      read the final manifest at most once from disk and reuse $(AppxManifestIdentityName) and
+      $(AppxManifestIdentityVersion) when already populated by the Windows App SDK targets.
+    -->
+    <ReadLinesFromFile
+        File="$(_MauiManifestMetadataFile)"
+        Condition="'$(WindowsPackageType)' != 'None'
+          and '$(_MauiAppxManifestMetadataLoadedFrom)' == ''
+          and '$(_MauiManifestMetadataFile)' != ''
+          and Exists('$(_MauiManifestMetadataFile)')">
+      <Output TaskParameter="Lines" ItemName="_MauiWindowsArtifactManifestMetadataLine" />
+    </ReadLinesFromFile>
+
+    <ItemGroup Condition="'@(_MauiWindowsArtifactManifestMetadataLine)' != ''">
+      <_MauiWindowsArtifactManifestMetadataLine Update="@(_MauiWindowsArtifactManifestMetadataLine)">
+        <_Key>$([System.String]::Copy('%(Identity)').Split('=')[0])</_Key>
+        <_Value>$([System.String]::Copy('%(Identity)').Substring($([MSBuild]::Add($([System.String]::Copy('%(Identity)').IndexOf('=')), 1))))</_Value>
+      </_MauiWindowsArtifactManifestMetadataLine>
+    </ItemGroup>
+
+    <PropertyGroup Condition="'@(_MauiWindowsArtifactManifestMetadataLine)' != ''">
+      <_MauiAppxManifestIdentityValue>@(_MauiWindowsArtifactManifestMetadataLine->WithMetadataValue('_Key', 'Identity')->'%(_Value)')</_MauiAppxManifestIdentityValue>
+      <_MauiAppxManifestVersionValue>@(_MauiWindowsArtifactManifestMetadataLine->WithMetadataValue('_Key', 'Version')->'%(_Value)')</_MauiAppxManifestVersionValue>
+      <_MauiAppxManifestPublisherValue>@(_MauiWindowsArtifactManifestMetadataLine->WithMetadataValue('_Key', 'Publisher')->'%(_Value)')</_MauiAppxManifestPublisherValue>
+      <_MauiAppxManifestDisplayNameValue>@(_MauiWindowsArtifactManifestMetadataLine->WithMetadataValue('_Key', 'DisplayName')->'%(_Value)')</_MauiAppxManifestDisplayNameValue>
+      <_MauiAppxManifestExecutableValue>@(_MauiWindowsArtifactManifestMetadataLine->WithMetadataValue('_Key', 'Executable')->'%(_Value)')</_MauiAppxManifestExecutableValue>
+      <_MauiAppxManifestMetadataLoadedFrom>$(_MauiManifestMetadataFile)</_MauiAppxManifestMetadataLoadedFrom>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'@(_MauiWindowsArtifactManifestMetadataLine)' != ''">
+      <_MauiWindowsArtifactManifestMetadataLine Remove="@(_MauiWindowsArtifactManifestMetadataLine)" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(WindowsPackageType)' != 'None'">
+      <_MauiWindowsArtifactUseCachedManifestMetadata
+          Condition="'$(_MauiAppxManifestMetadataLoadedFrom)' != ''
+            and '$(_MauiIntermediateManifest)' != ''
+            and '@(AppxManifest)' == '$(_MauiIntermediateManifest)Package.appxmanifest'
+            and '@(CustomAppxManifest)' == ''
+            and '@(AdditionalAppxManifestToken)' == ''">true</_MauiWindowsArtifactUseCachedManifestMetadata>
+
+      <_MauiWindowsArtifactManifestIdentity Condition="'$(_MauiWindowsArtifactUseCachedManifestMetadata)' == 'true'">$(_MauiAppxManifestIdentityValue)</_MauiWindowsArtifactManifestIdentity>
+      <_MauiWindowsArtifactManifestIdentity Condition="'$(_MauiWindowsArtifactManifestIdentity)' == '' and '@(AdditionalAppxManifestToken)' == ''">$(AppxManifestIdentityName)</_MauiWindowsArtifactManifestIdentity>
+
+      <_MauiWindowsArtifactManifestVersion Condition="'$(_MauiWindowsArtifactUseCachedManifestMetadata)' == 'true'">$(_MauiAppxManifestVersionValue)</_MauiWindowsArtifactManifestVersion>
+      <_MauiWindowsArtifactManifestVersion Condition="'$(_MauiWindowsArtifactManifestVersion)' == '' and '@(AdditionalAppxManifestToken)' == ''">$(AppxManifestIdentityVersion)</_MauiWindowsArtifactManifestVersion>
+
+      <_MauiWindowsArtifactManifestDisplayName Condition="'$(_MauiWindowsArtifactUseCachedManifestMetadata)' == 'true'">$(_MauiAppxManifestDisplayNameValue)</_MauiWindowsArtifactManifestDisplayName>
+      <_MauiWindowsArtifactManifestExecutable Condition="'$(_MauiWindowsArtifactUseCachedManifestMetadata)' == 'true' and '$(_MauiAppxManifestExecutableValue)' != ''">$([System.String]::Copy('$(_MauiAppxManifestExecutableValue)').Replace('$targetnametoken$', '$(TargetName)'))</_MauiWindowsArtifactManifestExecutable>
+
+      <_MauiWindowsArtifactFinalManifestXml
+          Condition="'$(_MauiWindowsArtifactUseCachedManifestMetadata)' != 'true'
+            and '$(FinalAppxManifestName)' != ''
+            and Exists('$(FinalAppxManifestName)')">$([System.IO.File]::ReadAllText('$(FinalAppxManifestName)'))</_MauiWindowsArtifactFinalManifestXml>
+    </PropertyGroup>
+
+    <XmlPeek Condition="'$(_MauiWindowsArtifactFinalManifestXml)' != '' and '$(_MauiWindowsArtifactManifestIdentity)' == ''"
+             XmlContent="$(_MauiWindowsArtifactFinalManifestXml)"
+             Query="/*[local-name()='Package']/*[local-name()='Identity']/@Name">
+      <Output TaskParameter="Result" PropertyName="_MauiWindowsArtifactManifestIdentity" />
+    </XmlPeek>
+    <XmlPeek Condition="'$(_MauiWindowsArtifactFinalManifestXml)' != '' and '$(_MauiWindowsArtifactManifestVersion)' == ''"
+             XmlContent="$(_MauiWindowsArtifactFinalManifestXml)"
+             Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version">
+      <Output TaskParameter="Result" PropertyName="_MauiWindowsArtifactManifestVersion" />
+    </XmlPeek>
+    <XmlPeek Condition="'$(_MauiWindowsArtifactFinalManifestXml)' != '' and '$(_MauiWindowsArtifactManifestDisplayName)' == ''"
+             XmlContent="$(_MauiWindowsArtifactFinalManifestXml)"
+             Query="/*[local-name()='Package']/*[local-name()='Properties']/*[local-name()='DisplayName']/text()">
+      <Output TaskParameter="Result" PropertyName="_MauiWindowsArtifactManifestDisplayName" />
+    </XmlPeek>
+    <XmlPeek Condition="'$(_MauiWindowsArtifactFinalManifestXml)' != '' and '$(_MauiWindowsArtifactManifestExecutable)' == ''"
+             XmlContent="$(_MauiWindowsArtifactFinalManifestXml)"
+             Query="/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application'][1]/@Executable">
+      <Output TaskParameter="Result" PropertyName="_MauiWindowsArtifactManifestExecutable" />
+    </XmlPeek>
+
+    <PropertyGroup>
+      <_MauiWindowsArtifactFinalManifestXml />
+      <_MauiWindowsArtifactPackageVersion Condition="'$(WindowsPackageType)' != 'None'">$([MSBuild]::ValueOrDefault('$(_MauiWindowsArtifactManifestVersion)', '$(AppxManifestIdentityVersion)'))</_MauiWindowsArtifactPackageVersion>
+
+      <_MauiWindowsArtifactApplicationId Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactManifestIdentity)' != ''">$(_MauiWindowsArtifactManifestIdentity)</_MauiWindowsArtifactApplicationId>
+      <_MauiWindowsArtifactApplicationId Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactApplicationId)' == '' and '$(AppxManifestIdentityName)' != ''">$(AppxManifestIdentityName)</_MauiWindowsArtifactApplicationId>
+      <_MauiWindowsArtifactApplicationId Condition="'$(_MauiWindowsArtifactApplicationId)' == '' and '$(ApplicationId)' != ''">$(ApplicationId)</_MauiWindowsArtifactApplicationId>
+      <_MauiWindowsArtifactApplicationId Condition="'$(_MauiWindowsArtifactApplicationId)' == ''">$(AssemblyName)</_MauiWindowsArtifactApplicationId>
+
+      <_MauiWindowsArtifactApplicationTitle Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactManifestDisplayName)' != ''">$(_MauiWindowsArtifactManifestDisplayName)</_MauiWindowsArtifactApplicationTitle>
+      <_MauiWindowsArtifactApplicationTitle Condition="'$(_MauiWindowsArtifactApplicationTitle)' == '' and '$(ApplicationTitle)' != ''">$(ApplicationTitle)</_MauiWindowsArtifactApplicationTitle>
+      <_MauiWindowsArtifactApplicationTitle Condition="'$(_MauiWindowsArtifactApplicationTitle)' == '' and '$(ApplicationName)' != ''">$(ApplicationName)</_MauiWindowsArtifactApplicationTitle>
+      <_MauiWindowsArtifactApplicationTitle Condition="'$(_MauiWindowsArtifactApplicationTitle)' == '' and '$(AssemblyTitle)' != ''">$(AssemblyTitle)</_MauiWindowsArtifactApplicationTitle>
+      <_MauiWindowsArtifactApplicationTitle Condition="'$(_MauiWindowsArtifactApplicationTitle)' == ''">$(AssemblyName)</_MauiWindowsArtifactApplicationTitle>
+
+      <_MauiWindowsArtifactApplicationName Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactManifestDisplayName)' != ''">$(_MauiWindowsArtifactManifestDisplayName)</_MauiWindowsArtifactApplicationName>
+      <_MauiWindowsArtifactApplicationName Condition="'$(_MauiWindowsArtifactApplicationName)' == '' and '$(ApplicationName)' != ''">$(ApplicationName)</_MauiWindowsArtifactApplicationName>
+      <_MauiWindowsArtifactApplicationName Condition="'$(_MauiWindowsArtifactApplicationName)' == '' and '$(ApplicationTitle)' != ''">$(ApplicationTitle)</_MauiWindowsArtifactApplicationName>
+      <_MauiWindowsArtifactApplicationName Condition="'$(_MauiWindowsArtifactApplicationName)' == ''">$(AssemblyName)</_MauiWindowsArtifactApplicationName>
+
+      <!-- A four-part package version maps to display version "a.b.c" and build version "d". -->
+      <_MauiWindowsArtifactHasFourPartVersion
+          Condition="'$(WindowsPackageType)' != 'None'
+            and '$(_MauiWindowsArtifactPackageVersion)' != ''">$([System.Text.RegularExpressions.Regex]::IsMatch('$(_MauiWindowsArtifactPackageVersion)', '^\d+\.\d+\.\d+\.\d+$'))</_MauiWindowsArtifactHasFourPartVersion>
+      <_MauiWindowsArtifactVersionLastDot
+          Condition="'$(_MauiWindowsArtifactHasFourPartVersion)' == 'true'">$([System.String]::Copy('$(_MauiWindowsArtifactPackageVersion)').LastIndexOf('.'))</_MauiWindowsArtifactVersionLastDot>
+      <_MauiWindowsArtifactApplicationDisplayVersion
+          Condition="'$(_MauiWindowsArtifactHasFourPartVersion)' == 'true'">$([System.String]::Copy('$(_MauiWindowsArtifactPackageVersion)').Substring(0, $(_MauiWindowsArtifactVersionLastDot)))</_MauiWindowsArtifactApplicationDisplayVersion>
+      <_MauiWindowsArtifactApplicationVersion
+          Condition="'$(_MauiWindowsArtifactHasFourPartVersion)' == 'true'">$([System.String]::Copy('$(_MauiWindowsArtifactPackageVersion)').Substring($([MSBuild]::Add($(_MauiWindowsArtifactVersionLastDot), 1))))</_MauiWindowsArtifactApplicationVersion>
+      <_MauiWindowsArtifactApplicationDisplayVersion Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactApplicationDisplayVersion)' == ''">$(_MauiWindowsArtifactPackageVersion)</_MauiWindowsArtifactApplicationDisplayVersion>
+      <_MauiWindowsArtifactApplicationVersion Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactApplicationVersion)' == ''">$(ApplicationVersion)</_MauiWindowsArtifactApplicationVersion>
+
+      <_MauiWindowsArtifactApplicationDisplayVersion Condition="'$(WindowsPackageType)' == 'None' and '$(ApplicationDisplayVersion)' != ''">$(ApplicationDisplayVersion)</_MauiWindowsArtifactApplicationDisplayVersion>
+      <_MauiWindowsArtifactApplicationDisplayVersion Condition="'$(WindowsPackageType)' == 'None' and '$(_MauiWindowsArtifactApplicationDisplayVersion)' == '' and '$(InformationalVersion)' != ''">$(InformationalVersion)</_MauiWindowsArtifactApplicationDisplayVersion>
+      <_MauiWindowsArtifactApplicationDisplayVersion Condition="'$(WindowsPackageType)' == 'None' and '$(_MauiWindowsArtifactApplicationDisplayVersion)' == ''">$(Version)</_MauiWindowsArtifactApplicationDisplayVersion>
+      <_MauiWindowsArtifactApplicationVersion Condition="'$(WindowsPackageType)' == 'None' and '$(ApplicationVersion)' != ''">$(ApplicationVersion)</_MauiWindowsArtifactApplicationVersion>
+      <_MauiWindowsArtifactApplicationVersion Condition="'$(WindowsPackageType)' == 'None' and '$(_MauiWindowsArtifactApplicationVersion)' == '' and '$(FileVersion)' != ''">$(FileVersion)</_MauiWindowsArtifactApplicationVersion>
+      <_MauiWindowsArtifactApplicationVersion Condition="'$(WindowsPackageType)' == 'None' and '$(_MauiWindowsArtifactApplicationVersion)' == ''">$(AssemblyVersion)</_MauiWindowsArtifactApplicationVersion>
+
+      <_MauiWindowsArtifactSigned Condition="'$(WindowsPackageType)' != 'None' and '$(AppxPackageSigningEnabled)' == 'true'">true</_MauiWindowsArtifactSigned>
+      <_MauiWindowsArtifactSigned Condition="'$(_MauiWindowsArtifactSigned)' == ''">false</_MauiWindowsArtifactSigned>
+
+      <_MauiWindowsArtifactEntryPoint Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactManifestExecutable)' != ''">$(_MauiWindowsArtifactManifestExecutable)</_MauiWindowsArtifactEntryPoint>
+      <_MauiWindowsArtifactEntryPoint Condition="'$(WindowsPackageType)' != 'None' and '$(_MauiWindowsArtifactEntryPoint)' == '' and '$(TargetName)' != ''">$(TargetName).exe</_MauiWindowsArtifactEntryPoint>
+      <_MauiWindowsArtifactEntryPoint Condition="'$(WindowsPackageType)' == 'None'">$(TargetName).exe</_MauiWindowsArtifactEntryPoint>
+    </PropertyGroup>
+
+    <!-- Unpackaged: the application is the output directory; EntryPoint names the executable. -->
+    <PropertyGroup Condition="'$(WindowsPackageType)' == 'None'">
+      <_MauiWindowsArtifactUnpackagedDirectory Condition="'$(_MauiWindowsArtifactsCollectingForPublish)' == 'true' and '$(PublishDir)' != '' and Exists('$(PublishDir)')">$(PublishDir)</_MauiWindowsArtifactUnpackagedDirectory>
+      <_MauiWindowsArtifactUnpackagedDirectory Condition="'$(_MauiWindowsArtifactUnpackagedDirectory)' == '' and '$(TargetDir)' != '' and Exists('$(TargetDir)')">$(TargetDir)</_MauiWindowsArtifactUnpackagedDirectory>
+      <_MauiWindowsArtifactUnpackagedDirectory Condition="'$(_MauiWindowsArtifactUnpackagedDirectory)' != ''">$([System.IO.Path]::GetDirectoryName($([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(_MauiWindowsArtifactUnpackagedDirectory)'))))))</_MauiWindowsArtifactUnpackagedDirectory>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(WindowsPackageType)' == 'None' and '$(_MauiWindowsArtifactUnpackagedDirectory)' != ''">
+      <_MauiWindowsArtifactRaw Include="$(_MauiWindowsArtifactUnpackagedDirectory)"
+          PackageFormat="directory"
+          IsDirectory="true" />
+    </ItemGroup>
+
+    <!--
+      Packaged and sparse: final package outputs reported by the Windows App SDK packaging targets.
+      $(AppxMainPackageOutput) is excluded because it is the resource-stripped intermediate input
+      built in $(TargetDir) for bundle assembly rather than a standalone sideload package.
+    -->
+    <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+      <_MauiWindowsArtifactRaw Include="$(AppxPackageOutput)"
+          Condition="'$(AppxPackageOutput)' != '' and Exists('$(AppxPackageOutput)')" />
+      <_MauiWindowsArtifactRaw Include="@(FinalAppxPackageItem)"
+          Condition="'@(FinalAppxPackageItem)' != '' and Exists('%(FinalAppxPackageItem.Identity)')" />
+      <_MauiWindowsArtifactRaw Include="$(AppxBundleOutput)"
+          Condition="'$(AppxBundleOutput)' != '' and '$(ProduceAppxBundle)' != 'false' and Exists('$(AppxBundleOutput)')" />
+      <_MauiWindowsArtifactRaw Include="$(AppxStoreContainer)"
+          Condition="'$(AppxStoreContainer)' != '' and '$(BuildAppxUploadPackageForUap)' != 'false' and Exists('$(AppxStoreContainer)')" />
+      <_MauiWindowsArtifactRaw Include="@(AppInstallerFilePath)"
+          Condition="'@(AppInstallerFilePath)' != '' and '$(GenerateAppInstallerFile)' != 'false' and Exists('%(AppInstallerFilePath.Identity)')" />
+    </ItemGroup>
+
+    <!--
+      Filter reported file-write lists by package extension up front because InstallerFileWrites and
+      PackagingFileWrites also contain every file in the test layout. Only final application packages
+      and deployment manifests are reported; intermediate files, dependency framework packages, loose
+      store-upload contents, symbols, certificates, and install scripts are excluded.
+    -->
+    <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+      <_MauiWindowsArtifactReportedCandidate Include="@(InstallerFileWrites);@(PackagingFileWrites);@(AllBuiltSideloadPackages);@(AppInstallerFileWrites)" />
+      <_MauiWindowsArtifactReportedOutput Include="@(_MauiWindowsArtifactReportedCandidate)"
+          Condition="'%(Extension)' == '.msix' or '%(Extension)' == '.appx'
+            or '%(Extension)' == '.msixbundle' or '%(Extension)' == '.appxbundle'
+            or '%(Extension)' == '.msixupload' or '%(Extension)' == '.appxupload'
+            or '%(Extension)' == '.appinstaller'" />
+      <_MauiWindowsArtifactReportedCandidate Remove="@(_MauiWindowsArtifactReportedCandidate)" />
+      <_MauiWindowsArtifactReportedOutput Remove="$(AppxMainPackageOutput)"
+          Condition="'$(ProduceAppxBundle)' == 'true' and '$(AppxMainPackageOutput)' != ''" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(WindowsPackageType)' != 'None' and '@(_MauiWindowsArtifactReportedOutput)' != ''">
+      <_MauiWindowsArtifactIntermediateDir Condition="'$(IntermediateOutputPath)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)'))))</_MauiWindowsArtifactIntermediateDir>
+      <_MauiWindowsArtifactUploadDir Condition="'$(AppxUploadPackageDir)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath('$(AppxUploadPackageDir)'))))</_MauiWindowsArtifactUploadDir>
+      <_MauiWindowsArtifactDependencyDir Condition="'$(AppxPackageTestDir)' != ''">$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(AppxPackageTestDir)', 'Dependencies'))))))</_MauiWindowsArtifactDependencyDir>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(WindowsPackageType)' != 'None' and '@(_MauiWindowsArtifactReportedOutput)' != ''">
+      <_MauiWindowsArtifactRaw Include="@(_MauiWindowsArtifactReportedOutput)"
+          Condition="Exists('%(Identity)')
+            and ('$(_MauiWindowsArtifactIntermediateDir)' == '' or !$([System.String]::Copy('%(FullPath)').StartsWith('$(_MauiWindowsArtifactIntermediateDir)', System.StringComparison.OrdinalIgnoreCase)))
+            and ('$(_MauiWindowsArtifactUploadDir)' == '' or !$([System.String]::Copy('%(FullPath)').StartsWith('$(_MauiWindowsArtifactUploadDir)', System.StringComparison.OrdinalIgnoreCase)))
+            and ('$(_MauiWindowsArtifactDependencyDir)' == '' or !$([System.String]::Copy('%(FullPath)').StartsWith('$(_MauiWindowsArtifactDependencyDir)', System.StringComparison.OrdinalIgnoreCase)))" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+      <_MauiWindowsArtifactRaw Update="@(_MauiWindowsArtifactRaw)">
+        <PackageFormat>$([System.String]::Copy('%(Extension)').TrimStart('.').ToLowerInvariant())</PackageFormat>
+        <IsDirectory>false</IsDirectory>
+      </_MauiWindowsArtifactRaw>
+    </ItemGroup>
+
+    <ItemGroup>
+      <_MauiWindowsArtifactNormalized Include="@(_MauiWindowsArtifactRaw->'%(FullPath)')" KeepMetadata="PackageFormat;IsDirectory" />
+    </ItemGroup>
+
+    <RemoveDuplicates Inputs="@(_MauiWindowsArtifactNormalized)">
+      <Output TaskParameter="Filtered" ItemName="_MauiWindowsArtifactDistinct" />
+    </RemoveDuplicates>
+
+    <ItemGroup>
+      <ApplicationArtifact Include="@(_MauiWindowsArtifactDistinct)">
+        <PackageFormat>%(_MauiWindowsArtifactDistinct.PackageFormat)</PackageFormat>
+        <IsDirectory>%(_MauiWindowsArtifactDistinct.IsDirectory)</IsDirectory>
+        <Signed>$(_MauiWindowsArtifactSigned)</Signed>
+        <Signed Condition="'%(_MauiWindowsArtifactDistinct.PackageFormat)' == 'appinstaller'">false</Signed>
+        <EntryPoint>$(_MauiWindowsArtifactEntryPoint)</EntryPoint>
+        <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
+        <PlatformName>Windows</PlatformName>
+        <ApplicationId>$(_MauiWindowsArtifactApplicationId)</ApplicationId>
+        <ApplicationTitle>$(_MauiWindowsArtifactApplicationTitle)</ApplicationTitle>
+        <ApplicationName>$(_MauiWindowsArtifactApplicationName)</ApplicationName>
+        <ApplicationDisplayVersion>$(_MauiWindowsArtifactApplicationDisplayVersion)</ApplicationDisplayVersion>
+        <ApplicationVersion>$(_MauiWindowsArtifactApplicationVersion)</ApplicationVersion>
+        <_MauiWindowsApplicationArtifact>true</_MauiWindowsApplicationArtifact>
+      </ApplicationArtifact>
+    </ItemGroup>
+  </Target>
+
+</Project>
