@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -482,7 +481,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
-			await navPage.NavigatingTask;
 
 			bool changing = false;
 			navPage.PropertyChanging += (object sender, PropertyChangingEventArgs e) =>
@@ -557,7 +555,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var current = new BackButtonPage();
 			var navPage = new TestNavigationPage(useMaui, current);
-			await navPage.NavigatingTask;
 			await navPage.PushAsync(new ContentPage());
 
 			var emitted = false;
@@ -575,7 +572,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
-			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(new ContentPage());
 
@@ -593,7 +589,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var root = new BackButtonPage { Title = "Root" };
 			var second = new BackButtonPage() { Handle = true };
 			var navPage = new TestNavigationPage(useMaui, root);
-			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(second);
 
@@ -617,12 +612,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false)]
 		[Theory]
-		public async Task TestInsertPage(bool useMaui)
+		public void TestInsertPage(bool useMaui)
 		{
 			var root = new ContentPage { Title = "Root" };
 			var newPage = new ContentPage();
 			var navPage = new TestNavigationPage(useMaui, root);
-			await navPage.NavigatingTask;
 
 			navPage.Navigation.InsertPageBefore(newPage, navPage.RootPage);
 
@@ -660,7 +654,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var root = new ContentPage { Title = "Root" };
 			var newPage = new ContentPage();
 			var navPage = new TestNavigationPage(useMaui, root);
-			await navPage.NavigatingTask;
 			await navPage.PushAsync(newPage);
 
 			navPage.Navigation.RemovePage(root);
@@ -697,7 +690,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var topPage = new ContentPage { Title = "Top" };
 			var navPage = new TestNavigationPage(useMaui, root);
 			_ = new TestWindow(navPage);
-			await navPage.NavigatingTask;
 
 			await navPage.PushAsync(middlePage);
 			await navPage.PushAsync(topPage);
@@ -783,11 +775,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var root = new ContentPage { Title = "Root" };
 			var navPage = new TestNavigationPage(useMaui, root);
-			var window = new TestWindow(navPage);
+			_ = new TestWindow(navPage);
 
 			var isFinalized = false;
 
-			await PushAndPopPageWithFinalizer(navPage, () => isFinalized = true);
+			await navPage.PushAsync(new PageWithFinalizer(() => isFinalized = true));
+			await navPage.PopAsync();
 
 			await Task.Delay(100);
 
@@ -795,15 +788,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.WaitForPendingFinalizers();
 
 			Assert.True(isFinalized);
-			GC.KeepAlive(window);
-		}
-
-		// Keeps the page out of ReleasesPoppedPage's runtime-async continuations, which can outlive the await.
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static async Task PushAndPopPageWithFinalizer(NavigationPage navPage, Action onFinalized)
-		{
-			await navPage.PushAsync(new PageWithFinalizer(onFinalized));
-			await navPage.PopAsync();
 		}
 
 		[Fact]
