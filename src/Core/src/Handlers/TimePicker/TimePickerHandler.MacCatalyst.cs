@@ -54,12 +54,13 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTextColor(ITimePickerHandler handler, ITimePicker timePicker)
 		{
-			handler.PlatformView?.UpdateTextColor(timePicker);
+			//handler.PlatformView?.UpdateTextColor(timePicker, DefaultTextColor);
 		}
 
 		public static void MapFlowDirection(TimePickerHandler handler, ITimePicker timePicker)
 		{
-			handler.PlatformView?.UpdateFlowDirection(timePicker);
+			// handler.PlatformView?.UpdateFlowDirection(timePicker);
+			// handler.PlatformView?.UpdateTextAlignment(timePicker);
 		}
 
 		internal static void MapIsOpen(ITimePickerHandler handler, ITimePicker timePicker)

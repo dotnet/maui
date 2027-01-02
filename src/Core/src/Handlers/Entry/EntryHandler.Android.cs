@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Handlers
 			if (PlatformView is null || VirtualView is null)
 				return;
 
-			UpdateValue(nameof(IEntry.ReturnType));
+			PlatformView.UpdateReturnType(VirtualView);
 		}
 
 		public static void MapBackground(IEntryHandler handler, IEntry entry) =>

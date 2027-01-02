@@ -76,6 +76,7 @@ namespace Microsoft.Maui.Controls
 			};
 			s_tweeners[id] = animation;
 			animation.AnimationManagerDisposed = () => s_tweeners.TryRemove(id, out _);
+			animation.Commit(animationManager);
 
 			animation.Finished += () =>
 			{
@@ -83,26 +84,21 @@ namespace Microsoft.Maui.Controls
 				animation.Finished = null;
 				animation.AnimationManagerDisposed = null;
 			};
-			animation.Commit(animationManager);
 			return id;
 		}
 
 		public static int Insert(this IAnimationManager animationManager, Func<long, bool> step)
 		{
-			animationManager.Insert(step, out var key);
-			return key;
-		}
-
-		internal static void Insert(this IAnimationManager animationManager, Func<long, bool> step, out int key)
-		{
 			var id = Interlocked.Increment(ref s_currentTweener);
-			var animation = new TweenerAnimation(step)
+			Animation animation = null;
+			animation = new TweenerAnimation(step)
 			{
 				Name = $"{id}",
 				Easing = Easing.Linear,
 			};
 			s_tweeners[id] = animation;
 			animation.AnimationManagerDisposed = () => s_tweeners.TryRemove(id, out _);
+			animation.Commit(animationManager);
 
 			animation.Finished += () =>
 			{
@@ -111,9 +107,7 @@ namespace Microsoft.Maui.Controls
 				animation.AnimationManagerDisposed = null;
 			};
 
-			// Commit can tick synchronously and start another iteration before it returns.
-			key = id;
-			animation.Commit(animationManager);
+			return id;
 		}
 
 		public static void Remove(this IAnimationManager animationManager, int tickerId)
@@ -148,30 +142,22 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Runs <paramref name="animation"/> on <paramref name="self"/>.</summary>
-		/// <remarks>An explicitly assigned <see cref="Microsoft.Maui.Animations.Animation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Negative delays that are finite when expressed in milliseconds are treated as zero. Child animation timing remains relative to the parent animation's duration.</remarks>
-		/// <exception cref="ArgumentOutOfRangeException">The explicit start delay is not finite when expressed in milliseconds.</exception>
 		public static void Animate(this IAnimatable self, string name, Animation animation, uint rate = 16, uint length = 250, Easing easing = null, Action<double, bool> finished = null,
 								   Func<bool> repeat = null)
 		{
-			var startDelay = animation.ExplicitStartDelay * 1000;
-			if (double.IsNaN(startDelay) || double.IsInfinity(startDelay))
-				throw new ArgumentOutOfRangeException(nameof(animation), "The animation's StartDelay must be finite when expressed in milliseconds.");
-
-			startDelay = Math.Max(0, startDelay);
-
-			Func<bool> repeatCallback = repeat;
-			if (repeat != null)
+			if (repeat == null)
+				self.Animate(name, animation.GetCallback(), rate, length, easing, finished, null);
+			else
 			{
-				repeatCallback = () =>
+				Func<bool> r = () =>
 				{
 					var val = repeat();
 					if (val)
 						animation.ResetChildren();
 					return val;
 				};
+				self.Animate(name, animation.GetCallback(), rate, length, easing, finished, r);
 			}
-
-			AnimateCore(self, name, x => x, animation.GetCallback(), rate, length, easing, finished, repeatCallback, null, startDelay);
 		}
 
 		/// <summary>Animates <paramref name="self"/> from <paramref name="start"/> to <paramref name="end"/>.</summary>
@@ -193,13 +179,6 @@ namespace Microsoft.Maui.Controls
 			uint rate = 16, uint length = 250, Easing easing = null,
 			Action<T, bool> finished = null, Func<bool> repeat = null, IAnimationManager animationManager = null)
 		{
-			AnimateCore(self, name, transform, callback, rate, length, easing, finished, repeat, animationManager, 0);
-		}
-
-		static void AnimateCore<T>(IAnimatable self, string name, Func<double, T> transform, Action<T> callback,
-			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat,
-			IAnimationManager animationManager, double startDelay)
-		{
 			if (transform == null)
 				throw new ArgumentNullException(nameof(transform));
 			if (callback == null)
@@ -209,7 +188,7 @@ namespace Microsoft.Maui.Controls
 
 			animationManager ??= self.GetAnimationManager();
 
-			Action animate = () => AnimateInternal(self, animationManager, name, transform, callback, rate, length, easing, finished, repeat, startDelay);
+			Action animate = () => AnimateInternal(self, animationManager, name, transform, callback, rate, length, easing, finished, repeat);
 			DoAction(self, animate);
 		}
 
@@ -294,7 +273,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static void AnimateInternal<T>(IAnimatable self, IAnimationManager animationManager, string name, Func<double, T> transform, Action<T> callback,
-			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat, double startDelay)
+			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat)
 		{
 			var key = new AnimatableKey(self, name);
 
@@ -307,7 +286,7 @@ namespace Microsoft.Maui.Controls
 
 			var info = new Info { Rate = rate, Length = length, Easing = easing ?? Easing.Linear, AnimationManager = animationManager };
 
-			var tweener = new Tweener(info.Length, info.Rate, animationManager, startDelay);
+			var tweener = new Tweener(info.Length, info.Rate, animationManager);
 			tweener.Handle = key;
 			tweener.ValueUpdated += HandleTweenerUpdated;
 			tweener.Finished += HandleTweenerFinished;
@@ -320,11 +299,7 @@ namespace Microsoft.Maui.Controls
 
 			s_animations[key] = info;
 
-			if (startDelay <= 0)
-			{
-				info.Callback(0.0f);
-			}
-
+			info.Callback(0.0f);
 			tweener.Start();
 		}
 
@@ -401,9 +376,9 @@ namespace Microsoft.Maui.Controls
 
 				owner?.BatchCommit();
 
-				if (repeat && s_animations.TryGetValue(tweener.Handle, out var current) && ReferenceEquals(info, current))
+				if (repeat)
 				{
-					tweener.StartNextIteration();
+					tweener.Start();
 				}
 			}
 		}

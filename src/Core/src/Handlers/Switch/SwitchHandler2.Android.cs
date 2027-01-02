@@ -1,4 +1,3 @@
-using System;
 using Google.Android.Material.MaterialSwitch;
 
 namespace Microsoft.Maui.Handlers;
@@ -12,9 +11,6 @@ public class SwitchHandler2 : SwitchHandler
 	  	[nameof(ISwitch.ThumbColor)] = MapThumbColor,
 	};
 
-	static readonly Action<IElementHandler, IElement>? s_defaultTrackColorMapping =
-		Mapper.GetProperty(nameof(ISwitch.TrackColor));
-
 	public static new CommandMapper<ISwitch, SwitchHandler2> CommandMapper =
 	new(SwitchHandler.CommandMapper);
 
@@ -22,23 +18,14 @@ public class SwitchHandler2 : SwitchHandler
 	{
 	}
 
-	// A wrapper may decline to call the framework mapping, even if it did so for the previous state.
-	internal bool UsesDefaultTrackColorMapping =>
-		s_defaultTrackColorMapping is not null &&
-		ReferenceEquals(_mapper.GetProperty(nameof(ISwitch.TrackColor)), s_defaultTrackColorMapping);
-
 	protected override MaterialSwitch CreatePlatformView()
 	{
 		return new MaterialSwitch(MauiMaterialContextThemeWrapper.Create(Context));
 	}
 
-	private protected override void PrepareTrackTintForToggle(ISwitch view) =>
-		(PlatformView as MaterialSwitch)?.PrepareTrackTintForToggle(view, UsesDefaultTrackColorMapping);
-
 	public static new void MapTrackColor(ISwitchHandler handler, ISwitch view)
 	{
-		(handler.PlatformView as MaterialSwitch)?.UpdateTrackColor(view,
-			useStatefulTint: handler is SwitchHandler2 { UsesDefaultTrackColorMapping: true });
+		(handler.PlatformView as MaterialSwitch)?.UpdateTrackColor(view);
 	}
 
 	public static new void MapThumbColor(ISwitchHandler handler, ISwitch view)

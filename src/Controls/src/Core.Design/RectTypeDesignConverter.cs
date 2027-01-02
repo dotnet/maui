@@ -1,5 +1,4 @@
 ﻿using System.ComponentModel;
-using System.Globalization;
 using Controls.Core.Design;
 
 namespace Microsoft.Maui.Controls.Design
@@ -13,7 +12,7 @@ namespace Microsoft.Maui.Controls.Design
 		public override bool IsValid(ITypeDescriptorContext context, object value)
 		{
 			// MUST MATCH Rect.TryParse
-			int? count = DesignTypeConverterHelper.TryParseNumbers(value?.ToString(), ',', 4, NumberStyles.Number | NumberStyles.AllowExponent);
+			int? count = DesignTypeConverterHelper.TryParseNumbers(value?.ToString(), ',', 4);
 			return count == 4;
 		}
 	}

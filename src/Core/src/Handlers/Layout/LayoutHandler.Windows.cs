@@ -33,8 +33,6 @@ namespace Microsoft.Maui.Handlers
 			{
 				children.Add(child.ToPlatform(MauiContext));
 			}
-
-			PlatformView.RestoreBackgroundLayer();
 		}
 
 		public void Remove(IView child)
@@ -51,7 +49,6 @@ namespace Microsoft.Maui.Handlers
 		public void Clear()
 		{
 			PlatformView?.CachedChildren.Clear();
-			PlatformView?.RestoreBackgroundLayer();
 		}
 
 		public void Insert(int index, IView child)

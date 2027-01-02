@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var (visibleItems, firstVisibleItemIndex, centerItemIndex, lastVisibleItemIndex) = GetVisibleItemsIndex();
 
-			var contentInset = scrollView.AdjustedContentInset;
+			var contentInset = scrollView.ContentInset;
 			var contentOffsetX = !visibleItems ? 0 : scrollView.ContentOffset.X + contentInset.Left;
 			var contentOffsetY = !visibleItems ? 0 : scrollView.ContentOffset.Y + contentInset.Top;
 
@@ -143,14 +143,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return ItemsViewLayout.GetMinimumLineSpacingForSection(collectionView, layout, section);
-		}
-
-		public override void WillDisplayCell(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)
-		{
-			if (cell is TemplatedCell { PlatformHandler.VirtualView: IVisualTreeElement root })
-			{
-				TemplateHelpers.ResumeActivityIndicators(root);
-			}
 		}
 
 		public override void CellDisplayingEnded(UICollectionView collectionView, UICollectionViewCell cell, NSIndexPath indexPath)

@@ -43,18 +43,21 @@ namespace Maui.Controls.Sample
 							httpResponse.Wait();
 							if (httpResponse.Result.IsSuccessStatusCode)
 							{
-								return ActivatePage(type);
+								var page = ActivatePage(type);
+								Application.Current.Windows[0].Page = page;
 							}
 							else
 							{
-								return ActivatePage(typeof(NoInternetConnectionPage));
+								var noInternetConnectionPage = ActivatePage(typeof(NoInternetConnectionPage));
+								Application.Current.Windows[0].Page = noInternetConnectionPage;
 							}
 						}
 					}
 				}
 				catch
 				{
-					return ActivatePage(typeof(NoInternetConnectionPage));
+					var noInternetConnectionPage = ActivatePage(typeof(NoInternetConnectionPage));
+					Application.Current.Windows[0].Page = noInternetConnectionPage;
 				}
 			}
 
@@ -68,7 +71,7 @@ namespace Maui.Controls.Sample
 				{
 					return () =>
 					{
-						Application.Current.Windows[0].Page = CreatePageWithInternetCheck(type);
+						CheckInternetAndLoadPage(type);
 					};
 				}
 
@@ -199,7 +202,7 @@ namespace Maui.Controls.Sample
 						 IsInternetRequired = attribute.IsInternetRequired,
 						 Action = ActivatePageAndNavigate(attribute, type),
 						 // PageFactory is used to retrieve the instance of the page.
-						 PageFactory = () => attribute.IsInternetRequired ? CreatePageWithInternetCheck(type) : ActivatePage(type)
+						 PageFactory = () => ActivatePage(type)
 					 }).ToList();
 #endif
 

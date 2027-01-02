@@ -71,7 +71,6 @@ namespace Microsoft.Maui.Graphics.Platform
 			// Explicitly remove references to allow the Win2D controls to get garbage collected
 			if (_canvasControl != null && !_canvasControl.IsLoaded)
 			{
-				_canvasControl.Draw -= OnDraw;
 				_canvasControl.RemoveFromVisualTree();
 				_canvasControl = null;
 			}

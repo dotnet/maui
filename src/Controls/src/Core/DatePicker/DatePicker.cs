@@ -1,7 +1,6 @@
 #nullable disable
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Maui.Controls.Internals;
@@ -16,7 +15,6 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>
 	/// The DatePicker displays a date selection interface. Users can select a date within the range 
 	/// specified by <see cref="MinimumDate"/> and <see cref="MaximumDate"/>. The selected date is stored in the <see cref="Date"/> property.
-	/// When the bounds and date are updated together by a binding, the date is checked against the new range.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 #if ANDROID
@@ -288,7 +286,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = value?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (!picker._applyingDateRange && picker.Date > dateValue)
+			if (picker.Date > dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -301,7 +299,7 @@ namespace Microsoft.Maui.Controls
 			DateTime? dateValue = value?.Date;
 			var picker = (DatePicker)bindable;
 
-			if (!picker._applyingDateRange && picker.Date < dateValue)
+			if (picker.Date < dateValue)
 			{
 				picker.Date = dateValue;
 			}
@@ -366,12 +364,7 @@ namespace Microsoft.Maui.Controls
 		DateTime? IDatePicker.Date
 		{
 			get => Date;
-			set
-			{
-				// Native pickers can change their selection while the new limits are being applied.
-				if (!_applyingDateRange)
-					SetValue(DateProperty, value, SetterSpecificity.FromHandler);
-			}
+			set => SetValue(DateProperty, value, SetterSpecificity.FromHandler);
 		}
 
 		string IDatePicker.Format

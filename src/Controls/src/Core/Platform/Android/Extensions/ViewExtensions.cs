@@ -1,8 +1,5 @@
 #nullable disable
 using Android.Graphics.Drawables;
-using Android.Views;
-using AndroidX.RecyclerView.Widget;
-using AndroidX.ViewPager2.Widget;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -40,13 +37,6 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (!view.IsInLayout && !view.IsLayoutRequested)
 				view.RequestLayout();
-		}
-
-		internal static void PreferDescendantFocus(this ViewPager2 pager)
-		{
-			// Let page controls take keyboard focus before the page-sized pager fallback.
-			if (pager.GetChildAt(0) is RecyclerView recyclerView)
-				recyclerView.DescendantFocusability = DescendantFocusability.AfterDescendants;
 		}
 	}
 }

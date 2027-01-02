@@ -133,6 +133,15 @@ namespace Microsoft.Maui.Controls.Platform
 			var generation = s_menuGenerations.GetOrCreateValue(bottomView);
 			var generationValue = Interlocked.Increment(ref generation.Value);
 
+			while (items.Count < menu.Size())
+			{
+				menu.RemoveItem(menu.GetItem(menu.Size() - 1).ItemId);
+			}
+
+			int numberOfMenuItems = items.Count;
+			bool showMore = numberOfMenuItems > maxBottomItems;
+			int end = showMore ? maxBottomItems - 1 : numberOfMenuItems;
+
 			List<IMenuItem> menuItems = new List<IMenuItem>();
 			List<Task> loadTasks = new List<Task>();
 			for (int i = 0; i < end && IsCurrentMenu(); i++)
@@ -152,20 +161,10 @@ namespace Microsoft.Maui.Controls.Platform
 						onIconLoaded));
 				else
 				{
-					menu.RemoveItem(menu.GetItem(menu.Size() - 1).ItemId);
-				}
-
-				int numberOfMenuItems = items.Count;
-				bool showMore = numberOfMenuItems > maxBottomItems;
-				int end = showMore ? maxBottomItems - 1 : numberOfMenuItems;
-
-				for (int i = 0; i < end; i++)
-				{
-					var item = items[i];
-					var isCurrent = CreateMenuIconValidator(generation, generationValue, i);
-
-					IMenuItem menuItem;
-					if (i >= menu.Size())
+					menuItem = menu.GetItem(i);
+					if (menuItem.ItemId != i)
+					{
+						menu.RemoveItem(menuItem.ItemId);
 						loadTasks.Add(SetupMenuItem(
 							item,
 							menu,
@@ -174,6 +173,7 @@ namespace Microsoft.Maui.Controls.Platform
 							isCurrent,
 							out menuItem,
 							onIconLoaded));
+					}
 					else
 					{
 						SetMenuItemTitle(menuItem, item.title);
@@ -186,11 +186,6 @@ namespace Microsoft.Maui.Controls.Platform
 						// Reapply enabled state since this IMenuItem is being reused, not recreated.
 						UpdateEnabled(item.tabEnabled, menuItem);
 					}
-
-					if (i == currentIndex)
-						menuItem.SetChecked(true);
-
-					menuItems.Add(menuItem);
 				}
 
 				if (!IsCurrentMenu())
@@ -233,48 +228,14 @@ namespace Microsoft.Maui.Controls.Platform
 				if (!menuItems.Contains(moreMenuItem))
 					menuItems.Add(moreMenuItem);
 
-					moreMenuItem.SetIcon(Resource.Drawable.abc_ic_menu_overflow_material);
-				}
-				else if (showMore)
+				if (currentIndex >= maxBottomItems - 1)
 				{
-					// The More item already exists (reused, not recreated) — still need to
-					// reapply its selected state below in case currentIndex has changed.
-					moreMenuItem = menu.GetItem(menuSize - 1);
+					// Use SetChecked only — setting SelectedItemId would trigger ShowMoreBottomSheet().
+					moreMenuItem.SetChecked(true);
 				}
-
-				if (moreMenuItem is not null)
-				{
-					if (!menuItems.Contains(moreMenuItem))
-						menuItems.Add(moreMenuItem);
-
-					if (currentIndex >= maxBottomItems - 1)
-					{
-						// Use SetChecked only — setting SelectedItemId would trigger ShowMoreBottomSheet().
-						moreMenuItem.SetChecked(true);
-					}
-				}
-			}
-			finally
-			{
-				presenter?.SetUpdateSuspended(false);
-				// Without a change of the item count, an update keeps the item views; with one (or before the first build),
-				// only a full rebuild creates them
-				presenter?.UpdateMenuView(menu.Size() != initialItemCount);
 			}
 
 			bottomView.SetShiftMode(false, false);
-
-			// When the item count changed, the menu view has just re-created its item views, which drops the per-item tint of
-			// icons that were already loaded (kept or loaded synchronously above), so tint them again
-			if (onIconLoaded is not null)
-			{
-				for (int i = 0; i < menuItems.Count; i++)
-				{
-					if (menuItems[i].Icon is not null)
-						onIconLoaded(menuItems[i]);
-				}
-			}
-
 			menuItemsUpdated?.Invoke(menuItems);
 
 			await ObserveIconLoads();
@@ -315,8 +276,7 @@ namespace Microsoft.Maui.Controls.Platform
 			ImageSource source,
 			IMauiContext context,
 			Func<bool> isCurrent = null,
-			Action<IMenuItem> onIconLoaded = null,
-			bool allowReuse = false)
+			Action<IMenuItem> onIconLoaded = null)
 		{
 			if (!menuItem.IsAlive() || isCurrent?.Invoke() == false)
 				return;

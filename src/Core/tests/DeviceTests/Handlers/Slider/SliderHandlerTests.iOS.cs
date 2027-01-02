@@ -7,24 +7,6 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SliderHandlerTests
 	{
-		[Fact]
-		public Task ClearingSliderColorsRestoresDefaults() =>
-			InvokeOnMainThreadAsync(() =>
-			{
-				using var native = new UISlider();
-				var slider = new SliderStub { MinimumTrackColor = Colors.Red, MaximumTrackColor = Colors.Red, ThumbColor = Colors.Red };
-				native.UpdateMinimumTrackColor(slider);
-				native.UpdateMaximumTrackColor(slider);
-				native.UpdateThumbColor(slider);
-				slider.MinimumTrackColor = slider.MaximumTrackColor = slider.ThumbColor = null;
-				native.UpdateMinimumTrackColor(slider);
-				native.UpdateMaximumTrackColor(slider);
-				native.UpdateThumbColor(slider);
-				Assert.Null(native.MinimumTrackTintColor);
-				Assert.Null(native.MaximumTrackTintColor);
-				Assert.Null(native.ThumbTintColor);
-			});
-
 		[Fact(DisplayName = "Thumb Color Initializes Correctly")]
 		public async Task ThumbColorInitializesCorrectly()
 		{

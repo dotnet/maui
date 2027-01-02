@@ -7,10 +7,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Abstract base class for a section in a <see cref="TableView"/>.
 	/// </summary>
-#if WINDOWS
-	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Title), nameof(TextColor) }, new Type[] { })]
-#endif
-	public abstract partial class TableSectionBase : BindableObject
+	public abstract class TableSectionBase : BindableObject
 	{
 		/// <summary>Bindable property for <see cref="Title"/>.</summary>
 		[BindableProperty<string>]

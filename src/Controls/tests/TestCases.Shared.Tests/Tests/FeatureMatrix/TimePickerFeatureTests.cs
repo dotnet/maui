@@ -50,7 +50,7 @@ public class TimePickerFeatureTests : _GalleryUITest
 	}
 #endif
 
-#if TEST_FAILS_ON_CATALYST // Issue Link - https://github.com/dotnet/maui/issues/30199
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30199
 
 	[Test, Order(4)]
 	public void TimePicker_SetTimeAndCharacterSpacing_VerifyVisualState()
@@ -272,7 +272,8 @@ public class TimePickerFeatureTests : _GalleryUITest
 #elif WINDOWS
 		App.WaitForElement("TimePickerControl");
 		App.Tap("TimePickerControl");
-		SelectWindowsHour("6");
+		App.WaitForElement("6");
+		App.Tap("6");
 		App.WaitForElement("AcceptButton");
 		App.Tap("AcceptButton");
 #endif
@@ -300,12 +301,14 @@ public class TimePickerFeatureTests : _GalleryUITest
 #elif WINDOWS
 		App.WaitForElement("TimePickerControl");
 		App.Tap("TimePickerControl");
-		SelectWindowsHour("7");
+		App.WaitForElement("7");
+		App.Tap("7");
 		App.WaitForElement("AcceptButton");
 		App.Tap("AcceptButton");
 		App.WaitForElement("TimePickerControl");
 		App.Tap("TimePickerControl");
-		SelectWindowsHour("8");
+		App.WaitForElement("8");
+		App.Tap("8");
 		App.WaitForElement("DismissButton");
 		App.Tap("DismissButton");
 #endif
@@ -313,20 +316,9 @@ public class TimePickerFeatureTests : _GalleryUITest
 		Assert.That(App.WaitForElement("OldTimeSelectedLabel").GetText(), Is.EqualTo("06:00:00"));
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
 	}
-
-#if WINDOWS
-	void SelectWindowsHour(string hour)
-	{
-		App.WaitForElement("HourLoopingSelector");
-		var app = (AppiumWindowsApp)App;
-		var item = app.Driver.FindElement(MobileBy.XPath($"//*[@AutomationId='HourLoopingSelector']/*[@Name='{hour}']"));
-		// Virtualized hours can have zero bounds, so use their selection pattern instead of a physical tap.
-		app.Driver.ExecuteScript("windows: select", new Dictionary<string, object> { ["elementId"] = item.Id });
-	}
-#endif
 #endif
 
-#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30192
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_IOS && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30192
 
 	[Test, Order(5)]
     public void TimePicker_SetFlowDirectionAndTime_VerifyVisualState()

@@ -331,10 +331,6 @@ namespace Microsoft.Maui.Handlers
 		private protected override void OnDisconnecting()
 		{
 #if WINDOWS
-			// Unfocused handlers and triggers can map properties while clearing focus.
-			// Run them before ElementHandler clears PlatformView.
-			UpdateIsFocused(false);
-
 			// Preserve the Windows wrapper and its visual-tree position across handler reconnects.
 			// ReconnectContainer attaches the newly created platform view to this same wrapper.
 			// Removing it here would force SetupContainer to create a replacement wrapper.
@@ -542,21 +538,9 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 #if IOS || MACCATALYST
-			bool mapReadOnlyEntryInteraction = view is IEntry { IsReadOnly: true } &&
-				handler.PlatformView is Platform.MauiTextField { ReadOnlyEntryGesturesEnabled: true };
-			if (!mapReadOnlyEntryInteraction)
-			{
-				MapInputTransparentToContainer(handler, view);
-			}
+			MapInputTransparentToContainer(handler, view);
 #endif
 			((PlatformView?)handler.PlatformView)?.UpdateIsEnabled(view);
-
-#if IOS || MACCATALYST
-			if (mapReadOnlyEntryInteraction)
-			{
-				handler.UpdateValue(nameof(IView.InputTransparent));
-			}
-#endif
 		}
 
 		/// <summary>
@@ -751,21 +735,7 @@ namespace Microsoft.Maui.Handlers
 					viewHandler.ReconnectContainer();
 #endif
 
-				var needsContainer = viewHandler.NeedsContainer;
-
-#if IOS || MACCATALYST
-				// Swapping the wrapper in and out reparents the platform view and invalidates layout,
-				// which is expensive when Clip/Shadow toggle frequently (for example while scrolling).
-				// An idle WrapperView is visually inert, so apps can opt in to keeping it until the
-				// handler disconnects. This is off by default because it changes the observable
-				// HasContainer/ContainerView/ToPlatform() values after Clip/Shadow are cleared.
-				if (!needsContainer && hasContainerOldValue &&
-					RuntimeFeature.IsiOSIdleWrapperViewRetentionEnabled &&
-					viewHandler.CanRetainUnneededContainer)
-					needsContainer = true;
-#endif
-
-				handler.HasContainer = needsContainer;
+				handler.HasContainer = viewHandler.NeedsContainer;
 			}
 			else
 				handler.HasContainer = view.NeedsContainer();

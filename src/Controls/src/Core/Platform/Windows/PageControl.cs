@@ -1,5 +1,4 @@
 #nullable disable
-using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
 using Microsoft.Maui.Platform;
@@ -13,7 +12,6 @@ using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(TitleView) }, new Type[] { })]
 	public sealed partial class PageControl : ContentControl, IToolbarProvider, ITitleViewRendererController
 	{
 		public static readonly DependencyProperty TitleVisibilityProperty = DependencyProperty.Register(nameof(TitleVisibility), typeof(WVisibility), typeof(PageControl), new PropertyMetadata(WVisibility.Visible));

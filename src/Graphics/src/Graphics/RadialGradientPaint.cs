@@ -20,16 +20,7 @@
 		/// <param name="gradientPaint">The gradient paint to copy properties from.</param>
 		public RadialGradientPaint(GradientPaint gradientPaint) : base(gradientPaint)
 		{
-			if (gradientPaint is RadialGradientPaint radialGradient)
-			{
-				Center = radialGradient.Center;
-				Radius = radialGradient.Radius;
-			}
-			else
-			{
-				Center = new Point(0.5, 0.5);
-				Radius = 0.5;
-			}
+
 		}
 
 		/// <summary>
@@ -37,7 +28,6 @@
 		/// </summary>
 		/// <param name="gradientStops">The color stops for the gradient.</param>
 		public RadialGradientPaint(PaintGradientStop[] gradientStops)
-			: this()
 		{
 			GradientStops = gradientStops;
 		}

@@ -86,39 +86,6 @@ public partial class HybridWebViewTests_Interception : HybridWebViewTestsBase
 			}
 		});
 
-#if IOS || MACCATALYST
-	[Fact]
-	public Task InterceptedRequestFailsWhenAsyncContentThrows() =>
-		RunTest(async (hybridWebView) =>
-		{
-			var intercepted = false;
-
-			hybridWebView.WebResourceRequested += (sender, e) =>
-			{
-				if (e.Uri.Host == "0.0.0.1")
-				{
-					intercepted = true;
-					e.SetResponse(200, "OK", "application/json", GetDataAsync());
-					e.Handled = true;
-				}
-			};
-
-			await Assert.ThrowsAsync<HybridWebViewInvokeJavaScriptException>(() =>
-				hybridWebView.InvokeJavaScriptAsync<EchoResponseObject>(
-					"RequestsWithAppUriCanBeIntercepted",
-					InterceptionJsonContext.Default.EchoResponseObject)
-				.WaitAsync(TimeSpan.FromSeconds(30)));
-
-			Assert.True(intercepted, "Request was not intercepted");
-
-			static async Task<Stream?> GetDataAsync()
-			{
-				await Task.Delay(100);
-				throw new InvalidOperationException("The content could not be created.");
-			}
-		});
-#endif
-
 #if !ANDROID // Custom schemes are not supported on Android
 #if !WINDOWS // TODO: There seems to be a bug with the implementation in the WASDK version of WebView2
 	[Theory]

@@ -23,9 +23,7 @@ namespace Microsoft.Maui.Graphics.Text
 		{
 			if (attributedText != null && !string.IsNullOrEmpty(attributedText.Text))
 			{
-				// XML normalizes carriage returns even inside CDATA, which would also shift run offsets.
-				bool encode = attributedText.Text.IndexOf("]]", StringComparison.Ordinal) != -1 ||
-					attributedText.Text.IndexOf("\r", StringComparison.Ordinal) != -1;
+				bool encode = attributedText.Text.IndexOf("]]", StringComparison.Ordinal) != -1;
 
 				writer.Write($"<{XmlNames.AttributedText}>");
 				if (encode)
@@ -96,33 +94,7 @@ namespace Microsoft.Maui.Graphics.Text
 				writer.Write(" ");
 				writer.Write(attribute);
 				writer.Write("=\"");
-				foreach (var character in value)
-				{
-					switch (character)
-					{
-						case '&':
-							writer.Write("&amp;");
-							break;
-						case '"':
-							writer.Write("&quot;");
-							break;
-						case '<':
-							writer.Write("&lt;");
-							break;
-						case '\t':
-							writer.Write("&#x9;");
-							break;
-						case '\n':
-							writer.Write("&#xA;");
-							break;
-						case '\r':
-							writer.Write("&#xD;");
-							break;
-						default:
-							writer.Write(character);
-							break;
-					}
-				}
+				writer.Write(value);
 				writer.Write("\"");
 			}
 		}

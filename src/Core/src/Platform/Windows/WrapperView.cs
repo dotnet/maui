@@ -291,24 +291,15 @@ namespace Microsoft.Maui.Platform
 			var hostVisual = ElementCompositionPreview.GetElementVisual(_shadowCanvas);
 			var compositor = hostVisual.Compositor;
 
-			var dropShadow = _dropShadow = compositor.CreateDropShadow();
-			var shadowHost = _shadowHost;
-			// Retry for the replacement child only if a reconnect retained this shadow.
-			while (!await SetShadowPropertiesAsync(dropShadow, Shadow))
-			{
-				if (!ReferenceEquals(_dropShadow, dropShadow))
-					return;
-			}
-
-			if (!ReferenceEquals(_shadowHost, shadowHost))
-				return;
+			_dropShadow = compositor.CreateDropShadow();
+			await SetShadowPropertiesAsync(_dropShadow, Shadow);
 
 			_shadowVisual = compositor.CreateSpriteVisual();
-			_shadowVisual.Size = new Vector2((float)shadowHost.Width, (float)shadowHost.Height);
+			_shadowVisual.Size = new Vector2((float)width, (float)height);
 
-			_shadowVisual.Shadow = dropShadow;
+			_shadowVisual.Shadow = _dropShadow;
 
-			ElementCompositionPreview.SetElementChildVisual(shadowHost, _shadowVisual);
+			ElementCompositionPreview.SetElementChildVisual(_shadowHost, _shadowVisual);
 		}
 
 		internal void InvalidateShadow()
@@ -321,9 +312,10 @@ namespace Microsoft.Maui.Platform
 
 		async Task UpdateShadowAsync()
 		{
-			var dropShadow = _dropShadow;
-			if (dropShadow != null && !await SetShadowPropertiesAsync(dropShadow, Shadow))
-				return;
+			if (_dropShadow != null)
+			{
+				await SetShadowPropertiesAsync(_dropShadow, Shadow);
+			}
 
 			UpdateShadowSize();
 		}
@@ -363,7 +355,7 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		async Task<bool> SetShadowPropertiesAsync(DropShadow dropShadow, IShadow? mauiShadow)
+		async Task SetShadowPropertiesAsync(DropShadow dropShadow, IShadow? mauiShadow)
 		{
 			float blurRadius = 10f;
 			float opacity = 1f;
@@ -387,14 +379,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			dropShadow.Offset = new Vector3((float)offset.X, (float)offset.Y, 0);
-			var child = Child;
-			var mask = await child.GetAlphaMaskAsync();
-			// Rendering can outlive shadow disposal or a wrapper reconnect with a different child.
-			if (!ReferenceEquals(_dropShadow, dropShadow) || !ReferenceEquals(Child, child))
-				return false;
-
-			dropShadow.Mask = mask;
-			return true;
+			dropShadow.Mask = await Child.GetAlphaMaskAsync();
 		}
 	}
 }

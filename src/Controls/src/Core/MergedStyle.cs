@@ -31,10 +31,6 @@ namespace Microsoft.Maui.Controls
 
 		bool _isUpdatingStyleClass;
 
-		readonly List<string> _implicitStyleKeys = new List<string>();
-
-		IList<Style> _cascadedImplicitStyles;
-
 		IList<Style> _classStyles;
 
 		IStyle _implicitStyle;
@@ -171,12 +167,13 @@ namespace Microsoft.Maui.Controls
 		IList<Style> ClassStyles
 		{
 			get { return _classStyles; }
-			set { SetStyle(ImplicitStyle, _cascadedImplicitStyles, value, Style); }
+			set { SetStyle(ImplicitStyle, value, Style); }
 		}
 
 		IStyle ImplicitStyle
 		{
 			get { return _implicitStyle; }
+			set { SetStyle(value, ClassStyles, Style); }
 		}
 
 		public void Apply(BindableObject bindable, SetterSpecificity specificity)
@@ -186,7 +183,8 @@ namespace Microsoft.Maui.Controls
 
 		void Apply(BindableObject bindable)
 		{
-			ApplyImplicitStyles(bindable);
+			//NOTE specificity could be more fine grained (using distance)
+			ImplicitStyle?.Apply(bindable, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
 			if (ClassStyles != null)
 				foreach (var classStyle in ClassStyles)
 					//NOTE specificity could be more fine grained (using distance)
@@ -203,7 +201,7 @@ namespace Microsoft.Maui.Controls
 			if (ClassStyles != null)
 				foreach (var classStyle in ClassStyles)
 					((IStyle)classStyle)?.UnApply(bindable);
-			UnApplyImplicitStyles(bindable);
+			ImplicitStyle?.UnApply(bindable);
 		}
 
 		/// <summary>Unconditionally unapplies and reapplies all style layers on the target.</summary>
@@ -222,7 +220,6 @@ namespace Microsoft.Maui.Controls
 
 		internal bool ContainsStyle(Style style)
 			=> (_implicitStyle as Style)?.ContainsStyle(style, Target) == true
-				|| (_cascadedImplicitStyles?.Any(s => s.ContainsStyle(style, Target)) ?? false)
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
@@ -395,6 +392,7 @@ namespace Microsoft.Maui.Controls
 					if (first || implicitStyle.ApplyToDerivedTypes)
 						return implicitStyle;
 				}
+				first = false;
 			}
 
 			return null;
@@ -421,31 +419,9 @@ namespace Microsoft.Maui.Controls
 
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
 		{
-#if WINDOWS
-			if (Target is Label { Handler: ILabelHandler handler } label)
-			{
-				var initialContainer = handler.ContainerView;
-				label.BeginStyleUpdate();
-				try
-				{
-					SetStyleCore(implicitStyle, cascadedImplicitStyles, classStyles, style);
-				}
-				finally
-				{
-					label.EndStyleUpdate(handler, initialContainer);
-				}
-
-				return;
-			}
-#endif
-			SetStyleCore(implicitStyle, cascadedImplicitStyles, classStyles, style);
-		}
-
-		void SetStyleCore(IStyle implicitStyle, IList<Style> cascadedImplicitStyles, IList<Style> classStyles, IStyle style)
-		{
-			bool shouldReApplyImplicitStyle = implicitStyle != ImplicitStyle || !CascadedStylesEqual(cascadedImplicitStyles, _cascadedImplicitStyles);
-			bool shouldReApplyClassStyle = shouldReApplyImplicitStyle || classStyles != ClassStyles;
-			bool shouldReApplyStyle = shouldReApplyClassStyle || Style != style;
+			bool shouldReApplyStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles || Style != style;
+			bool shouldReApplyClassStyle = implicitStyle != ImplicitStyle || classStyles != ClassStyles;
+			bool shouldReApplyImplicitStyle = implicitStyle != ImplicitStyle;
 
 			if (shouldReApplyStyle)
 				Style?.UnApply(Target);
@@ -453,15 +429,15 @@ namespace Microsoft.Maui.Controls
 				foreach (var classStyle in ClassStyles)
 					((IStyle)classStyle)?.UnApply(Target);
 			if (shouldReApplyImplicitStyle)
-				UnApplyImplicitStyles(Target);
+				ImplicitStyle?.UnApply(Target);
 
 			_implicitStyle = implicitStyle;
-			_cascadedImplicitStyles = cascadedImplicitStyles;
 			_classStyles = classStyles;
 			_style = style;
 
+			//FIXME compute specificity
 			if (shouldReApplyImplicitStyle)
-				ApplyImplicitStyles(Target);
+				ImplicitStyle?.Apply(Target, new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0));
 
 			if (shouldReApplyClassStyle && ClassStyles != null)
 				foreach (var classStyle in ClassStyles)

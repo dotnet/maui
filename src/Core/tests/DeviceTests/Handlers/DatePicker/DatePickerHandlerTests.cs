@@ -30,24 +30,6 @@ namespace Microsoft.Maui.DeviceTests
 			await ValidatePropertyInitValue(datePicker, () => datePicker.TextColor, GetNativeTextColor, datePicker.TextColor);
 		}
 
-#if ANDROID || IOS
-		[Fact]
-		public async Task ClearingTextColorRestoresDefault()
-		{
-			var picker = new DatePickerStub { Date = DateTime.Today };
-			await AttachAndRun<DatePickerHandler>(picker, handler =>
-			{
-				var initial = GetNativeTextColor(handler);
-				picker.TextColor = Colors.Red;
-				handler.UpdateValue(nameof(IDatePicker.TextColor));
-				Assert.Equal(Colors.Red, GetNativeTextColor(handler));
-				picker.TextColor = null;
-				handler.UpdateValue(nameof(IDatePicker.TextColor));
-				Assert.Equal(initial, GetNativeTextColor(handler));
-			});
-		}
-#endif
-
 		[Fact(DisplayName = "Null Text Color Doesn't Crash")]
 		public async Task NullTextColorDoesntCrash()
 		{

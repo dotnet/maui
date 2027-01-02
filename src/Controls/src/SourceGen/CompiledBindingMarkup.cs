@@ -1343,10 +1343,10 @@ internal struct CompiledBindingMarkup
 							var enumType = indexer.Parameters[0].Type;
 							var enumMember = enumType.GetMembers()
 								.OfType<IFieldSymbol>()
-								.FirstOrDefault(f => f.HasConstantValue && f.Name == indexArg);
-							if (enumMember?.ConstantValue is { } constantValue)
+								.FirstOrDefault(f => f.IsStatic && f.Name == indexArg);
+							if (enumMember != null)
 							{
-								index = new EnumIndex($"{enumType.ToFQDisplayString()}.{indexArg}", constantValue);
+								index = new EnumIndex($"{enumType.ToFQDisplayString()}.{indexArg}");
 							}
 							else
 							{

@@ -66,11 +66,9 @@ namespace Microsoft.Maui.Controls
 	internal class Tweener
 	{
 		readonly IAnimationManager _animationManager;
-		readonly double _startDelay;
 		long _lastMilliseconds;
 		int _animationManagerKey;
 		long _frames;
-		bool _repeatOnNextTick;
 
 		public Tweener(uint length, IAnimationManager animationManager)
 		{
@@ -80,13 +78,12 @@ namespace Microsoft.Maui.Controls
 			Loop = false;
 		}
 
-		public Tweener(uint length, uint rate, IAnimationManager animationManager, double startDelay = 0)
+		public Tweener(uint length, uint rate, IAnimationManager animationManager)
 		{
 			Value = 0.0f;
 			Length = length;
-			Rate = Math.Max(rate, 1u);
+			Rate = rate;
 			_animationManager = animationManager;
-			_startDelay = startDelay;
 			Loop = false;
 		}
 
@@ -105,7 +102,6 @@ namespace Microsoft.Maui.Controls
 
 		public void Pause()
 		{
-			_repeatOnNextTick = false;
 			if (_animationManagerKey != 0)
 			{
 				_animationManager.Remove(_animationManagerKey);
@@ -125,14 +121,8 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				long ms = step + _lastMilliseconds;
+				Value = Math.Min(1.0f, ms / (double)Length);
 				_lastMilliseconds = ms;
-
-				if (ms < _startDelay)
-				{
-					return true;
-				}
-
-				Value = Length == 0 ? 1.0f : Math.Min(1.0f, (ms - _startDelay) / Length);
 			}
 
 			long wantedFrames = (_lastMilliseconds / Rate) + 1;
@@ -152,41 +142,14 @@ namespace Microsoft.Maui.Controls
 					return true;
 				}
 
-				// The finished callback may register the next iteration on this tweener.
-				var animationManagerKey = _animationManagerKey;
 				Finished?.Invoke(this, EventArgs.Empty);
-				if (_repeatOnNextTick)
-				{
-					_repeatOnNextTick = false;
-					_lastMilliseconds = 0;
-					_frames = 0;
-					Value = 0.0f;
-					return true;
-				}
-
-				if (_animationManagerKey == animationManagerKey)
-				{
-					_animationManagerKey = 0;
-				}
 
 				Value = 0.0f;
+				_animationManagerKey = 0;
 				return false;
 			}
 
 			return true;
-		}
-
-		// Called by the repeat handler while finishing the current iteration.
-		internal void StartNextIteration()
-		{
-			if (Length == 0 && _animationManagerKey != 0 && _animationManager.Ticker.SystemEnabled)
-			{
-				// Keep the current registration so a synchronous ticker cannot re-enter Start.
-				_repeatOnNextTick = true;
-				return;
-			}
-
-			Start();
 		}
 
 		public void Start()
@@ -204,12 +167,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			_animationManager.Insert(Step, out _animationManagerKey);
+			_animationManagerKey = _animationManager.Insert(Step);
 
-			if (_animationManagerKey != 0 && !AnimationExtensions.HasTweener(_animationManagerKey))
-				_animationManagerKey = 0;
-
-			if (_animationManagerKey != 0 && !_animationManager.Ticker.IsRunning)
+			if (!_animationManager.Ticker.IsRunning)
 				_animationManager.Ticker.Start();
 		}
 
@@ -222,7 +182,6 @@ namespace Microsoft.Maui.Controls
 
 			Value = 0.0f;
 			_animationManagerKey = 0;
-			_repeatOnNextTick = false;
 		}
 
 		public void Stop()

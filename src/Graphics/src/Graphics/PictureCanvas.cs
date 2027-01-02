@@ -16,7 +16,6 @@ namespace Microsoft.Maui.Graphics
 		private readonly float _width;
 		private readonly float _height;
 		private readonly List<DrawingCommand> _commands;
-		private bool _hasReset;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="PictureCanvas"/> class with the specified dimensions.
@@ -38,7 +37,7 @@ namespace Microsoft.Maui.Graphics
 		/// <summary>
 		/// Gets a picture containing all the recorded drawing commands.
 		/// </summary>
-		public IPicture Picture => new StandardPicture(_x, _y, _width, _height, _commands.ToArray(), _hasReset);
+		public IPicture Picture => new StandardPicture(_x, _y, _width, _height, _commands.ToArray());
 
 		/// <summary>
 		/// Releases all resources used by the picture canvas.
@@ -46,7 +45,6 @@ namespace Microsoft.Maui.Graphics
 		public void Dispose()
 		{
 			_commands.Clear();
-			_hasReset = false;
 		}
 
 		public float DisplayScale { get; set; } = 1;
@@ -84,11 +82,7 @@ namespace Microsoft.Maui.Graphics
 
 		public float[] StrokeDashPattern
 		{
-			set
-			{
-				var pattern = value == null ? null : (float[])value.Clone();
-				_commands.Add(canvas => canvas.StrokeDashPattern = pattern);
-			}
+			set { _commands.Add(canvas => canvas.StrokeDashPattern = value); }
 		}
 
 		public float StrokeDashOffset
@@ -205,20 +199,17 @@ namespace Microsoft.Maui.Graphics
 
 		public void DrawPath(PathF path)
 		{
-			var snapshot = new PathF(path);
-			_commands.Add(canvas => canvas.DrawPath(snapshot));
+			_commands.Add(canvas => canvas.DrawPath(path));
 		}
 
 		public void FillPath(PathF path, WindingMode windingMode)
 		{
-			var snapshot = new PathF(path);
-			_commands.Add(canvas => canvas.FillPath(snapshot, windingMode));
+			_commands.Add(canvas => canvas.FillPath(path, windingMode));
 		}
 
 		public void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
-			var snapshot = new PathF(path);
-			_commands.Add(canvas => canvas.ClipPath(snapshot, windingMode));
+			_commands.Add(canvas => canvas.ClipPath(path, windingMode));
 		}
 
 		public void ClipRectangle(
@@ -265,19 +256,18 @@ namespace Microsoft.Maui.Graphics
 
 		public void SaveState()
 		{
-			_commands.Add(StandardPicture.SaveCommand);
+			_commands.Add(canvas => canvas.SaveState());
 		}
 
 		public bool RestoreState()
 		{
-			_commands.Add(StandardPicture.RestoreCommand);
+			_commands.Add(canvas => canvas.RestoreState());
 			return true;
 		}
 
 		public void ResetState()
 		{
-			_hasReset = true;
-			_commands.Add(StandardPicture.ResetCommand);
+
 		}
 
 		public void SetShadow(SizeF offset, float blur, Color color)

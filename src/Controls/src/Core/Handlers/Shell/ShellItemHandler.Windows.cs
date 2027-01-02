@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -33,13 +32,10 @@ namespace Microsoft.Maui.Controls.Handlers
 		ShellSectionHandler? _shellSectionHandler;
 		ObservableCollection<NavigationViewItemViewModel> _mainLevelTabs;
 		ShellItem? _shellItem;
-		Shell? _observedShell;
 		SearchHandler? _currentSearchHandler;
 		IShellAppearanceElement? _shellAppearanceElement;
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
-		ItemsSourceView? _overflowItemsSourceView;
-		long _overflowItemsSourceCallbackToken;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
 		TabBarDisplayModeExtensions.PaneSnapshot? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
@@ -84,7 +80,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				mauiNavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
 				mauiNavView.IsSettingsVisible = false;
 				mauiNavView.IsPaneToggleButtonVisible = false;
-				mauiNavView.MenuItemTemplate = GetTabItemTemplate();
+				mauiNavView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
 				mauiNavView.MenuItemsSource = _mainLevelTabs;
 
 				platformView.SetApplicationResource("NavigationViewMinimalHeaderMargin", null);
@@ -111,37 +107,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (VirtualView.Parent is Shell shell)
 			{
-				_observedShell = shell;
 				shell.Navigated += OnShellNavigated;
 			}
-		}
-
-		// WinUI pools item containers per DataTemplate, so sharing one template lets a new NavigationView receive
-		// containers another one has used. NavigationView doesn't reset their child selection or nested item
-		// repeater, and selecting a sub tab can then throw. A template of its own keeps each view's containers separate.
-		static UI.Xaml.DataTemplate GetTabItemTemplate()
-		{
-			const string templateKey = "TabBarNavigationViewMenuItem";
-			var resources = WApp.Current.Resources;
-			var template = (UI.Xaml.DataTemplate)resources[templateKey];
-
-			foreach (var dictionary in resources.MergedDictionaries)
-			{
-				if (!dictionary.ContainsKey("MicrosoftMauiControlsIncluded"))
-					continue;
-
-				// An app can override the template through its resources; keep using that one.
-				if (!ReferenceEquals(dictionary[templateKey], template))
-					break;
-
-				var ownResources = new UI.Xaml.ResourceDictionary
-				{
-					Source = new Uri("ms-appx:///Microsoft.Maui.Controls/Platform/Windows/TabbedPage/TabbedPageStyle.xbf")
-				};
-				return (UI.Xaml.DataTemplate)ownResources[templateKey];
-			}
-
-			return template;
 		}
 
 		protected override void DisconnectHandler(FrameworkElement platformView)
@@ -183,16 +150,19 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UntrackAllBadgeSections();
 
-			if (_observedShell is { } shell)
+			if (_shellItem?.Parent is IShellController controller)
 			{
-				((IShellController)shell).RemoveAppearanceObserver(this);
-				shell.Navigated -= OnShellNavigated;
-				_observedShell = null;
+				controller.RemoveAppearanceObserver(this);
 			}
 
 			if (_shellItem is IShellItemController shellItemController)
 			{
 				shellItemController.ItemsCollectionChanged -= OnItemsChanged;
+
+				if (VirtualView.Parent is Shell shell)
+				{
+					shell.Navigated -= OnShellNavigated;
+				}
 			}
 
 			foreach (var item in _trackedShellSections)
@@ -201,14 +171,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			_trackedShellSections.Clear();
-
-			// ShellView disconnects declared sections, but the retained handler can still be bound to a removed one.
-			var sectionHandler = (IElementHandler?)_shellSectionHandler;
-			if (sectionHandler?.VirtualView is ShellSection { Parent: null })
-			{
-				_shellSectionHandler = null;
-				sectionHandler.DisconnectHandler();
-			}
 		}
 
 		public override void SetVirtualView(Maui.IElement view)
@@ -240,11 +202,10 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
 		{
-			if (_observedShell is not null && sender == _observedShell)
-				UpdateSearchHandler();
+			UpdateSearchHandler();
 		}
 
-		private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
 		{
 			MapMenuItems();
 		}
@@ -255,20 +216,16 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (args.SelectedItem == null || !ReferenceEquals(args.SelectedItem, sender.SelectedItem))
 				return;
 
-			if (((IElementHandler)this).VirtualView is not ShellItem item ||
-				item.Parent is not Shell shell || shell.CurrentItem != item)
-				return;
-
 			var selectedItem = (NavigationViewItemViewModel)args.SelectedItem;
 
-			if (selectedItem.Data is ShellSection shellSection && shellSection.Parent == item)
+			if (selectedItem.Data is ShellSection shellSection && VirtualView.Parent is Shell shell)
 			{
 				NavigationViewItemViewModel? currentItem = null;
-				foreach (var model in _mainLevelTabs)
+				foreach (var item in _mainLevelTabs)
 				{
-					if (item.CurrentItem is not null && model.Data == item.CurrentItem)
+					if (shell.CurrentItem?.CurrentItem is not null && item.Data == shell.CurrentItem.CurrentItem)
 					{
-						currentItem = model;
+						currentItem = item;
 						break;
 					}
 				}
@@ -277,23 +234,23 @@ namespace Microsoft.Maui.Controls.Handlers
 					((IShellItemController)shell.CurrentItem!).ProposeSection(shellSection);
 				}
 
-				shell.CurrentItem = shellSection;
+				((Shell)VirtualView.Parent).CurrentItem = shellSection;
 			}
-			else if (selectedItem.Data is ShellContent shellContent && shellContent.Parent?.Parent == item)
+			else if (selectedItem.Data is ShellContent shellContent && VirtualView.Parent is Shell parentShell)
 			{
 				// We need to invoke ProposeSection for TabBar items navigation for ShellContent
-				var currentItem = shell.CurrentItem?.CurrentItem;
+				var currentItem = parentShell.CurrentItem?.CurrentItem;
 				if (currentItem?.Title != shellContent.Title && currentItem != shellContent.Parent)
 				{
-					(shell.CurrentItem as IShellItemController)?.ProposeSection(shellContent);
-					shell.CurrentItem = shellContent;
+					(parentShell.CurrentItem as IShellItemController)?.ProposeSection(shellContent);
+					parentShell.CurrentItem = shellContent;
 				}
 				else if (shellContent.Parent is ShellSection existingSection && existingSection.CurrentItem != shellContent && existingSection.IsVisibleSection)
 				{
 					// Fire OnNavigatingFrom before CurrentItem changes, so it captures the correct outgoing page.
-					shell.NavigationManager.ProposeNavigationOutsideGotoAsync(
+					parentShell.NavigationManager.ProposeNavigationOutsideGotoAsync(
 						ShellNavigationSource.ShellContentChanged,
-						shell.CurrentItem,
+						parentShell.CurrentItem,
 						existingSection,
 						shellContent,
 						existingSection.Stack,
@@ -306,7 +263,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				}
 				else
 				{
-					shell.CurrentItem = shellContent;
+					parentShell.CurrentItem = shellContent;
 				}
 			}
 		}
@@ -355,7 +312,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared -= OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing -= OnOverflowMenuItemClearing;
-				_overflowMenuItemsHost.UnregisterPropertyChangedCallback(ItemsRepeater.ItemsSourceProperty, _overflowItemsSourceCallbackToken);
 			}
 
 			_overflowMenuItemsHost = overflowMenuItemsHost;
@@ -364,47 +320,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared += OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing += OnOverflowMenuItemClearing;
-				_overflowItemsSourceCallbackToken = _overflowMenuItemsHost.RegisterPropertyChangedCallback(
-					ItemsRepeater.ItemsSourceProperty, OnOverflowItemsSourceChanged);
-			}
-
-			TrackOverflowItemsSource(_overflowMenuItemsHost?.ItemsSourceView);
-		}
-
-		void OnOverflowItemsSourceChanged(DependencyObject sender, DependencyProperty property)
-		{
-			if (sender is ItemsRepeater host && host == _overflowMenuItemsHost)
-				TrackOverflowItemsSource(host.ItemsSourceView);
-		}
-
-		void TrackOverflowItemsSource(ItemsSourceView? sourceView)
-		{
-			if (_overflowItemsSourceView == sourceView)
-				return;
-
-			if (_overflowItemsSourceView is not null)
-				_overflowItemsSourceView.CollectionChanged -= OnOverflowItemsCollectionChanged;
-
-			_overflowItemsSourceView = sourceView;
-			if (sourceView is not null)
-			{
-				sourceView.CollectionChanged += OnOverflowItemsCollectionChanged;
-				RestoreOverflowButtonVisibility();
-			}
-		}
-
-		void OnOverflowItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) =>
-			RestoreOverflowButtonVisibility();
-
-		void RestoreOverflowButtonVisibility()
-		{
-			// Older WinUI versions hide More when overflow empties, but don't restore it when items return.
-			// Remove once the WinUI dependency includes https://github.com/microsoft/microsoft-ui-xaml/pull/12243.
-			if (_overflowItemsSourceView is { Count: > 0 } &&
-				PlatformView is NavigationView { PaneDisplayMode: NavigationViewPaneDisplayMode.Top } navigationView &&
-				navigationView.TemplateSettings is { OverflowButtonVisibility: UI.Xaml.Visibility.Collapsed } settings)
-			{
-				settings.SetValue(NavigationViewTemplateSettings.OverflowButtonVisibilityProperty, UI.Xaml.Visibility.Visible);
 			}
 		}
 
@@ -471,8 +386,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 
 			object? selectedItem = null;
-
-			ClearSelectionOfRemovedTabs(items.Count);
 
 			_mainLevelTabs.SyncItems(items, (navItem, baseShellItem) =>
 			{
@@ -564,24 +477,6 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 			TrackBadgeSections();
-		}
-
-		// WinUI can fail with E_BOUNDS when a tab is removed while it, or one of its sub tabs, is still selected.
-		// SyncItems removes tabs from the end, and MapMenuItems selects the right tab again afterwards.
-		void ClearSelectionOfRemovedTabs(int newCount)
-		{
-			if (PlatformView is not NavigationView { SelectedItem: NavigationViewItemViewModel selected } navView)
-				return;
-
-			for (int i = newCount; i < _mainLevelTabs.Count; i++)
-			{
-				var tab = _mainLevelTabs[i];
-				if (tab == selected || tab.MenuItemsSource?.Contains(selected) == true)
-				{
-					navView.SelectedItem = null;
-					return;
-				}
-			}
 		}
 
 		void TrackBadgeSections()

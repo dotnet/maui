@@ -1,16 +1,12 @@
 package com.microsoft.maui.glide;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.graphics.drawable.DrawableWrapperCompat;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
@@ -30,7 +26,6 @@ public class MauiCustomTarget extends CustomTarget<Drawable> implements MauiTarg
     private final ImageLoaderCallback callback;
     private final String resourceLogIdentifier;
     private boolean completed;
-    private ClearableDrawable clearableDrawable;
 
     public MauiCustomTarget(Context context, ImageLoaderCallback callback, Object model) {
         this(context, callback, model, SIZE_ORIGINAL, SIZE_ORIGINAL);
@@ -77,26 +72,12 @@ public class MauiCustomTarget extends CustomTarget<Drawable> implements MauiTarg
 
         if (logger.isVerboseLoggable) logger.v("onResourceReady: " + resourceLogIdentifier);
 
-        // Once Glide clears the request, it may recycle the bitmap while the consumer still draws it.
-        // Hand out a wrapper that is emptied on clear, as MauiCustomViewTarget does for an ImageView.
-        Drawable result = resource;
-        if (resource instanceof BitmapDrawable) {
-            clearableDrawable = new ClearableDrawable(resource);
-            result = clearableDrawable;
-        }
-
-        callback.onComplete(true, result, this::clear);
+        callback.onComplete(true, resource, this::clear);
     }
 
     @Override
     public void onLoadCleared(@Nullable Drawable placeholder) {
         if (logger.isVerboseLoggable) logger.v("onLoadCleared: " + resourceLogIdentifier);
-
-        ClearableDrawable drawable = clearableDrawable;
-        clearableDrawable = null;
-        if (drawable != null) {
-            drawable.release();
-        }
     }
 
     private void clear() {
@@ -128,15 +109,5 @@ public class MauiCustomTarget extends CustomTarget<Drawable> implements MauiTarg
                 }
             }
         });
-    }
-
-    private static final class ClearableDrawable extends DrawableWrapperCompat {
-        ClearableDrawable(@NonNull Drawable drawable) {
-            super(drawable);
-        }
-
-        void release() {
-            setDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
     }
 }

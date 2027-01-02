@@ -1,6 +1,5 @@
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
-using Microsoft.CodeAnalysis.CSharp;
 using static Microsoft.Maui.Controls.BindingSourceGen.UnsafeAccessorsMethodName;
 
 
@@ -8,6 +7,7 @@ public static class AccessExpressionBuilder
 {
 	/// <summary>
 	/// Extends an expression by accessing the next part of a binding path.
+	/// This is used for getter paths (reading values), not for setter assignments.
 	/// </summary>
 	public static string ExtendExpression(string previousExpression, IPathPart nextPart, string sourceExpression = "source")
 		=> ExtendExpression(previousExpression, nextPart, sourceExpression, null);

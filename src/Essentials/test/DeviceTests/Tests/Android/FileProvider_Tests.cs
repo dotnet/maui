@@ -238,7 +238,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static global::Android.Net.Uri GetShareableUri(string file, FileProviderLocation location)
 		{
-			var previousLocation = FileProvider.TemporaryLocation;
 			try
 			{
 				// use the specific location

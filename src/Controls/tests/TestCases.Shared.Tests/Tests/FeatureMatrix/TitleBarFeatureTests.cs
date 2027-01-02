@@ -6,7 +6,6 @@ using UITest.Core;
 
 namespace Microsoft.Maui.TestCases.Tests;
 
-[Category(UITestCategories.TitleView)]
 public class TitleBarFeatureTests : _GalleryUITest
 {
 	public const string TitleBarFeatureMatrix = "TitleBar Feature Matrix";
@@ -18,7 +17,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(1)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_Window()
 	{
 		App.WaitForElement("ResetButton");
@@ -63,7 +62,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(2)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_Icon_WithTrailingContentAndLeadingContent()
 	{
 		App.WaitForElement("ResetButton");
@@ -84,7 +83,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(3)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_Icon_WithBackgroundColor()
 	{
 		App.WaitForElement("ResetButton");
@@ -105,7 +104,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(4)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_Icon_WithSearchBar()
 	{
 		App.WaitForElement("ResetButton");
@@ -126,7 +125,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(5)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_Icon_WithForegroundColor()
 	{
 		App.WaitForElement("ResetButton");
@@ -152,7 +151,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(6)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_ForegroundColor_WithBackgroundColor()
 	{
 		App.WaitForElement("ResetButton");
@@ -180,7 +179,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(7)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_ForegroundColor_WithGrid()
 	{
 		App.WaitForElement("ResetButton");
@@ -208,7 +207,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(8)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TrailingContentAndLeadingContent_WithHorizontalStackLayout()
 	{
 		App.WaitForElement("ResetButton");
@@ -231,7 +230,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(9)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TrailingContentAndLeadingContent_WithGrid()
 	{
 		App.WaitForElement("ResetButton");
@@ -254,7 +253,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(10)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TrailingContentAndLeadingContent_WithTitleAndSubtitle()
 	{
 		App.WaitForElement("ResetButton");
@@ -277,7 +276,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(11)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TrailingContentAndLeadingContent_WithBackgroundColor()
 	{
 		App.WaitForElement("ResetButton");
@@ -300,7 +299,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(12)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TrailingContentAndLeadingContent_WithSearchBar()
 	{
 		App.WaitForElement("ResetButton");
@@ -323,7 +322,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(13)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TitleAndSubTitle_WithBackgroundColor()
 	{
 		App.WaitForElement("ResetButton");
@@ -346,7 +345,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(14)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TitleAndSubTitle_WithHorizontalStackLayout()
 	{
 		App.WaitForElement("ResetButton");
@@ -368,7 +367,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(15)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TitleAndSubTitle_WithGrid()
 	{
 		App.WaitForElement("ResetButton");
@@ -390,7 +389,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(16)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TitleAndSubTitle_WithSearchBar()
 	{
 		App.WaitForElement("ResetButton");
@@ -412,7 +411,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(17)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_BackgroundColor_WithGrid()
 	{
 		App.WaitForElement("ResetButton");
@@ -434,7 +433,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(18)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_IsVisible()
 	{
 		App.WaitForElement("ResetButton");
@@ -449,9 +448,9 @@ public class TitleBarFeatureTests : _GalleryUITest
 		VerifyScreenshot(includeTitleBar: true);
 	}
 
-#if TEST_FAILS_ON_CATALYST //For more information see: https://github.com/dotnet/maui/issues/30399
+#if TEST_FAILS_ON_WINDOWS && TEST_FAILS_ON_MACCATALYST //For more information see: https://github.com/dotnet/maui/issues/30399
 	[Test]
-	[Order(19)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_RTL_WithTrailingContentAndLeadingContent()
 	{
 		App.WaitForElement("ResetButton");
@@ -471,7 +470,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(20)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_RTL_WithTitleAndSubTitle()
 	{
 		App.WaitForElement("ResetButton");
@@ -491,7 +490,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(21)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_RTL_WithSearchBar()
 	{
 		App.WaitForElement("ResetButton");
@@ -511,7 +510,7 @@ public class TitleBarFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Order(22)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_RTL_WithHorizontalStackLayout()
 	{
 		App.WaitForElement("ResetButton");
@@ -529,11 +528,9 @@ public class TitleBarFeatureTests : _GalleryUITest
 
 		VerifyScreenshot(includeTitleBar:true);
 	}
-#endif
 
-#if TEST_FAILS_ON_CATALYST //For more information, see: https://github.com/dotnet/maui/issues/41583
 	[Test]
-	[Order(23)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_RTL_WithGridWithProgressBar()
 	{
 		App.WaitForElement("ResetButton");
@@ -552,9 +549,8 @@ public class TitleBarFeatureTests : _GalleryUITest
 		VerifyScreenshot(includeTitleBar:true);
 	}
 #endif
-
 	[Test]
-	[Order(24)]
+	[Category(UITestCategories.TitleView)]
 	public void TitleBar_TitleAndSubTitle_Entry()
 	{
 		App.WaitForElement("ResetButton");

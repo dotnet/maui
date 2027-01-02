@@ -20,7 +20,6 @@ using AColor = Android.Graphics.Color;
 using ALayoutDirection = Android.Views.LayoutDirection;
 using AView = Android.Views.View;
 using GL = Android.Opengl;
-using SearchView = AndroidX.AppCompat.Widget.SearchView;
 
 namespace Microsoft.Maui.Platform
 {
@@ -50,7 +49,8 @@ namespace Microsoft.Maui.Platform
 				// Apply transform properties to the wrapper
 				wrapperView.TranslationX = wrapperView.ToPixels(view.TranslationX);
 				wrapperView.TranslationY = wrapperView.ToPixels(view.TranslationY);
-				wrapperView.UpdateScale(view);
+				wrapperView.ScaleX = (float)(view.Scale * view.ScaleX);
+				wrapperView.ScaleY = (float)(view.Scale * view.ScaleY);
 				wrapperView.Rotation = (float)view.Rotation;
 				wrapperView.RotationX = (float)view.RotationX;
 				wrapperView.RotationY = (float)view.RotationY;
@@ -69,14 +69,11 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
-				var scaleX = (float)(view.Scale * view.ScaleX);
-				var scaleY = (float)(view.Scale * view.ScaleY);
-
 				// NOTE: use named arguments for clarity
 				SetPlatformViewPropertiesWithTransform(platformView, view, visibility, translationX: platformView.ToPixels(view.TranslationX),
 					translationY: platformView.ToPixels(view.TranslationY),
-					scaleX: float.IsFinite(scaleX) ? scaleX : platformView.ScaleX,
-					scaleY: float.IsFinite(scaleY) ? scaleY : platformView.ScaleY,
+					scaleX: (float)(view.Scale * view.ScaleX),
+					scaleY: (float)(view.Scale * view.ScaleY),
 					rotation: (float)view.Rotation,
 					rotationX: (float)view.RotationX,
 					rotationY: (float)view.RotationY,
@@ -427,19 +424,19 @@ namespace Microsoft.Maui.Platform
 
 		public static void InvalidateMeasure(this AView platformView, IView view)
 		{
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateWidth(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Width into account during the layout
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateHeight(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateMinimumHeight(this AView platformView, IView view)
@@ -448,7 +445,7 @@ namespace Microsoft.Maui.Platform
 
 			var value = (int)platformView.Context!.ToPixels(min);
 			platformView.SetMinimumHeight(value);
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateMinimumWidth(this AView platformView, IView view)
@@ -457,23 +454,18 @@ namespace Microsoft.Maui.Platform
 
 			var value = (int)platformView.Context!.ToPixels(min);
 			platformView.SetMinimumWidth(value);
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateMaximumHeight(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
-			platformView.RequestLayoutIfNeeded();
+			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
 		public static void UpdateMaximumWidth(this AView platformView, IView view)
 		{
 			// GetDesiredSize will take the specified Height into account during the layout
-			platformView.RequestLayoutIfNeeded();
-		}
-
-		internal static void RequestLayoutIfNeeded(this AView platformView)
-		{
 			PlatformInterop.RequestLayoutIfNeeded(platformView);
 		}
 
@@ -859,23 +851,12 @@ namespace Microsoft.Maui.Platform
 			return inputMethodManager?.ShowSoftInput(inputView, 0) is true;
 		}
 
-		internal static bool ShowSoftInput(this AView view)
+		internal static bool ShowSoftInput(this AView view) => view switch
 		{
-			switch (view)
-			{
-				case TextView textView:
-					return textView.ShowSoftInput();
-				case SearchView searchView:
-					// SearchView's first TextView can be the hidden badge, not its query editor.
-					var queryEditor = searchView.GetFirstChildOfType<EditText>();
-					return queryEditor?.ShowSoftInput() is true;
-				case ViewGroup viewGroup:
-					var target = viewGroup.GetFirstChildOfType<TextView>();
-					return target?.ShowSoftInput() is true;
-				default:
-					return false;
-			}
-		}
+			TextView textView => textView.ShowSoftInput(),
+			ViewGroup viewGroup => viewGroup.GetFirstChildOfType<TextView>()?.ShowSoftInput() is true,
+			_ => false,
+		};
 
 		internal static bool IsSoftInputShowing(this AView view)
 		{

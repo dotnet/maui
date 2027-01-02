@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Debug = System.Diagnostics.Debug;
 
 namespace Microsoft.Maui.Media
 {
@@ -72,45 +73,65 @@ namespace Microsoft.Maui.Media
 
 		internal static List<string> SplitSpeak(string text, int max)
 		{
-			if (max <= 0)
-			{
-				throw new ArgumentOutOfRangeException(nameof(max));
-			}
-
+			var parts = new List<string>();
 			if (text.Length <= max)
 			{
-				return new List<string> { text };
+				// no need to split
+				parts.Add(text);
 			}
-
-			var parts = new List<string>();
-			for (var start = 0; start < text.Length;)
+			else
 			{
-				var length = Math.Min(max, text.Length - start);
-				var end = start + length;
-				if (end < text.Length)
-				{
-					if (char.IsSurrogatePair(text[end - 1], text[end]))
-					{
-						length--;
-					}
+				var positionbegin = 0;
+				var positionend = max;
+				var position = positionbegin;
 
-					for (var i = start + length - 1; i > start; i--)
+				var p = string.Empty;
+				while (position != text.Length)
+				{
+					while (positionend > positionbegin)
 					{
-						if (char.IsWhiteSpace(text[i]) || char.IsPunctuation(text[i]))
+						if (positionend >= text.Length)
 						{
-							length = i - start + 1;
+							// we just need the rest of it
+							p = text.Substring(positionbegin, text.Length - positionbegin);
+							parts.Add(p);
+							return parts;
+						}
+
+						var ch = text[positionend];
+						if (char.IsWhiteSpace(ch) || char.IsPunctuation(ch))
+						{
+							p = text.Substring(positionbegin, positionend - positionbegin);
 							break;
 						}
+						else if (positionend == positionbegin)
+						{
+							// no whitespace or punctuation found
+							// grab the whole buffer (max)
+							p = text.Substring(positionbegin, positionbegin + max);
+							break;
+						}
+
+						positionend--;
 					}
-				}
 
-				if (length == 0)
-				{
-					throw new ArgumentOutOfRangeException(nameof(max), "The limit is too small for a UTF-16 surrogate pair.");
-				}
+					Debug.WriteLine($"p             = {p}");
+					Debug.WriteLine($"p.Length      = {p.Length}");
+					Debug.WriteLine($"positionbegin = {positionbegin}");
+					Debug.WriteLine($"positionend   = {positionend}");
+					Debug.WriteLine($"position      = {position}");
 
-				parts.Add(text.Substring(start, length));
-				start += length;
+					positionbegin = positionbegin + p.Length + 1;
+					positionend = positionbegin + max;
+					position = positionbegin;
+
+					Debug.WriteLine($"------------------------------");
+					Debug.WriteLine($"positionbegin = {positionbegin}");
+					Debug.WriteLine($"positionend   = {positionend}");
+					Debug.WriteLine($"position      = {position}");
+
+					parts.Add(p);
+				}
 			}
 
 			return parts;
@@ -177,7 +198,7 @@ namespace Microsoft.Maui.Media
 			return "x-fast";
 		}
 
-		readonly SemaphoreSlim semaphore = new(1, 1);
+		SemaphoreSlim? semaphore;
 
 		public Task<IEnumerable<Locale>> GetLocalesAsync() =>
 			PlatformGetLocalesAsync();
@@ -189,38 +210,34 @@ namespace Microsoft.Maui.Media
 
 			if (options?.Volume.HasValue ?? false)
 			{
-				var volume = options.Volume.Value;
-				if (float.IsNaN(volume) || volume < VolumeMin || volume > VolumeMax)
+				if (options.Volume.Value < VolumeMin || options.Volume.Value > VolumeMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Volume must be >= {VolumeMin} and <= {VolumeMax}");
 			}
 
 			if (options?.Pitch.HasValue ?? false)
 			{
-				var pitch = options.Pitch.Value;
-				if (float.IsNaN(pitch) || pitch < PitchMin || pitch > PitchMax)
+				if (options.Pitch.Value < PitchMin || options.Pitch.Value > PitchMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Pitch must be >= {PitchMin} and <= {PitchMax}");
 			}
 
 			if (options?.Rate.HasValue ?? false)
 			{
-				var rate = options.Rate.Value;
-				if (float.IsNaN(rate) || rate < RateMin || rate > RateMax)
+				if (options.Rate.Value < RateMin || options.Rate.Value > RateMax)
 					throw new ArgumentOutOfRangeException(nameof(options), $"Rate must be >= {RateMin} and <= {RateMax}");
 			}
 
-			await QueueSpeechAsync(() => PlatformSpeakAsync(text, options, cancelToken), cancelToken);
-		}
+			if (semaphore == null)
+				semaphore = new SemaphoreSlim(1, 1);
 
-		internal async Task QueueSpeechAsync(Func<Task> speak, CancellationToken cancelToken)
-		{
-			await semaphore.WaitAsync(cancelToken);
 			try
 			{
-				await speak();
+				await semaphore.WaitAsync(cancelToken);
+				await PlatformSpeakAsync(text, options, cancelToken);
 			}
 			finally
 			{
-				semaphore.Release();
+				if (semaphore.CurrentCount == 0)
+					semaphore.Release();
 			}
 		}
 	}

@@ -1223,19 +1223,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void TypedBindingOnBindingContextClearsWithInheritedContext()
-		{
-			var label = new Label();
-			label.SetBinding(BindableObject.BindingContextProperty, new TypedBinding<string, string>(s => (s, true), null, null));
-			var parent = new StackLayout { Children = { label }, BindingContext = "item" };
-			Assert.Equal("item", label.BindingContext);
-
-			parent.BindingContext = null;
-
-			Assert.Null(label.BindingContext);
-		}
-
-		[Fact]
 		public void SetBindingContextAfterContextBindingAndInnerBindings()
 		{
 			var label = new Label();
@@ -1280,24 +1267,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			slider.Value = 0.9;
 
 			Assert.Equal("0.9", vm.Text);
-		}
-
-		[Fact]
-		public void CoercedSliderValueWritesBackWithoutHandlers()
-		{
-			var slider = new Slider();
-			var vm = new MockViewModel { Text = "2" };
-			slider.BindingContext = vm;
-			slider.SetBinding(Slider.ValueProperty, new TypedBinding<MockViewModel, string>(
-				getter: mvm => (mvm.Text, true),
-				setter: (mvm, value) => mvm.Text = value,
-				handlers: null)
-			{
-				Mode = BindingMode.TwoWay
-			});
-
-			Assert.Equal(1d, slider.Value);
-			Assert.Equal("1", vm.Text);
 		}
 
 #if !WINDOWS_PHONE
@@ -1880,53 +1849,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// Changing the NEW intermediate SHOULD fire the binding
 			child2.Text = "Child2Updated";
 			Assert.Equal("Child2Updated", (string)bindable.GetValue(property));
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void TypedBinding_NestedProperty_UnsubscribesWhenIntermediateBecomesNull(bool useSentinel)
-		{
-			var child = new ComplexMockViewModel { Text = "Child", Model = new ComplexMockViewModel() };
-			var vm = new ComplexMockViewModel { Model = child, Text = "Fallback" };
-			var getterCalls = 0;
-			var property = BindableProperty.Create("Text", typeof(string), typeof(MockBindable), null);
-			var binding = new TypedBinding<ComplexMockViewModel, string>(
-				source =>
-				{
-					getterCalls++;
-					return (source.Model?.Text ?? source.Text, true);
-				},
-				null,
-				[
-					new(static source => source, nameof(ComplexMockViewModel.Model)),
-					new(source => (object)source.Model ?? (useSentinel ? "" : null), nameof(ComplexMockViewModel.Text)),
-					new(source => useSentinel ? source : source.Model.Model, nameof(ComplexMockViewModel.Text))
-				]);
-			var bindable = new MockBindable();
-			bindable.SetBinding(property, binding);
-			bindable.BindingContext = vm;
-
-			var grandchild = child.Model;
-			var callsBeforeGrandchildChange = getterCalls;
-			grandchild.Text = "Grandchild updated";
-			Assert.Equal(callsBeforeGrandchildChange + (useSentinel ? 0 : 1), getterCalls);
-
-			child.Text = "Updated";
-			Assert.Equal("Updated", bindable.GetValue(property));
-			vm.Model = null;
-			Assert.Equal("Fallback", bindable.GetValue(property));
-
-			var callsAfterRemoval = getterCalls;
-			child.Text = "Detached";
-			grandchild.Text = "Grandchild detached";
-			Assert.Equal(callsAfterRemoval, getterCalls);
-
-			if (useSentinel)
-			{
-				vm.Text = "New fallback";
-				Assert.Equal("New fallback", bindable.GetValue(property));
-			}
 		}
 
 		[Theory]

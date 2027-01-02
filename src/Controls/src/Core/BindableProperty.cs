@@ -613,7 +613,7 @@ namespace Microsoft.Maui.Controls
 			}
 			if (KnownIValueConverters.TryGetValue(returnType, out IValueConverter valueConverter))
 			{
-				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentCulture);
+				value = valueConverter.Convert(value, returnType, null, CultureInfo.CurrentUICulture);
 				return true;
 			}
 

@@ -1724,11 +1724,6 @@ namespace Microsoft.Maui.Controls
 					mergedClassStyles.AddRange(parentStyles);
 					changedResources.Add(new KeyValuePair<string, object>(value.Key, mergedClassStyles));
 				}
-				else if (Resources.TryGetMaterializedCascadingStyle(value.Key, out var cascadingStyle))
-				{
-					// Descendants cascading from our implicit style need to know the outer one changed
-					changedResources.Add(new KeyValuePair<string, object>(value.Key, cascadingStyle));
-				}
 			}
 			if (changedResources.Count != 0)
 				OnResourcesChanged(changedResources);
@@ -1794,11 +1789,6 @@ namespace Microsoft.Maui.Controls
 						// Child has the key but it's not a style list - just include parent styles
 						mergedStyleClasses.Add(new KeyValuePair<string, object>(key, parentStyles));
 					}
-				}
-				else if (Resources.TryGetMaterializedCascadingStyle(key, out var cascadingStyle))
-				{
-					// Descendants cascading from our implicit style need to know the outer one changed
-					mergedStyleClasses.Add(new KeyValuePair<string, object>(key, cascadingStyle));
 				}
 			}
 
@@ -2527,16 +2517,10 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Subclasses will still want to call <see cref="ArrangeOverride"/> on the base class or call <see cref="IViewHandler.PlatformArrange"/> on the <see cref="Handler"/> .</remarks>
 		protected virtual Size ArrangeOverride(Rect bounds)
 		{
-#if IOS
-			if (Parent is Layout layout)
-				layout.AdjustLargeTitleScrollBounds(this, ref bounds);
-#endif
-			Frame = ComputeArrangeFrame(bounds);
+			Frame = this.ComputeFrame(bounds);
 			Handler?.PlatformArrange(Frame);
 			return Frame.Size;
 		}
-
-		internal virtual Rect ComputeArrangeFrame(Rect bounds) => this.ComputeFrame(bounds);
 
 		/// <summary>
 		/// Updates the bounds of the element during the layout cycle.
@@ -2773,7 +2757,7 @@ namespace Microsoft.Maui.Controls
 
 			if (shadow is not null)
 			{
-				shadow.SetParent(this, isNonExclusive: true);
+				shadow.Parent = this;
 				_shadowChanged ??= (sender, e) => OnPropertyChanged(nameof(Shadow));
 				_shadowProxy ??= new();
 				TrackWeakEventProxy(_shadowProxy);

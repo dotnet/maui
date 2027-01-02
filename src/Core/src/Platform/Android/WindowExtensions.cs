@@ -18,13 +18,6 @@ namespace Microsoft.Maui
 	{
 		static readonly ConditionalWeakTable<Window, OriginalSystemBarColors> s_originalSystemBarColors = new();
 
-		internal static void InheritSecureFlag(this Window? window, Context? context)
-		{
-			// Inherit protection without clearing flags an app applied directly to the dialog.
-			if ((context?.GetActivity()?.Window?.Attributes?.Flags & WindowManagerFlags.Secure) == WindowManagerFlags.Secure)
-				window?.AddFlags(WindowManagerFlags.Secure);
-		}
-
 		internal static void UpdateTitle(this Activity platformWindow, IWindow window)
 		{
 			if (string.IsNullOrEmpty(window.Title))
@@ -62,10 +55,7 @@ namespace Microsoft.Maui
 		/// </summary>
 		/// <param name="window">The Android window to configure, or <see langword="null"/> to skip configuration.</param>
 		/// <param name="activity">The activity that owns the window.</param>
-		/// <remarks>
-		/// This method must be called on the UI thread. When MAUI manages system bar backgrounds,
-		/// it removes its status bar color override without replacing a color set by the app.
-		/// </remarks>
+		/// <remarks>This method must be called on the UI thread.</remarks>
 		/// <exception cref="ArgumentNullException"><paramref name="activity"/> is <see langword="null"/>.</exception>
 		public static void ConfigureTranslucentSystemBars(this Window? window, Activity activity)
 		{
@@ -195,7 +185,14 @@ namespace Microsoft.Maui
 #pragma warning disable CA1422 // System bar color APIs still apply to older Android versions and are harmless on newer versions.
 			if (updateStatusBar)
 			{
-				originalSystemBarColors.UpdateStatusBarColor(window, statusBarBackgroundColor);
+				if (statusBarBackgroundColor?.Alpha > 0)
+				{
+					window.SetStatusBarColor(statusBarBackgroundColor.ToPlatform());
+				}
+				else
+				{
+					originalSystemBarColors.RestoreStatusBarColor(window);
+				}
 			}
 
 			if (updateNavigationBar)
@@ -214,18 +211,18 @@ namespace Microsoft.Maui
 
 		sealed class OriginalSystemBarColors
 		{
+			readonly int _statusBarColor;
 			readonly int _navigationBarColor;
-			int _statusBarColorBeforeOverride;
-			int? _statusBarColorOverride;
 
 			public OriginalSystemBarColors(Window window)
 			{
 #pragma warning disable CA1422
+				_statusBarColor = window.StatusBarColor;
 				_navigationBarColor = window.NavigationBarColor;
 #pragma warning restore CA1422
 			}
 
-			public void UpdateStatusBarColor(Window window, Color? color)
+			public void RestoreStatusBarColor(Window window)
 			{
 #pragma warning disable CA1422 // Restores the color captured from the obsolete Window.StatusBarColor
 				window.SetStatusBarColor(new AColor(_statusBarColor));

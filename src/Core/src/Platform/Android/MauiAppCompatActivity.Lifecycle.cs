@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -9,21 +8,8 @@ using Microsoft.Maui.LifecycleEvents;
 
 namespace Microsoft.Maui
 {
-	internal interface IMaterialCompoundButton
-	{
-		void UpdateThemeTints(Configuration configuration);
-	}
-
 	public partial class MauiAppCompatActivity
 	{
-		HashSet<IMaterialCompoundButton>? _materialCompoundButtons;
-
-		internal void AddMaterialCompoundButton(IMaterialCompoundButton button) =>
-			(_materialCompoundButtons ??= []).Add(button);
-
-		internal void RemoveMaterialCompoundButton(IMaterialCompoundButton button) =>
-			_materialCompoundButtons?.Remove(button);
-
 		protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
 		{
 			base.OnActivityResult(requestCode, resultCode, data);

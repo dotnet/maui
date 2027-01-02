@@ -3,7 +3,6 @@
 <!--#if (UseSampleContent) -->
     xmlns:sf="clr-namespace:Syncfusion.Maui.Toolkit.SegmentedControl;assembly=Syncfusion.Maui.Toolkit"
     xmlns:pages="clr-namespace:MauiApp._1.Pages"
-    xmlns:fonts="clr-namespace:Fonts"
 <!--#endif -->
 <!--#if (!UseSampleContent) -->
     xmlns:local="clr-namespace:MauiApp._1"
@@ -20,57 +19,6 @@
         Route="MainPage" />
 <!--#endif -->
 <!--#if (UseSampleContent) -->
-    <Shell.ItemTemplate>
-        <DataTemplate x:DataType="BaseShellItem">
-            <Grid ColumnDefinitions="Auto,*,Auto"
-                AutomationId="{Binding AutomationId}"
-                MinimumHeightRequest="48"
-                SafeAreaEdges="None"
-                SemanticProperties.Hint="{Binding Title, StringFormat='Navigate to {0}'}">
-                <VisualStateManager.VisualStateGroups>
-                    <VisualStateGroup x:Name="CommonStates">
-                        <VisualState x:Name="Normal">
-                            <VisualState.Setters>
-                                <Setter Property="BackgroundColor" Value="Transparent"/>
-                                <Setter TargetName="SelectedCheckmark" Property="Label.IsVisible" Value="False"/>
-                                <Setter Property="SemanticProperties.Description" Value="{Binding Title}"/>
-                            </VisualState.Setters>
-                        </VisualState>
-                        <VisualState x:Name="Selected">
-                            <VisualState.Setters>
-                                <!-- Windows already highlights and announces the selected navigation item. -->
-                                <Setter Property="BackgroundColor" Value="{OnPlatform Default={AppThemeBinding Light=#1A000000, Dark=#1AFFFFFF}, WinUI=Transparent}"/>
-                                <Setter TargetName="SelectedCheckmark" Property="Label.IsVisible" Value="True"/>
-                                <Setter Property="SemanticProperties.Description" Value="{OnPlatform Default={Binding Title, StringFormat='{0}, Selected'}, WinUI={Binding Title}}"/>
-                            </VisualState.Setters>
-                        </VisualState>
-                    </VisualStateGroup>
-                </VisualStateManager.VisualStateGroups>
-                <Image Source="{Binding FlyoutIcon}"
-                    HeightRequest="{OnPlatform Default=22, Android=24, WinUI=16}"
-                    WidthRequest="{OnPlatform Default=22, Android=24, WinUI=16}"
-                    Margin="{OnPlatform Default='14,0', Android='15,0', WinUI='12,0'}"
-                    VerticalOptions="Center"/>
-                <Label Grid.Column="1"
-                    Text="{Binding Title}"
-                    FontSize="14"
-                    FontAttributes="{OnPlatform Default=None, iOS=Bold, MacCatalyst=Bold}"
-                    Margin="{OnPlatform Default=0, Android='20,0,0,0'}"
-                    VerticalTextAlignment="Center"/>
-                <!-- The checkmark shows the selected state without relying on color alone. -->
-                <Label x:Name="SelectedCheckmark"
-                    Grid.Column="2"
-                    Text="{x:Static fonts:FluentUI.checkmark_20_regular}"
-                    FontFamily="{x:Static fonts:FluentUI.FontFamily}"
-                    FontSize="18"
-                    IsVisible="False"
-                    AutomationProperties.IsInAccessibleTree="False"
-                    Margin="8,0,16,0"
-                    VerticalTextAlignment="Center"/>
-            </Grid>
-        </DataTemplate>
-    </Shell.ItemTemplate>
-
     <ShellContent
         Title="Dashboard"
         Icon="{StaticResource IconDashboard}"

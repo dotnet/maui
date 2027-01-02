@@ -4,12 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 using WebKit;
 
 namespace Microsoft.Maui.Handlers
@@ -559,7 +557,6 @@ namespace Microsoft.Maui.Handlers
 					{
 						changeCookie = false;
 					}
-					cookies = container.GetCookies(uri);
 				}
 
 				if (changeCookie)

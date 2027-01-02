@@ -32,7 +32,6 @@ namespace Microsoft.Maui.Platform
 		readonly Context _context;
 		SwipeViewPager? _viewPagerParent;
 		AView? _contentView;
-		bool _ownsContentView;
 		LinearLayoutCompat? _actionView;
 		SwipeTransitionMode _swipeTransitionMode;
 		float _density;
@@ -292,11 +291,8 @@ namespace Microsoft.Maui.Platform
 			{
 				if (!_contentView.IsDisposed())
 				{
-					// When cleanup is enabled, the child handler still needs its native view after detach.
-					bool disposeContent = _ownsContentView || !RuntimeFeature.DisconnectRemovedViewsEnabled;
 					_contentView.RemoveFromParent();
-					if (disposeContent)
-						_contentView.Dispose();
+					_contentView.Dispose();
 				}
 				_contentView = null;
 			}

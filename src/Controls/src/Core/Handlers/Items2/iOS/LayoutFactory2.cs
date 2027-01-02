@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using CoreFoundation;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,50 +12,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
-	const float DefaultEstimatedSize = 30f;
-	const float ItemHeightTolerance = 0.001f;
-
-	internal static void PerformItemsUpdate(UICollectionView collectionView, Action<UICollectionView> update)
-	{
-		if (collectionView.CollectionViewLayout is CustomUICollectionViewCompositionalLayout { KeepsFirstItemInView: true } layout &&
-			collectionView.Window is not null)
-		{
-			var mauiCollectionView = collectionView as MauiCollectionView;
-			var wasPerformingItemsUpdate = mauiCollectionView?.IsPerformingItemsUpdate ?? false;
-			if (mauiCollectionView is not null)
-			{
-				mauiCollectionView.IsPerformingItemsUpdate = true;
-			}
-
-			try
-			{
-				collectionView.PerformBatchUpdates(() => update(collectionView), layout.BeginFirstItemUpdate());
-			}
-			finally
-			{
-				if (mauiCollectionView is not null)
-				{
-					mauiCollectionView.IsPerformingItemsUpdate = wasPerformingItemsUpdate;
-					if (!wasPerformingItemsUpdate && mauiCollectionView.NeedsCellLayout)
-					{
-						// Run the cell reconfiguration skipped during the batch update.
-						mauiCollectionView.SetNeedsLayout();
-					}
-				}
-			}
-		}
-		else
-		{
-			update(collectionView);
-		}
-	}
-
-	static readonly ConditionalWeakTable<UICollectionViewLayout, object> s_orthogonalCarouselLayouts = new();
-	static readonly object s_orthogonalCarouselLayout = new();
-
-	internal static bool UsesOrthogonalCarouselScrolling(UICollectionViewLayout? layout) =>
-		layout is not null && s_orthogonalCarouselLayouts.TryGetValue(layout, out _);
-
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -65,15 +19,10 @@ internal static class LayoutFactory2
 			: CreateHorizontalList(linearItemsLayout, groupingInfo, headerFooterInfo);
 
 	public static UICollectionViewLayout CreateGrid(GridItemsLayout gridItemsLayout,
-	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, CGSize estimatedItemSize = default)
+	 LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> gridItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
-			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Height))
-			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo, GetGridEstimate(estimatedItemSize.Width));
-
-	// The previous cell size can be stale (e.g. text wraps taller in narrower columns),
-	// so never estimate smaller than the default; smaller estimates make UIKit bind more cells.
-	static double GetGridEstimate(NFloat measuredSize)
-		=> Math.Max((double)measuredSize, DefaultEstimatedSize);
+			? CreateVerticalGrid(gridItemsLayout, groupingInfo, headerFooterInfo)
+			: CreateHorizontalGrid(gridItemsLayout, groupingInfo, headerFooterInfo);
 
 	static NSCollectionLayoutBoundarySupplementaryItem[] CreateSupplementaryItems(LayoutGroupingInfo? groupingInfo, LayoutHeaderFooterInfo? layoutHeaderFooterInfo,
 		UICollectionViewScrollDirection scrollDirection, NSCollectionLayoutDimension width, NSCollectionLayoutDimension height)
@@ -264,21 +213,15 @@ internal static class LayoutFactory2
 			layoutConfiguration.InterSectionSpacing = new NFloat(mainAxisSpacing);
 		}
 
-		// The native layout retains the section provider, which must not hold the layout strongly
-		var layoutReference = new WeakReference<CustomUICollectionViewCompositionalLayout?>(null);
 		var layout = new CustomUICollectionViewCompositionalLayout(snapInfo, groupingInfo, headerFooterInfo, (sectionIndex, environment) =>
 		{
-			var rowHeight = layoutReference.TryGetTarget(out var currentLayout) && currentLayout?.MeasuredItemHeight > 0
-				? NSCollectionLayoutDimension.CreateEstimated(currentLayout.MeasuredItemHeight)
-				: null;
-
 			// Each item has a size
-			var itemSize = NSCollectionLayoutSize.Create(itemWidth, rowHeight ?? itemHeight);
+			var itemSize = NSCollectionLayoutSize.Create(itemWidth, itemHeight);
 			// Create the item itself from the size
 			var item = NSCollectionLayoutItem.Create(layoutSize: itemSize);
 
 			// Each group of items (for grouped collections) has a size
-			var groupSize = NSCollectionLayoutSize.Create(groupWidth, rowHeight ?? groupHeight);
+			var groupSize = NSCollectionLayoutSize.Create(groupWidth, groupHeight);
 
 			// Create the group
 			// If vertical list, we want the group to layout horizontally (eg: grid columns go left to right)
@@ -330,9 +273,6 @@ internal static class LayoutFactory2
 			return section;
 		}, layoutConfiguration, itemsLayout);
 
-		layoutReference.SetTarget(layout);
-		layout.TracksItemHeight = scrollDirection == UICollectionViewScrollDirection.Vertical && columns > 1;
-
 		return layout;
 	}
 
@@ -345,9 +285,9 @@ internal static class LayoutFactory2
 			// Fill the width
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Dynamic (estimate required)
-			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
-			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			linearItemsLayout.ItemSpacing,
 			null,
 			linearItemsLayout);
@@ -360,17 +300,17 @@ internal static class LayoutFactory2
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = linearItemsLayout.SnapPointsType, SnapAligment = linearItemsLayout.SnapPointsAlignment },
 			// Dynamic, estimated width
-			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			// Fill the height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
-			NSCollectionLayoutDimension.CreateEstimated(DefaultEstimatedSize),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			linearItemsLayout.ItemSpacing,
 			null,
 			linearItemsLayout);
 
 	public static UICollectionViewLayout CreateVerticalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemHeight = DefaultEstimatedSize)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Vertical,
 			groupingInfo,
 			headerFooterInfo,
@@ -378,11 +318,11 @@ internal static class LayoutFactory2
 			// Width is the number of columns
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f / gridItemsLayout.Span),
 			// Height is dynamic, estimated
-			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			// Group spans all columns, full width for vertical
 			NSCollectionLayoutDimension.CreateFractionalWidth(1f),
 			// Group is dynamic height for vertical
-			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemHeight),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			gridItemsLayout.VerticalItemSpacing,
 			gridItemsLayout.HorizontalItemSpacing,
 			gridItemsLayout.Span,
@@ -390,17 +330,17 @@ internal static class LayoutFactory2
 
 
 	public static UICollectionViewLayout CreateHorizontalGrid(GridItemsLayout gridItemsLayout,
-		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo, double estimatedItemWidth = DefaultEstimatedSize)
+		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> CreateGridLayout(UICollectionViewScrollDirection.Horizontal,
 			groupingInfo,
 			headerFooterInfo,
 			new LayoutSnapInfo { SnapType = gridItemsLayout.SnapPointsType, SnapAligment = gridItemsLayout.SnapPointsAlignment },
 			// Item width is estimated
-			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			// Item height is number of rows
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f / gridItemsLayout.Span),
 			// Group width is dynamic for horizontal
-			NSCollectionLayoutDimension.CreateEstimated((nfloat)estimatedItemWidth),
+			NSCollectionLayoutDimension.CreateEstimated(30f),
 			// Group spans all rows, full height for horizontal
 			NSCollectionLayoutDimension.CreateFractionalHeight(1f),
 			gridItemsLayout.VerticalItemSpacing,
@@ -495,11 +435,6 @@ internal static class LayoutFactory2
 					return;
 				}
 
-				if (isHorizontal)
-				{
-					cv2Controller.SectionScrolled(items, offset, env.Container.ContentSize);
-				}
-
 				// Calculate page index accounting for ItemSpacing
 				var itemSpacing = itemsView.ItemsLayout is LinearItemsLayout linearLayout ? linearLayout.ItemSpacing : 0;
 
@@ -521,7 +456,6 @@ internal static class LayoutFactory2
 				}
 
 				var pageIndex = (int)page;
-				var visiblePageIndex = pageIndex;
 				var carouselPosition = pageIndex;
 
 				if (itemsView.Loop && cv2Controller.ItemsSource is ILoopItemsViewSource loopSource)
@@ -543,10 +477,6 @@ internal static class LayoutFactory2
 					//since we added one item at the beginning of our ItemSource, we need to subtract one
 					carouselPosition = pageIndex - 1;
 
-					// Re-centering an intermediate page would interrupt the native animation.
-					if (cv2Controller.ShouldSuppressLoopScrollToPosition(carouselPosition))
-						return;
-
 					if (itemsView.Position != carouselPosition)
 					{
 						//If we are updating the ItemsSource, we don't want to scroll the CollectionView
@@ -565,23 +495,10 @@ internal static class LayoutFactory2
 						// Keep the loop correction aligned with the active axis so vertical carousels
 						// jump back into the real range using Top instead of a horizontal anchor.
 						//This will move the carousel to fake the loop
-						// Only a move from a copy of an item to the item itself is a jump; scrolling to
-						// the page that is already showing doesn't move the section.
-						var isLoopCorrection = pageIndex != visiblePageIndex;
-						if (isLoopCorrection)
-						{
-							cv2Controller.BeginLoopCorrection();
-						}
-
 						cv2Controller.CollectionView.ScrollToItem(
 							NSIndexPath.FromItemSection(pageIndex, 0),
 							isHorizontal ? UICollectionViewScrollPosition.Left : UICollectionViewScrollPosition.Top,
 							false);
-
-						if (isLoopCorrection)
-						{
-							cv2Controller.EndLoopCorrection();
-						}
 					}
 				}
 
@@ -615,11 +532,6 @@ internal static class LayoutFactory2
 				layoutConfiguration,
 				linearItemsLayout)
 			: new UICollectionViewCompositionalLayout(sectionProvider, layoutConfiguration);
-
-		if (linearItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal)
-		{
-			s_orthogonalCarouselLayouts.Add(layout, s_orthogonalCarouselLayout);
-		}
 
 		return layout;
 	}
@@ -673,41 +585,6 @@ internal static class LayoutFactory2
 			_itemsLayout = itemsLayout;
 			_groupingInfo = groupingInfo;
 			_headerFooterInfo = headerFooterInfo;
-		}
-
-		public override bool ShouldInvalidateLayout(UICollectionViewLayoutAttributes preferredAttributes, UICollectionViewLayoutAttributes originalAttributes)
-		{
-			// Cells which are still at a smaller estimate than their row siblings can end up outside
-			// the visible area while scrolling back, and UIKit doesn't create them (#34538).
-			var height = preferredAttributes.Size.Height;
-			if (TracksItemHeight &&
-				preferredAttributes.RepresentedElementCategory == UICollectionElementCategory.Cell &&
-				height > DefaultEstimatedSize &&
-				height - MeasuredItemHeight > ItemHeightTolerance &&
-				double.IsFinite((double)height))
-			{
-				MeasuredItemHeight = height;
-
-				// The section provider only picks up the new estimate on a full invalidation.
-				// Coalesce measurements from the same pass so every subsequent invalidation
-				// sees a height at least as large as the previous one and converges.
-				if (!_itemHeightInvalidationPending)
-				{
-					_itemHeightInvalidationPending = true;
-					DispatchQueue.MainQueue.DispatchAsync(RefreshItemHeightEstimate);
-				}
-			}
-
-			return base.ShouldInvalidateLayout(preferredAttributes, originalAttributes);
-		}
-
-		void RefreshItemHeightEstimate()
-		{
-			_itemHeightInvalidationPending = false;
-			if (CollectionView is not null)
-			{
-				InvalidateLayout();
-			}
 		}
 
 		public override void PrepareLayout()
@@ -764,7 +641,6 @@ internal static class LayoutFactory2
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
-			_keepFirstItemInViewDuringUpdate = false;
 
 			// While the view follows an edge (ScrollAnchorMode), the anchor keeps it there instead.
 			if (CollectionView is Items.MauiCollectionView { IsFollowingEdge: true })
@@ -785,77 +661,8 @@ internal static class LayoutFactory2
 				&& _hasUpdateItems
 				&& CollectionView?.DataSource is not CarouselViewController2)
 			{
-				return offset;
+				ItemsViewScrollHelper.ScrollToFirstItem(CollectionView, _itemsLayout.Orientation);
 			}
-
-			var firstItemOffset = ResolveFirstItemContentOffset(collectionView, offset, scrollIfFrameUnavailable: false);
-			if (firstItemOffset is not { } target)
-			{
-				return offset;
-			}
-
-			// UIKit may not apply this proposed offset, so leave the pending completion to verify it.
-			return target;
-		}
-
-		CGPoint? ResolveFirstItemContentOffset(UICollectionView collectionView, CGPoint offset, bool scrollIfFrameUnavailable)
-		{
-			var bounds = collectionView.Bounds;
-			var inset = collectionView.AdjustedContentInset;
-			var contentSize = collectionView.ContentSize;
-			var vertical = Configuration.ScrollDirection == UICollectionViewScrollDirection.Vertical;
-			var rtl = !vertical && collectionView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
-			double minimum = vertical ? -inset.Top : -inset.Left;
-			double maximum = Math.Max(minimum, vertical
-				? contentSize.Height - bounds.Height + inset.Bottom
-				: contentSize.Width - bounds.Width + inset.Right);
-			double current = vertical ? offset.Y : offset.X;
-
-			// A plain list at its leading edge needs no native item layout lookup.
-			if (_headerFooterInfo?.HasHeader != true && _groupingInfo?.IsGrouped != true
-				&& (rtl ? current >= maximum : current <= minimum))
-			{
-				return offset;
-			}
-
-			var sections = collectionView.NumberOfSections();
-			for (int section = 0; section < sections; section++)
-			{
-				if (collectionView.NumberOfItemsInSection(section) == 0)
-				{
-					continue;
-				}
-
-				// Don't dispose: UIKit can return an existing NSIndexPath whose managed wrapper is
-				// shared with index paths that the items controller still holds (e.g. during ReconfigureItems).
-				var indexPath = NSIndexPath.FromItemSection(0, section);
-				var viewport = new CGRect(offset, bounds.Size);
-				if (LayoutAttributesForItem(indexPath) is not { Frame: var frame } || frame.IsEmpty)
-				{
-					if (scrollIfFrameUnavailable)
-					{
-						var position = vertical ? UICollectionViewScrollPosition.Top
-							: rtl ? UICollectionViewScrollPosition.Right : UICollectionViewScrollPosition.Left;
-						collectionView.ScrollToItem(indexPath, position, false);
-					}
-
-					return null;
-				}
-
-				if (viewport.Contains(frame))
-				{
-					return offset;
-				}
-
-				double target = vertical ? frame.Y - inset.Top
-					: rtl ? frame.Right - bounds.Width + inset.Right
-					: frame.X - inset.Left;
-				target = Math.Clamp(target, minimum, maximum);
-
-				return vertical ? new CGPoint((double)offset.X, target) : new CGPoint(target, (double)offset.Y);
-			}
-
-			return offset;
 		}
 
 		public override CGPoint TargetContentOffset(CGPoint proposedContentOffset, CGPoint scrollingVelocity)

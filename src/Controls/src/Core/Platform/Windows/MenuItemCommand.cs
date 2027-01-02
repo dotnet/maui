@@ -5,7 +5,7 @@ using System.Windows.Input;
 
 namespace Microsoft.Maui.Controls.Platform
 {
-	internal partial class MenuItemCommand : ICommand
+	internal class MenuItemCommand : ICommand
 	{
 		readonly MenuItem _menuItem;
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
@@ -18,8 +18,6 @@ namespace Microsoft.Maui.Controls.Platform
 			_subscriptionCleanup = new WeakEventProxyFinalizer();
 			_subscriptionCleanup.Add(new WeakNotifyPropertyChangedProxy(item, _propertyChangedHandler));
 		}
-
-		~MenuItemCommand() => _elementPropertyChangedProxy?.Unsubscribe();
 
 		public virtual bool CanExecute(object parameter)
 		{

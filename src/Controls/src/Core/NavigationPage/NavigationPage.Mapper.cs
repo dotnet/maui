@@ -43,23 +43,10 @@ namespace Microsoft.Maui.Controls
 			{
 				NavigationBarType = typeof(Handlers.Compatibility.MauiNavigationBar),
 				CreateViewControllerForPage = NavigationViewHandlerToolbarHelper.CreateViewControllerForPage,
-				HasQueuedNavigation = static navigationView => navigationView is NavigationPage { _waitingCount: > 1 },
-				OnNativePopsReconciled = static (navigationView, poppedPages, nativeRoot, retainedNativeRoot) =>
-				{
-					if (navigationView is NavigationPage navPage && nativeRoot is Page page)
-						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page, retainedNativeRoot);
-				},
-				OnNativePopCompleted = (navigationView, poppedPage, completedDestination) =>
+				OnNativePopCompleted = (navigationView, poppedPage) =>
 				{
 					if (navigationView is NavigationPage navPage && poppedPage is Page page)
 					{
-						// Navigation completion handlers can already have pushed this page again.
-						if (navPage.InternalChildren.Contains(page))
-						{
-							navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));
-							return;
-						}
-
 						// Match renderer's RemoveAsyncInner — fire lifecycle events
 						// that NavigationFinished (stack sync) does not handle.
 						navPage.FireDisappearing(page);
@@ -67,15 +54,14 @@ namespace Microsoft.Maui.Controls
 						// Fire NavigatedFrom on the popped page directly, bypassing
 						// SendNavigatedFromHandler's HasNavigatedTo guard which blocks
 						// subsequent pages in a multi-pop scenario.
-						var destination = completedDestination as Page;
-						page.SendNavigatedFrom(new NavigatedFromEventArgs(destination ?? navPage.CurrentPage, NavigationType.Pop));
+						page.SendNavigatedFrom(new NavigatedFromEventArgs(navPage.CurrentPage, NavigationType.Pop));
 
-						// A newer navigation may have changed CurrentPage before or during these callbacks.
-						if (destination is not null && destination == navPage.CurrentPage && !destination.HasNavigatedTo)
+						// Fire NavigatedTo + Appearing on CurrentPage only if not already done
+						// (avoids duplicate events for multi-pop where this callback fires per page).
+						if (!navPage.CurrentPage.HasNavigatedTo)
 						{
-							navPage.FireAppearing(destination);
-							if (destination == navPage.CurrentPage)
-								destination.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
+							navPage.FireAppearing(navPage.CurrentPage);
+							navPage.CurrentPage.SendNavigatedTo(new NavigatedToEventArgs(page, NavigationType.Pop));
 						}
 
 						navPage.Popped?.Invoke(navPage, new NavigationEventArgs(page));
@@ -83,9 +69,6 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerAppeared = (navigationView) =>
 				{
-					if (navigationView is NavigationPage appearedPage)
-						appearedPage.RefreshLargeTitleBarAfterReappearing();
-
 					if (navigationView is VisualElement ve)
 					{
 						ve.RefreshPlatformLoadedStatus();
@@ -105,9 +88,6 @@ namespace Microsoft.Maui.Controls
 				},
 				OnControllerDisappeared = (navigationView) =>
 				{
-					if (navigationView is NavigationPage disappearedPage)
-						disappearedPage.CaptureCoveredNavigationSize();
-
 					(navigationView as Page)?.SendDisappearing();
 				},
 				OnMidStackChanged = (topVC) =>

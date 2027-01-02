@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 
@@ -16,12 +15,7 @@ namespace Microsoft.Maui.Controls
 		public MenuFlyoutItem()
 		{
 			var collection = new ObservableCollection<KeyboardAccelerator>();
-			var owner = new WeakReference<MenuFlyoutItem>(this);
-			collection.CollectionChanged += (_, _) =>
-			{
-				if (owner.TryGetTarget(out var item))
-					item.OnPropertyChanged(nameof(KeyboardAccelerators));
-			};
+			collection.CollectionChanged += (sender, e) => OnPropertyChanged(nameof(KeyboardAccelerators));
 			KeyboardAccelerators = collection;
 		}
 

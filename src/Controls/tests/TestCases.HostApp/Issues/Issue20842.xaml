@@ -51,7 +51,6 @@
     <VerticalStackLayout>
         <CollectionView
             x:Name="PersonList"
-            AutomationId="PersonList"
             HeightRequest="400"
             ItemTemplate="{StaticResource personDataTemplateSelector}"/>
 

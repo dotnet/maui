@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -26,24 +25,6 @@ namespace Microsoft.Maui.Platform
 				_cachedChildren ??= Children;
 				return _cachedChildren;
 			}
-		}
-
-		protected override AutomationPeer OnCreateAutomationPeer() => new WindowRootViewContainerAutomationPeer(this);
-
-		internal bool IsInsideCoveredPage(AutomationPeer peer)
-		{
-			if (peer is not FrameworkElementAutomationPeer elementPeer)
-			{
-				return false;
-			}
-
-			DependencyObject element = elementPeer.Owner;
-			while (VisualTreeHelper.GetParent(element) is DependencyObject parent && parent != this)
-			{
-				element = parent;
-			}
-
-			return element is WindowRootView && element != _topPage;
 		}
 
 		protected override Size MeasureOverride(Size availableSize)
@@ -93,8 +74,8 @@ namespace Microsoft.Maui.Platform
 				if (_topPage is not null)
 					indexOFTopPage = CachedChildren.IndexOf(_topPage) + 1;
 
-				_topPage = pageView;
 				CachedChildren.Insert(indexOFTopPage, pageView);
+				_topPage = pageView;
 
 				// When covering another page, activate keyboard focus trapping
 				// so Tab cannot escape the modal — mirroring how WinUI ContentDialog works.

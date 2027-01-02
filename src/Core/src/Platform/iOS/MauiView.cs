@@ -79,9 +79,6 @@ namespace Microsoft.Maui.Platform
 		/// </summary>
 		internal SafeAreaPadding CellSafeAreaOverride { get; set; } = SafeAreaPadding.Empty;
 
-		// The insets CrossPlatformArrange takes off this view's bounds before arranging its children
-		internal SafeAreaPadding ArrangeSafeArea => _appliesSafeAreaAdjustments ? _safeArea : CellSafeAreaOverride;
-
 		/// <summary>
 		/// Computes and applies per-cell safe area insets for a CollectionView cell.
 		/// Called from TemplatedCell/TemplatedCell2 LayoutSubviews before Arrange.
@@ -188,10 +185,6 @@ namespace Microsoft.Maui.Platform
 		// to ancestors during this main loop.
 		bool _measureInvalidatedPropagated;
 
-		// Indicates whether the last layout pass arranged children without a valid measure of this view,
-		// so the next measure must schedule another layout pass to arrange them with the new sizes.
-		bool _arrangedWithoutMeasure;
-
 		// Tracks whether this MauiView changed IsFocused, so we only clear focus we own.
 		// We intentionally do not rely on PreviouslyFocusedView here because composite
 		// controls can mirror a focused child Entry to the parent IsFocused state while
@@ -268,13 +261,6 @@ namespace Microsoft.Maui.Platform
 
 			// Edge-to-edge content - no safe area padding
 			if (safeAreaRegion == SafeAreaRegions.None)
-			{
-				return 0;
-			}
-
-			// Ignore horizontal insets for SoftInput alone, but keep the Mac Catalyst title-bar inset.
-			if ((edge is 0 or 2 || (edge == 1 && !OperatingSystem.IsMacCatalyst())) &&
-				SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{
 				return 0;
 			}
@@ -716,15 +702,6 @@ namespace Microsoft.Maui.Platform
 				return crossPlatformSize.ToCGSize();
 			}
 
-			if (_arrangedWithoutMeasure && !HasBeenMeasured())
-			{
-				// Our last layout pass arranged children with stale sizes (e.g. a size request set in SizeChanged
-				// during an ancestor's arrange), and an unchanged frame won't trigger another one.
-				// Only do this when that actually happened: scheduling it on every first measure adds layout passes.
-				_arrangedWithoutMeasure = false;
-				SetNeedsLayout();
-			}
-
 			crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);
 
 			CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
@@ -797,8 +774,6 @@ namespace Microsoft.Maui.Platform
 				var crossPlatformSize = CrossPlatformMeasure(widthConstraint, heightConstraint);
 				CacheMeasureConstraints(widthConstraint, heightConstraint, crossPlatformSize);
 			}
-
-			_arrangedWithoutMeasure = !HasBeenMeasured();
 
 			CrossPlatformArrange(bounds);
 		}

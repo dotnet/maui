@@ -1,13 +1,10 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Dispatching;
-using Microsoft.Maui.Graphics;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -22,9 +19,6 @@ public static class ExprHelper
 // ViewModel classes for TypedBinding tests
 public class UserInfo : INotifyPropertyChanged
 {
-	public int Age { get; set; }
-	public Point Position { get; set; }
-
 	private string _displayName = "John Doe";
 	public string DisplayName
 	{
@@ -39,13 +33,6 @@ public class UserInfo : INotifyPropertyChanged
 
 public class SimpleViewModel : INotifyPropertyChanged
 {
-	List<string>? _items;
-	public List<string>? Items
-	{
-		get => _items;
-		set { _items = value; OnPropertyChanged(); }
-	}
-
 	private string _name = "From ViewModel";
 	public string Name
 	{
@@ -160,106 +147,6 @@ public partial class CSharpExpressions : ContentPage
 		public Tests() => DispatcherProvider.SetCurrent(new DispatcherProviderStub());
 
 		public void Dispose() => DispatcherProvider.SetCurrent(null);
-
-		[Fact]
-		public void ConditionalAccessValueTypePreservesNullAndUpdates()
-		{
-			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
-			try
-			{
-				var page = new CSharpExpressions(XamlInflator.SourceGen);
-				var vm = new SimpleViewModel();
-				page.BindingContext = vm;
-				Assert.Null(page.conditionalCountLabel.Text);
-
-				vm.Items = new List<string> { "one" };
-				Assert.Equal("1", page.conditionalCountLabel.Text);
-				vm.Items = new List<string> { "one", "two" };
-				Assert.Equal("2", page.conditionalCountLabel.Text);
-				vm.Items = null;
-				Assert.Null(page.conditionalCountLabel.Text);
-			}
-			finally
-			{
-				DispatcherProvider.SetCurrent(null);
-			}
-		}
-
-		[Fact]
-		public void ConditionalAccessValueTypeSetterUnwrapsNonNullValuesAndIgnoresNull()
-		{
-			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
-			try
-			{
-				var page = new CSharpExpressions(XamlInflator.SourceGen);
-				var vm = new SimpleViewModel();
-				page.BindingContext = vm;
-				var entry = page.conditionalAgeEntry;
-
-				AssertNoTextBindingFailures(entry, () =>
-				{
-					entry.Text = "7";
-					Assert.Equal(7, vm.User.Age);
-
-					entry.Text = null;
-					Assert.Equal(7, vm.User.Age);
-				});
-			}
-			finally
-			{
-				DispatcherProvider.SetCurrent(null);
-			}
-		}
-
-		[Fact]
-		public void ConditionalAccessStructSetterPreservesOtherComponentsAndIgnoresNull()
-		{
-			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
-			try
-			{
-				var page = new CSharpExpressions(XamlInflator.SourceGen);
-				var vm = new SimpleViewModel { User = new UserInfo { Position = new Point(2, 5) } };
-				page.BindingContext = vm;
-				var entry = page.conditionalPositionXEntry;
-				Assert.Equal("2", entry.Text);
-
-				AssertNoTextBindingFailures(entry, () =>
-				{
-					entry.Text = "7";
-					Assert.Equal(new Point(7, 5), vm.User.Position);
-
-					entry.Text = null;
-					Assert.Equal(new Point(7, 5), vm.User.Position);
-				});
-			}
-			finally
-			{
-				DispatcherProvider.SetCurrent(null);
-			}
-		}
-
-		static void AssertNoTextBindingFailures(Entry entry, Action updateText)
-		{
-			var failures = new List<BindingErrorEventArgs>();
-			EventHandler<BindingBaseErrorEventArgs> onBindingFailed = (_, args) =>
-			{
-				if (args is BindingErrorEventArgs error && error.Target == entry && error.TargetProperty == Entry.TextProperty)
-					failures.Add(error);
-			};
-			var diagnosticsEnabled = RuntimeFeature.EnableMauiDiagnostics;
-			RuntimeFeature.EnableMauiDiagnostics = true;
-			BindingDiagnostics.BindingFailed += onBindingFailed;
-			try
-			{
-				updateText();
-				Assert.Empty(failures);
-			}
-			finally
-			{
-				BindingDiagnostics.BindingFailed -= onBindingFailed;
-				RuntimeFeature.EnableMauiDiagnostics = diagnosticsEnabled;
-			}
-		}
 
 		[Fact]
 		public void ExplicitPropertyExpression()
@@ -1029,44 +916,6 @@ public partial class CSharpExpressions : ContentPage
 				Assert.Equal(25d, vm.Margin.Top);
 				Assert.Equal(20d, vm.Margin.Right);
 				Assert.Equal(34d, vm.Margin.Bottom);
-
-				vm.Margin = new Thickness(11, 150, 21, 35);
-
-				Assert.Equal(100d, page.marginTopSlider.Value);
-				Assert.Equal(new Thickness(11, 100, 21, 35), vm.Margin);
-			}
-			finally
-			{
-				DispatcherProvider.SetCurrent(null);
-			}
-		}
-
-		[Fact]
-		public void StructSubProperty_ThicknessTop_CoercionDoesNotOverwriteReplacement()
-		{
-			DispatcherProvider.SetCurrent(new DispatcherProviderStub());
-			try
-			{
-				var page = new CSharpExpressions(XamlInflator.SourceGen);
-				var vm = new SimpleViewModel { Margin = new Thickness(10, 47, 20, 34) };
-				page.BindingContext = vm;
-				var slider = page.marginTopSlider;
-				var replacement = new Thickness(12, 30, 22, 36);
-
-				slider.PropertyChanging += ReplaceMargin;
-				vm.Margin = new Thickness(11, 150, 21, 35);
-
-				Assert.Equal(replacement, vm.Margin);
-				Assert.Equal(30d, slider.Value);
-
-				void ReplaceMargin(object? sender, PropertyChangingEventArgs e)
-				{
-					if (e.PropertyName != nameof(Slider.Value))
-						return;
-
-					slider.PropertyChanging -= ReplaceMargin;
-					vm.Margin = replacement;
-				}
 			}
 			finally
 			{

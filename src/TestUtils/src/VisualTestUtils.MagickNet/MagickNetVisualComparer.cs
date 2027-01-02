@@ -11,7 +11,6 @@ namespace VisualTestUtils.MagickNet
 	{
 		private ErrorMetric _errorMetric;
 		private double _differenceThreshold;
-		readonly uint _insetLeft, _insetTop, _insetRight, _insetBottom;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="MagickNetVisualComparer"/> class.
@@ -24,18 +23,6 @@ namespace VisualTestUtils.MagickNet
 			_differenceThreshold = differenceThreshold;
 		}
 
-		/// <summary>
-		/// Compares matching-size images after insetting the comparison area by the specified pixel counts.
-		/// </summary>
-		public MagickNetVisualComparer(uint insetLeft, uint insetTop, uint insetRight, uint insetBottom)
-			: this()
-		{
-			_insetLeft = insetLeft;
-			_insetTop = insetTop;
-			_insetRight = insetRight;
-			_insetBottom = insetBottom;
-		}
-
 		/// <inheritdoc/>
 		public ImageDifference Compare(ImageSnapshot baselineImage, ImageSnapshot actualImage)
 		{
@@ -46,28 +33,11 @@ namespace VisualTestUtils.MagickNet
 			if (imageSizeDifference != null)
 				return imageSizeDifference;
 
-			int channelCount = _errorMetric == ErrorMetric.RootMeanSquared
-				? magickBaselineImage.Channels.Count(channel => channel != PixelChannel.Index)
-				: 1;
-			if ((_insetLeft | _insetTop | _insetRight | _insetBottom) != 0)
-			{
-				if ((ulong)_insetLeft + _insetRight >= magickBaselineImage.Width ||
-					(ulong)_insetTop + _insetBottom >= magickBaselineImage.Height)
-					throw new ArgumentException("The comparison insets must leave a positive image size.");
-
-				var region = new MagickGeometry((int)_insetLeft, (int)_insetTop,
-					magickBaselineImage.Width - _insetLeft - _insetRight,
-					magickBaselineImage.Height - _insetTop - _insetBottom);
-				magickBaselineImage.Crop(region);
-				magickActualImage.Crop(region);
-				magickBaselineImage.ResetPage();
-				magickActualImage.ResetPage();
-			}
-
 			double distortionDifference = magickBaselineImage.Compare(magickActualImage, _errorMetric, Channels.Red);
 			if (_errorMetric == ErrorMetric.RootMeanSquared)
 			{
 				// Magick.NET 14.16 normalizes by compared channels; retain the historical color/alpha-channel normalization.
+				int channelCount = magickBaselineImage.Channels.Count(channel => channel != PixelChannel.Index);
 				distortionDifference /= Math.Sqrt(channelCount);
 			}
 

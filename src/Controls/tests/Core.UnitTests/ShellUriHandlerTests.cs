@@ -443,7 +443,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("item-{id}/details", request.Request.GlobalRoutes[0]);
-			Assert.Equal("42", request.Request.PathParameters["id"].Value);
+			Assert.Equal("42", request.Request.PathParameters["id"]);
 		}
 
 		[Fact]
@@ -459,7 +459,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("product/{id}/details", request.Request.GlobalRoutes[0]);
-			Assert.Equal("42", request.Request.PathParameters["id"].Value);
+			Assert.Equal("42", request.Request.PathParameters["id"]);
 			Assert.False(request.Request.PathParameters.ContainsKey("category"));
 		}
 
@@ -477,7 +477,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, request.Request.GlobalRoutes.Count);
 			Assert.Equal("product/{id:int}", request.Request.GlobalRoutes[0]);
 			Assert.Equal("product/{id:int}/details", request.Request.GlobalRoutes[1]);
-			Assert.Equal("5", request.Request.PathParameters["id"].Value);
+			Assert.Equal("5", request.Request.PathParameters["id"]);
 		}
 
 		[Theory]
@@ -504,7 +504,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("a{id}", request.Request.GlobalRoutes[0]);
-			Assert.Equal(expectedId, request.Request.PathParameters["id"].Value);
+			Assert.Equal(expectedId, request.Request.PathParameters["id"]);
 			Assert.False(request.Request.PathParameters.ContainsKey("other"));
 		}
 

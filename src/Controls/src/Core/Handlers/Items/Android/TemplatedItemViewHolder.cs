@@ -3,7 +3,6 @@ using System;
 using AndroidX.CustomView.PoolingContainer;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
-using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -85,11 +84,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public void Bind(object itemBindingContext, ItemsView itemsView,
 			Action<Size> reportMeasure = null, Size? size = null)
 		{
-			var ownerHandler = itemsView.Handler;
 			var template = _template.SelectDataTemplate(itemBindingContext, itemsView);
 
 			var templateChanging = template != _selectedTemplate;
-			(AView Container, AView Platform) nativeContent;
 
 			if (templateChanging)
 			{
@@ -118,25 +115,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Make sure the Visual property is available when the renderer is created
 				PropertyPropagationExtensions.PropagatePropertyChanged(null, View, itemsView);
 
-				if (AbortIfOwnerChanged())
-					return;
-
 				// Actually create the native renderer
-				nativeContent = _itemContentView.RealizeContent(View, itemsView, ownerHandler);
-				if (AbortIfOwnerChanged(nativeContent))
-					return;
-
-				itemsView.TrackTemplatedItemView(View);
+				_itemContentView.RealizeContent(View, itemsView);
 
 				_selectedTemplate = template;
 
 				// The new content isn't selected yet, and its visual states decide whether the item view shows the
 				// default selection color.
 				InvalidateIsSelected();
-			}
-			else
-			{
-				nativeContent = _itemContentView.NativeContent;
 			}
 
 			_itemContentView.HandleItemSizingStrategy(reportMeasure, size);

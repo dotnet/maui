@@ -135,12 +135,11 @@ namespace Microsoft.Maui.Platform
 				}
 			}
 
-			var callback = _videoViewCallback;
+			_videoViewCallback?.OnCustomViewHidden();
 			_customView = null;
 			_videoViewCallback = null;
 			_windowInsetsController = null;
 			_systemBarsToRestore = 0;
-			callback?.OnCustomViewHidden();
 		}
 	}
 }

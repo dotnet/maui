@@ -10,7 +10,6 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
-using Microsoft.Maui.Layouts;
 using Microsoft.Maui.Platform;
 using Xunit;
 using GravityFlags = Android.Views.GravityFlags;

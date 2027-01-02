@@ -115,15 +115,13 @@ namespace Microsoft.Maui.ApplicationModel
 				throw new PermissionException($"{typeof(TPermission).Name} permission was not granted: {status}");
 		}
 
-		internal static async Task<PermissionStatus> EnsureGrantedOrRestrictedAsync<TPermission>()
+		internal static async Task EnsureGrantedOrRestrictedAsync<TPermission>()
 			where TPermission : BasePermission, new()
 		{
 			var status = await RequestAsync<TPermission>();
 
 			if (status != PermissionStatus.Granted && status != PermissionStatus.Restricted)
 				throw new PermissionException($"{typeof(TPermission).Name} permission was not granted or restricted: {status}");
-
-			return status;
 		}
 
 #nullable enable
@@ -257,10 +255,6 @@ namespace Microsoft.Maui.ApplicationModel
 		/// <summary>
 		/// Represents permission to access the device location, only when the app is in use.
 		/// </summary>
-		/// <remarks>
-		/// On Android, coarse location must be declared in the manifest. Fine location is optional;
-		/// when only coarse location is declared and granted, the status is <see cref="PermissionStatus.Restricted"/>.
-		/// </remarks>
 		public partial class LocationWhenInUse
 		{
 		}

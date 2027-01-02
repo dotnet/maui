@@ -517,8 +517,10 @@ static class NodeSGExtensions
 
 	public static string ValueForLanguagePrimitive(string valueString, ITypeSymbol toType, SourceGenContext context, IXmlLineInfo lineInfo)
 	{
+#pragma warning disable RS0030 // Do not use banned APIs
 		void reportDiagnostic()
-			=> context.ReportConversionFailed(lineInfo, valueString, toType, Descriptors.ConversionFailed);
+			=> context.ReportDiagnostic(Diagnostic.Create(Descriptors.ConversionFailed, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, lineInfo, valueString), valueString, toType.ToDisplayString()));
+#pragma warning restore RS0030 // Do not use banned APIs
 
 		if (toType.NullableAnnotation == NullableAnnotation.Annotated
 			&& toType.SpecialType == SpecialType.None
@@ -827,13 +829,7 @@ static class NodeSGExtensions
 
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
-		if (context.Variables.TryGetValue(node, out var variable))
-			node.RegisterSourceInfo(writer, context.ProjectItem, context.Compilation.Assembly.Name, variable.ValueAccessor, update);
-	}
-
-	public static void RegisterSourceInfo(this INode node, IndentedTextWriter writer, ProjectItem? projectItem, string assembly, string valueAccessor, bool update = true)
-	{
-		if (projectItem?.EnableDiagnostics != true)
+		if (!context.ProjectItem.EnableDiagnostics)
 			return;
 
 		if (!context.Variables.TryGetValue(node, out var variable))
@@ -848,7 +844,7 @@ static class NodeSGExtensions
 
 		if (!update)
 		{
-			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({valueAccessor}!) == null)");
+			writer.WriteLine($"if (global::Microsoft.Maui.VisualDiagnostics.GetSourceInfo({variable.ValueAccessor}!) == null)");
 			writer.Indent++;
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
@@ -858,13 +854,6 @@ static class NodeSGExtensions
 		if (!update)
 			writer.Indent--;
 	}
-
-	/// <summary>
-	/// The C# expression for the <see cref="Uri"/> passed to <c>VisualDiagnostics.RegisterSourceInfo</c>.
-	/// Shared by <c>InitializeComponent()</c> and <c>UpdateComponent()</c> so both report the same URI.
-	/// </summary>
-	public static string GetSourceInfoUriExpression(string? relativePath, string assemblyName)
-		=> $"new global::System.Uri(@\"{relativePath};assembly={assemblyName}\", global::System.UriKind.Relative)";
 
 	public static (IFieldSymbol?, IPropertySymbol?) GetFieldOrBP(ITypeSymbol owner, XmlName name, SourceGenContext context)
 	{

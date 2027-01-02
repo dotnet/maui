@@ -2,7 +2,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Maui.ApplicationModel;
@@ -166,6 +165,12 @@ namespace Microsoft.Maui
 			if (fontFile == null)
 				return null;
 
+			// Under Native AOT, observed crashes when invoking Win2D CanvasFontSet -> GetPropertyValues
+			// This lookup is an optimization; returning null should just cause callers to use the
+			// PostScript name already embedded in the file path.
+#if USE_NATIVE_AOT
+			return null;
+#else
 			try
 			{
 				var fontUri = new Uri(fontFile, UriKind.RelativeOrAbsolute);
@@ -181,9 +186,8 @@ namespace Microsoft.Maui
 				{
 					if (fontSet.Fonts.Count != 0)
 					{
-						// Not CanvasFontSet.GetPropertyValues: it returns an array that can't be marshalled under Native AOT.
-						var names = fontSet.Fonts[0].FamilyNames;
-						return names.TryGetValue("en-us", out var name) ? name : names.Values.FirstOrDefault();
+						var props = fontSet.GetPropertyValues(CanvasFontPropertyIdentifier.FamilyName);
+						return props.Length == 0 ? null : props[0].Value;
 					}
 				}
 
@@ -197,6 +201,7 @@ namespace Microsoft.Maui
 
 				return null;
 			}
+#endif
 		}
 	}
 }

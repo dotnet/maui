@@ -55,25 +55,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (VirtualView?.Loop == true)
 			{
-				var index = args.Index;
-				if (args.Mode == ScrollToMode.Element)
-				{
-					if (carouselViewController2.ItemsSource is not { ItemCount: > 0 })
-					{
-						System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: no items.");
-						return;
-					}
-
-					using var itemIndexPath = carouselViewController2.GetIndexForItem(args.Item);
-					index = itemIndexPath?.Row ?? -1;
-					if (index < 0)
-					{
-						System.Diagnostics.Debug.WriteLine("Invalid carousel scroll request: item not found.");
-						return;
-					}
-				}
-
-				using var goToIndexPath = carouselViewController2.GetScrollToIndexPath(index);
+				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(args.Index);
 
 				if (!IsIndexPathValid(goToIndexPath))
 				{
@@ -94,7 +76,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 #endif
 
-				carouselViewController2.PrepareLoopScrollTo(args, index);
 				Controller.CollectionView.ScrollToItem(goToIndexPath,
 					loopScrollPosition,
 					args.IsAnimated);

@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (_listener != null && ev?.Action == MotionEventActions.Up)
-				_listener.EndScrolling(ev);
+				_listener.EndScrolling();
 
 			return baseHandled || pointerHandled;
 		}

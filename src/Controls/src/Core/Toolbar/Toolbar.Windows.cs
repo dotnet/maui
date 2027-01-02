@@ -179,6 +179,9 @@ namespace Microsoft.Maui.Controls
 		static void UpdateToolbarItemBadge(AppBarButton button, ToolbarItem item)
 		{
 			Microsoft.UI.Xaml.UIElement? content = button.Content as Microsoft.UI.Xaml.UIElement;
+			if (content is null && item.IconImageSource.IsNullOrEmpty())
+				content = new TextBlock { Text = item.Text ?? string.Empty };
+
 			if (content is null)
 			{
 				UpdateNativeIconBadge(button, item);
@@ -217,7 +220,7 @@ namespace Microsoft.Maui.Controls
 
 			var state = s_nativeIconBadgeStates.GetValue(button, static button =>
 			{
-				button.Loaded += s_onNativeIconButtonLoaded;
+				button.Loaded += OnNativeIconButtonLoaded;
 				return new NativeIconBadgeState();
 			});
 
@@ -268,14 +271,14 @@ namespace Microsoft.Maui.Controls
 
 		static void RemoveNativeIconBadge(AppBarButton button)
 		{
-			if (!s_nativeIconBadgeStates.Remove(button, out var state))
-				return;
-
-			button.Loaded -= s_onNativeIconButtonLoaded;
-
+			if (s_nativeIconBadgeStates.TryGetValue(button, out var state) &&
+				state.Host is not null)
+			{
 #pragma warning disable RS0030 // AppBarButton template Grid, not a MauiPanel
-			state.Host?.Children.Remove(state.Badge);
+				state.Host.Children.Remove(state.Badge);
 #pragma warning restore RS0030
+				state.Host = null;
+			}
 		}
 
 		private static AppBarButton? FindToolbarItemButton(CommandBar commandBar, ToolbarItem item)
@@ -342,6 +345,7 @@ namespace Microsoft.Maui.Controls
 			{
 				HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
 				VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top,
+				Margin = new Microsoft.UI.Xaml.Thickness(0, -4, -4, 0),
 			};
 
 			public WGrid? Host { get; set; }

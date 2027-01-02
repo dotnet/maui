@@ -1,4 +1,6 @@
-﻿using NUnit.Framework;
+﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue: https://github.com/dotnet/maui/issues/26798
+
+using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
 
@@ -18,7 +20,7 @@ public class Issue21708 : _IssuesUITest
 		App.ScrollDown("CollectionView");
 		Assert.That(App.FindElement("Label").GetText(), Is.GreaterThan("0"));
 		App.Tap("Empty");
-		// The offset label is updated by the asynchronous Scrolled event after the items are cleared.
-		Assert.That(App.WaitForTextEqualToElement("Label", "0"), Is.True);
+		Assert.That(App.FindElement("Label").GetText(), Is.EqualTo("0"));
 	}
 }
+#endif

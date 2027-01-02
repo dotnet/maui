@@ -97,7 +97,6 @@ namespace Microsoft.Maui.Handlers
 				SoundEffectsEnabled = false
 			};
 
-			platformCheckBox.SoundEffectsEnabled = false;
 			platformCheckBox.SetClipToOutline(true);
 			return platformCheckBox;
 		}

@@ -97,8 +97,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal static void SetLineBreakMode(this UILabel platformLabel, Label label)
 		{
-			var previousLines = platformLabel.Lines;
-			var previousLineBreakMode = platformLabel.LineBreakMode;
 			int maxLines = label.MaxLines;
 
 			if (maxLines < 0)
@@ -135,13 +133,6 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			platformLabel.Lines = maxLines;
-
-			if (platformLabel is MauiLabel mauiLabel && !label.HasFormattedTextSpans &&
-				mauiLabel.LineHeightMultiple > 1 &&
-				(previousLines != platformLabel.Lines || previousLineBreakMode != platformLabel.LineBreakMode))
-			{
-				mauiLabel.UpdateLineHeightBaselineOffset(label.LineHeight);
-			}
 		}
 	}
 }

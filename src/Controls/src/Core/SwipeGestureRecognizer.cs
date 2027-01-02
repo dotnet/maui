@@ -66,9 +66,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool ISwipeGestureController.DetectSwipe(View sender, SwipeDirection direction)
-			=> DetectSwipe(sender, direction, _totalX, _totalY);
-
-		internal bool DetectSwipe(View sender, SwipeDirection direction, double totalX, double totalY)
 		{
 			var detected = false;
 			var threshold = Threshold;
@@ -77,7 +74,7 @@ namespace Microsoft.Maui.Controls
 
 			if (direction.IsLeft())
 			{
-				if (totalX < -threshold)
+				if (_totalX < -threshold)
 				{
 					detected = true;
 					detectedDirection |= SwipeDirection.Left;
@@ -86,7 +83,7 @@ namespace Microsoft.Maui.Controls
 
 			if (direction.IsRight())
 			{
-				if (totalX > threshold)
+				if (_totalX > threshold)
 				{
 					detected = true;
 					detectedDirection |= SwipeDirection.Right;
@@ -95,7 +92,7 @@ namespace Microsoft.Maui.Controls
 
 			if (direction.IsDown())
 			{
-				if (totalY > threshold)
+				if (_totalY > threshold)
 				{
 					detected = true;
 					detectedDirection |= SwipeDirection.Down;
@@ -104,7 +101,7 @@ namespace Microsoft.Maui.Controls
 
 			if (direction.IsUp())
 			{
-				if (totalY < -threshold)
+				if (_totalY < -threshold)
 				{
 					detected = true;
 					detectedDirection |= SwipeDirection.Up;

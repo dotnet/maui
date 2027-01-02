@@ -10,7 +10,7 @@ namespace Microsoft.Maui.ApplicationModel
 
 		static void PlatformBeginInvokeOnMainThread(Action action)
 		{
-			NSRunLoop.Main.BeginInvokeOnMainThread(action);
+			NSRunLoop.Main.BeginInvokeOnMainThread(action.Invoke);
 		}
 
 		internal static T InvokeOnMainThread<T>(Func<T> factory)

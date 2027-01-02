@@ -8,7 +8,6 @@ parameters:
     condition: succeeded()
     continueOnError: true
     retryCountOnTaskFailure: 0
-    timeoutInMinutes: 0
     envVariables: []
 
 steps:
@@ -77,7 +76,6 @@ steps:
     displayName: ${{ parameters.displayName }}
     condition: ${{ parameters.condition }}
     retryCountOnTaskFailure: ${{ parameters.retryCountOnTaskFailure }}
-    timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
     env:
         ${{ each envVariable in parameters.envVariables }}:
             ${{ envVariable.key }}: ${{ envVariable.value }}

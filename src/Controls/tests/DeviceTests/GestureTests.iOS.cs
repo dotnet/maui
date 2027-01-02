@@ -10,18 +10,13 @@ using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
-using Microsoft.Maui.Platform;
 using Microsoft.Maui.TestUtils.DeviceTests.Runners;
 using UIKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
-	[CollectionDefinition(nameof(GestureTests), DisableParallelization = true)]
-	public class GestureTestsCollection { }
-
 	[Category(TestCategory.Gesture)]
-	[Collection(nameof(GestureTests))]
 	public class GestureTests : ControlsHandlerTestBase
 	{
 		[Fact]
@@ -82,47 +77,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 #if MACCATALYST
-		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task RetainedSecondaryTapDoesNotKeepDisconnectedEntryAlive(bool removeBeforeDisconnect, bool switchToPrimary)
-		{
-			var tap = new TapGestureRecognizer { Buttons = ButtonsMask.Secondary, NumberOfTapsRequired = 3 };
-			var entry = await InvokeOnMainThreadAsync(() => DisconnectSecondaryTapEntry(tap, removeBeforeDisconnect, switchToPrimary));
-
-			await AssertionExtensions.WaitForGC(entry);
-			GC.KeepAlive(tap);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		WeakReference DisconnectSecondaryTapEntry(TapGestureRecognizer tap, bool removeBeforeDisconnect, bool switchToPrimary)
-		{
-			var entry = new Entry { IsReadOnly = true, BindingContext = new object() };
-			entry.GestureRecognizers.Add(tap);
-			var handler = CreateHandler<EntryHandler>(entry);
-			Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
-			entry.GestureRecognizers.Add(new SwipeGestureRecognizer());
-
-			if (switchToPrimary)
-			{
-				tap.Buttons = ButtonsMask.Primary;
-				Assert.Empty(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
-				Assert.Contains((handler.PlatformView.GestureRecognizers ?? []).OfType<UITapGestureRecognizer>(),
-					recognizer => recognizer.NumberOfTapsRequired == 3);
-			}
-
-			if (removeBeforeDisconnect)
-				Assert.True(entry.GestureRecognizers.Remove(tap));
-
-			((IElementHandler)handler).DisconnectHandler();
-
-			if (!removeBeforeDisconnect)
-				Assert.True(entry.GestureRecognizers.Remove(tap));
-
-			return new WeakReference(entry);
-		}
-
 		[Fact(
 #if MACCATALYST
 			Skip = "Fails on Mac Catalyst, fixme"
@@ -218,97 +172,5 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal((nuint)updatedTaps, GetNativeTapGestureRecognizer().NumberOfTapsRequired);
 			});
 		}
-
-		[Fact]
-		public async Task HandlerWithoutGesturesDoesNotReadInteractions()
-		{
-			var view = new CountingElement();
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<CountingHandler>(view);
-				var platformView = (CountingPlatformView)handler.PlatformView;
-
-				Assert.Equal(0, platformView.Reads);
-
-				view.GestureRecognizers.Add(new TapGestureRecognizer());
-
-				Assert.Equal(0, platformView.Reads);
-
-				((IElementHandler)handler).DisconnectHandler();
-			});
-		}
-
-		[Fact]
-		public async Task DragInteractionIsRecreatedAfterNativeRemoval()
-		{
-			var label = new Label();
-			label.GestureRecognizers.Add(new DragGestureRecognizer());
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<LabelHandler>(label);
-				var platformView = handler.PlatformView;
-
-				platformView.RemoveInteraction(Assert.Single(platformView.Interactions.OfType<UIDragInteraction>()));
-
-				label.GestureRecognizers.Add(new TapGestureRecognizer());
-
-				Assert.Single(platformView.Interactions.OfType<UIDragInteraction>());
-			});
-		}
-
-		class CountingElement : View
-		{
-		}
-
-		class CountingPlatformView : UIView
-		{
-			public int Reads { get; private set; }
-
-			public override IUIInteraction[] Interactions
-			{
-				get
-				{
-					Reads++;
-					return base.Interactions;
-				}
-			}
-		}
-
-		class CountingHandler : ViewHandler<CountingElement, CountingPlatformView>
-		{
-			public CountingHandler() : base(ViewMapper)
-			{
-			}
-
-			protected override CountingPlatformView CreatePlatformView() => new CountingPlatformView();
-		}
-
-#if MACCATALYST
-		[Fact]
-		public async Task SecondaryTapInteractionIsRecreatedAfterNativeRemoval()
-		{
-			var label = new Label();
-			var tap = new TapGestureRecognizer() { Buttons = ButtonsMask.Secondary };
-			label.GestureRecognizers.Add(tap);
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler<LabelHandler>(label);
-				var first = Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
-
-				handler.PlatformView.RemoveInteraction((IUIInteraction)first);
-				label.GestureRecognizers.Add(new TapGestureRecognizer());
-
-				var recreated = Assert.Single(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
-				Assert.NotSame(first, recreated);
-
-				tap.Buttons = ButtonsMask.Primary;
-
-				Assert.Empty(handler.PlatformView.Interactions.OfType<GesturePlatformManager.FakeRightClickContextMenuInteraction>());
-			});
-		}
-#endif
 	}
 }

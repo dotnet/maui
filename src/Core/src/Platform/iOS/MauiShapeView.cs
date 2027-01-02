@@ -8,8 +8,6 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiShapeView : PlatformGraphicsView, IUIViewLifeCycleEvents
 	{
-		internal Graphics.RectF? RenderingBounds => (Drawable as Graphics.ShapeDrawable)?.RenderingBounds;
-
 		public MauiShapeView()
 		{
 			BackgroundColor = UIColor.Clear;

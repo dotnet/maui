@@ -43,9 +43,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						android.OnCreate((a, b) =>
 						{
-							// Tests may launch helper activities; keep the live host activity as the default context.
-							if (DefaultContext is not global::Android.App.Activity { IsFinishing: false, IsDestroyed: false })
-								DefaultContext = a;
+							DefaultContext = a;
 						});
 					});
 #elif WINDOWS

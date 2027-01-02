@@ -21,6 +21,7 @@ internal class Issue29588 : _IssuesUITest
 		{
 			App.ScrollDown("29588CollectionView", ScrollStrategy.Gesture, 0.8, 500);
 		}
-		Assert.That(App.WaitForTextEqualToElement("29588ThresholdLabel", "Threshold reached"), Is.True);
+		App.WaitForElement("29588ThresholdLabel");
+		Assert.That(App.FindElement("29588ThresholdLabel").GetText(), Is.EqualTo("Threshold reached"));
 	}
 }

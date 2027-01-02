@@ -25,34 +25,6 @@ namespace Microsoft.Maui
 {
 	public static partial class ViewExtensions
 	{
-		[ThreadStatic]
-		static HandlerDisconnectTraversal? _disconnectTraversal;
-
-		internal static HandlerDisconnectTraversal? GetDisconnectTraversal(IElementHandler handler, IElement view) =>
-			_disconnectTraversal is { } traversal &&
-			ReferenceEquals(traversal.CurrentHandler, handler) &&
-			ReferenceEquals(traversal.CurrentView, view) ? traversal : null;
-
-		internal sealed class HandlerDisconnectTraversal(List<IView> views)
-		{
-			HashSet<IView>? _scheduledViews;
-
-			internal IView? CurrentView { get; set; }
-			internal IElementHandler? CurrentHandler { get; set; }
-
-			internal bool Contains(IView view) =>
-				(_scheduledViews ??= new(views, ViewReferenceComparer.Instance)).Contains(view);
-
-			sealed class ViewReferenceComparer : IEqualityComparer<IView>
-			{
-				internal static readonly ViewReferenceComparer Instance = new();
-
-				public bool Equals(IView? x, IView? y) => ReferenceEquals(x, y);
-
-				public int GetHashCode(IView obj) => RuntimeHelpers.GetHashCode(obj);
-			}
-		}
-
 		public static void DisconnectHandlers(this IView view)
 		{
 			// For our first go here
@@ -64,21 +36,9 @@ namespace Microsoft.Maui
 			List<IView> _flatList = new List<IView>();
 			BuildFlatList(view, _flatList);
 
-			var previousTraversal = _disconnectTraversal;
-			var traversal = new HandlerDisconnectTraversal(_flatList);
-			_disconnectTraversal = traversal;
-			try
+			foreach (var viewToDisconnect in _flatList)
 			{
-				foreach (var viewToDisconnect in _flatList)
-				{
-					traversal.CurrentView = viewToDisconnect;
-					traversal.CurrentHandler = viewToDisconnect.Handler;
-					traversal.CurrentHandler?.DisconnectHandler();
-				}
-			}
-			finally
-			{
-				_disconnectTraversal = previousTraversal;
+				viewToDisconnect.Handler?.DisconnectHandler();
 			}
 
 			// Non-IView IVisualTreeElement nodes (e.g. ShellItem/ShellSection) can't be added to
@@ -135,12 +95,6 @@ namespace Microsoft.Maui
 			if (!Screenshot.Default.IsCaptureSupported)
 				return Task.FromResult<IScreenshotResult?>(null);
 
-#if WINDOWS
-			// RenderTargetBitmap cannot capture the WebView2 surface inside its wrapper.
-			// Pass the initialized control to the WebView2 capture path in Essentials.
-			if (platformView is Platform.WrapperView { Child: Microsoft.UI.Xaml.Controls.WebView2 { CoreWebView2: not null } webView })
-				return CaptureAsync(webView);
-#endif
 			return CaptureAsync(platformView);
 #else
 			// Prefer the container view (clip/shadow/border) like the #if PLATFORM path's

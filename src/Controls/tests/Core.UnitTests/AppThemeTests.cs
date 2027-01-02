@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
@@ -28,45 +27,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			base.Dispose(disposing);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void SearchBarThemeColorsRefreshOncePerChange(bool customColors)
-		{
-			var searchBar = new SearchBar();
-			if (customColors)
-			{
-				searchBar.TextColor = Colors.Red;
-				searchBar.PlaceholderColor = Colors.Green;
-				searchBar.CancelButtonColor = Colors.Blue;
-			}
-
-			var updates = new System.Collections.Generic.List<string>();
-			searchBar.PropertyChanged += (_, args) =>
-			{
-				if (args.PropertyName == nameof(SearchBar.TextColor) ||
-					args.PropertyName == nameof(SearchBar.PlaceholderColor) ||
-					args.PropertyName == nameof(SearchBar.CancelButtonColor))
-					updates.Add(args.PropertyName);
-			};
-
-			searchBar.Handler = new FontElementHandlerStub();
-			updates.Clear();
-			SetAppTheme(AppTheme.Dark);
-			Assert.Equal(new[] { nameof(SearchBar.CancelButtonColor), nameof(SearchBar.PlaceholderColor), nameof(SearchBar.TextColor) }, updates.OrderBy(name => name, StringComparer.Ordinal));
-
-			searchBar.Handler = null;
-			updates.Clear();
-			SetAppTheme(AppTheme.Light);
-			Assert.Empty(updates);
-
-			searchBar.Handler = new FontElementHandlerStub();
-			updates.Clear();
-			SetAppTheme(AppTheme.Dark);
-			Assert.Equal(new[] { nameof(SearchBar.CancelButtonColor), nameof(SearchBar.PlaceholderColor), nameof(SearchBar.TextColor) }, updates.OrderBy(name => name, StringComparer.Ordinal));
-			searchBar.Handler = null;
 		}
 
 		[Fact]

@@ -637,7 +637,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ResetGroupTracking(args);
 
 			// Queue up the updates to the UICollectionView
-			Update(c => c.InsertSections(CreateIndexSetFrom(startIndex, count)));
+			Update(() => _collectionView.InsertSections(CreateIndexSetFrom(startIndex, count)));
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)
@@ -684,7 +684,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupCount -= count;
 
 			// Queue up the updates to the UICollectionView
-			Update(c => c.DeleteSections(CreateIndexSetFrom(startIndex, count)));
+			Update(() => _collectionView.DeleteSections(CreateIndexSetFrom(startIndex, count)));
 		}
 
 		void Replace(NotifyCollectionChangedEventArgs args)
@@ -698,7 +698,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 
 				// We are replacing one set of items with a set of equal size; we can do a simple item range update
-				Update(c => c.ReloadSections(CreateIndexSetFrom(startIndex, newCount)));
+				Update(() => _collectionView.ReloadSections(CreateIndexSetFrom(startIndex, newCount)));
 				return;
 			}
 
@@ -716,14 +716,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count == 1)
 			{
 				// For a single item, we can use MoveSection and get the animation
-				Update(c => c.MoveSection(args.OldStartingIndex, args.NewStartingIndex));
+				Update(() => _collectionView.MoveSection(args.OldStartingIndex, args.NewStartingIndex));
 				return;
 			}
 
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count;
 
-			Update(c => c.ReloadSections(CreateIndexSetFrom(start, end)));
+			Update(() => _collectionView.ReloadSections(CreateIndexSetFrom(start, end)));
 		}
 
 		object GetGroupItems(int groupIndex)
@@ -832,10 +832,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| _collectionView.NumberOfSections() == 0;
 		}
 
-		void Update(Action<UICollectionView> update)
+		void Update(Action update)
 		{
-			var collectionView = _collectionView;
-			if (collectionView.Hidden)
+			if (_collectionView.Hidden)
 			{
 				return;
 			}
