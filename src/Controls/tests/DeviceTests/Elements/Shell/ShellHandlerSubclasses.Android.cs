@@ -1,6 +1,5 @@
-using System.Collections;
-using System.Linq;
-using System.Reflection;
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
@@ -54,89 +53,137 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
 		[Fact]
-		public async Task SwitchingShellItemsReplacesAppearanceObserver()
+		public Task AppearanceChangeAfterDrawerDisposalDoesNotThrow() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				SetupBuilder();
+				var page = new ContentPage();
+				var shell = new Shell { Items = { page } };
+				Assert.Same(shell, page.FindParentOfType<Shell>());
+				// Keep the drawer unattached and avoid the generic test helper's initial measurement.
+				var handler = new NativeShellHandler();
+				handler.SetMauiContext(MauiContext);
+				handler.SetVirtualView(shell);
+				var drawer = handler.PlatformView;
+
+				try
+				{
+					drawer.Dispose();
+					Assert.Equal(IntPtr.Zero, drawer.Handle);
+					Assert.Same(handler, shell.Handler);
+
+					((IShellController)shell).AppearanceChanged(page, false);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
+		public async Task AppearanceChangeWithDisposedTopTabsDoesNotThrow()
 		{
 			SetupBuilder();
 
-			var colors = new[] { Colors.Red, Colors.Green, Colors.Blue };
-			var pages = colors.Select((_, index) => new ContentPage { Title = $"Page {index}" }).ToArray();
-			var items = pages.Select(page => new TabBar
+			var firstPage = new ContentPage { Title = "First" };
+			var section = new ShellSection
 			{
 				Items =
 				{
-					new ShellSection { Items = { new ShellContent { Content = page } } },
-					new ShellSection { Items = { new ShellContent { Content = new ContentPage() } } }
+					new ShellContent { Title = "First", Content = firstPage },
+					new ShellContent { Title = "Second", Content = new ContentPage { Title = "Second" } }
 				}
-			}).ToArray();
+			};
 			var shell = await CreateShellAsync(shell =>
 			{
-				for (int i = 0; i < items.Length; i++)
-				{
-					Shell.SetTabBarBackgroundColor(items[i], colors[i]);
-					shell.Items.Add(items[i]);
-				}
-				shell.CurrentItem = items[0];
+				// A non-null appearance routes through SetAppearance, matching the theme-change crash.
+				Shell.SetTitleColor(shell, Colors.Red);
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
 			});
 
-			await CreateHandlerAndAddToWindow(shell, async () =>
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
 			{
-				await OnLoadedAsync(pages[0]);
-				var itemHandler = Assert.IsType<ShellItemHandler>(items[0].Handler);
+				await AssertEventually(() => section.Handler is ShellSectionHandler { ContentTabLayout: not null });
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var tabLayoutField = typeof(ShellSectionHandler).GetField("_contentTabLayout",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				Assert.NotNull(tabLayoutField);
+				var liveTabLayout = sectionHandler.ContentTabLayout;
 
-				for (int walk = 0; walk < 3; walk++)
+				// Dispose a stand-in rather than the attached TabLayout so handler cleanup still sees a live view.
+				var staleTabLayout = new Google.Android.Material.Tabs.TabLayout(liveTabLayout.Context);
+				staleTabLayout.Dispose();
+				Assert.Equal(IntPtr.Zero, staleTabLayout.Handle);
+
+				tabLayoutField.SetValue(sectionHandler, staleTabLayout);
+				try
 				{
-					for (int i = 0; i < items.Length; i++)
-					{
-						shell.CurrentItem = items[i];
-						await OnLoadedAsync(pages[i]);
-
-						Assert.Same(itemHandler, items[i].Handler);
-						AssertSingleAppearanceObserver(shell, itemHandler, items[i]);
-						await AssertEventually(() => itemHandler._toolbar.Title == pages[i].Title);
-						var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-						Assert.Equal(colors[i].ToPlatform(), background.EndColor);
-					}
+					((IShellController)shell).AppearanceChanged(firstPage, false);
 				}
-
-				Shell.SetTabBarBackgroundColor(items[2], Colors.Purple);
-				var updatedBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
-				Assert.Equal(Colors.Purple.ToPlatform(), updatedBackground.EndColor);
-
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
+				finally
+				{
+					tabLayoutField.SetValue(sectionHandler, liveTabLayout);
+				}
 			});
 		}
 
 		[Fact]
-		public async Task RegisteringShellItemAppearanceObserverIsIdempotent()
+		public async Task ReattachingTopTabsPreservesShellBackgroundBrush()
 		{
+			if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || OperatingSystem.IsAndroidVersionAtLeast(35))
+				return;
+
 			SetupBuilder();
 
-			var page = new ContentPage();
-			var shell = await CreateShellAsync(shell => shell.Items.Add(page));
-			await CreateHandlerAndAddToWindow(shell, async () =>
+			var firstContent = new ShellContent { Content = new ContentPage { Title = "First" } };
+			var secondContent = new ShellContent { Content = new ContentPage { Title = "Second" } };
+			var section = new ShellSection { Items = { firstContent, secondContent } };
+			var shell = await CreateShellAsync(shell =>
 			{
-				await OnLoadedAsync(page);
-				var item = shell.CurrentItem;
-				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
-
-				itemHandler.RegisterAppearanceObserver();
-				itemHandler.RegisterAppearanceObserver();
-
-				AssertSingleAppearanceObserver(shell, itemHandler, item);
-				((IElementHandler)itemHandler).DisconnectHandler();
-				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
+				shell.CurrentItem = new FlyoutItem { Items = { section } };
 			});
-		}
 
-		static void AssertSingleAppearanceObserver(Shell shell, ShellItemHandler handler, ShellItem pivot)
-		{
-			var field = typeof(Shell).GetField("_appearanceObservers", BindingFlags.Instance | BindingFlags.NonPublic);
-			Assert.NotNull(field);
-			var registrations = Assert.IsAssignableFrom<IList>(field.GetValue(shell));
-			var registration = Assert.Single(registrations.Cast<object>().Where(registration =>
-				ReferenceEquals(registration.GetType().GetField("Observer").GetValue(registration), handler)));
-			Assert.Same(pivot, registration.GetType().GetField("Pivot").GetValue(registration));
+			await CreateHandlerAndAddToWindow<IWindowHandler>(shell, async handler =>
+			{
+				var window = handler.PlatformView.Window;
+				Assert.NotNull(window);
+				await AssertEventually(() => section.Handler is ShellSectionHandler { ContentTabLayout: { IsShown: true } });
+				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var toolbar = GetPlatformToolbar(handler);
+				Assert.NotNull(toolbar);
+				var appBar = toolbar.Parent.GetParentOfType<AppBarLayout>();
+				Assert.NotNull(appBar);
+
+				var blue = Colors.Blue.ToPlatform().ToArgb();
+				int? AppBarColor() => ViewCompat.GetBackgroundTintList(appBar)?.DefaultColor
+					?? (appBar.Background as MaterialShapeDrawable)?.FillColor?.DefaultColor;
+
+#pragma warning disable CA1422 // Exercise the status bar API used by Android 14 and earlier.
+				var originalColor = window.StatusBarColor;
+				try
+				{
+					section.Items.Remove(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { Parent: null, IsAttachedToWindow: false });
+
+					Shell.SetBackgroundColor(shell, Colors.Orange);
+					Shell.SetBackground(shell, new SolidColorBrush(Colors.Blue));
+					await AssertEventually(() => toolbar.IsShown && toolbar.Height > 0 &&
+						AppBarColor() == blue && window.StatusBarColor == blue,
+						message: "The visible toolbar did not apply the Shell background brush.");
+
+					section.Items.Add(secondContent);
+					await AssertEventually(() => sectionHandler.ContentTabLayout is { IsShown: true, Height: > 0 });
+
+					Assert.Same(firstContent, section.CurrentItem);
+					Assert.Equal(blue, AppBarColor());
+					Assert.Equal(blue, window.StatusBarColor);
+				}
+				finally
+				{
+					window.SetStatusBarColor(new global::Android.Graphics.Color(originalColor));
+				}
+#pragma warning restore CA1422
+			});
 		}
 
 		[Fact]
@@ -491,7 +538,6 @@ namespace Microsoft.Maui.DeviceTests
 					// Override Shell with the new NativeShellHandler
 					handlers.AddHandler(typeof(Controls.Shell), typeof(StartupTrackingShellHandler));
 					handlers.AddHandler(typeof(ShellItem), typeof(ShellItemHandler));
-					handlers.AddHandler(typeof(MoreRowsTestTabBar), typeof(MoreRowsProbeItemHandler));
 					handlers.AddHandler(typeof(ShellSection), typeof(ShellSectionHandler));
 					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
 					handlers.AddHandler(typeof(Button), typeof(ButtonHandler));

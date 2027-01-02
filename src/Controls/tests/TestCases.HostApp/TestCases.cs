@@ -30,8 +30,7 @@ namespace Maui.Controls.Sample
 				Justification = "TestCaseScreen fields are not accessed via reflection in NativeAOT builds since reflection-based test discovery is disabled.")]
 			string _filter;
 
-			void CheckInternetAndLoadPage(
-				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+			Page CreatePageWithInternetCheck(Type type)
 			{
 				try
 				{
@@ -58,9 +57,7 @@ namespace Maui.Controls.Sample
 				}
 			}
 
-			Action ActivatePageAndNavigate(
-				IssueAttribute issueAttribute,
-				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+			Action ActivatePageAndNavigate(IssueAttribute issueAttribute, Type type)
 			{
 				Action navigationAction = null;
 

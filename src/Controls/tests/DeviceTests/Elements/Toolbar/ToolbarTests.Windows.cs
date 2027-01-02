@@ -22,19 +22,6 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Toolbar)]
 	public partial class ToolbarTests : ControlsHandlerTestBase
 	{
-		bool NativeToolbarGroupsMatch(IElementHandler handler, string firstTitle, string secondTitle, bool split)
-		{
-			var commands = GetPlatformToolbar(handler)?.CommandBar?.SecondaryCommands;
-			return split
-				? commands is [AppBarButton first, AppBarSeparator, AppBarButton second] &&
-					first.Label == firstTitle && second.Label == secondTitle
-				: commands is [AppBarButton firstAction, AppBarButton secondAction] &&
-					firstAction.Label == firstTitle && secondAction.Label == secondTitle;
-		}
-
-		object[] GetNativeOverflowIdentity(IElementHandler handler) =>
-			GetPlatformToolbar(handler).CommandBar.SecondaryCommands.Cast<object>().ToArray();
-
 		const string TestPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC";
 
 		[Theory]
@@ -359,6 +346,65 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformCommandBar.DefaultLabelPosition == CommandBarDefaultLabelPosition.Right);
 				return Task.CompletedTask;
 			});
+		}
+
+		[Theory(DisplayName = "Toolbar item image icon uses IconColor only when opted in")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ToolbarItemImageIconUsesIconColorOnlyWhenOptedIn(bool optIn)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, optIn);
+
+			try
+			{
+				SetupBuilder();
+				var page = new ContentPage()
+				{
+					ToolbarItems =
+					{
+						new ToolbarItem() { IconImageSource = "red.png" }
+					}
+				};
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+				{
+					var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+					if (!optIn)
+					{
+						Assert.Null(button.Icon);
+						Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+						return;
+					}
+
+					var icon = Assert.IsType<BitmapIcon>(button.Icon);
+					Assert.True(icon.ShowAsMonochrome);
+					Assert.Equal(Graphics.Colors.Blue.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
+
+					// Changing IconColor can rebuild the toolbar commands.
+					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: BitmapIcon updated } &&
+						updated.Foreground is UI.Xaml.Media.SolidColorBrush brush &&
+						brush.Color == Graphics.Colors.Red.ToWindowsColor(),
+						message: "The current toolbar command did not pick up the red tint.");
+
+					NavigationPage.SetIconColor(page, null);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: null, Content: UI.Xaml.Controls.Image },
+						message: "The current toolbar command did not restore the untinted image.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 		}
 
 		[Fact(DisplayName = "Toolbar Default Label Position With Images")]

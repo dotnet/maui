@@ -100,7 +100,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal static void MapIsEnabled(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
-			(handler.Controller as SelectableItemsViewController<ReorderableItemsView>)?.UpdateSelectionMode(nameof(IView.IsEnabled));
+			(handler.Controller as SelectableItemsViewController<ReorderableItemsView>)?.UpdateSelectionMode();
 
 			// Funnel through the base handler's IsEnabled mapping so UserInteractionEnabled
 			// stays correctly derived from both IsEnabled and InputTransparent.

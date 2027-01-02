@@ -18,9 +18,6 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateCharacterSpacing(this UILabel platformLabel, ITextStyle textStyle)
 		{
-			if (textStyle.CharacterSpacing == 0 && HasNoFormattingToRemove(platformLabel))
-				return;
-
 			var textAttr = platformLabel.AttributedText?.WithCharacterSpacing(textStyle.CharacterSpacing);
 
 			if (textAttr != null)
@@ -57,11 +54,6 @@ namespace Microsoft.Maui.Platform
 			platformLabel.VerticalAlignment = label.VerticalTextAlignment.ToPlatformVertical();
 		}
 
-		public static void UpdateIsTextSelectable(this MauiLabel platformLabel, ILabel label)
-		{
-			platformLabel.IsTextSelectable = label.IsTextSelectable;
-		}
-
 		public static void UpdatePadding(this MauiLabel platformLabel, ILabel label)
 		{
 			var previousInsets = platformLabel.TextInsets;
@@ -80,9 +72,6 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateTextDecorations(this UILabel platformLabel, ILabel label)
 		{
-			if (label.TextDecorations == TextDecorations.None && HasNoFormattingToRemove(platformLabel))
-				return;
-
 			var modAttrText = platformLabel.AttributedText?.WithDecorations(label.TextDecorations);
 
 			if (modAttrText != null)
@@ -91,9 +80,6 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateLineHeight(this UILabel platformLabel, ILabel label)
 		{
-			if (label.LineHeight < 0 && HasNoFormattingToRemove(platformLabel))
-				return;
-
 			var modAttrText = platformLabel.AttributedText?.WithLineHeight(label.LineHeight);
 
 			if (modAttrText is not null)
@@ -164,11 +150,6 @@ namespace Microsoft.Maui.Platform
 			var wrappedHeight = label.SizeThatFits(new CoreGraphics.CGSize(width, nfloat.MaxValue)).Height;
 			return wrappedHeight <= singleLineHeight + 1;
 		}
-
-		// Default formatting only has to remove attributes that attributed text set earlier left behind. Skipping it
-		// otherwise avoids building an attributed string from the plain text and replacing the text with a copy of it.
-		static bool HasNoFormattingToRemove(UILabel platformLabel) =>
-			platformLabel is MauiLabel { HasHadAttributedText: false };
 
 		internal static void UpdateTextHtml(this UILabel platformLabel, string text)
 		{

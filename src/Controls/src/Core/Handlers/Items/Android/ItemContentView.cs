@@ -9,14 +9,13 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
+	public class ItemContentView : ViewGroup, IConstrainedWidthLayoutHost
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
 		WeakReference _retrieveStaticSize;
 		int _previousPixelWidth = -1;
 		int _previousPixelHeight = -1;
-		EventHandler _measureInvalidatedHandler;
 
 		Action<Size> ReportMeasure
 		{
@@ -26,19 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
 
-		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
-
 		public ItemContentView(Context context) : base(context)
 		{
-		}
-
-		internal AView.IOnClickListener ClickListener { get; private set; }
-
-		/// <inheritdoc/>
-		public override void SetOnClickListener(AView.IOnClickListener listener)
-		{
-			base.SetOnClickListener(listener);
-			ClickListener = listener;
 		}
 
 		internal void ClickOn() => CallOnClick();
@@ -49,7 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal Func<Size?> RetrieveStaticSize
 		{
 			get => _retrieveStaticSize?.Target as Func<Size?>;
-			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
+			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
 		internal (AView Container, AView Platform) RealizeContent(View view, ItemsView itemsView, IElementHandler expectedOwner = null)
@@ -66,18 +54,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			platformView.RemoveFromParent();
 			AddView(platformView);
 
-			if (View is VisualElement visualElement)
-			{
-				visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= ElementMeasureInvalidated;
-			}
+			SetMeasureInvalidationSubscription(true);
+			return nativeContent;
 		}
 
 		internal void Recycle(View realizedView = null, (AView Container, AView Platform) nativeContent = default)
 		{
-			if (View is VisualElement visualElement)
-			{
-				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
-			}
+			SetMeasureInvalidationSubscription(false, realizedView);
 
 			var attachedView = nativeContent.Container ?? nativeContent.Platform ?? Content?.ContainerView ?? Content?.PlatformView;
 
@@ -89,7 +72,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			Content = null;
 			_pixelSize = null;
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
+			_reportMeasure = null;
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
 		}
@@ -107,7 +90,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, reportMeasure);
+			_reportMeasure = new WeakReference(reportMeasure);
 			_pixelSize = size;
 		}
 
@@ -145,8 +128,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			int pixelWidth = MeasureSpec.GetSize(widthMeasureSpec);
 			int pixelHeight = MeasureSpec.GetSize(heightMeasureSpec);
-			var widthMode = MeasureSpecExtensions.GetMode(widthMeasureSpec);
-			var heightMode = MeasureSpecExtensions.GetMode(heightMeasureSpec);
+			var widthMode = MeasureSpec.GetMode(widthMeasureSpec);
+			var heightMode = MeasureSpec.GetMode(heightMeasureSpec);
 
 			// This checks to see if a static size has been set already on the adapter
 			// The problem is that HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size) 
@@ -258,8 +241,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SetMeasuredDimension(pixelWidth, pixelHeight);
 		}
 
-		internal bool CanSkipMeasureInvalidation(VisualElement view) =>
-			ReferenceEquals(View, view) && !view.HasMeasureInvalidatedSubscribers(_measureInvalidatedHandler);
+		static double ConstrainGridMeasureWidth(IView view, double itemWidth)
+		{
+			// ComputeFrame caps the content width at MaximumWidth and places margins outside it.
+			// Do the same here so Grid allocates its star columns at the width it will actually arrange.
+			if (double.IsFinite(itemWidth) &&
+				view is IGridLayout { HorizontalLayoutAlignment: Primitives.LayoutAlignment.Fill } grid &&
+				!Dimension.IsExplicitSet(grid.Width))
+			{
+				double outerMaximumWidth = grid.MaximumWidth + grid.Margin.HorizontalThickness;
+				if (outerMaximumWidth < itemWidth)
+				{
+					return outerMaximumWidth;
+				}
+			}
+
+			return itemWidth;
+		}
 
 		void ElementMeasureInvalidated(object sender, EventArgs e)
 		{
@@ -269,7 +267,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (sender is VisualElement ve)
 			{
-				ve.MeasureInvalidated -= _measureInvalidatedHandler;
+				ve.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 		}
 

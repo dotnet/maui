@@ -47,10 +47,8 @@
         </DataTemplate>
 
         <DataTemplate x:Key="GroupHeaderTemplate" x:DataType="local:GroupTemplateContext">
-                <!-- DataContext is rebound to the group's header ItemTemplateContext, which the remaining bindings use. -->
                 <local:ItemContentControl
                         x:Name="ItemContentControl"
-                        x:DataType="local:ItemTemplateContext"
                         DataContext="{Binding HeaderItemTemplateContext}"
                         x:DataType="local:ItemTemplateContext"
                         MauiContext="{Binding MauiContext}"
