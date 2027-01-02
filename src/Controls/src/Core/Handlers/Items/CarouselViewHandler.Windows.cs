@@ -29,9 +29,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		LoopableCollectionView _loopableCollectionView;
 		(object Previous, object Rebuilt) _loopRebuiltSelection;
-		bool _needsLoopCentering;
 		bool _loopCenteringQueued;
-		Microsoft.UI.Dispatching.DispatcherQueueHandler _centerLoopAfterSourceReset;
+		global::Microsoft.UI.Dispatching.DispatcherQueueHandler _centerLoopAfterSourceReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -121,7 +120,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
 			_loopRebuiltSelection = default;
-			_needsLoopCentering = false;
+			_centerLoopAfterSourceReset = null;
+			_loopCenteringQueued = false;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -252,7 +252,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopRebuiltSelection = default;
-			_needsLoopCentering = false;
+			_centerLoopAfterSourceReset = null;
+			_loopCenteringQueued = false;
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
 			if (Element is CarouselView cv && cv.Loop)
@@ -502,10 +503,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!ItemsView.Loop && list.ItemTemplate is null && ItemsView.ItemTemplate is not null)
 				list.ItemTemplate = CarouselItemsViewTemplate;
 
-			if (source is null || CollectionViewSource is null || position < 0 || position >= source.RealCount)
+			if (source is null || CollectionViewSource is null)
 				return;
 
-			var item = GetItem(position);
+			var item = position >= 0 && position < source.RealCount ? GetItem(position) : null;
 			if (item is ItemTemplateContext { Item: { } rebuiltItem }
 				&& !ReferenceEquals(rebuiltItem, currentItem)
 				&& rebuiltItem.GetType().IsValueType
@@ -524,10 +525,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (source.IsLoopingEnabled)
 			{
-				_needsLoopCentering = true;
+				_centerLoopAfterSourceReset = () => CenterLoopAfterSourceReset(source, carousel);
 				QueueLoopCentering();
 				return;
 			}
+
+			if (item is null)
+				return;
 
 			// Restore after any first-item scroll queued by the native source reset.
 			if (!list.DispatcherQueue.TryEnqueue(() => RestorePosition()))
@@ -553,34 +557,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void QueueLoopCentering()
 		{
-			if (!_needsLoopCentering || _loopCenteringQueued)
+			if (_centerLoopAfterSourceReset is not { } center || _loopCenteringQueued)
 				return;
 
 			_loopCenteringQueued = true;
-			_centerLoopAfterSourceReset ??= CenterLoopAfterSourceReset;
-			if (!ListViewBase.DispatcherQueue.TryEnqueue(_centerLoopAfterSourceReset))
-				CenterLoopAfterSourceReset();
+			if (!ListViewBase.DispatcherQueue.TryEnqueue(center))
+				center();
 		}
 
-		void CenterLoopAfterSourceReset()
+		void CenterLoopAfterSourceReset(LoopableCollectionView source, CarouselView carousel)
 		{
+			if (!ReferenceEquals(source, _loopableCollectionView)
+				|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+				return;
+
 			_loopCenteringQueued = false;
-			if (!_needsLoopCentering
-				|| ((IElementHandler)this).VirtualView is not CarouselView carousel
-				|| _loopableCollectionView is not { IsLoopingEnabled: true, RealCount: > 0 } source
-				|| CollectionViewSource is null)
+			if (CollectionViewSource is null)
+			{
+				_centerLoopAfterSourceReset = null;
+				return;
+			}
+
+			var count = source.RealCount;
+			if (count == 0)
 				return;
 
 			// Selection may have changed after the toggle but before the dispatcher runs.
-			var position = carousel.CurrentItem is { } currentItem ? GetItemPositionInCarousel(currentItem) : -1;
+			var position = carousel.Position;
+			if (carousel.CurrentItem is { } currentItem
+				&& (position < 0 || position >= count
+					|| source[position] is not ItemTemplateContext context
+					|| !ReferenceEquals(context.Item, currentItem)))
+			{
+				var currentItemPosition = GetItemPositionInCarousel(currentItem);
+				if (currentItemPosition >= 0)
+					position = currentItemPosition;
+			}
 			_loopRebuiltSelection = default;
-			if (position < 0)
-				position = carousel.Position;
 
-			if (position < 0 || position >= source.RealCount)
+			if (position < 0 || position >= count)
 				return;
 
-			_needsLoopCentering = false;
+			_centerLoopAfterSourceReset = null;
 			var previousCenterMode = source.CenterMode;
 			try
 			{
@@ -805,6 +823,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (_centerLoopAfterSourceReset is not null)
+			{
+				QueueLoopCentering();
+				return;
+			}
+
 			// Disable animation during collection changes to prevent cascading scroll events
 			var animate = ItemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate;
 			ItemsView.ScrollTo(currentItemPosition, position: ScrollToPosition.Center, animate: animate);
@@ -824,6 +848,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			SetCarouselViewCurrentItem(carouselPosition);
+			QueueLoopCentering();
 		}
 
 		WSnapPointsType GetWindowsSnapPointsType(SnapPointsType snapPointsType)
@@ -964,7 +989,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void SetPositionFromScroll(int physicalPosition)
 		{
-			if (physicalPosition == -1 || _loopCenteringQueued && _needsLoopCentering)
+			// Don't promote the native reset scroll to a logical selection while centering is queued.
+			if (physicalPosition == -1 || _loopCenteringQueued)
 			{
 				return;
 			}
@@ -1529,6 +1555,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Reset flag after collection operations complete
 				_collectionItemsSource = previousCollectionItemsSource;
 				_isInternalPositionUpdate = wasInternalPositionUpdate;
+				// The first items may have arrived after Loop was enabled on an empty source.
+				QueueLoopCentering();
 			}
 		}
 
