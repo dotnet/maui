@@ -1,3 +1,4 @@
+using System.Linq;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -46,7 +47,9 @@ public partial class TestPage : ContentPage
 }
 """;
 
-		var (result, _) = RunGenerator(xaml, code);
-		Assert.Empty(result.Diagnostics);
+		var (result, generated) = RunGenerator(xaml, code);
+		Assert.False(result.Diagnostics.Any());
+
+		// Assert.AreEqual(expected, generated);
 	}
 }
