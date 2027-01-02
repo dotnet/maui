@@ -19,7 +19,7 @@ Infrastructure and documentation changes follow the branch where they apply.
 Agents should also read [AGENTS.md](/AGENTS.md).
 
 For .NET 11 fixes, review against `net11` comes first. After approval, a
-maintainer retargets the PR to the active versioned inflight lane and validates
+maintainer retargets the PR to the active `candidate/<band>-srN` lane and validates
 CI there before merging. Contributors and agents must not merge individual
 fixes directly into `net11` or initially target a staging lane. See the
 [release workflow](/docs/ReleaseBranchWorkflow.md) for that separate integration
@@ -53,11 +53,11 @@ Read and follow our [Pull Request template](/.github/PULL_REQUEST_TEMPLATE.md).
 ### Choosing a target branch
 
 Use the [initial-base table above](#choose-your-pr-base-before-starting).
-The active inflight branch advances with the canonical
+The active candidate branch advances with the canonical
 [release-state record](/eng/release-rollover.json), so do not copy an old SR
 number into a new PR. Retargeting and merging are manual maintainer actions,
 not bot actions. Approval against `net11` does not replace CI on the final
-inflight base.
+candidate base. There are no inflight lanes.
 
 The feature branch's SDK migration and internal release deployment are separate
 from creating these branch refs. The intended route is `main` for .NET 12 and

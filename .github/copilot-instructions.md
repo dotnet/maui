@@ -15,7 +15,7 @@ This document provides specific guidance for GitHub Copilot when working on the 
 | Older servicing or coordinated release/infrastructure/documentation work | The explicitly applicable branch |
 
 Start a new .NET 11 fix from `net11`, not next-major `main`. After approval,
-only a maintainer retargets it to the active inflight lane and merges it after
+only a maintainer retargets it to the active candidate lane and merges it after
 CI validates that final base. Agents must not retarget or merge individual
 fixes, and must not merge them directly into `net11`.
 
@@ -262,7 +262,7 @@ MAUI libraries must work in apps published with trimming or Native AOT. `IL2XXX`
 
 ### Branching
 - Follow the configured roles in `eng/release-rollover.json` and `docs/ReleaseBranchWorkflow.md`, not the highest retained `netN.0` name.
-- Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active versioned inflight branch and merges it directly there. Do not merge individual fixes directly into `net11`.
+- Open .NET 11 fix PRs against literal `net11` for review. After approval, a maintainer manually retargets the PR to the active candidate branch (`candidate/<band>-srN`) and merges it directly there; there are no inflight lanes. Do not merge individual fixes directly into `net11`.
 - Agents must not automatically retarget or merge fix PRs. Required CI validates the final inflight base.
 - `main` is the next-major feature/API branch for the configured .NET 12 transition. Historical servicing and explicitly coordinated release work retain their own targets.
 - `net11` receives selected contents through the separate candidate integration before a release cut.

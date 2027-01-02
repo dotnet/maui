@@ -2,7 +2,7 @@ name: Release tracking PRs
 
 on:
   schedule:
-    - cron: '20 * * * *'
+    - cron: '20 5 * * 1' # Weekly fallback (Monday 05:20 UTC); events normally trigger this workflow.
   workflow_dispatch:
   push:
     branches:

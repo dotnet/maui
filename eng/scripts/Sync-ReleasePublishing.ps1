@@ -570,8 +570,10 @@ try {
             $record.fixBranch -cne $roles.fixBranch -or $record.featureBranch -cne $roles.featureBranch) {
             throw 'Publishing receipt disagrees with the trusted release train.'
         }
+        $legacyInflight = @{}
+        if ('inflightSha' -in $record.plan.PSObject.Properties.Name) { $legacyInflight.Inflight = $record.plan.inflightSha }
         $verifiedPlan = New-MauiReleaseNextLanePlan -RepositoryPath $RepositoryPath -ReleaseBand $roles.releaseBand `
-            -Sr $sr -Merge $record.plan.mergeSha -Candidate $record.plan.candidateSha -Inflight $record.plan.inflightSha `
+            -Sr $sr -Merge $record.plan.mergeSha -Candidate $record.plan.candidateSha @legacyInflight `
             -SandboxPrefix $SandboxPrefix
         $verifiedRecord = [ordered]@{
             schemaVersion = 1; scope = $scope; releaseBand = $roles.releaseBand; sr = $sr

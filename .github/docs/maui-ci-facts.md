@@ -60,7 +60,7 @@ be deployed before assuming that branch creation activates the new CI routes.
 Do not treat the historical `net11.0` subscription target as the new branch.
 
 Individual .NET11 fix PRs initially target `net11` for review. After approval,
-a maintainer manually retargets the PR to the active versioned inflight branch
+a maintainer manually retargets the PR to the active candidate branch
 and merges it directly there; bots do not retarget or merge. Required CI must
 validate the final base. `net11` receives selected release contents through the
 separate candidate integration, not direct individual-fix merges. Milestone
@@ -147,7 +147,7 @@ Deploy the selection and branding changes to the internal mirrored source
 branches and verify signed artifacts/feed wiring before switching the canonical
 mode. Creating the public refs or passing the GitHub sandbox is not sufficient.
 The independent nightly-mirror job in **Prepare signed release publication**
-reconciles the state-selected candidate hourly and after canonical state changes
+reconciles the state-selected candidate weekly and after canonical state changes
 on trusted `main`. It reuses the existing Azure federation identity and keeps an
 internal ownership ref so later rebases cannot discard unrelated internal work.
 The mirrored candidate retains the existing 05:00 UTC official-build schedule;
