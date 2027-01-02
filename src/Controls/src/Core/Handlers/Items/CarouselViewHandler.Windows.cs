@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(object Previous, object Rebuilt) _loopRebuiltSelection;
 		bool _needsLoopCentering;
 		bool _loopCenteringQueued;
+		ScrollToRequestEventArgs _scrollAfterLoopReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -122,6 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopRebuiltSelection = default;
 			_needsLoopCentering = false;
 			_loopCenteringQueued = false;
+			_scrollAfterLoopReset = null;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -378,7 +380,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			handler.UpdateCurrentItem();
 		}
 
-		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
+		protected override Task ScrollTo(ScrollToRequestEventArgs args)
+		{
+			if (_needsLoopCentering && !_centerLoopedCollectionCurrentItemOverride
+				&& CollectionViewSource is not null
+				&& _loopableCollectionView is { IsLoopingEnabled: true, RealCount: > 0 } source
+				&& CanScrollAfterLoopReset(args, source))
+			{
+				_scrollAfterLoopReset = args;
+				QueueLoopCentering();
+				return Task.CompletedTask;
+			}
+
+			return ScrollTo(args, _centerLoopedCollectionCurrentItemOverride ? _loopableCollectionView : null);
+		}
+
+		async Task ScrollTo(ScrollToRequestEventArgs args, LoopableCollectionView loopableCollectionView)
 		{
 			if (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition)
 				ClearCollectionScrollTarget();
@@ -386,9 +403,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_centerRequestVersion++;
 			var userScrollVersion = _userScrollVersion;
 			var collectionChangeVersion = _collectionChangeVersion;
-			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
-				? _loopableCollectionView
-				: null;
 			var previousCenterMode = loopableCollectionView?.CenterMode ?? false;
 
 			if (args.IsAnimated && args.Mode == ScrollToMode.Position)
@@ -434,6 +448,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_gotoPosition == args.Index)
 					_gotoPosition = -1;
 			}
+		}
+
+		static bool CanScrollAfterLoopReset(ScrollToRequestEventArgs args, LoopableCollectionView source)
+		{
+			if (args.Mode == ScrollToMode.Position)
+				return args.Index >= 0 && args.Index < source.Count;
+
+			for (int index = 0, count = source.RealCount; index < count; index++)
+			{
+				if (source[index] is ItemTemplateContext context && Equals(context.Item, args.Item))
+					return true;
+			}
+
+			return false;
 		}
 
 		bool ShouldKeepAnimatedScrollTarget(ScrollToRequestEventArgs args) =>
@@ -529,7 +557,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			UpdateScrollBarVisibilityForLoop();
 			if (!carousel.Loop)
+			{
 				_needsLoopCentering = false;
+				_scrollAfterLoopReset = null;
+			}
 
 			UpdateItemsSource();
 
@@ -626,19 +657,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				CenterLoopAfterSourceReset(source, carousel);
 		}
 
-		void CenterLoopAfterSourceReset(LoopableCollectionView source, CarouselView carousel)
+		async void CenterLoopAfterSourceReset(LoopableCollectionView source, CarouselView carousel)
 		{
 			if (!ReferenceEquals(source, _loopableCollectionView)
 				|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
 				return;
 
 			_loopCenteringQueued = false;
+			var scrollRequest = _scrollAfterLoopReset;
+			_scrollAfterLoopReset = null;
 			if (!_needsLoopCentering || CollectionViewSource is null)
 				return;
 
 			var count = source.RealCount;
 			if (count == 0)
 				return;
+
+			// Replay the newer request in the middle cycle, retaining its alignment and animation.
+			if (scrollRequest is not null && CanScrollAfterLoopReset(scrollRequest, source))
+			{
+				_needsLoopCentering = false;
+				InitialPositionSet = true;
+				await ScrollTo(scrollRequest, source);
+				return;
+			}
 
 			// Selection may have changed after the toggle but before the dispatcher runs.
 			var position = carousel.Position;
@@ -881,6 +923,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_needsLoopCentering)
 			{
+				_scrollAfterLoopReset = null;
 				QueueLoopCentering();
 				return;
 			}
@@ -902,6 +945,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (carouselPosition < 0 || carouselPosition >= ItemCount)
 				return;
+
+			if (_needsLoopCentering && !_isInternalPositionUpdate && _positionUpdateFromScroll != carouselPosition)
+				_scrollAfterLoopReset = null;
 
 			SetCarouselViewCurrentItem(carouselPosition);
 			QueueLoopCentering();

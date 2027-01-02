@@ -582,6 +582,37 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task EnablingLoopThenScrollingUsesRequestedItemInRepeatedCycle(bool scrollByItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				if (scrollByItem)
+					carouselView.ScrollTo(items[2], animate: false);
+				else
+					carouselView.ScrollTo(2, animate: false);
+
+				await AssertEventually(
+					() => !carouselView.IsScrolling
+						&& carouselView.Position == 2
+						&& GetCenteredPhysicalPosition(handler, scrollViewer, 2) >= items.Length,
+					timeout: 3000,
+					message: "The explicit scroll did not reach the requested item in a repeated cycle.");
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task DisablingLoopPreservesNonFirstValueTypeItem(bool prependItem)
 		{
 			SetupBuilder();
