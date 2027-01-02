@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,8 +14,9 @@ using Microsoft.Maui.DeviceTests.TestCases;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
-using System.IO;
+using Microsoft.Maui.Storage;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
 using Xunit.Sdk;
 
@@ -382,6 +385,117 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(platformCommandBar.DefaultLabelPosition == CommandBarDefaultLabelPosition.Right);
 				return Task.CompletedTask;
 			});
+		}
+
+		[Theory(DisplayName = "Toolbar item image icon uses IconColor only when opted in")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ToolbarItemImageIconUsesIconColorOnlyWhenOptedIn(bool optIn)
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			AppContext.SetSwitch(switchName, optIn);
+
+			try
+			{
+				SetupBuilder();
+				var page = new ContentPage()
+				{
+					ToolbarItems =
+					{
+						new ToolbarItem() { IconImageSource = "challenges/red.png" }
+					}
+				};
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
+				{
+					var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+
+					if (!optIn)
+					{
+						Assert.Null(button.Icon);
+						Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+						return;
+					}
+
+					var icon = Assert.IsType<BitmapIcon>(button.Icon);
+					Assert.True(icon.ShowAsMonochrome);
+					var blue = Graphics.Colors.Blue.ToWindowsColor();
+					Assert.Equal(blue, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(icon.Foreground).Color);
+					var bitmap = new RenderTargetBitmap();
+					await AssertHelpers.AssertEventually(async () =>
+					{
+						if (icon.ActualWidth == 0 || icon.ActualHeight == 0 || icon.XamlRoot is null)
+							return false;
+
+						await bitmap.RenderAsync(icon);
+						var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+						for (int i = 0; i < pixels.Length; i += 4)
+						{
+							if (pixels[i] == blue.B && pixels[i + 1] == blue.G &&
+								pixels[i + 2] == blue.R && pixels[i + 3] == blue.A)
+								return true;
+						}
+
+						return false;
+					}, timeout: 5000, message: "The package image did not render in the toolbar icon color.");
+
+					// Changing IconColor can rebuild the toolbar commands.
+					NavigationPage.SetIconColor(page, Graphics.Colors.Red);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: BitmapIcon updated } &&
+						updated.Foreground is UI.Xaml.Media.SolidColorBrush brush &&
+						brush.Color == Graphics.Colors.Red.ToWindowsColor(),
+						message: "The current toolbar command did not pick up the red tint.");
+
+					NavigationPage.SetIconColor(page, null);
+					await AssertionExtensions.AssertEventually(() => commandBar.PrimaryCommands.Count == 1 &&
+						commandBar.PrimaryCommands[0] is AppBarButton { Icon: null, Content: UI.Xaml.Controls.Image },
+						message: "The current toolbar command did not restore the untinted image.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
+		[Fact(DisplayName = "Rooted toolbar item image loads with icon tint enabled")]
+		public async Task RootedToolbarItemImageLoadsWithIconTintEnabled()
+		{
+			const string switchName = "Microsoft.Maui.Controls.Windows.TintToolbarItemIcons";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.png");
+			AppContext.SetSwitch(switchName, true);
+
+			try
+			{
+				await File.WriteAllBytesAsync(path, Convert.FromBase64String(TestPng));
+				SetupBuilder();
+				var page = new ContentPage();
+				page.ToolbarItems.Add(new ToolbarItem { IconImageSource = path });
+				NavigationPage.SetIconColor(page, Graphics.Colors.Blue);
+				var navPage = new NavigationPage(page);
+
+				await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+				{
+					var toolbar = (Toolbar)((IToolbarElement)navPage.Window).Toolbar;
+					var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+					var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
+					var image = Assert.IsType<UI.Xaml.Controls.Image>(button.Content);
+					await AssertHelpers.AssertEventually(() => image.Source is BitmapImage { PixelWidth: 1 }, timeout: 5000,
+						message: "The rooted toolbar image did not decode from disk.");
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+				File.Delete(path);
+			}
 		}
 
 		[Fact(DisplayName = "Toolbar Default Label Position With Images")]

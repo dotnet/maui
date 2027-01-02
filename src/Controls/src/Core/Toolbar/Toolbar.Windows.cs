@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Platform;
@@ -137,7 +138,20 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (source is FontImageSource fontSource &&
+			if (TintToolbarItemIcons &&
+				IconColor is Color iconColor &&
+				source is IFileImageSource { File: { Length: > 0 } filename } &&
+				!Path.IsPathRooted(filename))
+			{
+				// Only package assets can use this URI-based mask; rooted files use the image loader.
+				button.Icon = new BitmapIcon
+				{
+					UriSource = FileImageSourceService.GetAppPackageUri(filename),
+					ShowAsMonochrome = true,
+					Foreground = iconColor.ToPlatform()
+				};
+			}
+			else if (source is FontImageSource fontSource &&
 				fontSource.FontFamily is string fontFamily &&
 				MauiContext.Services.GetRequiredService<IFontRegistrar>().GetFont(fontFamily) is not null)
 			{
@@ -437,6 +451,24 @@ namespace Microsoft.Maui.Controls
 		public static void MapIconColor(IToolbarHandler arg1, Toolbar arg2)
 		{
 			arg1.PlatformView.UpdateIconColor(arg2);
+
+			if (TintToolbarItemIcons)
+				arg2.UpdateToolbarItemIcons();
+		}
+
+		static bool TintToolbarItemIcons =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.TintToolbarItemIcons", out var enabled) && enabled;
+
+		void UpdateToolbarItemIcons()
+		{
+			if (Handler?.PlatformView is not MauiToolbar { CommandBar: CommandBar commandBar })
+				return;
+
+			foreach (var item in ToolbarItems ?? Array.Empty<ToolbarItem>())
+			{
+				if (FindToolbarItemButton(commandBar, item) is AppBarButton button)
+					UpdateToolbarItemIcon(button, item, commandBar);
+			}
 		}
 
 		public static void MapIcon(ToolbarHandler arg1, Toolbar arg2)
