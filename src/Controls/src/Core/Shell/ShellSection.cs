@@ -313,13 +313,14 @@ namespace Microsoft.Maui.Controls
 
 			shellSection.Items.Add(shellContent);
 
-			shellSection.SetBinding(TitleProperty, static (BaseShellItem item) => item.Title, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(IconProperty, static (BaseShellItem item) => item.Icon, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(FlyoutIconProperty, static (BaseShellItem item) => item.FlyoutIcon, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(IsEnabledProperty, static (BaseShellItem item) => item.IsEnabled, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(BadgeTextProperty, static (BaseShellItem item) => item.BadgeText, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(BadgeColorProperty, static (BaseShellItem item) => item.BadgeColor, BindingMode.OneWay, source: shellContent);
-			shellSection.SetBinding(BadgeTextColorProperty, static (BaseShellItem item) => item.BadgeTextColor, BindingMode.OneWay, source: shellContent);
+			// Through CurrentItem, because an app can replace the ShellContent and keep the section
+			shellSection.SetBinding(TitleProperty, static (ShellSection section) => section.CurrentItem.Title, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(IconProperty, static (ShellSection section) => section.CurrentItem.Icon, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(FlyoutIconProperty, static (ShellSection section) => section.CurrentItem.FlyoutIcon, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(IsEnabledProperty, static (ShellSection section) => section.CurrentItem.IsEnabled, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(BadgeTextProperty, static (ShellSection section) => section.CurrentItem.BadgeText, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(BadgeColorProperty, static (ShellSection section) => section.CurrentItem.BadgeColor, BindingMode.OneWay, source: shellSection);
+			shellSection.SetBinding(BadgeTextColorProperty, static (ShellSection section) => section.CurrentItem.BadgeTextColor, BindingMode.OneWay, source: shellSection);
 
 			return shellSection;
 		}

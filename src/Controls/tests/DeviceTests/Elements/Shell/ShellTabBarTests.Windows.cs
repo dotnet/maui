@@ -1307,6 +1307,10 @@ namespace Microsoft.Maui.DeviceTests
 				implicitSection.BadgeColor = Colors.Green;
 				await AssertEventually(ShowsBadge, message: "The badge is not shown");
 
+				// The badge of the section wins over the one of its content
+				content.BadgeText = "3";
+				content.BadgeColor = Colors.Red;
+
 				// A tab switch fills all tabs again
 				tabBar.CurrentItem = implicitSection;
 				await AssertEventually(() => (navView.SelectedItem as NavigationViewItemViewModel)?.Data == content, message: "The tab was not selected");
@@ -1319,6 +1323,52 @@ namespace Microsoft.Maui.DeviceTests
 					navItem.InfoBadge is { Value: 2, Visibility: UI.Xaml.Visibility.Visible } &&
 					HasColor(navItem.InfoBadge.Background, Colors.Green);
 			});
+		}
+
+		[Theory(DisplayName = "TabBar Shows Values Of Replaced ShellContent")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarShowsValuesOfReplacedShellContent(bool isReplacedAtRuntime)
+		{
+			// https://github.com/dotnet/maui/pull/42891#discussion_r5121658645
+			SetupBuilder();
+
+			var original = new ShellContent() { Title = "Old", BadgeText = "1", Content = new ContentPage() };
+			var replacement = new ShellContent() { Title = "New", BadgeText = "2", Content = new ContentPage() };
+			var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() }, original } };
+			var implicitSection = tabBar.Items[1];
+
+			if (!isReplacedAtRuntime)
+				ReplaceContent();
+
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabBar));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+
+				if (isReplacedAtRuntime)
+				{
+					await AssertEventually(() => ShowsTab(original, "Old", 1), message: "The first tab is not shown");
+					ReplaceContent();
+
+					// A tab switch fills all tabs again
+					tabBar.CurrentItem = implicitSection;
+				}
+
+				await AssertEventually(() => ShowsTab(replacement, "New", 2), message: "The tab does not show the values of the new content");
+
+				bool ShowsTab(ShellContent content, string title, int badge) =>
+					navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, content)) is WNavigationViewItem navItem &&
+					Equals(navItem.Content, title) &&
+					navItem.InfoBadge?.Value == badge;
+			});
+
+			void ReplaceContent()
+			{
+				implicitSection.Items.Add(replacement);
+				implicitSection.Items.Remove(original);
+			}
 		}
 
 		[Theory(DisplayName = "TabBar Title Follows Runtime Changes")]
