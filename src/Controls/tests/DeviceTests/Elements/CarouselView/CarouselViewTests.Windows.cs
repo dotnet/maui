@@ -735,6 +735,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopDuringRemovalThenPrependingKeepsSelectedValue()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<int> { 10, 20, 30, 40 };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				carouselView.Position = 3;
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 3);
+				Assert.Equal(40, Assert.IsType<int>(carouselView.CurrentItem));
+
+				carouselView.CurrentItemChanged += (_, args) =>
+				{
+					if (args.CurrentItem is 30)
+						carouselView.Loop = true;
+				};
+
+				items.RemoveAt(3);
+				Assert.True(carouselView.Loop);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Equal(30, Assert.IsType<int>(carouselView.CurrentItem));
+				items.Insert(0, 5);
+
+				Assert.Equal(3, carouselView.Position);
+				Assert.Equal(30, Assert.IsType<int>(carouselView.CurrentItem));
+			});
+		}
+
+		[Fact]
 		public async Task DisablingLoopWhileEmptyRestoresTemplateForNewItems()
 		{
 			SetupBuilder();

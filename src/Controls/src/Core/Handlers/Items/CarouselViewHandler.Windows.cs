@@ -493,8 +493,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The underlying items are unchanged, but the rebuilt source has new wrappers and can rebox values.
 			var carousel = ItemsView;
-			var position = carousel.Position;
+			var originalPosition = carousel.Position;
+			var position = originalPosition;
 			var currentItem = carousel.CurrentItem;
+			if (_collectionItemsSource is not null && currentItem is not null)
+			{
+				// A collection notification can publish CurrentItem before committing its new Position.
+				var collectionPosition = GetItemPositionInCarousel(currentItem);
+				if (collectionPosition >= 0)
+					position = collectionPosition;
+			}
+
 			UpdateScrollBarVisibilityForLoop();
 			UpdateItemsSource();
 
@@ -512,7 +521,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& rebuiltItem.GetType().IsValueType
 				&& Equals(rebuiltItem, currentItem)
 				&& ReferenceEquals(((IElementHandler)this).VirtualView, carousel)
-				&& carousel.Position == position
+				&& (carousel.Position == originalPosition || carousel.Position == position)
 				&& ReferenceEquals(carousel.CurrentItem, currentItem))
 			{
 				void RefreshCurrentItem()
