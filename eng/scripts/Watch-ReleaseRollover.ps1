@@ -85,10 +85,10 @@ if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('succe
             } elseif ($log -match 'Unsupported default package branding|Only existing ci\.main or servicing package branding|central branch-label policy') {
                 $cause = 'The release configuration validator rejected the package branding.'
                 $repair = 'Compare `eng/Versions.props` on the candidate, its merge, and the prepared next candidate with the supported CI label layout. Correct the validator or prepare a reviewed metadata repair without rewriting the approved merge.'
-            } elseif ($log -match '(gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/\S+ -f sha=[0-9a-f]{40})') {
+            } elseif ($log -match '(gh api repos/dotnet/maui/git/refs(?: --method POST -f ref=refs/heads/\S+ -f sha=[0-9a-f]{40}|/heads/\S+ --method PATCH -f sha=[0-9a-f]{40} -F force=false))') {
                 $command = $Matches[1]
-                $cause = 'GitHub refused to let the Actions token create a release branch (HTTP 403 or a workflow-scope timeout for net11-based commits).'
-                $repair = "A maintainer creates the branch at the prepared commit, which is already on GitHub, and reruns the workflow. Repeat for each branch a later run reports:`n`n``````shell`n$command`ngh workflow run release-tracking-prs.yml -R dotnet/maui --ref main`n```````n`nDo not create it at any other commit."
+                $cause = 'GitHub refused to let the Actions token create a release branch (HTTP 403 or a workflow-scope timeout).'
+                $repair = "A maintainer creates or fast-forwards the branch to the prepared commit, which is already on GitHub, and reruns the workflow. Repeat for each branch a later run reports:`n`n``````shell`n$command`ngh workflow run release-tracking-prs.yml -R dotnet/maui --ref main`n```````n`nDo not create it at any other commit."
             } elseif ($log -match 'Unable to determine if workflow can be created or updated|refusing to allow.*workflow|protected branch hook declined') {
                 $cause = 'GitHub rejected a release-automation ref write.'
                 $repair = 'Check the rejected ref and permission or timeout message in the job log. Restore the intended workflow access or let the GitHub timeout clear, then retry without bypassing branch protection or resetting either lane.'

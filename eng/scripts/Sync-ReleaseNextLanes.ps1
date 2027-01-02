@@ -205,7 +205,7 @@ function Publish-NextLaneRef {
     }
     $output = @(& gh api "repos/$repository/git/refs" --method POST -f "ref=refs/heads/$Branch" -f "sha=$Commit")
     if ($LASTEXITCODE -ne 0) {
-        # GitHub can refuse the Actions token for net11-based refs (HTTP 403 or a workflow-scope
+        # GitHub can refuse the Actions token's ref writes (HTTP 403 or a workflow-scope
         # timeout). The commit is already on GitHub through the receipt, so a maintainer can create it.
         if ((Get-NextLaneRef $Branch) -cne $Commit) {
             $command = "gh api repos/dotnet/maui/git/refs --method POST -f ref=refs/heads/$Branch -f sha=$Commit"
