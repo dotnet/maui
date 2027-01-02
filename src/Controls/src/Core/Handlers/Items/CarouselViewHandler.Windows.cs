@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(object Previous, object Rebuilt) _loopRebuiltSelection;
 		bool _needsLoopCentering;
 		bool _loopCenteringQueued;
+		bool _finitePositionRestorePending;
 		ScrollToRequestEventArgs _scrollAfterLoopReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
@@ -122,6 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView = null;
 			_loopRebuiltSelection = default;
 			_needsLoopCentering = false;
+			_finitePositionRestorePending = false;
 			_loopCenteringQueued = false;
 			_scrollAfterLoopReset = null;
 			_currentSize = default;
@@ -176,6 +178,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				selectedIndex = GetItemPositionInCarousel(selectedItem);
 			}
 
+			_finitePositionRestorePending = false;
 			base.UpdateItemsSource();
 
 			// Keep matching the same logical item if a collection edit arrives before the queued scroll.
@@ -382,10 +385,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override Task ScrollTo(ScrollToRequestEventArgs args)
 		{
+			if (_finitePositionRestorePending && CollectionViewSource is not null
+				&& _loopableCollectionView is { } finiteSource && HasScrollTarget(args, finiteSource))
+				_finitePositionRestorePending = false;
+
 			if (_needsLoopCentering && !_centerLoopedCollectionCurrentItemOverride
 				&& CollectionViewSource is not null
 				&& _loopableCollectionView is { IsLoopingEnabled: true, RealCount: > 0 } source
-				&& CanScrollAfterLoopReset(args, source))
+				&& HasScrollTarget(args, source))
 			{
 				_scrollAfterLoopReset = args;
 				QueueLoopCentering();
@@ -450,7 +457,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		static bool CanScrollAfterLoopReset(ScrollToRequestEventArgs args, LoopableCollectionView source)
+		static bool HasScrollTarget(ScrollToRequestEventArgs args, LoopableCollectionView source)
 		{
 			if (args.Mode == ScrollToMode.Position)
 				return args.Index >= 0 && args.Index < source.RealCount;
@@ -576,6 +583,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var item = position >= 0 && position < source.RealCount ? GetItem(position) : null;
+			_finitePositionRestorePending = !source.IsLoopingEnabled && item is not null;
 			if (item is ItemTemplateContext { Item: { } rebuiltItem }
 				&& !ReferenceEquals(rebuiltItem, currentItem)
 				&& rebuiltItem.GetType().IsValueType
@@ -634,6 +642,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				_loopRebuiltSelection = default;
+				if (!_finitePositionRestorePending)
+					return;
+
+				_finitePositionRestorePending = false;
 				if (carousel.Position != position
 					|| !ReferenceEquals(carousel.CurrentItem, currentItem)
 					|| position >= source.RealCount
@@ -674,7 +686,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			// Replay the newer request in the middle cycle, retaining its alignment and animation.
-			if (scrollRequest is not null && CanScrollAfterLoopReset(scrollRequest, source))
+			if (scrollRequest is not null && HasScrollTarget(scrollRequest, source))
 			{
 				_needsLoopCentering = false;
 				InitialPositionSet = true;

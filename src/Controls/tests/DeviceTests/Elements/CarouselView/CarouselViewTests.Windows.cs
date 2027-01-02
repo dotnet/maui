@@ -643,6 +643,36 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task DisablingLoopThenScrollingDoesNotRestoreOldPosition(bool scrollByItem)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemLength(GetItemContainer(handler, initialIndex), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+
+				carouselView.Loop = false;
+				if (scrollByItem)
+					carouselView.ScrollTo(items[2], animate: false);
+				else
+					carouselView.ScrollTo(2, animate: false);
+
+				await DrainDispatcherQueueAsync(scrollViewer);
+				Assert.Equal(2, await WaitForCenteredPositionAsync(handler, scrollViewer, 2));
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task DisablingLoopPreservesNonFirstValueTypeItem(bool prependItem)
 		{
 			SetupBuilder();
