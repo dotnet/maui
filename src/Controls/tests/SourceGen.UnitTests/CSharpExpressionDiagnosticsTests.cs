@@ -12,37 +12,142 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class CSharpExpressionDiagnosticsTests : SourceGenXamlInitializeComponentTestBase
 {
 	[Theory]
-	[InlineData("Type")]
-	[InlineData("TypeDelegator")]
-	public void AnnotatedTypeReceiverStaysOnTheOriginalDataflowPath(string type)
+	[InlineData("<Label Text=\"{$'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{Name + $'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven:D2}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven):D2")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven")]
+	[InlineData("<Label IsVisible=\"{(local:Helper.Seven) &gt; Count}\" />", "(global::Repro.Helper.Seven) > __source.Count")]
+	public void XmlnsPrefixedTypes_InInterpolationOrParentheses_CompileCleanly(string labelXaml, string expected)
 	{
-		var (result, output) = RunGenerator("""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             xmlns:local="clr-namespace:TestApp"
-			             x:Class="TestApp.ReflectionPage"
-			             x:DataType="local:ViewModel">
-			    <Label Text="{= ReflectedType.GetProperties().Length}" />
-			</ContentPage>
-			""", $$"""
-			using System;
-			using System.Diagnostics.CodeAnalysis;
-			using System.Reflection;
-			using Microsoft.Maui.Controls;
+		var xaml =
+$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Repro"
+             x:Class="Repro.PrefixedExpressionsPage"
+             x:DataType="local:Model">
+    {labelXaml}
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
 
-			namespace TestApp;
+namespace Repro;
 
-			public class ViewModel
-			{
-				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
-				public {{type}}? ReflectedType { get; set; }
-			}
+public static class Helper
+{
+	public static string Greeting => "Hello";
+	public static int Seven => 7;
+}
 
-			public partial class ReflectionPage : ContentPage { }
-			""");
+public class Model : INotifyPropertyChanged
+{
+	public string Name { get; set; } = "";
+	public int Count { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
 
-		Assert.Empty(result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-		Assert.Contains("(__source.ReflectedType ?? throw __MauiMissingTypeReceiver(ref __mauiArgumentUnavailable)).GetProperties()", output, StringComparison.Ordinal);
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PrefixedExpressionsPage : ContentPage
+{
+	public PrefixedExpressionsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MalformedClrNamespace_DoesNotReintroduceXmlnsPrefixDuringFallback()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:local:Helper"
+             x:Class="Repro.MalformedXmlnsPage">
+    <Label Text="{= local:Helper.Greeting}" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class MalformedXmlnsPage : ContentPage
+{
+	public MalformedXmlnsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("local:Helper.Greeting", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::local:Helper.Helper.Greeting", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Items?.Count", "int?")]
+	[InlineData(".Items?.Count", "int?")]
+	[InlineData("BindingContext.Items?.Count", "int?")]
+	[InlineData("Child?.Items.Count", "int?")]
+	[InlineData("Child?.OptionalCount", "int?")]
+	[InlineData("Child?.Position.X", "double?")]
+	[InlineData("Child?.Name", "string")]
+	[InlineData("Items.Count", "int")]
+	public void ConditionalAccess_ResultTypePreservesNullability(string expression, string expectedType)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.ConditionalAccessPage"
+             x:DataType="local:ConditionalAccessViewModel">
+    <Label Text="{ {{expression}} }" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class ConditionalAccessViewModel : INotifyPropertyChanged
+{
+	public List<string> Items { get; set; } = new();
+	public ConditionalAccessViewModel? Child { get; set; }
+	public int? OptionalCount => null;
+	public Microsoft.Maui.Graphics.Point Position { get; set; }
+	public string Name => "";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class ConditionalAccessPage : ContentPage
+{
+	public ConditionalAccessPage() => InitializeComponent();
+}
+""";
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains($"TypedBinding<global::TestApp.ConditionalAccessViewModel, {expectedType}>", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -1565,7 +1670,7 @@ namespace Repro.Views
 		AssertEachSetBindingContains(
 			output,
 			expectedCount: 5,
-			"__listeners.Listen(__source, \"IsVip\");",
+			"new(static __source => __source, \"IsVip\")",
 			"__source.IsVip ? global::Repro.Resources.Labels.Gold : global::Repro.Resources.Labels.Standard",
 			"__source.IsVip ? (global::Repro.Resources.Labels.Gold) : (global::Repro.Resources.Labels.Standard)",
 			"global::Repro.Resources.Labels.FormatMessage(__source.IsVip)",
@@ -1626,7 +1731,7 @@ namespace Repro.Views
 		AssertEachSetBindingContains(
 			output,
 			expectedCount: 4,
-			"__listeners.Listen(__source, \"IsVip\");",
+			"new(static __source => __source, \"IsVip\")",
 			"__source.IsVip ? global::Repro.MissingGen.Strings.Gold : global::Repro.MissingGen.Strings.Standard",
 			"__source.IsVip ? (global::Repro.MissingGen.Strings.Gold) : (global::Repro.MissingGen.Strings.Standard)",
 			"global::Repro.MissingGen.Strings.FormatMessage(__source.IsVip)",
@@ -1726,7 +1831,7 @@ namespace Repro.Views
 		Assert.DoesNotContain("res:", output, StringComparison.Ordinal);
 		Assert.Contains("customPopup.SetBinding(global::Repro.CustomPopup.PopupMessageProperty,", output, StringComparison.Ordinal);
 		Assert.Contains("__source => (global::Repro.Resources.Labels.FormatMessage(__source.Nickname), true)", output, StringComparison.Ordinal);
-		Assert.Contains("__listeners.Listen(__source, \"Nickname\");", output, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"Nickname\")", output, StringComparison.Ordinal);
 
 		var siblingGenerated =
 """
@@ -1808,9 +1913,9 @@ namespace Repro.Views
 		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(output);
-		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TwoWayBindingSlim<global::Repro.MainViewModel, string?>(", output, StringComparison.Ordinal);
-		Assert.Contains("getter: static __source => __source.Nickname,", output, StringComparison.Ordinal);
-		Assert.Contains("setter: (__source, __value) => __source.Nickname = __value,", output, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::Repro.MainViewModel, string>(", output, StringComparison.Ordinal);
+		Assert.Contains("__source => (__source.Nickname, true),", output, StringComparison.Ordinal);
+		Assert.Contains("(__source, __value) => __source.Nickname = __value,", output, StringComparison.Ordinal);
 
 		var siblingGenerated =
 """
@@ -2023,8 +2128,8 @@ namespace Repro.Views
 		Assert.DoesNotContain("global::Repro.Name", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("global::Repro.User", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.Name)", output, StringComparison.Ordinal);
-		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Name)", output, StringComparison.Ordinal);
-		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).GetName())", output, StringComparison.Ordinal);
+		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.User.Name)", output, StringComparison.Ordinal);
+		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.User.GetName())", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(global::Repro.MissingGen.Strings.Gold)", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(local:__source.Name) +", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(global::Repro.MissingGen.Strings.Gold, __source.IsVip)", output, StringComparison.Ordinal);
@@ -2101,7 +2206,7 @@ namespace Repro.Views
 		Assert.NotNull(output);
 		Assert.DoesNotContain("global::Repro.HH", output, StringComparison.Ordinal);
 		Assert.Contains("$\"{__source.Time:HH.mm}\"", output, StringComparison.Ordinal);
-		Assert.Contains("$\"{__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Time:HH.mm}\"", output, StringComparison.Ordinal);
+		Assert.Contains("$\"{__source.User.Time:HH.mm}\"", output, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -2452,7 +2557,7 @@ namespace Repro.Views
 		Assert.NotNull(output);
 		Assert.DoesNotContain("global::Repro.User.", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Helpers.Formatter.Format(", output, StringComparison.Ordinal);
-		Assert.Contains("__MauiCheckArgumentReceiver(__source.User, ref __mauiArgumentUnavailable).Name", output, StringComparison.Ordinal);
+		Assert.Contains("__source.User.Name", output, StringComparison.Ordinal);
 		Assert.Contains("global::Repro.Resources.Labels.Gold", output, StringComparison.Ordinal);
 	}
 

@@ -1,4 +1,4 @@
-# Versioned release branch workflow
+# Proposed versioned release branch workflow
 
 This proposal separates .NET 11 fixes from .NET 12 feature development and replaces
 the moving `inflight/current` and `inflight/candidate` names with release-specific
@@ -17,65 +17,16 @@ signing, and publishing remain covered by the [release process](ReleaseProcess.m
 > real release branch at that exact reviewed servicing merge commit.
 > Tags, public publication, and signed nightly deployment retain their own gates.
 
-## Candidate-only train (current)
-
-The release train no longer uses `inflight/*` lanes. Each servicing release has
-exactly one working branch, `candidate/<band>-srN`, and one tracking PR from that
-candidate into `net11`. Sections below that describe a following-release
-inflight branch, a candidate-to-inflight synchronization, or a
-`[Next release preview]` PR are kept as history; they no longer apply.
-
-```mermaid
-flowchart LR
-    Fix["Fix PR reviewed against net11"] -->|Maintainer retargets and merges| Candidate["candidate/11.0.1xx-srN"]
-    Candidate -->|Signed nightlies| Feed["ci.inflight dogfood feed"]
-    Candidate -->|"[Release candidate] PR, Create a merge commit"| Net11["net11"]
-    Net11 -->|Pin approved merge| Staging["automation/release/11.0.1xx-srN"]
-    Staging -->|Review servicing PR, Create a merge commit| Reviewed["Reviewed servicing merge"]
-    Reviewed -->|Maintainer manually cuts| Release["release/11.0.1xx-srN"]
-    Net11 -->|Reviewed CI normalization| Next["candidate/11.0.1xx-srN+1 + its PR"]
-    Net11 -->|Daily forward merge| Main["main (.NET 12)"]
-```
-
-1. Contributors open .NET 11 fixes against `net11` for review. After approval a
-   maintainer retargets each fix to the active `candidate/<band>-srN` and merges it there.
-2. Nightlies build from the candidate (`nightlyMode: candidate`).
-3. When the release is ready, merge the candidate PR into `net11` with
-   **Create a merge commit**.
-4. Automation pins `automation/release/<band>-srN`, opens the servicing PR, and
-   opens the reviewed CI normalization PR on `net11`. The real release cut and
-   signing stay manual.
-5. After normalization merges, automation creates `candidate/<band>-srN+1` from the
-   normalized `net11`, opens its `[Release candidate]` PR, closes the previous
-   managed tracking PRs and opens the state PR that advances `currentSr`.
-
-Tradeoff: fixes for the next release wait for the next candidate to exist; there
-is no parallel lane. Existing `inflight/*` branches are retained as archives and
-are never deleted by automation. Receipts recorded before this change
-(SR1/SR2) still pin their inflight source and reproduce unchanged.
-
-GitHub can refuse to let the Actions token create `net11`-based release branches
-(`Resource not accessible by integration (HTTP 403)`, or a `workflows` scope
-timeout). The automation then stops and prints the exact
-`gh api repos/dotnet/maui/git/refs --method POST ...` command for that branch at
-its prepared commit, which is already on GitHub through the receipt. A maintainer
-runs it with their own credentials and reruns the workflow. The watchdog issue
-includes the same command. Never create the branch at any other commit.
-
-If a candidate merge does not start reconciliation, or reconciliation fails, the
-**Release rollover watchdog** (after every tracking run, plus a weekly sweep) opens an `area-infrastructure` issue for that
-merge commit with the cause and recovery steps.
-
 ## Branch responsibilities
 
 | Branch | Responsibility |
 |---|---|
 | `net11` | Initial review target for .NET 11 fix PRs, not their final landing branch. Receives the current candidate before a release is cut. |
 | `main` | .NET 12 development, including new features and daily forward merges from `net11`. It remains named `main`. |
-| `candidate/11.0.1xx-srN` | The only working lane: approved fixes for the current servicing release, merged into `net11` to release. |
-| `inflight/11.0.1xx-sr*` | Historical archives only. No new inflight lanes are created. |
-| `automation/release/11.0.1xx-srN` | Created at the approved SRN candidate merge into `net11`, then advanced only by the separately reviewed servicing/stable PR using Create a merge commit. Independent of next-cycle progress. |
-| `release/11.0.1xx-srN` | Manually cut by the maintainer at that exact reviewed servicing merge, even after the train advances. Never created, moved or deleted by rollover. |
+| `candidate/11.0.1xx-sr1` | Changes staged for the current servicing release, SR1, to be merged into `net11`. |
+| `inflight/11.0.1xx-sr2` | Changes staged for the following servicing release, SR2, while SR1 is prepared. |
+| `automation/release/11.0.1xx-sr1` | Created at the approved SR1 candidate merge into `net11`, then advanced only by the separately reviewed servicing/stable PR using Create a merge commit. Independent of next-cycle progress. |
+| `release/11.0.1xx-sr1` | Manually cut by the maintainer at that exact reviewed servicing merge, even after the train advances. Never created, moved or deleted by rollover. |
 
 `net11` is the proposed branch name used throughout this workflow. Daily merges
 flow from `net11` to `main`; the proposal does not call for merging .NET 12 feature
@@ -187,21 +138,48 @@ from the old SR `N+1` inflight and becomes the SR `N+1` candidate, while the old
 inflight advances to SR `N+2`. The real release cut is manual and independent of these moves.
 Continue the daily `net11`-to-`main` merges.
 
-## Daily candidate-to-inflight synchronization (retired)
+## Daily candidate-to-inflight synchronization
 
-The **Sync candidate into inflight** workflow and its script were removed with the
-candidate-only train. There is no following-release lane to keep in sync.
+The **Sync candidate into inflight** workflow merges the active candidate into
+the following SR's inflight branch every day at **05:15 UTC**, or through
+zero-input manual activation. It reads `eng/release-rollover.json` from trusted
+`main` and uses `Get-ReleaseRolloverPlan.ps1` to resolve the current pair, so an SR
+rotation does not require updating the schedule or hard-coding branch names.
+
+The invariant is commit ancestry, not equal commit counts: inflight must contain
+every candidate commit, but retains all inflight-only commits. The workflow
+merges a pinned candidate SHA through GitHub's merge API, never rebases,
+force-pushes, resets, deletes branches, or merges individual PRs. When candidate
+is already an ancestor of inflight, it does nothing. After a merge it verifies
+that both the candidate snapshot and the previous inflight tip remain ancestors.
+It shares the release-tracking concurrency group to serialize with rollover.
+
+Conflicts, missing branches, protection failures, and a candidate advancing
+during synchronization fail the run explicitly. A maintainer must resolve
+conflicts while preserving both histories, or satisfy the existing branch
+protections, then rerun. The workflow does not bypass protections or choose a
+conflict resolution automatically. Its repository-scoped `GITHUB_TOKEN` needs
+contents-write permission; no new secret is required. GitHub Actions push
+workflows do not activate from writes using that token; this synchronization
+does not claim to validate the resulting branch through CI.
+
+Inspect the live route and missing candidate commit count without any writes:
+
+```powershell
+pwsh -NoProfile -File eng/scripts/Sync-CandidateIntoInflight.ps1 -PlanOnly
+```
+
+The daily schedule becomes active once the workflow is deployed on `main`;
+until a successful run, containment is not guaranteed.
 
 ## Rolling integration PRs
 
-Maintain one draft PR against the fixes branch, `net11`:
+Maintain these two draft PRs against the fixes branch, `net11`:
 
 | Title | Head | Purpose |
 |---|---|---|
-| `[Release candidate] 11.0.1xx SRN` | `candidate/11.0.1xx-srN` | The current release's reviewed integration into `net11`. |
-
-The reconciler closes any remaining managed `[Next release preview]` PR once the
-candidate PR exists.
+| `[Release candidate] 11.0.1xx SR1` | `candidate/11.0.1xx-sr1` | The current release's reviewed integration into `net11`. |
+| `[Next release preview] 11.0.1xx SR2` | `inflight/11.0.1xx-sr2` | Visibility into the following release, like the historical `inflight/current` tracking PR. Do not merge this ahead of the current candidate. |
 
 These are release integration trackers, not individual fix PRs. Keep their base
 at `net11`. The manual review-to-inflight retargeting rule applies to each
@@ -209,8 +187,8 @@ approved individual fix; it does not mean merging the future preview into
 `net11` early.
 
 `Release tracking PRs` reconciles these routes from the canonical release-state
-record on pushes to `main`, after a same-repo candidate or
-inflight PR merges into `net11`, on zero-input manual activation, or weekly (Monday 05:20 UTC) as a fallback. The merged-PR
+record every six hours, on pushes to `main`, after a same-repo candidate or
+inflight PR merges into `net11`, or on zero-input manual activation. The merged-PR
 trigger runs from the default branch and checks out trusted `main`, never the
 merged PR's workflow or scripts. Its credential needs PR write access and branch
 creation access for recovery; repository protections still apply.
@@ -227,8 +205,8 @@ authenticated identity.
 
 The reconciler creates missing PRs as drafts, refreshes managed titles and
 descriptions, and never approves or merges them. A head-branch change requires a
-new PR: GitHub cannot retarget an existing PR's head. After the candidate PR
-exists, it closes obsolete PRs bearing its own scope marker. It does not adopt or
+new PR: GitHub cannot retarget an existing PR's head. After both new-cycle PRs
+exist, it closes obsolete PRs bearing its own scope marker. It does not adopt or
 close unrelated human-created PRs, including the legacy tracking PR, automatically.
 If an exact route already has an unmanaged PR or multiple open PRs, reconciliation
 stops for inspection rather than creating a duplicate.
@@ -429,16 +407,6 @@ the existing publishing and Maestro configuration must be preserved and verified
 The readiness feed check continues measuring `ci.inflight`, not a fresh
 `ci.main` build.
 
-Candidate and inflight lanes must keep `StabilizePackageVersion` set to `false`
-in `eng/Versions.props`; only `release/*-srN` branches are stabilized, at cut. A
-stabilized lane builds stable nightlies (for example `11.0.30`), which Arcade
-publishes only to isolated `darc-pub-dotnet-maui-<sha>` feeds, so no
-`ci.inflight` nightly reaches the dogfood feed. This usually leaks in through a
-fix branched from a release branch and then retargeted to a lane. The **Release
-lane versioning** check (`.github/workflows/release-lane-versioning.yml`) runs on
-PRs into `candidate/**` and `inflight/**`, including retargets, and fails when
-the merge would change `StabilizePackageVersion` to `true`.
-
 Before switching `nightlyMode` to `versioned` or `candidate`, deploy the schedule/selection,
 signing, and branding changes to the mirrored legacy and active versioned
 branches. Verify that the internal mirror has the exact selected public commit,
@@ -479,7 +447,7 @@ nightly-mirror job that performs those leased syncs. It runs only while the
 repository variable `RELEASE_NIGHTLY_MIRROR_ENABLED` is `true`; enable it only
 after the existing Azure federation identity is onboarded to the dnceng
 organization, because until then every run fails with TF400813. Once enabled it
-runs weekly, after release tracking succeeds, and when canonical state or mirror
+runs hourly, after release tracking succeeds, and when canonical state or mirror
 tooling changes on `main`. It uses trusted `main` code; candidate code is fetched
 as Git data, never executed in that credentialed job.
 
@@ -571,8 +539,7 @@ not squash/rebase, so the exact prepared child remains an ancestor of `net11`.
 Force-pushing or rebasing `net11` breaks that ancestry for every unpublished
 lane: the publication reconciler fails until its prepared commit is an ancestor
 of `net11` again.
-The resulting `net11` push wakes reconciliation, which revalidates that ancestry
-and resumes the same receipt.
+The merged-PR trigger then revalidates that ancestry and resumes the same receipt.
 If the normalization PR is squash- or rebase-merged anyway, the runner warns,
 ignores that merge and opens a replacement draft PR from the same pinned head
 (its diff may be empty because the tree already landed). Merging the replacement
@@ -646,30 +613,22 @@ draft PRs were removed after preserving the evidence.
 
 ### Signed build and approval-ready publication preparation
 
-**Release tracking PRs** wakes on completion of **Forward servicing fixes**
-for a push to `net11`. It uses default-branch code to re-discover the approved
-candidate or normalization merge, with a zero-input **Run workflow** option for
-manual activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
+The proposed activation point is a GitHub Action after a reviewed candidate
+merge into `net11`, with a zero-input **Run workflow** option for manual
+activation. Internal signed-build work remains in Azure DevOps. Staging, reviewed CI
 housekeeping, next lanes and state-PR preparation do not require a real release cut.
-A weekly reconciliation (Monday 05:20 UTC) is the fallback if the push signal is missed; run **Release tracking PRs** manually to act sooner.
-The independent **Watch release candidate rollover** workflow checks completed
-tracking runs and sweeps weekly, without waiting for signing. It opens or updates
-one GitHub issue per candidate merge with the evidence and recovery steps when
-reconciliation fails, stalls, or never stages the candidate. A staged candidate
-waiting for reviewed normalization is not a failure. If GitHub Actions itself is
-unavailable, reporting resumes when it can run again; maintainers can then also
-run the watchdog manually from `main`.
-The **Prepare signed release publication** workflow follows completion, polls
-weekly, and wakes on real release-branch creation. The weekly sweep also discovers
-reviewed staging merges; signing still waits for the manual cut. The sweep
-inventories all retained receipts for the configured band, not just `currentSr`.
-A lane is `published` when a stable, non-draft GitHub Release tags the live
-release head, the tag matches that commit's `eng/Versions.props`, and the tree
-matches the receipt's reviewed servicing merge. For an older cycle, a tag
-that still proves the reviewed tree is enough to retire that receipt as
-`published-cut-release-head-moved`. This does not certify the current branch
-head or an unshipped hotfix. Neither status signs or dispatches again, and a
-superseding candidate with a different reviewed tree still needs its own proof.
+The **Prepare signed release publication** workflow follows completion and polls
+hourly, and wakes on merged staging servicing PRs and real release-branch creation.
+It inventories all retained receipts for the configured band, not just `currentSr`.
+A lane is reported as `published` and skipped when a stable, non-draft GitHub
+Release for that SR is tagged at the exact live release head, that commit's
+`eng/Versions.props` matches the tag, and its tree is identical to the reviewed
+servicing merge of the lane's current receipt generation. That check runs only
+after servicing preparation, so a superseding candidate generation still gets
+its own servicing PR and is never reported as published while the release
+branch holds older content. Nothing is signed, dispatched or re-verified
+against later integration history for a published lane. A hotfix that moves the
+release head is not covered until its own release is published.
 Its trusted job automatically prepares the separate servicing/stable PR against
 `automation/release/<band>-srN` before a real release exists. An old actual
 release ref does not block this preparation and is never adopted as approval.
@@ -699,14 +658,7 @@ Existing federation, internal project access, and exact mirror synchronization
 must be deployed/authorized by their owners. No new PAT, permission, service
 connection, mirror overwrite or paid resource is created. Missing prerequisites
 fail explicitly. Federation must match the actual GitHub OIDC subject for each
-activation event; checking out `main` does not change that subject. A release
-cut's `create` event therefore only re-dispatches the workflow on `main`; it
-never signs in under the new release ref. If Azure sign-in fails (for example
-`AADSTS53003` Conditional Access), the run reports the cause and the exact manual
-fallback for the verified cut (mirror ref, pipeline1095, then1445). A failed
-publication run opens or updates one `[Release publishing]` issue, which the
-next successful run closes. Manually queued exact-source builds are recognized
-later and never duplicated. Access to
+activation event; checking out `main` does not change that subject. Access to
 public PR-validation pipelines or a release owner's CLI access does not prove
 the workflow identity can read the internal mirror or queue1095/1445.
 Dispatch intents are persisted before queue requests; an

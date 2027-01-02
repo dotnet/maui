@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Android.Content;
+using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using Object = Java.Lang.Object;
 using ViewGroup = Android.Views.ViewGroup;
@@ -605,21 +606,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void OnViewRecycled(Object holder)
 		{
-			// A holder that still has an adapter position was scrolled out of view. Its view stays a
-			// logical child of the ItemsView while the holder is pooled, so binding it again only
-			// changes its BindingContext; the holder removes it when RecyclerView releases it from
-			// the pool. The views of removed items, or of a data set that changed, leave now.
 			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
 			{
-				if (ItemsView.Handler?.PlatformView is not IItemViewRecycling { KeepItemViewsParented: true }
-					|| templatedItemViewHolder.AbsoluteAdapterPosition == RecyclerView.NoPosition)
-				{
-					templatedItemViewHolder.Recycle(ItemsView);
-				}
-				else
-				{
-					templatedItemViewHolder.ListenForPoolRelease();
-				}
+				templatedItemViewHolder.Recycle(ItemsView);
 			}
 			else if (holder is RebindableFooterViewHolder footerViewHolder)
 			{
@@ -634,26 +623,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (holder)
 			{
 				case TextViewHolder textViewHolder:
-					var textItem = GetItemForBinding(position, out var textItemIsDeferred);
-					textViewHolder.TextView.Text = textItem.ToString();
-					OnItemBound(holder, textItem, textItemIsDeferred);
+					textViewHolder.TextView.Text = ItemsSource.GetItem(position).ToString();
 					break;
 				case TemplatedItemViewHolder templatedItemViewHolder:
-					var item = GetItemForBinding(position, out var itemIsDeferred);
-					BindTemplatedItemViewHolder(templatedItemViewHolder, item);
-					OnItemBound(holder, item, itemIsDeferred);
+					BindTemplatedItemViewHolder(templatedItemViewHolder, ItemsSource.GetItem(position));
 					break;
 			}
-		}
-
-		private protected virtual object GetItemForBinding(int position, out bool isDeferred)
-		{
-			isDeferred = false;
-			return ItemsSource.GetItem(position);
-		}
-
-		private protected virtual void OnItemBound(RecyclerView.ViewHolder holder, object item, bool isDeferred)
-		{
 		}
 
 		protected virtual bool IsSelectionEnabled(ViewGroup parent, int viewType) => true;
@@ -664,15 +639,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (viewType == ItemViewType.TextItem)
 			{
-				return new TextViewHolder(context, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
+				var view = new TextView(context);
+				return new TextViewHolder(view, IsSelectionEnabled(parent, viewType));
 			}
 
 			var itemContentView = _createItemContentView.Invoke(ItemsView, context);
-			var tapOnly = ItemsView is SelectableItemsView { SelectionMode: SelectionMode.None, IsItemTapEnabled: true };
 
 			// See if our cached templates have a match
-			var template = _viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate) ? dataTemplate : ItemsView.ItemTemplate;
-			return new TemplatedItemViewHolder(itemContentView, template, IsSelectionEnabled(parent, viewType), tapOnly) { UsesAdapterClickPolicy = true };
+			if (_viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate))
+			{
+				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType));
+			}
+
+			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType));
 		}
 
 		public override int ItemCount => ItemsSource.Count;

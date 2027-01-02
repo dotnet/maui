@@ -1049,10 +1049,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			const int DefaultItemTemplateId = 1;
 			static int s_dataTemplateIncrementer = 2; // lets start at not 0 because
-			static readonly NSString s_defaultItemTemplateReuseIdentifier = new NSString(ContextActionsCell.Key + DefaultItemTemplateId);
 			readonly nfloat _defaultSectionHeight;
 			Dictionary<DataTemplate, int> _templateToId = new Dictionary<DataTemplate, int>();
-			Dictionary<int, NSString> _templateReuseIdentifiers;
 			readonly WeakReference<UITableView> _uiTableView;
 			readonly WeakReference<FormsUITableViewController> _uiTableViewController;
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -1153,7 +1151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				else if ((cachingStrategy & ListViewCachingStrategy.RecycleElement) != 0)
 				{
 					var id = TemplateIdForPath(indexPath);
-					platformCell = tableView.DequeueReusableCell(GetTemplateReuseIdentifier(id));
+					platformCell = tableView.DequeueReusableCell(ContextActionsCell.Key + id);
 					if (platformCell == null)
 					{
 						cell = GetCellForPath(indexPath);
@@ -1189,9 +1187,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					}
 				}
 #pragma warning restore CS0618 // Type or member is obsolete
-				var selectedIndexPath = tableView.IndexPathForSelectedRow;
-				var bgColor = selectedIndexPath != null && selectedIndexPath.Equals(indexPath) ? UIColor.Clear : DefaultBackgroundColor;
+				var bgColor = tableView.IndexPathForSelectedRow != null && tableView.IndexPathForSelectedRow.Equals(indexPath) ? UIColor.Clear : DefaultBackgroundColor;
 				SetCellBackgroundColor(platformCell, bgColor);
+				PreserveActivityIndicatorState(cell);
 
 				if (platformCell is ContextActionsCell contextActionsCell)
 					_contextActionsCells.Add(contextActionsCell);
@@ -1561,23 +1559,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				return key;
 			}
 
-			// Same identifier as ContextActionsCell.Key + templateId, cached so dequeuing a recycled cell
-			// doesn't build and marshal a new string each time.
-			NSString GetTemplateReuseIdentifier(int templateId)
-			{
-				if (templateId == DefaultItemTemplateId)
-					return s_defaultItemTemplateReuseIdentifier;
-
-				_templateReuseIdentifiers ??= new Dictionary<int, NSString>();
-				if (!_templateReuseIdentifiers.TryGetValue(templateId, out var reuseIdentifier))
-				{
-					reuseIdentifier = new NSString(ContextActionsCell.Key + templateId);
-					_templateReuseIdentifiers[templateId] = reuseIdentifier;
-				}
-
-				return reuseIdentifier;
-			}
-
 			void UpdateShortNameListener()
 			{
 				if (!_list.TryGetTarget(out var list))
@@ -1646,6 +1627,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_disposed = true;
 
 				base.Dispose(disposing);
+			}
+
+			void PreserveActivityIndicatorState(Element element)
+			{
+				if (element == null)
+					return;
+
+				var activityIndicator = element as ActivityIndicator;
+				if (activityIndicator != null)
+				{
+					// TODO MAUI
+					//var renderer = Platform.GetRenderer(activityIndicator) as ActivityIndicatorRenderer;
+					//renderer?.PreserveState();
+				}
+				else
+				{
+					foreach (Element childElement in (element as IElementController).LogicalChildren)
+						PreserveActivityIndicatorState(childElement);
+				}
 			}
 		}
 	}

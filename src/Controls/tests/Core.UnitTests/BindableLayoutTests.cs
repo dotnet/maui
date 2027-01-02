@@ -6,7 +6,6 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Handlers;
@@ -129,71 +128,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
 
 			itemsSource.Move(1, 0);
-			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
-		}
-
-		[Fact]
-		public void TracksMultiItemChanges()
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			var itemsSource = new RaisingList { 0, 1, 2, 3, 4 };
-			BindableLayout.SetItemsSource(layout, itemsSource);
-
-			itemsSource.InsertRange(2, 10, 11);
-			itemsSource.Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, new[] { 10, 11 }, 2));
-			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
-
-			itemsSource.RemoveRange(2, 2);
-			itemsSource.Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, new[] { 10, 11 }, 2));
-			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
-
-			// Moving two items forward: they are removed, then inserted at NewStartingIndex - (count - 1).
-			itemsSource.RemoveRange(0, 2);
-			itemsSource.InsertRange(2, 0, 1);
-			itemsSource.Raise(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, new[] { 0, 1 }, 3, 0));
-			Assert.Equal(new[] { 2, 3, 0, 1, 4 }, itemsSource.Cast<int>());
-			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
-		}
-
-		[Theory]
-		[InlineData(NotifyCollectionChangedAction.Add)]
-		[InlineData(NotifyCollectionChangedAction.Remove)]
-		public void ChangesWithoutIndexResetChildren(NotifyCollectionChangedAction action)
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			var itemsSource = new RaisingList { 0, 1, 2 };
-			BindableLayout.SetItemsSource(layout, itemsSource);
-
-			NotifyCollectionChangedEventArgs args;
-			switch (action)
-			{
-				case NotifyCollectionChangedAction.Add:
-					itemsSource.Add(3);
-					args = new NotifyCollectionChangedEventArgs(action, 3);
-					break;
-				default:
-					itemsSource.RemoveAt(0);
-					args = new NotifyCollectionChangedEventArgs(action, 0);
-					break;
-			}
-
-			itemsSource.Raise(args);
-			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
-		}
-
-		[Fact]
-		public void MovingTheOnlyItemKeepsTheItemAndNotTheEmptyView()
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			var emptyView = new Label();
-			BindableLayout.SetEmptyView(layout, emptyView);
-			var itemsSource = new ObservableCollection<int> { 0 };
-			BindableLayout.SetItemsSource(layout, itemsSource);
-
-			itemsSource.Move(0, 0);
-
-			Assert.Single(layout.Children);
-			Assert.NotSame(emptyView, layout[0]);
 			Assert.True(IsLayoutWithItemsSource(itemsSource, layout));
 		}
 
@@ -734,55 +668,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public async Task DoesNotLeak()
 		{
+			WeakReference controllerRef, proxyRef;
 			var list = new ObservableCollection<string> { "Foo", "Bar", "Baz" };
-			var (controllerRef, proxyRef) = CreateBindableLayout(list);
+
+			// Scope for BindableLayout
+			{
+				var layout = new StackLayout { IsPlatformEnabled = true };
+				BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
+				BindableLayout.SetItemsSource(layout, list);
+
+				var controller = BindableLayout.GetBindableLayoutController(layout);
+				controllerRef = new WeakReference(controller);
+
+				// BindableLayoutController._collectionChangedProxy
+				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+				var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
+				Assert.NotNull(proxy);
+				proxyRef = new WeakReference(proxy);
+			}
 
 			Assert.False(await controllerRef.WaitForCollect(), "BindableLayoutController should not be alive!");
 			Assert.False(await proxyRef.WaitForCollect(), "WeakCollectionChangedProxy should not be alive!");
-			GC.KeepAlive(list);
-		}
-
-		[Fact, Category(TestCategory.Memory)]
-		public void ControllerIsCollectedWithoutWaitingForFinalization()
-		{
-			var list = new ObservableCollection<string> { "Foo", "Bar", "Baz" };
-			var controllerRef = CreateBindableLayoutController(list);
-
-			// A long weak reference stays alive while its target waits in the finalization queue, so this fails
-			// if the controller is finalizable: it would keep its items source, templates and empty view alive
-			// for another collection.
-			GC.Collect();
-
-			Assert.False(controllerRef.IsAlive, "BindableLayoutController survived a collection because it is finalizable.");
-			GC.KeepAlive(list);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateBindableLayoutController(ObservableCollection<string> list)
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
-			BindableLayout.SetItemsSource(layout, list);
-			Assert.Equal(list.Count, layout.Children.Count);
-
-			return new WeakReference(BindableLayout.GetBindableLayoutController(layout), trackResurrection: true);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference controllerRef, WeakReference proxyRef) CreateBindableLayout(ObservableCollection<string> list)
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
-			BindableLayout.SetItemsSource(layout, list);
-
-			var controller = BindableLayout.GetBindableLayoutController(layout);
-
-			// BindableLayoutController._collectionChangedProxy
-			var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-			var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
-			Assert.NotNull(proxy);
-
-			return (new WeakReference(controller), new WeakReference(proxy));
 		}
 
 		[Fact("BindableLayout Still Updates after a GC")]
@@ -957,16 +863,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, changedItems, 0));
 			}
-		}
-
-		// A list that raises only the collection change events a test passes to Raise.
-		class RaisingList : List<int>, INotifyCollectionChanged
-		{
-			public event NotifyCollectionChangedEventHandler CollectionChanged;
-
-			public void InsertRange(int index, params int[] items) => base.InsertRange(index, items);
-
-			public void Raise(NotifyCollectionChangedEventArgs args) => CollectionChanged?.Invoke(this, args);
 		}
 
 		class MyDataTemplateSelectorTest : DataTemplateSelector

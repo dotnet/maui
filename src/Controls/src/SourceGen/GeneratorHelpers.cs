@@ -472,7 +472,7 @@ static class GeneratorHelpers
 				return "float.NegativeInfinity";
 		}
 
-		return SymbolDisplay.FormatPrimitive(value, quoteStrings: quoted, useHexadecimalNumbers: false)!;
+		return SymbolDisplay.FormatPrimitive(value, quoteStrings: quoted, useHexadecimalNumbers: false);
 	}
 
 	/// <summary>

@@ -25,7 +25,8 @@ namespace Microsoft.Maui.Platform
 		bool _invalidateClip;
 
 		AView _borderView;
-		ContentViewGroup _wrappedBorder;
+		(int Left, int Top, int Right, int Bottom)? _shapeShadowBounds;
+		bool _usingShapeShadowBounds;
 
 		public bool InputTransparent { get; set; }
 
@@ -122,14 +123,13 @@ namespace Microsoft.Maui.Platform
 
 		partial void ShadowChanged()
 		{
-			if (Shadow is { Paint: { } shadowPaint } shadow)
+			if (Shadow?.Paint is { } shadowPaint)
 			{
 				var context = Context;
-				var shadowOpacity = shadow.Opacity;
-				float radius = context.ToPixels(shadow.Radius);
-				var offset = shadow.Offset;
-				float offsetX = context.ToPixels(offset.X);
-				float offsetY = context.ToPixels(offset.Y);
+				var shadowOpacity = Shadow.Opacity;
+				float radius = context.ToPixels(Shadow.Radius);
+				float offsetX = context.ToPixels(Shadow.Offset.X);
+				float offsetY = context.ToPixels(Shadow.Offset.Y);
 
 				switch (shadowPaint)
 				{
@@ -137,8 +137,12 @@ namespace Microsoft.Maui.Platform
 						SetNoShadow();
 						break;
 					case SolidPaint solidPaint:
-						var color = solidPaint.Color;
-						SetSolidShadow(radius, offsetX, offsetY, color.ToPlatformWithAlpha(color.Alpha * shadowOpacity).ToArgb());
+						// If the alpha is set in the color value, the shadow transparency is applied based on that alpha. 
+						// If the Opacity property is set directly, the shadow transparency is applied based on the Opacity. 
+						// If both values are provided, the color alpha is combined with the Opacity to apply a unified transparency effect to the shadow, ensuring consistent behavior across platforms.
+						SetSolidShadow(radius, offsetX, offsetY, solidPaint.Color.WithAlpha(solidPaint.Color.Alpha * shadowOpacity)
+							.ToPlatform()
+							.ToArgb());
 						break;
 					case LinearGradientPaint linearGradientPaint:
 						var linearGradientData = linearGradientPaint.GetGradientData(shadowOpacity);
@@ -201,23 +205,20 @@ namespace Microsoft.Maui.Platform
 			{
 				base.Visibility = value;
 
-				if (value == ViewStates.Visible)
+				if (value != ViewStates.Visible)
 				{
-					RestoreChildrenVisibility();
+					return;
+				}
+
+				for (int n = 0; n < this.ChildCount; n++)
+				{
+					var child = GetChildAt(n);
+					child.Visibility = ViewStates.Visible;
 				}
 			}
 		}
 
-		internal virtual void RestoreChildrenVisibility()
-		{
-			for (int n = 0; n < ChildCount; n++)
-			{
-				var child = GetChildAt(n);
-				child.Visibility = ViewStates.Visible;
-			}
-		}
-
-		internal static void SetupContainer(AView platformView, Context context, AView containerView, Action<AView> setWrapperView, Func<Context, WrapperView> createWrapperView = null)
+		internal static void SetupContainer(AView platformView, Context context, AView containerView, Action<AView> setWrapperView)
 		{
 			if (context == null || platformView == null || containerView != null)
 				return;
@@ -227,11 +228,8 @@ namespace Microsoft.Maui.Platform
 			var oldIndex = oldParent?.IndexOfChild(platformView);
 			oldParent?.RemoveView(platformView);
 
-			containerView = createWrapperView?.Invoke(context) ?? new WrapperView(context);
+			containerView ??= new WrapperView(context);
 			setWrapperView.Invoke(containerView);
-
-			if (containerView is WrapperView wrapper && platformView is ContentViewGroup { CrossPlatformLayout: IBorderView } border)
-				wrapper._wrappedBorder = border;
 
 			// Transfer any existing transforms from the inner view to the wrapper
 			// This handles the case where transforms were set before Shadow was added
@@ -268,23 +266,11 @@ namespace Microsoft.Maui.Platform
 
 			void CleanupContainerView(AView containerView, Action clearWrapperView)
 			{
-				if (containerView is WrapperView wrapper)
-				{
-					wrapper._wrappedBorder?.SetTranslucentWrapper(false);
-					wrapper._wrappedBorder = null;
-				}
-
 				if (containerView is ViewGroup vg)
 					vg.RemoveAllViews();
 
 				clearWrapperView.Invoke();
 			}
-		}
-
-		internal void UpdateBorderOpacityLayer(float opacity)
-		{
-			// Group the Border's fill and stroke without clipping the wrapper's overflowing shadow.
-			_wrappedBorder?.SetTranslucentWrapper(opacity > 0 && opacity < 1);
 		}
 
 		internal void ScheduleInvalidate()
