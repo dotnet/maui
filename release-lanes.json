@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scope": "release-rollover-trial/advanced-net11-20270102",
+  "releaseBand": "11.0.1xx",
+  "sr": 3,
+  "fixBranch": "release-rollover-trial/advanced-net11-20270102/main",
+  "featureBranch": "release-rollover-trial/advanced-net11-20270102/features",
+  "pullRequest": 42909,
+  "plan": {
+    "mergeSha": "5f9ed7125febb60271c1e5567e1ed35a005c74a0",
+    "candidateSha": "9bfabd46ec8af62be9b511e47cbf486ccfc4d969",
+    "normalizedSha": "e5af44a4d033ec622fced48b8a5c22260a3e8b4d",
+    "servicingSha": "d84e7141e865d0ad8a2771fead1aced6bd6f76b3",
+    "nextCandidateSha": "e5af44a4d033ec622fced48b8a5c22260a3e8b4d"
+  }
+}

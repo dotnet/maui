@@ -1,7 +1,0 @@
-﻿<ContentPage xmlns:local="clr-namespace:MauiApp._1"
-             xmlns:components="clr-namespace:MauiApp._1.Components"
-             x:Class="MauiApp._1.MainPage">
-
-    <BlazorWebView x:Name="blazorWebView" AppType="{x:Type components:App}" />
-
-</ContentPage>
