@@ -94,7 +94,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await handler.PlatformView.AttachAndRun(() =>
 				{
-					double previousWidth = handler.PlatformView.Bounds.Width;
+					// Buttons with a UIButtonConfiguration respect the width constraint, so measure the unconstrained size.
+					var unconstrained = new CoreGraphics.CGSize(nfloat.MaxValue, nfloat.MaxValue);
+					double previousWidth = handler.PlatformView.SizeThatFits(unconstrained).Width;
 
 					button.CharacterSpacing = newCharacterSpacing;
 					handler.UpdateValue(nameof(ILabel.CharacterSpacing));
@@ -102,8 +104,7 @@ namespace Microsoft.Maui.DeviceTests
 					var platformCharacterSpacing = GetNativeCharacterSpacing(handler);
 					Assert.Equal(newCharacterSpacing, platformCharacterSpacing);
 
-					handler.PlatformView.SizeToFit();
-					double newWidth = handler.PlatformView.Bounds.Width;
+					double newWidth = handler.PlatformView.SizeThatFits(unconstrained).Width;
 					Assert.True(newWidth > previousWidth);
 				});
 			});
@@ -164,10 +165,13 @@ namespace Microsoft.Maui.DeviceTests
 		Color GetNativeTextColor(ButtonHandler buttonHandler) =>
 			GetNativeButton(buttonHandler).CurrentTitleColor.ToColor();
 
-#pragma warning disable CA1416, CA1422
-		UIEdgeInsets GetNativePadding(ButtonHandler buttonHandler) =>
-			GetNativeButton(buttonHandler).ContentEdgeInsets;
-#pragma warning restore CA1416, CA1422
+		UIEdgeInsets GetNativePadding(ButtonHandler buttonHandler)
+		{
+			var button = GetNativeButton(buttonHandler);
+			var insets = button.Configuration.ContentInsets;
+			var rtl = button.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			return new UIEdgeInsets(insets.Top, rtl ? insets.Trailing : insets.Leading, insets.Bottom, rtl ? insets.Leading : insets.Trailing);
+		}
 
 		Task PerformClick(IButton button)
 		{
