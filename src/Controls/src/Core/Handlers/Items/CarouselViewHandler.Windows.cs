@@ -515,12 +515,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& carousel.Position == position
 				&& ReferenceEquals(carousel.CurrentItem, currentItem))
 			{
-				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, rebuiltItem);
-				// A reentrant CurrentItem write is queued; collection changes can run before it is applied.
-				if (ReferenceEquals(carousel.CurrentItem, currentItem))
-					_loopRebuiltSelection = (currentItem, rebuiltItem);
+				void RefreshCurrentItem()
+				{
+					if (!ReferenceEquals(source, _loopableCollectionView)
+						|| CollectionViewSource is null
+						|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+						return;
 
-				currentItem = rebuiltItem;
+					_loopRebuiltSelection = default;
+					if (!ReferenceEquals(carousel.CurrentItem, currentItem) || source.IndexOf(item) < 0)
+						return;
+
+					carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, rebuiltItem);
+					currentItem = rebuiltItem;
+				}
+
+				// Don't enqueue a bindable-property write behind the app's own reentrant writes.
+				if (carousel.GetContext(CarouselView.CurrentItemProperty) is { } context
+					&& (context.Attributes & BindableObject.BindableContextAttributes.IsBeingSet) != 0)
+				{
+					_loopRebuiltSelection = (currentItem, rebuiltItem);
+					if (!list.DispatcherQueue.TryEnqueue(RefreshCurrentItem))
+						_loopRebuiltSelection = default;
+				}
+				else
+				{
+					RefreshCurrentItem();
+				}
 			}
 
 			if (source.IsLoopingEnabled)

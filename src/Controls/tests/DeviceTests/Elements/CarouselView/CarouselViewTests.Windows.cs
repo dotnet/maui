@@ -605,6 +605,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopFromCurrentItemChangedPreservesExplicitClear()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<int> { 10, 20, 30, 40 };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.CurrentItemChanged += (_, args) =>
+				{
+					if (!carouselView.Loop && args.CurrentItem is 20)
+					{
+						carouselView.CurrentItem = null;
+						carouselView.Loop = true;
+					}
+				};
+
+				handler.SetPositionFromScroll(initialIndex + 1);
+
+				Assert.True(carouselView.Loop);
+				Assert.Null(carouselView.CurrentItem);
+				await DrainDispatcherQueueAsync(scrollViewer);
+				Assert.Null(carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task DisablingLoopAndPrependingFromCurrentItemChangedKeepsSelectedValue()
 		{
 			SetupBuilder();
