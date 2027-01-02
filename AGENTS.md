@@ -9,10 +9,10 @@ Choose the intended pull request base **before starting a new change**:
 | Older servicing, release integration, infrastructure, or documentation | The branch designated for that work; do not guess |
 
 For a .NET 11 fix, start from `net11`, not next-major `main`. After approval, a
-maintainer manually retargets the PR to the active versioned inflight branch,
+maintainer manually retargets the PR to the active candidate branch (`candidate/<band>-srN`),
 validates CI on that final base, and merges there. Agents must not retarget or
-merge PRs. Individual fixes are not merged directly into `net11`; candidate
-integration is separate release work.
+merge PRs. Individual fixes are not merged directly into `net11`; merging the
+candidate PR into `net11` is separate release work. There are no inflight lanes.
 
 Read [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and resolve current roles
 from [eng/release-rollover.json](eng/release-rollover.json). Follow

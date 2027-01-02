@@ -84,7 +84,7 @@ if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('succe
                 Write-Warning "Failed job logs for run $($run.id) were unavailable; follow the linked run."
             } elseif ($log -match 'Unsupported default package branding|Only existing ci\.main or servicing package branding|central branch-label policy') {
                 $cause = 'The release configuration validator rejected the package branding.'
-                $repair = 'Compare `eng/Versions.props` on the candidate, its merge, and the following inflight branch with the supported CI label layout. Correct the validator or prepare a reviewed metadata repair without rewriting the approved merge.'
+                $repair = 'Compare `eng/Versions.props` on the candidate, its merge, and the prepared next candidate with the supported CI label layout. Correct the validator or prepare a reviewed metadata repair without rewriting the approved merge.'
             } elseif ($log -match 'Unable to determine if workflow can be created or updated|refusing to allow.*workflow|protected branch hook declined') {
                 $cause = 'GitHub rejected a release-automation ref write.'
                 $repair = 'Check the rejected ref and permission or timeout message in the job log. Restore the intended workflow access or let the GitHub timeout clear, then retry without bypassing branch protection or resetting either lane.'
@@ -92,8 +92,8 @@ if ($run -and $run.status -ceq 'completed' -and $run.conclusion -cnotin @('succe
                 $cause = 'The candidate was not integrated with the required two-parent Git merge.'
                 $repair = 'Have a maintainer prepare a new reviewed candidate integration using **Create a merge commit**, not squash or rebase. Do not rewrite the protected integration branch.'
             } elseif ($log -match "Git operation 'merge-(base|tree)' failed|requires a clean Git merge") {
-                $cause = 'Git could not verify release ancestry or merge the approved candidate history with inflight.'
-                $repair = 'Compare the pinned candidate and inflight commits, then resolve the differences in a reviewed merge that preserves both histories. Do not reset either lane.'
+                $cause = 'Git could not verify release ancestry or verify the approved candidate history against the integration branch.'
+                $repair = 'Compare the pinned candidate, its merge and the integration branch, then resolve the differences in a reviewed merge that preserves history. Do not reset either lane.'
             }
         }
     }
