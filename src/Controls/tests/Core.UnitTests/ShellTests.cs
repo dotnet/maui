@@ -19,6 +19,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class ShellTests : ShellTestBase
 	{
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ImplicitSectionTracksShellContentIsEnabled(bool initiallyEnabled)
+		{
+			var content = new ShellContent { IsEnabled = initiallyEnabled };
+			var tabBar = new TabBar { Items = { content } };
+			var section = Assert.Single(tabBar.Items);
+
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = !initiallyEnabled;
+			Assert.Equal(!initiallyEnabled, section.IsEnabled);
+
+			content.IsEnabled = initiallyEnabled;
+			Assert.Equal(initiallyEnabled, section.IsEnabled);
+		}
+
+		[Fact]
+		public void ExplicitTabKeepsItsOwnEnabledState()
+		{
+			var content = new ShellContent();
+			var tab = new Tab { Items = { content } };
+
+			content.IsEnabled = false;
+
+			Assert.True(tab.IsEnabled);
+		}
+
 		[Fact]
 		public void DefaultState()
 		{
