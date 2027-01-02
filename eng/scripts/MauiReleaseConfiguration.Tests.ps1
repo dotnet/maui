@@ -202,7 +202,7 @@ body:
     $upcomingTemplate = Get-MauiReleasedVersionContent -Content $template -Tag '11.0.10'
     $nextTemplate = Get-MauiReleasedVersionContent -Content $upcomingTemplate -Tag '11.0.20'
     Assert-Release ((Get-MauiReleaseFile -RepositoryPath $repo -Commit $fixes2.sha -Path '.github/ISSUE_TEMPLATE/bug-report.yml') -ceq $nextTemplate) 'The CI patch bump must retain candidate metadata and add its own version.'
-    Assert-PackageProperties $candidate1.sha 'candidate/11.0.1xx-sr1' 10 ci.main false
+    Assert-PackageProperties $candidate1.sha 'candidate/11.0.1xx-sr1' 10 ci.inflight false
     Assert-PackageProperties $merge1 'release/11.0.1xx-sr1' 10 ci.main false
     Assert-PackageProperties $release1.sha 'release/11.0.1xx-sr1' 10 servicing true
     Assert-PackageProperties $fixes2.sha net11 20 ci.main false
@@ -264,9 +264,10 @@ body:
     $automaticInflight = Configure-Version $automaticCandidate.sha 2 inflight 1
     $automaticServicing = Configure-Version $automaticCandidate.sha 1 servicing
     Assert-Release ($automaticServicing.sha -ceq $automaticCandidate.sha) 'Automatic servicing created a redundant flip commit.'
-    foreach ($branch in @('main', 'net11', 'candidate/11.0.1xx-sr1', 'refs/pull/1/merge')) {
+    foreach ($branch in @('main', 'net11', 'refs/pull/1/merge')) {
         Assert-PackageProperties $automaticCandidate.sha $branch 10 ci.main false
     }
+    Assert-PackageProperties $automaticCandidate.sha 'candidate/11.0.1xx-sr1' 10 ci.inflight false
     Assert-PackageProperties $automaticCandidate.sha 'release/11.0.1xx-sr1' 10 servicing true
     Assert-PackageProperties $automaticCandidate.sha 'release-rollover-trial/config-test/release/11.0.1xx-sr1' 10 servicing true
     Assert-PackageProperties $automaticInflight.sha 'inflight/11.0.1xx-sr2' 20 ci.inflight false
@@ -300,7 +301,7 @@ body:
         cycle2 = @{ cut = $merge2; release = $release2.sha }
         publication = @{ commit = $publication.sha; tag = $verified.tag; evidence = 'isolated published-release fixture, not a production shipment' }
         retry = 'same commits and refs; zero duplicate content or empty commits'
-        msbuild = 'candidate/cut/fixes ci.main; separate post-cut servicing commit stable; future inflight ci.inflight'
+        msbuild = 'candidate/inflight ci.inflight; legacy cut and fixes ci.main; reviewed servicing stable'
     }
     if ($OutputDirectory) {
         $null = New-Item -ItemType Directory -Path $OutputDirectory -Force

@@ -23,9 +23,6 @@ on:
       - eng/scripts/Get-ReleaseRolloverPlan.ps1
   workflow_dispatch:
   create:
-  pull_request_target:
-    types: [closed]
-    branches: ['automation/release/*']
 
 permissions:
   contents: read
@@ -105,10 +102,6 @@ jobs:
       github.event_name != 'pull_request' &&
       (github.event_name != 'create' ||
        (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/'))) &&
-      (github.event_name != 'pull_request_target' ||
-       (github.event.pull_request.merged &&
-        github.event.pull_request.head.repo.full_name == 'dotnet/maui' &&
-        startsWith(github.event.pull_request.head.ref, 'automation/servicing/'))) &&
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == 'dotnet/maui'))
