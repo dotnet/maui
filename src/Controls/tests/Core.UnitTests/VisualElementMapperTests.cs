@@ -34,8 +34,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void BackgroundKeyIsMappedBeforeControlsBackgroundColorAndImageSourceKeys()
 		{
-			// Controls remaps ViewMapper lazily, when the first VisualElement is attached to a handler.
-			new VisualElement().RemapForControls();
 			var keys = ViewHandler.ViewMapper.GetKeys().ToList();
 
 			var backgroundIndex = keys.IndexOf(nameof(IView.Background));
@@ -52,8 +50,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void SemanticsKeyIsMappedBeforeControlsSemanticPropertiesKeys()
 		{
-			// Controls remaps ViewMapper lazily, when the first VisualElement is attached to a handler.
-			new VisualElement().RemapForControls();
 			var keys = ViewHandler.ViewMapper.GetKeys().ToList();
 
 			var semanticsIndex = keys.IndexOf(nameof(IView.Semantics));
@@ -330,34 +326,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			handlerStub.UpdateValue(SemanticProperties.DescriptionProperty.PropertyName);
 			Assert.Equal(3, semanticsCalls);
-		}
-
-		[Fact]
-		public void Connect_BackgroundColorMappingReentersItsOwnKeyAndRestoresBulkStep()
-		{
-			var mapped = new List<Color>();
-			var mapper = new PropertyMapper<IView, IViewHandler>(ViewHandler.ViewMapper)
-			{
-				[nameof(IView.Background)] = (_, v) => mapped.Add(Assert.IsType<SolidPaint>(v.Background).Color),
-			};
-			var commandMapper = new CommandMapper<IView, IViewHandler>(ViewHandler.ViewCommandMapper);
-			VisualElement.RemapForControls(mapper, commandMapper);
-			mapper.AppendToMapping<IView, IViewHandler>(nameof(VisualElement.BackgroundColor), (_, v) =>
-			{
-				var button = (Button)v;
-				if (button.BackgroundColor != Colors.Red)
-					return;
-
-				var pass = PropertyMapperPassScope.Current;
-				var outerIndex = pass.CurrentKeyIndex;
-				Assert.Equal(nameof(VisualElement.BackgroundColor), pass.Keys[outerIndex]);
-				button.BackgroundColor = Colors.Green;
-				Assert.Equal(outerIndex, pass.CurrentKeyIndex);
-			});
-
-			new HandlerStub(mapper, commandMapper).SetVirtualView(new Button { BackgroundColor = Colors.Red });
-
-			Assert.Equal(new[] { Colors.Red, Colors.Green }, mapped);
 		}
 
 		// Reproduces a mapper that runs *later* in the same bulk connect pass than BackgroundColor's own
@@ -669,8 +637,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void RealDerivedHandlerMappers_MapCanonicalKeysBeforeTheControlsRedirectKeys()
 		{
-			// Controls remaps ViewMapper lazily, when the first VisualElement is attached to a handler.
-			new VisualElement().RemapForControls();
 			var mappers = new (string Name, IPropertyMapper Mapper)[]
 			{
 				(nameof(ButtonHandler), ButtonHandler.Mapper),

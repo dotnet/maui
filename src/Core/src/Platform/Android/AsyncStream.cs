@@ -21,10 +21,8 @@ class AsyncStream : Stream
 {
 	readonly Task<Stream?> _streamTask;
 	readonly ILogger? _logger;
-	readonly object _streamLock = new();
 	Stream? _stream;
-	volatile bool _isDisposed;
-	bool _isDisposedAsynchronously;
+	bool _isDisposed;
 
 	public AsyncStream(Task<byte[]?> byteArrayTask, ILogger? logger)
 		: this(AsStreamTask(byteArrayTask), logger)
@@ -33,66 +31,29 @@ class AsyncStream : Stream
 
 	public AsyncStream(Task<Stream?> streamTask, ILogger? logger)
 	{
+		_streamTask = streamTask ?? throw new ArgumentNullException(nameof(streamTask));
 		_logger = logger;
-		_streamTask = CacheStreamAsync(streamTask ?? throw new ArgumentNullException(nameof(streamTask)));
 	}
 
 	static async Task<Stream?> AsStreamTask(Task<byte[]?> task)
 	{
-		var bytes = await task.ConfigureAwait(false);
+		var bytes = await task;
 		if (bytes is null)
 			return Stream.Null;
 		return new MemoryStream(bytes);
 	}
 
-	async Task<Stream?> CacheStreamAsync(Task<Stream?> streamTask)
-	{
-		var stream = await streamTask.ConfigureAwait(false);
-		bool dispose;
-		bool disposeAsynchronously;
-
-		lock (_streamLock)
-		{
-			dispose = _isDisposed;
-			disposeAsynchronously = _isDisposedAsynchronously;
-			if (!dispose)
-				_stream = stream;
-		}
-
-		// A read may be canceled or the wrapper disposed before the source resolves.
-		// Keep ownership independent from ReadAsync until the result is available.
-		if (dispose && stream is not null)
-		{
-			if (disposeAsynchronously)
-				await stream.DisposeAsync().ConfigureAwait(false);
-			else
-				stream.Dispose();
-		}
-
-		return stream;
-	}
-
 	async Task<Stream?> GetStreamAsync(CancellationToken cancellationToken = default)
 	{
-		Stream? stream;
-		lock (_streamLock)
-		{
-			ObjectDisposedException.ThrowIf(_isDisposed, nameof(AsyncStream));
-			stream = _stream;
-		}
+		ObjectDisposedException.ThrowIf(_isDisposed, nameof(AsyncStream));
+
+		if (_stream != null)
+			return _stream;
 
 		cancellationToken.ThrowIfCancellationRequested();
-		if (stream is not null)
-			return stream;
 
-		stream = await _streamTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-
-		lock (_streamLock)
-		{
-			ObjectDisposedException.ThrowIf(_isDisposed, nameof(AsyncStream));
-		}
-
-		return stream;
+		_stream = await _streamTask.ConfigureAwait(false);
+		return _stream;
 	}
 
 	public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -153,38 +114,25 @@ class AsyncStream : Stream
 
 	protected override void Dispose(bool disposing)
 	{
-		Stream? stream;
-		lock (_streamLock)
-		{
-			if (_isDisposed)
-				return;
-
-			_isDisposed = true;
-			stream = _stream;
-		}
+		if (_isDisposed)
+			return;
 
 		if (disposing)
-			stream?.Dispose();
+			_stream?.Dispose();
 
+		_isDisposed = true;
 		base.Dispose(disposing);
 	}
 
 	public override async ValueTask DisposeAsync()
 	{
-		Stream? stream;
-		lock (_streamLock)
-		{
-			if (_isDisposed)
-				return;
+		if (_isDisposed)
+			return;
 
-			_isDisposed = true;
-			_isDisposedAsynchronously = true;
-			stream = _stream;
-		}
+		if (_stream is not null)
+			await _stream.DisposeAsync().ConfigureAwait(false);
 
-		if (stream is not null)
-			await stream.DisposeAsync().ConfigureAwait(false);
-
+		_isDisposed = true;
 		await base.DisposeAsync().ConfigureAwait(false);
 	}
 }
