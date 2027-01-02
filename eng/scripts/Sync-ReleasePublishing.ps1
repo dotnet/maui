@@ -73,18 +73,18 @@ function Fetch-PublishingCommit {
 
 <#
 .SYNOPSIS
-Returns verified evidence when a stable GitHub Release for this SR is tagged at
-the exact live release head and that head has exactly the tree of this receipt
-generation's reviewed servicing merge. The published lane is then reported
-instead of being re-signed or re-verified against later integration history;
-a superseding generation with different content is never treated as published.
+Verifies that a stable GitHub Release tag matches this receipt generation's
+reviewed servicing tree. The current cycle requires the tag at the live release
+head; older cycles can use the immutable tag without certifying the live head.
 #>
 function Get-PublishedReleaseLane {
     param([int] $Sr, [string] $LiveCommit, [string] $SourceCommit)
     if ($SandboxPrefix) { return $null }
     Fetch-PublishingCommit @($LiveCommit, $SourceCommit)
-    if ((Invoke-PublishingGit @('rev-parse', "$($LiveCommit)^{tree}")) -cne
-        (Invoke-PublishingGit @('rev-parse', "$($SourceCommit)^{tree}"))) { return $null }
+    $sourceTree = Invoke-PublishingGit @('rev-parse', "$($SourceCommit)^{tree}")
+    $liveTree = Invoke-PublishingGit @('rev-parse', "$($LiveCommit)^{tree}")
+    $historical = $Sr -lt $roles.currentSr
+    if (!$historical -and $liveTree -cne $sourceTree) { return $null }
     $major = $roles.releaseBand.Split('.')[0]
     $pages = @(Invoke-PublishingApi @('repos/dotnet/maui/releases?per_page=100', '--paginate', '--slurp'))
     foreach ($page in $pages) {
@@ -98,10 +98,17 @@ function Get-PublishedReleaseLane {
             for ($depth = 0; $object.type -ceq 'tag' -and $depth -lt 4; $depth++) {
                 $object = (Invoke-PublishingApi @("repos/dotnet/maui/git/tags/$($object.sha)")).object
             }
-            if ($object.type -cne 'commit' -or $object.sha -cne $LiveCommit) { continue }
-            $content = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $LiveCommit -Path 'eng/Versions.props'
+            if ($object.type -cne 'commit' -or $object.sha -cnotmatch '^[0-9a-f]{40}$') { continue }
+            $tagTree = $liveTree
+            if ($object.sha -cne $LiveCommit) {
+                if (!$historical) { continue }
+                Fetch-PublishingCommit @($object.sha)
+                $tagTree = Invoke-PublishingGit @('rev-parse', "$($object.sha)^{tree}")
+            }
+            if ($tagTree -cne $sourceTree) { continue }
+            $content = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $object.sha -Path 'eng/Versions.props'
             $verified = Get-MauiVerifiedPublishedVersion -Release $published -VersionContent $content `
-                -ReleaseBand $roles.releaseBand -CurrentSr $roles.currentSr -TagCommit $LiveCommit
+                -ReleaseBand $roles.releaseBand -CurrentSr $roles.currentSr -TagCommit $object.sha
             if ($verified.sr -eq $Sr) { return $verified }
         }
     }
@@ -206,7 +213,8 @@ function Sync-PublishingNightlyMirror {
     $null = Get-MauiReleaseVersionContent -Content $content -ReleaseBand $roles.releaseBand `
         -Sr $roles.currentSr -Role candidate
     $version = Get-MauiReleaseVersion -Content $content
-    if ($version.stable -or $version.label -cne 'ci.main' -or !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
+    if ($version.stable -or $version.label -cnotin @('ci.main', 'ci.inflight') -or
+        !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
         throw 'The nightly candidate must retain production CI/non-stable branch-derived branding.'
     }
     $mirrorUrl = 'https://dev.azure.com/dnceng/internal/_git/dotnet-maui'
@@ -604,7 +612,7 @@ try {
                 $entry.liveReleaseSha = $release[0].sha
                 $entry.publishedRelease = $published
                 $entry.publicPublicationApprovalRequired = $false
-                $entry.status = 'published'
+                $entry.status = if ($published.commit -ceq $release[0].sha) { 'published' } else { 'published-cut-release-head-moved' }
                 continue
             }
         }
