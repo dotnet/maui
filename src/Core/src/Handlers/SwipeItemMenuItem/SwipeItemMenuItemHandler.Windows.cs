@@ -130,23 +130,23 @@ namespace Microsoft.Maui.Handlers
 			bool fontIconApplied = false;
 			var platformHandler = handler as SwipeItemMenuItemHandler;
 			IImageSourceServiceResult<WImageSource>? result = null;
-			bool loadCompleted = false;
+
+			platformHandler?.SetFontIconLoad(fontSource, resolvedFontColor, generation);
+
+			if (source is null)
+			{
+				swipeItem.IconSource = null;
+				sourceManager.CompleteLoad(null);
+				return;
+			}
+
+			// ImageIconSource renders the image as-is and ignores Foreground. Built-in packaged
+			// files can use BitmapIconSource's monochrome mask; font icons are rendered by their
+			// registered service with the resolved tint. Other source services keep their own colors.
+			var tintColor = (item as ISwipeItemMenuItemIconColor)?.IconColor;
 
 			try
 			{
-				platformHandler?.SetFontIconLoad(fontSource, resolvedFontColor, generation);
-
-				if (source is null)
-				{
-					swipeItem.IconSource = null;
-					CompleteLoad(null);
-					return;
-				}
-
-				// ImageIconSource renders the image as-is and ignores Foreground. Built-in packaged
-				// files can use BitmapIconSource's monochrome mask; font icons are rendered by their
-				// registered service with the resolved tint. Other source services keep their own colors.
-				var tintColor = (item as ISwipeItemMenuItemIconColor)?.IconColor;
 				var imageSourceServiceProvider = handler.MauiContext.Services.GetRequiredService<IImageSourceServiceProvider>();
 				var sourceService = imageSourceServiceProvider.GetRequiredImageSourceService(source);
 
@@ -164,7 +164,7 @@ namespace Microsoft.Maui.Handlers
 								swipeItem.IconSource = tintedIconSource;
 							}
 
-							CompleteLoad(null);
+							sourceManager.CompleteLoad(null);
 						}
 
 						return;
@@ -206,7 +206,7 @@ namespace Microsoft.Maui.Handlers
 					var iconSource = result?.Value is WImageSource platformImage ? new ImageIconSource { ImageSource = platformImage } : null;
 					swipeItem.IconSource = iconSource;
 					fontIconApplied = fontSource is not null && iconSource is not null;
-					CompleteLoad(result);
+					sourceManager.CompleteLoad(result);
 					result = null;
 				}
 			}
@@ -217,15 +217,13 @@ namespace Microsoft.Maui.Handlers
 			catch (System.Exception ex)
 			{
 				if (IsIconLoadCurrent(handler, item, swipeItem, generation))
-					CompleteLoad(null);
+					sourceManager.CompleteLoad(null);
 
 				handler.MauiContext?.CreateLogger<SwipeItemMenuItemHandler>()?.Log(LogLevel.Warning, new EventId(), "Cannot load SwipeItem Icon", ex, static (state, _) => state);
 			}
 			finally
 			{
 				result?.Dispose();
-				if (!loadCompleted)
-					CompleteLoad(null);
 
 				if (fontSource is not null &&
 					!fontIconApplied &&
@@ -233,12 +231,6 @@ namespace Microsoft.Maui.Handlers
 				{
 					platformHandler.ClearFontIconLoad(generation);
 				}
-			}
-
-			void CompleteLoad(IDisposable? completedResult)
-			{
-				sourceManager.CompleteLoad(completedResult, cancellationToken);
-				loadCompleted = true;
 			}
 		}
 

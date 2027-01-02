@@ -9,6 +9,66 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class DatePickerHandlerTests
 	{
+		[Fact]
+		public Task UtcDatePreservesCalendarDay() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new CalendarDatePicker();
+				var date = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+				picker.UpdateDate(date);
+				Assert.Equal(date.Date, picker.Date!.Value.Date);
+				Assert.Equal(TimeSpan.Zero, picker.Date.Value.TimeOfDay);
+			});
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task UtcDateAtRangeBoundaryCanBeAssigned(bool minimum) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var picker = new CalendarDatePicker();
+				var boundary = minimum ? DateTime.MinValue : DateTime.MaxValue;
+
+				var exception = Record.Exception(() => picker.UpdateDate(DateTime.SpecifyKind(boundary, DateTimeKind.Utc)));
+
+				Assert.Null(exception);
+			});
+
+		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(24, 23)]
+		public Task MinimumDateSupportsEarliestDayInPositiveUtcOffset(int localHours, int expectedUtcHours) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var offset = TimeSpan.FromHours(1);
+				var timeZone = TimeZoneInfo.CreateCustomTimeZone("UTC+01", offset, "UTC+01", "UTC+01");
+				var picker = new CalendarDatePicker();
+				var stub = new DatePickerStub { MinimumDate = DateTime.MinValue.AddHours(localHours) };
+
+				picker.UpdateMinimumDate(stub, timeZone);
+
+				Assert.Equal(DateTime.MinValue.AddHours(expectedUtcHours), picker.MinDate.UtcDateTime);
+			});
+
+		[Theory]
+		[InlineData(1900)]
+		[InlineData(1920)]
+		public async Task InitialDateRespectsConfiguredRange(int year)
+		{
+			var date = new DateTime(year, 1, 1);
+			var picker = new DatePickerStub
+			{
+				MinimumDate = new DateTime(1900, 1, 1),
+				MaximumDate = new DateTime(2100, 12, 31),
+				Date = date,
+			};
+			await AttachAndRun<DatePickerHandler>(picker, handler =>
+			{
+				Assert.Equal(date, handler.PlatformView.Date!.Value.Date);
+				Assert.Equal(date, picker.Date);
+			});
+		}
+
 		[Theory(DisplayName = "Native View Bounding Box is not empty")]
 		[InlineData(1)]
 		[InlineData(100)]
