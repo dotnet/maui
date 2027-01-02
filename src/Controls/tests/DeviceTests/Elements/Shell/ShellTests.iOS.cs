@@ -1242,6 +1242,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RenamingDisabledImplicitTabKeepsNativeItemDisabled(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var content = new ShellContent { Title = "Second", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Title = "First", Content = new ContentPage() }, content }
+			}));
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyRenamedItem(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyRenamedItem(renderer);
+				});
+			}
+
+			async Task VerifyRenamedItem(UITabBarController renderer)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				content.IsEnabled = false;
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+
+				content.Title = "Renamed";
+
+				await AssertEventually(() => renderer.ViewControllers[1].TabBarItem.Title == "Renamed");
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+			}
+		}
+
 		void SetupShellHandlerHierarchy() =>
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
