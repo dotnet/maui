@@ -119,6 +119,12 @@
     "82BD795B-6E22-406A-A4ED-56BCD4353E8F"
   ],
   "symbols": {
+    "mauiPackageVersion": {
+      "type": "generated",
+      "generator": "constant",
+      "replaces": "MAUI_PACKAGE_VERSION",
+      "parameters": { "value": "MAUI_PACKAGE_VERSION_VALUE" }
+    },
     "applicationId": {
       "type": "parameter",
       "description": "Overrides the $(ApplicationId) in the project",

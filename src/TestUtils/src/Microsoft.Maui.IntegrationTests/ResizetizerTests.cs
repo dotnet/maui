@@ -943,6 +943,15 @@ public class ResizetizerTests : BaseBuildTest
 		{
 			File.WriteAllText(libFile, Regex.Replace(File.ReadAllText(libFile),
 				"<TargetFramework>[^<]*</TargetFramework>", $"<TargetFramework>{DotNetCurrent}</TargetFramework>"));
+			// <UseMaui> does not add package references, so a plain class library must reference MAUI explicitly.
+			FileUtilities.ReplaceInFile(libFile,
+				"</Project>",
+				$"""
+				<ItemGroup>
+					<PackageReference Include="Microsoft.Maui.Controls" Version="{MauiPackageVersion}" />
+				</ItemGroup>
+				</Project>
+				""");
 		}
 	}
 

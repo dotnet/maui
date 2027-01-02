@@ -12,6 +12,17 @@
     <Using Remove="@(Using->HasMetadata('Platform'))" />
   </ItemGroup>
 
+  <!-- The IDE uses the @(ProjectCapability) items to activate the .NET MAUI tooling -->
+  <ItemGroup>
+    <ProjectCapability Include="Maui;MauiAssets;MauiEssentials" />
+    <ProjectCapability Include="MauiBlazor" Condition=" '$(UsingMicrosoftNETSdkRazor)' == 'true' " />
+  </ItemGroup>
+  <ItemGroup Condition=" '$(SingleProject)' == 'true' ">
+    <ProjectCapability Include="Msix" Exclude="@(ProjectCapability)" />
+    <ProjectCapability Include="MauiSingleProject;LaunchProfiles;LaunchProfilesGroupByPlatformFilters" />
+    <ProjectCapability Include="SingleTargetBuildForStartupProjects" Condition=" '$(EnableSingleTargetBuildForStartupProjects)' != 'false' " />
+  </ItemGroup>
+
   <Import Project="Microsoft.Maui.Controls.targets" />
   <Import Project="Microsoft.Maui.Controls.DefaultItems.targets" />
 

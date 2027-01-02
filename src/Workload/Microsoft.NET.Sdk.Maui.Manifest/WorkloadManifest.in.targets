@@ -20,6 +20,14 @@
       Condition=" ('$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true' or '$(UseMauiEssentials)' == 'true' or '$(UseMauiAssets)' == 'true') and ($([MSBuild]::VersionEquals($(TargetFrameworkVersion), '@MAUI_DOTNET_VERSION@'))) and ('$(SkipMauiWorkloadManifest)' != 'true') "
       Project="Sdk.targets" Sdk="Microsoft.Maui.Sdk.net@MAUI_DOTNET_VERSION_MAJOR@"
   />
+
+  <!--
+      Implicit package references were deprecated with MA002 in .NET 8 and are no longer added, so the
+      previous SDK must not add them either. Projects reference the .NET MAUI packages explicitly.
+  -->
+  <PropertyGroup Condition=" $([MSBuild]::VersionEquals($(TargetFrameworkVersion), '@MAUI_PREVIOUS_DOTNET_VERSION@')) and ('$(SkipMauiWorkloadManifest)' != 'true') ">
+    <DisableMauiImplicitPackageReferences>true</DisableMauiImplicitPackageReferences>
+  </PropertyGroup>
   <Import
       Condition=" ('$(UseMaui)' == 'true' or '$(UseMauiCore)' == 'true' or '$(UseMauiEssentials)' == 'true' or '$(UseMauiAssets)' == 'true') and ($([MSBuild]::VersionEquals($(TargetFrameworkVersion), '@MAUI_PREVIOUS_DOTNET_VERSION@'))) and ('$(SkipMauiWorkloadManifest)' != 'true') "
       Project="Sdk.targets" Sdk="Microsoft.Maui.Sdk.net@MAUI_PREVIOUS_DOTNET_VERSION_MAJOR@"

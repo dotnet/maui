@@ -258,12 +258,26 @@ stages:
         runAsPublic: false
       timeout: 120
       testCategory: WindowsTemplates
+      testFilter: 'Category=WindowsTemplates&DisplayName!~net11.0'
+    - name: win_wintemplate_previous_tests
+      displayName: WindowsTemplates MAUI workload compatibility
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.WindowsPool.public }}
+        runAsPublic: true
+      ${{ else }}:
+        pool: ${{ parameters.WindowsPool.internal }}
+        runAsPublic: false
+      timeout: 120
+      testCategory: WindowsTemplates
+      testFilter: 'Category=WindowsTemplates&DisplayName~net11.0'
+      installMauiWorkload: true
 
     # - name: mac_wintemplate_tests
     #   pool: ${{ parameters.MacOSPool }}
     #   timeout: 120
     #   testCategory: WindowsTemplates
 
+    # Keep previous-TFM rows and tests that inspect the installed MAUI SDK in the compatibility jobs.
     - name: win_buildtemplate_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.WindowsPool.public }}
@@ -273,6 +287,19 @@ stages:
         runAsPublic: false
       timeout: 120
       testCategory: Build
+      testFilter: 'Category=Build&DisplayName!~net11.0&DisplayName!~PreviousDotNetCanUseLatestMaui&DisplayName!~AndroidDesignTimeBuildFindsManifestBeforeRestore&DisplayName!~WorkloadPreservesMsixCapabilityBeforeRestore&DisplayName!~UseMauiDoesNotAddImplicitPackageReferences'
+    - name: win_buildtemplate_compatibility_tests
+      displayName: Build MAUI workload compatibility
+      ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
+        pool: ${{ parameters.WindowsPool.public }}
+        runAsPublic: true
+      ${{ else }}:
+        pool: ${{ parameters.WindowsPool.internal }}
+        runAsPublic: false
+      timeout: 120
+      testCategory: Build
+      testFilter: 'Category=Build&(DisplayName~net11.0|DisplayName~PreviousDotNetCanUseLatestMaui|DisplayName~AndroidDesignTimeBuildFindsManifestBeforeRestore|DisplayName~WorkloadPreservesMsixCapabilityBeforeRestore|DisplayName~UseMauiDoesNotAddImplicitPackageReferences)'
+      installMauiWorkload: true
     - name: mac_buildtemplate_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
@@ -280,15 +307,17 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 240
       testCategory: Build
-      testFilter: 'Category=Build&DisplayName!~net11.0'
+      testFilter: 'Category=Build&DisplayName!~net11.0&DisplayName!~PreviousDotNetCanUseLatestMaui&DisplayName!~AndroidDesignTimeBuildFindsManifestBeforeRestore&DisplayName!~WorkloadPreservesMsixCapabilityBeforeRestore&DisplayName!~UseMauiDoesNotAddImplicitPackageReferences'
     - name: mac_buildtemplate_previous_tests
+      displayName: Build MAUI workload compatibility
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
       ${{ else }}:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 240
       testCategory: Build
-      testFilter: 'Category=Build&DisplayName~net11.0'
+      testFilter: 'Category=Build&(DisplayName~net11.0|DisplayName~PreviousDotNetCanUseLatestMaui|DisplayName~AndroidDesignTimeBuildFindsManifestBeforeRestore|DisplayName~WorkloadPreservesMsixCapabilityBeforeRestore|DisplayName~UseMauiDoesNotAddImplicitPackageReferences)'
+      installMauiWorkload: true
 
     - name: win_blazortemplate_tests
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
@@ -350,6 +379,7 @@ stages:
       testCategory: AOT
       testFilter: 'Category=AOT&DisplayName!~net11.0'
     - name: mac_aot_previous_tests
+      displayName: AOT MAUI workload compatibility
       ${{ if eq(variables['Build.DefinitionName'], 'maui-pr') }}:
         pool: ${{ parameters.MacOSPool.public }}
       ${{ else }}:
@@ -357,6 +387,7 @@ stages:
       timeout: 240
       testCategory: AOT
       testFilter: 'Category=AOT&DisplayName~net11.0'
+      installMauiWorkload: true
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
     # Android template integration tests (maui + maui-blazor build/install/run on emulator).
@@ -367,6 +398,14 @@ stages:
       pool: ${{ parameters.AndroidPoolLinux }}
       timeout: 240
       testCategory: RunOnAndroid
+      testFilter: 'Category=RunOnAndroid&DisplayName!~net11.0'
+    - name: linux_runandroid_previous_tests
+      displayName: RunOnAndroid MAUI workload compatibility
+      pool: ${{ parameters.AndroidPoolLinux }}
+      timeout: 240
+      testCategory: RunOnAndroid
+      testFilter: 'Category=RunOnAndroid&DisplayName~net11.0'
+      installMauiWorkload: true
 
     # DotNetPrevious iOS template tests
     - name: mac_runios_previous_maui_debug_arm64
@@ -376,6 +415,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_MauiDebug
+      installMauiWorkload: true
       arch: ARM64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
@@ -386,6 +426,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_MauiRelease
+      installMauiWorkload: true
       arch: ARM64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
@@ -396,6 +437,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_BlazorDebug
+      installMauiWorkload: true
       arch: ARM64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
@@ -406,6 +448,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_BlazorRelease
+      installMauiWorkload: true
       arch: ARM64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
 
@@ -473,6 +516,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_MauiDebug
+      installMauiWorkload: true
       arch: x64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
@@ -484,6 +528,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_MauiRelease
+      installMauiWorkload: true
       arch: x64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
@@ -495,6 +540,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_BlazorDebug
+      installMauiWorkload: true
       arch: x64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
@@ -506,6 +552,7 @@ stages:
         pool: ${{ parameters.MacOSPool.internal }}
       timeout: 45
       testName: RunOniOS_Previous_BlazorRelease
+      installMauiWorkload: true
       arch: x64
       xcodeVersion: ${{ parameters.previousXcodeVersion }}
       condition: ${{ parameters.macOSPoolLaneCondition }}
