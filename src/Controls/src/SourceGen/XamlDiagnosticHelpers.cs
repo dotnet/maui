@@ -1,5 +1,6 @@
 using System;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Xml;
 
 using Microsoft.CodeAnalysis;
@@ -20,15 +21,61 @@ static class XamlDiagnosticHelpers
 			var code = id.Trim();
 			if (code.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase) ||
 				(diagnosticId.StartsWith("MAUIX", StringComparison.OrdinalIgnoreCase) &&
-				 code == diagnosticId.Substring("MAUIX".Length)) ||
-				(diagnosticId.Equals(Descriptors.ObsoleteFontSize.Id, StringComparison.OrdinalIgnoreCase) &&
-				 (code.Equals("XC0618", StringComparison.OrdinalIgnoreCase) || code == "0618" || code == "618")))
+				 code == diagnosticId.Substring("MAUIX".Length)))
 				return true;
 		}
 		return false;
 	}
 
 	static readonly SourceInfo EmptySourceInfo = new(null, null, 0, 0, null);
+
+	public static Location CreateConversionLocation(ProjectItem projectItem, IXmlLineInfo lineInfo, string value, CancellationToken cancellationToken)
+	{
+		var filePath = projectItem.AdditionalText.Path;
+		var sourceText = projectItem.AdditionalText.GetText(cancellationToken);
+		var lineIndex = lineInfo.LineNumber - 1;
+		var column = lineInfo.LinePosition - 1;
+		if (sourceText is null || lineIndex < 0 || lineIndex >= sourceText.Lines.Count
+			|| column < 0 || column > sourceText.Lines[lineIndex].Span.Length)
+			return Location.Create(filePath, default, default);
+
+		var line = sourceText.Lines[lineIndex];
+		var start = line.Start + column;
+		var span = lineInfo is ValueNode { AttributeNameLength: > 0 } attribute
+			&& TryGetAttributeValueSpan(sourceText, start + attribute.AttributeNameLength, out var valueSpan)
+			? valueSpan
+			: new TextSpan(start, Math.Min(value.Length, line.End - start));
+		return Location.Create(filePath, span, sourceText.Lines.GetLinePositionSpan(span));
+	}
+
+	static bool TryGetAttributeValueSpan(SourceText text, int position, out TextSpan span)
+	{
+		span = default;
+		SkipWhitespace();
+		if (position >= text.Length || text[position++] != '=')
+			return false;
+
+		SkipWhitespace();
+		if (position >= text.Length || text[position] is not ('\'' or '"'))
+			return false;
+
+		// The XML reader decodes entities and normalizes whitespace; use the raw quoted text for the range.
+		var quote = text[position++];
+		var start = position;
+		while (position < text.Length && text[position] != quote)
+			position++;
+		if (position == text.Length)
+			return false;
+
+		span = TextSpan.FromBounds(start, position);
+		return true;
+
+		void SkipWhitespace()
+		{
+			while (position < text.Length && text[position] is ' ' or '\t' or '\r' or '\n')
+				position++;
+		}
+	}
 
 	public static Diagnostic CreateXamlParserDiagnostic(ProjectItem? projectItem, SourceText? sourceText, Exception exception)
 	{

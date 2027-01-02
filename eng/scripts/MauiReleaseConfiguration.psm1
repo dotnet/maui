@@ -71,14 +71,13 @@ function Get-MauiReleaseVersion {
     $labelSandboxPrefix = $null
     if ($defaultLabels.Count -ne 1 -or $labels.Count -gt 3 -or
         $defaultLabels[0].Attributes.Count -ne 0 -or
-        ($defaultLabels[0].InnerText -cnotin @('ci.main', 'servicing') -and
-            (!$branchDerivedLabels -or $defaultLabels[0].InnerText -cne 'ci.inflight'))) {
-        throw 'Unsupported default package branding; only ci.main, servicing or the central ci.inflight layout can be configured automatically.'
+        $defaultLabels[0].InnerText -cnotin @('ci.main', 'servicing')) {
+        throw "Only existing ci.main or servicing package branding can be configured automatically."
     }
     if ($branchDerivedLabels) {
-        if ($labels[0] -ne $defaultLabels[0] -or $labels[0].InnerText -cnotin @('ci.main', 'ci.inflight') -or
+        if ($labels[0] -ne $defaultLabels[0] -or $labels[0].InnerText -cne 'ci.main' -or
             $labels[1].InnerText -cne 'ci.inflight' -or $labels[2].InnerText -cne 'servicing') {
-            throw 'The central branch-label policy must contain a CI default, a ci.inflight override, and a servicing override in that order.'
+            throw 'The central branch-label policy must contain ci.main, ci.inflight, and servicing in that order.'
         }
         $properties = @($versionGroup.SelectNodes('*'))
         $labelIndex = [Array]::IndexOf($properties, $labels[0])
@@ -199,8 +198,7 @@ function Get-MauiReleaseVersionContent {
     if ($labelMatches.Count -ne $version.labelCount) {
         throw 'Unsupported prerelease-label layout; no source content was replaced.'
     }
-    if (!$version.branchDerivedLabels -or $version.label -ceq 'ci.inflight' -or
-        ($SandboxPrefix -and $version.labelSandboxPrefix -cne $SandboxPrefix)) {
+    if (!$version.branchDerivedLabels -or ($SandboxPrefix -and $version.labelSandboxPrefix -cne $SandboxPrefix)) {
         $indent = $labelMatches[0].Groups['indent'].Value
         $replacement = "${indent}<PreReleaseVersionLabel>servicing</PreReleaseVersionLabel>$newline"
         if ($Role -cne 'servicing' -or $version.branchDerivedLabels) {
@@ -465,12 +463,14 @@ function New-MauiReleaseNextLanePlan {
     if ($parents.Count -ne 2 -or $parents[1] -cne $Candidate) {
         throw 'Next-lane preparation requires the exact two-parent candidate integration merge.'
     }
+    $null = Invoke-MauiReleaseGit -RepositoryPath $RepositoryPath -Arguments @(
+        'merge-base', '--is-ancestor', $Candidate, $Inflight)
     foreach ($commit in @($Candidate, $Merge)) {
         $content = Get-MauiReleaseFile -RepositoryPath $RepositoryPath -Commit $commit -Path 'eng/Versions.props'
         $null = Get-MauiReleaseVersionContent -Content $content -ReleaseBand $ReleaseBand -Sr $Sr -Role candidate `
             -SandboxPrefix $SandboxPrefix
         $version = Get-MauiReleaseVersion -Content $content
-        if ($version.label -cnotin @('ci.main', 'ci.inflight') -or $version.stable) {
+        if ($version.label -cne 'ci.main' -or $version.stable) {
             throw 'Candidate integration must keep CI metadata; servicing belongs in a reviewed staging PR.'
         }
     }
@@ -488,7 +488,7 @@ function New-MauiReleaseNextLanePlan {
     $null = Get-MauiReleaseVersionContent -Content $inflightContent -ReleaseBand $ReleaseBand -Sr ($Sr + 1) -Role inflight `
         -SandboxPrefix $SandboxPrefix
     $inflightVersion = Get-MauiReleaseVersion -Content $inflightContent
-    if ($inflightVersion.stable -or $inflightVersion.label -cnotin @('ci.main', 'ci.inflight') -or
+    if ($inflightVersion.stable -or $inflightVersion.label -cne 'ci.main' -or
         (!$inflightVersion.branchDerivedLabels -and $inflightVersion.labelCount -ne 2)) {
         throw 'The following inflight must have correct next-cycle CI metadata before preparing new lanes.'
     }
@@ -507,8 +507,6 @@ function New-MauiReleaseNextLanePlan {
     $normalized = New-MauiReleaseContentCommit -RepositoryPath $RepositoryPath -Parent $Merge `
         -Changes @{ 'eng/Versions.props' = $normalizedContent; '.github/ISSUE_TEMPLATE/bug-report.yml' = $normalizedTemplate } `
         -Message "Prepare normalized integration ancestry for $ReleaseBand SR$($Sr + 1)"
-    # The clean two-parent merge includes the approved candidate even if inflight
-    # has not caught up. Neither input branch is rewritten.
     $integration = New-MauiReleaseLaneIntegrationCommit -RepositoryPath $RepositoryPath `
         -Fixes $normalized.sha -Inflight $Inflight
     $nextContent = Get-MauiReleaseVersionContent -Content (
@@ -613,7 +611,7 @@ function Get-MauiReleaseCompletionPlan {
     $version = Get-MauiReleaseVersion -Content $content
     $null = Get-MauiReleaseVersionContent -Content $content -ReleaseBand $ReleaseBand -Sr $Sr -Role candidate `
         -SandboxPrefix $version.labelSandboxPrefix
-    if ($version.stable -or $version.label -cnotin @('ci.main', 'ci.inflight')) {
+    if ($version.stable -or $version.label -cne 'ci.main') {
         throw 'The initial staging source must retain the approved candidate CI metadata.'
     }
     if ($Release -and $Release -cne $LanePlan.mergeSha) {

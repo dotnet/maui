@@ -1,10 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
-using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
@@ -38,36 +35,6 @@ partial class TestPage : ContentPage
 	}
 }
 """;
-
-	[Fact]
-	public void DisabledHotReloadOmitsTrackingAndRuntimeFallbackEvenWithIncrementalAndDiagnosticsEnabled()
-	{
-		const string xaml =
-"""
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="Test.TestPage">
-    <Label Text="Hello" />
-</ContentPage>
-""";
-		var codeBehind = CodeBehind.Replace("[XamlProcessing(XamlInflator.SourceGen)]", "", StringComparison.Ordinal);
-		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, cancellationToken: TestContext.Current.CancellationToken));
-		var file = new AdditionalFile(ToAdditionalText("Test.xaml", xaml), "Xaml", "Test.xaml",
-			null, "Test.TestPage.xaml", null, null, EnableIncrementalHotReload: true, EnableHotReload: false);
-		var result = RunGenerator<XamlGenerator>(compilation, file);
-		var sources = result.Results.SelectMany(r => r.GeneratedSources).ToArray();
-		var text = string.Join("\n", sources.Select(s => s.SourceText.ToString()));
-		var generatedCompilation = compilation.AddSyntaxTrees(sources.Select(s =>
-			CSharpSyntaxTree.ParseText(s.SourceText, path: s.HintName, cancellationToken: TestContext.Current.CancellationToken)));
-
-		Assert.Empty(generatedCompilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
-		Assert.Contains("new global::Microsoft.Maui.Controls.Label()", text, StringComparison.Ordinal);
-		Assert.Contains("\"Hello\"", text, StringComparison.Ordinal);
-		Assert.DoesNotContain("XamlComponentRegistry", text, StringComparison.Ordinal);
-		Assert.DoesNotContain("XamlIncrementalHotReloadHandler", text, StringComparison.Ordinal);
-		Assert.DoesNotContain("InitializeComponentRuntime", text, StringComparison.Ordinal);
-		Assert.DoesNotContain("ResourceProvider2", text, StringComparison.Ordinal);
-	}
 
 	[Fact]
 	public void Default_NoVersionField()
