@@ -499,9 +499,11 @@ namespace Microsoft.Maui.Controls.Handlers
 					}
 
 					vm.Icon = iconSource?.CreateIconElement();
-					vm.BadgeText = bsi.BadgeText;
-					vm.BadgeBackground = bsi.BadgeColor?.ToPlatform();
-					vm.BadgeForeground = bsi.BadgeTextColor?.ToPlatform();
+
+					var badgeItem = GetBadgeItem(bsi);
+					vm.BadgeText = badgeItem.BadgeText;
+					vm.BadgeBackground = badgeItem.BadgeColor?.ToPlatform();
+					vm.BadgeForeground = badgeItem.BadgeTextColor?.ToPlatform();
 				}
 			});
 
@@ -550,6 +552,15 @@ namespace Microsoft.Maui.Controls.Handlers
 			return shellSection;
 		}
 
+		// An implicit section gets the badge of its ShellContent, but apps can also set it on the section itself
+		static BaseShellItem GetBadgeItem(BaseShellItem tabItem)
+		{
+			if (tabItem.Parent is ShellSection shellSection && Routing.IsImplicit(shellSection))
+				return shellSection;
+
+			return tabItem;
+		}
+
 		void TrackBadgeSections()
 		{
 			UntrackAllBadgeSections();
@@ -590,9 +601,9 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				if (navItem.Data == bsi)
 				{
-					navItem.BadgeText = bsi.BadgeText;
-					navItem.BadgeBackground = bsi.BadgeColor?.ToPlatform();
-					navItem.BadgeForeground = bsi.BadgeTextColor?.ToPlatform();
+					navItem.BadgeText = shellSection.BadgeText;
+					navItem.BadgeBackground = shellSection.BadgeColor?.ToPlatform();
+					navItem.BadgeForeground = shellSection.BadgeTextColor?.ToPlatform();
 					return;
 				}
 
