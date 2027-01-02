@@ -1,11 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string] $ResultsDirectory,
-
-    # Accept a run whose tests were all skipped. Use for a category shard whose
-    # emptiness is enforced across the whole job rather than per shard.
-    [switch] $AllowAllSkipped
+    [string] $ResultsDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +43,6 @@ foreach ($file in $files) {
     }
 }
 
-if ($executedTotal -le 0 -and !$AllowAllSkipped) {
+if ($executedTotal -le 0) {
     throw "No TRX in '$ResultsDirectory' executed any tests."
 }

@@ -26,6 +26,11 @@
              ButtonType="Button"
              BindableProp="Label.Text">
 
+	<ContentPage.Resources>
+		<RectangleGeometry x:Key="ScientificRect" Rect="1E-05,-2E-01,3E+01,4E+01" />
+		<LinearGradientBrush x:Key="ScientificPoint" StartPoint="1E-05,2E-01" />
+	</ContentPage.Resources>
+
 	<Grid ColumnDefinitions="*,Auto,1*,10" RowDefinitions="Auto,*,1*,10">
 		<Grid>
 		<Grid.ColumnDefinitions>

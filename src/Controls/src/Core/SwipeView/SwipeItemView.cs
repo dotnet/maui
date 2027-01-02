@@ -3,7 +3,6 @@ using System;
 using System.ComponentModel;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -11,20 +10,15 @@ namespace Microsoft.Maui.Controls
 	/// Represents a swipe item that displays custom content in a <see cref="SwipeView"/>.
 	/// </summary>
 	[ContentProperty(nameof(Content))]
-#if ANDROID || IOS || MACCATALYST || TIZEN
-	[ElementHandler<SwipeItemViewHandler>]
-#endif
 	public partial class SwipeItemView : ContentView, Controls.ISwipeItem, Maui.ISwipeItemView, ICommandElement
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
-		[BindableProperty<ICommand>]
-		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(SwipeItemView), null,
+		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(SwipeItemView), null,
 			propertyChanging: CommandElement.OnCommandChanging,
 			propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>.</summary>
-		[BindableProperty<object>]
-		public static readonly BindableProperty CommandParameterProperty = BindableProperty<object>.CreateCompatible(nameof(CommandParameter), typeof(SwipeItemView), null,
+		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(SwipeItemView), null,
 			propertyChanged: CommandElement.OnCommandParameterChanged);
 
 		static SwipeItemView()
@@ -37,8 +31,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand Command
 		{
-			get => GetValue((BindableProperty<ICommand>)CommandProperty);
-			set => SetValue((BindableProperty<ICommand>)CommandProperty, value);
+			get => (ICommand)GetValue(CommandProperty);
+			set => SetValue(CommandProperty, value);
 		}
 
 		/// <summary>
