@@ -37,10 +37,10 @@ diff --git a/src/Controls/tests/TestCases.Shared.Tests/UITest.cs b/src/Controls/
 +		}
 +
 +		[DllImport(CoreGraphicsLibrary)]
-+		static safe extern uint CGMainDisplayID();
++		static extern uint CGMainDisplayID();
 +
 +		[DllImport(CoreGraphicsLibrary)]
-+		static safe extern NativeRectangle CGDisplayBounds(uint display);
++		static extern NativeRectangle CGDisplayBounds(uint display);
 +
 -		byte[] TakeScreenshot()
 +		protected byte[] TakeScreenshot()

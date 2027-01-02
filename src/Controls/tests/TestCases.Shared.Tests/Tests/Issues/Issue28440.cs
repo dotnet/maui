@@ -22,7 +22,7 @@ public class Issue28440 : _IssuesUITest
 		App.WaitForElement("flyoutMenu");
 		float tapX = buttonRect.X + buttonRect.Width - 10;
 		float tapY = buttonRect.CenterY();
-		App.TapCoordinates(tapX, tapY);
+		App.TapElementCoordinates(tapX, tapY);
 		App.WaitForElement("Button");
 		App.Tap("Button");
 		App.WaitForElement("flyoutMenu");
