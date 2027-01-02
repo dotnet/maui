@@ -39,16 +39,20 @@ namespace Microsoft.Maui.DeviceTests
 
 				var tabBarController = GetTabBarController(shell);
 				var fifthTab = tabBarController.ViewControllers[4];
+				var moreTabBarItem = tabBarController.MoreNavigationController.TabBarItem;
+
+				// Not the idiom: the widest iPhones fit all six tabs
+				Assert.SkipUnless(tabBarController.TabBar.Items[^1].Handle == moreTabBarItem.Handle, "All six tabs fit, so there is no More tab.");
 
 				tabs[4].IsEnabled = false;
 
 				Assert.False(fifthTab.TabBarItem.Enabled);
-				Assert.True(tabBarController.TabBar.Items[^1].Enabled);
+				Assert.True(moreTabBarItem.Enabled);
 
 				tabs[4].IsEnabled = true;
 
 				Assert.True(fifthTab.TabBarItem.Enabled);
-				Assert.True(tabBarController.TabBar.Items[^1].Enabled);
+				Assert.True(moreTabBarItem.Enabled);
 			});
 		}
 

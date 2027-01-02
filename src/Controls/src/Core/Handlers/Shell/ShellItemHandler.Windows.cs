@@ -831,7 +831,9 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (e.PropertyName == nameof(ShellSection.CurrentItem) && Routing.IsImplicit(shellSection))
 			{
-				if (VirtualView is not null && _trackedShellSections.Contains(shellSection))
+				// This event can still arrive while the handler disconnects, and then its own VirtualView and PlatformView throw
+				var handler = (IElementHandler)this;
+				if (handler.VirtualView is not null && handler.PlatformView is not null && _trackedShellSections.Contains(shellSection))
 					MapMenuItems();
 				return;
 			}
