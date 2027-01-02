@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _needsLoopCentering;
 		bool _loopCenteringQueued;
 		bool _finitePositionRestorePending;
-		ScrollToRequestEventArgs _scrollAfterLoopReset;
+		(ScrollToRequestEventArgs Request, int Position, object CurrentItem) _scrollAfterLoopReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -123,9 +123,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView = null;
 			_loopRebuiltSelection = default;
 			_needsLoopCentering = false;
-			_finitePositionRestorePending = false;
 			_loopCenteringQueued = false;
-			_scrollAfterLoopReset = null;
+			_finitePositionRestorePending = false;
+			_scrollAfterLoopReset = default;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -394,7 +394,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& _loopableCollectionView is { IsLoopingEnabled: true, RealCount: > 0 } source
 				&& HasScrollTarget(args, source))
 			{
-				_scrollAfterLoopReset = args;
+				_scrollAfterLoopReset = (args, ItemsView.Position, ItemsView.CurrentItem);
 				QueueLoopCentering();
 				return Task.CompletedTask;
 			}
@@ -566,7 +566,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!carousel.Loop)
 			{
 				_needsLoopCentering = false;
-				_scrollAfterLoopReset = null;
+				_scrollAfterLoopReset = default;
 			}
 
 			UpdateItemsSource();
@@ -676,8 +676,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_loopCenteringQueued = false;
-			var scrollRequest = _scrollAfterLoopReset;
-			_scrollAfterLoopReset = null;
+			var scrollRequest = _scrollAfterLoopReset.Request;
+			_scrollAfterLoopReset = default;
 			if (!_needsLoopCentering || CollectionViewSource is null)
 				return;
 
@@ -790,7 +790,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ItemsView.Position = position;
 		}
 
-		void SetCarouselViewCurrentItem(int carouselPosition)
+		void SetCarouselViewCurrentItem(int carouselPosition, bool fromPositionMapper = false)
 		{
 			if (!IsValidPosition(carouselPosition))
 				return;
@@ -799,6 +799,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				throw new InvalidOperationException("Visible item not found");
 
 			var item = itemTemplateContext.Item;
+			if (fromPositionMapper && _scrollAfterLoopReset.Request is not null
+				&& _scrollAfterLoopReset.Position == carouselPosition)
+			{
+				// PositionChanged already ran. Its scroll request also supersedes this mapper's CurrentItem update.
+				_scrollAfterLoopReset.CurrentItem = item;
+			}
+
 			var isPositionUpdateFromScroll = _positionUpdateFromScroll == carouselPosition;
 			var isCurrentItemUpdateFromCollection = _isInternalPositionUpdate;
 			var hadCurrentItemUpdateFromScroll = _hasCurrentItemUpdateFromScroll;
@@ -935,7 +942,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_needsLoopCentering)
 			{
-				_scrollAfterLoopReset = null;
+				if (!ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
+					_scrollAfterLoopReset = default;
+
 				QueueLoopCentering();
 				return;
 			}
@@ -958,10 +967,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (carouselPosition < 0 || carouselPosition >= ItemCount)
 				return;
 
-			if (_needsLoopCentering && !_isInternalPositionUpdate && _positionUpdateFromScroll != carouselPosition)
-				_scrollAfterLoopReset = null;
+			if (_needsLoopCentering && !_isInternalPositionUpdate && _positionUpdateFromScroll != carouselPosition
+				&& _scrollAfterLoopReset.Position != carouselPosition)
+				_scrollAfterLoopReset = default;
 
-			SetCarouselViewCurrentItem(carouselPosition);
+			SetCarouselViewCurrentItem(carouselPosition, fromPositionMapper: true);
 			QueueLoopCentering();
 		}
 

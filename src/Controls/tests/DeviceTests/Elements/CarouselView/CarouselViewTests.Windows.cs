@@ -560,6 +560,7 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForInitialPositionAsync(handler, scrollViewer);
 
 				carouselView.Loop = true;
+				carouselView.ScrollTo(2, animate: false);
 				carouselView.Position = 1;
 
 				await AssertEventually(
@@ -606,6 +607,32 @@ namespace Microsoft.Maui.DeviceTests
 						&& GetCenteredPhysicalPosition(handler, scrollViewer, 2) >= items.Length,
 					timeout: 3000,
 					message: "The explicit scroll did not reach the requested item in a repeated cycle.");
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
+		public async Task EnablingLoopThenScrollingFromPositionChangedHonorsNewerRequest()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				carouselView.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 1)
+						carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				};
+
+				carouselView.Loop = true;
+				carouselView.Position = 1;
+
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 2) >= items.Length);
 				Assert.Same(items[2], carouselView.CurrentItem);
 			});
 		}
