@@ -48,7 +48,6 @@ namespace Microsoft.Maui.Devices.Sensors
 		/// A reference to the action that invoked when a change in the barometer reading has been detected.
 		/// </summary>
 		public readonly Action<BarometerData> ChangeHandler;
-		readonly float[] values = new float[1];
 
 		void ISensorEventListener.OnAccuracyChanged(Sensor? sensor, SensorStatus accuracy)
 		{
@@ -56,7 +55,8 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ISensorEventListener.OnSensorChanged(SensorEvent? e)
 		{
-			if (!e.TryCopyValues(values))
+			var values = e?.Values ?? Array.Empty<float>();
+			if (values.Count < 1)
 				return;
 
 			ChangeHandler?.Invoke(new BarometerData(values[0]));
