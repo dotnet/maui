@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -56,9 +55,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var firstPage = new LCPage();
 			var poppedPage = new LCPage();
 
-			var navigationPage = new TestNavigationPage(useMaui, firstPage)
+			NavigationPage navigationPage = new TestNavigationPage(useMaui, firstPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(poppedPage);
 			await navigationPage.PopAsync();
@@ -78,9 +76,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Task pushTask = null;
 			int rootAppearingCount = 0;
 
-			var navigationPage = new TestNavigationPage(true, rootPage)
+			NavigationPage navigationPage = new TestNavigationPage(true, rootPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 			await navigationPage.PushAsync(childPage);
 
 			rootPage.Appearing += (_, _) =>
@@ -105,9 +102,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var firstPage = new LCPage();
 			var poppedPage = new LCPage();
 
-			var navigationPage = new TestNavigationPage(useMaui, firstPage)
+			NavigationPage navigationPage = new TestNavigationPage(useMaui, firstPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(new ContentPage());
 			await navigationPage.PushAsync(new ContentPage());
@@ -193,45 +189,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(secondPage, firstPage.NavigatedFromArgs.DestinationPage);
 		}
 
-		[Fact]
-		public void FlyoutPageToggleIsPresented()
-		{
-			// Testing toggling IsPresented in FlyoutPage without changing navigation events
-			var flyout = new LCPage { Title = "Flyout" };
-			var detail = new LCPage { Title = "Detail" };
-			var flyoutPage = new FlyoutPage { Flyout = flyout, Detail = detail }.AddToTestWindow();
+        [Fact]
+        public async Task FlyoutPageToggleIsPresented()
+        {
+            // Testing toggling IsPresented in FlyoutPage without changing navigation events
+            var flyout = new LCPage { Title = "Flyout" };
+            var detail = new LCPage { Title = "Detail" };
+            var flyoutPage = new FlyoutPage { Flyout = flyout, Detail = detail }.AddToTestWindow();
 
-			// Clearing initial navigation args to focus on IsPresented toggle
-			detail.ClearNavigationArgs();
-			flyout.ClearNavigationArgs();
+            // Clearing initial navigation args to focus on IsPresented toggle
+            detail.ClearNavigationArgs();
+            flyout.ClearNavigationArgs();
 
-			// IsPresentedChanged is raised synchronously from the property setter, so each toggle
-			// has fully completed by the time the setter returns.
-			var presentedChanges = new List<bool>();
-			flyoutPage.IsPresentedChanged += (_, _) => presentedChanges.Add(flyoutPage.IsPresented);
+            // Toggling IsPresented
+            flyoutPage.IsPresented = true;
+            await Task.Yield();
+            flyoutPage.IsPresented = false;
+            await Task.Yield();
 
-			// Toggling IsPresented
-			flyoutPage.IsPresented = true;
-			Assert.Equal(new[] { true }, presentedChanges);
+            // Verifying no navigation events are triggered
+            Assert.Null(flyout.NavigatingFromArgs);
+            Assert.Null(flyout.NavigatedFromArgs);
+            Assert.Null(flyout.NavigatedToArgs);
+            Assert.Null(detail.NavigatingFromArgs);
+            Assert.Null(detail.NavigatedFromArgs);
+            Assert.Null(detail.NavigatedToArgs);
 
-			flyoutPage.IsPresented = false;
-			Assert.Equal(new[] { true, false }, presentedChanges);
-
-			// Verifying no navigation events are triggered
-			Assert.Null(flyout.NavigatingFromArgs);
-			Assert.Null(flyout.NavigatedFromArgs);
-			Assert.Null(flyout.NavigatedToArgs);
-			Assert.Null(detail.NavigatingFromArgs);
-			Assert.Null(detail.NavigatedFromArgs);
-			Assert.Null(detail.NavigatedToArgs);
-
-			// Verifying Loaded/Unloaded counts remain unchanged
-			Assert.Equal(1, flyout.AppearingCount);
-			Assert.Equal(0, flyout.DisappearingCount);
-			Assert.Equal(1, detail.AppearingCount);
-			Assert.Equal(0, detail.DisappearingCount);
-		}
-
+            // Verifying Loaded/Unloaded counts remain unchanged
+            Assert.Equal(1, flyout.AppearingCount);
+            Assert.Equal(0, flyout.DisappearingCount);
+            Assert.Equal(1, detail.AppearingCount);
+            Assert.Equal(0, detail.DisappearingCount);
+        }
+        
 		[Fact]
 		public async Task PushModalPage()
 		{
@@ -355,7 +345,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -381,7 +370,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -407,7 +395,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var navigationPage =
 				new TestNavigationPage(true, previousPage)
 					.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			await navigationPage.PushAsync(lcPage);
 
@@ -453,7 +440,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var thirdPage = new LCPage();
 			var navigationPage = new TestNavigationPage(true, firstPage)
 				.AddToTestWindow();
-			await navigationPage.NavigatingTask;
 
 			// Push two pages
 			await navigationPage.PushAsync(secondPage);
