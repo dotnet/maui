@@ -10,10 +10,13 @@ using Android.Views;
 using Android.Views.Animations;
 using Android.Widget;
 using AndroidX.Fragment.App;
+using AndroidX.RecyclerView.Widget;
 using AndroidX.ViewPager2.Adapter;
 using AndroidX.ViewPager2.Widget;
+using Google.Android.Material.AppBar;
 using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
@@ -37,6 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers
         IShellTabLayoutAppearanceTracker? _tabLayoutAppearanceTracker;
         Shell? _registeredShell; // Cached at AddAppearanceObserver time for reliable removal
         LinearLayout? _rootLayout;
+        ShellSectionInsetsListener? _insetsListener;
         ViewPager2? _viewPager;
         TabLayout? _contentTabLayout;
         ShellContentFragmentAdapter? _adapter;
@@ -148,6 +152,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _rootLayout = rootView.FindViewById<LinearLayout>(Resource.Id.shellsection_coordinator);
             _viewPager = rootView.FindViewById<ViewPager2>(Resource.Id.shellsection_viewpager);
+            _viewPager?.PreferDescendantFocus();
 
             return rootView;
         }
@@ -173,6 +178,9 @@ namespace Microsoft.Maui.Controls.Handlers
         protected override void ConnectHandler(AView platformView)
         {
             base.ConnectHandler(platformView);
+
+            _insetsListener = new ShellSectionInsetsListener();
+            platformView.SetOnApplyWindowInsetsListener(_insetsListener);
 
             _shellContext = GetShellContext();
 
@@ -301,7 +309,8 @@ namespace Microsoft.Maui.Controls.Handlers
             _shellSectionAdapter = new ShellSectionTabbedViewAdapter(VirtualView);
             _tabbedViewManager = new TabbedViewManager(MauiContext, _viewPager)
             {
-                TabLayout = _contentTabLayout
+                TabLayout = _contentTabLayout,
+                OnTopTabsAttached = ReapplyTopTabsAppearance
             };
             _tabbedViewManager.SetElement(_shellSectionAdapter);
 
@@ -386,6 +395,8 @@ namespace Microsoft.Maui.Controls.Handlers
             var visibleCount = SectionController.GetItems().Count;
             bool enableUserInput = visibleCount > 1;
             _viewPager.UserInputEnabled = enableUserInput;
+            // A single-page pager would make TalkBack read the whole page as one item (#36304)
+            _viewPager.ImportantForAccessibility = enableUserInput ? ImportantForAccessibility.Yes : ImportantForAccessibility.No;
         }
 
         /// <summary>
@@ -443,10 +454,17 @@ namespace Microsoft.Maui.Controls.Handlers
             _tabbedViewManager?.RemoveTabs();
 
             _contentTabLayout?.Visibility = ViewStates.Gone;
+
+            AndroidSystemChrome.UpdateTopChromeVisibility(topTabsContainer?.GetParentOfType<AppBarLayout>());
         }
 
         protected override void DisconnectHandler(AView platformView)
         {
+            platformView.SetOnApplyWindowInsetsListener(null);
+            _insetsListener?.Clear();
+            _insetsListener?.Dispose();
+            _insetsListener = null;
+
             // Unsubscribe from events
             _rootLayout?.ViewAttachedToWindow -= OnRootLayoutAttachedToWindow;
 
@@ -543,6 +561,9 @@ namespace Microsoft.Maui.Controls.Handlers
             {
                 return;
             }
+
+            // Cached sections may have skipped inset changes while offscreen.
+            _rootLayout?.RequestApplyInsets();
 
             var fragmentManager = _parentFragment.ChildFragmentManager;
             if (fragmentManager.IsStateSaved)
@@ -823,6 +844,27 @@ namespace Microsoft.Maui.Controls.Handlers
 
         #region IAppearanceObserver - TabLayout Appearance Only
 
+        void ReapplyTopTabsAppearance()
+        {
+            if (RuntimeFeature.UseMauiAndroidSystemBarBackgrounds &&
+                VirtualView is { } section &&
+                _registeredShell is { } shell &&
+                _contentTabLayout is { IsShown: true } tabLayout &&
+                IsCurrentlyActiveSection())
+            {
+                var appearance = shell.GetAppearanceForPivot(section);
+                if (appearance?.Background is { } background && !Brush.IsNullOrEmpty(background))
+                {
+                    // Reattachment should not replace the shared app bar brush with the tab color.
+                    AndroidSystemChrome.UpdateTopChrome(tabLayout, background);
+                }
+                else
+                {
+                    ((IAppearanceObserver)this).OnAppearanceChanged(appearance);
+                }
+            }
+        }
+
         /// <summary>
         /// Called when Shell appearance changes.
         /// ONLY updates TabLayout appearance.
@@ -830,7 +872,8 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
         {
-            if (_tabLayoutAppearanceTracker is not null && _contentTabLayout is not null)
+            // A theme change can reach this observer after the TabLayout's Java peer has been disposed.
+            if (_tabLayoutAppearanceTracker is not null && _contentTabLayout.IsAlive())
             {
                 if (appearance is not null)
                 {
@@ -844,6 +887,59 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #endregion
+
+        internal bool ApplyPendingInsets() =>
+            PlatformView is { } view && _insetsListener?.ApplyPendingInsets(view) == true;
+    }
+
+    internal sealed class ShellSectionInsetsListener : Java.Lang.Object, AView.IOnApplyWindowInsetsListener
+    {
+        global::Android.Graphics.Rect? _visibleRect;
+        WindowInsets? _pendingInsets;
+
+        internal bool ApplyPendingInsets(AView view)
+        {
+            if (_pendingInsets is { } insets && view.IsAttachedToWindow &&
+                _visibleRect is { } visibleRect && view.GetGlobalVisibleRect(visibleRect))
+            {
+                // Replay the insets that reached this section before the pager draws it.
+                // A window-wide request could run after the section has scrolled off again.
+                _pendingInsets = null;
+                view.DispatchApplyWindowInsets(insets);
+                return true;
+            }
+
+            return false;
+        }
+
+        internal void Clear()
+        {
+            _pendingInsets = null;
+            _visibleRect?.Dispose();
+            _visibleRect = null;
+        }
+
+        public WindowInsets OnApplyWindowInsets(AView view, WindowInsets insets)
+        {
+            // Before API 30, consuming insets can prevent delivery to sibling sections.
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) &&
+                view is { IsLaidOut: true, Parent: AView container } &&
+                container.Parent is RecyclerView recyclerView &&
+                recyclerView.Parent is ViewPager2 pager &&
+                recyclerView.GetChildAdapterPosition(container) != pager.CurrentItem)
+            {
+                // Selection changes before the outgoing section finishes animating.
+                _visibleRect ??= new global::Android.Graphics.Rect();
+                if (!view.GetGlobalVisibleRect(_visibleRect))
+                {
+                    _pendingInsets = insets;
+                    return WindowInsets.Consumed;
+                }
+            }
+
+            _pendingInsets = null;
+            return view.OnApplyWindowInsets(insets) ?? insets;
+        }
     }
 
     #region ViewPager2 Support Classes
