@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls.Platform;
@@ -139,14 +140,13 @@ namespace Microsoft.Maui.Controls
 
 			if (TintToolbarItemIcons &&
 				IconColor is Color iconColor &&
-				source is IFileImageSource fileSource &&
-				!string.IsNullOrEmpty(fileSource.File))
+				source is IFileImageSource { File: { Length: > 0 } filename } &&
+				!Path.IsPathRooted(filename))
 			{
-				// Opt-in: render app image files as a monochrome mask in the toolbar's icon color,
-				// as Shell.ForegroundColor already does on the other platforms.
+				// Only package assets can use this URI-based mask; rooted files use the image loader.
 				button.Icon = new BitmapIcon
 				{
-					UriSource = new Uri("ms-appx:///" + fileSource.File),
+					UriSource = FileImageSourceService.GetAppPackageUri(filename),
 					ShowAsMonochrome = true,
 					Foreground = iconColor.ToPlatform()
 				};

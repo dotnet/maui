@@ -24,7 +24,7 @@ namespace Microsoft.Maui
 
 			try
 			{
-				var image = await GetLocal(filename) ?? GetAppPackage(filename);
+				var image = await GetLocal(filename) ?? new BitmapImage(GetAppPackageUri(filename));
 
 				if (image == null)
 					throw new InvalidOperationException("Unable to load image file.");
@@ -40,12 +40,12 @@ namespace Microsoft.Maui
 			}
 		}
 
-		static BitmapImage GetAppPackage(string filename)
+		internal static Uri GetAppPackageUri(string filename)
 		{
 			// Handle LogicalName with path separators (e.g., "challenges/groceries.png")
 			// Extract just the filename since Windows app package has flattened resources
 			var resourceName = Path.GetFileName(filename);
-			return new BitmapImage(new Uri("ms-appx:///" + resourceName));
+			return new Uri("ms-appx:///" + resourceName);
 		}
 
 		static async Task<BitmapImage?> GetLocal(string filename)
