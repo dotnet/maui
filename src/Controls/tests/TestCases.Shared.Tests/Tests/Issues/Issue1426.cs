@@ -1,4 +1,5 @@
-﻿using NUnit.Framework;
+﻿using System.Drawing;
+using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
 
@@ -16,13 +17,29 @@ public class Issue1426 : _IssuesUITest
 	[Category(UITestCategories.LifeCycle)]
 	public void Issue1426Test()
 	{
-		var beforeRect = App.WaitForElement("CoffeeImageId").GetRect();
+		var beforeRect = GetSettledImageRect();
 		App.WaitForElement("NextButtonID");
 		App.Tap("NextButtonID");
 		App.WaitForElement("PopButtonId");
 		App.Tap("PopButtonId");
-		var afterRect = App.WaitForElement("CoffeeImageId").GetRect();
-		Assert.That(beforeRect.X, Is.EqualTo(afterRect.X));
-		Assert.That(beforeRect.Y, Is.EqualTo(afterRect.Y));
+		var afterRect = GetSettledImageRect();
+		Assert.That(afterRect.X, Is.EqualTo(beforeRect.X));
+		Assert.That(afterRect.Y, Is.EqualTo(beforeRect.Y));
+	}
+
+	// The image can be found before its final layout. It is settled once it is centered under
+	// the button, which fills the same grid column.
+	Rectangle GetSettledImageRect()
+	{
+		var buttonCenter = App.WaitForElementAndGetRect("NextButtonID").CenterX();
+		Rectangle imageRect = default;
+
+		Assert.That(() =>
+		{
+			imageRect = App.WaitForElementAndGetRect("CoffeeImageId");
+			return imageRect.CenterX();
+		}, Is.EqualTo(buttonCenter).Within(2).After(10000, 250));
+
+		return imageRect;
 	}
 }
