@@ -474,6 +474,118 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopToggleChangesBackwardWrapWithoutReplacingItems()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				carouselView.Loop = true;
+				await AssertEventually(
+					() => GetCenteredPhysicalPosition(handler, scrollViewer, 0) >= items.Length,
+					timeout: 3000,
+					message: "Enabling Loop did not center the first item in a repeated cycle.");
+				var firstItemIndex = GetCenteredPhysicalPosition(handler, scrollViewer, 0);
+				var itemWidth = GetItemLength(GetItemContainer(handler, firstItemIndex), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset - itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 0);
+				carouselView.Loop = false;
+				await AssertEventually(
+					() => handler.PlatformView.Items.Count == items.Length
+						&& GetCenteredPhysicalPosition(handler, scrollViewer, 0) == 0,
+					timeout: 3000,
+					message: "Disabling Loop did not restore the first item at the native start boundary.");
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, Math.Max(0, scrollViewer.HorizontalOffset - 2 * itemWidth));
+				Assert.Equal(0, await WaitForCenteredPositionAsync(handler, scrollViewer, 0));
+				Assert.InRange(scrollViewer.HorizontalOffset, 0, 1);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
+		public async Task DisablingLoopPreservesNonFirstValueTypeItem()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<int> { 10, 20, 30, 40 };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemLength(GetItemContainer(handler, initialIndex), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
+
+				carouselView.Loop = false;
+				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, 1));
+				Assert.Equal(items.Count, handler.PlatformView.Items.Count);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
+			});
+		}
+
+		[Fact]
+		public async Task DisablingLoopWhileEmptyRestoresTemplateForNewItems()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "Before clear" };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
+			carouselView.ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label();
+				label.SetBinding(Label.TextProperty, static (string item) => item);
+				return label;
+			});
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				items.Clear();
+				await AssertEventually(() => handler.PlatformView.ItemTemplate is null);
+
+				carouselView.Loop = false;
+				items.Add("After clear");
+				await AssertEventually(() => handler.PlatformView.GetChildren<UI.Xaml.Controls.TextBlock>()
+					.Any(block => block.Text == "After clear"));
+			});
+		}
+
+		[Fact]
+		public async Task FirstCurrentItemChangedCanDisableLoop()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
+			carouselView.CurrentItemChanged += (_, _) => carouselView.Loop = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.False(carouselView.Loop);
+				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task LoopViewportClipFollowsLoopingSourceAndPreservesReplacementClip()
 		{
 			SetupBuilder();
@@ -488,33 +600,26 @@ namespace Microsoft.Maui.DeviceTests
 				// Non-looping carousels keep their original, unclipped ScrollViewer.
 				Assert.Null(visual.Clip);
 
-				// Loop is not mapped on Windows; it takes effect when the items source is rebuilt.
-				SetLoop(true);
+				carouselView.Loop = true;
 				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
 
-				SetLoop(false);
+				carouselView.Loop = false;
 				Assert.Null(visual.Clip);
 
-				SetLoop(true);
+				carouselView.Loop = true;
 				var replacementClip = visual.Compositor.CreateInsetClip();
 				visual.Clip = replacementClip;
 
-				SetLoop(false);
+				carouselView.Loop = false;
 				Assert.Same(replacementClip, visual.Clip);
 
 				visual.Clip = null;
-				SetLoop(true);
+				carouselView.Loop = true;
 				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
 
 				((IElementHandler)handler).DisconnectHandler();
 				Assert.Null(visual.Clip);
 			});
-
-			void SetLoop(bool loop)
-			{
-				carouselView.Loop = loop;
-				carouselView.ItemsSource = CreateItems();
-			}
 		}
 
 		[Fact]

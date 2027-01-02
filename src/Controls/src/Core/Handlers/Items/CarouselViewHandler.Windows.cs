@@ -479,17 +479,52 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateLoop()
 		{
-			// Before the carousel is loaded, InitialSetup builds the items source with the current Loop value.
 			if (!_isCarouselViewReady)
 				return;
 
+			// The underlying items are unchanged, but the rebuilt source has new wrappers and can rebox values.
+			var position = ItemsView.Position;
+			var currentItem = ItemsView.CurrentItem;
 			UpdateScrollBarVisibilityForLoop();
 			UpdateItemsSource();
 
-			// The new items source starts at its first entry. A looping source must be scrolled to the
-			// copy of the current item in its middle section, or it cannot scroll backwards; a non-looping
-			// source must be scrolled back to the current item. InitialSetup does the same after loading.
-			UpdateInitialPosition();
+			var source = _loopableCollectionView;
+			var list = ListViewBase;
+			if (!ItemsView.Loop && list.ItemTemplate is null && ItemsView.ItemTemplate is not null)
+				list.ItemTemplate = CarouselItemsViewTemplate;
+
+			if (source is null || CollectionViewSource is null || position < 0 || position >= source.RealCount)
+				return;
+
+			var item = GetItem(position);
+			// Restore after any first-item scroll queued by the native source reset.
+			if (!list.DispatcherQueue.TryEnqueue(() => RestorePosition()))
+				RestorePosition();
+
+			void RestorePosition()
+			{
+				if (!ReferenceEquals(source, _loopableCollectionView)
+					|| ((IElementHandler)this).VirtualView is not CarouselView carousel
+					|| carousel.Position != position
+					|| !ReferenceEquals(carousel.CurrentItem, currentItem)
+					|| position >= source.RealCount
+					|| !ReferenceEquals(source[position], item))
+					return;
+
+				var previousCenterMode = source.CenterMode;
+				try
+				{
+					source.CenterMode = source.IsLoopingEnabled;
+					list.ScrollIntoView(item, source.IsLoopingEnabled
+						? ScrollIntoViewAlignment.Default
+						: ScrollIntoViewAlignment.Leading);
+					InitialPositionSet = true;
+				}
+				finally
+				{
+					source.CenterMode = previousCenterMode;
+				}
+			}
 		}
 
 		double GetItemWidth()
@@ -1694,11 +1729,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_currentSize = newSize;
 
 				if (_isCarouselViewReady)
+				{
 					InvalidateItemSize();
-				else
-					InitialSetup();
+					return;
+				}
+
+				InitialSetup();
+				if (((IElementHandler)this).VirtualView is not CarouselView carousel)
+					return;
 
 				_isCarouselViewReady = true;
+				// The initial CurrentItemChanged callback can change Loop after the source is built.
+				if (_loopableCollectionView is { } source && source.IsLoopingEnabled != carousel.Loop)
+					UpdateLoop();
 			}
 		}
 
