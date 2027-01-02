@@ -8,6 +8,7 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Windows.Foundation;
 using WApp = Microsoft.UI.Xaml.Application;
 using WDataTemplate = Microsoft.UI.Xaml.DataTemplate;
@@ -30,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
+		Microsoft.UI.Composition.InsetClip _loopViewportClip;
 		Size _currentSize;
 		bool _isCarouselViewReady;
 		bool _isInternalPositionUpdate;
@@ -63,6 +65,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _centerItemIndexFromScroll = -1;
 		int _centerRequestVersion;
 		int _gotoPosition = -1;
+		int _userScrollVersion;
 		bool _isCollectionChanged;
 		bool _isCollectionChangeScrollPending;
 		int _collectionChangeVersion;
@@ -175,6 +178,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.OnScrollViewerFound(scrollViewer);
 
 			_scrollViewer = scrollViewer;
+			UpdateLoopViewportClip(_loopableCollectionView?.IsLoopingEnabled == true);
 			_scrollViewer.ViewChanging += OnScrollViewChanging;
 			_scrollViewer.ViewChanged += OnScrollViewChanged;
 			_scrollViewer.SizeChanged += OnScrollViewSizeChanged;
@@ -210,7 +214,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollViewer.RemoveHandler(UIElement.PointerCanceledEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerCaptureLostEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerWheelChangedEvent, _scrollViewerPointerWheelChanged);
+			UpdateLoopViewportClip(false);
 			_scrollViewer = null;
+		}
+
+		// The looping facade makes the scrollable extent far larger than WinUI can clip with the
+		// ScrollContentPresenter clip (beyond ~2^21 DIPs), so items outside the viewport (including
+		// the PeekAreaInsets regions) would otherwise render past the CarouselView bounds.
+		void UpdateLoopViewportClip(bool isLooping)
+		{
+			if (_scrollViewer is null || (!isLooping && _loopViewportClip is null))
+				return;
+
+			var visual = ElementCompositionPreview.GetElementVisual(_scrollViewer);
+			if (isLooping)
+			{
+				if (visual.Clip is null)
+					visual.Clip = _loopViewportClip = visual.Compositor.CreateInsetClip();
+			}
+			else
+			{
+				// Only remove our own clip; leave any clip that replaced it untouched.
+				if (ReferenceEquals(visual.Clip, _loopViewportClip))
+					visual.Clip = null;
+
+				_loopViewportClip = null;
+			}
 		}
 
 		protected override ICollectionView GetCollectionView(CollectionViewSource collectionViewSource)
@@ -223,6 +252,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_loopableCollectionView.IsLoopingEnabled = true;
 			}
 
+			UpdateLoopViewportClip(_loopableCollectionView?.IsLoopingEnabled == true);
 			return _loopableCollectionView;
 		}
 
@@ -287,7 +317,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				listView = new FormsListView()
 				{
 					Style = (UI.Xaml.Style)WApp.Current.Resources["HorizontalCarouselListStyle"],
-					ItemsPanel = (ItemsPanelTemplate)WApp.Current.Resources["HorizontalListItemsPanel"],
+					ItemsPanel = WinRT.CastExtensions.As<ItemsPanelTemplate>(WApp.Current.Resources["HorizontalListItemsPanel"]),
 					ItemContainerStyle = GetItemContainerStyle(true)
 				};
 
@@ -322,6 +352,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ClearCollectionScrollTarget();
 
 			_centerRequestVersion++;
+			var userScrollVersion = _userScrollVersion;
+			var collectionChangeVersion = _collectionChangeVersion;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
 				: null;
@@ -350,6 +382,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				await scrollTask;
+
+				// The task can complete on a ViewChanged left over from an earlier scroll, before the list reaches
+				// the item. Keep the item as the target until it is centered, so that reconciliation doesn't
+				// select whichever item the scroll is passing or stopped at.
+				if (userScrollVersion == _userScrollVersion
+					&& collectionChangeVersion == _collectionChangeVersion
+					&& ShouldKeepAnimatedScrollTarget(args))
+				{
+					_collectionScrollTargetItem = ItemsView.CurrentItem;
+					_collectionScrollTargetPosition = args.Index;
+					_collectionScrollTargetAttempts = 0;
+					QueueCenterCarouselItem(args.Index);
+				}
 			}
 			finally
 			{
@@ -358,6 +403,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_gotoPosition = -1;
 			}
 		}
+
+		bool ShouldKeepAnimatedScrollTarget(ScrollToRequestEventArgs args) =>
+			args.IsAnimated
+				&& args.Mode == ScrollToMode.Position
+				&& args.ScrollToPosition == ScrollToPosition.Center
+				&& _gotoPosition == args.Index
+				&& _scrollViewer is not null
+				&& ShouldCenterCarouselItem()
+				&& !ItemsView.Loop
+				&& ItemsView.Position == args.Index
+				&& ItemsView.CurrentItem is not null;
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
@@ -423,8 +479,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateLoop()
 		{
+			// Before the carousel is loaded, InitialSetup builds the items source with the current Loop value.
+			if (!_isCarouselViewReady)
+				return;
+
 			UpdateScrollBarVisibilityForLoop();
 			UpdateItemsSource();
+
+			// The new items source starts at its first entry. A looping source must be scrolled to the
+			// copy of the current item in its middle section, or it cannot scroll backwards; a non-looping
+			// source must be scrolled back to the current item. InitialSetup does the same after loading.
+			UpdateInitialPosition();
 		}
 
 		double GetItemWidth()
@@ -876,8 +941,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.IsScrolling = true;
 		}
 
-		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
+		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
 			_isPointerPressed = true;
+			_userScrollVersion++;
+		}
 
 		void OnScrollViewerPointerReleased(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
 			_isPointerPressed = false;
@@ -887,6 +955,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting()
 		{
+			_userScrollVersion++;
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
@@ -1046,7 +1115,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		/// <summary>
-		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Moves a collection current-item override's or animated scroll toward its item when the scroll landed elsewhere.
 		/// Returns false when the target no longer applies and normal reconciliation should run.
 		/// </summary>
 		bool TryAdvanceCollectionScrollTarget()
