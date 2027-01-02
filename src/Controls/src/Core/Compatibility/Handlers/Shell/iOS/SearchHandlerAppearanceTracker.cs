@@ -11,13 +11,7 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
 {
-	internal interface IShellSearchHandlerAppearanceTracker : IDisposable
-	{
-		void UpdateSearchBarColors();
-		void UpdateFlowDirection(Shell shell);
-	}
-
-	public class SearchHandlerAppearanceTracker : IDisposable, IShellSearchHandlerAppearanceTracker
+	public class SearchHandlerAppearanceTracker : IDisposable
 	{
 		IFontManager _fontManager;
 		UIColor _cancelButtonTextColorDefaultDisabled;
@@ -67,8 +61,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			UpdateText(uiTextField);
 		}
 
-		void IShellSearchHandlerAppearanceTracker.UpdateFlowDirection(Shell shell) => UpdateFlowDirection(shell);
-
 		internal void UpdateFlowDirection(Shell shell)
 		{
 			_uiSearchBar.UpdateFlowDirection(shell);
@@ -78,6 +70,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			var uiTextField = _uiSearchBar.FindDescendantView<UITextField>();
 			UpdateSearchBarHorizontalTextAlignment(uiTextField, shell);
+			UpdateSearchBarPlaceholder(uiTextField);
 		}
 
 		void SearchHandlerFocusChangeRequested(object sender, VisualElement.FocusRequestArgs e)
@@ -122,11 +115,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else if (e.Is(SearchHandler.HorizontalTextAlignmentProperty))
 			{
-				UpdateSearchBarHorizontalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateSearchBarHorizontalTextAlignment(textField);
+
+				// The placeholder is an attributed string that carries its own paragraph alignment,
+				// so it has to be rebuilt for the new alignment to show while the field is empty.
+				UpdateSearchBarPlaceholder(textField);
+				textField?.SetNeedsLayout();
 			}
 			else if (e.Is(SearchHandler.VerticalTextAlignmentProperty))
 			{
-				UpdateSearchBarVerticalTextAlignment(_uiSearchBar.FindDescendantView<UITextField>());
+				var textField = _uiSearchBar.FindDescendantView<UITextField>();
+				UpdateSearchBarVerticalTextAlignment(textField);
+				RefreshQueryLayout(textField);
+				textField?.SetNeedsLayout();
+				textField?.SetNeedsDisplay();
 			}
 		}
 
@@ -218,7 +221,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var formatted = (FormattedString)_searchHandler.Placeholder ?? string.Empty;
 			var targetColor = _searchHandler.PlaceholderColor;
 			var placeHolderColor = targetColor ?? Microsoft.Maui.Platform.ColorExtensions.PlaceholderColor.ToColor();
-			textField.AttributedPlaceholder = formatted.ToNSAttributedString(_fontManager, defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment, defaultColor: placeHolderColor);
+			var flowDirection = textField.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+				? FlowDirection.RightToLeft
+				: FlowDirection.LeftToRight;
+			textField.AttributedPlaceholder = formatted.ToNSAttributedString(
+				_fontManager,
+				defaultLineHeight: -1,
+				defaultHorizontalAlignment: _searchHandler.HorizontalTextAlignment,
+				defaultFont: null,
+				defaultColor: placeHolderColor,
+				defaultTextTransform: TextTransform.Default,
+				lineBreakMode: LineBreakMode.WordWrap,
+				defaultFlowDirection: flowDirection);
 			UpdateCharacterSpacing(textField);
 
 			//Center placeholder
@@ -335,6 +349,24 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			textField.VerticalAlignment = _searchHandler.VerticalTextAlignment.ToPlatformVertical();
+		}
+
+		void RefreshQueryLayout(UITextField textField)
+		{
+			if (textField is null || textField.MarkedTextRange is not null ||
+				textField.AttributedText is not { Length: > 0 } query)
+				return;
+
+			// Invalidating the field alone can leave UIKit's existing query layout cached.
+			var hasSelection = textField.SelectedTextRange is not null;
+			var cursorPosition = hasSelection ? textField.GetCursorPosition() : 0;
+			var selectionLength = hasSelection ? textField.GetSelectedTextLength() : 0;
+			using var refreshedQuery = new NSMutableAttributedString(query);
+			textField.AttributedText = refreshedQuery;
+			UpdateSearchBarHorizontalTextAlignment(textField);
+
+			if (hasSelection)
+				textField.SetTextRange(cursorPosition, selectionLength);
 		}
 
 		void UpdateKeyboard()

@@ -15,9 +15,13 @@
 	</PropertyGroup>
 
 	<!-- Appium Drivers -->
+	<PropertyGroup Condition="'$(IsWindows)' == 'True'">
+		<AppiumVersion>$(AppiumWinCoreServerVersion)</AppiumVersion>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<AppiumDrivers Include="uiautomator2" Version="$(AppiumUIAutomator2DriverVersion)" Condition=" '$(AppiumUIAutomator2DriverVersion)' != '' " />
-		<AppiumDrivers Include="windows" Version="$(AppiumWindowsDriverVersion)" Condition=" '$(IsWindows)' == 'True' AND '$(AppiumWindowsDriverVersion)' != '' " />
+		<AppiumDrivers Include="wincore" Version="$(AppiumWinCoreDriverVersion)" NpmPackage="appium-wincore-driver" Condition=" '$(IsWindows)' == 'True' " />
 		<AppiumDrivers Include="mac2" Version="$(AppiumMac2DriverVersion)" Condition=" '$(IsMacOS)' == 'True' AND '$(AppiumMac2DriverVersion)' != '' " />
 		<AppiumDrivers Include="xcuitest" Version="$(AppiumXCUITestDriverVersion)" Condition=" '$(IsMacOS)' == 'True' AND '$(AppiumXCUITestDriverVersion)' != '' " />
 	</ItemGroup>
@@ -127,6 +131,62 @@
 	<!-- * Appium Provisioning                        -->
 	<!-- ******************************************** -->
 
+    <!-- Selected-test dispatches can use an older trusted pipeline's Node installation. -->
+    <Target Name="ProvisionAppiumNode" Condition="'$(IsWindows)' == 'True'">
+        <Exec Command="node --version" ConsoleToMSBuild="True" IgnoreExitCode="True"
+              StandardOutputImportance="low" StandardErrorImportance="low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="_AppiumInstalledNodeOutput" />
+            <Output TaskParameter="ExitCode" PropertyName="_AppiumInstalledNodeExitCode" />
+        </Exec>
+        <Exec Command="npm --version" ConsoleToMSBuild="True" IgnoreExitCode="True"
+              StandardOutputImportance="low" StandardErrorImportance="low">
+            <Output TaskParameter="ConsoleOutput" PropertyName="_AppiumInstalledNpmOutput" />
+            <Output TaskParameter="ExitCode" PropertyName="_AppiumInstalledNpmExitCode" />
+        </Exec>
+        <PropertyGroup>
+            <_AppiumInstalledNodeVersion Condition="'$(_AppiumInstalledNodeExitCode)' == '0'">$([System.Text.RegularExpressions.Regex]::Match('$(_AppiumInstalledNodeOutput)', '^v([0-9]+\.[0-9]+\.[0-9]+)$').Groups[1].Value)</_AppiumInstalledNodeVersion>
+            <_AppiumInstalledNpmVersion Condition="'$(_AppiumInstalledNpmExitCode)' == '0'">$([System.Text.RegularExpressions.Regex]::Match('$(_AppiumInstalledNpmOutput)', '^([0-9]+\.[0-9]+\.[0-9]+)$').Groups[1].Value)</_AppiumInstalledNpmVersion>
+            <_AppiumNodeRequiresProvisioning>true</_AppiumNodeRequiresProvisioning>
+            <_AppiumNodeRequiresProvisioning Condition="'$(_AppiumInstalledNodeVersion)' != '' AND '$(_AppiumInstalledNpmVersion)' != '' AND
+                $([MSBuild]::VersionGreaterThanOrEquals('$(_AppiumInstalledNodeVersion)', '24.0.0')) AND
+                $([MSBuild]::VersionGreaterThanOrEquals('$(_AppiumInstalledNpmVersion)', '10.0.0'))">false</_AppiumNodeRequiresProvisioning>
+        </PropertyGroup>
+
+        <PropertyGroup Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true'">
+            <_AppiumNodeArchitecture>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</_AppiumNodeArchitecture>
+            <_AppiumNodeSha256 Condition="'$(_AppiumNodeArchitecture)' == 'x64'">$(AppiumWindowsNodeX64Sha256)</_AppiumNodeSha256>
+            <_AppiumNodeSha256 Condition="'$(_AppiumNodeArchitecture)' == 'arm64'">$(AppiumWindowsNodeArm64Sha256)</_AppiumNodeSha256>
+            <_AppiumNodeRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(ArtifactsDir)', 'tools', 'node'))</_AppiumNodeRoot>
+            <_AppiumNodeName>node-v$(AppiumWindowsNodeVersion)-win-$(_AppiumNodeArchitecture)</_AppiumNodeName>
+            <_AppiumNodeDirectory>$(_AppiumNodeRoot)$(_AppiumNodeName)</_AppiumNodeDirectory>
+            <_AppiumNodeArchive>$(_AppiumNodeRoot)$(_AppiumNodeName).zip</_AppiumNodeArchive>
+        </PropertyGroup>
+        <Error Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND '$(_AppiumNodeSha256)' == ''"
+               Text="No Windows Node.js download is configured for architecture '$(_AppiumNodeArchitecture)'." />
+        <Message Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true'" Importance="high"
+                 Text="Provisioning Node.js $(AppiumWindowsNodeVersion) for Windows Appium (installed Node: $(_AppiumInstalledNodeVersion), npm: $(_AppiumInstalledNpmVersion))." />
+        <DownloadFile Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND !Exists('$(_AppiumNodeArchive)')"
+                      SourceUrl="https://nodejs.org/dist/v$(AppiumWindowsNodeVersion)/$(_AppiumNodeName).zip"
+                      DestinationFolder="$(_AppiumNodeRoot)" />
+        <GetFileHash Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true'" Files="$(_AppiumNodeArchive)" Algorithm="SHA256">
+            <Output TaskParameter="Hash" PropertyName="_AppiumNodeActualSha256" />
+        </GetFileHash>
+        <Delete Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND '$(_AppiumNodeActualSha256)' != '$(_AppiumNodeSha256)'"
+                Files="$(_AppiumNodeArchive)" />
+        <Error Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND '$(_AppiumNodeActualSha256)' != '$(_AppiumNodeSha256)'"
+               Text="The Node.js download failed SHA256 verification. The invalid archive was removed; retry provisioning to download it again." />
+        <Unzip Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true'" SourceFiles="$(_AppiumNodeArchive)"
+               DestinationFolder="$(_AppiumNodeRoot)" SkipUnchangedFiles="true" />
+        <Error Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND (!Exists('$(_AppiumNodeDirectory)/node.exe') OR !Exists('$(_AppiumNodeDirectory)/npm.cmd'))"
+               Text="The Windows Node.js archive did not provide node.exe and npm.cmd." />
+        <PropertyGroup Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true'">
+            <_AppiumNodePath>$(_AppiumNodeDirectory);$(PATH)</_AppiumNodePath>
+            <_AppiumEnvironment>PATH=$([MSBuild]::Escape('$(_AppiumNodePath)'))</_AppiumEnvironment>
+        </PropertyGroup>
+        <Message Condition="'$(_AppiumNodeRequiresProvisioning)' == 'true' AND '$(TF_BUILD)' == 'True'" Importance="high"
+                 Text="##vso[task.prependpath]$(_AppiumNodeDirectory)" />
+    </Target>
+
     <Target Name="ProvisionAppiumDrivers" DependsOnTargets="InstallAppium">  
        <!-- Create a temp file for JSON output to avoid string concatenation issues -->  
        <PropertyGroup>  
@@ -138,7 +198,8 @@
 
        <!-- Get JSON output list of installed appium drivers with their version info -->  
        <Exec  
-           Command="appium driver list --installed --json > &quot;$(AppiumDriverListJsonFile)&quot;" StandardOutputImportance="low" StandardErrorImportance="high" ContinueOnError="true">  
+           Command="appium driver list --installed --json > &quot;$(AppiumDriverListJsonFile)&quot;" EnvironmentVariables="$(_AppiumEnvironment)"
+           StandardOutputImportance="low" StandardErrorImportance="high" ContinueOnError="true">
            <Output TaskParameter="ExitCode" PropertyName="AppiumDriverListExitCode" />  
        </Exec>  
 
@@ -165,9 +226,9 @@
 
        <!-- Get the groups of drivers to install vs update based on the versions resolved and expected -->  
        <ItemGroup>  
-           <AppiumDriversToInstall Include="@(AppiumDrivers)" KeepMetadata="Version"  
-                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' == '' " />  
-           <AppiumDriversToUpdate Include="@(AppiumDrivers)" KeepMetadata="Version"  
+           <AppiumDriversToInstall Include="@(AppiumDrivers)" KeepMetadata="Version;NpmPackage"
+                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' == '' OR ('%(AppiumDrivers.NpmPackage)' != '' AND '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '%(AppiumDrivers.Version)') " />
+           <AppiumDriversToUpdate Include="@(AppiumDrivers)" KeepMetadata="Version;NpmPackage"
                                    Condition=" '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '' AND   
                                                 '$(_AppiumVersion_%(AppiumDrivers.Identity))' != '%(AppiumDrivers.Version)' " />  
        </ItemGroup>  
@@ -186,22 +247,37 @@
        <!-- Update any drivers needing an update (if any) with timeout -->  
        <Exec  
            Command="appium driver update %(AppiumDriversToUpdate.Identity)"  
-           Condition="'@(AppiumDriversToUpdate)' != ''"  
+           EnvironmentVariables="$(_AppiumEnvironment)"
+           Condition="'%(AppiumDriversToUpdate.Identity)' != '' AND '%(AppiumDriversToUpdate.NpmPackage)' == ''"
            Timeout="300000"  
            StandardOutputImportance="normal"  
            StandardErrorImportance="high">  
            <Output TaskParameter="ExitCode" PropertyName="_UpdateExitCode_%(AppiumDriversToUpdate.Identity)" />  
        </Exec>  
 
+       <!-- Reinstall a mismatched WinCore driver because update does not honor the version pin. -->
+       <Exec
+           Command="appium driver uninstall %(AppiumDriversToUpdate.Identity)"
+           EnvironmentVariables="$(_AppiumEnvironment)"
+           Condition="'%(AppiumDriversToUpdate.NpmPackage)' != ''"
+           Timeout="300000" />
+
        <!-- Install any drivers not yet installed (if any) with timeout -->  
        <Exec  
            Command="appium driver install %(AppiumDriversToInstall.Identity)@%(AppiumDriversToInstall.Version)"  
-           Condition="'@(AppiumDriversToInstall)' != ''"  
+           EnvironmentVariables="$(_AppiumEnvironment)"
+           Condition="'%(AppiumDriversToInstall.Identity)' != '' AND '%(AppiumDriversToInstall.NpmPackage)' == ''"
            Timeout="300000"  
            StandardOutputImportance="normal"  
            StandardErrorImportance="high">  
            <Output TaskParameter="ExitCode" PropertyName="_InstallExitCode_%(AppiumDriversToInstall.Identity)" />  
        </Exec>  
+
+       <Exec
+           Command="appium driver install --source=npm %(AppiumDriversToInstall.NpmPackage)@%(AppiumDriversToInstall.Version)"
+           EnvironmentVariables="$(_AppiumEnvironment)"
+           Condition="'%(AppiumDriversToInstall.NpmPackage)' != ''"
+           Timeout="300000" />
 
        <!-- Run doctor command just as a batch for all drivers rather than one by one -->  
        <PropertyGroup>  
@@ -210,6 +286,7 @@
 
        <Exec  
            Command="appium driver doctor $(_AppiumDriversString)"  
+           EnvironmentVariables="$(_AppiumEnvironment)"
            ContinueOnError="true"  
            Condition="'$(SkipAppiumDoctor)' != 'True'"  
            StandardOutputImportance="normal"  
@@ -217,13 +294,18 @@
            Timeout="120000" />  
 
        <!-- Run driver list again for our records -->  
-       <Exec Command="appium driver list --installed" ContinueOnError="true" StandardOutputImportance="normal" />  
+       <Exec Command="appium driver list --installed" EnvironmentVariables="$(_AppiumEnvironment)" ContinueOnError="true" StandardOutputImportance="normal" />
     </Target>
 
-	  <Target Name="InstallAppium">
+	<Target Name="PatchWinCoreMouseInput" AfterTargets="ProvisionAppiumDrivers" Condition="'$(IsWindows)' == 'True'">
+		<Exec Command="node &quot;$(MSBuildThisFileDirectory)../../eng/scripts/patch-wincore-mouse-input.cjs&quot; &quot;$(AppiumWinCoreDriverVersion)&quot;"
+				EnvironmentVariables="$(_AppiumEnvironment)" />
+	</Target>
+
+	  <Target Name="InstallAppium" DependsOnTargets="ProvisionAppiumNode">
       <!-- Get the NPM package version for appium if installed -->
       <!-- this uses loglevel error to prevent extra noise in the console output that isn't json -->
-      <Exec Command="npm list -g appium --json --depth 1 --loglevel error" ConsoleToMSBuild="True" IgnoreExitCode="True">
+      <Exec Command="npm list -g appium --json --depth 1 --loglevel error" EnvironmentVariables="$(_AppiumEnvironment)" ConsoleToMSBuild="True" IgnoreExitCode="True">
           <Output TaskParameter="ConsoleOutput" ItemName="_AppiumNpmListOutputLines" />
       </Exec>
 
@@ -264,6 +346,7 @@
       <!-- Try normal install first -->
       <Exec
           Command="npm i --location=global appium@$(AppiumVersion)"
+          EnvironmentVariables="$(_AppiumEnvironment)"
           Condition="'$(_AppiumNpmListVersion)' != '$(AppiumVersion)'"
           Timeout="600000"
           StandardOutputImportance="normal"
@@ -276,6 +359,7 @@
       <!-- If normal install fails, try with elevated privileges -->
        <Exec
           Command="$(ElevatedNpmCommand)"
+          EnvironmentVariables="$(_AppiumEnvironment)"
           Condition="'$(_AppiumNpmListVersion)' != '$(AppiumVersion)' AND '$(NpmExitCode)' != '0' AND '$(ElevatedNpmCommand)' != ''"
           Timeout="600000"
           StandardOutputImportance="normal"
@@ -291,6 +375,7 @@
     <!-- Final validation to confirm all drivers are installed correctly -->
     <Exec
         Command="appium driver list --installed --json > &quot;$(MSBuildThisFileDirectory)obj\final-appium-drivers.json&quot;"
+        EnvironmentVariables="$(_AppiumEnvironment)"
         ContinueOnError="true"
         StandardOutputImportance="low"
         StandardErrorImportance="high" />

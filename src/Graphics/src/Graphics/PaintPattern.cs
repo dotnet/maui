@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (Paint != null)
 			{
-				if (Paint.BackgroundColor != null && Paint.BackgroundColor.Alpha > 1)
+				if (Paint.BackgroundColor != null && Paint.BackgroundColor.Alpha > 0)
 				{
 					canvas.FillColor = Paint.BackgroundColor;
 					canvas.FillRectangle(0, 0, Width, Height);
