@@ -1334,7 +1334,7 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 
 			var original = new ShellContent() { Title = "Old", BadgeText = "1", Content = new ContentPage() };
-			var replacement = new ShellContent() { Title = "New", BadgeText = "2", Content = new ContentPage() };
+			var replacement = new ShellContent() { Title = "Old", BadgeText = "1", AutomationId = "ReplacementTab", Content = new ContentPage() };
 			var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() }, original } };
 			var implicitSection = tabBar.Items[1];
 
@@ -1351,17 +1351,28 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					await AssertEventually(() => ShowsTab(original, "Old", 1), message: "The first tab is not shown");
 					ReplaceContent();
-
-					// A tab switch fills all tabs again
-					tabBar.CurrentItem = implicitSection;
 				}
 
-				await AssertEventually(() => ShowsTab(replacement, "New", 2), message: "The tab does not show the values of the new content");
+				Assert.Same(tabBar.Items[0], tabBar.CurrentItem);
+				await AssertEventually(() => GetNavigationViewItem(navView, replacement)?.AutomationId == "ReplacementTab",
+					message: "The inactive tab still represents the original content");
 
-				bool ShowsTab(ShellContent content, string title, int badge) =>
+				replacement.Title = "New";
+				replacement.BadgeText = "2";
+				replacement.IsEnabled = false;
+				await AssertEventually(() => ShowsTab(replacement, "New", 2, isEnabled: false),
+					message: "The tab does not show the values of the new content");
+
+				replacement.IsEnabled = true;
+				await AssertEventually(() => ShowsTab(replacement, "New", 2));
+				navView.SelectedItem = GetNavigationViewItem(navView, replacement);
+				await AssertEventually(() => ReferenceEquals(shell.CurrentPage, replacement.Content), message: "Selecting the tab did not open the new content");
+
+				bool ShowsTab(ShellContent content, string title, int badge, bool isEnabled = true) =>
 					navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, content)) is WNavigationViewItem navItem &&
 					Equals(navItem.Content, title) &&
-					navItem.InfoBadge?.Value == badge;
+					navItem.InfoBadge?.Value == badge &&
+					navItem.IsEnabled == isEnabled;
 			});
 
 			void ReplaceContent()

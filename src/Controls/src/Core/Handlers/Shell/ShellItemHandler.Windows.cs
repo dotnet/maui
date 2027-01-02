@@ -824,7 +824,19 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		void OnShellItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (_mainLevelTabs == null || sender is not ShellSection shellSection || GetTabItem(shellSection) is not BaseShellItem tabItem)
+			if (_mainLevelTabs == null || sender is not ShellSection shellSection)
+			{
+				return;
+			}
+
+			if (e.PropertyName == nameof(ShellSection.CurrentItem) && Routing.IsImplicit(shellSection))
+			{
+				if (VirtualView is not null && _trackedShellSections.Contains(shellSection))
+					MapMenuItems();
+				return;
+			}
+
+			if (GetTabItem(shellSection) is not BaseShellItem tabItem)
 			{
 				return;
 			}
