@@ -58,7 +58,14 @@ namespace Microsoft.Maui
 			// Raw MauiAssets can retain their directories, unlike resizetized MauiImages.
 			var appPath = AppInfoUtils.PlatformGetFullAppPackageFilePath;
 			var assetPath = originalUri.GetComponents(UriComponents.Path, UriFormat.SafeUnescaped);
-			if (File.Exists(Path.Combine(appPath, assetPath)))
+			var packageRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appPath)) + Path.DirectorySeparatorChar;
+			var fullAssetPath = Path.GetFullPath(Path.Combine(packageRoot, assetPath));
+
+			// Uri normalization can turn a relative name such as "./C:/image.png" into a rooted path.
+			if (!fullAssetPath.StartsWith(packageRoot, StringComparison.OrdinalIgnoreCase))
+				return GetAppPackageUri(filename);
+
+			if (File.Exists(fullAssetPath))
 				return originalUri;
 
 			var priPath = Path.Combine(appPath, "resources.pri");

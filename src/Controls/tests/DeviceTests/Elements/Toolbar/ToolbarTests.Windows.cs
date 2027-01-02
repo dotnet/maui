@@ -567,6 +567,27 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public void OverflowIconLookupStaysInsideAppPackage()
+		{
+			var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+			File.WriteAllBytes(path, []);
+
+			try
+			{
+				var filename = "./" + path.Replace('\\', '/');
+				Assert.False(Path.IsPathRooted(filename));
+
+				var uri = FileImageSourceService.GetAppPackageUriForOverflow(filename, new Uri("ms-appx:///" + filename));
+
+				Assert.Equal(FileImageSourceService.GetAppPackageUri(filename), uri);
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
 		sealed class ToolbarFileImageSourceService : FileImageSourceService
 		{
 			public override async Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> GetImageSourceAsync(
