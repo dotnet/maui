@@ -1,6 +1,6 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -67,108 +67,115 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public event EventHandler MockEvent;
 	}
 
-	internal sealed class MockViewWithForwardedEvent : View
+	internal class MockViewWithStaticEvent : Label
 	{
-		public MockViewWithEvent Inner { get; } = new();
+		public static event EventHandler Pulse;
 
-		public event EventHandler Forwarded
+		public static int HandlerCount => Pulse?.GetInvocationList().Length ?? 0;
+
+		public static void Fire(BindableObject sender) => Pulse?.Invoke(sender, EventArgs.Empty);
+
+		public static void ClearHandlers() => Pulse = null;
+	}
+
+	internal class MockViewWithWeakStaticEvent : Label
+	{
+		static WeakEventManager _publisher = new();
+
+		public static event EventHandler Pulse
 		{
-			add => Inner.MockEvent += value;
-			remove => Inner.MockEvent -= value;
+			add => _publisher.AddEventHandler(value, nameof(Pulse));
+			remove => _publisher.RemoveEventHandler(value, nameof(Pulse));
+		}
+
+		public static void Fire(BindableObject sender) => _publisher.HandleEvent(sender, EventArgs.Empty, nameof(Pulse));
+
+		public static void ClearHandlers() => _publisher = new WeakEventManager();
+	}
+
+	internal class MockViewWithImmediateStaticEvent : Label
+	{
+		static EventHandler _pulse;
+
+		public static MockViewWithImmediateStaticEvent Target { get; set; }
+		public static int RemoveCount { get; private set; }
+		public static int RemoveThreadId { get; private set; }
+
+		public static event EventHandler Pulse
+		{
+			add
+			{
+				_pulse += value;
+				if (Target is not null)
+					value(Target, EventArgs.Empty);
+			}
+			remove
+			{
+				RemoveCount++;
+				RemoveThreadId = Environment.CurrentManagedThreadId;
+				_pulse -= value;
+			}
+		}
+
+		public static int HandlerCount => _pulse?.GetInvocationList().Length ?? 0;
+
+		public static void ClearHandlers()
+		{
+			Target = null;
+			_pulse = null;
+			RemoveCount = 0;
+			RemoveThreadId = 0;
 		}
 	}
 
-	internal delegate void CustomEventHandler(int number, ref string text, out bool accepted);
-
-	internal class MockViewWithCustomEvent : View
+	internal class MockViewWithThrowingRemove : Label
 	{
-		public bool FireEvent(int number, ref string text)
+		static EventHandler _pulse;
+
+		public static bool ThrowOnRemove { get; set; }
+
+		public static event EventHandler Pulse
 		{
-			var accepted = false;
-			CustomEvent?.Invoke(number, ref text, out accepted);
-			return accepted;
+			add => _pulse += value;
+			remove
+			{
+				if (ThrowOnRemove)
+					throw new InvalidOperationException("Cannot remove handler");
+				_pulse -= value;
+			}
 		}
 
-		public event CustomEventHandler CustomEvent;
-	}
+		public static int HandlerCount => _pulse?.GetInvocationList().Length ?? 0;
 
-	internal sealed class MockDerivedViewWithInheritedCustomEvent : MockViewWithCustomEvent
-	{
-	}
-
-	internal class MockViewWithStaticEvent : View
-	{
-		public static void FireEvent()
-			=> StaticMockEvent?.Invoke(null, EventArgs.Empty);
-
-		public static event EventHandler StaticMockEvent;
-	}
-
-	internal class MockDerivedViewWithEvent : MockViewWithEvent
-	{
-		public void FireHiddenEvent()
-			=> MockEvent?.Invoke(this, EventArgs.Empty);
-
-		public new event EventHandler MockEvent;
-	}
-
-	internal class MockViewWithVirtualCustomEvent : View
-	{
-		public virtual event CustomEventHandler CustomEvent;
-
-		public virtual bool FireEvent(int number, ref string text)
+		public static void ClearHandlers()
 		{
-			var accepted = false;
-			CustomEvent?.Invoke(number, ref text, out accepted);
-			return accepted;
+			ThrowOnRemove = false;
+			_pulse = null;
 		}
 	}
 
-	internal sealed class MockDerivedViewOverridingCustomEvent : MockViewWithVirtualCustomEvent
+	internal class MockViewWithInstancePulse : Label
 	{
-		public override event CustomEventHandler CustomEvent;
+		public event EventHandler Pulse;
+	}
 
-		public override bool FireEvent(int number, ref string text)
+	internal class AttachTriggerAction : TriggerAction<BindableObject>
+	{
+		readonly MockViewWithInstancePulse _target;
+		readonly EventTrigger _trigger;
+
+		public AttachTriggerAction(MockViewWithInstancePulse target, EventTrigger trigger)
 		{
-			var accepted = false;
-			CustomEvent?.Invoke(number, ref text, out accepted);
-			return accepted;
+			_target = target;
+			_trigger = trigger;
 		}
+
+		protected override void Invoke(BindableObject sender) => _target.Triggers.Add(_trigger);
 	}
 
 
 	public class EventTriggerTest : BaseTestFixture
 	{
-		[Fact, Category(TestCategory.Memory)]
-		public async Task SharedEventTriggerPrunesCollectedTargetsOnAttach()
-		{
-			var trigger = new EventTrigger { Event = nameof(MockViewWithEvent.MockEvent) };
-			var action = new CountingTriggerAction();
-			trigger.Actions.Add(action);
-			var style = new Style(typeof(MockViewWithEvent)) { Triggers = { trigger } };
-			var reference = CreateStyledViews(style, 100);
-			Assert.False(await reference.WaitForCollect());
-			reference = CreateStyledViews(style, 32);
-			Assert.False(await reference.WaitForCollect());
-
-			var view = new MockViewWithEvent { Style = style };
-			view.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-			view.Style = null;
-			view.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-			GC.KeepAlive(style);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference CreateStyledViews(Style style, int count)
-		{
-			WeakReference reference = null;
-			for (int i = 0; i < count; i++)
-				reference = new(new MockViewWithEvent { Style = style });
-			return reference;
-		}
-
 		public EventTriggerTest()
 		{
 			// Required so Application.Current.Resources is available — this is the
@@ -235,349 +242,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void MutableEventCanChangeBeforeAttachment()
+		public void DetachingViewWithoutEventDoesNotUnsubscribeAnotherView()
 		{
-			var eventTrigger = new EventTrigger
-			{
-				Event = "MockEvent"
-			};
-
-			eventTrigger.Event = "MockEvent2";
-
-			Assert.Equal("MockEvent2", eventTrigger.Event);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void CreatedEventTriggerUsesExactDelegateAndDetaches(bool useDerivedTarget)
-		{
-			var view = useDerivedTarget ? new MockDerivedViewWithInheritedCustomEvent() : new MockViewWithCustomEvent();
+			var target = new MockViewWithEvent();
+			var missingEvent = new Label();
 			var action = new CountingTriggerAction();
-			var eventTrigger = EventTrigger.Create<MockViewWithCustomEvent, CustomEventHandler>(
-				"CustomEvent",
-				static (target, handler) => target.CustomEvent += handler,
-				static (target, handler) => target.CustomEvent -= handler,
-				static invoke => (CustomEventHandler)((int number, ref string text, out bool accepted) =>
-				{
-					accepted = true;
-					invoke();
-				}));
-			eventTrigger.Actions.Add(action);
-			Assert.Equal(typeof(MockViewWithCustomEvent), eventTrigger.TargetType);
-			Assert.Equal("CustomEvent", eventTrigger.Event);
-			Assert.False(eventTrigger.IsSealed);
-			Assert.Throws<InvalidOperationException>(() => eventTrigger.Event = "OtherEvent");
+			var trigger = new EventTrigger { Event = nameof(MockViewWithEvent.MockEvent), Actions = { action } };
+			target.Triggers.Add(trigger);
+			missingEvent.Triggers.Add(trigger);
 
-			view.Triggers.Add(eventTrigger);
-			var text = "value";
-			Assert.True(view.FireEvent(42, ref text));
+			missingEvent.Triggers.Remove(trigger);
+			target.FireEvent();
 			Assert.Equal(1, action.InvokeCount);
 
-			view.Triggers.Remove(eventTrigger);
-			Assert.False(view.FireEvent(42, ref text));
+			target.Triggers.Remove(trigger);
+			target.FireEvent();
 			Assert.Equal(1, action.InvokeCount);
-		}
-
-		[Fact]
-		public void CreatedEventTriggerTracksStaticEventPerTarget()
-		{
-			var action = new CountingTriggerAction();
-			var eventTrigger = EventTrigger.Create<MockViewWithStaticEvent, EventHandler>(
-				"StaticMockEvent",
-				static (_, handler) => MockViewWithStaticEvent.StaticMockEvent += handler,
-				static (_, handler) => MockViewWithStaticEvent.StaticMockEvent -= handler,
-				static invoke => (sender, args) => invoke(),
-				isStaticEvent: true);
-			eventTrigger.Actions.Add(action);
-			var first = new MockViewWithStaticEvent();
-			var second = new MockViewWithStaticEvent();
-			first.Triggers.Add(eventTrigger);
-			second.Triggers.Add(eventTrigger);
-
-			MockViewWithStaticEvent.FireEvent();
-			Assert.Equal(2, action.InvokeCount);
-
-			first.Triggers.Remove(eventTrigger);
-			MockViewWithStaticEvent.FireEvent();
-			Assert.Equal(3, action.InvokeCount);
-
-			second.Triggers.Remove(eventTrigger);
-			MockViewWithStaticEvent.FireEvent();
-			Assert.Equal(3, action.InvokeCount);
-		}
-
-		[Fact]
-		public void CreatedEventTriggerUsesRuntimeEventForDerivedTarget()
-		{
-			var action = new CountingTriggerAction();
-			var eventTrigger = EventTrigger.Create<MockViewWithEvent, EventHandler>(
-				"MockEvent",
-				static (target, handler) => target.MockEvent += handler,
-				static (target, handler) => target.MockEvent -= handler,
-				static invoke => (sender, args) => invoke());
-			eventTrigger.Actions.Add(action);
-			var view = new MockDerivedViewWithEvent();
-			view.Triggers.Add(eventTrigger);
-
-			view.FireHiddenEvent();
-			Assert.Equal(1, action.InvokeCount);
-
-			view.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-			view.Triggers.Remove(eventTrigger);
-		}
-
-		[Fact]
-		public void CreatedEventTriggerUsesSuppliedDelegatesForOverriddenEvent()
-		{
-			var action = new CountingTriggerAction();
-			var eventTrigger = EventTrigger.Create<MockViewWithVirtualCustomEvent, CustomEventHandler>(
-				"CustomEvent",
-				static (target, handler) => target.CustomEvent += handler,
-				static (target, handler) => target.CustomEvent -= handler,
-				static invoke => (CustomEventHandler)((int number, ref string text, out bool accepted) =>
-				{
-					accepted = true;
-					invoke();
-				}));
-			eventTrigger.Actions.Add(action);
-			var view = new MockDerivedViewOverridingCustomEvent();
-			view.Triggers.Add(eventTrigger);
-
-			var text = "value";
-			Assert.True(view.FireEvent(42, ref text));
-			Assert.Equal(1, action.InvokeCount);
-
-			view.Triggers.Remove(eventTrigger);
-			Assert.False(view.FireEvent(42, ref text));
-			Assert.Equal(1, action.InvokeCount);
-		}
-
-		[Fact]
-		public void CreatedEventTriggerSkipsHiddenEventWhenReflectionSwitchDisabled()
-		{
-			const string switchName = "Microsoft.Maui.EventTrigger.HiddenEventReflectionSupported";
-			var hadSwitch = AppContext.TryGetSwitch(switchName, out var previous);
-			AppContext.SetSwitch(switchName, false);
-			try
-			{
-				var action = new CountingTriggerAction();
-				var eventTrigger = EventTrigger.Create<MockViewWithEvent, EventHandler>(
-					"MockEvent",
-					static (target, handler) => target.MockEvent += handler,
-					static (target, handler) => target.MockEvent -= handler,
-					static invoke => (sender, args) => invoke());
-				eventTrigger.Actions.Add(action);
-				var view = new MockDerivedViewWithEvent();
-				view.Triggers.Add(eventTrigger);
-
-				view.FireHiddenEvent();
-				Assert.Equal(0, action.InvokeCount);
-				view.FireEvent();
-				Assert.Equal(1, action.InvokeCount);
-
-				view.Triggers.Remove(eventTrigger);
-				view.FireEvent();
-				view.FireHiddenEvent();
-				Assert.Equal(1, action.InvokeCount);
-			}
-			finally
-			{
-				// AppContext cannot remove a switch; true restores the default enabled behavior.
-				AppContext.SetSwitch(switchName, !hadSwitch || previous);
-			}
-		}
-
-		[Fact]
-		public async Task ReflectionEventTriggerDoesNotRetainOwnerOfForwardedEvent()
-		{
-			var inner = new MockViewWithEvent();
-			var (ownerReference, triggerReference) = CreateForwardedEventSubscription(inner);
-
-			Assert.False(await ownerReference.WaitForCollect());
-			Assert.False(await triggerReference.WaitForCollect());
-
-			inner.FireEvent();
-			GC.KeepAlive(inner);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference Owner, WeakReference Trigger) CreateForwardedEventSubscription(MockViewWithEvent inner)
-		{
-			var owner = new MockViewWithExternalForwardedEvent(inner);
-			var trigger = new EventTrigger
-			{
-				Event = nameof(MockViewWithExternalForwardedEvent.Forwarded),
-				Actions = { new CountingTriggerAction() }
-			};
-			owner.Triggers.Add(trigger);
-			inner.FireEvent();
-			Assert.Equal(1, ((CountingTriggerAction)trigger.Actions[0]).InvokeCount);
-			return (new WeakReference(owner), new WeakReference(trigger));
-		}
-
-		sealed class MockViewWithExternalForwardedEvent(MockViewWithEvent inner) : View
-		{
-			public event EventHandler Forwarded
-			{
-				add => inner.MockEvent += value;
-				remove => inner.MockEvent -= value;
-			}
-		}
-
-		[Fact]
-		public async Task CreatedEventTriggerInRootedStyleDoesNotRetainTarget()
-		{
-			var eventTrigger = EventTrigger.Create<MockViewWithEvent, EventHandler>(
-				"MockEvent",
-				static (target, handler) => target.MockEvent += handler,
-				static (target, handler) => target.MockEvent -= handler,
-				static invoke => (sender, args) => invoke());
-			var action = new CountingTriggerAction();
-			eventTrigger.Actions.Add(action);
-			var style = new Style(typeof(MockViewWithEvent))
-			{
-				Triggers = { eventTrigger }
-			};
-
-			var viewReference = ApplyStyleToNewView(style, action);
-
-			Assert.False(await viewReference.WaitForCollect());
-			GC.KeepAlive(style);
-			GC.KeepAlive(eventTrigger);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference ApplyStyleToNewView(Style style, CountingTriggerAction action)
-		{
-			var view = new MockViewWithEvent { Style = style };
-			view.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-			return new WeakReference(view);
-		}
-
-		[Fact]
-		public void ReflectionEventTriggerPassesForwardedBindableSender()
-		{
-			var owner = new MockViewWithForwardedEvent();
-			var action = new CaptureEventSenderAction();
-			var counter = new CountingTriggerAction();
-			var trigger = new EventTrigger
-			{
-				Event = nameof(MockViewWithForwardedEvent.Forwarded),
-				Actions = { action, counter }
-			};
-			owner.Triggers.Add(trigger);
-
-			owner.Inner.FireEvent();
-
-			Assert.Same(owner.Inner, action.Sender);
-			Assert.Equal(1, counter.InvokeCount);
-
-			owner.Triggers.Remove(trigger);
-			owner.Inner.FireEvent();
-			Assert.Equal(1, counter.InvokeCount);
-		}
-
-		sealed class CaptureEventSenderAction : TriggerAction<BindableObject>
-		{
-			public BindableObject Sender { get; private set; }
-
-			protected override void Invoke(BindableObject sender) => Sender = sender;
-		}
-
-		[Fact]
-		public void ReflectionEventTriggerUsesAssociatedTargetForStaticEvent()
-		{
-			var action = new CountingTriggerAction();
-			var eventTrigger = new EventTrigger
-			{
-				Event = "StaticMockEvent",
-				Actions = { action }
-			};
-			var view = new MockViewWithStaticEvent();
-			view.Triggers.Add(eventTrigger);
-
-			MockViewWithStaticEvent.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-
-			view.Triggers.Remove(eventTrigger);
-			MockViewWithStaticEvent.FireEvent();
-			Assert.Equal(1, action.InvokeCount);
-		}
-
-		[Fact]
-		public async Task StaticCreatedEventTriggerDoesNotRetainOwners()
-		{
-			var source = new TestStaticEventSource();
-			var (viewReference, triggerReference) = CreateStaticEventSubscription(source);
-			var liveOwner = new MockViewWithStaticEvent();
-			var liveTrigger = CreateStaticEventTrigger(source);
-			var action = new CountingTriggerAction();
-			liveTrigger.Actions.Add(action);
-			liveOwner.Triggers.Add(liveTrigger);
-			Assert.Equal(2, source.SubscriberCount);
-
-			Assert.False(await viewReference.WaitForCollect());
-			Assert.False(await triggerReference.WaitForCollect());
-
-			source.Raise();
-			Assert.Equal(1, source.SubscriberCount);
-			Assert.Equal(1, action.InvokeCount);
-			source.Raise();
-			Assert.Equal(1, source.SubscriberCount);
-			Assert.Equal(2, action.InvokeCount);
-			liveOwner.Triggers.Remove(liveTrigger);
-			Assert.Equal(0, source.SubscriberCount);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference View, WeakReference Trigger) CreateStaticEventSubscription(TestStaticEventSource source)
-		{
-			var view = new MockViewWithStaticEvent();
-			var trigger = CreateStaticEventTrigger(source);
-			view.Triggers.Add(trigger);
-			return (new WeakReference(view), new WeakReference(trigger));
-		}
-
-		static EventTrigger CreateStaticEventTrigger(TestStaticEventSource source)
-			=> EventTrigger.Create<MockViewWithStaticEvent, EventHandler>(
-				nameof(TestStaticEventSource.Raised),
-				(_, handler) => source.Raised += handler,
-				(_, handler) => source.Raised -= handler,
-				static invoke => (sender, args) => invoke(),
-				isStaticEvent: true);
-
-		sealed class TestStaticEventSource
-		{
-			public event EventHandler Raised;
-
-			public int SubscriberCount => Raised?.GetInvocationList().Length ?? 0;
-
-			public void Raise() => Raised?.Invoke(null, EventArgs.Empty);
 		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/24152
 		// EventTrigger in a global (implicit) style should fire exactly once per event,
 		// not twice due to double-application in MergedStyle constructor.
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void EventTriggerInImplicitStyleFiresOnce(bool generatedSubscription)
+		[Fact]
+		public void EventTriggerInImplicitStyleFiresOnce()
 		{
 			var triggerAction = new CountingTriggerAction();
-			EventTrigger eventTrigger = generatedSubscription
-				? EventTrigger.Create<MockViewWithEvent, EventHandler>(
-					"MockEvent",
-					static (target, handler) => target.MockEvent += handler,
-					static (target, handler) => target.MockEvent -= handler,
-					static invoke => (sender, args) => invoke())
-				: new EventTrigger { Event = "MockEvent" };
-			eventTrigger.Actions.Add(triggerAction);
 			var implicitStyle = new Style(typeof(MockViewWithEvent))
 			{
-				Triggers = { eventTrigger }
+				Triggers = { new EventTrigger { Event = "MockEvent", Actions = { triggerAction } } }
 			};
 
 			// The bug only manifests when the implicit style is in Application.Current.Resources

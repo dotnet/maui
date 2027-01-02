@@ -19,17 +19,17 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly ImageConverter _imageConverter = new ImageConverter();
 		static readonly ConditionalWeakTable<AppBarButton, NativeIconBadgeState> s_nativeIconBadgeStates = new();
-		List<ToolbarItem> _visibleToolbarItems = new();
+		static readonly RoutedEventHandler s_onNativeIconButtonLoaded = OnNativeIconButtonLoaded;
 
 		NavigationRootManager? NavigationRootManager =>
 			MauiContext?.GetNavigationRootManager();
 
 		partial void OnHandlerChanging(IElementHandler oldHandler, IElementHandler newHandler)
 		{
-			if (newHandler is null || !ReferenceEquals(oldHandler?.PlatformView, newHandler.PlatformView))
+			if (newHandler == null)
 			{
-				StopTrackingToolbarItems(OnToolbarItemPropertyChanged);
-				_visibleToolbarItems.Clear();
+				foreach (var item in ToolbarItems)
+					item.PropertyChanged -= OnToolbarItemPropertyChanged;
 			}
 		}
 
@@ -47,10 +47,9 @@ namespace Microsoft.Maui.Controls
 			commandBar.PrimaryCommands.Clear();
 			commandBar.SecondaryCommands.Clear();
 
-			_visibleToolbarItems = GetVisibleToolbarItems(OnToolbarItemPropertyChanged);
+			List<ToolbarItem> toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
 
-			var groups = new ToolbarItemGroupTracker();
-			foreach (ToolbarItem item in _visibleToolbarItems)
+			foreach (ToolbarItem item in toolbarItems)
 			{
 				var button = new AppBarButton();
 				button.SetBinding(AppBarButton.LabelProperty, "Text");
@@ -72,32 +71,18 @@ namespace Microsoft.Maui.Controls
 				}
 				else
 				{
-					if (groups.StartsNewGroup(item.Group))
-					{
-						commandBar.SecondaryCommands.Add(new AppBarSeparator());
-					}
-
 					commandBar.SecondaryCommands.Add(button);
 				}
+
+				item.PropertyChanged -= OnToolbarItemPropertyChanged;
+				item.PropertyChanged += OnToolbarItemPropertyChanged;
 			}
 
-			SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+			SetDefaultLabelPosition(commandBar, toolbarItems);
 		}
 
 		internal void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is ToolbarItem itemToRefresh &&
-				(e.PropertyName == nameof(ToolbarItem.IsVisible) ||
-					(e.PropertyName == nameof(ToolbarItem.Group) &&
-						itemToRefresh is { IsVisible: true, Order: ToolbarItemOrder.Secondary })))
-			{
-				RefreshToolbarItems(itemToRefresh);
-				return;
-			}
-
-			if (sender is not ToolbarItem { IsVisible: true })
-				return;
-
 			if (Handler?.PlatformView is not MauiToolbar wh)
 				return;
 
@@ -128,13 +113,15 @@ namespace Microsoft.Maui.Controls
 					UpdateToolbarItemIcon(button, item, commandBar);
 				}
 
-				SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+				var toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
+				SetDefaultLabelPosition(commandBar, toolbarItems);
 				return;
 			}
 
 			if (e.PropertyName == nameof(ToolbarItem.Text))
 			{
-				SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
+				var toolbarItems = new List<ToolbarItem>(ToolbarItems ?? Array.Empty<ToolbarItem>());
+				SetDefaultLabelPosition(commandBar, toolbarItems);
 			}
 		}
 
@@ -150,7 +137,21 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (source is FontImageSource fontSource &&
+			if (TintToolbarItemIcons &&
+				IconColor is Color iconColor &&
+				source is IFileImageSource fileSource &&
+				!string.IsNullOrEmpty(fileSource.File))
+			{
+				// Opt-in: render app image files as a monochrome mask in the toolbar's icon color,
+				// as Shell.ForegroundColor already does on the other platforms.
+				button.Icon = new BitmapIcon
+				{
+					UriSource = new Uri("ms-appx:///" + fileSource.File),
+					ShowAsMonochrome = true,
+					Foreground = iconColor.ToPlatform()
+				};
+			}
+			else if (source is FontImageSource fontSource &&
 				fontSource.FontFamily is string fontFamily &&
 				MauiContext.Services.GetRequiredService<IFontRegistrar>().GetFont(fontFamily) is not null)
 			{
@@ -450,6 +451,24 @@ namespace Microsoft.Maui.Controls
 		public static void MapIconColor(IToolbarHandler arg1, Toolbar arg2)
 		{
 			arg1.PlatformView.UpdateIconColor(arg2);
+
+			if (TintToolbarItemIcons)
+				arg2.UpdateToolbarItemIcons();
+		}
+
+		static bool TintToolbarItemIcons =>
+			AppContext.TryGetSwitch("Microsoft.Maui.Controls.Windows.TintToolbarItemIcons", out var enabled) && enabled;
+
+		void UpdateToolbarItemIcons()
+		{
+			if (Handler?.PlatformView is not MauiToolbar { CommandBar: CommandBar commandBar })
+				return;
+
+			foreach (var item in ToolbarItems ?? Array.Empty<ToolbarItem>())
+			{
+				if (FindToolbarItemButton(commandBar, item) is AppBarButton button)
+					UpdateToolbarItemIcon(button, item, commandBar);
+			}
 		}
 
 		public static void MapIcon(ToolbarHandler arg1, Toolbar arg2)

@@ -27,37 +27,28 @@ namespace Microsoft.Maui.Controls
 		readonly IDispatcher _dispatcher;
 		WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
-		readonly Func<bool> _isComputingLayout;
-		Queue<NotifyCollectionChangedEventArgs> _layoutChanges;
-		bool _disposed;
-		// Unsubscribes _proxy from the source when this collection is collected without being disposed; otherwise
-		// a long-lived source that rarely changes would accumulate a dead proxy for every discarded collection.
-		WeakEventProxyFinalizer _proxyFinalizer;
+		Action<NotifyCollectionChangedEventArgs, int> _retiredCollectionChange;
+		List<NotifyCollectionChangedEventArgs> _deferredInFlightReplacements;
+		int _queuedCollectionChanges;
+		int _structuralVersion;
+		bool _hasUnpublishedStructureAtMove;
 
 		/// <param name="list">The list parameter.</param>
-		public MarshalingObservableCollection(IList list) : this(list, null)
-		{
-		}
-
-		internal MarshalingObservableCollection(IList list, Func<bool> isComputingLayout)
+		public MarshalingObservableCollection(IList list)
 		{
 			if (!(list is INotifyCollectionChanged incc))
 				throw new ArgumentException($"{nameof(list)} must implement {nameof(INotifyCollectionChanged)}");
 
 			_internalCollection = list;
 			_dispatcher = Dispatcher.GetForCurrentThread();
-			_isComputingLayout = isComputingLayout;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
-			WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
 
 			foreach (var item in _internalCollection)
 			{
 				Add(item);
 			}
 		}
-
-		internal bool HasPendingLayoutChanges => _layoutChanges is not null;
 
 		class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
 		{
@@ -96,68 +87,21 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			_dispatcher.DispatchIfRequired((Collection: this, Args: args), static state => state.Collection.ApplyOrDeferChange(state.Args));
-		}
-
-		void ApplyOrDeferChange(NotifyCollectionChangedEventArgs args)
-		{
-			if (_isComputingLayout is null)
+			Interlocked.Increment(ref _queuedCollectionChanges);
+			if (!_dispatcher.Dispatch(() =>
 			{
+				Interlocked.Decrement(ref _queuedCollectionChanges);
 				HandleCollectionChange(args);
-				return;
-			}
-
-			if (_disposed)
-				return;
-
-			if (_layoutChanges is { } pending)
-			{
-				pending.Enqueue(args);
-				return;
-			}
-
-			if (args.Action != NotifyCollectionChangedAction.Move || !_isComputingLayout())
-			{
-				HandleCollectionChange(args);
-				return;
-			}
-
-			// RecyclerView must see both the old item order and the old notification state
-			// until layout returns. Later changes must not overtake this move.
-			_layoutChanges = new();
-			_layoutChanges.Enqueue(args);
-			PostLayoutChanges();
+			}))
+				Interlocked.Decrement(ref _queuedCollectionChanges);
 		}
 
-		void PostLayoutChanges()
+		ResetNotifyCollectionChangedEventArgs CaptureReset()
 		{
-			if (!_dispatcher.Dispatch(DrainLayoutChanges))
-			{
-				_layoutChanges = null;
-				throw new InvalidOperationException("Could not dispatch CollectionView changes after layout.");
-			}
-		}
-
-		void DrainLayoutChanges()
-		{
-			if (_layoutChanges is not { } pending)
-				return;
-
-			if (_isComputingLayout())
-			{
-				PostLayoutChanges();
-				return;
-			}
-
-			try
-			{
-				while (pending.TryDequeue(out var args))
-					HandleCollectionChange(args);
-			}
-			finally
-			{
-				_layoutChanges = null;
-			}
+			var items = new List<object>();
+			for (int n = 0; n < _internalCollection.Count; n++)
+				items.Add(_internalCollection[n]);
+			return new(items);
 		}
 
 		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
@@ -581,11 +525,7 @@ namespace Microsoft.Maui.Controls
 
 		internal void Dispose()
 		{
-			_disposed = true;
-			_layoutChanges?.Clear();
-			_layoutChanges = null;
 			_proxy.Unsubscribe();
-			WeakEventProxyFinalizer.Untrack(_proxyFinalizer, _proxy);
 		}
 	}
 }

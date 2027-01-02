@@ -42,14 +42,13 @@ namespace Microsoft.Maui.Controls.Platform
 			// Setting the text causes the cursor to be reset to the end of the IUITextInput.
 			// So, let's set back the cursor to the last known position and calculate a new
 			// position if needed when the text was modified by a Converter.
-			// UITextField and UITextView expose their whole text directly. Avoid creating
-			// UITextPosition/UITextRange wrappers for the common case where the text is unchanged.
-			var oldText = GetAllText(textInput);
+			var textRange = textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument);
+			var oldText = textInput.TextInRange(textRange) ?? string.Empty;
 
 			// We need this variable because in some cases because of the iOS's
 			// auto correction eg. eg '--' => '—' the actual text in the input might have
 			// a different length that the one that has been set in the control.
-			var newTextLength = !string.IsNullOrWhiteSpace(text) ? oldText.Length : 0;
+			var newTextLength = !string.IsNullOrWhiteSpace(text) ? textInput.TextInRange(textRange)?.Length ?? 0 : 0;
 
 			var newText = textElement.UpdateFormsText(text,
 				textInput.GetSecureTextEntry() ? TextTransform.Default : textElement.TextTransform);
@@ -69,21 +68,14 @@ namespace Microsoft.Maui.Controls.Platform
 				else if (textInput is UITextView tv)
 					tv.Text = newText;
 				else
-					textInput.ReplaceText(textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument), newText);
+					textInput.ReplaceText(textRange, newText);
 
-				var updatedTextLength = GetAllText(textInput).Length;
+				var updatedTextRange = textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument);
+				var updatedTextLength = textInput.TextInRange(updatedTextRange)?.Length ?? 0;
 				cursorPosition = Math.Min(cursorPosition, updatedTextLength);
 				textInput.SetTextRange(cursorPosition, 0);
 			}
 		}
-
-		static string GetAllText(IUITextInput textInput) =>
-			textInput switch
-			{
-				UITextField textField => textField.Text ?? string.Empty,
-				UITextView textView => textView.Text ?? string.Empty,
-				_ => textInput.TextInRange(textInput.GetTextRange(textInput.BeginningOfDocument, textInput.EndOfDocument)) ?? string.Empty,
-			};
 
 		public static void UpdateLineBreakMode(this UILabel platformLabel, Label label)
 		{

@@ -14,13 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class ShellHandler : ViewHandler<Shell, ShellView>
 	{
-		// SAFETY: HWND is an opaque handle; this API returns a window property without exposing or dereferencing managed memory.
 		[DllImport("user32.dll", SetLastError = true)]
-		static unsafe extern int GetWindowLong(IntPtr hWnd, int nIndex);
+		static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
-		// SAFETY: HWND is an opaque handle; this API receives a scalar window style, not a pointer or managed buffer.
 		[DllImport("user32.dll", SetLastError = true)]
-		static unsafe extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+		static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
 		const int GWL_EXSTYLE = -20;
 		const int WS_EX_LAYOUTRTL = 0x00400000;
@@ -230,7 +228,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			var tint = TintFlyoutIcon;
 			var foreground = tint ? Shell.GetForegroundColor(view) : null;
 
-			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider).FireAndForget(handler);
+			handler.PlatformView.UpdateFlyoutIconAsync(flyoutIcon, provider, foreground, cancelSupersededLoads: tint).FireAndForget(handler);
 		}
 
 		public static void MapFlyoutVerticalScrollMode(ShellHandler handler, Shell view)
@@ -258,23 +256,12 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
 			var isRtl = view.FlowDirection == FlowDirection.RightToLeft;
-			int exStyle;
-			// SAFETY: hwnd is the live window handle returned by WinRT interop; no managed memory is exposed.
-			unsafe
-			{
-				exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-			}
+			var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
 
 			// Apply or remove WS_EX_LAYOUTRTL to mirror the window including title bar buttons
 			var newExStyle = isRtl ? (exStyle | WS_EX_LAYOUTRTL) : (exStyle & ~WS_EX_LAYOUTRTL);
 			if (exStyle != newExStyle)
-			{
-				// SAFETY: hwnd is the live window handle returned by WinRT interop; the style is a scalar value.
-				unsafe
-				{
-					SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
-				}
-			}
+				SetWindowLong(hwnd, GWL_EXSTYLE, newExStyle);
 
 			if (windowRootView != null)
 				windowRootView.FlowDirection = isRtl ? Microsoft.UI.Xaml.FlowDirection.RightToLeft : Microsoft.UI.Xaml.FlowDirection.LeftToRight;
