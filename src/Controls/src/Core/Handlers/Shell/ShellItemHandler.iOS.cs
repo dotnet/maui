@@ -471,6 +471,12 @@ namespace Microsoft.Maui.Controls.Handlers
                 {
                     UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
                 }
+
+                if (renderer?.IsInMoreTab is true &&
+                    _tabBarController.MoreNavigationController.TopViewController?.ViewIfLoaded is UITableView { Window: not null })
+                {
+                    UpdateMoreCellsEnabled();
+                }
             }
             else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
                      e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||

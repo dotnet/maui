@@ -68,13 +68,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DisablingImplicitOverflowTabKeepsMoreEnabled()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingImplicitOverflowTabKeepsMoreEnabled(bool useShellHandler)
 		{
 			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
 				"The test requires the iPhone tab bar's More menu.");
 
-			SetupBuilder();
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
 			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
 			var sixth = new ShellContent { Title = "Sixth", Content = new ContentPage() };
 			var shell = await CreateShellAsync(shell =>
@@ -87,10 +93,27 @@ namespace Microsoft.Maui.DeviceTests
 				shell.Items.Add(bar);
 			});
 
-			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			if (useShellHandler)
 			{
-				await OnLoadedAsync(shell.CurrentPage);
-				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyOverflowRows(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyOverflowRows(renderer);
+				});
+			}
+
+			async Task VerifyOverflowRows(UITabBarController renderer)
+			{
 				var more = renderer.MoreNavigationController;
 				var tabBarItems = renderer.TabBar.Items;
 				Assert.Equal(5, tabBarItems.Length);
@@ -98,7 +121,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(more.TabBarItem.Handle, moreItem.Handle);
 				Assert.True(moreItem.Enabled);
 
-				fifth.IsEnabled = false;
+				if (!useShellHandler)
+					fifth.IsEnabled = false;
 				Assert.True(moreItem.Enabled);
 
 				renderer.SelectedViewController = more;
@@ -107,6 +131,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				var fifthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 0);
 				var sixthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 1);
+				if (useShellHandler)
+					fifth.IsEnabled = false;
 				await AssertEventually(() => !fifthRow.UserInteractionEnabled);
 				Assert.True(sixthRow.UserInteractionEnabled);
 
@@ -117,7 +143,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(sixthRow.UserInteractionEnabled);
 				Assert.True(fifthRow.UserInteractionEnabled);
 				Assert.True(moreItem.Enabled);
-			});
+			}
 		}
 
 		[Theory]
