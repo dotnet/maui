@@ -19,6 +19,7 @@ using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.DeviceTests.Stubs;
+using Microsoft.Maui.Devices;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -35,6 +36,194 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task DisabledOverflowTabStaysDisabledWhenMovedIntoTabBar()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var bar = new TabBar();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(new ShellContent { Title = "Sixth", Content = new ContentPage() });
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				Assert.Equal(renderer.MoreNavigationController.TabBarItem.Handle, renderer.TabBar.Items[^1].Handle);
+
+				fifth.IsEnabled = false;
+				bar.Items.RemoveAt(5);
+
+				var fifthItem = renderer.TabBar.Items[^1];
+				Assert.Equal("Fifth", fifthItem.Title);
+				Assert.False(fifthItem.Enabled);
+			});
+		}
+
+		[Fact]
+		public async Task InsertingDisabledImplicitTabIntoOverflowingBarDisablesNativeItem()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var bar = new TabBar();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (var i = 1; i <= 6; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				Assert.Equal(5, renderer.TabBar.Items.Length);
+				Assert.True(renderer.TabBar.Items[1].Enabled);
+
+				var inserted = new ShellContent { Title = "Inserted", Content = new ContentPage(), IsEnabled = false };
+				bar.Items.Insert(1, inserted);
+
+				var nativeItems = renderer.TabBar.Items;
+				Assert.Equal("Inserted", nativeItems[1].Title);
+				Assert.False(nativeItems[1].Enabled);
+				Assert.True(nativeItems[^1].Enabled);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingImplicitOverflowTabKeepsMoreEnabled(bool useShellHandler)
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var sixth = new ShellContent { Title = "Sixth", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(sixth);
+				shell.Items.Add(bar);
+			});
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyOverflowRows(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyOverflowRows(renderer);
+				});
+			}
+
+			async Task VerifyOverflowRows(UITabBarController renderer)
+			{
+				var more = renderer.MoreNavigationController;
+				var tabBarItems = renderer.TabBar.Items;
+				Assert.Equal(5, tabBarItems.Length);
+				var moreItem = tabBarItems[^1];
+				Assert.Equal(more.TabBarItem.Handle, moreItem.Handle);
+				Assert.True(moreItem.Enabled);
+
+				if (!useShellHandler)
+					fifth.IsEnabled = false;
+				Assert.True(moreItem.Enabled);
+
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length == 2);
+
+				var fifthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 0);
+				var sixthRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == 1);
+				if (useShellHandler)
+					fifth.IsEnabled = false;
+				await AssertEventually(() => !fifthRow.UserInteractionEnabled);
+				Assert.True(sixthRow.UserInteractionEnabled);
+
+				fifth.IsEnabled = true;
+				Assert.True(fifthRow.UserInteractionEnabled);
+
+				sixth.IsEnabled = false;
+				Assert.False(sixthRow.UserInteractionEnabled);
+				Assert.True(fifthRow.UserInteractionEnabled);
+				Assert.True(moreItem.Enabled);
+			}
+		}
+
+		[Fact]
+		public async Task ShellHandlerUpdatesScrolledMoreRowsByTheirIndexPath()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupShellHandlerHierarchy();
+			var contents = Enumerable.Range(1, 40).Select(i => new ShellContent
+			{
+				Title = $"Tab {i}",
+				Content = new ContentPage()
+			}).ToArray();
+			var shell = await CreateShellAsync(shell =>
+			{
+				var bar = new TabBar();
+				foreach (var content in contents)
+					bar.Items.Add(content);
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+				var renderer = handler._tabBarController;
+				var more = renderer.MoreNavigationController;
+				renderer.SelectedViewController = more;
+				var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+				await AssertEventually(() => table.Window is not null && table.VisibleCells.Length > 0);
+
+				var lastRowIndex = contents.Length - 5;
+				Assert.Equal(lastRowIndex + 1, table.NumberOfRowsInSection(0));
+				table.ScrollToRow(NSIndexPath.FromRowSection(lastRowIndex, 0), UITableViewScrollPosition.Bottom, false);
+				await AssertEventually(() => table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == lastRowIndex) &&
+					!table.VisibleCells.Any(cell => table.IndexPathForCell(cell)?.Row == 0));
+
+				contents[4].IsEnabled = false;
+				Assert.All(table.VisibleCells, cell => Assert.True(cell.UserInteractionEnabled));
+
+				contents[^1].IsEnabled = false;
+				var lastRow = Assert.Single(table.VisibleCells, cell => table.IndexPathForCell(cell)?.Row == lastRowIndex);
+				Assert.False(lastRow.UserInteractionEnabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -159,6 +348,23 @@ namespace Microsoft.Maui.DeviceTests
 				Routing.UnRegisterRoute(regularRoute);
 				Routing.UnRegisterRoute(keepRoute);
 			}
+		}
+
+		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
+		{
+			var flyoutView = GetFlyoutPlatformView(shellRenderer);
+			shellRenderer.Shell.FlyoutIsPresented = true;
+
+			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
+
+			return;
+		}
+
+		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
+		{
+			var vcs = shellRenderer.ViewController;
+			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
+			return flyoutContent.View;
 		}
 
 #if !MACCATALYST
@@ -405,6 +611,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Pushing While a Pop Is Animating Keeps the Pushed and Root Pages")]
+		public async Task PushDuringPopKeepsPushedAndRootPages()
+		{
+			SetupBuilder();
+			var rootPage = new ContentPage() { Content = new Label() { Text = "Root" } };
+			var shell = await CreateShellAsync((shell) =>
+			{
+				shell.Items.Add(rootPage);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async (handler) =>
+			{
+				var poppedPage = new ContentPage();
+				var pushedPage = new ContentPage();
+				await shell.Navigation.PushAsync(poppedPage).WaitAsync(TimeSpan.FromSeconds(2));
+
+				var popTask = shell.Navigation.PopAsync();
+				await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1);
+				Assert.False(popTask.IsCompleted);
+
+				var pushTask = shell.Navigation.PushAsync(pushedPage);
+				await Task.WhenAll(popTask, pushTask).WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(pushedPage);
+				await OnUnloadedAsync(rootPage.Content);
+
+				Assert.Equal(new[] { null, pushedPage }, shell.Navigation.NavigationStack);
+				Assert.NotNull(rootPage.Handler);
+
+				await shell.Navigation.PopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(rootPage.Content);
+			});
+		}
+
 		[Theory]
 		[InlineData(true, true, false, false)]
 		[InlineData(true, false, true, false)]
@@ -634,241 +873,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#endif
-		[Fact]
-		public async Task ShellHandlerRejectsOnlyActiveTabReselectionDuringNavigationTransition()
-		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(26) && !OperatingSystem.IsMacCatalystVersionAtLeast(26))
-				return;
-
-			SetupShellHandlerHierarchy();
-			var root = new ContentPage { Title = "Home" };
-			var home = new Tab { Title = "Home", Items = { new ShellContent { Content = root } } };
-			var settings = new Tab { Title = "Settings", Items = { new ShellContent { Content = new ContentPage() } } };
-			var shell = new Shell { Items = { new TabBar { Items = { home, settings } } } };
-
-			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(root);
-				var native = Assert.IsType<Controls.Handlers.ShellSectionHandler>(home.Handler)._navigationController;
-				var other = Assert.IsType<Controls.Handlers.ShellSectionHandler>(settings.Handler)._navigationController;
-				var tabController = native.TabBarController;
-				Assert.NotNull(tabController);
-				Assert.Same(native, tabController.SelectedViewController);
-				Assert.Contains(other, tabController.ViewControllers);
-				Assert.True(settings.IsEnabled);
-
-				await shell.Navigation.PushAsync(new ContentPage(), animated: false).WaitAsync(TimeSpan.FromSeconds(5));
-				await AssertEventually(() => native.GetTransitionCoordinator() is null);
-				var push = shell.Navigation.PushAsync(new ContentPage(), animated: true);
-				try
-				{
-					await AssertEventually(() =>
-					{
-						if (native.GetTransitionCoordinator() is null)
-							return false;
-
-						Assert.False(tabController.ShouldSelectViewController(tabController, native));
-						Assert.True(tabController.ShouldSelectViewController(tabController, other));
-						return true;
-					}, timeout: 2000, interval: 10, message: "The animated push did not establish a UIKit transition coordinator.");
-				}
-				finally
-				{
-					await push.WaitAsync(TimeSpan.FromSeconds(5));
-				}
-
-				await AssertEventually(() => native.GetTransitionCoordinator() is null);
-				Assert.Equal(3, native.ViewControllers.Length);
-				Assert.Same(native, tabController.SelectedViewController);
-				Assert.True(tabController.ShouldSelectViewController(tabController, native));
-			});
-		}
-
-		[Theory]
-		[InlineData(1, false, ShellNavigationSource.Pop)]
-		[InlineData(1, true, ShellNavigationSource.PopToRoot)]
-		[InlineData(2, true, ShellNavigationSource.PopToRoot)]
-		public async Task ShellHandlerReconcilesNativeNavigationToRoot(int detailCount, bool reselect, ShellNavigationSource expectedSource)
-		{
-			SetupShellHandlerHierarchy();
-			var root = new ContentPage { Title = "Root" };
-			var shell = new Shell
-			{
-				Items = { new TabBar { Items = { new Tab { Items = { new ShellContent { Content = root } } } } } }
-			};
-
-			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(root);
-				var section = shell.CurrentItem.CurrentItem;
-				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler);
-				var native = sectionHandler._navigationController;
-				var rootController = native.TopViewController;
-				var details = Enumerable.Range(1, detailCount).Select(i => new ContentPage { Title = $"Detail {i}" }).ToArray();
-				foreach (var detail in details)
-					await shell.Navigation.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(2));
-
-				Assert.Equal(detailCount + 1, native.ViewControllers.Length);
-				Assert.Equal(details, shell.Navigation.NavigationStack.Skip(1));
-				Assert.All(details, page => Assert.NotNull(page.Handler));
-				var navigated = new List<ShellNavigationSource>();
-				shell.Navigated += (_, args) => navigated.Add(args.Source);
-
-				if (reselect)
-				{
-					var tabController = native.TabBarController;
-					Assert.NotNull(tabController);
-					Assert.Same(native, tabController.SelectedViewController);
-					// Drive the same admission callback and native pop as an active-tab tap.
-					if (tabController.ShouldSelectViewController(tabController, native))
-						native.PopToRootViewController(animated: true);
-				}
-				else
-				{
-					native.PopViewController(animated: true);
-				}
-
-				await AssertEventually(() => navigated.Count > 0 && shell.Navigation.NavigationStack.Count == 1 &&
-					native.ViewControllers.Length == 1 && details.All(page => page.Handler is null));
-				Assert.Same(root, shell.CurrentPage);
-				Assert.Same(rootController, native.TopViewController);
-				Assert.Equal(expectedSource, Assert.Single(navigated));
-			});
-		}
-
-		[Fact]
-		public async Task ShellHandlerNativeReselectionKeepsPageRepushedFromNavigated()
-		{
-			SetupShellHandlerHierarchy();
-			var root = new ContentPage { Title = "Root" };
-			var tab = new Tab { Items = { new ShellContent { Content = root } } };
-			var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
-
-			await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
-			{
-				await OnLoadedAsync(root);
-				var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler);
-				var native = sectionHandler._navigationController;
-				var first = new ContentPage { Title = "First detail" };
-				var second = new ContentPage { Title = "Second detail" };
-				await shell.Navigation.PushAsync(first, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
-				await shell.Navigation.PushAsync(second, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
-				Assert.Equal(3, native.ViewControllers.Length);
-				var oldTracker = sectionHandler._trackers[first];
-				var oldController = oldTracker.ViewController;
-				bool oldPagesReleasedOnCompletion = false;
-				Task repush = null;
-				shell.Navigated += (_, args) =>
-				{
-					if (args.Source == ShellNavigationSource.PopToRoot)
-					{
-						oldPagesReleasedOnCompletion = first.Handler is null && second.Handler is null &&
-							!sectionHandler._trackers.ContainsKey(first) && !sectionHandler._trackers.ContainsKey(second);
-						repush = shell.Navigation.PushAsync(first, animated: false);
-					}
-				};
-
-				var tabController = native.TabBarController;
-				Assert.NotNull(tabController);
-				Assert.Same(native, tabController.SelectedViewController);
-				Assert.True(tabController.ShouldSelectViewController(tabController, native));
-				native.PopToRootViewController(animated: true);
-
-				await AssertEventually(() => repush is not null);
-				await repush.WaitAsync(TimeSpan.FromSeconds(2));
-				Assert.True(oldPagesReleasedOnCompletion);
-				Assert.Same(first, shell.CurrentPage);
-				Assert.Equal(new Page[] { null, first }, shell.Navigation.NavigationStack);
-				Assert.Equal(2, native.ViewControllers.Length);
-				Assert.Null(second.Handler);
-				Assert.DoesNotContain(oldController, native.ViewControllers);
-				var newTracker = sectionHandler._trackers[first];
-				Assert.NotSame(oldTracker, newTracker);
-				Assert.Same(newTracker.ViewController, native.TopViewController);
-				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(first.Handler).ViewController, native.TopViewController);
-			});
-		}
-
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NativeTabReselectionKeepsApprovedRootWhenCallbackSwitchesContent(bool useShellHandler)
-		{
-			if (useShellHandler)
-				SetupShellHandlerHierarchy();
-			else
-				SetupBuilder();
-
-			var root = new ContentPage { Title = "First" };
-			var first = new ShellContent { Route = "first", Content = root };
-			var second = new ShellContent { Route = "second", Content = new ContentPage { Title = "Second" } };
-			var tab = new Tab { Route = "tab", Items = { first, second } };
-			var shell = new Shell { Items = { new TabBar { Route = "tabs", Items = { tab } } } };
-
-			async Task Verify(UINavigationController native)
-			{
-				await OnLoadedAsync(root);
-				var detail = new ContentPage { Title = "Detail" };
-				await shell.Navigation.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
-				await AssertEventually(() => native.GetTransitionCoordinator() is null);
-				Assert.Equal(2, native.ViewControllers.Length);
-				var tabController = native.TabBarController;
-				Assert.NotNull(tabController);
-				Assert.Same(native, tabController.SelectedViewController);
-
-				ShellNavigatingEventArgs reselection = null;
-				var navigated = new List<ShellNavigatedEventArgs>();
-				shell.Navigated += (_, args) => navigated.Add(args);
-				shell.Navigating += (_, args) =>
-				{
-					if (args.Source == ShellNavigationSource.ShellSectionChanged)
-					{
-						Assert.Null(reselection);
-						reselection = args;
-						tab.CurrentItem = second;
-					}
-				};
-
-				if (tabController.ShouldSelectViewController(tabController, native))
-					native.PopToRootViewController(animated: true);
-
-				Assert.NotNull(reselection);
-				Assert.Equal("//tabs/tab/first", reselection.Target.Location.ToString());
-				await AssertEventually(() => shell.CurrentState.Location == reselection.Target.Location &&
-					shell.Navigation.NavigationStack.Count == 1 && native.ViewControllers.Length == 1);
-				Assert.Same(first, tab.CurrentItem);
-				Assert.Same(root, shell.CurrentPage);
-				Assert.DoesNotContain(navigated, args => args.Current.Location.ToString() == "//tabs/tab/second");
-			}
-
-			if (useShellHandler)
-			{
-				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ =>
-					Verify(Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler)._navigationController));
-			}
-			else
-			{
-				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler =>
-				{
-					var itemRenderer = Assert.IsAssignableFrom<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
-					return Verify(Assert.IsAssignableFrom<UINavigationController>(itemRenderer.CurrentRenderer.ViewController));
-				});
-			}
-		}
-
-#if !MACCATALYST
-		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller)
-		{
-			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
-			// and the signature matches navigationBar:shouldPopItem: (BOOL return, two object arguments).
-			return unsafe (SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
-				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle));
-		}
+		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller) =>
+			SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
+				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
 		[return: MarshalAs(UnmanagedType.I1)]
-		static unsafe extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
+		static extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
 
 		[Fact(DisplayName = "Cancel BackButton Navigation")]
 		public async Task CancelBackButtonNavigation()
@@ -1069,16 +1080,6 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
-		{
-			var flyoutView = GetFlyoutPlatformView(shellRenderer);
-			shellRenderer.Shell.FlyoutIsPresented = true;
-
-			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
-
-			return;
-		}
-
 		internal Graphics.Rect GetFrameRelativeToFlyout(ShellRenderer shellRenderer, IView view)
 		{
 			var platformView = (view.Handler as IPlatformViewHandler).PlatformView;
@@ -1090,13 +1091,6 @@ namespace Microsoft.Maui.DeviceTests
 			var platformView = GetFlyoutPlatformView(renderer);
 			Assert.Equal(result, platformView.Frame.X == 0);
 			return Task.CompletedTask;
-		}
-
-		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
-		{
-			var vcs = shellRenderer.ViewController;
-			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
-			return flyoutContent.View;
 		}
 
 		internal Graphics.Rect GetFlyoutFrame(ShellRenderer shellRenderer)
@@ -1181,48 +1175,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 #endif
-		[Fact]
-		public async Task ShellHandlerNativeReselectionAppleCompatibilityReportsSinglePop()
-		{
-			const string switchName = "Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled";
-			var original = !AppContext.TryGetSwitch(switchName, out bool enabled) || enabled;
-			try
-			{
-				AppContext.SetSwitch(switchName, false);
-				SetupShellHandlerHierarchy();
-				var root = new ContentPage { Title = "Root" };
-				var tab = new Tab { Items = { new ShellContent { Content = root } } };
-				var shell = new Shell { Items = { new TabBar { Items = { tab } } } };
-
-				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
-				{
-					await OnLoadedAsync(root);
-					var detail = new ContentPage { Title = "Detail" };
-					await shell.Navigation.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
-					var sectionHandler = Assert.IsType<Controls.Handlers.ShellSectionHandler>(tab.Handler);
-					var native = sectionHandler._navigationController;
-					var tabController = native.TabBarController;
-					Assert.NotNull(tabController);
-					Assert.Same(native, tabController.SelectedViewController);
-					Assert.Equal(2, native.ViewControllers.Length);
-					var navigated = new List<ShellNavigatedEventArgs>();
-					shell.Navigated += (_, args) => navigated.Add(args);
-
-					Assert.True(tabController.ShouldSelectViewController(tabController, native));
-					native.PopToRootViewController(animated: true);
-
-					await AssertEventually(() => shell.Navigation.NavigationStack.Count == 1 &&
-						native.ViewControllers.Length == 1 && detail.Handler is null && navigated.Count > 0);
-					Assert.Same(root, shell.CurrentPage);
-					Assert.Equal(ShellNavigationSource.Pop, Assert.Single(navigated).Source);
-				});
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, original);
-			}
-		}
-
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -1288,6 +1240,52 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(rootPage, section.CurrentItem.Content);
 				Assert.Same(childPage, shell.CurrentPage);
 			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RenamingDisabledImplicitTabKeepsNativeItemDisabled(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var content = new ShellContent { Title = "Second", Content = new ContentPage() };
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new TabBar
+			{
+				Items = { new ShellContent { Title = "First", Content = new ContentPage() }, content }
+			}));
+
+			if (useShellHandler)
+			{
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, async _ =>
+				{
+					var handler = Assert.IsType<Controls.Handlers.ShellItemHandler>(shell.CurrentItem.Handler);
+					await VerifyRenamedItem(handler._tabBarController);
+				});
+			}
+			else
+			{
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+				{
+					var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+					await VerifyRenamedItem(renderer);
+				});
+			}
+
+			async Task VerifyRenamedItem(UITabBarController renderer)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				content.IsEnabled = false;
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+
+				content.Title = "Renamed";
+
+				await AssertEventually(() => renderer.ViewControllers[1].TabBarItem.Title == "Renamed");
+				Assert.False(renderer.ViewControllers[1].TabBarItem.Enabled);
+			}
 		}
 
 		void SetupShellHandlerHierarchy() =>

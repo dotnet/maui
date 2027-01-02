@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static class TextBoxExtensions
 	{
+		const int LongEditorTextThreshold = 64_000;
+
 		public static void UpdateIsPassword(this TextBox platformControl, IEntry entry)
 		{
 			if (platformControl is MauiPasswordTextBox passwordTextBox)
@@ -26,9 +28,17 @@ namespace Microsoft.Maui.Platform
 
 			platformControl.Text = newText ?? string.Empty;
 
-			if (!string.IsNullOrEmpty(platformControl.Text))
-				platformControl.Select(platformControl.Text.Length, 0);
+			var textLength = platformControl.Text?.Length ?? 0;
+			if (textLength > 0 && platformControl.ShouldMoveCaretOnTextUpdate(textInput, textLength))
+			{
+				platformControl.Select(textLength, 0);
+			}
 		}
+
+		// Moving the caret through long text is expensive in WinUI. Limit the skip to unloaded
+		// Editors at or above the reported repro size to preserve ordinary text updates.
+		internal static bool ShouldMoveCaretOnTextUpdate(this TextBox textBox, ITextInput? textInput, int textLength) =>
+			textLength < LongEditorTextThreshold || textInput is not IEditor || textBox.IsLoaded;
 
 		public static void UpdateBackground(this TextBox textBox, IView view)
 		{
@@ -228,7 +238,7 @@ namespace Microsoft.Maui.Platform
 			var clampedPos = Math.Min(entry.CursorPosition, textBox.Text.Length);
 
 			// Only write back the clamped value when it actually differs. An unconditional write
-			// would re-enter InputView.OnBindablePropertySetCompleted → Handler.UpdateValue in an infinite loop
+			// would re-enter InputView.OnBindablePropertySet → Handler.UpdateValue in an infinite loop
 			// because that override now forces handler updates even when the value hasn't changed.
 			if (entry.CursorPosition != clampedPos)
 				entry.CursorPosition = clampedPos;
