@@ -47,8 +47,16 @@ if ($created) {
     $template = Get-MauiReleasedVersionContent -Content $template -Tag "$($version.major).0.$($version.patch)"
     $candidate = New-MauiReleaseContentCommit -RepositoryPath $repo -Parent $candidateConfig.sha `
         -Changes @{ '.github/ISSUE_TEMPLATE/bug-report.yml' = $template } -Message 'List isolated upcoming candidate version'
+    $futureContent = Get-MauiReleaseVersionContent -Content $configured -ReleaseBand $state.releaseBand `
+        -Sr ($state.currentSr + 1) -SourceSr $state.currentSr -Role inflight -SandboxPrefix $prefix
+    $futureVersion = Get-MauiReleaseVersion -Content $futureContent
+    $futureTemplate = Get-MauiReleasedVersionContent -Content $template -Tag "$($futureVersion.major).0.$($futureVersion.patch)"
+    $future = New-MauiReleaseContentCommit -RepositoryPath $repo -Parent $candidate.sha `
+        -Changes @{ 'eng/Versions.props' = $futureContent; '.github/ISSUE_TEMPLATE/bug-report.yml' = $futureTemplate } `
+        -Message 'Prepare isolated future inflight and its version option'
     $specs = @(
         "$($candidate.sha):refs/heads/$prefix/candidate/$($state.releaseBand)-sr$($state.currentSr)"
+        "$($future.sha):refs/heads/$prefix/inflight/$($state.releaseBand)-sr$($state.currentSr + 1)"
         "$($env:GITHUB_SHA):refs/heads/$prefix/features"
     )
     $null = & git -c credential.helper= -c 'credential.helper=!gh auth git-credential' `
@@ -58,7 +66,7 @@ if ($created) {
         -StatePath $statePath -SandboxPrefix $prefix | ConvertFrom-Json
     $result = @{
         scope = 'sandbox-only'; status = 'initialized'; releaseStagingCreated = $false; releaseCutCreated = $false
-        candidate = $candidate.sha; trackingPullRequests = $tracking
+        candidate = $candidate.sha; inflight = $future.sha; trackingPullRequests = $tracking
     }
 } else {
     $result = & (Join-Path $PSScriptRoot 'Sync-ReleaseNextLanes.ps1') -StatePath $statePath `

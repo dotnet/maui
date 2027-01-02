@@ -8,6 +8,7 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Windows.Foundation;
 using WApp = Microsoft.UI.Xaml.Application;
 using WDataTemplate = Microsoft.UI.Xaml.DataTemplate;
@@ -27,9 +28,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const int MaxCollectionScrollTargetAttempts = 3;
 
 		LoopableCollectionView _loopableCollectionView;
+		(object Previous, object Rebuilt) _loopRebuiltSelection;
+		bool _needsLoopCentering;
+		bool _loopCenteringQueued;
+		bool _finitePositionRestorePending;
+		(ScrollToRequestEventArgs Request, int Position, object CurrentItem) _scrollAfterLoopReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
+		Microsoft.UI.Composition.InsetClip _loopViewportClip;
 		Size _currentSize;
 		bool _isCarouselViewReady;
 		bool _isInternalPositionUpdate;
@@ -63,6 +70,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _centerItemIndexFromScroll = -1;
 		int _centerRequestVersion;
 		int _gotoPosition = -1;
+		int _userScrollVersion;
 		bool _isCollectionChanged;
 		bool _isCollectionChangeScrollPending;
 		int _collectionChangeVersion;
@@ -113,6 +121,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
+			_loopRebuiltSelection = default;
+			_needsLoopCentering = false;
+			_loopCenteringQueued = false;
+			_finitePositionRestorePending = false;
+			_scrollAfterLoopReset = default;
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			InitialPositionSet = false;
@@ -149,12 +162,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override void UpdateItemsSource()
 		{
-			var itemTemplate = ItemsView?.ItemTemplate;
-
-			if (itemTemplate == null)
+			var carousel = ItemsView;
+			if (carousel?.ItemTemplate is null)
 				return;
 
+			object currentItem = null;
+			var selectedIndex = -1;
+			var itemsSource = carousel.ItemsSource;
+			if (_needsLoopCentering
+				&& CollectionViewSource?.Source is ObservableItemTemplateCollection previous
+				&& ReferenceEquals(previous.ItemsSource, itemsSource)
+				&& carousel.CurrentItem is { } selectedItem && selectedItem.GetType().IsValueType)
+			{
+				currentItem = selectedItem;
+				selectedIndex = GetItemPositionInCarousel(selectedItem);
+			}
+
+			_finitePositionRestorePending = false;
 			base.UpdateItemsSource();
+
+			// Keep matching the same logical item if a collection edit arrives before the queued scroll.
+			if (selectedIndex >= 0 && _needsLoopCentering
+				&& ReferenceEquals(ItemsView, carousel) && ReferenceEquals(carousel.CurrentItem, currentItem)
+				&& CollectionViewSource?.Source is ObservableItemTemplateCollection rebuilt
+				&& ReferenceEquals(rebuilt.ItemsSource, itemsSource)
+				&& selectedIndex < rebuilt.Count && rebuilt[selectedIndex].Item is { } rebuiltItem
+				&& !ReferenceEquals(currentItem, rebuiltItem) && Equals(currentItem, rebuiltItem))
+			{
+				_loopRebuiltSelection = (currentItem, rebuiltItem);
+			}
+
+			QueueLoopCentering();
 		}
 
 		protected override void UpdateItemTemplate()
@@ -175,6 +213,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.OnScrollViewerFound(scrollViewer);
 
 			_scrollViewer = scrollViewer;
+			UpdateLoopViewportClip(_loopableCollectionView?.IsLoopingEnabled == true);
 			_scrollViewer.ViewChanging += OnScrollViewChanging;
 			_scrollViewer.ViewChanged += OnScrollViewChanged;
 			_scrollViewer.SizeChanged += OnScrollViewSizeChanged;
@@ -210,12 +249,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollViewer.RemoveHandler(UIElement.PointerCanceledEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerCaptureLostEvent, _scrollViewerPointerReleased);
 			_scrollViewer.RemoveHandler(UIElement.PointerWheelChangedEvent, _scrollViewerPointerWheelChanged);
+			UpdateLoopViewportClip(false);
 			_scrollViewer = null;
+		}
+
+		// The looping facade makes the scrollable extent far larger than WinUI can clip with the
+		// ScrollContentPresenter clip (beyond ~2^21 DIPs), so items outside the viewport (including
+		// the PeekAreaInsets regions) would otherwise render past the CarouselView bounds.
+		void UpdateLoopViewportClip(bool isLooping)
+		{
+			if (_scrollViewer is null || (!isLooping && _loopViewportClip is null))
+				return;
+
+			var visual = ElementCompositionPreview.GetElementVisual(_scrollViewer);
+			if (isLooping)
+			{
+				if (visual.Clip is null)
+					visual.Clip = _loopViewportClip = visual.Compositor.CreateInsetClip();
+			}
+			else
+			{
+				// Only remove our own clip; leave any clip that replaced it untouched.
+				if (ReferenceEquals(visual.Clip, _loopViewportClip))
+					visual.Clip = null;
+
+				_loopViewportClip = null;
+			}
 		}
 
 		protected override ICollectionView GetCollectionView(CollectionViewSource collectionViewSource)
 		{
 			_loopableCollectionView?.CleanUp();
+			_loopRebuiltSelection = default;
+			_loopCenteringQueued = false;
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
 			if (Element is CarouselView cv && cv.Loop)
@@ -223,6 +289,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_loopableCollectionView.IsLoopingEnabled = true;
 			}
 
+			UpdateLoopViewportClip(_loopableCollectionView?.IsLoopingEnabled == true);
 			return _loopableCollectionView;
 		}
 
@@ -287,7 +354,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				listView = new FormsListView()
 				{
 					Style = (UI.Xaml.Style)WApp.Current.Resources["HorizontalCarouselListStyle"],
-					ItemsPanel = (ItemsPanelTemplate)WApp.Current.Resources["HorizontalListItemsPanel"],
+					ItemsPanel = WinRT.CastExtensions.As<ItemsPanelTemplate>(WApp.Current.Resources["HorizontalListItemsPanel"]),
 					ItemContainerStyle = GetItemContainerStyle(true)
 				};
 
@@ -316,15 +383,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			handler.UpdateCurrentItem();
 		}
 
-		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
+		protected override Task ScrollTo(ScrollToRequestEventArgs args)
+		{
+			if (_finitePositionRestorePending && CollectionViewSource is not null
+				&& _loopableCollectionView is { } finiteSource && HasScrollTarget(args, finiteSource))
+			{
+				_finitePositionRestorePending = false;
+				CancelPendingResetScroll();
+			}
+
+			if (_needsLoopCentering && !_centerLoopedCollectionCurrentItemOverride
+				&& CollectionViewSource is not null
+				&& _loopableCollectionView is { IsLoopingEnabled: true, RealCount: > 0 } source
+				&& HasScrollTarget(args, source))
+			{
+				_scrollAfterLoopReset = (args, ItemsView.Position, ItemsView.CurrentItem);
+				QueueLoopCentering();
+				return Task.CompletedTask;
+			}
+
+			return ScrollTo(args, _centerLoopedCollectionCurrentItemOverride ? _loopableCollectionView : null);
+		}
+
+		async Task ScrollTo(ScrollToRequestEventArgs args, LoopableCollectionView loopableCollectionView)
 		{
 			if (args.Mode != ScrollToMode.Position || args.Index != _collectionScrollTargetPosition)
 				ClearCollectionScrollTarget();
 
 			_centerRequestVersion++;
-			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
-				? _loopableCollectionView
-				: null;
+			var userScrollVersion = _userScrollVersion;
+			var collectionChangeVersion = _collectionChangeVersion;
 			var previousCenterMode = loopableCollectionView?.CenterMode ?? false;
 
 			if (args.IsAnimated && args.Mode == ScrollToMode.Position)
@@ -350,6 +438,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				await scrollTask;
+
+				// The task can complete on a ViewChanged left over from an earlier scroll, before the list reaches
+				// the item. Keep the item as the target until it is centered, so that reconciliation doesn't
+				// select whichever item the scroll is passing or stopped at.
+				if (userScrollVersion == _userScrollVersion
+					&& collectionChangeVersion == _collectionChangeVersion
+					&& ShouldKeepAnimatedScrollTarget(args))
+				{
+					_collectionScrollTargetItem = ItemsView.CurrentItem;
+					_collectionScrollTargetPosition = args.Index;
+					_collectionScrollTargetAttempts = 0;
+					QueueCenterCarouselItem(args.Index);
+				}
 			}
 			finally
 			{
@@ -358,6 +459,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_gotoPosition = -1;
 			}
 		}
+
+		static bool HasScrollTarget(ScrollToRequestEventArgs args, LoopableCollectionView source)
+		{
+			if (args.Mode == ScrollToMode.Position)
+				return args.Index >= 0 && args.Index < source.RealCount;
+
+			for (int index = 0, count = source.RealCount; index < count; index++)
+			{
+				if (source[index] is ItemTemplateContext context && Equals(context.Item, args.Item))
+					return true;
+			}
+
+			return false;
+		}
+
+		bool ShouldKeepAnimatedScrollTarget(ScrollToRequestEventArgs args) =>
+			args.IsAnimated
+				&& args.Mode == ScrollToMode.Position
+				&& args.ScrollToPosition == ScrollToPosition.Center
+				&& _gotoPosition == args.Index
+				&& _scrollViewer is not null
+				&& ShouldCenterCarouselItem()
+				&& !ItemsView.Loop
+				&& ItemsView.Position == args.Index
+				&& ItemsView.CurrentItem is not null;
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
@@ -423,8 +549,180 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateLoop()
 		{
+			if (!_isCarouselViewReady)
+				return;
+
+			// The underlying items are unchanged, but the rebuilt source has new wrappers and can rebox values.
+			var carousel = ItemsView;
+			var originalPosition = carousel.Position;
+			var position = originalPosition;
+			var currentItem = carousel.CurrentItem;
+			if (_collectionItemsSource is not null && currentItem is not null)
+			{
+				// A collection notification can publish CurrentItem before committing its new Position.
+				var collectionPosition = GetItemPositionInCarousel(currentItem);
+				if (collectionPosition >= 0)
+					position = collectionPosition;
+			}
+
 			UpdateScrollBarVisibilityForLoop();
+			if (!carousel.Loop)
+			{
+				_needsLoopCentering = false;
+				_scrollAfterLoopReset = default;
+			}
+
 			UpdateItemsSource();
+
+			var source = _loopableCollectionView;
+			var list = ListViewBase;
+			if (!ItemsView.Loop && list.ItemTemplate is null && ItemsView.ItemTemplate is not null)
+				list.ItemTemplate = CarouselItemsViewTemplate;
+
+			if (source is null || CollectionViewSource is null)
+			{
+				_needsLoopCentering = carousel.Loop;
+				return;
+			}
+
+			var item = position >= 0 && position < source.RealCount ? GetItem(position) : null;
+			_finitePositionRestorePending = !source.IsLoopingEnabled && item is not null;
+			if (item is ItemTemplateContext { Item: { } rebuiltItem }
+				&& !ReferenceEquals(rebuiltItem, currentItem)
+				&& rebuiltItem.GetType().IsValueType
+				&& Equals(rebuiltItem, currentItem)
+				&& ReferenceEquals(((IElementHandler)this).VirtualView, carousel)
+				&& (carousel.Position == originalPosition || carousel.Position == position)
+				&& ReferenceEquals(carousel.CurrentItem, currentItem))
+			{
+				void RefreshCurrentItem()
+				{
+					if (!ReferenceEquals(source, _loopableCollectionView)
+						|| CollectionViewSource is null
+						|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+						return;
+
+					_loopRebuiltSelection = default;
+					if (!ReferenceEquals(carousel.CurrentItem, currentItem) || source.IndexOf(item) < 0)
+						return;
+
+					carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, rebuiltItem);
+					currentItem = rebuiltItem;
+				}
+
+				// Don't enqueue a bindable-property write behind the app's own reentrant writes.
+				if (carousel.GetContext(CarouselView.CurrentItemProperty) is { } context
+					&& (context.Attributes & BindableObject.BindableContextAttributes.IsBeingSet) != 0)
+				{
+					_loopRebuiltSelection = (currentItem, rebuiltItem);
+					if (!list.DispatcherQueue.TryEnqueue(RefreshCurrentItem))
+						_loopRebuiltSelection = default;
+				}
+				else
+				{
+					RefreshCurrentItem();
+				}
+			}
+
+			if (source.IsLoopingEnabled)
+			{
+				_needsLoopCentering = true;
+				QueueLoopCentering();
+				return;
+			}
+
+			if (item is null)
+				return;
+
+			// Restore after any first-item scroll queued by the native source reset.
+			if (!list.DispatcherQueue.TryEnqueue(() => RestorePosition()))
+				RestorePosition();
+
+			void RestorePosition()
+			{
+				if (!ReferenceEquals(source, _loopableCollectionView)
+					|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+					return;
+
+				_loopRebuiltSelection = default;
+				if (!_finitePositionRestorePending)
+					return;
+
+				_finitePositionRestorePending = false;
+				if (carousel.Position != position
+					|| !ReferenceEquals(carousel.CurrentItem, currentItem)
+					|| position >= source.RealCount
+					|| !ReferenceEquals(source[position], item))
+					return;
+
+				list.ScrollIntoView(item, ScrollIntoViewAlignment.Leading);
+				InitialPositionSet = true;
+			}
+		}
+
+		void QueueLoopCentering()
+		{
+			if (!_needsLoopCentering || _loopCenteringQueued || CollectionViewSource is null
+				|| _loopableCollectionView is not { IsLoopingEnabled: true } source)
+				return;
+
+			var carousel = ItemsView;
+			_loopCenteringQueued = true;
+			if (!ListViewBase.DispatcherQueue.TryEnqueue(() => CenterLoopAfterSourceReset(source, carousel)))
+				CenterLoopAfterSourceReset(source, carousel);
+		}
+
+		async void CenterLoopAfterSourceReset(LoopableCollectionView source, CarouselView carousel)
+		{
+			if (!ReferenceEquals(source, _loopableCollectionView)
+				|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel))
+				return;
+
+			_loopCenteringQueued = false;
+			var scrollRequest = _scrollAfterLoopReset.Request;
+			_scrollAfterLoopReset = default;
+			if (!_needsLoopCentering || CollectionViewSource is null)
+				return;
+
+			var count = source.RealCount;
+			if (count == 0)
+				return;
+
+			// Replay the newer request in the middle cycle, retaining its alignment and animation.
+			if (scrollRequest is not null && HasScrollTarget(scrollRequest, source))
+			{
+				_needsLoopCentering = false;
+				InitialPositionSet = true;
+				await ScrollTo(scrollRequest, source);
+				return;
+			}
+
+			// Selection may have changed after the toggle but before the dispatcher runs.
+			var position = carousel.Position;
+			if (carousel.CurrentItem is { } currentItem
+				&& (position < 0 || position >= count
+					|| source[position] is not ItemTemplateContext context
+					|| !ReferenceEquals(context.Item, currentItem)))
+			{
+				var currentItemPosition = GetItemPositionInCarousel(currentItem);
+				if (currentItemPosition >= 0)
+					position = currentItemPosition;
+			}
+			if (position < 0 || position >= count)
+				return;
+
+			_needsLoopCentering = false;
+			var previousCenterMode = source.CenterMode;
+			try
+			{
+				source.CenterMode = true;
+				ListViewBase.ScrollIntoView(source[position], ScrollIntoViewAlignment.Default);
+				InitialPositionSet = true;
+			}
+			finally
+			{
+				source.CenterMode = previousCenterMode;
+			}
 		}
 
 		double GetItemWidth()
@@ -492,10 +790,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var currentPosition = ItemsView.Position;
 
 			if (currentPosition != position)
+			{
+				// Track the collection's move so an app write back to the old index supersedes the request.
+				if (_isPositionUpdateFromCollection && _scrollAfterLoopReset.Request is not null)
+					_scrollAfterLoopReset.Position = position;
+
 				ItemsView.Position = position;
+			}
 		}
 
-		void SetCarouselViewCurrentItem(int carouselPosition)
+		void SetCarouselViewCurrentItem(int carouselPosition, bool fromPositionMapper = false)
 		{
 			if (!IsValidPosition(carouselPosition))
 				return;
@@ -504,6 +808,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				throw new InvalidOperationException("Visible item not found");
 
 			var item = itemTemplateContext.Item;
+			if (fromPositionMapper && _scrollAfterLoopReset.Request is not null
+				&& _scrollAfterLoopReset.Position == carouselPosition)
+			{
+				// PositionChanged already ran. Its scroll request also supersedes this mapper's CurrentItem update.
+				_scrollAfterLoopReset.CurrentItem = item;
+			}
+
 			var isPositionUpdateFromScroll = _positionUpdateFromScroll == carouselPosition;
 			var isCurrentItemUpdateFromCollection = _isInternalPositionUpdate;
 			var hadCurrentItemUpdateFromScroll = _hasCurrentItemUpdateFromScroll;
@@ -544,12 +855,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int GetItemPositionInCarousel(object item)
 		{
+			var rebuiltItem = ReferenceEquals(item, _loopRebuiltSelection.Previous)
+				? _loopRebuiltSelection.Rebuilt
+				: null;
 			var itemCount = _collectionItemsSource?.Count ?? ItemCount;
 			for (int n = 0; n < itemCount; n++)
 			{
 				if (GetItemAtPosition(n) is ItemTemplateContext pair)
 				{
-					if (pair.Item == item)
+					if (pair.Item == item || (rebuiltItem is not null && pair.Item == rebuiltItem))
 					{
 						return n;
 					}
@@ -571,12 +885,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ListViewBase.Items.Count > 0)
 			{
-				if (Element.Loop)
+				if (Element.Loop && _loopableCollectionView is { RealCount: > 0 } source)
 				{
-					var item = ItemsView.CurrentItem ?? ListViewBase.Items.FirstOrDefault();
-					_loopableCollectionView.CenterMode = true;
+					var position = ItemsView.CurrentItem is { } currentItem ? GetItemPositionInCarousel(currentItem) : 0;
+					var item = GetItem(Math.Max(0, position));
+					source.CenterMode = true;
 					ListViewBase.ScrollIntoView(item);
-					_loopableCollectionView.CenterMode = false;
+					source.CenterMode = false;
 				}
 
 				if (ItemsView.CurrentItem != null)
@@ -619,8 +934,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_isInternalPositionUpdate)
 			{
+				// The collection's own CurrentItem writes returned above, so this one came from the app
+				// (for example from PositionChanged or CurrentItemChanged) and supersedes a deferred loop scroll.
+				if (_needsLoopCentering && _scrollAfterLoopReset.Request is not null
+					&& !ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
+					_scrollAfterLoopReset = default;
+
 				return;
 			}
+
+			if (_needsLoopCentering && !ReferenceEquals(_scrollAfterLoopReset.CurrentItem, ItemsView.CurrentItem))
+				_scrollAfterLoopReset = default;
 
 			var currentItemPosition = GetItemPositionInCarousel(ItemsView.CurrentItem);
 
@@ -631,6 +955,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_gotoPosition != -1)
 			{
+				return;
+			}
+
+			if (_needsLoopCentering)
+			{
+				QueueLoopCentering();
 				return;
 			}
 
@@ -652,7 +982,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (carouselPosition < 0 || carouselPosition >= ItemCount)
 				return;
 
-			SetCarouselViewCurrentItem(carouselPosition);
+			if (_needsLoopCentering && !_isInternalPositionUpdate && _positionUpdateFromScroll != carouselPosition
+				&& _scrollAfterLoopReset.Position != carouselPosition)
+				_scrollAfterLoopReset = default;
+
+			SetCarouselViewCurrentItem(carouselPosition, fromPositionMapper: true);
+			QueueLoopCentering();
 		}
 
 		WSnapPointsType GetWindowsSnapPointsType(SnapPointsType snapPointsType)
@@ -793,7 +1128,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void SetPositionFromScroll(int physicalPosition)
 		{
-			if (physicalPosition == -1)
+			// Don't promote the native reset scroll to a logical selection while centering is queued.
+			if (physicalPosition == -1 || _loopCenteringQueued)
 			{
 				return;
 			}
@@ -876,8 +1212,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ItemsView.IsScrolling = true;
 		}
 
-		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
+		void OnScrollViewerPointerPressed(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
 			_isPointerPressed = true;
+			_userScrollVersion++;
+		}
 
 		void OnScrollViewerPointerReleased(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
 			_isPointerPressed = false;
@@ -887,6 +1226,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting()
 		{
+			_userScrollVersion++;
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;
@@ -1046,7 +1386,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		/// <summary>
-		/// Moves a collection current-item override's scroll toward its item when the scroll landed elsewhere.
+		/// Moves a collection current-item override's or animated scroll toward its item when the scroll landed elsewhere.
 		/// Returns false when the target no longer applies and normal reconciliation should run.
 		/// </summary>
 		bool TryAdvanceCollectionScrollTarget()
@@ -1354,6 +1694,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Reset flag after collection operations complete
 				_collectionItemsSource = previousCollectionItemsSource;
 				_isInternalPositionUpdate = wasInternalPositionUpdate;
+				// The first items may have arrived after Loop was enabled on an empty source.
+				QueueLoopCentering();
 			}
 		}
 
@@ -1625,11 +1967,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_currentSize = newSize;
 
 				if (_isCarouselViewReady)
+				{
 					InvalidateItemSize();
-				else
-					InitialSetup();
+					return;
+				}
+
+				InitialSetup();
+				if (((IElementHandler)this).VirtualView is not CarouselView carousel)
+					return;
 
 				_isCarouselViewReady = true;
+				// The initial CurrentItemChanged callback can change Loop after the source is built.
+				if (_loopableCollectionView is { } source && source.IsLoopingEnabled != carousel.Loop)
+					UpdateLoop();
 			}
 		}
 

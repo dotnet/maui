@@ -67,7 +67,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		readonly TabSwitchBackgroundState _tabSwitchBackground = new TabSwitchBackgroundState();
 		bool _disposed;
 		bool _disconnected;
-		readonly TabBarControllerDisplayMode _displayMode = new();
 		ShellItem _shellItem;
 		static UIColor _defaultMoreTextLabelTextColor;
 		readonly NativeElementRegistrationSet _nativeTabBarRegistrations = new NativeElementRegistrationSet();
@@ -137,7 +136,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		public ShellItemRenderer(IShellContext context)
 		{
-			_displayMode.Initialize(this);
+			this.DisableiOS18ToolbarTabs();
 			_context = context;
 			_nativeSubscriptionWatcher = NativeElementSubscriptionWatcher<ShellItemRenderer>.Attach(
 				this,
@@ -160,82 +159,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					CurrentRenderer = renderer;
 				}
 
-				// UIKit also uses More when an overflow section is selected programmatically.
-				if (ReferenceEquals(value, MoreNavigationController)
-					|| (value is not null && ViewControllers is { Length: > 5 } controllers
-						&& Array.IndexOf(controllers, value) >= 4))
+				if (ReferenceEquals(value, MoreNavigationController))
 				{
 					MoreNavigationController.WeakDelegate = this;
-					EnsureMoreTransitionDriver();
 				}
 
 				UpdateMoreCellsEnabled();
 			}
-		}
-
-		Microsoft.Maui.Platform.NavigationTransitionDriver _moreTransitionDriver;
-		WeakReference<UIViewController> _morePopSource;
-		WeakReference<UIViewController> _lastShownMoreController;
-
-		// The overflow ("More") tab's navigation controller pushes the section's pages itself, with this renderer as
-		// its delegate, so page transitions are resolved here for it.
-		[Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
-		[Foundation.Preserve(Conditional = true)]
-		internal IUIViewControllerAnimatedTransitioning MoreGetAnimationControllerForOperation(UINavigationController navigationController, UINavigationControllerOperation operation, UIViewController fromViewController, UIViewController toViewController)
-		{
-			if (_disposed || !ReferenceEquals(navigationController, MoreNavigationController))
-				return null;
-
-			_morePopSource = _hasUsedAdaptiveTabs && operation == UINavigationControllerOperation.Pop
-				? new(fromViewController) : null;
-
-			EnsureMoreTransitionDriver();
-			var section = (CurrentRenderer as ShellSectionRenderer)?.ShellSection;
-			var animator = _moreTransitionDriver.GetAnimationController(
-				section as IView,
-				operation,
-				MorePageForViewController(fromViewController),
-				MorePageForViewController(toViewController));
-
-			MoreNavigationRunsPageTransition = animator is not null;
-			return animator;
-		}
-
-		/// <summary>
-		/// Whether the More controller's navigation that just started runs a page transition (rather than UIKit's own
-		/// animation). Only then does its navigation task wait for the transition to finish.
-		/// </summary>
-		internal bool MoreNavigationRunsPageTransition { get; set; }
-
-		// The More controller's swipe-back follows the finger with a custom transition too.
-		[Export("navigationController:interactionControllerForAnimationController:")]
-		[Foundation.Preserve(Conditional = true)]
-		internal IUIViewControllerInteractiveTransitioning MoreGetInteractionControllerForAnimationController(UINavigationController navigationController, IUIViewControllerAnimatedTransitioning animationController)
-		{
-			if (_disposed || !ReferenceEquals(navigationController, MoreNavigationController))
-				return null;
-
-			return _moreTransitionDriver?.GetInteractionController();
-		}
-
-		void EnsureMoreTransitionDriver()
-		{
-			if (_moreTransitionDriver is not null)
-				return;
-
-			_moreTransitionDriver = new Microsoft.Maui.Platform.NavigationTransitionDriver(MoreNavigationController);
-			_moreTransitionDriver.AttachInteractivePop();
-		}
-
-		Page MorePageForViewController(UIViewController viewController)
-		{
-			foreach (var renderer in _sectionRenderers.Values)
-			{
-				if (renderer is ShellSectionRenderer section && section.PageForViewController(viewController) is { } page)
-					return page;
-			}
-
-			return null;
 		}
 
 		[Export("navigationController:didShowViewController:animated:")]
@@ -245,43 +175,15 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_disposed || _disconnected)
 				return;
 
-			UIViewController popSource = null;
-			_morePopSource?.TryGetTarget(out popSource);
-			_morePopSource = null;
-
-			bool isMore = ReferenceEquals(navigationController, MoreNavigationController);
-			if (isMore)
-			{
-				_moreTransitionDriver?.TransitionEnded();
-
-				if (_hasUsedAdaptiveTabs)
-				{
-					// UIKit does not ask for an animator for unanimated pops.
-					if (!animated && _lastShownMoreController?.TryGetTarget(out var previous) == true &&
-						(previous.NavigationController is not { } owner || owner == navigationController))
-						popSource ??= previous;
-
-					(_lastShownMoreController ??= new(viewController)).SetTarget(viewController);
-				}
-			}
-
 			var renderer = RendererForViewController(this.SelectedViewController);
 			if (renderer != null)
 			{
 				ShellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, renderer.ShellSection);
 				CurrentRenderer = renderer;
 			}
-
-			if (popSource is not null && isMore &&
-				ShellItem?.CurrentItem is { } current && RendererForShellContent(current) is ShellSectionRenderer section)
-				section.OnMoreNavigationCompleted(navigationController, popSource, viewController);
-
 			UpdateMoreCellsEnabled();
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
 			// UITabBarController re-evaluates which tabs go into More here (on iOS 27, after a
@@ -292,9 +194,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// to the More page; Shell keeps it empty (see CreateTabRenderers).
 			if (CustomizableViewControllers?.Length > 0)
 				CustomizableViewControllers = Array.Empty<UIViewController>();
-
-			if (previousTraitCollection?.HorizontalSizeClass != TraitCollection.HorizontalSizeClass)
-				ReconcileMoreNavigationStack();
 
 			if (previousTraitCollection.VerticalSizeClass == TraitCollection.VerticalSizeClass)
 				return;
@@ -309,11 +208,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			base.ViewDidLayoutSubviews();
 
-			_displayMode.RestoreAdaptiveSidebarAfterLayout(this);
-			ReconcileMoreNavigationStack();
-			if (_disposed || _disconnected)
-				return;
-
 			_appearanceTracker?.UpdateLayout(this);
 			UpdateNavBarHidden();
 			RegisterVisibleTabViews();
@@ -324,19 +218,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			base.ViewDidLoad();
 			RegisterTabBar();
 			UpdateTabSwitchBackground(View, _displayedPage, _tabSwitchBackground);
-
-			// PageTransitions.TabTransition. An animator a subclass already installed takes precedence and is left exactly
-			// as it is (so removing it later with -= still restores the native switch); a null animator keeps UIKit's
-			// unanimated switch.
-			if (GetAnimationControllerForTransition is null)
-			{
-				GetAnimationControllerForTransition = (tabController, fromViewController, toViewController) =>
-					Animations.TabPageTransitions.GetAnimator(
-						tabController,
-						fromViewController,
-						toViewController,
-						vc => RendererForViewController(vc)?.ShellSection)!;
-			}
 
 			ShouldSelectViewController = (tabController, viewController) =>
 			{
@@ -358,10 +239,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						return false;
 					}
 
-					accept = ReferenceEquals(viewController, tabController.SelectedViewController) &&
-						ShellItem.CurrentItem == renderer.ShellSection
-						? ShellItem.ProposeTabReselection(renderer.ShellSection)
-						: ((IShellItemController)ShellItem).ProposeSection(renderer.ShellSection, false);
+					accept = ((IShellItemController)ShellItem).ProposeSection(renderer.ShellSection, false);
 				}
 
 				return accept;
@@ -389,25 +267,25 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void ApplyInitialDisabledState()
 		{
-			if (TabBar.Items is null)
+			var tabBarItems = TabBar.Items;
+			if (tabBarItems is null)
 				return;
 
 			var items = ShellItemController?.GetItems();
 			if (items is null)
 				return;
 
-			// When there are more tabs than iOS can display (> 5), iOS creates a "More" tab.
-			// Only iterate visible tab items, excluding the system "More" tab.
-			int visibleTabs = Math.Min(items.Count, TabBar.Items.Length);
-			if (items.Count > TabBar.Items.Length)
-				visibleTabs = TabBar.Items.Length - 1;
-
+			var visibleTabs = GetVisibleTabCount(items.Count, tabBarItems.Length);
 			for (int i = 0; i < visibleTabs; i++)
 			{
 				if (!items[i].IsEnabled)
-					UpdateTabBarItemEnabled(TabBar.Items[i], false);
+					UpdateTabBarItemEnabled(tabBarItems[i], false);
 			}
 		}
+
+		// When the tab bar overflows, the last native item is the shared More button.
+		static int GetVisibleTabCount(int sectionCount, int nativeItemCount) =>
+			sectionCount > nativeItemCount ? Math.Max(0, nativeItemCount - 1) : sectionCount;
 
 		void UpdateTabBarItemEnabled(UITabBarItem tabBarItem, bool isEnabled)
 		{
@@ -447,8 +325,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			_disconnected = true;
-			_morePopSource = null;
-			_lastShownMoreController = null;
 			_nativeSubscriptionWatcher?.Dispose();
 			_nativeSubscriptionWatcher = null;
 			_nativeTabBarRegistrations.Clear();
@@ -459,9 +335,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_moreTableView = null;
 			if (ReferenceEquals(MoreNavigationController.WeakDelegate, this))
 				MoreNavigationController.WeakDelegate = null;
-
-			_moreTransitionDriver?.Detach();
-			_moreTransitionDriver = null;
 
 			if (_sectionRenderers != null)
 			{
@@ -474,7 +347,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			if (_displayedPage != null)
+			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 
 			if (_currentSection != null)
 				((IShellSectionController)_currentSection).RemoveDisplayedPageObserver(this);
@@ -485,8 +361,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_context?.Shell is IShellController shellController)
 				shellController.RemoveAppearanceObserver(this);
-			if (_context?.Shell is Shell shell)
-				shell.PropertyChanged -= OnShellPropertyChanged;
 
 			if (ShellItemController != null)
 				ShellItemController.ItemsCollectionChanged -= OnItemsCollectionChanged;
@@ -546,70 +420,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				GoTo(ShellItem.CurrentItem);
 			}
-			else if (e.PropertyName == Shell.TabBarDisplayModeProperty.PropertyName)
-				UpdateTabBarDisplayMode();
-		}
-
-		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The Shell.PropertyChanged subscription is removed in Disconnect before the shell context is released.")]
-		void OnShellPropertyChanged(object sender, PropertyChangedEventArgs e)
-		{
-			if (e.PropertyName == Shell.TabBarDisplayModeProperty.PropertyName)
-				UpdateTabBarDisplayMode();
-		}
-
-		void UpdateTabBarDisplayMode()
-		{
-			if (_disposed || _disconnected || ShellItem is null)
-				return;
-
-			if (ShellItem.CurrentItem is { IsManagedPopPending: true } section)
+			else if (e.PropertyName == nameof(IShellItemController.ShowTabs))
 			{
-				section.DeferTabBarDisplayModeUpdate(UpdateTabBarDisplayMode);
-				return;
-			}
-
-			this.UpdateTabBarDisplayMode(Shell.GetEffectiveTabBarDisplayMode(ShellItem), _displayMode);
-			_hasUsedAdaptiveTabs |= _displayMode.UsingAdaptiveTabs;
-			if (_displayMode.UsingAdaptiveTabs)
-				ApplyAdaptiveTabItemsEnabledState();
-			ReconcileMoreNavigationStack();
-			UpdateTabBarHidden();
-		}
-
-		bool _hasUsedAdaptiveTabs;
-
-		internal bool UsingAdaptiveTabs => _displayMode.UsingAdaptiveTabs;
-
-		void ReconcileMoreNavigationStack()
-		{
-			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||
-				ShellItem?.CurrentItem is not { IsManagedPopPending: false } current ||
-				RendererForShellContent(current) is not ShellSectionRenderer renderer)
-				return;
-
-			if (MoreNavigationController is not { } more)
-				return;
-
-			if (_lastShownMoreController?.TryGetTarget(out var previous) == true &&
-				previous.NavigationController is null && more.TopViewController is { } shown &&
-				shown != previous && more.GetTransitionCoordinator() is null)
-			{
-				// Reconcile a completed UIKit pop before the old managed stack can restore it.
-				DidShowViewController(more, shown, false);
-				if (_disposed || _disconnected || ShellItem?.CurrentItem != current || current.IsManagedPopPending)
-					return;
-			}
-
-			bool useMore = renderer.IsMoreTabIndex && this.UsesLegacyMoreNavigation(ShellItem);
-			if (renderer.ReconcileMoreNavigationStack(this, useMore))
-			{
-				if (useMore && more.TopViewController is { } top)
-					(_lastShownMoreController ??= new(top)).SetTarget(top);
-
-				var selected = SelectedViewController;
-				// Select the registered section, not UIKit's synthetic More controller.
-				if (selected != renderer && (!useMore || selected != more))
-					SelectedViewController = renderer;
+				UpdateTabBarHidden();
 			}
 		}
 
@@ -674,8 +487,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (goTo)
 					GoTo(ShellItem.CurrentItem);
 			}
+			else if (e.OldItems != null)
+			{
+				SetTabItemsEnabledState();
+			}
 
-			ReconcileMoreNavigationStack();
 			UpdateTabBarHidden();
 			View.SetNeedsLayout();
 			if (SelectedViewController == MoreNavigationController)
@@ -691,12 +507,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			shellItem.PropertyChanged += OnElementPropertyChanged;
-			_context.Shell.PropertyChanged -= OnShellPropertyChanged;
-			_context.Shell.PropertyChanged += OnShellPropertyChanged;
 			TabBar.AccessibilityIdentifier = shellItem.AutomationId;
 			((IShellController)_context.Shell).AddAppearanceObserver(this, shellItem);
 			ShellItemController.ItemsCollectionChanged += OnItemsCollectionChanged;
-			UpdateTabBarDisplayMode();
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "Each ShellSection.PropertyChanged subscription is removed in Disconnect and RemoveRenderer.")]
@@ -706,19 +519,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				var shellSection = (ShellSection)sender;
 				var renderer = RendererForShellContent(shellSection);
-				if (renderer is null)
+				var viewControllers = ViewControllers;
+				var tabBarItems = TabBar.Items;
+				if (renderer is null || viewControllers is null || tabBarItems is null)
 					return;
 
-				if (_displayMode.UsingAdaptiveTabs)
-				{
-					if (renderer.ViewController.TabBarItem is { } tabBarItem)
-						UpdateTabBarItemEnabled(tabBarItem, shellSection.IsEnabled);
+				var index = Array.IndexOf(viewControllers, renderer.ViewController);
+				if (index < 0)
 					return;
-				}
 
-				var index = ViewControllers.ToList().IndexOf(renderer.ViewController);
-				if (TabBar.Items is not null && index >= 0 && index < TabBar.Items.Length)
-					UpdateTabBarItemEnabled(TabBar.Items[index], shellSection.IsEnabled);
+				var visibleTabs = GetVisibleTabCount(viewControllers.Length, tabBarItems.Length);
+				if (index < visibleTabs)
+					UpdateTabBarItemEnabled(tabBarItems[index], shellSection.IsEnabled);
+				else if (tabBarItems.Length > 0 &&
+					MoreNavigationController.TopViewController?.ViewIfLoaded is UITableView { Window: not null })
+					UpdateMoreCellsEnabled();
 			}
 			else if (e.PropertyName == BaseShellItem.BadgeTextProperty.PropertyName ||
 					 e.PropertyName == BaseShellItem.BadgeColorProperty.PropertyName ||
@@ -762,10 +577,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetTabItemsEnabledState()
 		{
-			if (_displayMode.UsingAdaptiveTabs)
-				ApplyAdaptiveTabItemsEnabledState();
-
-			if (TabBar?.Items is null)
+			var tabBarItems = TabBar.Items;
+			if (tabBarItems is null)
 			{
 				return;
 			}
@@ -776,23 +589,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 			}
 
-			if (TabBar.Items.Length >= items.Count)
+			var visibleTabs = GetVisibleTabCount(items.Count, tabBarItems.Length);
+			for (int tabIndex = 0; tabIndex < visibleTabs; tabIndex++)
 			{
-				for (int tabIndex = 0; tabIndex < items.Count; tabIndex++)
-				{
-					TabBar.Items[tabIndex].Enabled = items[tabIndex].IsEnabled;
-					UpdateTabBarItemBadge(TabBar.Items[tabIndex], items[tabIndex]);
-				}
-			}
-		}
-
-		void ApplyAdaptiveTabItemsEnabledState()
-		{
-			// TabBar.Items omits overflow sections and includes UIKit's More item.
-			foreach (var (controller, renderer) in _sectionRenderers)
-			{
-				if (controller.TabBarItem is { } item && item.Enabled != renderer.ShellSection.IsEnabled)
-					UpdateTabBarItemEnabled(item, renderer.ShellSection.IsEnabled);
+				tabBarItems[tabIndex].Enabled = items[tabIndex].IsEnabled;
+				if (tabBarItems.Length >= items.Count)
+					UpdateTabBarItemBadge(tabBarItems[tabIndex], items[tabIndex]);
 			}
 		}
 
@@ -1073,13 +875,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			if (_displayedPage != null)
+			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 
 			_displayedPage = page;
 
 			if (_displayedPage != null)
 			{
 				_displayedPage.PropertyChanged += OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged += OnDisplayedPageParentChanged;
 				UpdateTabBarHidden();
 				UpdateLargeTitles();
 				UpdateNavBarHidden();
@@ -1087,6 +893,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (IsViewLoaded)
 				UpdateTabSwitchBackground(View, _displayedPage, _tabSwitchBackground);
+		}
+
+		// Don't let a page that moved to another Shell keep this renderer, its Shell and its window alive.
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The displayed page ParentChanged subscription is removed in Disconnect, when the displayed page changes and when it moves to another Shell.")]
+		void OnDisplayedPageParentChanged(object sender, EventArgs e)
+		{
+			if (sender is Page page && page == _displayedPage &&
+				ShellPageRendererTracker.HasMovedToAnotherShell(page, _context?.Shell))
+			{
+				page.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				page.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The displayed page PropertyChanged subscription is removed in Disconnect and when the displayed page changes.")]
@@ -1184,12 +1002,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (ShellItemController == null)
 				return;
 
-			if (_displayMode.UsingAdaptiveTabs)
-			{
-				_displayMode.UpdateVisibility(this, ShellItemController.ShowTabs);
-				return;
-			}
-
 			if (OperatingSystem.IsMacCatalystVersionAtLeast(18) || OperatingSystem.IsIOSVersionAtLeast(18))
 			{
 #if MACCATALYST
@@ -1205,11 +1017,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				}
 #endif
 
-				if (TabBarHidden != !ShellItemController.ShowTabs)
-					TabBarHidden = !ShellItemController.ShowTabs;
+				if (TabBarHidden == !ShellItemController.ShowTabs)
+				{
+					return;
+				}
 
-				if (ShellItemController.ShowTabs)
-					_displayMode.RestoreDefaultSidebarVisibility(this);
+				TabBarHidden = !ShellItemController.ShowTabs;
 			}
 			else
 			{
