@@ -394,24 +394,21 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_buttons.RemoveAt(_buttons.Count - 1);
 		}
 
-		UIButton GetButton(MenuItem item)
-		{
-			var button = CreateButton(new RectangleF(0, 0, 1, 1), item.IsDestructive ? DestructiveBackground : NormalBackground, item.Text);
-
-			button.Enabled = item.IsEnabled;
-
-			return button;
-		}
-
-		static UIButton CreateButton(RectangleF frame, UIImage background, string title)
+		static UIButton CreateButton(RectangleF frame, UIImage background, string title, nfloat rowWidth, out nfloat desiredWidth)
 		{
 			var button = new UIButton(frame);
 
 			// Capture the default title font before the configuration takes over the title appearance.
 			var font = button.TitleLabel.Font;
+			const int horizontalInset = 15;
+
+			// Measure the caption independently of the configured label's initial frame and update timing.
+			using var caption = new NSString(title ?? string.Empty);
+			var titleWidth = caption.GetSizeUsingAttributes(new UIStringAttributes { Font = font }).Width;
+			desiredWidth = (nfloat)Math.Ceiling(Math.Min(rowWidth, titleWidth)) + 2 * horizontalInset;
 
 			var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, 15, 0, 15);
+			configuration.ContentInsets = new NSDirectionalEdgeInsets(0, horizontalInset, 0, horizontalInset);
 			configuration.BaseForegroundColor = UIColor.White;
 			configuration.TitleTextAttributesTransformer = (attributes) =>
 			{
@@ -427,9 +424,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			button.Configuration = configuration;
 			button.SetTitle(title, UIControlState.Normal);
-
-			// Apply the configuration now so the TitleLabel can be measured before the button is laid out.
-			button.UpdateConfiguration();
 
 			return button;
 		}
@@ -575,9 +569,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (item.IsDestructive)
 					destructive = item;
 
-				var button = GetButton(item);
+				var button = CreateButton(new RectangleF(0, 0, 1, 1),
+					item.IsDestructive ? DestructiveBackground : NormalBackground, item.Text, width, out var buttonWidth);
+				button.Enabled = item.IsEnabled;
 				button.Tag = i;
-				var buttonWidth = button.TitleLabel.SizeThatFits(new SizeF(width, height)).Width + 30;
 				if (buttonWidth > largestWidth)
 					largestWidth = buttonWidth;
 
@@ -601,9 +596,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					resize = true;
 				}
 
-				var button = CreateButton(new RectangleF(0, 0, largestWidth, height), NormalBackground, StringResources.More);
-
-				var moreWidth = button.TitleLabel.SizeThatFits(new SizeF(width, height)).Width + 30;
+				var button = CreateButton(new RectangleF(0, 0, largestWidth, height),
+					NormalBackground, StringResources.More, width, out var moreWidth);
 				if (moreWidth > largestWidth)
 				{
 					largestWidth = moreWidth;
