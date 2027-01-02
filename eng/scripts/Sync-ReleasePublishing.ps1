@@ -206,7 +206,8 @@ function Sync-PublishingNightlyMirror {
     $null = Get-MauiReleaseVersionContent -Content $content -ReleaseBand $roles.releaseBand `
         -Sr $roles.currentSr -Role candidate
     $version = Get-MauiReleaseVersion -Content $content
-    if ($version.stable -or $version.label -cne 'ci.main' -or !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
+    if ($version.stable -or $version.label -cnotin @('ci.main', 'ci.inflight') -or
+        !$version.branchDerivedLabels -or $version.labelSandboxPrefix) {
         throw 'The nightly candidate must retain production CI/non-stable branch-derived branding.'
     }
     $mirrorUrl = 'https://dev.azure.com/dnceng/internal/_git/dotnet-maui'
