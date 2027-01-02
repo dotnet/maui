@@ -813,6 +813,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task FlyoutItemPreparedWithoutShellHandlerIsIgnored()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var item = new FlyoutItem { Title = "Item", Items = { new ShellContent { Content = new ContentPage() } } };
+				var shell = new Shell { Items = { item } };
+				Assert.Null(shell.Handler);
+				var childCount = ((IElementController)item).LogicalChildren.Count;
+
+				var flyoutItemView = new ShellFlyoutItemView { DataContext = item };
+
+				Assert.Null(flyoutItemView.Content);
+				Assert.Equal(childCount, ((IElementController)item).LogicalChildren.Count);
+			});
+		}
+
+		[Fact]
 		public async Task ShellNavigationIgnoresCallbackAfterHandlerDisconnects()
 		{
 			SetupBuilder();

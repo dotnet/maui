@@ -51,6 +51,14 @@ namespace Microsoft.Maui.Controls.Platform
 			var element = bo as Element;
 			_shell = element?.FindParentOfType<Shell>();
 
+			// WinUI can prepare flyout items in a queued callback that runs after the shell's handler disconnected
+			var mauiContext = _shell?.Handler?.MauiContext;
+			if (_shell != null && mauiContext == null)
+			{
+				Disconnect();
+				return;
+			}
+
 			// Resolve the application supplied template through the same public contract external backends use.
 			// A null result means the application did not supply one, so fall back to the default flyout item cell.
 			DataTemplate dataTemplate = null;
@@ -76,7 +84,7 @@ namespace Microsoft.Maui.Controls.Platform
 				// Listen for resource changes to re-apply visual state when DynamicResources change at runtime
 				if (_content is IElementDefinition contentDef)
 					contentDef.AddResourcesChangedListener(OnResourcesChanged);
-				var platformView = _content.ToPlatform(_shell.Handler.MauiContext);
+				var platformView = _content.ToPlatform(mauiContext);
 
 				Content = platformView;
 				UpdateVisualState();
