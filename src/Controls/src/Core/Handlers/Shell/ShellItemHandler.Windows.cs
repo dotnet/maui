@@ -423,10 +423,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				item.PropertyChanged += OnShellItemPropertyChanged;
 				_trackedShellSections.Add(item);
-				if (Routing.IsImplicit(item))
-					items.Add(item.CurrentItem);
-				else
-					items.Add(item);
+				items.Add(GetTabItem(item));
 			}
 
 			object? selectedItem = null;
@@ -543,6 +540,16 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 		}
 
+		// An implicit section only wraps a ShellContent, which the tab then represents
+		static BaseShellItem GetTabItem(ShellSection shellSection)
+		{
+			// Not "?:", it would convert the ShellContent back to its ShellSection with the implicit operator
+			if (Routing.IsImplicit(shellSection))
+				return shellSection.CurrentItem;
+
+			return shellSection;
+		}
+
 		void TrackBadgeSections()
 		{
 			UntrackAllBadgeSections();
@@ -575,7 +582,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				e.PropertyName != BaseShellItem.BadgeTextColorProperty.PropertyName)
 				return;
 
-			if (sender is not BaseShellItem bsi)
+			if (sender is not ShellSection shellSection || GetTabItem(shellSection) is not BaseShellItem bsi)
 				return;
 
 			// Find the matching ViewModel and update it directly

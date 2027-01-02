@@ -1245,6 +1245,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory(DisplayName = "TabBar Badge Follows Runtime Changes")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarBadgeFollowsRuntimeChanges(bool isInsideTab)
+		{
+			// https://github.com/dotnet/maui/issues/42889
+			SetupBuilder();
+
+			var content = new ShellContent() { Title = "Badge", Content = new ContentPage() };
+			BaseShellItem tabItem = isInsideTab ? new Tab() { Title = "Badge", Items = { content } } : content;
+			tabItem.BadgeText = "1";
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabBar = new TabBar() { Items = { new ShellContent() { Title = "Other", Content = new ContentPage() } } };
+				tabBar.Items.Add(tabItem is Tab tab ? tab : content);
+				shell.Items.Add(tabBar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				WNavigationViewItem navItem = null;
+				await AssertEventually(() => (navItem = navView.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, tabItem))) is not null, message: "The tab is not shown");
+				await AssertEventually(() => navItem.InfoBadge?.Value == 1, message: "The tab does not show its first badge");
+
+				tabItem.BadgeText = "2";
+				tabItem.BadgeColor = Colors.Green;
+				tabItem.BadgeTextColor = Colors.Yellow;
+
+				await AssertEventually(() => navItem.InfoBadge.Value == 2, message: "The badge text did not change");
+				await AssertEventually(() => HasColor(navItem.InfoBadge.Background, Colors.Green), message: "The badge color did not change");
+				await AssertEventually(() => HasColor(navItem.InfoBadge.Foreground, Colors.Yellow), message: "The badge text color did not change");
+
+				tabItem.BadgeText = null;
+				await AssertEventually(() => navItem.InfoBadge.Visibility == UI.Xaml.Visibility.Collapsed, message: "The badge was not removed");
+			});
+
+			static bool HasColor(UI.Xaml.Media.Brush brush, Color color) =>
+				brush is UI.Xaml.Media.SolidColorBrush solidColorBrush && solidColorBrush.Color == color.ToWindowsColor();
+		}
+
 		[Fact(DisplayName = "Tab With Several ShellContents Opens From TabBar Overflow Menu")]
 		public async Task TabWithSeveralShellContentsOpensFromTabBarOverflowMenu()
 		{
