@@ -41,8 +41,7 @@ public class ShellFlyoutContentOffset : _IssuesUITest
 	float GetLocationAndRotateToNextContent(string automationId)
 	{
 		App.ShowFlyout();
-		// The flyout items can be re-rendered while the flyout opens, so re-query on a stale reference.
-		var y = App.WaitForElementAndGetRect(automationId).Y;
+		var y = App.WaitForElement(automationId).GetRect().Y;
 		App.Tap("CloseFlyout");
 		App.Tap("ToggleFlyoutContent");
 		return y;

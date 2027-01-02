@@ -44,7 +44,6 @@ class Issue30535MainPage : ContentPage
 
         var isRefreshingLabel = new Label
         {
-            AutomationId = "IsRefreshingLabel",
             FontSize = 16,
             HorizontalOptions = LayoutOptions.Center,
             TextColor = Colors.Blue

@@ -45,7 +45,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			using var result = await service.GetDrawableAsync(imageSource, MauiProgram.DefaultContext);
 
-			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value.UnwrapDrawable());
+			var bitmapDrawable = Assert.IsType<BitmapDrawable>(result.Value);
 
 			var bitmap = bitmapDrawable.Bitmap;
 

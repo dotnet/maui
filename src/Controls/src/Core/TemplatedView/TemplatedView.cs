@@ -113,7 +113,7 @@ namespace Microsoft.Maui.Controls
 
 		internal override void SetChildInheritedBindingContext(Element child, object context)
 		{
-			if (!TemplateUtilities.HasControlTemplate(this))
+			if (ControlTemplate is null)
 			{
 				base.SetChildInheritedBindingContext(child, context);
 			}

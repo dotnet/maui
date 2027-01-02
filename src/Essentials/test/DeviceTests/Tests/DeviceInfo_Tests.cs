@@ -9,17 +9,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 	[Category("DeviceInfo")]
 	public class DeviceInfo_Tests
 	{
-#if WINDOWS
-		[Fact]
-		public void DesktopAndServerHaveAKnownIdiom()
-		{
-			var family = global::Windows.System.Profile.AnalyticsInfo.VersionInfo.DeviceFamily;
-			if (family == "Windows.Desktop" || family == "Windows.Universal" || family == "Windows.Server")
-				Assert.True(DeviceInfo.Idiom == DeviceIdiom.Desktop || DeviceInfo.Idiom == DeviceIdiom.Tablet,
-					$"Unexpected idiom {DeviceInfo.Idiom} for {family}.");
-		}
-#endif
-
 		[Fact]
 		public void Versions_Are_Correct()
 		{

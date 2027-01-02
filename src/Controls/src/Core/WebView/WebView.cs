@@ -176,14 +176,6 @@ namespace Microsoft.Maui.Controls
 				else
 					script = "try{eval('" + script + "')}catch(e){'null'};";
 			}
-			else
-			{
-				// Android evaluates the script as is, in the page's global scope, so a top-level
-				// let/const from an earlier call makes the next one that declares the same name
-				// throw, and the result comes back null. Scope each evaluation, as eval() does on
-				// the other platforms (https://github.com/dotnet/maui/issues/42701).
-				script = WebViewHelper.WrapInBlockScope(script);
-			}
 
 			string result;
 

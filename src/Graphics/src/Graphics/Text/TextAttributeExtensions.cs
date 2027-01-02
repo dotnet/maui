@@ -71,13 +71,8 @@ namespace Microsoft.Maui.Graphics.Text
 
 		public static bool GetUnorderedList(this ITextAttributes attributes)
 		{
-			// Older writers stored the marker name in the list flag.
-			return attributes.GetBoolAttribute(TextAttribute.UnorderedList) ||
-				IsLegacyMarker(attributes.GetAttribute(TextAttribute.UnorderedList));
+			return attributes.GetBoolAttribute(TextAttribute.UnorderedList);
 		}
-
-		static bool IsLegacyMarker(string value) =>
-			value != null && System.Enum.IsDefined(typeof(MarkerType), value);
 
 		public static void SetUnorderedList(
 			this Dictionary<TextAttribute, string> attributes,
@@ -88,17 +83,14 @@ namespace Microsoft.Maui.Graphics.Text
 
 		public static MarkerType GetMarker(this ITextAttributes attributes)
 		{
-			return attributes.GetEnumAttribute(TextAttribute.Marker,
-				attributes.GetEnumAttribute(TextAttribute.UnorderedList, MarkerType.ClosedCircle));
+			return attributes.GetEnumAttribute(TextAttribute.UnorderedList, MarkerType.ClosedCircle);
 		}
 
 		public static void SetMarker(
 			this Dictionary<TextAttribute, string> attributes,
 			MarkerType value)
 		{
-			if (attributes != null && attributes.TryGetValue(TextAttribute.UnorderedList, out var legacy) && IsLegacyMarker(legacy))
-				attributes.SetUnorderedList(true);
-			attributes.SetEnumAttribute(TextAttribute.Marker, value, MarkerType.ClosedCircle);
+			attributes.SetEnumAttribute(TextAttribute.UnorderedList, value, MarkerType.ClosedCircle);
 		}
 
 		public static bool GetStrikethrough(this ITextAttributes attributes)

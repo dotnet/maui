@@ -229,19 +229,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override CGRect DetermineEmptyViewFrame()
 		{
-			var itemsView = ItemsView;
 			nfloat headerHeight = 0;
-			var headerView = itemsView is not null && (itemsView.Header is not null || itemsView.HeaderTemplate is not null)
-				? CollectionView.ViewWithTag(HeaderTag)
-				: null;
+			var headerView = CollectionView.ViewWithTag(HeaderTag);
 
 			if (headerView != null)
 				headerHeight = headerView.Frame.Height;
 
 			nfloat footerHeight = 0;
-			var footerView = itemsView is not null && (itemsView.Footer is not null || itemsView.FooterTemplate is not null)
-				? CollectionView.ViewWithTag(FooterTag)
-				: null;
+			var footerView = CollectionView.ViewWithTag(FooterTag);
 
 			if (footerView != null)
 				footerHeight = footerView.Frame.Height;
@@ -252,7 +247,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ViewWillLayoutSubviews()
 		{
-			if (CollectionView is Items.MauiCollectionView collectionView && ShouldUpdateCellLayout(collectionView))
+			if (CollectionView is Items.MauiCollectionView { NeedsCellLayout: true })
 			{
 				InvalidateLayoutIfItemsMeasureChanged();
 			}

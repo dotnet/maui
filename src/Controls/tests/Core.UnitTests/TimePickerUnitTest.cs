@@ -52,45 +52,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void HandlerIsOpenUpdatesDoNotMaskOneWayBinding()
-		{
-			var source = new Switch();
-			var timePicker = new TimePicker();
-			timePicker.SetBinding(TimePicker.IsOpenProperty, new Binding(nameof(Switch.IsToggled), BindingMode.OneWay, source: source));
-			ITimePicker handlerView = timePicker;
-
-			handlerView.IsOpen = true;
-			Assert.True(timePicker.IsOpen);
-			Assert.False(source.IsToggled);
-
-			handlerView.IsOpen = false;
-			Assert.False(timePicker.IsOpen);
-
-			source.IsToggled = true;
-			Assert.True(timePicker.IsOpen);
-		}
-
-		[Fact]
-		public void HandlerDismissalReplacesLocalIsOpenValue()
-		{
-			var source = new Switch();
-			var timePicker = new TimePicker();
-			timePicker.SetBinding(TimePicker.IsOpenProperty, new Binding(nameof(Switch.IsToggled), BindingMode.OneWay, source: source));
-			ITimePicker handlerView = timePicker;
-
-			timePicker.IsOpen = true;
-			handlerView.IsOpen = true;
-			handlerView.IsOpen = false;
-			Assert.False(timePicker.IsOpen);
-
-			source.IsToggled = true;
-			Assert.False(timePicker.IsOpen);
-
-			timePicker.IsOpen = true;
-			Assert.True(timePicker.IsOpen);
-		}
-
-		[Fact]
 		public void TestTimeSelected()
 		{
 			var picker = new TimePicker();

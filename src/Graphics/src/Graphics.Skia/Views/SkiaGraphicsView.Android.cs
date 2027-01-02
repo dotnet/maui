@@ -53,7 +53,6 @@ namespace Microsoft.Maui.Graphics.Skia.Views
 			skiaCanvas.Clear();
 
 			_canvas.Canvas = skiaCanvas;
-			_canvas.DisplayTransformScale = (_scale, _scale);
 
 			_scalingCanvas.ResetState();
 			_scalingCanvas.Scale(_scale, _scale);

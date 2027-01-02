@@ -125,8 +125,7 @@ interface DotNetInvokeResult {
                     headers: {
                         'Content-Type': 'text/plain',
                         'X-Maui-Invoke-Token': 'HybridWebView',
-                        'X-Maui-Request-Body': encodeURIComponent(msg),
-                        'X-Maui-Request-Body-Encoding': 'uri'
+                        'X-Maui-Request-Body': msg
                     },
                     body: msg
                 }).catch(err => {
@@ -248,8 +247,7 @@ interface DotNetInvokeResult {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
                 'X-Maui-Invoke-Token': 'HybridWebView',
-                'X-Maui-Request-Body': encodeURIComponent(message), // Some platforms (Android) do not expose the POST body
-                'X-Maui-Request-Body-Encoding': 'uri'
+                'X-Maui-Request-Body': message // Some platforms (Android) do not expose the POST body
             },
             body: message
         });

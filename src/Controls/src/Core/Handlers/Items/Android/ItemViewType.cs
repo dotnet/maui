@@ -8,8 +8,5 @@
 		public const int Footer = 44;
 		public const int GroupHeader = 45;
 		public const int GroupFooter = 46;
-		public const int RebindableFooter = 47;
-
-		internal static bool IsFooter(int viewType) => viewType is Footer or RebindableFooter;
 	}
 }

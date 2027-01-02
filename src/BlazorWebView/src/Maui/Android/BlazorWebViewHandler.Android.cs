@@ -23,7 +23,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private WebChromeClient? _webChromeClient;
 		private AndroidWebKitWebViewManager? _webviewManager;
 		internal AndroidWebKitWebViewManager? WebviewManager => _webviewManager;
-		private BlazorWebViewBackCallback? _backPressedCallback;
+		private OnBackPressedCallback? _backPressedCallback;
 
 		private ILogger? _logger;
 		internal ILogger Logger => _logger ??= Services!.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
@@ -33,12 +33,13 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			Logger.CreatingAndroidWebkitWebView();
 
 #pragma warning disable CA1416, CA1412, CA1422 // Validate platform compatibility
-			var blazorAndroidWebView = CreateAndroidWebView(Context!);
+			var blazorAndroidWebView = new BlazorAndroidWebView(Context!)
+			{
 #pragma warning disable 618 // This can probably be replaced with LinearLayout(LayoutParams.MatchParent, LayoutParams.MatchParent); just need to test that theory
-			blazorAndroidWebView.LayoutParameters = new AbsoluteLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent, 0, 0);
+				LayoutParameters = new AbsoluteLayout.LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent, 0, 0)
 #pragma warning restore 618
+			};
 #pragma warning restore CA1416, CA1412, CA1422 // Validate platform compatibility
-			blazorAndroidWebView.ReapplyAppCompatNightMode();
 
 			BlazorAndroidWebView.SetWebContentsDebuggingEnabled(enabled: DeveloperTools.Enabled);
 
@@ -66,8 +67,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			return blazorAndroidWebView;
 		}
 
-		internal virtual BlazorAndroidWebView CreateAndroidWebView(global::Android.Content.Context context) => new(context);
-
 		/// <summary>
 		/// Connects the handler to the Android <see cref="AWebView"/> and registers a
 		/// <see cref="OnBackPressedCallback"/> so the WebView can consume back presses
@@ -75,10 +74,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// </summary>
 		/// <param name="platformView">The native Android <see cref="AWebView"/> instance associated with this handler.</param>
 		/// <remarks>
-		/// The callback normally stays disabled when there is no reachable back history so the
-		/// predictive back-to-home animation can play. After input that can activate skipped
-		/// history, it stays enabled until the history becomes reachable or is removed.
-		/// Back still falls through while there is no reachable entry.
+		/// Uses AndroidX <see cref="OnBackPressedCallback"/> with <c>Enabled</c> as the sole
+		/// authority for whether this callback intercepts back presses. When <c>Enabled = false</c>
+		/// (WebView has no back history), the system predictive back-to-home animation plays naturally.
+		/// <c>Enabled</c> is updated after every navigation via <see cref="UpdateBackNavigationState"/>.
 		/// <para>
 		/// The callback is lifecycle-scoped to the <see cref="AndroidX.Activity.ComponentActivity"/>
 		/// so it is automatically removed when the activity is destroyed.
@@ -108,11 +107,6 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				var weakPlatformView = new WeakReference<AWebView>(platformView);
 				_backPressedCallback = new BlazorWebViewBackCallback(weakPlatformView, activity.OnBackPressedDispatcher);
 				activity.OnBackPressedDispatcher.AddCallback(activity, _backPressedCallback);
-
-				if (platformView is BlazorAndroidWebView blazorWebView)
-				{
-					blazorWebView.UserActivationInput += OnWebViewUserActivationInput;
-				}
 			}
 		}
 
@@ -120,21 +114,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		protected override void DisconnectHandler(AWebView platformView)
 		{
-			StopWatchingWindowForDestroying();
 			DisconnectRootComponents();
 
-			if (platformView is BlazorAndroidWebView blazorWebView)
-			{
-				blazorWebView.UserActivationInput -= OnWebViewUserActivationInput;
-			}
-
-			if (_backPressedCallback is { } callback)
-			{
-				_backPressedCallback = null;
-				callback.IsAwaitingActivation = false;
-				callback.Remove();
-				callback.Dispose();
-			}
+			_backPressedCallback?.Remove();
+			_backPressedCallback?.Dispose();
+			_backPressedCallback = null;
 
 			(_webChromeClient as BlazorWebChromeClient)?.Disconnect();
 
@@ -305,49 +289,22 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		}
 
 		/// <summary>
-		/// Updates the back callback after a history change, preserving pending activation
-		/// only while there is a skipped prior entry.
+		/// Updates the back navigation callback's enabled state based on the WebView's current
+		/// <see cref="AWebView.CanGoBack"/> status. Call this after any navigation that may
+		/// change the WebView's history.
 		/// </summary>
 		internal void UpdateBackNavigationState()
 		{
-			if (_backPressedCallback is { } callback && PlatformView is { } webView)
+			if (_backPressedCallback is not null && PlatformView is not null)
 			{
-				var canGoBack = webView.CanGoBack();
-				callback.IsAwaitingActivation = !canGoBack && callback.IsAwaitingActivation && HasPriorHistoryEntry(webView);
-				callback.Enabled = canGoBack || callback.IsAwaitingActivation;
+				_backPressedCallback.Enabled = PlatformView.CanGoBack();
 			}
-		}
-
-		private void OnWebViewUserActivationInput(AWebView webView)
-		{
-			if (_backPressedCallback is not { Enabled: false } callback)
-			{
-				return;
-			}
-
-			if (webView.CanGoBack())
-			{
-				callback.Enabled = true;
-				return;
-			}
-
-			// WebView has no activation-completed notification; the renderer can take arbitrarily long.
-			callback.IsAwaitingActivation = HasPriorHistoryEntry(webView);
-			callback.Enabled = callback.IsAwaitingActivation;
-		}
-
-		private static bool HasPriorHistoryEntry(AWebView webView)
-		{
-			using var history = webView.CopyBackForwardList();
-			return history?.CurrentIndex > 0;
 		}
 
 		sealed class BlazorWebViewBackCallback : OnBackPressedCallback
 		{
 			readonly WeakReference<AWebView> _weakWebView;
 			readonly OnBackPressedDispatcher _dispatcher;
-
-			internal bool IsAwaitingActivation { get; set; }
 
 			public BlazorWebViewBackCallback(WeakReference<AWebView> weakWebView, OnBackPressedDispatcher dispatcher) : base(false)
 			{
@@ -357,10 +314,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			public override void HandleOnBackPressed()
 			{
-				_weakWebView.TryGetTarget(out var webView);
-				if (webView is { IsAttachedToWindow: true, HasWindowFocus: true } && webView.CanGoBack())
+				if (_weakWebView.TryGetTarget(out var webView) &&
+					webView.IsAttachedToWindow &&
+					webView.HasWindowFocus &&
+					webView.CanGoBack())
 				{
-					IsAwaitingActivation = false;
 					webView.GoBack();
 					return;
 				}
@@ -369,23 +327,12 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// callback in the LIFO dispatcher stack can handle this back press. This is important
 				// for multiple BlazorWebView instances: the last-added callback fires first; if it
 				// can't handle the press it must yield rather than silently consuming the event.
-				// The callback can be re-enabled by a later navigation or activation input.
+				// UpdateBackNavigationState() will re-enable this callback on the next navigation.
 				Enabled = false;
 
 				// Redispatch this same back press so it is not swallowed when this callback was
 				// stale-enabled and no longer able to handle.
-				try
-				{
-					_dispatcher.OnBackPressed();
-				}
-				finally
-				{
-					if (IsAwaitingActivation && webView is { IsAttachedToWindow: true, HasWindowFocus: true })
-					{
-						IsAwaitingActivation = HasPriorHistoryEntry(webView);
-						Enabled = IsAwaitingActivation;
-					}
-				}
+				_dispatcher.OnBackPressed();
 			}
 		}
 	}

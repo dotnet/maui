@@ -12,7 +12,7 @@ parameters:
   GitHubAppServiceConnection: 'dnceng-oneloc-githubapp'
   GitHubAppKeyVaultName: 'EngKeyVault'
   GitHubAppIdSecretName: 'oneloc-localization-app-app-id'
-  GitHubAppKeyName: 'oneloc-localization-app-key'
+  GitHubAppPrivateKeySecretName: 'oneloc-localization-app-app-private-key'
 
   SourcesDirectory: $(System.DefaultWorkingDirectory)
   CreatePr: true
@@ -103,7 +103,7 @@ jobs:
             azureSubscription: ${{ parameters.GitHubAppServiceConnection }}
           keyVaultName: ${{ parameters.GitHubAppKeyVaultName }}
           appIdSecretName: ${{ parameters.GitHubAppIdSecretName }}
-          keyName: ${{ parameters.GitHubAppKeyName }}
+          appPrivateKeySecretName: ${{ parameters.GitHubAppPrivateKeySecretName }}
           installationOwner: ${{ parameters.GitHubOrg }}
           outputVariableName: 'GitHubAppInstallationToken'
           condition: ${{ parameters.condition }}

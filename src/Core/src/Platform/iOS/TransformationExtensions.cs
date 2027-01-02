@@ -53,9 +53,10 @@ namespace Microsoft.Maui.Platform
 			var scale = (float)view.Scale;
 			var scaleX = (float)view.ScaleX * scale;
 			var scaleY = (float)view.ScaleY * scale;
-			var size = view.Handler is IPageHandler ? platformView.Bounds.Size.ToSize() : view.Frame.Size;
-			var width = (float)size.Width;
-			var height = (float)size.Height;
+			var width = (float)view.Frame.Width;
+			var height = (float)view.Frame.Height;
+			var x = (float)view.Frame.X;
+			var y = (float)view.Frame.Y;
 
 			var shouldUpdate =
 				width > 0 &&

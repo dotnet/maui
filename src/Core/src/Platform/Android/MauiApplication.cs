@@ -1,11 +1,9 @@
 using System;
-using System.Globalization;
 using Android.App;
 using Android.Content;
 using Android.Content.Res;
 using Android.OS;
 using Android.Runtime;
-using Java.Util;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.LifecycleEvents;
@@ -33,7 +31,6 @@ namespace Microsoft.Maui
 
 		public override void OnCreate()
 		{
-			_defaultLocaleTag = Locale.Default.ToLanguageTag();
 			RegisterActivityLifecycleCallbacks(new ActivityLifecycleCallbacks());
 
 			var mauiApp = CreateMauiApp();
@@ -77,8 +74,6 @@ namespace Microsoft.Maui
 		}
 
 		public static MauiApplication Current { get; private set; } = null!;
-
-		string? _defaultLocaleTag;
 
 		IServiceProvider? _services;
 

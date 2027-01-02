@@ -315,8 +315,8 @@ namespace Microsoft.Maui.Platform
 			return base.OnRenderProcessGone(view, detail);
 		}
 
-		bool NavigatingCanceled(string? url, bool checkLegacyCookieHeader = false) =>
-			!_handler.TryGetTarget(out var handler) || handler.NavigatingCanceled(url, isSourceLoad: false, checkLegacyCookieHeader);
+		bool NavigatingCanceled(string? url) =>
+			!_handler.TryGetTarget(out var handler) || handler.NavigatingCanceled(url);
 
 		static bool IsBlankNavigation(string? url)
 		{

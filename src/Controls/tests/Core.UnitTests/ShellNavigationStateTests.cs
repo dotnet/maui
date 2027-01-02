@@ -22,21 +22,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("//test/IMPL_TEST/D_FAULT_TEST", uriState.FullLocation.ToString());
 		}
 
-		[Theory]
-		[InlineData("//test/IMPL_TEST/D_FAULT_TEST?x=1", "//test?x=1")]
-		[InlineData("//test/IMPL_TEST?x=1", "//test?x=1")]
-		[InlineData("//test/IMPL_TEST/D_FAULT_TEST?url=a/b?x=1&value=%2F", "//test?url=a/b?x=1&value=%2F")]
-		[InlineData("//test/IMPL_TEST/D_FAULT_TEST?", "//test?")]
-		[InlineData("//test/page#frag/?x=1", "//test/page#frag/?x=1")]
-		public void LocationPreservesQueryWhenTrimmingImplicitRoutes(string location, string expected)
-		{
-			var state = new ShellNavigationState(location);
-			var uriState = new ShellNavigationState(new Uri(location, UriKind.Relative));
-
-			Assert.Equal(expected, state.Location.OriginalString);
-			Assert.Equal(expected, uriState.Location.OriginalString);
-		}
-
 		[Fact]
 		public void LocationInitializedWithString()
 		{

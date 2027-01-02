@@ -117,19 +117,20 @@ namespace Microsoft.Maui.ApplicationModel
 
 	static class AppInfoUtils
 	{
-		const int ErrorInsufficientBuffer = 122;
-
-		static readonly Lazy<bool> _isPackagedAppLazy = new Lazy<bool>(HasPackageIdentity);
-
-		internal static bool HasPackageIdentity()
+		static readonly Lazy<bool> _isPackagedAppLazy = new Lazy<bool>(() =>
 		{
-			// A zero-length buffer is insufficient only when the process has a package identity.
-			uint length = 0;
-			return GetCurrentPackageFullName(ref length, IntPtr.Zero) == ErrorInsufficientBuffer;
-		}
+			try
+			{
+				if (Package.Current != null)
+					return true;
+			}
+			catch
+			{
+				// no-op
+			}
 
-		[DllImport("kernel32.dll", ExactSpelling = true)]
-		static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
+			return false;
+		});
 
 		/// <summary>
 		/// Gets if this app is a packaged app.

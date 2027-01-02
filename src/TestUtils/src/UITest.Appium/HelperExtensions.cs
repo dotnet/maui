@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Drawing;
 using System.Runtime.ExceptionServices;
+using System.Drawing;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Android;
@@ -37,10 +37,9 @@ namespace UITest.Appium
 			{
 				try
 				{
-					FindElementForInteraction(app, element).Click();
+					FindElement(app, element).Click();
 				}
-				// On iOS the click fallback taps the center of the same stale element, so re-find it instead.
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
 				{
 					app.WaitForElement(element).Click();
 				}
@@ -61,7 +60,7 @@ namespace UITest.Appium
 				{
 					app.FindElement(query).Tap();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
 				{
 					app.WaitForElement(query).Tap();
 				}
@@ -75,13 +74,8 @@ namespace UITest.Appium
 		/// <param name="element">Target Element.</param>
 		public static void Click(this IApp app, string element)
 		{
-			RunWithTimeout(() => FindElementForInteraction(app, element).Click());
+			RunWithTimeout(() => FindElement(app, element).Click());
 		}
-
-		static IUIElement FindElementForInteraction(IApp app, string element) =>
-			app.Config.GetProperty<bool>("DirectLaunch")
-				? app.WaitForElement(element)
-				: FindElement(app, element);
 
 		/// <summary>
 		/// Performs a mouse click on the matched element.
@@ -218,18 +212,6 @@ namespace UITest.Appium
 		/// <param name="elementId">The id of the element to locate and measure.</param>
 		/// <param name="timeout">Optional timeout for each wait operation. Default is null, which uses the default timeout.</param>
 		public static Rectangle WaitForElementAndGetRect(this IApp app, string elementId, TimeSpan? timeout = null)
-			=> GetRectWithRefresh(() => app.WaitForElement(elementId, timeout: timeout));
-
-		/// <summary>
-		/// Waits for the queried element and reads its rectangle, re-querying if the reference becomes stale.
-		/// </summary>
-		/// <param name="app">The app to query.</param>
-		/// <param name="query">The query used to locate the element.</param>
-		/// <param name="timeout">Optional timeout for each wait operation.</param>
-		public static Rectangle WaitForElementAndGetRect(this IApp app, IQuery query, TimeSpan? timeout = null)
-			=> GetRectWithRefresh(() => app.WaitForElement(query, timeout: timeout));
-
-		static Rectangle GetRectWithRefresh(Func<IUIElement> findElement)
 		{
 			StaleElementReferenceException? lastStale = null;
 
@@ -237,7 +219,7 @@ namespace UITest.Appium
 			{
 				try
 				{
-					return findElement().GetRect();
+					return app.WaitForElement(elementId, timeout: timeout).GetRect();
 				}
 				catch (StaleElementReferenceException ex)
 				{
@@ -381,7 +363,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			var timer = Stopwatch.StartNew();
+			DateTime start = DateTime.Now;
 
 			while (true)
 			{
@@ -390,13 +372,13 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = timer.Elapsed.Ticks;
+				long elapsed = DateTime.Now.Subtract(start).Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
 				}
 
-				Thread.Sleep(retryFrequency.Value);
+				Thread.Sleep(retryFrequency.Value.Milliseconds);
 			}
 		}
 
@@ -412,7 +394,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 
-			var timer = Stopwatch.StartNew();
+			DateTime start = DateTime.Now;
 
 			while (true)
 			{
@@ -421,7 +403,7 @@ namespace UITest.Appium
 					return true;
 				}
 
-				long elapsed = timer.Elapsed.Ticks;
+				long elapsed = DateTime.Now.Subtract(start).Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					return false;
@@ -705,12 +687,6 @@ namespace UITest.Appium
 				});
 			}
 		}
-
-		/// <summary>
-		/// Returns whether the configured driver can send pinch gestures.
-		/// </summary>
-		public static bool SupportsPinchToZoom(this IApp app) =>
-			app is not AppiumApp { UsesWinCore: true };
 
 		/// <summary>
 		/// Performs a pinch gestures on the matched element to zoom the view in. 
@@ -1033,7 +1009,7 @@ namespace UITest.Appium
 		{
 			timeout ??= DefaultTimeout;
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
-			var timer = Stopwatch.StartNew();
+			DateTime start = DateTime.Now;
 
 			while (true)
 			{
@@ -1046,7 +1022,7 @@ namespace UITest.Appium
 				{
 
 					// Check if timeout has been reached
-					long elapsed = timer.Elapsed.Ticks;
+					long elapsed = DateTime.Now.Subtract(start).Ticks;
 					if (elapsed >= timeout.Value.Ticks)
 					{
 						// Timeout reached, rethrow the last exception
@@ -1054,7 +1030,7 @@ namespace UITest.Appium
 					}
 
 					// Wait before retrying
-					Task.Delay(retryFrequency.Value).Wait();
+					Task.Delay(retryFrequency.Value.Milliseconds).Wait();
 				}
 			}
 		}
@@ -1150,7 +1126,7 @@ namespace UITest.Appium
 			timeout ??= DefaultTimeout;
 			TimeSpan retryFrequency = TimeSpan.FromMilliseconds(500);
 
-			var timer = Stopwatch.StartNew();
+			DateTime start = DateTime.Now;
 			string? lastObservedText = null;
 
 			while (true)
@@ -1166,7 +1142,7 @@ namespace UITest.Appium
 					}
 				}
 
-				long elapsed = timer.Elapsed.Ticks;
+				long elapsed = DateTime.Now.Subtract(start).Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}; last observed text for '{automationId}' was '{lastObservedText ?? "<unavailable>"}', expected '{expected}'");
@@ -1457,9 +1433,7 @@ namespace UITest.Appium
 				var elementToScroll = FindElement(app, marked);
 				app.ScrollDown(elementToScroll, strategy, swipePercentage, swipeSpeed, withInertia);
 			}
-			// iOS can replace a row's accessibility element right after it is found. The position is read before
-			// the gesture starts, so finding the element again cannot scroll twice.
-			catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
+			catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
 			{
 				app.ScrollDown(app.WaitForElement(marked), strategy, swipePercentage, swipeSpeed, withInertia);
 			}
@@ -1775,7 +1749,6 @@ namespace UITest.Appium
 
 		/// <summary>
 		/// Performs a tap / touch gesture on the given coordinates.
-		/// On WinCore these coordinates are viewport-relative; use <see cref="TapElementCoordinates"/> for element bounds.
 		/// This API currently doesn't work on Catalyst https://github.com/dotnet/maui/issues/19754
 		/// For Catalyst you'll currently need to use Click instead. 
 		/// Tap is more mobile-specific and provides more flexibility than click. Click is more general and is 
@@ -1784,26 +1757,7 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		/// <param name="x">The x coordinate to tap.</param>
 		/// <param name="y">The y coordinate to tap.</param>
-		public static void TapCoordinates(this IApp app, float x, float y) =>
-			TapCoordinates(app, x, y, screenRelative: false);
-
-		/// <summary>
-		/// Taps a point from element bounds, which are viewport-relative on WinCore.
-		/// </summary>
-		public static void TapElementCoordinates(this IApp app, float x, float y) =>
-			TapCoordinates(app, x, y, screenRelative: false);
-
-		/// <summary>
-		/// Sends pointer input at the center of an element instead of invoking its accessibility click.
-		/// Use this for gestures that require pointer input, such as a MAUI TapGestureRecognizer on Android.
-		/// </summary>
-		public static void TapElement(this IApp app, string automationId)
-		{
-			var rect = app.WaitForElementAndGetRect(automationId);
-			app.TapElementCoordinates(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
-		}
-
-		static void TapCoordinates(IApp app, float x, float y, bool screenRelative)
+		public static void TapCoordinates(this IApp app, float x, float y)
 		{
 			if (app is AppiumCatalystApp)
 			{
@@ -1814,8 +1768,7 @@ namespace UITest.Appium
 				app.CommandExecutor.Execute("tapCoordinates", new Dictionary<string, object>
 				{
 					{ "x", x },
-					{ "y", y },
-					{ "screenRelative", screenRelative },
+					{ "y", y }
 				});
 			}
 		}
@@ -1878,10 +1831,7 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		public static void CloseApp(this IApp app)
 		{
-			var response = app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
-			if (app.Config.GetProperty<bool>("DirectLaunch") && app.GetTestDevice() != TestDevice.Android &&
-				response.Result != CommandResponseResult.Success)
-				throw new InvalidOperationException("App termination failed.");
+			app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
 		}
 
 		/// <summary>
@@ -1977,24 +1927,14 @@ namespace UITest.Appium
 		}
 
 		/// <summary>
-		/// Performs a continuous drag gesture between 2 points from element bounds.
-		/// On WinCore these points are viewport-relative, just like <see cref="DragViewportCoordinates"/>.
+		/// Performs a continuous drag gesture between 2 points.
 		/// </summary>
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		/// <param name="fromX">The x coordinate to start dragging from.</param>
 		/// <param name="fromY">The y coordinate to start dragging from.</param>
 		/// <param name="toX">The x coordinate to drag to.</param>
 		/// <param name="toY">The y coordinate to drag to.</param>
-		public static void DragCoordinates(this IApp app, float fromX, float fromY, float toX, float toY) =>
-			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: true);
-
-		/// <summary>
-		/// Performs a continuous drag gesture between two points relative to the viewport.
-		/// </summary>
-		public static void DragViewportCoordinates(this IApp app, float fromX, float fromY, float toX, float toY) =>
-			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: true);
-
-		static void DragCoordinates(IApp app, float fromX, float fromY, float toX, float toY, bool viewportRelative)
+		public static void DragCoordinates(this IApp app, float fromX, float fromY, float toX, float toY)
 		{
 			app.CommandExecutor.Execute("dragCoordinates", new Dictionary<string, object>
 			{
@@ -2002,7 +1942,6 @@ namespace UITest.Appium
 				{ "fromY", fromY },
 				{ "toX", toX },
 				{ "toY", toY },
-				{ "viewportRelative", viewportRelative },
 			});
 		}
 
@@ -2105,25 +2044,7 @@ namespace UITest.Appium
 				throw new InvalidOperationException($"IsFocused is only supported on AppiumApp");
 			}
 
-			const int maxAttempts = 10;
-
-			for (int attempt = 1; ; attempt++)
-			{
-				try
-				{
-					return IsActiveElement(app, aaa, id);
-				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp && attempt < maxAttempts)
-				{
-					// Focus can move after the active element is found and before its properties are read.
-					Thread.Sleep(100);
-				}
-			}
-		}
-
-		static bool IsActiveElement(IApp app, AppiumApp appiumApp, string id)
-		{
-			var activeElement = appiumApp.Driver.SwitchTo().ActiveElement();
+			var activeElement = aaa.Driver.SwitchTo().ActiveElement();
 			var element = (AppiumDriverElement)app.WaitForElement(id);
 
 			if (app.GetTestDevice() == TestDevice.Mac && activeElement is AppiumElement activeAppiumElement)
@@ -2668,7 +2589,7 @@ namespace UITest.Appium
 
 			if (usingSwipe)
 			{
-				app.DragViewportCoordinates(5, 500, 800, 500);
+				app.DragCoordinates(5, 500, 800, 500);
 			}
 			else
 			{
@@ -2748,21 +2669,6 @@ namespace UITest.Appium
 				app.TapFlyoutPageIcon();
 			}
 
-			if (isShellFlyout && app is AppiumIOSApp iOSApp)
-			{
-				// XCTest can fail to rebind the flyout row it just found, and WebDriverAgent then reports success
-				// without tapping. Tap the row's current position so no cached element is needed.
-				var bounds = app.WaitForElementAndGetRect(flyoutItem);
-				var center = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-
-				if (new Rectangle(Point.Empty, iOSApp.Driver.Manage().Window.Size).Contains(center))
-				{
-					app.TapCoordinates(center.X, center.Y);
-					return;
-				}
-			}
-
-			// On iOS, an element tap scrolls a row that is outside the window into view.
 			app.WaitForElement(flyoutItem);
 			app.Tap(flyoutItem);
 		}
@@ -2920,13 +2826,13 @@ namespace UITest.Appium
 			retryFrequency ??= TimeSpan.FromMilliseconds(500);
 			timeoutMessage ??= "Timed out on query.";
 
-			var timer = Stopwatch.StartNew();
+			DateTime start = DateTime.Now;
 
 			IUIElement? result = query();
 
 			while (!satisfactory(result))
 			{
-				long elapsed = timer.Elapsed.Ticks;
+				long elapsed = DateTime.Now.Subtract(start).Ticks;
 				if (elapsed >= timeout.Value.Ticks)
 				{
 					Debug.WriteLine($">>>>> {elapsed} ticks elapsed, timeout value is {timeout.Value.Ticks}");
@@ -2934,7 +2840,7 @@ namespace UITest.Appium
 					throw new TimeoutException(timeoutMessage);
 				}
 
-				Task.Delay(retryFrequency.Value).Wait();
+				Task.Delay(retryFrequency.Value.Milliseconds).Wait();
 				result = query();
 			}
 
@@ -3065,7 +2971,7 @@ namespace UITest.Appium
 				var searchBar = app.WaitForElement(AppiumQuery.ByAccessibilityId(automationId), timeout: timeout);
 				var rect = searchBar.GetRect();
 				app.Tap(automationId);
-				app.TapElementCoordinates(rect.Right - 84, rect.Y + rect.Height / 2);
+				app.TapCoordinates(rect.Right - 84, rect.Y + rect.Height / 2);
 			}
 		}
 

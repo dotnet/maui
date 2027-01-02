@@ -32,7 +32,6 @@ namespace Microsoft.Maui.Controls
 		public const ushort StyleLocal = 0x100;
 
 		public static readonly SetterSpecificity DefaultValue = new SetterSpecificity(0);
-		internal static readonly SetterSpecificity ShellTabBarPropagation = new SetterSpecificity(2);
 		public static readonly SetterSpecificity VisualStateSetter = new SetterSpecificity(ExtrasVsm, 0, 0, 0, 0, 0, 0, 0);
 		public static readonly SetterSpecificity FromBinding = new SetterSpecificity(0, 0, 0, 1, 0, 0, 0, 0);
 

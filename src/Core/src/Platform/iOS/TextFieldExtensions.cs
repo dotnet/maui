@@ -117,18 +117,7 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateIsReadOnly(this UITextField textField, IEntry entry)
 		{
-			if (textField is not MauiTextField mauiTextField)
-			{
-				textField.UserInteractionEnabled = !(entry.IsReadOnly || entry.InputTransparent);
-				return;
-			}
-
-			mauiTextField.IsReadOnly = entry.IsReadOnly;
-			textField.UserInteractionEnabled = mauiTextField.IsEntryInteractionEnabled(entry);
-			if (mauiTextField.RestrictsReadOnlyFocus && textField.IsFirstResponder)
-			{
-				textField.ResignFirstResponder();
-			}
+			textField.UserInteractionEnabled = !(entry.IsReadOnly || entry.InputTransparent);
 		}
 
 		public static void UpdateFont(this UITextField textField, ITextStyle textStyle, IFontManager fontManager)

@@ -12,7 +12,6 @@ namespace Microsoft.Maui.Controls
 	internal class ShellUriHandler
 	{
 		static readonly char[] _pathSeparators = { '/', '\\' };
-		static readonly char[] _querySeparator = { '?' };
 		const string _pathSeparator = "/";
 
 		internal static Uri FormatUri(Uri path, Shell shell)
@@ -348,7 +347,7 @@ namespace Microsoft.Maui.Controls
 					// Forward captured path parameters once
 					if (!pathParamsForwarded)
 					{
-						possibleRoutePath.MergePathParameters(globalRouteMatch);
+						possibleRoutePath.MergePathParameters(globalRouteMatch.PathParameters);
 						pathParamsForwarded = true;
 					}
 				}
@@ -505,7 +504,7 @@ namespace Microsoft.Maui.Controls
 
 				// Transfer path parameters captured during ExpandOutGlobalRoutes
 				// so template routes still deliver values through this code path.
-				requestBuilderWithNewSegments.MergePathParameters(routeRequestBuilder);
+				requestBuilderWithNewSegments.MergePathParameters(routeRequestBuilder.PathParameters);
 
 				pureGlobalRoutesMatch.Add(requestBuilderWithNewSegments);
 			}
@@ -910,7 +909,7 @@ namespace Microsoft.Maui.Controls
 					}
 
 					// Merge path parameters from the secondary search
-					possibleRoutePath.MergePathParameters(pureGlobalRoutesMatch[0]);
+					possibleRoutePath.MergePathParameters(pureGlobalRoutesMatch[0].PathParameters);
 				}
 			}
 		}

@@ -799,15 +799,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void OnDisplayedElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
-				RefreshTabBarVisibility();
-		}
+			{
+				if (!_menuSetup)
+					SetupMenu();
 
-		internal override void RefreshTabBarVisibility()
-		{
-			if (!_menuSetup)
-				SetupMenu();
-
-			UpdateTabBarVisibility();
+				UpdateTabBarVisibility();
+			}
 		}
 
 		void SetupMenu()

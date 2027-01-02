@@ -1,10 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
@@ -21,11 +21,6 @@ namespace Microsoft.Maui.Handlers
 		CancellationTokenSource? _cookieSyncLifetime;
 
 		protected override WebView2 CreatePlatformView() => new MauiWebView(this);
-
-		/// <inheritdoc/>
-		public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
-			// The wrapper is measured, but MAUI maps explicit dimensions onto the WebView2.
-			this.GetDesiredSizeFromHandler(widthConstraint, heightConstraint, PlatformView);
 
 		internal WebNavigationEvent CurrentNavigationEvent
 		{
@@ -79,7 +74,6 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(WebView2 platformView)
 		{
-			_cookieReconciler = null;
 			Disconnect(platformView);
 			base.DisconnectHandler(platformView);
 		}
@@ -161,11 +155,8 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapReload(IWebViewHandler handler, IWebView webView, object? arg)
 		{
-			var platformView = handler.PlatformView;
-			if (platformView is null || !platformView.IsValid())
-			{
-				return;
-			}
+			if (handler is WebViewHandler w)
+				w.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
 			if (handler.PlatformView is MauiWebView mauiWebView && mauiWebView.ReloadWithRequestHeaders())
 				return;
@@ -276,11 +267,6 @@ namespace Microsoft.Maui.Handlers
 					else
 						cookie.Value = httpCookie.Value;
 				}
-				(_cookieReconciler ??= new()).Sync(container, uri, nativeCookies, store, completeSnapshot);
-			}
-			finally
-			{
-				syncLock.Release();
 			}
 
 			await SyncPlatformCookies(url, ownsAttachment);

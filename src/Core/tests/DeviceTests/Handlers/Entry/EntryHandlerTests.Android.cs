@@ -1,4 +1,3 @@
-using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,7 +16,6 @@ using Xunit;
 using AColor = Android.Graphics.Color;
 using AEditText = Android.Widget.EditText;
 using ALinearLayout = Android.Widget.LinearLayout;
-using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 using AViewGroup = Android.Views.ViewGroup;
 using FocusSearchDirection = Android.Views.FocusSearchDirection;

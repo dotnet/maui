@@ -1,6 +1,5 @@
 ﻿#nullable enable
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using UIKit;
 
@@ -84,31 +83,7 @@ namespace Microsoft.Maui.ApplicationModel
 
 	class WindowStateManagerImplementation : IWindowStateManager
 	{
-		readonly Func<IEnumerable<UIWindowScene>> getApplicationWindowScenes;
 		Func<UIViewController?>? getCurrentController;
-
-		internal WindowStateManagerImplementation()
-			: this(GetConnectedApplicationWindowScenes)
-		{
-		}
-
-		internal WindowStateManagerImplementation(Func<IEnumerable<UIWindowScene>> getApplicationWindowScenes) =>
-			this.getApplicationWindowScenes = getApplicationWindowScenes;
-
-		internal IEnumerable<UIWindowScene> GetApplicationWindowScenes() => getApplicationWindowScenes();
-
-		static IEnumerable<UIWindowScene> GetConnectedApplicationWindowScenes()
-		{
-			using var scenes = UIApplication.SharedApplication.ConnectedScenes;
-			if (scenes.Count == 0)
-				yield break;
-
-			foreach (var scene in scenes.ToArray())
-			{
-				if (scene is UIWindowScene windowScene && windowScene.Session.Role == UIWindowSceneSessionRole.Application)
-					yield return windowScene;
-			}
-		}
 
 		public void Init(Func<UIViewController?>? getCurrentUIViewController) =>
 			getCurrentController = getCurrentUIViewController;
@@ -157,7 +132,7 @@ namespace Microsoft.Maui.ApplicationModel
 			return window;
 		}
 
-		UIWindow? GetKeyWindow()
+		static UIWindow? GetKeyWindow()
 		{
 			// if we have scene support, use that
 			if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13))
@@ -172,7 +147,7 @@ namespace Microsoft.Maui.ApplicationModel
 			return UIApplication.SharedApplication.KeyWindow;
 		}
 
-		UIWindow[]? GetWindows()
+		static UIWindow[]? GetWindows()
 		{
 			// if we have scene support, use that
 			if (OperatingSystem.IsIOSVersionAtLeast(13) || OperatingSystem.IsMacCatalystVersionAtLeast(13))

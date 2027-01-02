@@ -160,11 +160,7 @@ namespace Microsoft.Maui.Storage
 	{
 		static readonly string AppPreferencesPath = Path.Combine(FileSystem.AppDataDirectory, "..", "Settings", "preferences.dat");
 
-		// Serializes file access within the process; concurrent saves to the same file would otherwise fail.
-		static readonly object FileLock = new();
-
 		readonly PreferencesDictionary _preferences = new();
-		readonly string _preferencesPath;
 
 		// Save() rewrites the whole file, so calls that don't change anything skip it. A call may only
 		// skip when no other change is in flight and the last change reached the disk, so a skipped
@@ -174,14 +170,7 @@ namespace Microsoft.Maui.Storage
 		long _savedVersion;
 
 		public UnpackagedPreferencesImplementation()
-			: this(AppPreferencesPath)
 		{
-		}
-
-		internal UnpackagedPreferencesImplementation(string preferencesPath)
-		{
-			_preferencesPath = preferencesPath ?? throw new ArgumentNullException(nameof(preferencesPath));
-
 			Load();
 
 			_preferences.GetOrAdd(string.Empty, _ => new ShareNameDictionary());
@@ -322,28 +311,25 @@ namespace Microsoft.Maui.Storage
 
 		void Load()
 		{
-			lock (FileLock)
+			if (!File.Exists(AppPreferencesPath))
+				return;
+
+			try
 			{
-				if (!File.Exists(_preferencesPath))
-					return;
+				using var stream = File.OpenRead(AppPreferencesPath);
 
-				try
+				PreferencesDictionary readPreferences = JsonSerializer.Deserialize(stream, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
+
+				if (readPreferences != null)
 				{
-					using var stream = File.OpenRead(_preferencesPath);
-
-					PreferencesDictionary readPreferences = JsonSerializer.Deserialize(stream, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
-
-					if (readPreferences != null)
-					{
-						_preferences.Clear();
-						foreach (var pair in readPreferences)
-							_preferences.TryAdd(pair.Key, pair.Value);
-					}
+					_preferences.Clear();
+					foreach (var pair in readPreferences)
+						_preferences.TryAdd(pair.Key, pair.Value);
 				}
-				catch (JsonException)
-				{
-					// if deserialization fails proceed with empty settings
-				}
+			}
+			catch (JsonException)
+			{
+				// if deserialization fails proceed with empty settings
 			}
 		}
 

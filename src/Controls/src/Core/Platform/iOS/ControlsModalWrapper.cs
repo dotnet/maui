@@ -5,9 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using Foundation;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using Microsoft.Maui.Graphics;
-#if IOS
-using ObjCRuntime;
-#endif
 using UIKit;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -90,7 +87,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		[Export("presentationControllerDidDismiss:")]
 		[Microsoft.Maui.Controls.Internals.Preserve(Conditional = true)]
-		public void DidDismiss(UIPresentationController presentationController)
+		public void DidDismiss(UIPresentationController _)
 		{
 			if (_modal?.VirtualView is Page page && page.Window is Window window)
 				window.ModalNavigationManager.OnPlatformModalDismissedAsync(page, isBottomSheet: _bottomSheet is not null).FireAndForget(page.Handler);
@@ -217,26 +214,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public override UIViewController ChildViewControllerForStatusBarStyle()
 		{
-			var children = ChildViewControllers;
-			return children is { Length: > 0 } ? children[children.Length - 1] : base.ChildViewControllerForStatusBarStyle()!;
-		}
-
-		internal void DetachModal()
-		{
-			if (_modal?.VirtualView is Page modalPage)
-			{
-				modalPage.PropertyChanged -= OnModalPagePropertyChanged;
-			}
-
-			if (_modal?.ViewController is UIViewController controller && controller.ParentViewController == this)
-			{
-				controller.WillMoveToParentViewController(null);
-				controller.ViewIfLoaded?.RemoveFromSuperview();
-				controller.RemoveFromParentViewController();
-			}
-
-			_modal = null;
-			IsModalDetached = true;
+			return ChildViewControllers.Last();
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The modal page PropertyChanged subscription is removed in Dispose before the modal handler is released.")]
@@ -248,7 +226,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateBackgroundColor()
 		{
-			if (_isDisposed || _modal is null)
+			if (_isDisposed)
 				return;
 
 			if (ModalPresentationStyle == UIKit.UIModalPresentationStyle.FullScreen)

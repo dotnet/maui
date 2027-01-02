@@ -1,7 +1,6 @@
 using System.CodeDom.Compiler;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using Microsoft.CodeAnalysis.CSharp;
 
 using static Microsoft.Maui.Controls.BindingSourceGen.UnsafeAccessorsMethodName;
 
@@ -488,7 +487,7 @@ public static class BindingCodeWriter
 			}
 			else if (binding.SetterOptions.IsWritable)
 			{
-				AppendSetterLambda(binding, setterPathLength);
+				AppendSetterLambda(binding);
 			}
 			else if (binding.HasReadOnlySetterMarker)
 			{
@@ -506,6 +505,7 @@ public static class BindingCodeWriter
 
 			Unindent();
 			Unindent();
+
 			AppendLine('}');
 			AppendBlankLine();
 

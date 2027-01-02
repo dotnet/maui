@@ -16,8 +16,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void OnScrollStateChanged(RecyclerView recyclerView, int state)
 		{
-			(recyclerView as MauiCarouselRecyclerView)?.OnCarouselScrollStateChanged(state);
-
 			base.OnScrollStateChanged(recyclerView, state);
 
 			if (_carouselView.IsSwipeEnabled)

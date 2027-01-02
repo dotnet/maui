@@ -30,8 +30,6 @@ namespace Microsoft.Maui.Graphics.Text
 		{
 			_writer = new StringWriter();
 			_runs.Clear();
-			_inContent = false;
-			_contentEncoded = false;
 
 			using (_reader = XmlReader.Create(reader))
 			{
@@ -66,7 +64,7 @@ namespace Microsoft.Maui.Graphics.Text
 			var textLength = text.Length;
 			_runs.Optimize(textLength);
 
-			return new AttributedText(text, _runs.ToArray(), true);
+			return new AttributedText(text, _runs, true);
 		}
 
 		protected void ElementStarted()
@@ -75,7 +73,7 @@ namespace Microsoft.Maui.Graphics.Text
 
 			if (XmlNames.Content.Equals(elementName, StringComparison.Ordinal))
 			{
-				_inContent = !_reader.IsEmptyElement;
+				_inContent = true;
 				_contentEncoded = ReadBool(XmlNames.Encoded);
 			}
 			else if (XmlNames.Run.Equals(elementName, StringComparison.Ordinal))

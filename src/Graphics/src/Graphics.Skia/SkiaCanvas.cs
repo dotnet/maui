@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Graphics.Skia
 	/// <remarks>
 	/// SkiaCanvas provides a implementation of the standard canvas drawing operations using the SkiaSharp graphics library.
 	/// </remarks>
-	public class SkiaCanvas : AbstractCanvas<SkiaCanvasState>, IBlurrableCanvas, INativeAffineTransformCanvas
+	public class SkiaCanvas : AbstractCanvas<SkiaCanvasState>, IBlurrableCanvas
 	{
 		private readonly SkiaCanvasStateService _stateService;
 
@@ -45,8 +45,6 @@ namespace Microsoft.Maui.Graphics.Skia
 		/// Gets the display scale factor used by the canvas.
 		/// </summary>
 		public override float DisplayScale => _displayScale;
-
-		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
 
 		/// <summary>
 		/// Gets or sets the underlying SkiaSharp canvas.
@@ -291,7 +289,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor();
+					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
 					stops[i] = vStops[i].Offset;
 				}
 
@@ -321,7 +319,7 @@ namespace Microsoft.Maui.Graphics.Skia
 
 				for (var i = 0; i < vStops.Length; i++)
 				{
-					colors[i] = vStops[i].Color.ToColor();
+					colors[i] = vStops[i].Color.ToColor(CurrentState.Alpha);
 					stops[i] = vStops[i].Offset;
 				}
 
@@ -685,7 +683,6 @@ namespace Microsoft.Maui.Graphics.Skia
 			if (string.IsNullOrEmpty(value))
 				return;
 
-			CurrentState.FontPaint.Color = (CurrentState.FontColor ?? Colors.Black).AsSKColorMultiplyAlpha(CurrentState.Alpha);
 			if (horizAlignment == HorizontalAlignment.Left)
 			{
 				_canvas.DrawText(value, x, y, SKTextAlign.Left, CurrentState.FontFont, CurrentState.FontPaint);
@@ -722,7 +719,6 @@ namespace Microsoft.Maui.Graphics.Skia
 
 			var rect = new RectF(x, y, width, height);
 
-			CurrentState.FontPaint.Color = (CurrentState.FontColor ?? Colors.Black).AsSKColorMultiplyAlpha(CurrentState.Alpha);
 			var attributes = new StandardTextAttributes()
 			{
 				FontSize = CurrentState.FontFont.Size,
@@ -834,16 +830,15 @@ namespace Microsoft.Maui.Graphics.Skia
 
 		protected override void PlatformConcatenateTransform(Matrix3x2 transform)
 		{
-			// Convert the logical transform to raster coordinates before post-concatenating it.
-			var (scaleX, scaleY) = DisplayTransformScale;
-			if (scaleX != scaleY)
-			{
-				transform.M12 *= scaleY / scaleX;
-				transform.M21 *= scaleX / scaleY;
-			}
-			transform.M31 *= scaleX;
-			transform.M32 *= scaleY;
-			_canvas.SetMatrix(SKMatrix44.Concat(_canvas.TotalMatrix44, new SKMatrix44(transform.AsMatrix())));
+			var matrix = new SKMatrix();
+
+			var values = new float[6];
+			_canvas.TotalMatrix.GetValues(values);
+			matrix.Values = values;
+
+			// todo: implement me
+			//matrix.PostConcat (transform.AsMatrix ());
+			//canvas.Matrix = matrix;
 		}
 
 		public override void SaveState()

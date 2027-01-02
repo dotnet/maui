@@ -8,13 +8,8 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapContent(IRadioButtonHandler handler, RadioButton radioButton)
 		{
-			if (!radioButton.HasResolvedControlTemplate())
-			{
-				if (!TemplateUtilities.DisconnectRemovedViewsEnabled)
-					radioButton.ControlTemplate = DefaultTemplate;
-				else if (radioButton.UpdateFallbackControlTemplate(null) is { } template)
-					TemplateUtilities.ApplyControlTemplate(radioButton, template, null, null);
-			}
+			if (radioButton.ResolveControlTemplate() == null)
+				radioButton.ControlTemplate = DefaultTemplate;
 
 			RadioButtonHandler.MapContent(handler, radioButton);
 		}

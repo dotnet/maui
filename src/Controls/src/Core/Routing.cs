@@ -71,14 +71,6 @@ namespace Microsoft.Maui.Controls
 		// If the users pushes pages without using routes we want these page keys tracked
 		internal static void RegisterImplicitPageRoutes(Shell shell)
 		{
-			foreach (var page in GetPushedPages(shell))
-			{
-				RegisterImplicitPageRoute(page);
-			}
-		}
-
-		internal static IEnumerable<Page> GetPushedPages(Shell shell)
-		{
 			foreach (var item in shell.Items)
 			{
 				foreach (var section in item.Items)
@@ -86,19 +78,19 @@ namespace Microsoft.Maui.Controls
 					var navigationStackCount = section.Navigation.NavigationStack.Count;
 					for (int i = 1; i < navigationStackCount; i++)
 					{
-						yield return section.Navigation.NavigationStack[i];
+						RegisterImplicitPageRoute(section.Navigation.NavigationStack[i]);
 					}
 					var navigationModalStackCount = section.Navigation.ModalStack.Count;
 					for (int i = 0; i < navigationModalStackCount; i++)
 					{
 						var page = section.Navigation.ModalStack[i];
-						yield return page;
+						RegisterImplicitPageRoute(page);
 
 						if (page is INavigationPageController np)
 						{
 							foreach (var npPages in np.Pages)
 							{
-								yield return npPages;
+								RegisterImplicitPageRoute(npPages);
 							}
 						}
 					}

@@ -8,9 +8,6 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly StackLayout _stackLayout;
 
-		internal StackLayout Stack => _stackLayout;
-		internal bool LastArrangedUsesStandardSlots { get; private set; }
-
 		public StackLayoutManager(StackLayout stackLayout)
 		{
 			_stackLayout = stackLayout;
@@ -37,10 +34,7 @@ namespace Microsoft.Maui.Controls
 
 		public Size ArrangeChildren(Rect bounds)
 		{
-			var manager = SelectLayoutManager();
-			var result = manager.ArrangeChildren(bounds);
-			LastArrangedUsesStandardSlots = manager is VerticalStackLayoutManager or HorizontalStackLayoutManager;
-			return result;
+			return SelectLayoutManager().ArrangeChildren(bounds);
 		}
 
 		public Size Measure(double widthConstraint, double heightConstraint)

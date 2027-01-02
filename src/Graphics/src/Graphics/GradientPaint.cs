@@ -194,7 +194,7 @@ namespace Microsoft.Maui.Graphics
 				return stops[0].Color;
 			}
 
-			var before = float.MinValue;
+			var before = float.MaxValue;
 			var beforeIndex = -1;
 			var after = float.MaxValue;
 			var afterIndex = -1;
@@ -210,8 +210,8 @@ namespace Microsoft.Maui.Graphics
 
 				if (currentOffset < offset)
 				{
-					// The last stop at a shared offset is on the right side of the transition.
-					if (currentOffset > before || (currentOffset == before && beforeIndex != -1))
+					var dx = offset - currentOffset;
+					if (dx < before)
 					{
 						before = currentOffset;
 						beforeIndex = i;
@@ -219,7 +219,8 @@ namespace Microsoft.Maui.Graphics
 				}
 				else if (currentOffset > offset)
 				{
-					if (currentOffset < after)
+					var dx = currentOffset - offset;
+					if (dx < after)
 					{
 						after = currentOffset;
 						afterIndex = i;
@@ -243,13 +244,10 @@ namespace Microsoft.Maui.Graphics
 
 		public Color BlendStartAndEndColors()
 		{
-			if (_gradientStops == null || _gradientStops.Length == 0)
+			if (_gradientStops == null || _gradientStops.Length < 2)
 			{
 				return Colors.White;
 			}
-
-			if (_gradientStops.Length == 1)
-				return _gradientStops[0]?.Color ?? Colors.White;
 
 			return BlendStartAndEndColors(StartColor, EndColor, .5f);
 		}

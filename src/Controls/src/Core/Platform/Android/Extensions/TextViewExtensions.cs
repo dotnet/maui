@@ -4,7 +4,6 @@ using Android.Text;
 using Android.Widget;
 using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.Controls.Internals;
-using PaintFlags = Android.Graphics.PaintFlags;
 
 namespace Microsoft.Maui.Controls.Platform
 {

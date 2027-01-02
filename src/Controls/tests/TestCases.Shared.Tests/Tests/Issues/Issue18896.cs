@@ -20,8 +20,8 @@ public class Issue18896 : _IssuesUITest
 	{
 		App.WaitForElement("WaitForStubControl");
 
-		ScrollDownListView();
-#if ANDROID || WINDOWS
+		App.ScrollDown(ListView);
+#if ANDROID
 		App.ScrollUp(ListView, ScrollStrategy.Gesture, 0.9);
 #else
 		App.ScrollUp(ListView);
@@ -30,14 +30,5 @@ public class Issue18896 : _IssuesUITest
 		// additional time for images to load and scrollbar to disappear.
 		// Use retryTimeout to adaptively wait for the UI to stabilize.
 		VerifyScreenshot(retryTimeout: TimeSpan.FromSeconds(5));
-	}
-
-	void ScrollDownListView()
-	{
-#if WINDOWS
-		App.ScrollDown(ListView, ScrollStrategy.Gesture);
-#else
-		App.ScrollDown(ListView);
-#endif
 	}
 }

@@ -3,8 +3,6 @@ using System;
 using Android.Content;
 using Android.Views;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
-using Microsoft.Maui.Primitives;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -43,8 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ClickOn() => CallOnClick();
 
-		internal (AView Container, AView Platform) NativeContent =>
-			(Content?.ContainerView, Content?.PlatformView);
+		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
 
 		internal Func<Size?> RetrieveStaticSize
 		{
@@ -52,15 +49,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
 		}
 
-		internal (AView Container, AView Platform) RealizeContent(View view, ItemsView itemsView, IElementHandler expectedOwner = null)
+		internal void RealizeContent(View view, ItemsView itemsView)
 		{
-			var handler = CreateHandler(view, itemsView);
-			if (expectedOwner is not null && !ReferenceEquals(itemsView.Handler, expectedOwner))
-				return default;
-
-			Content = handler;
-			var nativeContent = NativeContent;
-			var platformView = nativeContent.Container ?? nativeContent.Platform;
+			Content = CreateHandler(view, itemsView);
+			var platformView = PlatformView;
 
 			//make sure we don't belong to a previous Holder
 			platformView.RemoveFromParent();
@@ -72,37 +64,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal void Recycle(View realizedView = null, (AView Container, AView Platform) nativeContent = default)
+		internal void Recycle()
 		{
 			if (View is VisualElement visualElement)
 			{
 				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
 			}
 
-			var attachedView = nativeContent.Container ?? nativeContent.Platform ?? Content?.ContainerView ?? Content?.PlatformView;
+			var platformView = PlatformView;
 
-			// Disconnecting a wrapped handler can replace the wrapper with its underlying view.
-			if (attachedView?.Parent == this)
-				RemoveView(attachedView);
-			if (!ReferenceEquals(nativeContent.Platform, attachedView) && nativeContent.Platform?.Parent == this)
-				RemoveView(nativeContent.Platform);
+			if (platformView != null)
+			{
+				RemoveView(platformView);
+			}
 
 			Content = null;
 			_pixelSize = null;
 			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
-		}
-
-		internal void SetMeasureInvalidationSubscription(bool subscribe, View realizedView = null)
-		{
-			if ((realizedView ?? View) is not VisualElement visualElement)
-				return;
-
-			if (subscribe)
-				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
-			else
-				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
@@ -214,22 +194,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// If the platform childs measure has been invalidated, it's going to still want to
 				// participate in the measure lifecycle in order to update its internal
 				// book keeping.
-				int cachedPixelWidth = (int)_pixelSize.Value.Width;
-				int cachedPixelHeight = (int)_pixelSize.Value.Height;
-				var cachedWidth = this.FromPixels(cachedPixelWidth);
-				var gridMeasureWidth = cachedPixelWidth > 0 ? ConstrainGridMeasureWidth(View, cachedWidth) : cachedWidth;
-				if (gridMeasureWidth != cachedWidth)
-				{
-					View.Measure(gridMeasureWidth, this.FromPixels(cachedPixelHeight));
-				}
-				else
-				{
-					_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
-						MeasureSpec.MakeMeasureSpec(cachedPixelWidth, MeasureSpecMode.Exactly),
-						MeasureSpec.MakeMeasureSpec(cachedPixelHeight, MeasureSpecMode.Exactly));
-				}
+				_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
+						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Width, MeasureSpecMode.Exactly),
+						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Height, MeasureSpecMode.Exactly)
+					);
 
-				SetMeasuredDimension(cachedPixelWidth, cachedPixelHeight);
+				SetMeasuredDimension((int)_pixelSize.Value.Width, (int)_pixelSize.Value.Height);
 				return;
 			}
 
@@ -241,7 +211,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				? double.PositiveInfinity
 				: this.FromPixels(pixelHeight);
 
-			var measure = View.Measure(pixelWidth > 0 ? ConstrainGridMeasureWidth(View, width) : width, height);
+			var measure = View.Measure(width, height);
 
 			if (pixelWidth == 0)
 			{
@@ -265,7 +235,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (this.IsAlive())
 			{
-				this.RequestLayoutIfNeeded();
+				PlatformInterop.RequestLayoutIfNeeded(this);
 			}
 			else if (sender is VisualElement ve)
 			{

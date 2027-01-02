@@ -100,9 +100,6 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
-				if (_currentState.StrokeSize != size && _currentState.StrokeDashPattern != null)
-					_strokeDashPatternDirty = true;
-
 				_currentState.StrokeSize = size;
 				PlatformStrokeSize = size;
 			}
@@ -128,11 +125,9 @@ namespace Microsoft.Maui.Graphics
 		{
 			set
 			{
-				if (_currentState.StrokeDashOffset != value)
-				{
-					_currentState.StrokeDashOffset = value;
-					_strokeDashPatternDirty = true;
-				}
+				var dashOffset = value;
+
+				_currentState.StrokeDashOffset = dashOffset;
 			}
 		}
 

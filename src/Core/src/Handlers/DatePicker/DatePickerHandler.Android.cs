@@ -182,11 +182,6 @@ namespace Microsoft.Maui.Handlers
 
 		void ShowPickerDialog(DateTime? date)
 		{
-			if (_dialog is { IsShowing: true })
-			{
-				return;
-			}
-
 			var year = date?.Year ?? DateTime.Today.Year;
 			var month = (date?.Month ?? DateTime.Today.Month) - 1;
 			var day = date?.Day ?? DateTime.Today.Day;
@@ -204,40 +199,27 @@ namespace Microsoft.Maui.Handlers
 			}
 			else
 			{
-				var dialog = _dialog;
 				EventHandler? setDateLater = null;
-				setDateLater = (sender, e) =>
-				{
-					dialog.ShowEvent -= setDateLater;
-					if (ReferenceEquals(_dialog, dialog) && dialog.IsShowing)
-					{
-						dialog.UpdateDate(year, month, day);
-					}
-				};
-				dialog.ShowEvent += setDateLater;
+				setDateLater = (sender, e) => { _dialog!.UpdateDate(year, month, day); _dialog.ShowEvent -= setDateLater; };
+				_dialog.ShowEvent += setDateLater;
 			}
 
-			_dialog.Window.InheritSecureFlag(Context);
 			_dialog.Show();
 		}
 
 		void HidePickerDialog()
 		{
-			_dialog?.Dismiss();
-
-			if (((IElementHandler)this).VirtualView is IDatePicker datePicker)
+			if (_dialog != null)
 			{
-				datePicker.IsOpen = false;
+				_dialog.Hide();
 			}
+
+			VirtualView.IsOpen = false;
 		}
 
 		void OnDialogDismiss(object? sender, EventArgs e)
 		{
-			if (_dialog is { IsShowing: false } dialog && ReferenceEquals(sender, dialog)
-				&& ((IElementHandler)this).VirtualView is IDatePicker datePicker)
-			{
-				datePicker.IsOpen = false;
-			}
+			HidePickerDialog();
 		}
 
 		void OnMainDisplayInfoChanged(object? sender, DisplayInfoChangedEventArgs e)

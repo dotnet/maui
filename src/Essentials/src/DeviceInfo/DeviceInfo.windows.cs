@@ -71,7 +71,6 @@ namespace Microsoft.Maui.Devices
 						break;
 					case "Windows.Universal":
 					case "Windows.Desktop":
-					case "Windows.Server":
 						currentIdiom = GetIsInTabletMode()
 							? DeviceIdiom.Tablet
 							: DeviceIdiom.Desktop;

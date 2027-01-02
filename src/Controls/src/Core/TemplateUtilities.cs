@@ -2,41 +2,23 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	internal static class TemplateUtilities
 	{
-#if PLATFORM
-		static readonly ConditionalWeakTable<Element, PendingUnload> s_pendingUnloads = new();
-#endif
-
-		internal const string DisconnectRemovedViewsSwitch = RuntimeFeature.DisconnectRemovedViewsSwitch;
-
-		internal static bool DisconnectRemovedViewsEnabled =>
-			RuntimeFeature.DisconnectRemovedViewsEnabled;
-
-		internal static bool HasControlTemplate(IControlTemplated controlTemplated) =>
-#if ANDROID || IOS || MACCATALYST
-			controlTemplated is RadioButton { HasFallbackControlTemplate: true } ||
-#endif
-			controlTemplated?.ControlTemplate is not null;
-
-		public static async Task<Element> FindTemplatedParentAsync(Element element, CancellationToken cancellationToken = default)
+		public static async Task<Element> FindTemplatedParentAsync(Element element)
 		{
 			if (element.RealParent is Application)
 				return null;
 
 			var skipCount = 0;
-			element = await GetRealParentAsync(element, cancellationToken);
-			while (!cancellationToken.IsCancellationRequested && !Application.IsApplicationOrNull(element))
+			element = await GetRealParentAsync(element);
+			while (!Application.IsApplicationOrNull(element))
 			{
 				var controlTemplated = element as IControlTemplated;
-				if (HasControlTemplate(controlTemplated))
+				if (controlTemplated?.ControlTemplate != null)
 				{
 					if (skipCount == 0)
 						return element;
@@ -44,7 +26,7 @@ namespace Microsoft.Maui.Controls
 				}
 				if (element is ContentPresenter)
 					skipCount++;
-				element = await GetRealParentAsync(element, cancellationToken);
+				element = await GetRealParentAsync(element);
 			}
 
 			return null;
@@ -92,26 +74,16 @@ namespace Microsoft.Maui.Controls
 			if (parent != null)
 				return Task.FromResult(parent);
 
-			return WaitForParentAsync(element, cancellationToken);
-		}
-
-		static async Task<Element> WaitForParentAsync(Element element, CancellationToken cancellationToken)
-		{
 			var tcs = new TaskCompletionSource<Element>();
 			EventHandler handler = null;
 			handler = (sender, args) =>
 			{
-				element.ParentSet -= handler;
 				tcs.TrySetResult(element.RealParent);
+				element.ParentSet -= handler;
 			};
 			element.ParentSet += handler;
 
-			using var registration = cancellationToken.Register(() =>
-			{
-				element.ParentSet -= handler;
-				tcs.TrySetResult(null);
-			});
-			return await tcs.Task;
+			return tcs.Task;
 		}
 
 		public static void OnContentChanged(BindableObject bindable, object oldValue, object newValue)
@@ -120,8 +92,17 @@ namespace Microsoft.Maui.Controls
 			var newElement = (Element)newValue;
 			if (self.ControlTemplate == null)
 			{
-				var oldContent = oldValue as Element;
-				bool ownedOldContent = oldContent?.RealParent == bindable;
+				// Preserve the SwipeItems in logical tree during content changes
+				if (bindable is SwipeView swipeView)
+				{
+					// Remove all children except SwipeItems
+					for (int i = self.InternalChildren.Count - 1; i >= 0; i--)
+					{
+						var child = self.InternalChildren[i];
+						bool isSwipeItems = child == swipeView.RightItems ||
+										   child == swipeView.LeftItems ||
+										   child == swipeView.TopItems ||
+										   child == swipeView.BottomItems;
 
 						if (!isSwipeItems)
 							self.RemoveAt(i);
@@ -147,9 +128,6 @@ namespace Microsoft.Maui.Controls
 
 				if (newValue != null)
 					self.AddLogicalChild(newElement);
-
-				if (ownedOldContent)
-					DisconnectRemovedView(oldContent);
 			}
 			else
 			{
@@ -158,44 +136,6 @@ namespace Microsoft.Maui.Controls
 					BindableObject.SetInheritedBindingContext(newElement, bindable.BindingContext);
 				}
 			}
-
-			DisconnectPreservedContent(bindable, oldValue);
-		}
-
-		static readonly ConditionalWeakTable<BindableObject, View> s_preservedContent = new();
-
-		internal static void PreserveRemovedContent(Element owner, View content)
-		{
-			if (content.RealParent is null && content.Handler is not null)
-			{
-				if (!s_preservedContent.Remove(owner))
-					owner.HandlerChanging += OnPreservedContentOwnerHandlerChanging;
-
-				s_preservedContent.Add(owner, content);
-			}
-		}
-
-		internal static void DisconnectPreservedContent(BindableObject owner, object oldValue)
-		{
-			if (owner is Element element && oldValue is View oldContent && s_preservedContent.TryGetValue(owner, out var preserved)
-				&& ReferenceEquals(oldContent, preserved))
-			{
-				ReleasePreservedContent(element, preserved);
-			}
-		}
-
-		static void OnPreservedContentOwnerHandlerChanging(object sender, HandlerChangingEventArgs args)
-		{
-			// Preserved content is outside the visual tree and won't be reached by its teardown.
-			if (args.NewHandler is null && sender is Element owner && s_preservedContent.TryGetValue(owner, out var content))
-				ReleasePreservedContent(owner, content);
-		}
-
-		static void ReleasePreservedContent(Element owner, View content)
-		{
-			s_preservedContent.Remove(owner);
-			owner.HandlerChanging -= OnPreservedContentOwnerHandlerChanging;
-			DisconnectRemovedView(content);
 		}
 
 		public static void OnControlTemplateChanged(BindableObject bindable, object oldValue, object newValue)
@@ -204,7 +144,7 @@ namespace Microsoft.Maui.Controls
 
 			// First make sure any old ContentPresenters are no longer bound up. This MUST be
 			// done before we attempt to make the new template.
-			if (oldValue != null || self.TemplateRoot is not null)
+			if (oldValue != null)
 			{
 				var queue = new Queue<Element>(16);
 				queue.Enqueue((Element)self);
@@ -226,7 +166,7 @@ namespace Microsoft.Maui.Controls
 						var presenter = child as ContentPresenter;
 						if (presenter != null)
 							presenter.Clear();
-						else if (!HasControlTemplate(controlTemplated))
+						else if (controlTemplated == null || controlTemplated.ControlTemplate == null)
 							queue.Enqueue(child);
 					}
 				}
@@ -251,76 +191,23 @@ namespace Microsoft.Maui.Controls
 			}
 
 			ControlTemplate template = self.ControlTemplate;
-#if ANDROID || IOS || MACCATALYST
-			if (self is RadioButton templatedRadioButton)
-				template = templatedRadioButton.UpdateFallbackControlTemplate(template);
-#endif
 			if (template == null)
 			{
-				if (DisconnectRemovedViewsEnabled && bindable is IContentView contentView)
-				{
-					if (bindable is RadioButton radioButton)
-						radioButton.ClearCachedTemplateRoot();
-
-					var content = GetDirectContent(bindable);
-					if (content is { RealParent: null })
-						self.AddLogicalChild(content);
-
-					if (contentView.Handler is { } handler
-						&& (bindable is ContentView or ContentPage || handler is IContentViewHandler
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-							|| (bindable is RadioButton && handler is IRadioButtonHandler)
-#endif
-						))
-						handler.UpdateValue(nameof(IContentView.Content));
-				}
+				// do nothing for now
 			}
 			else
 			{
-				ApplyControlTemplate(self, template, (ControlTemplate)oldValue, (ControlTemplate)newValue);
-			}
-		}
-
-		static View GetDirectContent(BindableObject owner) => owner switch
-		{
-			ContentView view => view.Content,
-			ContentPage page => page.Content,
-			_ => null
-		};
-
-		internal static void ApplyControlTemplate(IControlTemplated self, ControlTemplate template, ControlTemplate oldValue, ControlTemplate newValue)
-		{
-			var content = template.CreateContent() as View;
-			if (content == null)
-			{
-				throw new NotSupportedException("ControlTemplate must return a type derived from View.");
-			}
-
-			self.AddLogicalChild(content);
-			self.OnControlTemplateChanged(oldValue, newValue);
-			self.TemplateRoot = content;
-			self.OnApplyTemplate();
-		}
-
-		static void RemoveContentChildren(IControlTemplated self, SwipeView swipeView = null)
-		{
-			for (int childIndex = self.InternalChildren.Count - 1; childIndex >= 0;)
-			{
-				var child = self.InternalChildren[childIndex];
-
-				// Keep attached flyouts parented so their items inherit the owner's binding context.
-				if (child is FlyoutBase ||
-					(swipeView is not null &&
-					 (child == swipeView.RightItems || child == swipeView.LeftItems ||
-					  child == swipeView.TopItems || child == swipeView.BottomItems)))
+				var content = template.CreateContent() as View;
+				if (content == null)
 				{
-					childIndex--;
-					continue;
+					throw new NotSupportedException("ControlTemplate must return a type derived from View.");
 				}
 
-				self.RemoveAt(childIndex);
-				// ChildRemoved handlers can change the logical children synchronously.
-				childIndex = self.InternalChildren.Count - 1;
+				self.AddLogicalChild(content);
+				var controlTemplated = (IControlTemplated)bindable;
+				controlTemplated.OnControlTemplateChanged((ControlTemplate)oldValue, (ControlTemplate)newValue);
+				controlTemplated.TemplateRoot = content;
+				controlTemplated.OnApplyTemplate();
 			}
 		}
 
@@ -332,108 +219,7 @@ namespace Microsoft.Maui.Controls
 		internal static void OnChildRemoved(IControlTemplated controlTemplated, Element removedChild)
 		{
 			if (removedChild == controlTemplated.TemplateRoot)
-			{
 				controlTemplated.TemplateRoot = null;
-				DisconnectRemovedView(removedChild);
-			}
 		}
-
-		internal static void DisconnectRemovedView(Element element)
-		{
-			if (element is not IView view || view.Handler is not { } handler || element.RealParent is not null
-				|| !DisconnectRemovedViewsEnabled)
-				return;
-
-#if PLATFORM
-			if (s_pendingUnloads.TryGetValue(element, out _))
-				return;
-
-			// The logical removal happens before the native parent detaches the view,
-			// so wait for the platform unload to keep Handler available during Unloaded.
-			if (element.IsLoadedOnPlatform())
-			{
-				var pending = new PendingUnload(element, view, handler);
-				s_pendingUnloads.Add(element, pending);
-				pending.Subscribe();
-				return;
-			}
-#endif
-
-			view.DisconnectHandlers();
-		}
-
-#if PLATFORM
-		sealed class PendingUnload(Element element, IView view, IElementHandler handler)
-		{
-			IDisposable _subscription;
-			bool _active = true;
-
-			internal void Subscribe()
-			{
-				element.ParentSet += OnParentSet;
-				element.HandlerChanging += OnHandlerChanging;
-				var subscription = element.OnUnloaded(OnUnloaded);
-				if (_active)
-					_subscription = subscription;
-				else
-					subscription.Dispose();
-			}
-
-			static void OnParentSet(object sender, EventArgs args)
-			{
-				if (sender is Element { RealParent: not null } parented
-					&& s_pendingUnloads.TryGetValue(parented, out var pending))
-					pending.Cancel();
-			}
-
-			static void OnHandlerChanging(object sender, HandlerChangingEventArgs args)
-			{
-				if (sender is Element changing && s_pendingUnloads.TryGetValue(changing, out var pending))
-					pending.Cancel();
-			}
-
-			void OnUnloaded()
-			{
-#if IOS || MACCATALYST
-				if (handler.PlatformView is UIKit.UIView platformView)
-				{
-					// UIKit queues MAUI unload notifications for the root and its descendants.
-					platformView.BeginInvokeOnMainThread(CompleteUnload);
-					return;
-				}
-#endif
-				CompleteUnload();
-			}
-
-			void CompleteUnload()
-			{
-				if (!_active)
-					return;
-
-				Cancel();
-				if (element.RealParent is not null || element.Handler != handler)
-					return;
-
-#if IOS || MACCATALYST
-				if (element.IsLoadedOnPlatform())
-					return;
-#endif
-				view.DisconnectHandlers();
-			}
-
-			void Cancel()
-			{
-				if (!_active)
-					return;
-
-				_active = false;
-				s_pendingUnloads.Remove(element);
-				element.ParentSet -= OnParentSet;
-				element.HandlerChanging -= OnHandlerChanging;
-				_subscription?.Dispose();
-				_subscription = null;
-			}
-		}
-#endif
 	}
 }

@@ -50,7 +50,6 @@
 		public const string Switch = "Switch";
 		public const string TabbedPage = "TabbedPage";
 		public const string TextInput = "TextInput";
-		public const string TimePicker = "TimePicker";
 		public const string Toolbar = "Toolbar";
 		public const string TemplatedView = "TemplatedView";
 		public const string View = "View";

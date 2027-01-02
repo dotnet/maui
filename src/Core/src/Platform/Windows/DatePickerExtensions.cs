@@ -31,37 +31,14 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateDate(this CalendarDatePicker platformDatePicker, DateTime dateTime)
 		{
-			// A DatePicker represents a calendar day, independent of the source time zone.
-			var wallTime = DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified);
-			var offset = TimeZoneInfo.Local.GetUtcOffset(wallTime);
-			var utcTicks = wallTime.Ticks - offset.Ticks;
-
-			// Keep the wall time with a zero offset if the local offset would overflow.
-			if (utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
-				offset = TimeSpan.Zero;
-
-			platformDatePicker.Date = new DateTimeOffset(wallTime, offset);
+			platformDatePicker.Date = dateTime;
 		}
 
-		static DateTimeOffset ToDateTimeOffset(DateTime date, TimeZoneInfo timeZone)
-		{
-			var offset = date.Kind == DateTimeKind.Utc ? TimeSpan.Zero : timeZone.GetUtcOffset(date);
-
-			// Local midnight on the first day can precede the earliest representable UTC instant.
-			if (date.Ticks < offset.Ticks)
-				return DateTimeOffset.MinValue;
-
-			return new DateTimeOffset(date.Ticks, offset);
-		}
-
-		public static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker) =>
-			platformDatePicker.UpdateMinimumDate(datePicker, TimeZoneInfo.Local);
-
-		internal static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker, TimeZoneInfo timeZone)
+		public static void UpdateMinimumDate(this CalendarDatePicker platformDatePicker, IDatePicker datePicker)
 		{
 			if (datePicker?.MinimumDate is not null)
 			{
-				platformDatePicker.MinDate = ToDateTimeOffset(datePicker.MinimumDate.Value, timeZone);
+				platformDatePicker.MinDate = datePicker.MinimumDate.Value;
 			}
 			else
 			{

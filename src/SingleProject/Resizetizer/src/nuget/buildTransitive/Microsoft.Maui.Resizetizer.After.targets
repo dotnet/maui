@@ -19,10 +19,6 @@
 
     <UsingTask
         AssemblyFile="$(_ResizetizerTaskAssemblyName)"
-        TaskName="Microsoft.Maui.Resizetizer.FilterDuplicateMauiImagesTask" />
-
-    <UsingTask
-        AssemblyFile="$(_ResizetizerTaskAssemblyName)"
         TaskName="Microsoft.Maui.Resizetizer.DetectInvalidResourceOutputFilenamesTask" />
 
     <UsingTask
@@ -301,7 +297,7 @@
 
     <!-- Collect MAUI resources from referenced projects -->
     <Target Name="ResizetizeCollectItems"
-        Condition="'$(DisableResizetizer)' != 'true' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(DisableResizetizer)' != 'true'"
         BeforeTargets="$(ResizetizeCollectItemsBeforeTargets)"
         AfterTargets="$(ResizetizeCollectItemsAfterTargets)">
 
@@ -339,27 +335,9 @@
 
         <ItemGroup>
             <ImportedMauiItem Include="@(_ImportedMauiItem)" />
-            <_ImportedMauiImage
+            <MauiImage
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiImage'" />
-        </ItemGroup>
-
-        <!-- Apply the animated GIF default before comparing local and imported settings. -->
-        <ItemGroup>
-            <MauiImage Update="@(MauiImage)" Resize="False" Condition="'%(MauiImage.Extension)' == '.gif' and '%(MauiImage.Resize)' == ''" />
-            <_ImportedMauiImage Update="@(_ImportedMauiImage)" Resize="False" Condition="'%(_ImportedMauiImage.Extension)' == '.gif' and '%(_ImportedMauiImage.Resize)' == ''" />
-        </ItemGroup>
-
-        <!-- A NuGet buildTransitive image can already be present in the app. -->
-        <FilterDuplicateMauiImagesTask
-            ProjectFile="$(MSBuildProjectFullPath)"
-            ProjectImages="@(MauiImage)"
-            ImportedImages="@(_ImportedMauiImage)"
-            Condition="'@(_ImportedMauiImage)' != ''">
-            <Output TaskParameter="ImagesToImport" ItemName="MauiImage" />
-        </FilterDuplicateMauiImagesTask>
-
-        <ItemGroup>
             <MauiIcon
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiIcon'" />
@@ -372,6 +350,11 @@
             <MauiSplashScreen
                 Include="@(ImportedMauiItem)"
                 Condition="'%(ImportedMauiItem.ItemGroupName)' == 'MauiSplashScreen'" />
+        </ItemGroup>
+
+        <!-- Make sure animated gifs are not resized by default -->
+        <ItemGroup>
+            <MauiImage Update="@(MauiImage)" Resize="False" Condition="'%(MauiImage.Extension)' == '.gif' and '%(MauiImage.Resize)' == ''" />
         </ItemGroup>
 
         <!-- Map @(MauiIcon) to @(MauiImage IsAppIcon=true) -->
@@ -460,21 +443,6 @@
         BeforeTargets="ProcessMauiFonts"
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiAssets;ProcessMauiSplashScreens"
         Condition="'$(_ResizetizerIsCompatibleApp)' != 'True' And '$(ResizetizerPlatformType)' != ''" />
-
-    <Target Name="_CheckMauiFontOutputs"
-        BeforeTargets="ProcessMauiFonts"
-        Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
-        <ItemGroup>
-            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
-        </ItemGroup>
-        <!-- Batch by output name only. Reading FullPath in a transform preserves each source's case. -->
-        <Warning
-            Code="MAUI1004"
-            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And
-                ('@(_MauiFontForOutputCheck->'%(FullPath)'->Distinct()->Count())' &gt; '1' Or
-                 (!$([MSBuild]::IsOSPlatform('Windows')) And '@(_MauiFontForOutputCheck->'%(FullPath)'->DistinctWithCase()->Count())' &gt; '1'))"
-            Text="Different MauiFont sources map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck->DistinctWithCase(), ', '). Give these fonts distinct filenames." />
-    </Target>
 
     <Target Name="_PrepareExternalMauiImages"
         BeforeTargets="ResizetizeImages"
@@ -569,7 +537,7 @@
     </Target>
 
     <Target Name="_InvalidateMauiNativeAppleIconCache"
-        Condition="'$(_MauiNativeAppleIconActive)' == 'True' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(_MauiNativeAppleIconActive)' == 'True'"
         BeforeTargets="_BeforeCoreCompileImageAssets"
         DependsOnTargets="_CollectMauiNativeAppleIcon"
         Inputs="$(_MauiNativeAppleIconInputsFile)"
@@ -578,7 +546,7 @@
     </Target>
 
     <Target Name="_InvalidateRemovedMauiNativeAppleIconCache"
-        Condition="'$(_MauiNativeAppleIconActive)' != 'True' And Exists('$(_MauiNativeAppleIconInputsFile)') And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(_MauiNativeAppleIconActive)' != 'True' And Exists('$(_MauiNativeAppleIconInputsFile)')"
         BeforeTargets="_BeforeCoreCompileImageAssets"
         DependsOnTargets="_CollectMauiNativeAppleIcon">
         <Delete Files="$(_ACTool_PartialAppManifestCache);$(_ACTool_BundleResourceCache);$(_MauiNativeAppleIconInputsFile)" />
@@ -596,7 +564,7 @@
     </Target>
 
     <Target Name="ProcessMauiAssets"
-        Condition="'$(EnableMauiAssetProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(EnableMauiAssetProcessing)' == 'true'"
         DependsOnTargets="$(ProcessMauiAssetsDependsOnTargets)">
         <ItemGroup>
             <!--
@@ -616,8 +584,6 @@
         <GetMauiAssetPath
             ProjectDirectory="$(MSBuildProjectDirectory)"
             ItemMetadata="$(_MauiAssetItemMetadata)"
-            UseAppleBundleResourcePaths="$([System.String]::Equals('$(_ResizetizerIsiOSApp)', 'True'))"
-            AppleResourcePrefix="$(_ResourcePrefix)"
             Input="@(_MauiAssetWithLinkMetadata)">
             <Output ItemName="_MauiAssetItemWithMetadata" TaskParameter="Output" />
         </GetMauiAssetPath>
@@ -626,8 +592,6 @@
             <AndroidAsset Include="@(_MauiAssetItemWithMetadata)" />
         </ItemGroup>
         <ItemGroup Condition="'$(_ResizetizerIsiOSApp)' == 'True'">
-            <!-- raw assets must be bundled unchanged, so opt out of the PNG and property list optimizations -->
-            <_MauiAssetItemWithMetadata Optimize="false" Condition="'%(_MauiAssetItemWithMetadata.Optimize)' == ''" />
             <Content Include="@(_MauiAssetItemWithMetadata)" />
         </ItemGroup>
         <ItemGroup Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'">
@@ -645,7 +609,7 @@
         Condition="'$(EnableMauiAssetProcessing)' == 'true' And '$(ResizetizerAfterAssetProcessingTargets)' != ''" />
 
     <Target Name="ProcessMauiSplashScreens"
-        Condition="'$(EnableMauiSplashScreenProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(EnableMauiSplashScreenProcessing)' == 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_MauiSplashInputsFile);@(MauiSplashScreen)"
         Outputs="$(_MauiSplashOutputsFile)"
         DependsOnTargets="$(ProcessMauiSplashScreensDependsOnTargets)">
@@ -689,6 +653,11 @@
             ErrorMessage="$(_ResizetizerDefaultInvalidFilenamesErrorMessage)"
         />
 
+        <Warning
+            Condition="'$(_MauiHasSplashScreens)' == 'true' and '@(MauiSplashScreen->Count())' &gt; '1'"
+            Text="More than one 'MauiSplashScreen' is defined; only the first will be used."
+        />
+
         <!-- Android -->
         <GenerateSplashAndroidResources
             Condition="'$(_ResizetizerIsAndroidApp)' == 'True' and '$(_MauiHasSplashScreens)' == 'true'"
@@ -721,19 +690,6 @@
               Exclude="@(_MauiSplashScreenWithHashesInFilename)"
               Link="%(Filename)_%(InputsFileHash)%(Extension)" />
         </ItemGroup>
-        <PropertyGroup Condition="'@(MauiSplashScreen->Count())' &gt; '1'">
-            <_MauiSelectedSplashScreen Condition="'$(_ResizetizerIsAndroidApp)' == 'True' Or '$(_ResizetizerIsWindowsAppSdk)' == 'True'">$(_MauiFirstSplashScreenIdentity)</_MauiSelectedSplashScreen>
-            <_MauiAppleSplashScreenIdentities>@(_MauiSplashScreenWithHashesInFilename->'%(Identity)', '|')</_MauiAppleSplashScreenIdentities>
-            <_MauiSelectedSplashScreen Condition="'$(_MauiAppleSplashScreenIdentities)' != '' And ('$(_ResizetizerIsiOSSpecificApp)' == 'True' Or '$(_MauiShouldUseThemedAppleSplashScreen)' == 'true')">$(_MauiAppleSplashScreenIdentities.Split('|')[0])</_MauiSelectedSplashScreen>
-        </PropertyGroup>
-        <Warning
-            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' != ''"
-            Text="More than one 'MauiSplashScreen' is defined; only '$(_MauiSelectedSplashScreen)' will be used. Remove additional Include entries or use Update to change metadata on the existing item."
-        />
-        <Warning
-            Condition="'@(MauiSplashScreen->Count())' &gt; '1' And '$(_MauiSelectedSplashScreen)' == ''"
-            Text="More than one 'MauiSplashScreen' is defined. No splash screen will be generated for this target."
-        />
         <GenerateSplashStoryboard
             Condition="'$(_ResizetizerIsiOSSpecificApp)' == 'True' and '$(_MauiShouldGenerateSplashScreen)' == 'true' and '$(_MauiShouldUseThemedAppleSplashScreen)' != 'true'"
             IntermediateOutputPath="$(_MauiIntermediateSplashScreen)"
@@ -826,7 +782,7 @@
 
     </Target>
 
-    <Target Name="_ReadMauiSplashOutputs" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Target Name="_ReadMauiSplashOutputs">
         <ReadLinesFromFile File="$(_MauiSplashOutputsFile)" Condition="Exists ('$(_MauiSplashOutputsFile)')">
             <Output TaskParameter="Lines" ItemName="_MauiSplashOutputs" />
         </ReadLinesFromFile>
@@ -837,7 +793,7 @@
     </Target>
 
     <Target Name="ProcessMauiFonts"
-        Condition="'$(EnableMauiFontProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(EnableMauiFontProcessing)' == 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_MauiFontInputsFile);@(MauiFont)"
         Outputs="$(_MauiFontOutputsFile)"
         AfterTargets="$(ProcessMauiFontsAfterTargets)"
@@ -997,7 +953,7 @@
         </ItemGroup>
     </Target>
 
-    <Target Name="_ReadMauiFontOutputs" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Target Name="_ReadMauiFontOutputs">
         <ReadLinesFromFile File="$(_MauiFontOutputsFile)" Condition="Exists ('$(_MauiFontOutputsFile)')">
             <Output TaskParameter="Lines" ItemName="_MauiFontOutputs" />
         </ReadLinesFromFile>
@@ -1026,7 +982,7 @@
     </Target>
 
     <Target Name="ResizetizeImages"
-        Condition="'$(EnableMauiImageProcessing)' == 'true' And '$(DesignTimeBuild)' != 'true'"
+        Condition="'$(EnableMauiImageProcessing)' == 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);@(MauiImage)"
         Outputs="$(_ResizetizerOutputsFile)"
         AfterTargets="$(ResizetizeAfterTargets)"
@@ -1196,7 +1152,7 @@
             Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'" />
 
     <Target Name="MauiGeneratePackageAppxManifest"
-            Condition="('$(_ResizetizerIsWindowsAppSdk)' == 'True') And ('@(AppxManifest)@(_MauiAppxManifest)' !='') And '$(DesignTimeBuild)' != 'true'"
+            Condition="('$(_ResizetizerIsWindowsAppSdk)' == 'True') And ('@(AppxManifest)@(_MauiAppxManifest)' !='')"
             DependsOnTargets="$(MauiGeneratePackageAppxManifestDependsOnTargets)"
             Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);$(_MauiSplashInputsFile);@(AppxManifest);@(_MauiAppxManifest)"
             Outputs="$(_MauiManifestStampFile);$(_MauiIntermediateManifest)Package.appxmanifest">
@@ -1242,7 +1198,7 @@
             Condition="'$(_ResizetizerIsWindowsAppSdk)' == 'True'" />
 
     <Target Name="_MauiGetAssemblyAttributesFromAppxManifest"
-            Condition="('@(AppxManifest)@(_MauiAppxManifest)' !='') And '$(DesignTimeBuild)' != 'true'">
+            Condition="('@(AppxManifest)@(_MauiAppxManifest)' !='')">
 
         <PropertyGroup>
             <_MauiAppxManifestContents>$([System.IO.File]::ReadAllText('$(_MauiIntermediateManifest)Package.appxmanifest'))</_MauiAppxManifestContents>

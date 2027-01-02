@@ -1,4 +1,8 @@
-﻿namespace Maui.Controls.Sample.Issues;
+﻿#if WINDOWS
+using System.Runtime.InteropServices;
+#endif
+
+namespace Maui.Controls.Sample.Issues;
 
 [Issue(IssueTracker.Github, 30536, "[Windows] PointerGestureRecognizer behaves incorrectly when multiple windows are open", PlatformAffected.UWP)]
 public class Issue30536 : ContentPage
@@ -54,19 +58,10 @@ public class Issue30536 : ContentPage
 		};
 		minimizeSecondWindowButton.Clicked += (sender, e) =>
 		{
-#if WINDOWS
-			if (secondWindow?.Handler?.PlatformView is Microsoft.UI.Xaml.Window secondPlatformWindow &&
-				secondPlatformWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+			if (secondWindow != null)
 			{
-				presenter.Minimize();
-				if (presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
-				{
-					if (Window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window primaryPlatformWindow)
-						primaryPlatformWindow.Activate();
-					minimizeSecondWindowButton.Text = "Second window minimized";
-				}
+				MinimizeWindow(secondWindow);
 			}
-#endif
 		};
 
 		// Create pointer enter count label
@@ -127,14 +122,6 @@ public class Issue30536 : ContentPage
 	private void OnNewWindowButton_Clicked(object sender, EventArgs e)
 	{
 		secondWindow = new Window(new ContentPage());
-#if WINDOWS
-		// Keep the primary window's centered buttons reachable by physical mouse input.
-		secondWindow.X = Window.X;
-		secondWindow.Y = Window.Y;
-		secondWindow.Width = Math.Min(320, Window.Width / 3);
-		secondWindow.Height = 200;
-		minimizeSecondWindowButton.Text = "Minimize Second Window";
-#endif
 		Application.Current.OpenWindow(secondWindow);
 	}
 

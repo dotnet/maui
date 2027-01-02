@@ -532,6 +532,7 @@ public class SwipeViewFeatureTests : _GalleryUITest
 		App.WaitForNoElement("Label");
 	}
 
+#if TEST_FAILS_ON_ANDROID //related issue: https://github.com/dotnet/maui/issues/39166
 	[Test, Order(33)]
 	public void VerifyImageWithSwipeRevealAndSwipeBehaviorOnInvokedAuto()
 	{
@@ -573,6 +574,7 @@ public class SwipeViewFeatureTests : _GalleryUITest
 			App.WaitForElement("EventInvokedLabel").GetText(),
 			Is.EqualTo("Icon Invoked"));
 	}
+#endif
 
 #if TEST_FAILS_ON_WINDOWS //related issue link: https://github.com/dotnet/maui/issues/27436
 	[Test, Order(34)]

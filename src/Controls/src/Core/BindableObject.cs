@@ -181,8 +181,7 @@ namespace Microsoft.Maui.Controls
 				bpcontext.Values.Remove(SetterSpecificity.FromHandler);
 			}
 
-			var fallback = bpcontext.Values.GetClearedValue(specificity);
-			var newValue = CoerceValueForClear(property, fallback);
+			var newValue = bpcontext.Values.GetClearedValue(specificity);
 			var changed = !IsSameValue(property, original.Value, newValue);
 			var oldValue = original.Value;
 			if (changed)
@@ -212,7 +211,7 @@ namespace Microsoft.Maui.Controls
 
 			//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
 			if (property.CoerceValue != null)
-				property.CoerceValue(this, fallback);
+				property.CoerceValue(this, newValue);
 
 			OnBindablePropertySet(property, oldValue, newValue, changed, changed);
 		}
@@ -529,12 +528,6 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal object GetInheritedBindingContext()
-		{
-			var binding = GetContext(BindingContextProperty)?.Bindings.GetValue();
-			return binding is null ? _inheritedContext?.Target : binding.Context;
-		}
-
 		/// <summary>
 		/// Applies all the current bindings to <see cref="BindingContext" />.
 		/// </summary>
@@ -676,17 +669,6 @@ namespace Microsoft.Maui.Controls
 			return bpcontext != null && bpcontext.Bindings.Count > 0;
 		}
 
-		internal bool HasBindingsOtherThan(Func<BindableProperty, BindingBase, bool> isIgnored = null)
-		{
-			foreach (var context in _properties.Values)
-			{
-				if (context.Bindings.GetValue() is { } binding && isIgnored?.Invoke(context.Property, binding) != true)
-					return true;
-			}
-
-			return false;
-		}
-
 		/// <summary>
 		/// Forces the binding for the specified property to apply immediately.
 		/// This is used when one property depends on another and needs the dependent
@@ -706,35 +688,6 @@ namespace Microsoft.Maui.Controls
 			ApplyBinding(bpcontext, fromBindingContextChanged: false);
 		}
 
-		internal void RefreshBindingFromContext(BindableProperty property)
-		{
-			var context = GetContext(property);
-			if (property == BindingContextProperty ||
-				context?.Bindings.GetValue() is not { } binding ||
-				binding is Binding { Source: not null } or TypedBindingBase { Source: not null } ||
-				binding.GetRealizedMode(property) is BindingMode.OneTime or BindingMode.OneWayToSource)
-			{
-				return;
-			}
-
-			var wasApplying = _applying;
-			_applying = true;
-			try
-			{
-				if (binding is MultiBinding multiBinding)
-					multiBinding.RefreshBindingsFromContext();
-				else
-					ApplyBinding(context, fromBindingContextChanged: false);
-			}
-			finally
-			{
-				_applying = wasApplying;
-			}
-		}
-
-		internal bool IsApplyingBindingWriteback(BindableProperty property) =>
-			ReferenceEquals(_applyingBindingWritebackProperty, property);
-
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;
@@ -743,10 +696,6 @@ namespace Microsoft.Maui.Controls
 		internal virtual void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 		}
-
-		internal virtual bool TracksDynamicResources => false;
-
-		internal virtual bool HasDynamicResourceSetterRegistration(BindableProperty property) => false;
 
 		internal void RemoveDynamicResource(BindableProperty property)
 			=> RemoveDynamicResource(property, SetterSpecificity.DynamicResourceSetter);
@@ -760,11 +709,8 @@ namespace Microsoft.Maui.Controls
 			// under a visual state's); only clear the flag once the last one is gone.
 			if (OnRemoveDynamicResource(property, specificity))
 			{
-				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
-					? GetContext(property)
-					: GetOrCreateContext(property);
-				if (context != null)
-					context.Attributes &= ~BindableContextAttributes.IsDynamicResource;
+				BindablePropertyContext context = GetOrCreateContext(property);
+				context.Attributes &= ~BindableContextAttributes.IsDynamicResource;
 			}
 		}
 
@@ -783,12 +729,8 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity == SetterSpecificity.DynamicResourceSetter)
 			{
-				// A default creator can update the resource. Registering it first would re-enter context creation.
-				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
-					? GetContext(property)
-					: GetOrCreateContext(property);
-				if (context != null)
-					context.Attributes |= BindableContextAttributes.IsDynamicResource;
+				BindablePropertyContext context = GetOrCreateContext(property);
+				context.Attributes |= BindableContextAttributes.IsDynamicResource;
 			}
 			OnSetDynamicResource(property, key, specificity);
 		}
@@ -1382,6 +1324,8 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			bool raiseOnEqual = (attributes & SetValueFlags.RaiseOnEqual) != 0;
+
 			bool clearDynamicResources = (attributes & SetValueFlags.ClearDynamicResource) != 0;
 			// bool clearOneWayBindings = (attributes & SetValueFlags.ClearOneWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
@@ -1479,13 +1423,11 @@ namespace Microsoft.Maui.Controls
 
 			IBinding binding = context.Bindings.GetValue();
 
-			if (notify)
+			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				// Animated values are presentation only: they never reach a binding source.
 				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
 				{
-					var previousApplying = _applying;
-					var previousApplyingBindingWritebackProperty = _applyingBindingWritebackProperty;
 					_applying = true;
 					try
 					{
@@ -1502,15 +1444,6 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
-#if ANDROID
-				// Explicit Pan can override a native window mode even though it equals the bindable default.
-				if (!silent && specificityAndValue.Key == SetterSpecificity.DefaultValue &&
-					specificity != SetterSpecificity.DefaultValue && this is Application application &&
-					property == PlatformConfiguration.AndroidSpecific.Application.WindowSoftInputModeAdjustProperty)
-				{
-					application.Handler?.UpdateValue(property.PropertyName);
-				}
-#endif
 			}
 
 		}
@@ -1733,32 +1666,12 @@ namespace Microsoft.Maui.Controls
 				BindablePropertyContext context = propertyContexts[i];
 				if (ReferenceEquals(context.Property, BindingContextProperty))
 				{
-					BindablePropertyContext context = prop[i];
-					if (ReferenceEquals(context.Property, BindingContextProperty))
-					{
-						// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
-						continue;
-					}
-
-					ApplyBinding(context, fromBindingContextChanged);
+					// BindingContextProperty Binding is handled separately within SetInheritedBindingContext
+					continue;
 				}
+
+				ApplyBinding(context, fromBindingContextChanged);
 			}
-			finally
-			{
-				IsApplyingBindingContext = wasApplyingBindingContext;
-			}
-
-			if (fromBindingContextChanged)
-				OnBindingContextApplied();
-		}
-
-		// True while the bindings move to a new BindingContext, one property at a time: some properties have the
-		// new context's values and others still the old one's.
-		private protected bool IsApplyingBindingContext { get; private set; }
-
-		// Called when all bindings have moved to the new BindingContext, before OnBindingContextChanged
-		private protected virtual void OnBindingContextApplied()
-		{
 		}
 
 		// Re-resolves the RelativeSource bindings set on this object, e.g. when the element a behavior is attached to changes.
@@ -2746,7 +2659,6 @@ namespace Microsoft.Maui.Controls
 				Property = property;
 				Context = context;
 				Value = value;
-				RequestedValue = requestedValue;
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
@@ -2757,9 +2669,6 @@ namespace Microsoft.Maui.Controls
 				if (specificity == SetterSpecificity.Animation)
 					_animationVersion = context.AnimationVersion;
 			}
-
-			// A reentrant state change can remove the binding before its queued value is consumed.
-			public bool CanApply() => _binding == null || ReferenceEquals(_binding, Context.Bindings.GetValue());
 		}
 	}
 

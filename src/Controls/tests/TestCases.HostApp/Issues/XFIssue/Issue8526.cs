@@ -4,11 +4,10 @@ namespace Maui.Controls.Sample.Issues;
 	PlatformAffected.All)]
 public class Issue8526 : TestContentPage
 {
+	const string Success = "Success";
+
 	protected override async void Init()
 	{
-		var resultLabel = new Label { AutomationId = "PromptResult" };
-		Content = resultLabel;
-		resultLabel.Text = await DisplayPromptAsync("Startup prompt", "This prompt should display when the page loads.",
-			accept: "Submit startup prompt", initialValue: "Startup value");
+		await DisplayPromptAsync(Success, "This prompt should display when the page loads.");
 	}
 }

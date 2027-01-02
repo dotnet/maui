@@ -1,5 +1,4 @@
-﻿using System.Drawing;
-using OpenQA.Selenium.Appium;
+﻿using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Interactions;
 using OpenQA.Selenium.Interactions;
 using UITest.Core;
@@ -12,7 +11,6 @@ namespace UITest.Appium
 		const string SwipeRightToLeftCommand = "swipeRightToLeft";
 
 		protected readonly AppiumApp _app;
-		readonly Action<AppiumDriver, Point, Point, TimeSpan> _injectTouch;
 
 		readonly List<string> _commands = new()
 		{
@@ -21,14 +19,8 @@ namespace UITest.Appium
 		};
 
 		public AppiumSwipeActions(AppiumApp app)
-			: this(app, WindowsTouchInput.Swipe)
-		{
-		}
-
-		internal AppiumSwipeActions(AppiumApp app, Action<AppiumDriver, Point, Point, TimeSpan> injectTouch)
 		{
 			_app = app;
-			_injectTouch = injectTouch;
 		}
 
 		public bool IsCommandSupported(string commandName)
@@ -89,35 +81,42 @@ namespace UITest.Appium
 		}
 
 		virtual protected void SwipeToRight(AppiumDriver driver, AppiumElement? element, double swipePercentage, int swipeSpeed, bool withInertia = true)
-			=> PerformSwipe(driver, element, 0.05, swipePercentage, swipeSpeed);
+		{
+			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
+			var size = element is not null ? element.Size : driver.Manage().Window.Size;
+
+			int startX = (int)(position.X + (size.Width * 0.05));
+			int startY = position.Y + size.Height / 2;
+
+			int endX = (int)(position.X + (size.Width * swipePercentage));
+			int endY = startY;
+
+			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var swipeSequence = new ActionSequence(touchDevice, 0);
+			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
+			swipeSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(swipeSpeed)));
+			swipeSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			driver.PerformActions([swipeSequence]);
+		}
 
 		virtual protected void SwipeToLeft(AppiumDriver driver, AppiumElement? element, double swipePercentage, int swipeSpeed, bool withInertia = true)
-			=> PerformSwipe(driver, element, swipePercentage, 0.05, swipeSpeed);
-
-		void PerformSwipe(AppiumDriver driver, AppiumElement? element, double startFraction, double endFraction, int swipeSpeed)
 		{
-			if (_app.UsesWinCore && element is not null)
-				AppiumTouchActions.WaitForStablePosition(_app, element);
-
+			var position = element is not null ? element.Location : System.Drawing.Point.Empty;
 			var size = element is not null ? element.Size : driver.Manage().Window.Size;
-			var position = element is not null ? element.Location : Point.Empty;
-			int startX = (int)(position.X + size.Width * startFraction);
-			int endX = (int)(position.X + size.Width * endFraction);
-			int y = position.Y + size.Height / 2;
-			var duration = TimeSpan.FromMilliseconds(swipeSpeed);
 
-			if (_app.UsesWinCore)
-			{
-				_injectTouch(driver, new Point(startX, y), new Point(endX, y), duration);
-				return;
-			}
+			int startX = (int)(position.X + (size.Width * swipePercentage));
+			int startY = position.Y + size.Height / 2;
 
-			var (touchDevice, button) = AppiumTouchActions.CreateSinglePointer(_app);
+			int endX = (int)(position.X + (size.Width * 0.05));
+			int endY = startY;
+
+			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
 			var swipeSequence = new ActionSequence(touchDevice, 0);
-			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, y, TimeSpan.Zero));
-			swipeSequence.AddAction(touchDevice.CreatePointerDown(button));
-			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, y, duration));
-			swipeSequence.AddAction(touchDevice.CreatePointerUp(button));
+			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
+			swipeSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(swipeSpeed)));
+			swipeSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
 			driver.PerformActions([swipeSequence]);
 		}
 	}

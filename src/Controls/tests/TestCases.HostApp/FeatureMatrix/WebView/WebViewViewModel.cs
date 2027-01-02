@@ -1,11 +1,9 @@
 using System;
 using System.ComponentModel;
-using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows.Input;
-using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 namespace Maui.Controls.Sample;
 
@@ -22,25 +20,16 @@ public class WebViewViewModel : INotifyPropertyChanged
 	private string _processTerminatedStatus;
 	private string _jsEvaluationResult;
 	private bool _isEventStatusLabelVisible = false;
-	private bool _isPageLoaded;
-	private int _navigationCount;
-	private string _browserCookies;
-	private int _sourceVersion;
-	private bool _isDiagnosticsVisible;
-	private TaskCompletionSource<bool> _jsGate;
-	private TaskCompletionSource<bool> _pendingJsGate;
-	private int _jsCompletionCount;
-	private bool _isNavigationHeld;
-	private (object Sender, WebNavigatedEventArgs Args)? _heldNavigation;
-	private string _heldNavigationStatus = string.Empty;
-	// The title differs from HtmlSourceContent so tests can tell a fresh HTML selection from the initial page.
-	public const string DefaultHtml = HtmlTemplatePrefix + "Default WebView Page" + HtmlTemplateSuffix;
-	public const string HtmlSourceContent = HtmlTemplatePrefix + "HTML WebView Source" + HtmlTemplateSuffix;
-	const string HtmlTemplatePrefix = @"
+	public bool IsPageLoaded { get; set; }
+	public event PropertyChangedEventHandler PropertyChanged;
+	public WebViewViewModel()
+	{
+		Source = new HtmlWebViewSource
+		{
+			Html = @"
             <html>
             <head>
-                <title>";
-	const string HtmlTemplateSuffix = @"</title>
+                <title>HTML WebView Source</title>
             </head>
             <body style='font-family:sans-serif; padding:20px;'>
                 <h1>WebView Feature Matrix</h1>
@@ -62,126 +51,20 @@ public class WebViewViewModel : INotifyPropertyChanged
                 </p>
                 <footer style='margin-top:40px; font-size:0.9em; color:gray;'>Generated for testing WebView features.</footer>
             </body>
-            </html>";
-	public bool IsPageLoaded
-	{
-		get => _isPageLoaded;
-		private set
-		{
-			_isPageLoaded = value;
-			(EvaluateJavaScriptCommand as Command)?.ChangeCanExecute();
-		}
-	}
-	public int NavigationCount
-	{
-		get => _navigationCount;
-		private set
-		{
-			_navigationCount = value;
-			OnPropertyChanged();
-		}
-	}
-	public string BrowserCookies
-	{
-		get => _browserCookies;
-		private set
-		{
-			_browserCookies = value;
-			OnPropertyChanged();
-		}
-	}
-	public bool IsDiagnosticsVisible
-	{
-		get => _isDiagnosticsVisible;
-		set
-		{
-			_isDiagnosticsVisible = value;
-			OnPropertyChanged();
-		}
-	}
-	public event PropertyChangedEventHandler PropertyChanged;
-	public WebViewViewModel()
-	{
-		Source = new HtmlWebViewSource
-		{
-			Html = DefaultHtml,
+            </html>",
 		};
 		GoBackCommand = new Command(OnGoBack, () => CanGoBack);
 		GoForwardCommand = new Command(OnGoForward, () => CanGoForward);
 		ReloadCommand = new Command(OnReload);
-		EvaluateJavaScriptCommand = new Command(OnEvaluateJavaScript, () => IsPageLoaded);
-		ClearCookiesCommand = new Command(ClearCookiesForCurrentSource);
-		HoldJavaScriptCommand = new Command(() => _jsGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
-		ReleaseJavaScriptCommand = new Command(() => CompleteJsGate(null), () => _pendingJsGate != null);
-		FailJavaScriptCommand = new Command(() => CompleteJsGate(new InvalidOperationException("Simulated JavaScript failure")), () => _pendingJsGate != null);
-		HoldNavigationCommand = new Command(() => _isNavigationHeld = true);
-		ReleaseNavigationCommand = new Command(ReleaseNavigation);
+		EvaluateJavaScriptCommand = new Command(OnEvaluateJavaScript);
 	}
-	// Lets UI tests observe the loading state by delaying when a finished navigation is applied.
-	private void ReleaseNavigation()
+	public void CopyWebViewStateFrom(WebViewViewModel oldViewModel)
 	{
-		_isNavigationHeld = false;
-		var held = _heldNavigation;
-		_heldNavigation = null;
-		HeldNavigationStatus = string.Empty;
-		if (held is { } navigation)
-			OnNavigated(navigation.Sender, navigation.Args);
-	}
-	public string HeldNavigationStatus
-	{
-		get => _heldNavigationStatus;
-		private set
-		{
-			_heldNavigationStatus = value;
-			OnPropertyChanged();
-		}
-	}
-	public ICommand HoldNavigationCommand { get; }
-	public ICommand ReleaseNavigationCommand { get; }
-	// Lets UI tests finish a JavaScript evaluation, or fail it, after the source has changed.
-	private void CompleteJsGate(Exception error)
-	{
-		var gate = _pendingJsGate;
-		SetPendingJsGate(null);
-		if (error is null)
-			gate?.TrySetResult(true);
-		else
-			gate?.TrySetException(error);
-	}
-	private void SetPendingJsGate(TaskCompletionSource<bool> gate)
-	{
-		_pendingJsGate = gate;
-		((Command)ReleaseJavaScriptCommand).ChangeCanExecute();
-		((Command)FailJavaScriptCommand).ChangeCanExecute();
-	}
-	public int JsCompletionCount
-	{
-		get => _jsCompletionCount;
-		private set
-		{
-			_jsCompletionCount = value;
-			OnPropertyChanged();
-		}
-	}
-	public ICommand HoldJavaScriptCommand { get; }
-	public ICommand ReleaseJavaScriptCommand { get; }
-	public ICommand FailJavaScriptCommand { get; }
-	public void ResetToDefaults()
-	{
-		Cookies = null;
-		IsVisible = true;
-		Shadow = null;
-		NavigatingStatus = null;
-		NavigatedStatus = null;
-		ProcessTerminatedStatus = null;
-		JsEvaluationResult = string.Empty;
-		BrowserCookies = string.Empty;
-		IsEventStatusLabelVisible = false;
-		IsDiagnosticsVisible = false;
-		Source = new HtmlWebViewSource
-		{
-			Html = DefaultHtml,
-		};
+		WebViewReference = oldViewModel.WebViewReference;
+		IsPageLoaded = oldViewModel.IsPageLoaded;
+		CanGoBack = oldViewModel.CanGoBack;
+		CanGoForward = oldViewModel.CanGoForward;
+		JsEvaluationResult = oldViewModel.JsEvaluationResult;
 	}
 	public WebViewSource Source
 	{
@@ -191,14 +74,8 @@ public class WebViewViewModel : INotifyPropertyChanged
 			if (_source != value)
 			{
 				_source = value;
-				_sourceVersion++;
-				IsPageLoaded = false;
 				JsEvaluationResult = string.Empty;
-				BrowserCookies = string.Empty;
-				NavigatingStatus = null;
-				NavigatedStatus = null;
 				OnPropertyChanged();
-				OnPropertyChanged(nameof(CookiesDisplay));
 			}
 		}
 	}
@@ -335,7 +212,6 @@ public class WebViewViewModel : INotifyPropertyChanged
 	public ICommand GoForwardCommand { get; }
 	public ICommand ReloadCommand { get; }
 	public ICommand EvaluateJavaScriptCommand { get; }
-	public ICommand ClearCookiesCommand { get; }
 	public WebView WebViewReference { get; set; }
 	private void OnGoBack()
 	{
@@ -347,60 +223,34 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	private void OnReload()
 	{
-		IsPageLoaded = false;
-		NavigatingStatus = null;
-		NavigatedStatus = null;
 		WebViewReference?.Reload();
 	}
 	private async void OnEvaluateJavaScript()
 	{
 		if (WebViewReference != null)
 		{
-			var sourceVersion = _sourceVersion;
-			var gate = _jsGate;
-			_jsGate = null;
 			try
 			{
 				var title = await WebViewReference.EvaluateJavaScriptAsync("document.title");
-				var cookies = await WebViewReference.EvaluateJavaScriptAsync(
-					"location.protocol === 'https:' || location.protocol === 'http:' ? document.cookie : ''");
-				string result;
 				if (string.IsNullOrEmpty(title))
 				{
 					var bodyText = await WebViewReference.EvaluateJavaScriptAsync("document.body.textContent.substring(0, 20)");
-					result = $"JS Result: {bodyText}... (body content)";
+					JsEvaluationResult = $"JS Result: {bodyText}... (body content)";
 				}
 				else
 				{
-					result = $"JS Result: {title}";
+					JsEvaluationResult = $"JS Result: {title}";
 				}
-				// Hold after reading the old page, so an unguarded result would differ from the new page's title.
-				if (gate != null)
-				{
-					SetPendingJsGate(gate);
-					await gate.Task;
-				}
-				if (sourceVersion != _sourceVersion)
-					return;
-
-				BrowserCookies = $"Browser cookies: [{cookies}]";
-				JsEvaluationResult = result;
 			}
 			catch (Exception ex)
 			{
-				if (sourceVersion == _sourceVersion)
-					JsEvaluationResult = $"JS Error: {ex.Message}";
-			}
-			finally
-			{
-				JsCompletionCount++;
+				JsEvaluationResult = $"JS Error: {ex.Message}";
 			}
 		}
 	}
-	public void AddTestCookies() => AddTestCookies(GetCookieDomain());
-
-	internal void AddTestCookies(string domain)
+	public void AddTestCookies()
 	{
+		var domain = GetCookieDomain();
 		if (string.IsNullOrEmpty(domain))
 			return;
 		var cookieContainer = Cookies ?? new CookieContainer();
@@ -425,21 +275,7 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void ClearCookiesForCurrentSource()
 	{
-		var uri = Source switch
-		{
-			UrlWebViewSource urlSource when Uri.TryCreate(urlSource.Url, UriKind.Absolute, out var url) => url,
-			HtmlWebViewSource => new Uri("https://localhost"),
-			_ => null,
-		};
-		if (Cookies is not { } container || uri is null)
-			return;
-
-		foreach (Cookie cookie in container.GetCookies(uri))
-			cookie.Expired = true;
-
-		// CookieContainer.Count includes expired cookies until they are pruned by a lookup.
-		container.GetCookies(uri);
-		OnPropertyChanged(nameof(CookiesDisplay));
+		Cookies = new CookieContainer();
 	}
 	private string GetCookieDomain()
 	{
@@ -501,11 +337,6 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void OnNavigating(object sender, WebNavigatingEventArgs e)
 	{
-		_sourceVersion++;
-		IsPageLoaded = false;
-		NavigatedStatus = null;
-		JsEvaluationResult = string.Empty;
-		BrowserCookies = string.Empty;
 		if (Source is HtmlWebViewSource)
 		{
 			NavigatingStatus = "Navigating to: Embedded HTML";
@@ -530,20 +361,12 @@ public class WebViewViewModel : INotifyPropertyChanged
 	}
 	public void OnNavigated(object sender, WebNavigatedEventArgs e)
 	{
-		if (_isNavigationHeld)
-		{
-			_heldNavigation = (sender, e);
-			HeldNavigationStatus = $"Held: {e.Result}";
-			return;
-		}
-		IsPageLoaded = e.Result == WebNavigationResult.Success;
 		NavigatedStatus = $"Navigated: {e.Result}";
 		if (WebViewReference != null)
 		{
 			CanGoBack = WebViewReference.CanGoBack;
 			CanGoForward = WebViewReference.CanGoForward;
 		}
-		NavigationCount++;
 	}
 	public void OnProcessTerminated(object sender, EventArgs e)
 	{

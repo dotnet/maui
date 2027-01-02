@@ -18,21 +18,14 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 		[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 		public void CollectionViewItemsResizeWhenContraintsOnCollectionViewChange()
 		{
-			var largestWidth = App.WaitForElement("Item1").GetRect().Width;
-			var mediumWidth = ResizeAndWaitForSmallerItem(largestWidth);
-			ResizeAndWaitForSmallerItem(mediumWidth);
-		}
-
-		int ResizeAndWaitForSmallerItem(int previousWidth)
-		{
+			var largestSize = App.WaitForElement("Item1").GetRect();
 			App.Tap("Resize");
-			int width = 0;
-			App.RetryAssert(() =>
-			{
-				width = App.FindElement("Item1").GetRect().Width;
-				Assert.That(width, Is.GreaterThan(0).And.LessThan(previousWidth));
-			});
-			return width;
+			var mediumSize = App.WaitForElement("Item1").GetRect();
+			App.Tap("Resize");
+			var smallSize = App.WaitForElement("Item1").GetRect();
+
+			ClassicAssert.Greater(largestSize.Width, mediumSize.Width);
+			ClassicAssert.Greater(mediumSize.Width, smallSize.Width);
 		}
 
 		[Test]

@@ -20,16 +20,7 @@
 		/// <param name="gradientPaint">The gradient paint to copy properties from.</param>
 		public LinearGradientPaint(GradientPaint gradientPaint) : base(gradientPaint)
 		{
-			if (gradientPaint is LinearGradientPaint linearGradient)
-			{
-				StartPoint = linearGradient.StartPoint;
-				EndPoint = linearGradient.EndPoint;
-			}
-			else
-			{
-				StartPoint = new Point(0, 0);
-				EndPoint = new Point(1, 1);
-			}
+
 		}
 
 		/// <summary>
@@ -38,7 +29,6 @@
 		/// <param name="gradientStops">The array of gradient stops that define color transitions.</param>
 		/// <exception cref="System.ArgumentNullException">Thrown when <paramref name="gradientStops"/> is null.</exception>
 		public LinearGradientPaint(PaintGradientStop[] gradientStops)
-			: this()
 		{
 			GradientStops = gradientStops;
 		}

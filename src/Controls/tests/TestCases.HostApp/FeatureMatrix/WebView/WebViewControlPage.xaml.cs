@@ -23,7 +23,10 @@ public partial class WebViewControlMainPage : ContentPage
 	}
 	private async void NavigateToOptionsPage_Clicked(object sender, EventArgs e)
 	{
-		_viewModel.ResetToDefaults();
+		var oldViewModel = _viewModel;
+		_viewModel = new WebViewViewModel();
+		_viewModel.CopyWebViewStateFrom(oldViewModel);
+		BindingContext = _viewModel;
 		await Navigation.PushAsync(new WebViewOptionsPage(_viewModel));
 	}
 	private void OnWebViewNavigating(object sender, WebNavigatingEventArgs e)
@@ -37,17 +40,5 @@ public partial class WebViewControlMainPage : ContentPage
 	private void OnWebViewProcessTerminated(object sender, EventArgs e)
 	{
 		_viewModel.OnProcessTerminated(sender, e);
-	}
-	private async void OnFollowFirstLinkClicked(object sender, EventArgs e)
-	{
-		try
-		{
-			await WebViewControl.EvaluateJavaScriptAsync(
-				"document.querySelector('a').click()");
-		}
-		catch (Exception ex)
-		{
-			_viewModel.JsEvaluationResult = $"JS Error: {ex.Message}";
-		}
 	}
 }

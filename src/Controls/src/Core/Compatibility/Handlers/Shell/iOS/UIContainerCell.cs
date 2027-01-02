@@ -22,10 +22,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Measure callback is cleared in Disconnect before the cell is released.")]
 		internal Action<UIContainerCell> ViewMeasureInvalidated { get; set; }
-		// The row is stored as integers rather than as a cached NSIndexPath: equal index paths can share
-		// one managed wrapper, so disposing an unrelated equal NSIndexPath would invalidate a cached one.
-		int _section = -1;
-		int _row = -1;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Index path is cleared in Disconnect when the cell is released.")]
+		internal NSIndexPath IndexPath { get; set; }
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Table view reference is cleared in Disconnect when the cell is released.")]
 		internal UITableView TableView { get; set; }
 
@@ -91,33 +89,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			ViewMeasureInvalidated?.Invoke(this);
 		}
 
-		internal void SetIndexPath(NSIndexPath indexPath)
-		{
-			_section = indexPath is null ? -1 : (int)indexPath.Section;
-			_row = indexPath is null ? -1 : (int)indexPath.Row;
-		}
-
 		internal void ReloadRow()
 		{
-			var tableView = TableView;
-			if (tableView is null || tableView.Handle == IntPtr.Zero)
-			{
-				return;
-			}
-
-			// Prefer the cell's current row; fall back to the row it was last displayed at when it is not visible.
-			var indexPath = tableView.IndexPathForCell(this);
-			if (indexPath is null)
-			{
-				if (_section < 0 || _row < 0 || _section >= tableView.NumberOfSections() || _row >= tableView.NumberOfRowsInSection(_section))
-				{
-					return;
-				}
-
-				indexPath = NSIndexPath.FromRowSection(_row, _section);
-			}
-
-			tableView.ReloadRows(new[] { indexPath }, UITableViewRowAnimation.Automatic);
+			TableView.ReloadRows(new[] { IndexPath }, UITableViewRowAnimation.Automatic);
 		}
 
 		internal void Disconnect(Shell shell = null, bool keepRenderer = false)
@@ -145,8 +119,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 
 			_renderer = null;
-			_section = -1;
-			_row = -1;
+			IndexPath = null;
 			View = null;
 			TableView = null;
 		}

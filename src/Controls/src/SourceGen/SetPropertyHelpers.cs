@@ -543,7 +543,7 @@ static class SetPropertyHelpers
 		if (HasDoubleImplicitConversion(localVar.Type, property.Type, context, out _))
 			return true;
 
-		if (HasExplicitConversion(localVar.Type, property.Type, context, localVar))
+		if (HasExplicitConversion(localVar.Type, property.Type, context))
 			return true;
 
 		//TODO could we replace this by a runimt check (generating a if/else) ?            
@@ -697,7 +697,7 @@ static class SetPropertyHelpers
 			if (HasDoubleImplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, out _))
 				return true;
 
-			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context, localVar))
+			if (HasExplicitConversion(localVar.Type, bpTypeAndConverter?.type, context))
 				return true;
 
 			if (localVar.Type.InheritsFrom(bpTypeAndConverter?.type!, context))
@@ -970,7 +970,7 @@ static class SetPropertyHelpers
 		return false;
 	}
 
-	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context, ILocalValue? value = null)
+	static bool HasExplicitConversion(ITypeSymbol? fromType, ITypeSymbol? toType, SourceGenContext context)
 	{
 		if (fromType == null || toType == null)
 			return false;
@@ -1006,15 +1006,10 @@ static class SetPropertyHelpers
 			// Both must be collections, or both must be non-collections
 			if (fromIsCollection == toIsCollection)
 			{
-				// A directly constructed collection that does not implement the target interface
-				// (e.g. Layout for IList<View>) is an item to add, not a value to cast.
-				var isCollectionItem = fromIsCollection && toType.TypeKind == TypeKind.Interface &&
-					value is LocalVariable { IsDirectlyConstructed: true } &&
-					!fromType.Implements(toType) &&
-					!fromType.IsValueProvider(context, out _, out _, out _, out _);
+				// Same inheritance chain or one is an interface
 				if (fromType.InheritsFrom(toType, context) ||
 					toType.InheritsFrom(fromType, context) ||
-					(toType.TypeKind == TypeKind.Interface && !isCollectionItem) ||
+					toType.TypeKind == TypeKind.Interface ||
 					fromType.TypeKind == TypeKind.Interface)
 				{
 					return true;
@@ -1324,14 +1319,11 @@ static class SetPropertyHelpers
 			return false;
 		}
 
-		// MemberResolver only understands a leading prefix; analysis needs every original occurrence.
-		var code = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression.Code, keepLeading: true);
-
 		// Analyze the expression for mixed local+binding scenarios
 		var analysis = ExpressionAnalyzer.Analyze(expression.Code, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 
 		// Check for ambiguity first - resolve the expression
-		var resolution = MemberResolver.Resolve(code, context.RootType, dataTypeSymbol, context.Compilation);
+		var resolution = MemberResolver.Resolve(expression.Code, context.RootType, dataTypeSymbol, context.Compilation);
 
 		// Handle ambiguous case - always an error
 		if (resolution.Location == MemberLocation.Both)
@@ -1428,8 +1420,10 @@ static class SetPropertyHelpers
 	{
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
-		var analysis = ExpressionAnalyzer.Analyze(expression, "__source", dataTypeSymbol, rootType, compilation);
-		expression = CSharpExpressionHelpers.StripBindingContextDotPrefixes(expression, keepLeading: true);
+		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
+			expression, compilation, dataTypeSymbol, rootType);
+
+		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, rootType, compilation);
 		var handlers = analysis.Handlers;
 
 		var expressionType = ResolveExpressionType(transformedExpression, dataTypeSymbol, context: null, compilation);
@@ -1651,6 +1645,12 @@ static class SetPropertyHelpers
 
 		var sourceTypeName = dataTypeSymbol.ToFQDisplayString();
 
+		// Transform quotes with semantic context - char literals stay as char only if target expects char
+		var transformedExpression = CSharpExpressionHelpers.TransformQuotesWithSemantics(
+			expression, context.Compilation, dataTypeSymbol, context.RootType);
+
+		// Analyze expression for mixed local+binding scenarios
+		var analysis = ExpressionAnalyzer.Analyze(transformedExpression, "__source", dataTypeSymbol, context.RootType, context.Compilation);
 		var handlers = analysis.Handlers;
 
 		// Resolve the expression's result type for TProperty.
@@ -2967,7 +2967,6 @@ static class SetPropertyHelpers
 	/// <summary>
 	/// Resolves the result type of a C# expression by walking the property chain on the dataType.
 	/// For example, "Price" on SimpleViewModel resolves to decimal, "User.DisplayName" resolves to string.
-	/// Conditional access lifts non-nullable value-type results to Nullable&lt;T&gt;.
 	/// For complex expressions (operators, method calls, interpolation), returns null to fall back to object.
 	/// </summary>
 	internal static ITypeSymbol? ResolveExpressionType(string expression, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation = null)
@@ -2984,13 +2983,6 @@ static class SetPropertyHelpers
 				return null;
 
 			currentType = memberType;
-		}
-
-		if (expression.Contains("?.") && currentType.IsValueType
-			&& currentType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
-		{
-			return (compilation ?? context?.Compilation)?.GetSpecialType(SpecialType.System_Nullable_T)
-				.Construct(currentType);
 		}
 
 		return currentType;
@@ -3069,16 +3061,7 @@ static class SetPropertyHelpers
 		if (string.IsNullOrEmpty(memberName) || memberName.Contains('(') || memberName.Contains(' ') || memberName.Contains('['))
 			return false;
 
-		var lookupName = memberName;
-		if (memberName.IndexOf('@') >= 0 || memberName.IndexOf('\\') >= 0)
-		{
-			var identifier = SyntaxFactory.ParseToken(memberName);
-			if (!identifier.IsKind(SyntaxKind.IdentifierToken) || identifier.ContainsDiagnostics || identifier.Span.Length != memberName.Length)
-				return false;
-
-			lookupName = identifier.ValueText;
-		}
-		var member = currentType.GetAllMembers(lookupName, context).FirstOrDefault();
+		var member = currentType.GetAllMembers(memberName, context).FirstOrDefault();
 		if (member is IPropertySymbol prop)
 		{
 			memberType = prop.Type;
@@ -3097,7 +3080,7 @@ static class SetPropertyHelpers
 		}
 
 		if (member == null
-			&& currentType.TryGetProperty(lookupName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
+			&& currentType.TryGetProperty(memberName, context, compilation, out _, out var inferredType, out var isAssumedWritable)
 			&& inferredType != null)
 		{
 			memberType = inferredType;
@@ -3178,7 +3161,6 @@ static class SetPropertyHelpers
 	readonly struct ExpressionWriteInfo
 	{
 		public ExpressionWriteKind Kind { get; init; }
-		public bool UnwrapNullableValue { get; init; }
 		/// <summary>
 		/// Property chain for a struct write-back or a conditional assignment with additional receiver checks.
 		/// </summary>
@@ -3242,8 +3224,8 @@ static class SetPropertyHelpers
 		if (hasUnsettableStructIntermediate)
 			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructIntermediateNotSettable };
 
-		var unwrapNullableValue = expression.Contains("?.") && currentType.IsValueType
-			&& currentType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+		if (hasStructIntermediate)
+			return new ExpressionWriteInfo { Kind = ExpressionWriteKind.StructCopyWriteback, Chain = chain };
 
 		return new ExpressionWriteInfo
 		{
@@ -3666,15 +3648,11 @@ static class SetPropertyHelpers
 	/// extensions that are evaluated before the assignment learn the type they have to provide.
 	/// </summary>
 	internal static IPropertySymbol? FindExtensionProperty(ITypeSymbol targetType, XmlName propertyName, INode node, SourceGenContext context)
-		=> FindExtensionPropertyAccessors(targetType, propertyName, node, context)?.Property;
-
-	/// <summary>Resolves the same extension setter for InitializeComponent and Hot Reload without reporting diagnostics.</summary>
-	internal static ExtensionPropertyAccessors? FindExtensionPropertyAccessors(ITypeSymbol targetType, XmlName propertyName, INode node, SourceGenContext context)
 	{
 		if (TryGetQualifiedOwner(propertyName, context, out var container, out var memberName))
-			return ResolveExtensionProperty(container!, targetType, memberName, context, (IXmlLineInfo)node, out _, report: false);
+			return ResolveExtensionProperty(container!, targetType, memberName, context, (IXmlLineInfo)node, out _, report: false)?.Property;
 
-		return ResolveScopedExtensionProperty(targetType, propertyName, node, context, out _, out _);
+		return ResolveScopedExtensionProperty(targetType, propertyName, node, context, out _, out _)?.Property;
 	}
 
 	//`reported` tells the caller a diagnostic was already emitted, so it must not also report an unresolved member
@@ -3705,7 +3683,7 @@ static class SetPropertyHelpers
 			|| propertyType.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default)
 			|| context.Compilation.HasImplicitConversion(localVar.Type, propertyType)
 			|| HasDoubleImplicitConversion(localVar.Type, propertyType, context, out _)
-			|| HasExplicitConversion(localVar.Type, propertyType, context, localVar)
+			|| HasExplicitConversion(localVar.Type, propertyType, context)
 			//a value typed as object is cast at runtime, exactly like an ordinary property assignment
 			|| localVar.Type.Equals(context.Compilation.ObjectType, SymbolEqualityComparer.Default);
 	}

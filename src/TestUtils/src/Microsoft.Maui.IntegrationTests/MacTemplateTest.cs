@@ -1,6 +1,4 @@
-﻿using System.Text.Json;
-using System.Xml.Linq;
-using Microsoft.Maui.IntegrationTests.Apple;
+﻿using Microsoft.Maui.IntegrationTests.Apple;
 
 namespace Microsoft.Maui.IntegrationTests;
 
@@ -89,8 +87,7 @@ public class MacTemplateTest : BaseTemplateTests
 		SetTestIdentifier(id, config, framework, sign);
 		if (TestEnvironment.IsWindows)
 		{
-			if (true)
-				return; // Skip: "Running iOS templates is only supported on Mac."
+			if (true) return; // Skip: "Running iOS templates is only supported on Mac."
 		}
 
 		var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;

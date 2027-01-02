@@ -21,9 +21,9 @@ public static class SourceGeneratorDriver
 	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null, bool? EnhancedCss = null, bool? SlimBindings = null, bool? Generic = null, bool? GenericResourceResolution = null);
 	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile additionalFile, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None)
 		where T : IIncrementalGenerator, new()
-		=> RunGenerator<T>(compilation, additionalFiles: [additionalFile], assertNoCompilationErrors, disabledOutputs, checkAllGeneratedSources);
+		=> RunGenerator<T>(compilation, additionalFiles: [additionalFile], assertNoCompilationErrors, disabledOutputs);
 
-	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile[] additionalFiles, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None, bool checkAllGeneratedSources = false)
+	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile[] additionalFiles, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None)
 		where T : IIncrementalGenerator, new()
 	{
 		ISourceGenerator generator = new T().AsSourceGenerator();
@@ -40,7 +40,6 @@ public static class SourceGeneratorDriver
 		// Use RunGeneratorsAndUpdateCompilation to validate the generated code
 		// This will catch C# compilation errors in the generated code
 		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updatedCompilation, out var diagnostics);
-		var runResult = driver.GetRunResult();
 
 		// Assert that the generated code compiles without errors (if requested)
 		if (assertNoCompilationErrors)
@@ -58,6 +57,7 @@ public static class SourceGeneratorDriver
 			}
 		}
 
+		var runResult = driver.GetRunResult();
 		return runResult;
 	}
 

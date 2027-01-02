@@ -11,7 +11,6 @@ namespace Microsoft.Maui.TestCases.Tests
 		const string CarouselViewGallery = "CarouselView Gallery";
 
 		public override string GalleryPageName => CarouselViewGallery;
-		protected override string GalleryPageReadyElement => "lblPosition";
 
 		public CarouselViewUITests(TestDevice device) : base(device)
 		{
@@ -137,8 +136,8 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		void CheckLabelValue(string labelAutomationId, string value)
 		{
-			UtilExtensions.RetryAssert(App, () =>
-				ClassicAssert.AreEqual(value, App.FindElement(labelAutomationId)?.GetText()));
+			var result = App.FindElement(labelAutomationId).GetText();
+			ClassicAssert.AreEqual(value, result);
 		}
 	}
 }

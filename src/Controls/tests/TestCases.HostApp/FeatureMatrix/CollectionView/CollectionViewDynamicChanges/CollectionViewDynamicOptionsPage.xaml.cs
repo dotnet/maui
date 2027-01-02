@@ -2,232 +2,303 @@ namespace Maui.Controls.Sample;
 
 public partial class CollectionViewDynamicOptionsPage : ContentPage
 {
-	private readonly CollectionViewViewModel _viewModel;
+	private CollectionViewViewModel _viewModel;
 
 	public CollectionViewDynamicOptionsPage(CollectionViewViewModel viewModel)
 	{
-		_viewModel = viewModel;
 		InitializeComponent();
+		_viewModel = viewModel;
 		BindingContext = _viewModel;
 	}
 
-	private async void ApplyButton_Clicked(object sender, EventArgs e)
+	private void ApplyButton_Clicked(object sender, EventArgs e)
 	{
-		await Navigation.PopAsync();
+		Navigation.PopAsync();
 	}
 
 	private void OnEmptyViewChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsEmptyViewStringSelected = sender == EmptyViewString;
-		_viewModel.IsEmptyViewGridSelected = sender == EmptyViewGrid;
-
-		if (sender == EmptyViewNone)
+		if (EmptyViewNone.IsChecked)
 		{
 			_viewModel.EmptyView = null;
 		}
-		else if (sender == EmptyViewString)
+		else if (EmptyViewString.IsChecked)
 		{
 			_viewModel.EmptyView = "No Items Available(String)";
+			_viewModel.IsEmptyViewStringSelected = true;
 		}
-		else if (sender == EmptyViewGrid)
+		else if (EmptyViewGrid.IsChecked)
 		{
-			_viewModel.EmptyView = CreateView(new Label
+			Grid grid = new Grid
+			{
+				BackgroundColor = Colors.LightGray,
+				Padding = new Thickness(10),
+			};
+			grid.Children.Add(new Label
 			{
 				Text = "No Items Available(Grid View)",
+
 				TextColor = Colors.Blue
 			});
+			_viewModel.EmptyView = grid;
+			_viewModel.IsEmptyViewGridSelected = true;
+
 		}
 	}
 
 	private void OnHeaderChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsHeaderStringSelected = sender == HeaderString;
-		_viewModel.IsHeaderGridSelected = sender == HeaderGrid;
-
-		if (sender == HeaderNone)
+		if (HeaderNone.IsChecked)
 		{
 			_viewModel.Header = null;
 		}
-		else if (sender == HeaderString)
+		else if (HeaderString.IsChecked)
 		{
 			_viewModel.Header = "Default Header String";
+			_viewModel.IsHeaderStringSelected = true;
 		}
-		else if (sender == HeaderGrid)
+		else if (HeaderGrid.IsChecked)
 		{
-			_viewModel.Header = CreateView(new Label
+			Grid grid = new Grid
+			{
+				BackgroundColor = Colors.LightGray,
+				Padding = new Thickness(10)
+			};
+			grid.Children.Add(new Label
 			{
 				Text = "Default Header Grid",
 				HorizontalOptions = LayoutOptions.Center,
 				TextColor = Colors.Blue
 			});
+			_viewModel.Header = grid;
+			_viewModel.IsHeaderGridSelected = true;
 		}
 	}
 
 	private void OnFooterChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsFooterStringSelected = sender == FooterString;
-		_viewModel.IsFooterGridSelected = sender == FooterGrid;
-
-		if (sender == FooterNone)
+		if (FooterNone.IsChecked)
 		{
 			_viewModel.Footer = null;
 		}
-		else if (sender == FooterString)
+		else if (FooterString.IsChecked)
 		{
 			_viewModel.Footer = "Default Footer String";
+			_viewModel.IsFooterStringSelected = true;
 		}
-		else if (sender == FooterGrid)
+		else if (FooterGrid.IsChecked)
 		{
-			_viewModel.Footer = CreateView(new Label
+			Grid grid = new Grid
+			{
+				BackgroundColor = Colors.LightGray,
+				Padding = new Thickness(10)
+			};
+			grid.Children.Add(new Label
 			{
 				Text = "Default Footer Grid",
 				HorizontalOptions = LayoutOptions.Center,
 				TextColor = Colors.Red
 			});
+			_viewModel.Footer = grid;
+			_viewModel.IsFooterGridSelected = true;
 		}
 	}
-
 	private void OnEmptyViewTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsEmptyViewTemplateSelected = sender == EmptyViewTemplateGrid;
-		_viewModel.EmptyViewTemplate = _viewModel.IsEmptyViewTemplateSelected
-			? new DataTemplate(() => CreateView(new Label
+		if (EmptyViewTemplateNone.IsChecked)
+		{
+			_viewModel.EmptyViewTemplate = null;
+		}
+		else if (EmptyViewTemplateGrid.IsChecked)
+		{
+			_viewModel.EmptyViewTemplate = new DataTemplate(() =>
 			{
-				Text = "No Template Items Available(Grid View)",
-				TextColor = Colors.Blue
-			}))
-			: null;
+				Grid grid = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Padding = new Thickness(10)
+				};
+				grid.Children.Add(new Label
+				{
+					Text = "No Template Items Available(Grid View)",
+					TextColor = Colors.Blue
+				});
+				return grid;
+
+			});
+			_viewModel.IsEmptyViewTemplateSelected = true;
+		}
 	}
 
 	private void OnHeaderTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
+		if (HeaderTemplateNone.IsChecked)
+		{
+			_viewModel.HeaderTemplate = null;
+			_viewModel.IsHeaderTemplateViewSelected = false;
 
-		_viewModel.IsHeaderTemplateViewSelected = sender == HeaderTemplateGrid;
-		_viewModel.HeaderTemplate = _viewModel.IsHeaderTemplateViewSelected
-			? CreateTemplate("Default HeaderTemplate", Colors.Blue, "HeaderTemplateLabel")
-			: null;
+		}
+		else if (HeaderTemplateGrid.IsChecked)
+		{
+			_viewModel.HeaderTemplate = new DataTemplate(() =>
+			{
+				Grid grid = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Padding = new Thickness(10)
+				};
+				grid.Children.Add(new Label
+				{
+					Text = "Default HeaderTemplate",
+					FontSize = 18,
+					FontAttributes = FontAttributes.Bold,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center,
+					TextColor = Colors.Blue,
+					AutomationId = "HeaderTemplateLabel"
+				});
+				return grid;
+
+			});
+			_viewModel.IsHeaderTemplateViewSelected = true;
+		}
 	}
 
 	private void OnFooterTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsFooterTemplateViewSelected = sender == FooterTemplateGrid;
-		_viewModel.FooterTemplate = _viewModel.IsFooterTemplateViewSelected
-			? CreateTemplate("Default FooterTemplate", Colors.Green, "FooterTemplateLabel")
-			: null;
+		if (FooterTemplateNone.IsChecked)
+		{
+			_viewModel.FooterTemplate = null;
+			_viewModel.IsFooterTemplateViewSelected = false;
+		}
+		else if (FooterTemplateGrid.IsChecked)
+		{
+			_viewModel.FooterTemplate = new DataTemplate(() =>
+			{
+				Grid grid = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Padding = new Thickness(10)
+				};
+				grid.Children.Add(new Label
+				{
+					Text = "Default FooterTemplate",
+					FontSize = 18,
+					FontAttributes = FontAttributes.Bold,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center,
+					TextColor = Colors.Green,
+					AutomationId = "FooterTemplateLabel"
+				});
+				return grid;
+			});
+			_viewModel.IsFooterTemplateViewSelected = true;
+		}
 	}
 
 	private void OnGroupHeaderTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
+		if (GroupHeaderTemplateNone.IsChecked)
+		{
+			_viewModel.GroupHeaderTemplate = null;
 
-		_viewModel.IsGroupHeaderTemplateViewSelected = sender == GroupHeaderTemplateGrid;
-		_viewModel.GroupHeaderTemplate = _viewModel.IsGroupHeaderTemplateViewSelected
-			? CreateTemplate("Default GroupHeaderTemplate", Colors.Green, "GroupHeaderTemplateLabel")
-			: null;
+
+		}
+		else if (GroupHeaderTemplateGrid.IsChecked)
+		{
+			_viewModel.GroupHeaderTemplate = new DataTemplate(() =>
+			{
+				Grid grid = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Padding = new Thickness(10)
+				};
+				grid.Children.Add(new Label
+				{
+					Text = "Default GroupHeaderTemplate",
+					FontSize = 18,
+					FontAttributes = FontAttributes.Bold,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center,
+					TextColor = Colors.Green,
+					AutomationId = "GroupHeaderTemplateLabel"
+				});
+				return grid;
+			});
+			_viewModel.IsGroupHeaderTemplateViewSelected = true;
+		}
 	}
-
 	private void OnGroupFooterTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
+		if (GroupFooterTemplateNone.IsChecked)
+		{
+			_viewModel.GroupFooterTemplate = null;
 
-		_viewModel.IsGroupFooterTemplateViewSelected = sender == GroupFooterTemplateGrid;
-		_viewModel.GroupFooterTemplate = _viewModel.IsGroupFooterTemplateViewSelected
-			? CreateTemplate("Default GroupFooterTemplate", Colors.Red, "GroupFooterTemplateLabel")
-			: null;
+		}
+		else if (GroupFooterTemplateGrid.IsChecked)
+		{
+			_viewModel.GroupFooterTemplate = new DataTemplate(() =>
+			{
+				Grid grid = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Padding = new Thickness(10)
+				};
+				grid.Children.Add(new Label
+				{
+					Text = "Default GroupFooterTemplate",
+					FontSize = 18,
+					FontAttributes = FontAttributes.Bold,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center,
+					TextColor = Colors.Red,
+					AutomationId = "GroupFooterTemplateLabel"
+				});
+				return grid;
+			});
+			_viewModel.IsGroupFooterTemplateViewSelected = true;
+		}
 	}
 
 	private void OnItemTemplateChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsItemTemplateSelected = sender == ItemTemplateBasic;
-
-		if (sender == ItemTemplateNone)
+		if (ItemTemplateNone.IsChecked)
 		{
 			_viewModel.ItemTemplate = null;
 		}
-		else if (sender == ItemTemplateBasic)
+		else if (ItemTemplateBasic.IsChecked)
 		{
 			_viewModel.ItemTemplate = new DataTemplate(() =>
 			{
-				var label = new Label
-				{
-					AutomationId = "DynamicItemTemplateLabel"
-				};
+				var label = new Label();
 				label.SetBinding(Label.TextProperty, new Binding("Caption"));
 				return label;
 			});
+			_viewModel.IsItemTemplateSelected = true;
 		}
 	}
 
 	private void OnIsGroupedChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
-			return;
-
-		_viewModel.IsGrouped = sender == IsGroupedTrue;
+		if (IsGroupedFalse.IsChecked)
+		{
+			_viewModel.IsGrouped = false;
+		}
+		else if (IsGroupedTrue.IsChecked)
+		{
+			_viewModel.IsGrouped = true;
+		}
 	}
 
 	private void OnItemsSourceChanged(object sender, CheckedChangedEventArgs e)
 	{
-		if (!e.Value)
+		if (!(sender is RadioButton radioButton) || !e.Value)
 			return;
-
-		// The shared source setter chooses a template, but this page selects it independently.
-		var itemTemplate = _viewModel.ItemTemplate;
-		if (sender == ItemsSourceObservableCollection5)
+		if (radioButton == ItemsSourceObservableCollection5)
 			_viewModel.ItemsSourceType = ItemsSourceType.ObservableCollection5T;
-		else if (sender == ItemsSourceGroupedList)
+		else if (radioButton == ItemsSourceGroupedList)
 			_viewModel.ItemsSourceType = ItemsSourceType.GroupedListT;
-		else if (sender == ItemsSourceNone)
+		else if (radioButton == ItemsSourceNone)
 			_viewModel.ItemsSourceType = ItemsSourceType.None;
-
-		if (_viewModel.ItemTemplate != itemTemplate)
-			_viewModel.ItemTemplate = itemTemplate;
-	}
-
-	private static DataTemplate CreateTemplate(string text, Color textColor, string automationId)
-	{
-		return new DataTemplate(() => CreateView(new Label
-		{
-			Text = text,
-			TextColor = textColor,
-			AutomationId = automationId,
-			FontSize = 18,
-			FontAttributes = FontAttributes.Bold,
-			HorizontalOptions = LayoutOptions.Center,
-			VerticalOptions = LayoutOptions.Center
-		}));
-	}
-
-	private static Grid CreateView(Label label)
-	{
-		var grid = new Grid
-		{
-			BackgroundColor = Colors.LightGray,
-			Padding = new Thickness(10)
-		};
-		grid.Children.Add(label);
-		return grid;
 	}
 }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Android.Content;
-using Android.Content.Res;
 using Android.Graphics.Drawables;
 using Android.OS;
 using Android.Views;
@@ -23,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 	internal partial class ModalNavigationManager
 	{
 		ViewGroup? _modalParentView;
+		AAnimation? _dismissAnimation;
 		bool _platformActivated;
 
 		// Fragment tags of the presented modals, bottom to top.
@@ -175,10 +175,7 @@ namespace Microsoft.Maui.Controls.Platform
 				await dialogFragment.AnimationTask;
 			}
 
-			if (!dialogFragment.IsAdded)
-			{
-				return modal;
-			}
+			var source = new TaskCompletionSource<Page>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			// Page transitions: the modal's own dismissal, or a per-navigation one.
 			var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
@@ -195,17 +192,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (animated && dialogFragment.View is not null)
 			{
-				// If the view is destroyed first (e.g. activity recreation), the fragment
-				// lifecycle has already dismissed it and it no longer has a FragmentManager.
-				if (await dialogFragment.AnimateDismissAsync() && dialogFragment.IsAdded)
-				{
-					// The modal is already popped from MAUI's stacks. Complete the dismissal
-					// even if Android saved state while the animation was finishing.
-					if (fragmentManager.IsStateSaved)
-						dialogFragment.DismissAllowingStateLoss();
-					else
-						dialogFragment.Dismiss();
-				}
+				_dismissAnimation ??= AnimationUtils.LoadAnimation(WindowMauiContext.Context, Resource.Animation.nav_modal_default_exit_anim)!;
+
+				_dismissAnimation.AnimationEnd += OnAnimationEnded;
+
+				dialogFragment.View.StartAnimation(_dismissAnimation);
 			}
 			else
 			{
@@ -219,9 +210,24 @@ namespace Microsoft.Maui.Controls.Platform
 					dialogFragment.DismissNow();
 				else
 					dialogFragment.Dismiss();
+
+				source.TrySetResult(modal);
 			}
 
-			return modal;
+			return await source.Task;
+
+			void OnAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
+			{
+				if (sender is not AAnimation animation)
+				{
+					return;
+				}
+
+				animation.AnimationEnd -= OnAnimationEnded;
+				dialogFragment.Dismiss();
+				source.TrySetResult(modal);
+				_dismissAnimation = null;
+			}
 		}
 
 		// The CurrentPage doesn't represent the root of the platform hierarchy.
@@ -321,14 +327,11 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal class ModalFragment : DialogFragment
 		{
-			readonly Window _window;
-			Page? _windowPage;
 			Page _modal;
 			IMauiContext _mauiWindowContext;
 			NavigationRootManager? _navigationRootManager;
 			static readonly ColorDrawable TransparentColorDrawable = new(AColor.Transparent);
 			readonly TaskCompletionSource<bool> _animationCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-			TaskCompletionSource<bool>? _dismissAnimationSource;
 			bool _pendingNavigation = true;
 
 			internal Task AnimationTask => _animationCompletionSource.Task;
@@ -341,7 +344,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 			public ModalFragment(IMauiContext mauiContext, Page modal)
 			{
-				_window = window;
 				_modal = modal;
 				_modal.Loaded += OnModalLoaded;
 				_modal.PropertyChanged += OnModalPagePropertyChanged;
@@ -360,7 +362,6 @@ namespace Microsoft.Maui.Controls.Platform
 
 				var mainActivityWindow = Context?.GetActivity()?.Window;
 				var attributes = mainActivityWindow?.Attributes;
-				dialog.Window.InheritSecureFlag(Context);
 
 				if (attributes is not null)
 				{
@@ -527,103 +528,6 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				return rootView;
 			}
-
-			public override void OnViewCreated(AView view, Bundle? savedInstanceState)
-			{
-				base.OnViewCreated(view, savedInstanceState);
-				UpdateLayoutDirection(view);
-				_window.PropertyChanged += OnWindowPropertyChanged;
-				// IWindow.FlowDirection can come from the root page when the window uses MatchParent.
-				_windowPage = _window.Page;
-				if (_windowPage is not null)
-					_windowPage.PropertyChanged += OnFlowDirectionChanged;
-			}
-
-			/// <summary>
-			/// Plays the exit animation. Returns <see langword="true"/> when the animation ends,
-			/// or <see langword="false"/> when the view is destroyed before it can end.
-			/// </summary>
-			internal Task<bool> AnimateDismissAsync()
-			{
-				if (_dismissAnimationSource is not null)
-					return _dismissAnimationSource.Task;
-
-				var source = _dismissAnimationSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-				if (View is not { } view)
-				{
-					source.TrySetResult(false);
-					return source.Task;
-				}
-
-				var animation = AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_exit_anim)!;
-				animation.AnimationEnd += OnDismissAnimationEnded;
-				view.StartAnimation(animation);
-				return source.Task;
-
-				void OnDismissAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
-				{
-					animation.AnimationEnd -= OnDismissAnimationEnded;
-					source.TrySetResult(true);
-				}
-			}
-
-			public override void OnDestroyView()
-			{
-				// A detached view never raises AnimationEnd.
-				_dismissAnimationSource?.TrySetResult(false);
-				_window.PropertyChanged -= OnWindowPropertyChanged;
-				if (_windowPage is not null)
-					_windowPage.PropertyChanged -= OnFlowDirectionChanged;
-				_windowPage = null;
-				base.OnDestroyView();
-			}
-
-			void OnFlowDirectionChanged(object? sender, PropertyChangedEventArgs e)
-			{
-				if (e.PropertyName == nameof(Window.FlowDirection) && View is { } view)
-					UpdateLayoutDirection(view);
-			}
-
-			void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
-			{
-				OnFlowDirectionChanged(sender, e);
-				if (e.PropertyName == nameof(Window.StatusBarTheme))
-					UpdateStatusBarTheme();
-			}
-
-			public override void OnConfigurationChanged(Configuration newConfig)
-			{
-				base.OnConfigurationChanged(newConfig);
-				UpdateStatusBarTheme(newConfig);
-			}
-
-			void UpdateStatusBarTheme(Configuration? configuration = null)
-			{
-				if (!RuntimeFeature.UseMauiAndroidSystemBarBackgrounds || Activity is not { } activity)
-					return;
-
-				var theme = _window.StatusBarTheme;
-				if (theme == StatusBarTheme.Default && configuration is not null)
-				{
-					theme = (configuration.UiMode & UiMode.NightMask) == UiMode.NightYes
-						? StatusBarTheme.Dark : StatusBarTheme.Light;
-				}
-
-				Dialog?.Window.UpdateStatusBarTheme(activity, theme);
-			}
-
-			void UpdateLayoutDirection(AView view)
-			{
-				// The dialog has a separate native root, so its content cannot inherit from the activity's view tree.
-				view.LayoutDirection = ((IWindow)_window).FlowDirection switch
-				{
-					FlowDirection.LeftToRight => LayoutDirection.Ltr,
-					FlowDirection.RightToLeft => LayoutDirection.Rtl,
-					_ => LayoutDirection.Inherit,
-				};
-			}
-
 			void OnAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
 			{
 				if (sender is not AAnimation animation)
@@ -788,23 +692,14 @@ namespace Microsoft.Maui.Controls.Platform
 							return;
 						}
 
-						if (activity is MauiAppCompatActivity mauiActivity)
+						try
 						{
 							IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed), del =>
 							{
 								del(activity);
 							});
 						}
-
-						InvokeBackPressed(activity);
-					}
-
-					static void InvokeBackPressed(global::Android.App.Activity activity)
-					{
-						IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(del =>
-						{
-							del(activity);
-						});
+						finally { }
 					}
 				}
 			}

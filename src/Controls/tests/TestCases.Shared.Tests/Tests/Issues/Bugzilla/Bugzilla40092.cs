@@ -20,11 +20,8 @@ public class Bugzilla40092 : _IssuesUITest
 	[Category(UITestCategories.BoxView)]
 	public void AllScreenIsBlack()
 	{
-		// The page shows its instruction alert from OnAppearing on every platform; dismiss it before capturing.
+#if !ANDROID && !MACCATALYST // Display alert is not shown on Android, and it is not required to validate this case, so the following steps are skipped for Android. For Catalyst, the test page loading flow has been modified, making the popup validation unnecessary here as well.
 		App.TapDisplayAlertButton(Ok);
-#if WINDOWS
-		// The BoxView isn't exposed in the Windows UI Automation tree; wait for its parent layout instead.
-		App.WaitForElement("white");
 #else
 		App.WaitForElement("black");
 #endif

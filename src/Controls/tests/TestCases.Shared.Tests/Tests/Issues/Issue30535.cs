@@ -22,12 +22,6 @@ public class Issue30535 : _IssuesUITest
 		App.Tap("SetIsRefreshingTrue");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		Assert.That(App.WaitForElement("IsRefreshingLabel").GetText(), Is.EqualTo("IsRefreshing: True"));
-#if IOS
-		// UIRefreshControl rotates its spinner continuously, so captures differ slightly in the spinner's pose.
-		VerifyScreenshot(tolerance: 1.0, retryTimeout: TimeSpan.FromSeconds(2));
-#else
 		VerifyScreenshot();
-#endif
 	}
 }

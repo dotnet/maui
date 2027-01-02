@@ -1,6 +1,5 @@
 ﻿#nullable disable
 using System;
-using CoreGraphics;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
 using UIKit;
 
@@ -27,15 +26,6 @@ namespace Microsoft.Maui.Controls.Platform
 			navigationBar.ShadowImage = new UIImage();
 			navigationBar.BackgroundColor = UIColor.Clear;
 			navigationBar.BarTintColor = UIColor.Clear;
-		}
-
-		internal static void RefreshLargeTitleBarAfterCoveredResize(this UINavigationController controller, CGSize? coveredSize)
-		{
-			// UIKit can keep the landscape bar metrics when rotation happens under a full-screen cover.
-			if (coveredSize is { } size && controller.ViewIfLoaded is { } view && size != view.Bounds.Size &&
-				OperatingSystem.IsIOSVersionAtLeast(26) && !OperatingSystem.IsMacCatalyst() &&
-				controller.NavigationBar is { Hidden: false, PrefersLargeTitles: true } navigationBar)
-				navigationBar.SizeToFit();
 		}
 	}
 }

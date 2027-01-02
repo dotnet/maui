@@ -111,7 +111,7 @@ public class EntryHandler2 : ViewHandler<IEntry, MauiMaterialTextInputLayout>
 			return;
 		}
 
-		UpdateValue(nameof(IEntry.ReturnType));
+		PlatformView.EditText?.UpdateReturnType(VirtualView);
 	}
 
 	public static void MapBackground(EntryHandler2 handler, IEntry entry) =>

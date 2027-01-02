@@ -137,7 +137,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var adapter = new ShellFragmentStateAdapter(shellSection, ChildFragmentManager, pagerContext);
 			var pageChangedCallback = new ViewPagerPageChanged(this);
 			_viewPager = PlatformInterop.CreateShellViewPager(context, root, _tablayout, this, adapter, pageChangedCallback);
-			_viewPager.PreferDescendantFocus();
 
 			Page currentPage = null;
 			int currentIndex = -1;
@@ -407,8 +406,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				SetViewPager2UserInputEnabled(true);
 				_viewPager.ImportantForAccessibility = ImportantForAccessibility.Auto;
 			}
-
-			AndroidSystemChrome.UpdateTopChromeVisibility(_tablayout.Parent?.GetParentOfType<AppBarLayout>());
 		}
 
 		protected virtual void SetViewPager2UserInputEnabled(bool value)

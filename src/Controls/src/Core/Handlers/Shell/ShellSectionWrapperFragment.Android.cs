@@ -80,9 +80,6 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            // Refresh overlap-based padding after the pager transition settles.
-            View?.RequestApplyInsets();
-
             var shell = _handler.VirtualView.FindParentOfType<Shell>();
             var currentContent = _handler.VirtualView.CurrentItem;
 

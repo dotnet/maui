@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (LocationManager is null)
 				throw new FeatureNotSupportedException("Android LocationManager is not available");
 
-			var permissionStatus = await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
+			await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
 
 			var enabledProviders = LocationManager.GetProviders(true);
 			if (!enabledProviders.Any(p => !ignoredProviders.Contains(p)))
@@ -92,9 +92,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			var availableProviders = useExplicitProvider ? enabledProviders : LocationManager.GetProviders(false);
 			var providers = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
-			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers,
-				acceptApproximateFix: ShouldAcceptApproximateFix(permissionStatus, request.Timeout, cancellationToken,
-					AppContext.TryGetSwitch("Microsoft.Maui.Essentials.Android.AcceptApproximateLocationBeforeTimeout", out var enabled) && enabled));
+			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers);
 			listener.LocationHandler = HandleLocation;
 
 			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
@@ -136,11 +134,6 @@ namespace Microsoft.Maui.Devices.Sensors
 			}
 		}
 
-		internal static bool ShouldAcceptApproximateFix(PermissionStatus permissionStatus, TimeSpan timeout,
-			CancellationToken cancellationToken, bool acceptBeforeTimeout) =>
-			permissionStatus == PermissionStatus.Restricted &&
-			(acceptBeforeTimeout || (timeout <= TimeSpan.Zero && !cancellationToken.CanBeCanceled));
-
 		/// <summary>
 		/// Starts listening to location updates using the <see cref="Geolocation.LocationChanged"/>
 		/// event or the <see cref="Geolocation.ListeningFailed"/> event. Events may only sent when
@@ -163,7 +156,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			if (IsListeningForeground)
 				throw new InvalidOperationException("Already listening to location changes.");
 
-			var permissionStatus = await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
+			await Permissions.EnsureGrantedOrRestrictedAsync<Permissions.LocationWhenInUse>();
 
 			var enabledProviders = LocationManager.GetProviders(true);
 			if (!enabledProviders.Any(p => !ignoredProviders.Contains(p)))
@@ -180,8 +173,7 @@ namespace Microsoft.Maui.Devices.Sensors
 			var availableProviders = useExplicitProvider ? enabledProviders : LocationManager.GetProviders(false);
 			listeningProviders = GetProviders(availableProviders, providerInfo.Provider, useExplicitProvider);
 
-			continuousListener = new ContinuousLocationListener(LocationManager, providerInfo.Accuracy, listeningProviders,
-				reducedAccuracy: permissionStatus == PermissionStatus.Restricted);
+			continuousListener = new ContinuousLocationListener(LocationManager, providerInfo.Accuracy, listeningProviders);
 			continuousListener.LocationHandler = HandleLocation;
 			continuousListener.ErrorHandler = HandleError;
 
@@ -410,8 +402,6 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		float desiredAccuracy;
 
-		readonly bool acceptApproximateFix;
-
 		internal AndroidLocation? BestLocation { get; set; }
 
 		HashSet<string> activeProviders = new HashSet<string>();
@@ -420,10 +410,9 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		internal Action<AndroidLocation>? LocationHandler { get; set; }
 
-		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders, bool acceptApproximateFix)
+		internal SingleLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> activeProviders)
 		{
 			this.desiredAccuracy = desiredAccuracy;
-			this.acceptApproximateFix = acceptApproximateFix;
 
 			this.activeProviders = new HashSet<string>(activeProviders);
 
@@ -437,8 +426,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ILocationListener.OnLocationChanged(AndroidLocation location)
 		{
-			// Approximate locations may never meet the requested accuracy.
-			if (acceptApproximateFix || location.Accuracy <= desiredAccuracy)
+			if (location.Accuracy <= desiredAccuracy)
 			{
 				if (wasRaised)
 					return;
@@ -490,18 +478,15 @@ namespace Microsoft.Maui.Devices.Sensors
 	{
 		float desiredAccuracy;
 
-		readonly bool reducedAccuracy;
-
 		HashSet<string> activeProviders = new HashSet<string>();
 
 		internal Action<AndroidLocation>? LocationHandler { get; set; }
 
 		internal Action<GeolocationError>? ErrorHandler { get; set; }
 
-		internal ContinuousLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> providers, bool reducedAccuracy)
+		internal ContinuousLocationListener(LocationManager? manager, float desiredAccuracy, IEnumerable<string> providers)
 		{
 			this.desiredAccuracy = desiredAccuracy;
-			this.reducedAccuracy = reducedAccuracy;
 
 			foreach (var provider in providers)
 			{
@@ -512,7 +497,7 @@ namespace Microsoft.Maui.Devices.Sensors
 
 		void ILocationListener.OnLocationChanged(AndroidLocation location)
 		{
-			if (reducedAccuracy || location.Accuracy <= desiredAccuracy)
+			if (location.Accuracy <= desiredAccuracy)
 			{
 				LocationHandler?.Invoke(location);
 				return;

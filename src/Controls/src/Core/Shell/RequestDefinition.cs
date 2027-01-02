@@ -16,7 +16,6 @@ namespace Microsoft.Maui.Controls
 			GlobalRoutes = theWinningRoute.GlobalRouteMatches;
 			ResolvedGlobalRoutes = theWinningRoute.ResolvedGlobalRoutes;
 			PathParameters = theWinningRoute.PathParameters;
-			PrefixedPathParameters = theWinningRoute.PrefixedPathParameters;
 
 			List<String> builder = new List<string>();
 			if (Item?.Route != null)
@@ -70,7 +69,6 @@ namespace Microsoft.Maui.Controls
 		// Path parameters captured from "{param}" segments in templated
 		// global routes (e.g. "product/{sku}"). Empty when no templated route
 		// participated in the match.
-		public IReadOnlyDictionary<string, RoutePathParameter> PathParameters { get; }
-		internal Dictionary<string, RoutePathParameter> PrefixedPathParameters { get; }
+		public IReadOnlyDictionary<string, string> PathParameters { get; }
 	}
 }
