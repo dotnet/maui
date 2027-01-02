@@ -18,11 +18,18 @@ public class Issue14689 : _IssuesUITest
 		App.TapTab("HasNavigationPage");
 		App.WaitForElement("button");
 		App.Tap("button");
+
+		const string backButton = "NavigationViewBackButton";
+		IUIElement? FindVisibleBackButton() => App.FindElements(backButton).FirstOrDefault(element => element.IsDisplayed());
+
+		if (Device == TestDevice.Windows)
+			App.WaitForElement(FindVisibleBackButton, "The back button should appear after pushing a page.");
+
 		App.TapTab("NoNavigationPage");
-#if WINDOWS
-		VerifyScreenshot(includeTitleBar: true); // On Windows, the back button is visible in the title bar
-#else
-		VerifyScreenshot();
-#endif
+
+		if (Device == TestDevice.Windows)
+			App.WaitForNoElement(FindVisibleBackButton, "The back button should disappear on the tab without navigation.");
+		else
+			VerifyScreenshot();
 	}
 }

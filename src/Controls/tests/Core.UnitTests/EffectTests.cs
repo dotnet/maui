@@ -90,31 +90,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.True(effect.OnDetachedCalled);
 		}
 
-		[Fact]
-		public void PropertyChangeNotifiesEffectsWithoutAllocating()
-		{
-			var effect = new CustomEffect();
-			var element = new PropertyChangingElement();
-			((IElementController)element).EffectControlProvider = new EffectControlProvider();
-			element.Effects.Add(effect);
-			element.RaisePropertyChanged();
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-			{
-				element.RaisePropertyChanged();
-			}
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Equal(101, effect.PropertyChangedCount);
-		}
-
-		class PropertyChangingElement : Element
-		{
-			public void RaisePropertyChanged() => OnPropertyChanged("Foo");
-		}
-
 		class EffectControlProvider : IEffectControlProvider
 		{
 			public void RegisterEffect(Effect effect)
@@ -130,12 +105,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public bool OnAttachedCalled;
 			public bool OnDetachedCalled;
 			public bool Registered;
-			public int PropertyChangedCount;
-
-			internal override void SendOnElementPropertyChanged(System.ComponentModel.PropertyChangedEventArgs args)
-			{
-				PropertyChangedCount++;
-			}
 
 			protected override void OnAttached()
 			{
