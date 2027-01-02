@@ -387,7 +387,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_finitePositionRestorePending && CollectionViewSource is not null
 				&& _loopableCollectionView is { } finiteSource && HasScrollTarget(args, finiteSource))
+			{
 				_finitePositionRestorePending = false;
+				CancelPendingResetScroll();
+			}
 
 			if (_needsLoopCentering && !_centerLoopedCollectionCurrentItemOverride
 				&& CollectionViewSource is not null

@@ -717,22 +717,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DisablingLoopThenScrollingDoesNotRestoreOldPosition(bool scrollByItem)
+		[InlineData(false, 0)]
+		[InlineData(true, 0)]
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		public async Task DisablingLoopThenScrollingDoesNotRestoreOldPosition(bool scrollByItem, int startPosition)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true);
 			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
-				var itemWidth = GetItemLength(GetItemContainer(handler, initialIndex), ItemsLayoutOrientation.Horizontal);
-				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
-				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+				if (startPosition != 0)
+				{
+					var itemWidth = GetItemLength(GetItemContainer(handler, initialIndex), ItemsLayoutOrientation.Horizontal);
+					await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth * startPosition);
+					await WaitForCenteredPositionAsync(handler, scrollViewer, startPosition);
+				}
+
+				Assert.Equal(startPosition, carouselView.Position);
 
 				carouselView.Loop = false;
 				if (scrollByItem)
