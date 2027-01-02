@@ -487,6 +487,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				if (goTo)
 					GoTo(ShellItem.CurrentItem);
 			}
+			else if (e.OldItems != null)
+			{
+				SetTabItemsEnabledState();
+			}
 
 			UpdateTabBarHidden();
 			View.SetNeedsLayout();

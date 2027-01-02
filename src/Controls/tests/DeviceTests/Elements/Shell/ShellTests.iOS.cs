@@ -37,6 +37,39 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public async Task DisabledOverflowTabStaysDisabledWhenMovedIntoTabBar()
+		{
+			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
+				"The test requires the iPhone tab bar's More menu.");
+
+			SetupBuilder();
+			var fifth = new ShellContent { Title = "Fifth", Content = new ContentPage() };
+			var bar = new TabBar();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (var i = 1; i <= 4; i++)
+					bar.Items.Add(new ShellContent { Title = $"Tab {i}", Content = new ContentPage() });
+				bar.Items.Add(fifth);
+				bar.Items.Add(new ShellContent { Title = "Sixth", Content = new ContentPage() });
+				shell.Items.Add(bar);
+			});
+
+			await CreateHandlerAndAddToWindow<ShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var renderer = Assert.IsType<ShellItemRenderer>(((IShellContext)handler).CurrentShellItemRenderer);
+				Assert.Equal(renderer.MoreNavigationController.TabBarItem.Handle, renderer.TabBar.Items[^1].Handle);
+
+				fifth.IsEnabled = false;
+				bar.Items.RemoveAt(5);
+
+				var fifthItem = renderer.TabBar.Items[^1];
+				Assert.Equal("Fifth", fifthItem.Title);
+				Assert.False(fifthItem.Enabled);
+			});
+		}
+
+		[Fact]
 		public async Task InsertingDisabledImplicitTabIntoOverflowingBarDisablesNativeItem()
 		{
 			Assert.SkipWhen(OperatingSystem.IsMacCatalyst() || DeviceInfo.Idiom != DeviceIdiom.Phone,
