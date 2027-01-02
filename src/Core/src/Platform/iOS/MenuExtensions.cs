@@ -92,10 +92,7 @@ namespace Microsoft.Maui.Platform
 			if (imageSource is IFontImageSource fontImageSource)
 			{
 				var fontManager = mauiContext.Services.GetRequiredService<IFontManager>();
-
-				// Render at the screen scale. A 1x image is stretched in the menu and is blurry on 2x and 3x screens.
-				var scale = mauiContext.GetOptionalPlatformWindow()?.GetDisplayDensity() ?? (float)UIScreen.MainScreen.Scale;
-				return fontImageSource.GetPlatformImage(fontManager, scale);
+				return fontImageSource.GetPlatformImage(fontManager, 1);
 			}
 
 			throw new InvalidOperationException("MenuItems on Catalyst currently only support Font and File Images");

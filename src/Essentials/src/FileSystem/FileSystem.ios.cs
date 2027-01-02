@@ -12,12 +12,7 @@ namespace Microsoft.Maui.Storage
 {
 	static partial class FileSystemUtils
 	{
-		internal delegate BookmarkDataFileResult CreateBookmarkResult(NSUrl url, out NSError error);
-
-		public static Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls) =>
-			EnsurePhysicalFileResultsAsync(urls, BookmarkDataFileResult.Create);
-
-		internal static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(NSUrl[] urls, CreateBookmarkResult createBookmarkResult)
+		public static async Task<FileResult[]> EnsurePhysicalFileResultsAsync(params NSUrl[] urls)
 		{
 			if (urls == null || urls.Length == 0)
 				return null;
@@ -27,7 +22,7 @@ namespace Microsoft.Maui.Storage
 
 			using var coordinator = new NSFileCoordinator();
 
-			var tcs = new TaskCompletionSource<FileResult[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var tcs = new TaskCompletionSource<FileResult[]>();
 
 			coordinator.CoordinateAccess(intents, new NSOperationQueue(), error =>
 			{
@@ -41,13 +36,8 @@ namespace Microsoft.Maui.Storage
 
 				foreach (var intent in intents)
 				{
-					var result = createBookmarkResult(intent.Url, out var bookmarkError);
-					if (bookmarkError != null)
-					{
-						tcs.TrySetException(new NSErrorException(bookmarkError));
-						return;
-					}
-
+					var url = intent.Url;
+					var result = new BookmarkDataFileResult(url);
 					bookmarks.Add(result);
 				}
 
@@ -62,17 +52,18 @@ namespace Microsoft.Maui.Storage
 	{
 		NSData bookmark;
 
-		BookmarkDataFileResult(NSUrl url, NSData bookmarkData) =>
-			UpdateBookmark(url, bookmarkData);
-
-		internal static BookmarkDataFileResult Create(NSUrl url, out NSError error)
+		internal BookmarkDataFileResult(NSUrl url)
+			: base()
 		{
 			try
 			{
 				url.StartAccessingSecurityScopedResource();
 
-				var bookmarkData = url.CreateBookmarkData(0, Array.Empty<string>(), null, out error);
-				return error == null ? new BookmarkDataFileResult(url, bookmarkData) : null;
+				var newBookmark = url.CreateBookmarkData(0, Array.Empty<string>(), null, out var bookmarkError);
+				if (bookmarkError != null)
+					throw new NSErrorException(bookmarkError);
+
+				UpdateBookmark(url, newBookmark);
 			}
 			finally
 			{

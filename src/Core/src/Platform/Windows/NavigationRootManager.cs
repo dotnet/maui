@@ -10,9 +10,6 @@ namespace Microsoft.Maui.Platform
 		readonly WeakReference<Window> _platformWindow;
 		WindowRootView _rootView;
 		bool _disconnected = true;
-		bool _isWindowActive;
-		bool? _titleBarVisible;
-		bool? _nativeTitleBarVisible;
 		internal event EventHandler? OnApplyTemplateFinished;
 
 		public NavigationRootManager(Window platformWindow)
@@ -34,8 +31,6 @@ namespace Microsoft.Maui.Platform
 			var platformWindow = _platformWindow.GetTargetOrDefault();
 			if (platformWindow is null)
 				return;
-
-			_titleBarVisible = isVisible;
 
 			// https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design
 			// Standard title bar height is 32px
@@ -62,41 +57,15 @@ namespace Microsoft.Maui.Platform
 				);
 		}
 
-		bool? GetNativeTitleBarVisibility()
-		{
-			if (_platformWindow.TryGetTarget(out var window) && window.GetAppWindow() is { } appWindow)
-			{
-				return appWindow.TitleBar.ExtendsContentIntoTitleBar &&
-					appWindow.Presenter is UI.Windowing.OverlappedPresenter { HasTitleBar: true };
-			}
-
-			return null;
-		}
-
-		void OnWindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
-		{
-			// Only follow changes to the native title bar mode. An ordinary resize must not
-			// re-show a title bar the app hid, for example with TitleBar.IsVisible = false.
-			if (GetNativeTitleBarVisibility() is bool isVisible && _nativeTitleBarVisible != isVisible)
-			{
-				_nativeTitleBarVisible = isVisible;
-				if (_titleBarVisible != isVisible)
-					SetTitleBarVisibility(isVisible);
-			}
-		}
-
 		void WindowRootViewOnWindowTitleBarContentSizeChanged(object? sender, EventArgs e)
 		{
 			if (_disconnected)
 				return;
 
-			// A modal root can still receive size changes while the window handler is being disconnected.
-			if (_platformWindow.TryGetTarget(out var platformWindow) &&
-				platformWindow.GetWindow()?.Handler is { PlatformView: Window handlerWindow } handler &&
-				handlerWindow == platformWindow)
-			{
-				handler.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
-			}
+			_platformWindow.GetTargetOrDefault()?
+				.GetWindow()?
+				.Handler?
+				.UpdateValue(nameof(IWindow.TitleBarDragRectangles));
 		}
 
 		void WindowRootViewOnApplyTemplateFinished(object? sender, System.EventArgs e) =>
@@ -161,9 +130,6 @@ namespace Microsoft.Maui.Platform
 			if (_disconnected && _platformWindow.TryGetTarget(out var platformWindow))
 			{
 				platformWindow.Activated += OnWindowActivated;
-				_rootView.ActualThemeChanged += OnRootViewActualThemeChanged;
-				platformWindow.SizeChanged += OnWindowSizeChanged;
-				_nativeTitleBarVisible = GetNativeTitleBarVisibility();
 				_disconnected = false;
 			}
 
@@ -173,12 +139,10 @@ namespace Microsoft.Maui.Platform
 		public virtual void Disconnect()
 		{
 			_rootView.OnWindowTitleBarContentSizeChanged -= WindowRootViewOnWindowTitleBarContentSizeChanged;
-			_rootView.ActualThemeChanged -= OnRootViewActualThemeChanged;
 
 			if (_platformWindow.TryGetTarget(out var platformWindow))
 			{
 				platformWindow.Activated -= OnWindowActivated;
-				platformWindow.SizeChanged -= OnWindowSizeChanged;
 			}
 
 			SetToolbar(null);
@@ -222,35 +186,16 @@ namespace Microsoft.Maui.Platform
 
 		void OnWindowActivated(object sender, WindowActivatedEventArgs e)
 		{
-			_isWindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-			UpdateWindowTitleForeground();
-		}
+			SolidColorBrush defaultForegroundBrush = (SolidColorBrush)Application.Current.Resources["TextFillColorPrimaryBrush"];
+			SolidColorBrush inactiveForegroundBrush = (SolidColorBrush)Application.Current.Resources["TextFillColorDisabledBrush"];
 
-		void OnRootViewActualThemeChanged(FrameworkElement sender, object args)
-		{
-			if (!_disconnected)
+			if (e.WindowActivationState == WindowActivationState.Deactivated)
 			{
-				UpdateWindowTitleForeground();
+				_rootView.WindowTitleForeground = inactiveForegroundBrush;
 			}
-		}
-
-		void UpdateWindowTitleForeground()
-		{
-			VisualStateManager.GoToState(_rootView, _isWindowActive ? "WindowActivated" : "WindowDeactivated", false);
-
-			// The root theme event can run before WinUI refreshes the container's theme resource.
-			// Low priority lets theme work that is already queued finish first.
-			if (!_rootView.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SyncWindowTitleForeground))
+			else
 			{
-				System.Diagnostics.Debug.WriteLine("Could not queue the window title foreground refresh.");
-			}
-		}
-
-		void SyncWindowTitleForeground()
-		{
-			if (!_disconnected)
-			{
-				_rootView.SyncWindowTitleForeground();
+				_rootView.WindowTitleForeground = defaultForegroundBrush;
 			}
 		}
 	}

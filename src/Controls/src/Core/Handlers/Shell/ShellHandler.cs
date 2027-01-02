@@ -37,7 +37,6 @@ namespace Microsoft.Maui.Controls.Handlers
 				[nameof(Shell.Items)] = MapItems,
 				[nameof(Shell.FlyoutItems)] = MapFlyoutItems,
 				[nameof(Shell.FlyoutIcon)] = MapFlyoutIcon,
-				[Shell.ForegroundColorProperty.PropertyName] = MapFlyoutIconForeground,
 #endif
 				[nameof(Shell.FlyoutContentTemplate)] = MapFlyout,
 				[nameof(Shell.FlowDirection)] = MapFlowDirection,

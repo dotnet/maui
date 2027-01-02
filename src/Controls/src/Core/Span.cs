@@ -233,23 +233,6 @@ namespace Microsoft.Maui.Controls
 			set { SetValue((BindableProperty<double>)TextDecorationThicknessProperty, value); }
 		}
 
-		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
-		{
-			var overrideChanged = false;
-			if (property == TextDecorationsProperty)
-			{
-				var isSet = IsSet(property);
-				overrideChanged = _hasTextDecorationsOverride != isSet;
-				_hasTextDecorationsOverride = isSet;
-			}
-
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
-
-			// Explicit None overrides inherited decorations although it equals the bindable default.
-			if (overrideChanged && !willFirePropertyChanged)
-				OnPropertyChanged(nameof(TextDecorations));
-		}
-
 		/// <summary>Gets or sets the line height multiplier for the span. This is a bindable property.</summary>
 		public double LineHeight
 		{

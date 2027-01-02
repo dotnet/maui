@@ -7,7 +7,6 @@ using Android.Runtime;
 using Android.Webkit;
 using Java.Net;
 using Microsoft.Extensions.Logging;
-using Microsoft.Maui;
 using Microsoft.Maui.Platform;
 using AWebView = Android.Webkit.WebView;
 
@@ -31,8 +30,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		//  - Calls Blazor.start() once the DOM is ready, without waiting for images and other content to load.
 		//  - Sets window.__BlazorStarted after the Blazor.start() Promise resolves (used by test helpers as a readiness signal).
 		//  - Logs startup failures without discarding the captured native port because Blazor may already be attached.
-		//  - Dispatches native→JS messages (arriving on that port) directly to window.external.__callback.
-		//  - Validates the origin of 'capturePort': only processes messages from the native PostWebMessage API
+		//  - Dispatches native→JS messages (arriving via PostWebMessage) directly to window.external.__callback.
+		//  - Validates message origin: only processes messages from the native PostWebMessage API
 		//    (event.source === null), skipping messages from subframes or other JS contexts.
 		private const string BlazorInitScript = """
 			(function () {
@@ -84,6 +83,11 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 								console.error('Blazor.start() failed:', err);
 							});
 						}
+						return;
+					}
+
+					if (window.external.__callback) {
+						window.external.__callback(event.data);
 					}
 				};
 
@@ -221,10 +225,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			// 3. Otherwise, we let the request go through as is
 			logger?.LogDebug("Request for {Url} was not handled.", requestUri);
 
-			// Return null (what Android's default implementation returns) instead of calling base: this runs on a
-			// WebView thread, and the handler can dispose this client on the UI thread while the request is in flight,
-			// so calling into the disposed Java peer would throw ObjectDisposedException and crash the app.
-			return null;
+			return base.ShouldInterceptRequest(view, request);
 		}
 
 		private WebResourceResponse? GetResponse(IWebResourceRequest request, string requestUri, ILogger? logger)
@@ -258,11 +259,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			logger?.HandlingWebRequest(requestUri);
 
-			// This runs on a WebView thread, so the handler can disconnect on the UI thread at any point below.
-			var webviewManager = _webViewHandler?.WebviewManager;
 			if (requestUri != null &&
-				webviewManager != null &&
-				webviewManager.TryGetResponseContentInternal(requestUri, allowFallbackOnHostPage, out var statusCode, out var statusMessage, out var content, out var headers))
+				_webViewHandler != null &&
+				_webViewHandler.WebviewManager != null &&
+				_webViewHandler.WebviewManager.TryGetResponseContentInternal(requestUri, allowFallbackOnHostPage, out var statusCode, out var statusMessage, out var content, out var headers))
 			{
 				var contentType = headers["Content-Type"];
 
@@ -274,9 +274,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// opt specific resources into caching via BlazorWebView.StaticContentCacheControlProvider.
 				// The original (unstripped) URI is passed so the provider can act on query strings (e.g. img.png?v=2).
 				// See https://github.com/dotnet/maui/issues/8279
-				// The typed VirtualView property throws once the handler has disconnected; use the nullable interface property.
-				var blazorWebView = ((IViewHandler?)_webViewHandler)?.VirtualView as IBlazorWebView;
-				var cacheControlOverride = StaticContentCacheControl.ResolveOverride(blazorWebView, originalRequestUri, contentType, logger);
+				var cacheControlOverride = StaticContentCacheControl.ResolveOverride(_webViewHandler?.VirtualView, originalRequestUri, contentType, logger);
 				if (cacheControlOverride is not null)
 				{
 					headers["Cache-Control"] = cacheControlOverride;

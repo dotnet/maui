@@ -135,10 +135,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			pushedPage.Appearing += (sender, _)
 				=> pageAppearing = (ContentPage)sender;
 
-			TestNavigationPage nav = new TestNavigationPage(useMaui, initialPage);
+			NavigationPage nav = new TestNavigationPage(useMaui, initialPage);
 			_ = new TestWindow(nav);
 			nav.SendAppearing();
-			await nav.NavigatingTask;
 
 			await nav.PushAsync(pushedPage);
 

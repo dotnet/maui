@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override int GetMovementFlags(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder)
 		{
 			var itemViewType = viewHolder.ItemViewType;
-			if (itemViewType == ItemViewType.Header || ItemViewType.IsFooter(itemViewType)
+			if (itemViewType == ItemViewType.Header || itemViewType == ItemViewType.Footer
 				|| itemViewType == ItemViewType.GroupHeader || itemViewType == ItemViewType.GroupFooter)
  			{ 
 				return MakeMovementFlags(0, 0);
@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var sourceItemViewType = viewHolder.ItemViewType;
 
-			if (sourceItemViewType == ItemViewType.Header || ItemViewType.IsFooter(sourceItemViewType)
+			if (sourceItemViewType == ItemViewType.Header || sourceItemViewType == ItemViewType.Footer
 				|| sourceItemViewType == ItemViewType.GroupHeader || sourceItemViewType == ItemViewType.GroupFooter)
 			{
 				return false;

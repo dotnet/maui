@@ -19,7 +19,6 @@ namespace Microsoft.Maui.Handlers
 		internal readonly CommandMapper? _commandMapper;
 		internal IPropertyMapper _mapper;
 		ElementHandlerState _handlerState;
-		bool _isDisconnecting;
 
 		ElementHandlerState IElementHandlerStateExhibitor.State => _handlerState;
 
@@ -173,26 +172,19 @@ namespace Microsoft.Maui.Handlers
 
 		private protected abstract void OnDisconnectHandler(object platformView);
 
-		void DisconnectHandler(object platformView, ViewExtensions.HandlerDisconnectTraversal? traversal)
+		void DisconnectHandler(object platformView)
 		{
 			OnDisconnectHandler(platformView);
 
-			var oldVirtualView = VirtualView;
-			// Do not clear the handler if the virtual view has already switched to a new one.
-			if (oldVirtualView?.Handler == this)
-				oldVirtualView.Handler = null;
+			// VirtualView has already been changed over to a new handler
+			if (VirtualView != null && VirtualView.Handler == this)
+				VirtualView.Handler = null;
 
 			VirtualView = null;
-
-			if (oldVirtualView is not null)
-				OnDisconnected(oldVirtualView, traversal);
 		}
 
 		void IElementHandler.DisconnectHandler()
 		{
-			if (_isDisconnecting)
-				return;
-
 			if (PlatformView != null && VirtualView != null)
 			{
 				if (StopMappingOnAttachmentChange)

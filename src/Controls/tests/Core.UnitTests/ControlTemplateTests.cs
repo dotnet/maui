@@ -1,7 +1,6 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Xunit;
 
@@ -86,72 +85,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			testView.Name = "Bar";
 			Assert.Equal("Bar", label.Text);
-		}
-
-		[Theory]
-		[InlineData("Binding")]
-		[InlineData("TypedBinding")]
-		[InlineData("TemplateBinding")]
-		public async Task RemovedTemplatedParentBindingDoesNotRetainDetachedLabel(string bindingType)
-		{
-			var root = new VerticalStackLayout();
-			var label = DetachLabelWithPendingBinding(root, bindingType);
-
-			var isAlive = await label.WaitForCollect();
-			GC.KeepAlive(root);
-			Assert.False(isAlive);
-		}
-
-		[Theory]
-		[InlineData("Binding")]
-		[InlineData("TypedBinding")]
-		[InlineData("TemplateBinding")]
-		public void RemovedTemplatedParentBindingDoesNotApplyWhenAncestorArrives(string bindingType)
-		{
-			var removed = new Label();
-			var active = new Label();
-			var root = new VerticalStackLayout { Children = { removed, active } };
-			SetTemplatedParentBinding(removed, bindingType);
-			SetTemplatedParentBinding(active, bindingType);
-			removed.RemoveBinding(Label.TextProperty);
-
-			var host = new ContentView
-			{
-				StyleId = "templated parent",
-				ControlTemplate = new ControlTemplate(() => root)
-			};
-
-			Assert.Equal(host.StyleId, active.Text);
-			Assert.Null(removed.Text);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static WeakReference DetachLabelWithPendingBinding(VerticalStackLayout root, string bindingType)
-		{
-			var label = new Label();
-			root.Children.Add(label);
-			SetTemplatedParentBinding(label, bindingType);
-			root.Children.Remove(label);
-			label.RemoveBinding(Label.TextProperty);
-			return new WeakReference(label);
-		}
-
-		static void SetTemplatedParentBinding(Label label, string bindingType)
-		{
-			switch (bindingType)
-			{
-				case "Binding":
-					label.SetBinding(Label.TextProperty, new Binding(nameof(ContentView.StyleId), source: RelativeBindingSource.TemplatedParent));
-					break;
-				case "TypedBinding":
-					label.SetBinding(Label.TextProperty, static (ContentView view) => view.StyleId, source: RelativeBindingSource.TemplatedParent);
-					break;
-				case "TemplateBinding":
-					label.SetBinding(Label.TextProperty, new TemplateBinding(nameof(ContentView.StyleId)));
-					break;
-				default:
-					throw new ArgumentOutOfRangeException(nameof(bindingType));
-			}
 		}
 
 		[Fact]

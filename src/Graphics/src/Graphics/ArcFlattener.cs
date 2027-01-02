@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Graphics
 			float endAngle,
 			bool clockwise)
 		{
-			_startAngle = startAngle % 360;
+			_startAngle = startAngle;
 
 			_cx = x + (width / 2);
 			_cy = y + (height / 2);
@@ -33,12 +33,9 @@ namespace Microsoft.Maui.Graphics
 			_fx = width / _diameter;
 			_fy = height / _diameter;
 
-			var difference = endAngle - startAngle;
-			var wrappedDifference = difference % 360;
-			var sweep = wrappedDifference == 0 && difference != 0
-				? 360
-				: GeometryUtil.GetSweep(0, wrappedDifference, clockwise);
-			_sweep = clockwise ? -sweep : sweep;
+			_sweep = Math.Abs(endAngle - startAngle);
+			if (clockwise)
+				_sweep *= -1;
 
 			_startPoint = GetPointOnArc(0);
 		}

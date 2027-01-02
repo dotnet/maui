@@ -1,5 +1,4 @@
-﻿using Microsoft.Maui.Handlers;
-using AView = Android.Views.View;
+﻿using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Platform
 {
@@ -23,22 +22,22 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateScaleX(this AView platformView, IView view)
 		{
-			var scaleX = (float)(view.Scale * view.ScaleX);
+			var scale = view.Scale;
 
-			if (!float.IsFinite(scaleX))
+			if (double.IsNaN(scale))
 				return;
 
-			platformView.ScaleX = scaleX;
+			platformView.ScaleX = (float)(scale * view.ScaleX);
 		}
 
 		public static void UpdateScaleY(this AView platformView, IView view)
 		{
-			var scaleY = (float)(view.Scale * view.ScaleY);
+			var scale = view.Scale;
 
-			if (!float.IsFinite(scaleY))
+			if (double.IsNaN(scale))
 				return;
 
-			platformView.ScaleY = scaleY;
+			platformView.ScaleY = (float)(scale * view.ScaleY);
 		}
 
 		public static void UpdateRotation(this AView platformView, IView view)
@@ -58,16 +57,13 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateAnchorX(this AView platformView, IView view)
 		{
-			// A page's MAUI frame can exclude native padding, but its pivot is relative to the whole view.
-			var width = view.Handler is IPageHandler ? platformView.Width : platformView.ToPixels(view.Frame.Width);
-			var pivotX = (float)(view.AnchorX * width);
+			var pivotX = (float)(view.AnchorX * platformView.ToPixels(view.Frame.Width));
 			PlatformInterop.SetPivotXIfNeeded(platformView, pivotX);
 		}
 
 		public static void UpdateAnchorY(this AView platformView, IView view)
 		{
-			var height = view.Handler is IPageHandler ? platformView.Height : platformView.ToPixels(view.Frame.Height);
-			var pivotY = (float)(view.AnchorY * height);
+			var pivotY = (float)(view.AnchorY * platformView.ToPixels(view.Frame.Height));
 			PlatformInterop.SetPivotYIfNeeded(platformView, pivotY);
 		}
 	}

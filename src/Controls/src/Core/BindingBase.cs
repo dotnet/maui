@@ -1,11 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Maui.Controls
@@ -21,15 +17,11 @@ namespace Microsoft.Maui.Controls
 	{
 		static readonly ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext> SynchronizedCollections = new ConditionalWeakTable<IEnumerable, CollectionSynchronizationContext>();
 
-		[ThreadStatic]
-		static Stack<(BindingBase Binding, object Owner)> s_sourceWritebacks;
-
 		BindingMode _mode = BindingMode.Default;
 		string _stringFormat;
 		object _targetNullValue;
 		object _fallbackValue;
 		WeakReference<Element> _relativeSourceTargetOverride;
-		CancellationTokenSource _pendingTemplatedParentLookup;
 
 		internal BindingBase()
 		{
@@ -169,59 +161,6 @@ namespace Microsoft.Maui.Controls
 			SynchronizedCollections.Add(collection, new CollectionSynchronizationContext(context, callback));
 		}
 
-		/// <summary>Enables synchronized access without keeping the primary callback's target alive.</summary>
-		/// <param name="collection">The collection to synchronize.</param>
-		/// <param name="context">The target of the primary callback, held weakly.</param>
-		/// <param name="callback">A single callback whose target is <paramref name="context" />.</param>
-		/// <param name="fallbackCallback">The callback used after the context is collected. It receives a null context and is held strongly.</param>
-		/// <remarks>
-		/// Both callbacks must use the same synchronization mechanism as the collection's writers.
-		/// The fallback must not reference <paramref name="context" /> directly or indirectly.
-		/// </remarks>
-		internal static void EnableCollectionSynchronization(IEnumerable collection, object context, CollectionSynchronizationCallback callback, CollectionSynchronizationCallback fallbackCallback)
-		{
-			if (collection is null)
-			{
-				throw new ArgumentNullException(nameof(collection));
-			}
-
-			if (context is null)
-			{
-				throw new ArgumentNullException(nameof(context));
-			}
-
-			if (callback is null)
-			{
-				throw new ArgumentNullException(nameof(callback));
-			}
-
-			if (fallbackCallback is null)
-			{
-				throw new ArgumentNullException(nameof(fallbackCallback));
-			}
-
-			if (!ReferenceEquals(callback.Target, context) || callback.GetInvocationList().Length != 1)
-			{
-				throw new ArgumentException("The callback must have a single invocation that targets the synchronization context.", nameof(callback));
-			}
-
-			var callbacks = new ConditionalWeakTable<object, CollectionSynchronizationCallback>();
-			callbacks.Add(context, callback);
-			SynchronizedCollections.Add(collection, new CollectionSynchronizationContext(context, InvokeCallback));
-
-			void InvokeCallback(IEnumerable items, object currentContext, Action accessMethod, bool writeAccess)
-			{
-				if (currentContext is not null && callbacks.TryGetValue(currentContext, out var currentCallback))
-				{
-					currentCallback(items, currentContext, accessMethod, writeAccess);
-				}
-				else
-				{
-					fallbackCallback(items, null, accessMethod, writeAccess);
-				}
-			}
-		}
-
 		/// <summary>Throws <see cref="InvalidOperationException" /> if the binding has already been applied.</summary>
 		/// <remarks>Used by property setters to prevent mutation after the binding has been attached to a target.</remarks>
 		/// <exception cref="InvalidOperationException">The binding has already been applied.</exception>
@@ -253,19 +192,17 @@ namespace Microsoft.Maui.Controls
 				return TargetNullValue;
 			}
 
-			if (StringFormat != null && TryFormat(StringFormat, value, StringFormatCulture, out var formatted))
+			if (StringFormat != null && TryFormat(StringFormat, value, out var formatted))
 				return formatted;
 
 			return value;
 		}
 
-		internal virtual CultureInfo StringFormatCulture => null;
-
-		internal static bool TryFormat(string format, object arg0, IFormatProvider provider, out string value)
+		internal static bool TryFormat(string format, object arg0, out string value)
 		{
 			try
 			{
-				value = string.Format(provider, format, arg0);
+				value = string.Format(format, arg0);
 				return true;
 			}
 			catch (FormatException)
@@ -276,11 +213,11 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal static bool TryFormat(string format, object[] args, IFormatProvider provider, out string value)
+		internal static bool TryFormat(string format, object[] args, out string value)
 		{
 			try
 			{
-				value = string.Format(provider, format, args);
+				value = string.Format(format, args);
 				return true;
 			}
 			catch (FormatException)
@@ -301,50 +238,6 @@ namespace Microsoft.Maui.Controls
 			return SynchronizedCollections.TryGetValue(collection, out synchronizationContext);
 		}
 
-		internal async Task ApplyToTemplatedParentAsync(Element target, Action<Element> apply)
-		{
-			CancelPendingTemplatedParentLookup();
-			var lookup = new CancellationTokenSource();
-			_pendingTemplatedParentLookup = lookup;
-			var token = lookup.Token;
-
-			try
-			{
-				var parent = await TemplateUtilities.FindTemplatedParentAsync(target, token);
-				if (!token.IsCancellationRequested)
-				{
-					apply(parent);
-				}
-			}
-			finally
-			{
-				if (_pendingTemplatedParentLookup == lookup)
-				{
-					_pendingTemplatedParentLookup = null;
-					lookup.Dispose();
-				}
-			}
-		}
-
-		internal void CancelPendingTemplatedParentLookup()
-		{
-			var lookup = _pendingTemplatedParentLookup;
-			if (lookup is null)
-			{
-				return;
-			}
-
-			_pendingTemplatedParentLookup = null;
-			using (lookup)
-			{
-				lookup.Cancel();
-			}
-		}
-
-		internal virtual void Unapply(bool fromBindingContextChanged = false)
-		{
-			IsApplied = false;
-			CancelPendingTemplatedParentLookup();
-		}
+		internal virtual void Unapply(bool fromBindingContextChanged = false) => IsApplied = false;
 	}
 }

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.ApplicationModel;
@@ -18,17 +17,11 @@ namespace Microsoft.Maui
 		static readonly SizeInt32 DefaultMinimumSize = new SizeInt32(0, 0);
 		static readonly SizeInt32 DefaultMaximumSize = new SizeInt32(int.MaxValue, int.MaxValue);
 
-		const int MF_POPUP = 0x0010;
-		const int MF_SYSMENU = 0x2000;
-		const int MNC_CLOSE = 1;
-
 		readonly WindowMessageManager _windowManager;
 
 		IntPtr _windowIcon;
 		bool _enableResumeEvent;
 		bool _isActivated;
-		bool _processingActivation;
-		Queue<UI.Xaml.WindowActivatedEventArgs>? _pendingActivationEvents;
 		ViewManagement.UISettings _viewSettings;
 
 		public MauiWinUIWindow()
@@ -66,29 +59,6 @@ namespace Microsoft.Maui
 		}
 
 		protected virtual void OnActivated(object sender, UI.Xaml.WindowActivatedEventArgs args)
-		{
-			if (_processingActivation)
-			{
-				(_pendingActivationEvents ??= new()).Enqueue(args);
-				return;
-			}
-
-			_processingActivation = true;
-			try
-			{
-				// Finish Resumed/Activated before processing native events raised by their callbacks.
-				ProcessActivation(args);
-				while (_pendingActivationEvents?.Count > 0)
-					ProcessActivation(_pendingActivationEvents.Dequeue());
-			}
-			finally
-			{
-				_processingActivation = false;
-				_pendingActivationEvents?.Clear();
-			}
-		}
-
-		void ProcessActivation(UI.Xaml.WindowActivatedEventArgs args)
 		{
 			if (args.WindowActivationState != UI.Xaml.WindowActivationState.Deactivated)
 			{

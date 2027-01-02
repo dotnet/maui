@@ -103,17 +103,6 @@ namespace Microsoft.Maui.ApplicationModel
 			return PlatformMethods.DefSubclassProc(hWnd, uMsg, wParam, lParam);
 		}
 
-		internal IntPtr? DispatchWindowMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam)
-		{
-			var handler = WindowMessageInternal;
-			if (handler is null)
-				return null;
-
-			var args = new WindowMessageEventArgs(hWnd, message, wParam, lParam);
-			handler.Invoke(this, args);
-			return args.Handled ? args.Result : null;
-		}
-
 		public static WindowMessageManager Get(Window window)
 		{
 			var handle = WinRT.Interop.WindowNative.GetWindowHandle(window);

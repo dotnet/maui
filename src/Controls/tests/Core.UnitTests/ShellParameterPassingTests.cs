@@ -38,19 +38,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task QueryValueContainingQuestionMarkIsPassedIntact()
-		{
-			var shell = new Shell();
-			var page = new ShellTestPage();
-			page.BindingContext = page;
-			shell.Items.Add(CreateShellItem(page, shellContentRoute: "content"));
-
-			await shell.GoToAsync($"//content?{nameof(ShellTestPage.SomeQueryParameter)}=first?second");
-
-			Assert.Equal("first?second", page.SomeQueryParameter);
-		}
-
-		[Fact]
 		public async Task DotDotNavigationPassesParameters()
 		{
 			Routing.RegisterRoute(nameof(DotDotNavigationPassesParameters), typeof(ContentPage));

@@ -81,8 +81,6 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 
 	public string XamlPath { get; }
 
-	public ImmutableArray<MetadataReference> AdditionalReferences { get; init; } = [];
-
 	public XamlHotReloadGeneration Generate(params string[] xamlVersions)
 		=> Generate(CreateMainPageSnapshots(xamlVersions), pageSources: null, allowDiagnostics: false);
 
@@ -274,8 +272,7 @@ internal sealed class XamlHotReloadTestHarness : IDisposable
 		XamlHotReloadGeneratedVersion? generatedVersion = null,
 		string? pageSource = null)
 	{
-		var compilation = ((CSharpCompilation)SourceGeneratorDriver.CreateMauiCompilation(AssemblyName))
-			.AddReferences(AdditionalReferences);
+		var compilation = (CSharpCompilation)SourceGeneratorDriver.CreateMauiCompilation(AssemblyName);
 		var trees = ImmutableArray.CreateBuilder<SyntaxTree>();
 		trees.Add(ParseSource(pageSource ?? generatedVersion?.PageSource ?? _pageSource, "Page.cs"));
 
@@ -811,21 +808,16 @@ internal sealed class XamlHotReloadLiveSession : IDisposable
 			}
 
 			// Like Roslyn, only list the companion signal type when its content changed.
-			foreach (var signalMethodName in new[] { "Fingerprint", UpdateComponentCodeWriter.RequiresReloadMethodName })
+			var previousSignal = GetSignalFingerprint(previousType);
+			var nextSignal = GetSignalFingerprint(nextType);
+			if (previousSignal is not null && nextSignal is not null
+				&& !string.Equals(
+					previousSignal.DeclaringSyntaxReferences.Single().GetSyntax().ToString(),
+					nextSignal.DeclaringSyntaxReferences.Single().GetSyntax().ToString(),
+					StringComparison.Ordinal))
 			{
-				var previousSignal = GetSignalMethod(previousType, signalMethodName);
-				var nextSignal = GetSignalMethod(nextType, signalMethodName);
-				if (previousSignal is not null && nextSignal is not null
-					&& !string.Equals(
-						previousSignal.DeclaringSyntaxReferences.Single().GetSyntax().ToString(),
-						nextSignal.DeclaringSyntaxReferences.Single().GetSyntax().ToString(),
-						StringComparison.Ordinal))
-				{
-					edits.Add(new SemanticEdit(SemanticEditKind.Update, previousSignal, nextSignal));
-					var signalTypeName = $"{nextRoot.TypeName}+{nextSignal.ContainingType.Name}";
-					if (!affectedTypes.Contains(signalTypeName))
-						affectedTypes.Add(signalTypeName);
-				}
+				edits.Add(new SemanticEdit(SemanticEditKind.Update, previousSignal, nextSignal));
+				affectedTypes.Add($"{nextRoot.TypeName}+{nextSignal.ContainingType.Name}");
 			}
 
 			foreach (var nextField in nextType.GetMembers().OfType<IFieldSymbol>())
@@ -873,10 +865,10 @@ internal sealed class XamlHotReloadLiveSession : IDisposable
 			affectedTypes.ToImmutable());
 	}
 
-	static IMethodSymbol? GetSignalMethod(INamedTypeSymbol rootType, string methodName) =>
+	static IMethodSymbol? GetSignalFingerprint(INamedTypeSymbol rootType) =>
 		rootType.GetTypeMembers(UpdateComponentCodeWriter.SignalTypeName)
 			.SingleOrDefault()
-			?.GetMembers(methodName)
+			?.GetMembers("Fingerprint")
 			.OfType<IMethodSymbol>()
 			.SingleOrDefault();
 

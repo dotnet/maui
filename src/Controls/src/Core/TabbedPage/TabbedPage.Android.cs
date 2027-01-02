@@ -7,15 +7,12 @@ using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Handlers;
-using Microsoft.Maui.Platform;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls
 {
-	public partial class TabbedPage : ITabbedNavigationHost
+	public partial class TabbedPage
 	{
-		IView? ITabbedNavigationHost.SelectedTab => CurrentPage;
-
 		IMauiContext MauiContext => this.Handler?.MauiContext ?? throw new InvalidOperationException("MauiContext cannot be null here");
 		TabbedPageManager? _tabbedPageManager;
 

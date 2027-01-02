@@ -1243,29 +1243,40 @@ namespace Microsoft.Maui.Controls
 				SetValueFromRenderer(CurrentStatePropertyKey, result);
 
 				// Fire NavigatingFrom after state is updated so CurrentPage is the destination.
-				if (_previousPage is not null && CurrentPage is { } destinationPage)
-					SendNavigatingFrom(destinationPage, source);
+				// _previousPage was captured in SendNavigating before navigation started.
+				if (_previousPage is not null)
+				{
+					NavigationType navigationType = NavigationType.Replace;
+
+					switch (source)
+					{
+						case ShellNavigationSource.Pop:
+							navigationType = NavigationType.Pop;
+							break;
+						case ShellNavigationSource.Push:
+							navigationType = NavigationType.Push;
+							break;
+						case ShellNavigationSource.PopToRoot:
+							navigationType = NavigationType.PopToRoot;
+							break;
+						case ShellNavigationSource.Insert:
+							navigationType = NavigationType.Insert;
+							break;
+						case ShellNavigationSource.Remove:
+							navigationType = NavigationType.Remove;
+							break;
+						case ShellNavigationSource.ShellItemChanged:
+						case ShellNavigationSource.ShellSectionChanged:
+						case ShellNavigationSource.ShellContentChanged:
+							navigationType = NavigationType.Replace;
+							break;
+					}
+
+					_previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(CurrentPage, navigationType));
+				}
 
 				_navigationManager.HandleNavigated(new ShellNavigatedEventArgs(oldState, CurrentState, source));
 			}
-		}
-
-		internal void SendNavigatingFrom(Page destinationPage, ShellNavigationSource source)
-		{
-			if (_previousPage is not { } previousPage)
-				return;
-
-			var navigationType = source switch
-			{
-				ShellNavigationSource.Pop => NavigationType.Pop,
-				ShellNavigationSource.Push => NavigationType.Push,
-				ShellNavigationSource.PopToRoot => NavigationType.PopToRoot,
-				ShellNavigationSource.Insert => NavigationType.Insert,
-				ShellNavigationSource.Remove => NavigationType.Remove,
-				_ => NavigationType.Replace,
-			};
-
-			previousPage.SendNavigatingFrom(new NavigatingFromEventArgs(destinationPage, navigationType));
 		}
 
 		ReadOnlyCollection<ShellItem> IShellController.GetItems() => ((ShellItemCollection)Items).VisibleItemsReadOnly;
@@ -1299,11 +1310,6 @@ namespace Microsoft.Maui.Controls
 				{
 					if (window.Page is Shell shell)
 					{
-						if (returnIfThereIsJustOneShell is not null)
-							tooManyShells = true;
-						else
-							returnIfThereIsJustOneShell = shell;
-
 						if (window.IsActivated)
 						{
 							if (currentShell is not null)
@@ -1315,6 +1321,10 @@ namespace Microsoft.Maui.Controls
 							currentShell = shell;
 						}
 
+						if (returnIfThereIsJustOneShell is not null)
+						{
+							tooManyShells = true;
+						}
 					}
 				}
 
@@ -1891,26 +1901,6 @@ namespace Microsoft.Maui.Controls
 
 		bool _backButtonPressedFromGesture;
 
-#if WINDOWS
-		[ThreadStatic]
-		static (Shell Target, Shell Origin) s_backRequest;
-
-		internal bool SendBackButtonPressedWithOrigin(Shell origin)
-		{
-			// Set the origin before virtual dispatch so direct reentrant calls get their own scope.
-			var previous = s_backRequest;
-			s_backRequest = (this, origin);
-			try
-			{
-				return OnBackButtonPressed();
-			}
-			finally
-			{
-				s_backRequest = previous;
-			}
-		}
-#endif
-
 		internal bool SendBackButtonPressedFromGesture()
 		{
 			_backButtonPressedFromGesture = true;
@@ -1929,15 +1919,7 @@ namespace Microsoft.Maui.Controls
 		private protected override bool OnFrameworkBackButtonPressed()
 		{
 #if WINDOWS || !PLATFORM
-#if WINDOWS
-			var dispatchOrigin = s_backRequest.Target == this ? s_backRequest.Origin : null;
-			var visiblePage = GetVisiblePage();
-			var backButtonBehavior = visiblePage is Page currentPage && currentPage == GetCurrentShellPage()
-				? ShellToolbar.GetWindowsBackButtonDispatchBehavior(this, currentPage, dispatchOrigin)
-				: GetEffectiveBackButtonBehavior(visiblePage);
-#else
 			var backButtonBehavior = GetEffectiveBackButtonBehavior(GetVisiblePage());
-#endif
 			if (backButtonBehavior != null)
 			{
 				var command = backButtonBehavior.GetPropertyIfSet<ICommand>(BackButtonBehavior.CommandProperty, null);
@@ -1945,24 +1927,13 @@ namespace Microsoft.Maui.Controls
 
 				if (command != null)
 				{
-#if WINDOWS
-					if (!backButtonBehavior.IsEnabled || !command.CanExecute(commandParameter))
-						return true;
-#endif
 					command.Execute(commandParameter);
 					return true;
 				}
 			}
 #endif
 
-			if (GetVisiblePage() is Page page &&
-#if WINDOWS
-				(page is Shell nestedShell
-					? nestedShell.SendBackButtonPressedWithOrigin(dispatchOrigin ?? this)
-					: page.SendBackButtonPressed()))
-#else
-				page.SendBackButtonPressed())
-#endif
+			if (GetVisiblePage() is Page page && page.SendBackButtonPressed())
 				return true;
 
 			if (_backButtonPressedFromGesture)
@@ -2038,7 +2009,7 @@ namespace Microsoft.Maui.Controls
 			previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, _navigationType));
 			PropagateSendNavigatedTo(previousPage);
 
-			TrackCurrentPage(CurrentPage);
+			CurrentPage?.PropertyChanged += OnCurrentPagePropertyChanged;
 
 			CurrentItem?.Handler?.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
 			(this.Window as Window)?.NotifyNavigationStateChanged();
@@ -2086,35 +2057,6 @@ namespace Microsoft.Maui.Controls
 
 		internal PropertyChangedEventHandler CurrentPagePropertyChanged;
 
-		WeakReference<Page> _trackedCurrentPage;
-		internal bool IsCurrentPageTrackingSuspended { get; private set; }
-
-		void TrackCurrentPage(Page page)
-		{
-			if (_trackedCurrentPage is not null && _trackedCurrentPage.TryGetTarget(out var tracked))
-				tracked.PropertyChanged -= OnCurrentPagePropertyChanged;
-			if (IsCurrentPageTrackingSuspended)
-				page = null;
-
-			page?.PropertyChanged -= OnCurrentPagePropertyChanged;
-			_trackedCurrentPage = page is null ? null : new WeakReference<Page>(page);
-			page?.PropertyChanged += OnCurrentPagePropertyChanged;
-		}
-
-		internal void SetCurrentPageTracking(bool track)
-		{
-			IsCurrentPageTrackingSuspended = !track;
-			TrackCurrentPage(track ? CurrentPage : null);
-
-			if (Toolbar is ShellToolbar shellToolbar)
-			{
-				if (track)
-					shellToolbar.ApplyChanges();
-				else
-					shellToolbar.ReleaseCurrentPage();
-			}
-		}
-
 		void OnCurrentPagePropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			CurrentPagePropertyChanged?.Invoke(this, e);
@@ -2128,21 +2070,18 @@ namespace Microsoft.Maui.Controls
 			Navigating?.Invoke(this, args);
 			OnNavigating(args);
 
-			PrepareCurrentPageForNavigation(CurrentPage, !args.Cancelled);
-		}
-
-		void PrepareCurrentPageForNavigation(Page currentPage, bool capturePreviousPage)
-		{
-			if (currentPage is null)
-				return;
-
-			if (capturePreviousPage)
-				_previousPage = currentPage;
+			if (!args.Cancelled)
+			{
+				// Capture the current page now; SendNavigatingFrom will be called in
+				// UpdateCurrentState after the shell state is updated, ensuring CurrentPage
+				// correctly reflects the destination page at that point.
+				_previousPage = CurrentPage;
+			}
 
 			// Unsubscribe Loaded handler if navigating away before page loads to prevent memory leaks.
-			if (!currentPage.IsLoadedFired)
+			if (CurrentPage != null && !CurrentPage.IsLoadedFired)
 			{
-				currentPage.Loaded -= OnCurrentPageLoaded;
+				CurrentPage.Loaded -= OnCurrentPageLoaded;
 			}
 		}
 
@@ -2207,18 +2146,7 @@ namespace Microsoft.Maui.Controls
 				shell.Items.Add(shellItem);
 
 			var shellSection = shellItem.CurrentItem;
-			if (shellSection?.CurrentItem is not { } shellContent)
-			{
-				if (!shell._navigationManager.AccumulateNavigatedEvents)
-				{
-					// A manual assignment can already have removed the renderer's CurrentItem value.
-					var oldSection = (oldValue as ShellItem)?.CurrentItem as IShellSectionController;
-					shell.PrepareCurrentPageForNavigation(oldSection?.PresentedPage, capturePreviousPage: true);
-				}
-
-				return;
-			}
-
+			var shellContent = shellSection.CurrentItem;
 			var stack = shellSection.Stack;
 			shell._navigationManager.ProposeNavigationOutsideGotoAsync(ShellNavigationSource.ShellItemChanged, shellItem, shellSection, shellContent, stack, false, true);
 		}

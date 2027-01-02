@@ -40,20 +40,6 @@ namespace Microsoft.Maui.Controls.Maps
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(ImageSource), typeof(Pin), default(ImageSource));
 
 		private object? _markerId;
-		object? _lastImageSourceBindingContext;
-
-		protected override void OnBindingContextChanged()
-		{
-			if (ImageSource is { } source &&
-				ReferenceEquals(source.BindingContextOwner, this) &&
-				!HasExternalImageSourceBindingContext(source))
-			{
-				_lastImageSourceBindingContext = BindingContext;
-				SetInheritedBindingContext(source, BindingContext);
-			}
-
-			base.OnBindingContextChanged();
-		}
 
 		/// <inheritdoc />
 		public string Address
@@ -111,67 +97,13 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		/// <remarks>
 		/// Supported image sources include file-based images, embedded resources, URIs, and streams.
-		/// The image will be scaled by the underlying platform to fit within a platform-defined size (32x32 points on iOS, 100x100 pixels on Android).
+		/// The image will be scaled by the underlying platform to a platform-defined size (32x32 points on iOS, 64x64 pixels on Android).
 		/// Provide images that look clear when scaled to these sizes.
 		/// </remarks>
 		public ImageSource? ImageSource
 		{
 			get { return GetValue((BindableProperty<ImageSource?>)ImageSourceProperty); }
 			set { SetValue((BindableProperty<ImageSource?>)ImageSourceProperty, value); }
-		}
-
-		void OnImageSourceChanging(ImageSource? oldSource)
-		{
-			if (oldSource is null)
-			{
-				return;
-			}
-
-			oldSource.SourceChanged -= OnImageSourceSourceChanged;
-
-			if (ReferenceEquals(oldSource.BindingContextOwner, this))
-			{
-				oldSource.BindingContextOwner = null;
-				if (!HasExternalImageSourceBindingContext(oldSource))
-				{
-					SetInheritedBindingContext(oldSource, null);
-				}
-			}
-
-			_lastImageSourceBindingContext = null;
-		}
-
-		void OnImageSourceChanged(ImageSource? newSource)
-		{
-			_lastImageSourceBindingContext = null;
-
-			if (newSource is null)
-			{
-				return;
-			}
-
-			newSource.SourceChanged += OnImageSourceSourceChanged;
-
-			// Inherit the context without changing which resources the image source can see.
-			if (newSource.Parent is null &&
-				newSource.BindingContextOwner is null &&
-				newSource.BindingContext is null &&
-				!newSource.HasBindingContextConsumer)
-			{
-				newSource.BindingContextOwner = this;
-				_lastImageSourceBindingContext = BindingContext;
-				SetInheritedBindingContext(newSource, BindingContext);
-			}
-		}
-
-		bool HasExternalImageSourceBindingContext(ImageSource source) =>
-			source.Parent is not null ||
-			source.HasBindingContextConsumer ||
-			!ReferenceEquals(source.GetInheritedBindingContext(), _lastImageSourceBindingContext);
-
-		void OnImageSourceSourceChanged(object? sender, EventArgs e)
-		{
-			OnPropertyChanged(nameof(ImageSource));
 		}
 
 		/// <summary>

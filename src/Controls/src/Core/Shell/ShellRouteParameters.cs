@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Controls
 			new HashSet<string>(StringComparer.Ordinal);
 		readonly HashSet<string> _shellContentQueryStringParameterNames =
 			new HashSet<string>(StringComparer.Ordinal);
-		Dictionary<string, object> _invariantPathParameters;
 
 		public ShellRouteParameters()
 		{
@@ -30,9 +29,6 @@ namespace Microsoft.Maui.Controls
 
 			foreach (var item in shellRouteParams._shellContentQueryStringParameterNames)
 				_shellContentQueryStringParameterNames.Add(item);
-
-			if (shellRouteParams._invariantPathParameters != null)
-				_invariantPathParameters = new Dictionary<string, object>(shellRouteParams._invariantPathParameters, StringComparer.Ordinal);
 		}
 
 		internal IDictionary<string, object> ToReadOnlyIfUsingShellNavigationQueryParameters()
@@ -63,10 +59,7 @@ namespace Microsoft.Maui.Controls
 				var key = q.Key.Substring(prefix.Length);
 				if (key.IndexOf(".", StringComparison.Ordinal) != -1)
 					continue;
-				if (query.IsInvariantPathParameter(q.Key, q.Value))
-					SetInvariantPathParameter(key, q.Value);
-				else
-					this.Add(key, q.Value);
+				this.Add(key, q.Value);
 			}
 
 			foreach (var item in query._shellNavigationQueryParameters)
@@ -137,33 +130,9 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		internal void AddPathParameterIfMissing(string name, RoutePathParameter parameter)
-		{
-			if (ContainsKey(name))
-				return;
-
-			if (parameter.UseInvariantCulture)
-				SetInvariantPathParameter(name, parameter.Value);
-			else
-				Add(name, parameter.Value);
-		}
-
-		internal void SetInvariantPathParameter(string name, object value)
-		{
-			this[name] = value;
-			(_invariantPathParameters ??= new Dictionary<string, object>(StringComparer.Ordinal))[name] = value;
-		}
-
-		// IQueryAttributable can replace the dictionary value before QueryProperty reads it.
-		internal bool IsInvariantPathParameter(string name, object value) =>
-			_invariantPathParameters != null &&
-			_invariantPathParameters.TryGetValue(name, out var captured) &&
-			ReferenceEquals(captured, value);
-
 		internal void SetShellContentQueryParameter(string name, object value)
 		{
 			this[name] = value;
-			_invariantPathParameters?.Remove(name);
 			_shellNavigationQueryParameters.Remove(name);
 			_shellContentQueryStringParameterNames.Remove(name);
 			_shellContentQueryParameterNames.Add(name);
@@ -172,7 +141,6 @@ namespace Microsoft.Maui.Controls
 		internal void SetShellContentQueryStringParameter(string name, object value)
 		{
 			this[name] = value;
-			_invariantPathParameters?.Remove(name);
 			_shellNavigationQueryParameters.Remove(name);
 			_shellContentQueryParameterNames.Remove(name);
 			_shellContentQueryStringParameterNames.Add(name);
@@ -181,7 +149,6 @@ namespace Microsoft.Maui.Controls
 		internal void RemoveShellContentQueryParameter(string name)
 		{
 			Remove(name);
-			_invariantPathParameters?.Remove(name);
 			_shellNavigationQueryParameters.Remove(name);
 			_shellContentQueryParameterNames.Remove(name);
 			_shellContentQueryStringParameterNames.Remove(name);
@@ -203,24 +170,9 @@ namespace Microsoft.Maui.Controls
 
 			return other is not null &&
 				DictionaryEquals(this, other) &&
-				HasSamePathParameterCultures(other) &&
 				DictionaryEquals(_shellNavigationQueryParameters, other._shellNavigationQueryParameters) &&
 				_shellContentQueryParameterNames.SetEquals(other._shellContentQueryParameterNames) &&
 				_shellContentQueryStringParameterNames.SetEquals(other._shellContentQueryStringParameterNames);
-		}
-
-		bool HasSamePathParameterCultures(ShellRouteParameters other)
-		{
-			if (_invariantPathParameters == null && other._invariantPathParameters == null)
-				return true;
-
-			foreach (var item in this)
-			{
-				if (IsInvariantPathParameter(item.Key, item.Value) != other.IsInvariantPathParameter(item.Key, other[item.Key]))
-					return false;
-			}
-
-			return true;
 		}
 
 		static bool DictionaryEquals(

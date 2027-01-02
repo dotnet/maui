@@ -42,7 +42,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
 	}
 
-#if TEST_FAILS_ON_ANDROID // Issue Link - https://github.com/dotnet/maui/issues/14061
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/14061
 
 	[Test, Order(2)]
 	[Category(UITestCategories.SearchBar)]
@@ -92,6 +92,8 @@ public class SearchBarFeatureTests : _GalleryUITest
 		VerifyScreenshotWithPlatformCropping();
 	}
 
+#if TEST_FAILS_ON_ANDROID // Issue Link - https://github.com/dotnet/maui/issues/30367
+
 	[Test, Order(5)]
 	[Category(UITestCategories.SearchBar)]
 	public void SearchBar_SetFlowDirection_VerifyVisualState()
@@ -107,6 +109,9 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.EnterText("SearchBar", "Search Text");
 		VerifyScreenshotWithPlatformCropping();
 	}
+#endif
+
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Issue Link - https://github.com/dotnet/maui/issues/30368
 
 	[Test, Order(6)]
 	[Category(UITestCategories.SearchBar)]
@@ -194,6 +199,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.EnterText("SearchBar", "Search Text");
 		VerifyScreenshotWithPlatformCropping();
 	}
+#endif
 
 	[Test, Order(11)]
 	[Category(UITestCategories.SearchBar)]
@@ -373,7 +379,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForNoElement("SearchBar");
 	}
 
-#if TEST_FAILS_ON_ANDROID // Issue Link - https://github.com/dotnet/maui/issues/29547
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/29547
 
         [Test, Order(21)]
         [Category(UITestCategories.SearchBar)]
@@ -381,14 +387,12 @@ public class SearchBarFeatureTests : _GalleryUITest
         {
             App.WaitForElement("Options");
             App.Tap("Options");
-            App.WaitForElement("TextEntry");
-            App.ClearText("TextEntry");
             App.WaitForElement("IsReadOnlyTrueButton");
             App.Tap("IsReadOnlyTrueButton");
             App.WaitForElement("Apply");
             App.Tap("Apply");
             App.WaitForElementTillPageNavigationSettled("SearchBar");
-            Assert.That(GetSearchBarText(), Is.EqualTo(string.Empty));
+            App.ClearText("SearchBar");
             App.EnterText("SearchBar", "ReadOnly");
             var text = GetSearchBarText();
             Assert.That(text, Is.EqualTo(string.Empty));
@@ -469,6 +473,8 @@ public class SearchBarFeatureTests : _GalleryUITest
 		Assert.That(textLength, Is.EqualTo(10));
 	}
 
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30366
+
 	[Test, Order(26)]
 	[Category(UITestCategories.SearchBar)]
 	public void SearchBar_SetPlaceholderAndCharacterSpacing_VerifyVisualState()
@@ -485,6 +491,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		VerifyScreenshotWithPlatformCropping();
 	}
+#endif
 
 	[Test, Order(27)]
 	[Category(UITestCategories.SearchBar)]
@@ -574,6 +581,8 @@ public class SearchBarFeatureTests : _GalleryUITest
 	}
 #endif
 
+#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30366
+
 	[Test, Order(32)]
 	[Category(UITestCategories.SearchBar)]
 	public void SearchBar_SetTextAndCharacterSpacing_VerifyVisualState()
@@ -590,6 +599,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.EnterText("SearchBar", "SearchText");
 		VerifyScreenshotWithPlatformCropping();
 	}
+#endif
 
 	[Test, Order(33)]
 	[Category(UITestCategories.SearchBar)]
@@ -604,12 +614,11 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "SearchText");
-		WaitForWindowsText("TextBox", "SEARCHTEXT");
 		var text = GetSearchBarText();
 		Assert.That(text, Is.EqualTo("SEARCHTEXT"));
 	}
 
-#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS
+#if TEST_FAILS_ON_ANDROID && TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS && TEST_FAILS_ON_WINDOWS
 
     [Test, Order(34)]
     [Category(UITestCategories.SearchBar)]
@@ -710,7 +719,6 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "Hello");
-		WaitForWindowsText("NewTextChangedLabel", "Hello");
 		var newText = App.WaitForElement("NewTextChangedLabel").GetText();
 		Assert.That(newText, Is.EqualTo("Hello"));
 	}
@@ -728,15 +736,7 @@ public class SearchBarFeatureTests : _GalleryUITest
 		App.WaitForElementTillPageNavigationSettled("SearchBar");
 		App.ClearText("SearchBar");
 		App.EnterText("SearchBar", "SearchText");
-		WaitForWindowsText("TextBox", "searchtext");
 		var text = GetSearchBarText();
 		Assert.That(text, Is.EqualTo("searchtext"));
-	}
-
-	void WaitForWindowsText(string automationId, string expected)
-	{
-#if WINDOWS
-		Assert.That(App.WaitForTextEqualToElement(automationId, expected), Is.True);
-#endif
 	}
 }

@@ -355,7 +355,18 @@ namespace Microsoft.Maui.Graphics
 			PathEffect? pathEffect = null;
 			if (strokeDashArray is not null && strokeDashArray.Length > 0)
 			{
-				pathEffect = Platform.PlatformCanvasState.CreateDashEffect(strokeDashArray, (float)strokeDashOffset, _strokeThickness);
+				float[] strokeDash = new float[strokeDashArray.Length];
+				float strokeThickness = _strokeThickness;
+
+				for (int i = 0; i < strokeDashArray.Length; i++)
+				{
+					strokeDash[i] = strokeDashArray[i] * strokeThickness;
+				}
+
+				if (strokeDash.Length > 1)
+				{
+					pathEffect = new DashPathEffect(strokeDash, (float)strokeDashOffset * strokeThickness);
+				}
 			}
 
 			BorderPathEffect = pathEffect;

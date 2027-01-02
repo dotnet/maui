@@ -27,11 +27,9 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		internal static object CreateGrouped(IEnumerable itemsSource, DataTemplate itemTemplate,
-			DataTemplate groupHeaderTemplate, DataTemplate groupFooterTemplate, BindableObject container,
-			IMauiContext mauiContext = null, NotifyCollectionChangedEventHandler groupItemsChanged = null)
+			DataTemplate groupHeaderTemplate, DataTemplate groupFooterTemplate, BindableObject container, IMauiContext mauiContext = null)
 		{
-			return new GroupedItemTemplateCollection(itemsSource, itemTemplate, groupHeaderTemplate, groupFooterTemplate,
-				container, mauiContext, groupItemsChanged);
+			return new GroupedItemTemplateCollection(itemsSource, itemTemplate, groupHeaderTemplate, groupFooterTemplate, container, mauiContext);
 		}
 	}
 }

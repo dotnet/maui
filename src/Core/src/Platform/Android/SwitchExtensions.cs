@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using Android.Content.Res;
 using Android.Graphics.Drawables;
 using AndroidX.Core.Content;
-using AColor = Android.Graphics.Color;
 using ASwitch = AndroidX.AppCompat.Widget.SwitchCompat;
 using MSwitch = Google.Android.Material.MaterialSwitch.MaterialSwitch;
 
@@ -14,17 +13,8 @@ namespace Microsoft.Maui.Platform
 		// Per-Activity theming (different Activities can have different themes)
 		// Theme switching at runtime (dark mode toggle)
 		// Thread safety (no shared mutable state)
-		static readonly ConditionalWeakTable<MSwitch, TrackTintState> _trackTintStateCache = new();
+		static readonly ConditionalWeakTable<MSwitch, ColorStateList> _defaultTrackTintCache = new();
 		static readonly ConditionalWeakTable<MSwitch, ColorStateList> _defaultThumbTintCache = new();
-		sealed class TrackTintState(ColorStateList? themeTint, bool isOn)
-		{
-			public ColorStateList? ThemeTint { get; } = themeTint;
-			public ColorStateList? LastAppliedTint { get; set; } = themeTint;
-			public bool LastMappedIsOn { get; set; } = isOn;
-			public bool UsesStatefulTint { get; set; }
-			public AColor? LastMappedColor { get; set; }
-			public bool HasUncheckedThemeTint { get; set; }
-		}
 
 		// Tracks SwitchCompat instances that have had a custom ThumbColor applied, so the
 		// platform default thumb tint is only rebuilt when a previously-set custom color is
@@ -52,105 +42,30 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal static void PrepareTrackTintForToggle(this MSwitch materialSwitch, ISwitch view, bool useStatefulTint)
+		public static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view)
 		{
-			// Prepare only the framework-owned tint. The regular TrackColor notification
-			// still dispatches app mappings, and a native tint supplied by an app is left alone.
-			if (_trackTintStateCache.TryGetValue(materialSwitch, out var tintState) &&
-				tintState.UsesStatefulTint &&
-				tintState.LastMappedIsOn != view.IsOn &&
-				ReferenceEquals(materialSwitch.TrackTintList, tintState.LastAppliedTint))
+			// Cache the original theme tint before first modification 
+			// so it can be restored when TrackColor is cleared.
+			if (!_defaultTrackTintCache.TryGetValue(materialSwitch, out var defaultTrackTintList))
 			{
-				if (useStatefulTint)
+				var currentTint = materialSwitch.TrackTintList;
+				if (currentTint is not null)
 				{
-					UpdateTrackTint(materialSwitch, view, tintState);
-				}
-				else
-				{
-					// A late wrapper may skip the update. Keep the last mapped color, not the incoming state's color.
-					SetSolidTrackTint(materialSwitch, tintState, tintState.LastMappedColor);
+					_defaultTrackTintCache.Add(materialSwitch, currentTint);
+					defaultTrackTintList = currentTint;
 				}
 			}
-		}
 
-		// Custom mappings may not run again when only IsOn changes.
-		public static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view) =>
-			materialSwitch.UpdateTrackColor(view, useStatefulTint: false);
+			var trackColor = view.TrackColor;
 
-		internal static void UpdateTrackColor(this MSwitch materialSwitch, ISwitch view, bool useStatefulTint)
-		{
-			if (!_trackTintStateCache.TryGetValue(materialSwitch, out var tintState))
+			if (trackColor is not null)
 			{
 				PlatformInterop.SetSwitchTrackTint(materialSwitch, trackColor.ToPlatform());
 			}
-
-			// A custom mapper can skip future updates. Keep the last mapped color solid
-			// so changing Checked alone doesn't change the color the mapper chose.
-			if (!useStatefulTint)
+			else
 			{
-				tintState.LastMappedIsOn = view.IsOn;
-				SetSolidTrackTint(materialSwitch, tintState, view.TrackColor?.ToPlatform());
-				return;
+				materialSwitch.TrackTintList = defaultTrackTintList;
 			}
-
-			UpdateTrackTint(materialSwitch, view, tintState);
-		}
-
-		static void SetSolidTrackTint(MSwitch materialSwitch, TrackTintState tintState, AColor? color)
-		{
-			tintState.UsesStatefulTint = false;
-			SetTrackTint(materialSwitch, tintState, color is { } value ? ColorStateList.ValueOf(value) : tintState.ThemeTint);
-		}
-
-		static void UpdateTrackTint(MSwitch materialSwitch, ISwitch view, TrackTintState tintState)
-		{
-			var defaultTrackTintList = tintState.ThemeTint;
-			var isOn = view.IsOn;
-			var wasOn = tintState.LastMappedIsOn;
-			var currentTint = materialSwitch.TrackTintList ?? defaultTrackTintList;
-			var hasUncheckedThemeTint = ReferenceEquals(currentTint, defaultTrackTintList) ||
-				(ReferenceEquals(currentTint, tintState.LastAppliedTint) && tintState.HasUncheckedThemeTint);
-			tintState.LastMappedIsOn = isOn;
-			tintState.UsesStatefulTint = true;
-			tintState.LastMappedColor = view.TrackColor?.ToPlatform();
-			var customTint = tintState.LastMappedColor?.ToArgb();
-			if (defaultTrackTintList is null)
-			{
-				SetTrackTint(materialSwitch, tintState, customTint is { } value ? ColorStateListExtensions.CreateDefault(value) : null);
-				return;
-			}
-
-			if (customTint is not { } color)
-			{
-				if (isOn)
-				{
-					SetTrackTint(materialSwitch, tintState, defaultTrackTintList);
-					return;
-				}
-
-				if (hasUncheckedThemeTint)
-					return;
-
-				// Native toggles have already changed Checked; use the last mapped state to detect the transition.
-				SetTrackTint(materialSwitch, tintState, wasOn
-					? PlatformInterop.SelectSwitchTrackTint(currentTint!, defaultTrackTintList)
-					: defaultTrackTintList);
-				tintState.HasUncheckedThemeTint = true;
-				return;
-			}
-
-			var customColor = ColorStateListExtensions.CreateDefault(color);
-			SetTrackTint(materialSwitch, tintState, isOn
-				? PlatformInterop.SelectSwitchTrackTint(customColor, currentTint!)
-				: PlatformInterop.SelectSwitchTrackTint(currentTint!, customColor));
-			tintState.HasUncheckedThemeTint = isOn && hasUncheckedThemeTint;
-		}
-
-		static void SetTrackTint(MSwitch materialSwitch, TrackTintState tintState, ColorStateList? tint)
-		{
-			tintState.HasUncheckedThemeTint = false;
-			tintState.LastAppliedTint = tint;
-			materialSwitch.TrackTintList = tint;
 		}
 
 		public static void UpdateThumbColor(this MSwitch materialSwitch, ISwitch view)

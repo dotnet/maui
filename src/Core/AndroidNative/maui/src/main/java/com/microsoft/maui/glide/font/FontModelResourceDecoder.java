@@ -3,7 +3,6 @@ package com.microsoft.maui.glide.font;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.Typeface;
 
 import androidx.annotation.NonNull;
@@ -61,13 +60,13 @@ public class FontModelResourceDecoder implements ResourceDecoder<FontModel, Bitm
         }
 
         int paintWidth = (int)(paint.measureText(model.getGlyph()) + .5f);
-        int baseline = (int)(-paint.ascent() + .5f);
+        float baseline = (int)(-paint.ascent() + .5f);
         int paintHeight = (int)(baseline + paint.descent() + .5f);
 
         Bitmap bmp = Bitmap.createBitmap(paintWidth, paintHeight, Bitmap.Config.ARGB_8888);
 
         Canvas canvas = new Canvas(bmp);
-        canvas.drawText(model.getGlyph(), 0, -top, paint);
+        canvas.drawText(model.getGlyph(), 0, baseline, paint);
 
         return bmp;
     }

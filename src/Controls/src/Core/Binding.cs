@@ -85,8 +85,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture used by the converter. When there is no converter,
-		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
+		/// Gets or sets the culture information used by the converter.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -99,8 +98,6 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
-
-		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>
 		/// Gets or sets the property path to bind to on the source object.

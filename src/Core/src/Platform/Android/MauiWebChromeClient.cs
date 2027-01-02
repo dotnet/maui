@@ -15,30 +15,10 @@ namespace Microsoft.Maui.Platform
 	public class MauiWebChromeClient : WebChromeClient
 	{
 		WeakReference<Activity> _activityRef;
-		Dictionary<int, IValueCallback> _fileChooserCallbacks;
+		List<int> _requestCodes;
 		readonly WebViewFullScreenPresenter _fullScreenPresenter = new();
 
 		public MauiWebChromeClient(IWebViewHandler handler)
-			: this((IViewHandler)handler)
-		{
-		}
-
-		/// <summary>
-		/// Initializes an Android WebChromeClient using the MAUI context of a view handler.
-		/// </summary>
-		/// <param name="handler">The connected view handler used to locate the Android activity.</param>
-		/// <exception cref="ArgumentNullException"><paramref name="handler"/> is <see langword="null"/>.</exception>
-		/// <remarks>
-		/// This overload supports both WebView and HybridWebView handlers.
-		/// For HybridWebView, pass the <see cref="IHybridWebViewHandler"/> directly and install the
-		/// client on its <see cref="IHybridWebViewHandler.PlatformView"/> instead of casting to
-		/// <see cref="IWebViewHandler"/>. A custom client subclass should accept an
-		/// <see cref="IViewHandler"/> and pass it to this constructor.
-		/// The default Android HybridWebView ends the outgoing client's fullscreen session and cancels
-		/// pending file chooser callbacks when the client is replaced or cleared. The app that creates
-		/// the client still owns its disposal.
-		/// </remarks>
-		public MauiWebChromeClient(IViewHandler handler)
 		{
 			_ = handler ?? throw new ArgumentNullException(nameof(handler));
 
@@ -51,21 +31,17 @@ namespace Microsoft.Maui.Platform
 			return ChooseFile(filePathCallback, fileChooserParams.CreateIntent(), fileChooserParams.Title);
 		}
 
-		public void UnregisterCallbacks() => DetachFileChooserCallbacks();
-
-		Dictionary<int, IValueCallback> DetachFileChooserCallbacks()
+		public void UnregisterCallbacks()
 		{
-			var pendingCallbacks = _fileChooserCallbacks;
-			_fileChooserCallbacks = null;
-			if (pendingCallbacks is null)
-				return null;
+			if (_requestCodes is null || _requestCodes.Count == 0 || !_activityRef.TryGetTarget(out Activity _))
+				return;
 
-			foreach (int requestCode in pendingCallbacks.Keys)
+			foreach (int requestCode in _requestCodes)
 			{
 				ActivityResultCallbackRegistry.UnregisterActivityResultCallback(requestCode);
 			}
 
-			return pendingCallbacks;
+			_requestCodes = null;
 		}
 
 		protected bool ChooseFile(IValueCallback filePathCallback, Intent intent, string title)
@@ -73,38 +49,26 @@ namespace Microsoft.Maui.Platform
 			if (!_activityRef.TryGetTarget(out Activity activity))
 				return false;
 
-			var requestCode = RegisterFileChooserCallback(filePathCallback);
-			try
+			Action<Result, Intent> callback = (resultCode, intentData) =>
 			{
-				activity.StartActivityForResult(Intent.CreateChooser(intent, title), requestCode);
-			}
-			catch
-			{
-				ActivityResultCallbackRegistry.UnregisterActivityResultCallback(requestCode);
-				_fileChooserCallbacks?.Remove(requestCode);
-				throw;
-			}
-
-			return true;
-		}
-
-		internal int RegisterFileChooserCallback(IValueCallback filePathCallback)
-		{
-			var pendingCallbacks = _fileChooserCallbacks ??= new();
-			int requestCode = 0;
-			requestCode = ActivityResultCallbackRegistry.RegisterActivityResultCallback((resultCode, intentData) =>
-			{
-				if (_fileChooserCallbacks != pendingCallbacks ||
-					!pendingCallbacks.Remove(requestCode, out var callback) || callback is null)
+				if (filePathCallback is null)
 					return;
 
 				Object result = IsFileChooserResultValid(intentData)
 					? ParseResult(resultCode, intentData)
 					: null;
-				callback.OnReceiveValue(result);
-			});
-			pendingCallbacks.Add(requestCode, filePathCallback);
-			return requestCode;
+				filePathCallback.OnReceiveValue(result);
+			};
+
+			_requestCodes ??= new List<int>();
+
+			int newRequestCode = ActivityResultCallbackRegistry.RegisterActivityResultCallback(callback);
+
+			_requestCodes.Add(newRequestCode);
+
+			activity.StartActivityForResult(Intent.CreateChooser(intent, title), newRequestCode);
+
+			return true;
 		}
 
 		internal static bool IsFileChooserResultValid(Intent intent)
@@ -161,26 +125,10 @@ namespace Microsoft.Maui.Platform
 
 		// OnHideCustomView is the WebView call back when the load view in full screen
 		// and hide the custom container view.
-		public override void OnHideCustomView() => HideFullScreen();
-
-		void HideFullScreen()
+		public override void OnHideCustomView()
 		{
-			if (_activityRef?.TryGetTarget(out Activity context) == true)
-				_fullScreenPresenter.Hide(context);
-		}
-
-		internal void CleanUpDetachedView()
-		{
-			// Fullscreen and file chooser callbacks can reenter client replacement.
-			var pendingCallbacks = DetachFileChooserCallbacks();
-			HideFullScreen();
-			if (pendingCallbacks is not null)
-			{
-				foreach (var callback in pendingCallbacks.Values)
-				{
-					callback?.OnReceiveValue(null);
-				}
-			}
+			_activityRef.TryGetTarget(out Activity context);
+			_fullScreenPresenter.Hide(context);
 		}
 
 		internal void Disconnect()
@@ -194,7 +142,7 @@ namespace Microsoft.Maui.Platform
 			return FileChooserParams.ParseResult((int)resultCode, data);
 		}
 
-		void SetContext(IViewHandler handler)
+		void SetContext(IWebViewHandler handler)
 		{
 			var activity = (handler?.MauiContext?.Context?.GetActivity()) ?? ApplicationModel.Platform.CurrentActivity;
 

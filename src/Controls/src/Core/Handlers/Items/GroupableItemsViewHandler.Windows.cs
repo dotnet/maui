@@ -22,13 +22,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var itemTemplate = Element.ItemTemplate;
 				var itemsSource = Element.ItemsSource;
-				var grid = ListViewBase as FormsGridView;
 
 				return new CollectionViewSource
 				{
 					Source = TemplatedItemSourceFactory.CreateGrouped(itemsSource, itemTemplate,
-						ItemsView.GroupHeaderTemplate, ItemsView.GroupFooterTemplate, Element, mauiContext: MauiContext,
-						groupItemsChanged: grid is { MeasuresAllHorizontalGridItems: true } ? grid.OnItemsChanged : null),
+					ItemsView.GroupHeaderTemplate, ItemsView.GroupFooterTemplate, Element, mauiContext: MauiContext),
 					IsSourceGrouped = true,
 					ItemsPath = new Microsoft.UI.Xaml.PropertyPath(nameof(GroupTemplateContext.Items))
 				};

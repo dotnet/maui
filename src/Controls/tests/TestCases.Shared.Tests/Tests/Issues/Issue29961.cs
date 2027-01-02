@@ -19,6 +19,7 @@ public class Issue29961 : _IssuesUITest
 		App.WaitForElement("ConvertedImageStatusLabel");
 		App.Tap("Issue29961_ResizeBtn");
 
-		Assert.That(App.WaitForTextEqualToElement("ConvertedImageStatusLabel", "Success"), Is.True);
+		var resizeLabelText = App.FindElement("ConvertedImageStatusLabel").GetText();
+		Assert.That(resizeLabelText, Is.EqualTo("Success"));
 	}
 }

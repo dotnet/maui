@@ -9,7 +9,7 @@ using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls
 {
-	internal sealed partial class ListProxy : IReadOnlyList<object>, IListProxy, INotifyCollectionChanged
+	internal sealed class ListProxy : IReadOnlyList<object>, IListProxy, INotifyCollectionChanged
 	{
 		readonly IDispatcher _dispatcher;
 		readonly ICollection _collection;

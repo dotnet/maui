@@ -15,15 +15,12 @@ public class DatePickerControlPage : NavigationPage
 public partial class DatePickerMainControlPage : ContentPage
 {
 	private DatePickerViewModel _viewModel;
-	private bool _isInitializing = true;
 
 	public DatePickerMainControlPage(DatePickerViewModel viewModel)
 	{
 		InitializeComponent();
 		_viewModel = viewModel;
-		// Binding replaces the DatePicker's DateTime.Today default; that change is not a user selection.
 		BindingContext = _viewModel;
-		_isInitializing = false;
 
 		// Display initial culture formatting information
 		DisplayCultureSpecificDate(_viewModel.Date, _viewModel.Culture);
@@ -63,7 +60,7 @@ public partial class DatePickerMainControlPage : ContentPage
 
 	public void OnDateSelected(object sender, DateChangedEventArgs e)
 	{
-		if (!_isInitializing && e.NewDate != e.OldDate)
+		if (e.OldDate.Value.Date != DateTime.Now.Date && e.NewDate != e.OldDate)
 		{
 			OldDateSelectedLabel.Text = e.OldDate.ToString();
 			NewDateSelectedLabel.Text = e.NewDate.ToString();

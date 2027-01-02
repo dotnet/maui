@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -16,21 +15,6 @@ namespace Microsoft.Maui.Controls.SourceGen;
 
 static partial class ITypeSymbolExtensions
 {
-	/// <summary>
-	/// Returns true when <paramref name="type"/> is a markup extension or has a XAML content property.
-	/// </summary>
-	public static bool AcceptsPositionalMarkup(this ITypeSymbol type, Compilation compilation)
-	{
-		var markupExtension = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IMarkupExtension");
-		var valueProvider = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.IValueProvider");
-		if (markupExtension == null && valueProvider == null)
-			return true;
-
-		return (markupExtension != null && type.Implements(markupExtension))
-			|| (valueProvider != null && type.Implements(valueProvider))
-			|| type.GetContentPropertyName(context: null) is not null;
-	}
-
 	public static string? GetContentPropertyName(this ITypeSymbol type, SourceGenContext? context)
 		=> type.GetAllAttributes(context).FirstOrDefault(ad => ad.AttributeClass?.ToString() == "Microsoft.Maui.Controls.ContentPropertyAttribute")?.ConstructorArguments[0].Value as string;
 
@@ -193,8 +177,8 @@ static partial class ITypeSymbolExtensions
 		var owner = fieldSymbol.ContainingType;
 		var propertyName = fieldSymbol.Name.Substring(0, fieldSymbol.Name.Length - 8);
 		var property = owner.GetAllProperties(propertyName, context).OfType<IPropertySymbol>().FirstOrDefault();
-		var getter = property?.GetMethod ?? FindAttachedGetter(owner,
-			owner.GetAllMembers($"Get{propertyName}", context), context.SourceProductionContext.CancellationToken, publicOnly: true);
+		var getter = property?.GetMethod
+				  ?? owner.GetAllMethods($"Get{propertyName}", context).FirstOrDefault(m => m.IsStatic && m.IsPublic() && m.Parameters.Length == 1);
 		if (getter == null)
 			return null;
 		// throw new BuildException(BuildExceptionCode.BPName, iXmlLineInfo, null, bpName, bpRef.DeclaringType);
@@ -210,28 +194,6 @@ static partial class ITypeSymbolExtensions
 
 		var typeConverter = attributes.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
 		return (getter.ReturnType, typeConverter);
-	}
-
-	internal static IMethodSymbol? FindAttachedGetter(
-		INamedTypeSymbol fieldOwner, IEnumerable<ISymbol> members, CancellationToken cancellationToken, bool publicOnly)
-	{
-		IMethodSymbol? fallback = null;
-		foreach (var member in members)
-		{
-			if (member is not IMethodSymbol { IsStatic: true, Parameters.Length: 1 } method
-				|| (publicOnly && !method.IsPublic()))
-				continue;
-
-			// Only a public stub on the field's owner can override the caller's existing getter order.
-			if (SymbolEqualityComparer.Default.Equals(method.ContainingType, fieldOwner)
-				&& method.IsPublic()
-				&& GeneratedBindablePropertyDeclarations.IsStub(method, cancellationToken))
-				return method;
-
-			fallback ??= method;
-		}
-
-		return fallback;
 	}
 
 	public static bool IsValueProvider(this ITypeSymbol variableType, SourceGenContext context,

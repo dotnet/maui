@@ -85,10 +85,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 				await WaitForMessageAsync(() => messages.Contains(TEST_MESSAGE));
 
-				// Stopping after the wait also keeps the tracker alive until then. Otherwise a GC can collect it and the
-				// window's WindowMessageManager, which is only weakly cached, so the posted message is never dispatched.
-				tracker.Stop();
-
 				Assert.Contains(TEST_MESSAGE, messages);
 
 				void OnWindowMessage(object? sender, WindowMessageEventArgs e)
@@ -118,10 +114,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 				await WaitForMessageAsync(() => messages.Contains((window2.GetWindowHandle(), TEST_MESSAGE)));
 
-				// Stopping after the wait also keeps the tracker alive until then. Otherwise a GC can collect it and the
-				// window's WindowMessageManager, which is only weakly cached, so the posted message is never dispatched.
-				tracker.Stop();
-
 				Assert.DoesNotContain((window1.GetWindowHandle(), TEST_MESSAGE), messages);
 				Assert.Contains((window2.GetWindowHandle(), TEST_MESSAGE), messages);
 
@@ -149,10 +141,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 				wsm.OnActivated(window2);
 
 				await PostTestMessageAsync(window1);
-
-				// Stopping after the wait also keeps the tracker alive until then. Otherwise a GC can collect it and the
-				// window's WindowMessageManager, which is only weakly cached, so the posted message is never dispatched.
-				tracker.Stop();
 
 				Assert.DoesNotContain((window1.GetWindowHandle(), TEST_MESSAGE), messages);
 				Assert.DoesNotContain((window2.GetWindowHandle(), TEST_MESSAGE), messages);

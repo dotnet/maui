@@ -534,48 +534,26 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		return Result<ITypeSymbol>.Success(lambdaParamType);
 	}
 
-	private static SetterOptions DeriveSetterOptions(ExpressionSyntax? expression, ITypeSymbol valueType, SemanticModel semanticModel, bool enabledNullable)
+	private static SetterOptions DeriveSetterOptions(ExpressionSyntax? lambdaBodyExpression, SemanticModel semanticModel, bool enabledNullable)
 	{
-		bool hasTerminalCast = false;
-		while (expression is not null)
+		if (lambdaBodyExpression is null)
 		{
-			if (expression is IdentifierNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
-				or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)
-			{
-				var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
-				var targetType = symbol switch
-				{
-					IPropertySymbol property => property.Type,
-					IFieldSymbol field => field.Type,
-					_ when hasTerminalCast && semanticModel.GetOperation(expression) is IArrayElementReferenceOperation element => element.Type,
-					_ => null,
-				};
-				var acceptsNull = targetType?.IsTypeNullable(enabledNullable) == true;
-				var isWritable = IsWritable(symbol);
-				if (hasTerminalCast && isWritable)
-				{
-					// The generated setter unwraps nullable values before assigning to a non-nullable target.
-					var assignedType = !acceptsNull && valueType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableValue
-						? nullableValue.TypeArguments[0]
-						: valueType;
-					isWritable = targetType is not null
-						&& semanticModel.Compilation.ClassifyConversion(assignedType, targetType).IsImplicit
-						&& (symbol is not IPropertySymbol { IsIndexer: true } || symbol.IsSetterAccessible())
-						&& HasWritableReceiver(semanticModel.GetOperation(expression));
-				}
-
-				return new SetterOptions(isWritable, acceptsNull);
-			}
-
-			hasTerminalCast |= expression is CastExpressionSyntax || expression.IsKind(SyntaxKind.AsExpression);
-			expression = expression switch
-			{
-				ConditionalAccessExpressionSyntax conditionalAccess => conditionalAccess.WhenNotNull,
-				BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => binary.Left,
-				CastExpressionSyntax cast => cast.Expression,
-				ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
-				_ => null,
-			};
+			return new SetterOptions(IsWritable: false, AcceptsNullValue: false);
+		}
+		else if (lambdaBodyExpression is IdentifierNameSyntax identifier)
+		{
+			var symbol = semanticModel.GetSymbolInfo(identifier).Symbol;
+			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
+		}
+		else if (lambdaBodyExpression is ElementAccessExpressionSyntax elementAccess)
+		{
+			var symbol = semanticModel.GetSymbolInfo(elementAccess).Symbol;
+			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
+		}
+		else if (lambdaBodyExpression is ElementBindingExpressionSyntax elementBinding)
+		{
+			var symbol = semanticModel.GetSymbolInfo(elementBinding).Symbol;
+			return new SetterOptions(IsWritable(symbol), AcceptsNullValue(symbol, enabledNullable));
 		}
 
 		var nestedExpression = lambdaBodyExpression switch
@@ -601,39 +579,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				_ => true,
 			};
 
-		static bool HasWritableReceiver(IOperation? target)
-		{
-			for (var receiver = GetReceiver(target); receiver?.Type?.IsValueType == true; receiver = GetReceiver(receiver))
+		static bool AcceptsNullValue(ISymbol? symbol, bool enabledNullable)
+			=> symbol switch
 			{
-				if (receiver is IFieldReferenceOperation { Field.IsReadOnly: true }
-					or IPropertyReferenceOperation { Property.SetMethod: null or { IsInitOnly: true } }
-					|| receiver is IPropertyReferenceOperation property
-						&& (property.Property.IsIndexer
-							|| property.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
-						&& !property.Property.IsSetterAccessible())
-					return false;
-			}
-
-			return true;
-
-			static IOperation? GetReceiver(IOperation? operation) => operation switch
-			{
-				IMemberReferenceOperation member => member.Instance,
-				IArrayElementReferenceOperation element => element.ArrayReference,
-				IConditionalAccessInstanceOperation instance => GetConditionalReceiver(instance),
-				_ => null,
+				IPropertySymbol propertySymbol => propertySymbol.Type.IsTypeNullable(enabledNullable),
+				IFieldSymbol fieldSymbol => fieldSymbol.Type.IsTypeNullable(enabledNullable),
+				_ => false,
 			};
-
-			static IOperation? GetConditionalReceiver(IOperation instance)
-			{
-				for (var parent = instance.Parent; parent is not null; parent = parent.Parent)
-				{
-					if (parent is IConditionalAccessOperation conditional)
-						return conditional.Operation;
-				}
-				return null;
-			}
-		}
 	}
 }
 

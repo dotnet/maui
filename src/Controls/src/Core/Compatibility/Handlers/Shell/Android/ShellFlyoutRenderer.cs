@@ -24,9 +24,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IAppearanceObserver.OnAppearanceChanged(ShellAppearance appearance)
 		{
-			if (!this.IsAlive())
-				return;
-
 			var previousFlyoutWidth = FlyoutWidth;
 			var previousFlyoutHeight = FlyoutHeight;
 
@@ -110,9 +107,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void IFlyoutBehaviorObserver.OnFlyoutBehaviorChanged(FlyoutBehavior behavior)
 		{
-			if (!this.IsAlive())
-				return;
-
 			AddFlyoutContentToLayoutIfNeeded(behavior);
 
 			if (_flyoutContent?.AndroidView == null)

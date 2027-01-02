@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			UISemanticContentAttribute contentAttribute = Platform.ViewExtensions.GetExplicitSemanticContentAttribute(progress);
+			UISemanticContentAttribute contentAttribute = GetSemanticContentAttribute(progress);
 			progressbar.SemanticContentAttribute = contentAttribute;
 
 			// On iOS 26, UIProgressView no longer applies the SemanticContentAttribute to its internal subviews, so update
@@ -41,6 +41,32 @@ namespace Microsoft.Maui.Handlers
 					subview.SemanticContentAttribute = contentAttribute;
 				}
 			}
+		}
+
+		static UISemanticContentAttribute GetSemanticContentAttribute(IProgress progress)
+		{
+			return progress.FlowDirection switch
+			{
+				FlowDirection.RightToLeft => UISemanticContentAttribute.ForceRightToLeft,
+				FlowDirection.LeftToRight => UISemanticContentAttribute.ForceLeftToRight,
+				_ => GetParentSemanticContentAttribute(progress)
+			};
+		}
+
+		static UISemanticContentAttribute GetParentSemanticContentAttribute(IProgress progress)
+		{
+			var parentView = (progress as IView)?.Parent as IView;
+			if (parentView is null)
+			{
+				return UISemanticContentAttribute.Unspecified;
+			}
+
+			return parentView.FlowDirection switch
+			{
+				FlowDirection.LeftToRight => UISemanticContentAttribute.ForceLeftToRight,
+				FlowDirection.RightToLeft => UISemanticContentAttribute.ForceRightToLeft,
+				_ => UISemanticContentAttribute.Unspecified,
+			};
 		}
 	}
 }

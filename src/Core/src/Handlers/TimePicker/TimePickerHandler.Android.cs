@@ -71,12 +71,16 @@ namespace Microsoft.Maui.Handlers
 		{
 			void onTimeSetCallback(object? obj, TimePickerDialog.TimeSetEventArgs args)
 			{
-				if (((IElementHandler)this).VirtualView is not ITimePicker timePicker ||
-					((IElementHandler)this).PlatformView is null)
+				if (VirtualView == null || PlatformView == null)
 					return;
 
-				timePicker.Time = new TimeSpan(args.HourOfDay, args.Minute, 0);
-				timePicker.IsFocused = false;
+				VirtualView.Time = new TimeSpan(args.HourOfDay, args.Minute, 0);
+				VirtualView.IsFocused = false;
+
+				if (_dialog != null)
+				{
+					_dialog = null;
+				}
 			}
 
 			var dialog = new TimePickerDialog(Context!, onTimeSetCallback, hour, minute, Use24HourView);
@@ -168,7 +172,6 @@ namespace Microsoft.Maui.Handlers
 			var minute = time?.Minutes ?? 0;
 
 			_dialog = CreateTimePickerDialog(hour, minute);
-			_dialog.Window.InheritSecureFlag(Context);
 			_dialog.Show();
 
 			if (VirtualView is not null)
@@ -179,62 +182,25 @@ namespace Microsoft.Maui.Handlers
 
 		void HidePickerDialog()
 		{
-			var dialog = _dialog;
+			if (_dialog is not null)
+			{
+				_dialog.DismissEvent -= OnDialogDismiss;
+				_dialog.Hide();
+			}
+
 			_dialog = null;
-
-			if (dialog is not null)
-			{
-				dialog.DismissEvent -= OnDialogDismiss;
-				dialog.Dismiss();
-			}
-
-			if (((IElementHandler)this).VirtualView is ITimePicker timePicker)
-			{
-				timePicker.IsOpen = false;
-			}
+			VirtualView.IsOpen = false;
 		}
 
 		void OnDialogDismiss(object? sender, EventArgs e)
 		{
-			if (!ReferenceEquals(sender, _dialog) || _dialog is null)
-			{
-				return;
-			}
-
-			_dialog.DismissEvent -= OnDialogDismiss;
-			_dialog = null;
-
-			if (((IElementHandler)this).VirtualView is ITimePicker timePicker)
-			{
-				timePicker.IsOpen = false;
-			}
+			HidePickerDialog();
 		}
 
-		internal static bool IsCustom24HourFormat(string? format)
-		{
-			if (string.IsNullOrEmpty(format))
-				return false;
-
-			// A single H and HH both use a 24-hour clock. Ignore escaped and quoted literals.
-			char quote = '\0';
-			for (int i = 0; i < format.Length; i++)
-			{
-				char ch = format[i];
-				if (ch == '\\')
-					i++;
-				else if (quote != '\0')
-				{
-					if (ch == quote)
-						quote = '\0';
-				}
-				else if (ch is '\'' or '"')
-					quote = ch;
-				else if (ch == 'H')
-					return true;
-			}
-
-			return false;
-		}
+		// "HH" (uppercase) is the .NET 24-hour specifier; "hh" (lowercase) is 12-hour.
+		// Case-sensitive Ordinal comparison is required to distinguish between them.
+		internal static bool IsCustom24HourFormat(string? format) =>
+			!string.IsNullOrEmpty(format) && format.Contains("HH", StringComparison.Ordinal);
 
 		bool Use24HourView
 		{

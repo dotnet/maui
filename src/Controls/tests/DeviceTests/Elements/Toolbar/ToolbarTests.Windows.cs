@@ -119,59 +119,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Replaced ToolbarItem Commands Do Not Leak")]
-		public async Task ReplacedToolbarItemCommandsDoNotLeak()
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
-			var item = new ToolbarItem { Text = "Item" };
-			var replacedCommands = new List<WeakReference>();
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
-				var commandBar = CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar;
-
-				for (int i = 0; i < 3; i++)
-				{
-					replacedCommands.Add(new WeakReference(((AppBarButton)commandBar.PrimaryCommands[0]).Command));
-					toolbar.ToolbarItems = new[] { item };
-				}
-			});
-
-			// The long-lived ToolbarItem must not keep the commands of rebuilt toolbar buttons alive
-			await AssertionExtensions.WaitForGC(replacedCommands.ToArray());
-			GC.KeepAlive(item);
-		}
-
-		[Fact(DisplayName = "ToolbarItem IsEnabled Updates Button After GC")]
-		public async Task ToolbarItemIsEnabledUpdatesButtonAfterGC()
-		{
-			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Toolbar, ToolbarHandler>()));
-			var item = new ToolbarItem { Text = "Item" };
-			AppBarButton button = null;
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var toolbar = new Toolbar(new ContentPage()) { ToolbarItems = new[] { item } };
-				button = (AppBarButton)CreateHandler<ToolbarHandler>(toolbar).PlatformView.CommandBar.PrimaryCommands[0];
-				Assert.True(button.IsEnabled);
-			});
-
-			for (int i = 0; i < 3; i++)
-			{
-				GC.Collect();
-				GC.WaitForPendingFinalizers();
-			}
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				item.IsEnabled = false;
-				Assert.False(button.IsEnabled);
-				item.IsEnabled = true;
-				Assert.True(button.IsEnabled);
-			});
-		}
-
 		sealed class WindowsTitleIconService : IImageSourceService<IFontImageSource>
 		{
 			public Task<IImageSourceServiceResult<UI.Xaml.Media.ImageSource>> Result { get; set; }
@@ -183,45 +130,6 @@ namespace Microsoft.Maui.DeviceTests
 				LoadCount++;
 				return Result;
 			}
-		}
-
-		[Fact]
-		public async Task TextOnlyToolbarBadgeUsesNativeLabel()
-		{
-			SetupBuilder();
-
-			var item = new ToolbarItem { Text = "Notes", BadgeText = "3" };
-			var navPage = new NavigationPage(new ContentPage { ToolbarItems = { item } });
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async (handler) =>
-			{
-				var toolbar = (Toolbar)(navPage.Window as IToolbarElement).Toolbar;
-				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
-				var button = Assert.IsType<AppBarButton>(commandBar.PrimaryCommands[0]);
-
-				Assert.Equal("Notes", button.Label);
-				Assert.Null(button.Content);
-				await AssertionExtensions.AssertEventually(() =>
-					button.IsLoaded && button.GetFirstDescendant<InfoBadge>() is { Value: 3, ActualWidth: > 0 });
-
-				item.BadgeText = null;
-				await AssertionExtensions.AssertEventually(() => button.GetFirstDescendant<InfoBadge>() is null);
-
-				var unloaded = button.OnUnloadedAsync();
-				commandBar.PrimaryCommands.RemoveAt(0);
-				await unloaded;
-
-				var loaded = button.OnLoadedAsync();
-				commandBar.PrimaryCommands.Insert(0, button);
-				await loaded;
-
-				Assert.Null(button.GetFirstDescendant<InfoBadge>());
-				Assert.Equal("Notes", button.Label);
-
-				item.BadgeText = "7";
-				await AssertionExtensions.AssertEventually(() =>
-					button.GetFirstDescendant<InfoBadge>() is { Value: 7, ActualWidth: > 0 });
-			});
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]

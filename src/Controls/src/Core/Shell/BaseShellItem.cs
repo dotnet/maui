@@ -87,20 +87,15 @@ namespace Microsoft.Maui.Controls
 
 		public BaseShellItem()
 		{
-			// DeclaredChildren backs the public Items collection, which can outlive its owner.
-			var owner = new WeakReference<BaseShellItem>(this);
 			DeclaredChildren.CollectionChanged += (_, args) =>
 			{
-				if (!owner.TryGetTarget(out var shellItem))
-					return;
-
 				if (args.NewItems != null)
 					foreach (Element element in args.NewItems)
-						shellItem.AddLogicalChild(element);
+						AddLogicalChild(element);
 
 				if (args.OldItems != null)
 					foreach (Element element in args.OldItems)
-						shellItem.RemoveLogicalChild(element);
+						RemoveLogicalChild(element);
 			};
 		}
 
@@ -358,33 +353,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (from.IsSet(property) && !to.IsSet(property))
-			{
-				if (property == Shell.TabBarIsVisibleProperty && to is Page)
-				{
-					to.SetValueCore(property, from.GetValue(property), SetValueFlags.None,
-						BindableObject.SetValuePrivateFlags.Default, SetterSpecificity.ShellTabBarPropagation);
-					return;
-				}
-
-				var item = to as BaseShellItem;
-				if (item is not null)
-					item._isPropagatingFromParent = true;
-
-				try
-				{
-					to.SetValue(property, from.GetValue(property));
-				}
-				finally
-				{
-					if (item is not null)
-						item._isPropagatingFromParent = false;
-				}
-			}
+				to.SetValue(property, from.GetValue(property));
 		}
-
-		bool _isPropagatingFromParent;
-
-		internal bool IsPropagatingFromParent => _isPropagatingFromParent;
 
 		void IPropertyPropagationController.PropagatePropertyChanged(string propertyName)
 		{

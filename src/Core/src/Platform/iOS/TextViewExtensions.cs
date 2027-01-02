@@ -195,10 +195,10 @@ namespace Microsoft.Maui.Platform
 
 		static void OnDoneClicked(object sender)
 		{
-			if (sender is IEditorHandler editorHandler)
+			if (sender is IEditorHandler entryHandler)
 			{
-				// The Editor handler raises Completed when editing ends; raising it here would duplicate the event.
-				editorHandler.PlatformView.ResignFirstResponder();
+				entryHandler.PlatformView.ResignFirstResponder();
+				entryHandler.VirtualView.Completed();
 			}
 		}
 	}

@@ -24,7 +24,6 @@ namespace Microsoft.Maui.Controls
 		IList _inner;
 		IList _visibleItems;
 		bool _isItemsCleared;
-		NotifyCollectionChangedEventHandler _childVisibleItemsChangedHandler;
 
 		protected ShellElementCollection()
 		{
@@ -265,8 +264,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (controller is ShellGroupItem sgi)
 			{
-				sgi.ShellElementCollection.VisibleItemsChangedInternal +=
-					_childVisibleItemsChangedHandler ??= CreateChildVisibleItemsChangedHandler(this);
+				sgi.ShellElementCollection.VisibleItemsChangedInternal += OnShellElementControllerItemsCollectionChanged;
 			}
 
 			if (controller is BaseShellItem bsi)
@@ -277,22 +275,11 @@ namespace Microsoft.Maui.Controls
 		{
 			if (controller is ShellGroupItem sgi)
 			{
-				sgi.ShellElementCollection.VisibleItemsChangedInternal -= _childVisibleItemsChangedHandler;
+				sgi.ShellElementCollection.VisibleItemsChangedInternal -= OnShellElementControllerItemsCollectionChanged;
 			}
 
 			if (controller is BaseShellItem bsi)
 				bsi.PropertyChanged -= BaseShellItemPropertyChanged;
-		}
-
-		static NotifyCollectionChangedEventHandler CreateChildVisibleItemsChangedHandler(ShellElementCollection parent)
-		{
-			// A cached child Items collection can outlive the parent collection.
-			var owner = new WeakReference<ShellElementCollection>(parent);
-			return (sender, args) =>
-			{
-				if (owner.TryGetTarget(out var collection))
-					collection.OnShellElementControllerItemsCollectionChanged(sender, args);
-			};
 		}
 
 		void BaseShellItemPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -304,13 +291,15 @@ namespace Microsoft.Maui.Controls
 			// When dynamically updating TabBarIsVisible through ShellContent
 			else if (e.PropertyName == Shell.TabBarIsVisibleProperty.PropertyName)
 			{
-				if (sender is ShellContent shellContent && !shellContent.IsPropagatingFromParent)
+				if (sender is ShellContent shellContent)
 				{
 					var shell = shellContent.FindParentOfType<Shell>();
 					if (shell is not null)
 					{
-						var page = ((IShellContentController)shellContent).Page;
-						if (page is null || page != shell.GetCurrentShellPage())
+						var displayedPage = shell.GetCurrentShellPage();
+
+						// Check whether the displayed page is in the current ShellContent
+						if (displayedPage is not null && shellContent is IShellContentController contentController && contentController.Page == displayedPage)
 						{
 							var shellContentValue = shellContent.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);
 							var pageValue = displayedPage.GetValue((BindableProperty<bool>)Shell.TabBarIsVisibleProperty);

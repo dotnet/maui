@@ -35,12 +35,6 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "_borderView is a SubView")]
 		UIView? _borderView;
 
-		// Measure and layout run for every wrapped view on every pass; reading Subviews marshals
-		// a new NSArray each time, so the first subview is cached until the subview list changes.
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "_firstSubview is a SubView")]
-		UIView? _firstSubview;
-		bool _isFirstSubviewValid;
-
 		public WrapperView()
 		{
 		}
@@ -106,86 +100,24 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		UIView? FirstSubview
-		{
-			get
-			{
-				// WillRemoveSubview runs before the child is detached, so a read during that removal
-				// could cache the outgoing view; checking its superview catches that cheaply.
-				if (!_isFirstSubviewValid || (_firstSubview is not null && _firstSubview.Superview != this))
-				{
-					var subviews = Subviews;
-					_firstSubview = subviews.Length == 0 ? null : subviews[0];
-					_isFirstSubviewValid = true;
-				}
-
-				return _firstSubview;
-			}
-		}
-
-		void InvalidateFirstSubview()
-		{
-			_firstSubview = null;
-			_isFirstSubviewValid = false;
-		}
-
-		public override void SubviewAdded(UIView uiview)
-		{
-			InvalidateFirstSubview();
-			base.SubviewAdded(uiview);
-		}
-
-		public override void WillRemoveSubview(UIView uiview)
-		{
-			InvalidateFirstSubview();
-			base.WillRemoveSubview(uiview);
-		}
-
-		/// <inheritdoc/>
-		/// <remarks>A passive clip wrapper or retained stock wrapper preserves its content view's pass-through behavior.</remarks>
-		public override UIView? HitTest(CGPoint point, UIEvent? uievent)
-		{
-			var hitView = base.HitTest(point, uievent);
-			if (hitView is not null && Equals(hitView) &&
-				Shadow is null && Border is null &&
-				FirstSubview is ContentView { ShouldPassThroughSelfHit: true } &&
-				(Clip is not null || GetType() == typeof(WrapperView)) &&
-				BackgroundColor is null &&
-				GestureRecognizers is not { Length: > 0 } &&
-				Interactions is not { Length: > 0 })
-			{
-				return null;
-			}
-
-			return hitView;
-		}
-
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
 
-			var child = FirstSubview;
-			if (child is null)
+			var subviews = Subviews;
+			if (subviews.Length == 0)
 				return;
 
 			if (_borderView is not null)
 			{
 				BringSubviewToFront(_borderView);
-				// Reordering doesn't notify SubviewAdded/WillRemoveSubview.
-				InvalidateFirstSubview();
 			}
 
-			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
-			{
-				var x = child.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
-					? Bounds.Width - renderingBounds.Right
-					: renderingBounds.Left;
-				child.Frame = new CGRect(x, renderingBounds.Top, renderingBounds.Width, renderingBounds.Height);
-			}
-			else
-			{
-				child.Frame = Bounds;
-			}
+			var child = subviews[0];
+			child.Frame = Bounds;
+
+			if (MaskLayer is not null)
+				MaskLayer.Frame = Bounds;
 
 			if (BackgroundMaskLayer is not null)
 				BackgroundMaskLayer.Frame = Bounds;
@@ -338,16 +270,6 @@ namespace Microsoft.Maui.Platform
 
 			mask ??= MaskLayer = new StaticCAShapeLayer();
 			mask.Path = nativePath;
-			if (FirstSubview is MauiShapeView { RenderingBounds: not null } shapeView)
-			{
-				// The clip stays in wrapper coordinates even though the mask is on the drawing child.
-				var childFrame = shapeView.Frame;
-				mask.Frame = new CGRect(Bounds.X - childFrame.X, Bounds.Y - childFrame.Y, Bounds.Width, Bounds.Height);
-			}
-			else
-			{
-				mask.Frame = Bounds;
-			}
 
 			var backgroundLayer = GetBackgroundLayer();
 
@@ -378,7 +300,14 @@ namespace Microsoft.Maui.Platform
 			_borderView.UpdateMauiCALayer(Border);
 		}
 
-		CALayer? GetContentLayer() => FirstSubview?.Layer;
+		CALayer? GetContentLayer()
+		{
+			var subviews = Subviews;
+			if (subviews.Length == 0)
+				return null;
+
+			return subviews[0].Layer;
+		}
 
 		CALayer? GetBackgroundLayer() => Layer?.FindBackgroundSublayer();
 

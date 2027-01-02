@@ -38,38 +38,36 @@ namespace UITest.Appium
 			//// TODO: Check for installed package first?
 			//AndroidEmulator.InstallPackage(apkPath, pkgName, outDir);
 			var androidApp = new AppiumAndroidApp(remoteAddress, config);
-			ActivateApp(androidApp, forceRestart: true);
+			androidApp.ActivateApp(forceRestart: true);
 			return androidApp;
 		}
 
-		internal static void ActivateApp(AppiumApp app, bool forceRestart = false)
+		internal void ActivateApp(bool forceRestart = false)
 		{
-			var appId = app.GetAppId();
-			var args = app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
-			var extras = args?.Where(pair => pair.Key is "test" or "TEST_CONFIGURATION_ARGS")
-				.Select(pair => new[] { "s", pair.Key, StartupArguments.QuoteAndroidShell(pair.Value) }).ToArray() ?? Array.Empty<string[]>();
-			if (!forceRestart && extras.Length == 0)
+			var appId = this.GetAppId();
+			var args = GetTestConfigurationArgs(Config);
+			if (string.IsNullOrEmpty(args))
 			{
-				app.Driver.ActivateApp(appId);
+				Driver.ActivateApp(appId);
 				return;
 			}
 
-			app.Driver.ExecuteScript("mobile: startActivity", new Dictionary<string, object>
+			Driver.ExecuteScript("mobile: startActivity", new Dictionary<string, object>
 			{
 				{ "component", $"{appId}/{appId}.MainActivity" },
 				{ "action", "android.intent.action.MAIN" },
 				{ "categories", new[] { "android.intent.category.LAUNCHER" } },
 				{ "flags", "0x10200000" },
-				{ "extras", extras },
+				{ "extras", new[] { new[] { "s", "TEST_CONFIGURATION_ARGS", args } } },
 				{ "wait", true },
 				{ "stop", forceRestart },
 			});
 		}
 
-		static bool HasStartupArguments(IConfig config)
+		static string? GetTestConfigurationArgs(IConfig config)
 		{
 			var args = config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
-			return args is not null && args.Any(pair => (pair.Key is "test" or "TEST_CONFIGURATION_ARGS") && !string.IsNullOrEmpty(pair.Value));
+			return args is not null && args.TryGetValue("TEST_CONFIGURATION_ARGS", out var value) ? value : null;
 		}
 
 		public override IUIElementQueryable Query => new AppiumAndroidQueryable(this);
@@ -118,11 +116,7 @@ namespace UITest.Appium
 
 			SetGeneralAppiumOptions(config, options);
 
-			var udid = config.GetProperty<string>("Udid");
-			if (!string.IsNullOrEmpty(udid))
-				options.AddAdditionalAppiumOption(MobileCapabilityType.Udid, udid);
-
-			if (HasStartupArguments(config))
+			if (!string.IsNullOrEmpty(GetTestConfigurationArgs(config)))
 				options.AddAdditionalAppiumOption("autoLaunch", false);
 
 			if (!string.IsNullOrWhiteSpace(appId))
@@ -131,7 +125,7 @@ namespace UITest.Appium
 				options.AddAdditionalAppiumOption(AndroidMobileCapabilityType.AppPackage, appId);
 				options.AddAdditionalAppiumOption(AndroidMobileCapabilityType.AppActivity, $"{appId}.MainActivity");
 			}
-
+			
 			var headless = config.GetProperty<bool>("Headless");
 			if (headless)
 			{

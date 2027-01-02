@@ -44,7 +44,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override void DisconnectHandler(UIView platformView)
 		{
-			Controller?.SetHostingControllerContainmentEnabled(false);
 			ItemsView.ScrollToRequested -= ScrollToRequested;
 			_layout = null;
 			Controller?.DetachScrollAnchor();
@@ -53,17 +52,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.DisconnectHandler(platformView);
 		}
 
-		private protected override void OnDisconnected(IElement oldVirtualView, Maui.ViewExtensions.HandlerDisconnectTraversal traversal)
-		{
-			((TItemsView)oldVirtualView).DisconnectTemplatedItemViews(traversal);
-		}
-
 		protected override void ConnectHandler(UIView platformView)
 		{
 			base.ConnectHandler(platformView);
 			Controller.CollectionView.BackgroundColor = UIColor.Clear;
 			ItemsView.ScrollToRequested += ScrollToRequested;
-			Controller.SetHostingControllerContainmentEnabled(true);
 		}
 
 		private protected override UIView OnCreatePlatformView()
@@ -471,8 +464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					continue;
 				}
 
-				// Not disposed: an equal NSIndexPath can share its managed wrapper with index paths cached elsewhere.
-				var indexPath = NSIndexPath.Create(group, 0);
+				using var indexPath = NSIndexPath.Create(group, 0);
 				var item = source[indexPath];
 				double itemHeight;
 				if (ItemsView.ItemTemplate is null)

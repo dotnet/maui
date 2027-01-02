@@ -41,11 +41,6 @@ namespace Microsoft.Maui.Graphics
 
 		internal WindingMode WindingMode { get; set; }
 		internal Matrix3x2? RenderTransform { get; set; }
-		internal RectF? DrawingBounds { get; set; }
-		internal RectF? RenderingBounds { get; set; }
-#if ANDROID
-		internal RectF? ShadowBounds { get; set; }
-#endif
 
 		public void UpdateShapeView(IShapeView? shape)
 		{
@@ -64,7 +59,7 @@ namespace Microsoft.Maui.Graphics
 
 		public void Draw(ICanvas canvas, RectF dirtyRect)
 		{
-			var rect = DrawingBounds ?? dirtyRect;
+			var rect = dirtyRect;
 
 			IShape? shape = ShapeView?.Shape;
 
@@ -78,10 +73,9 @@ namespace Microsoft.Maui.Graphics
 
 			ApplyTransform(path);
 
-			var origin = RenderingBounds?.Location ?? default;
 			// Draw fill first, then stroke on top to ensure stroke is fully visible
-			DrawFillPath(canvas, rect, path, origin);
-			DrawStrokePath(canvas, path, origin);
+			DrawFillPath(canvas, rect, path);
+			DrawStrokePath(canvas, rect, path);
 		}
 
 #if WINDOWS
@@ -108,19 +102,10 @@ namespace Microsoft.Maui.Graphics
 				return;
 
 			canvas.SaveState();
-			try
-			{
-				ApplyRenderingOffset(canvas, origin);
 
-				canvas.StrokeSize = (float)ShapeView.StrokeThickness;
-				var stroke = ShapeView.Stroke;
-				// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
-				canvas.StrokeColor = stroke.ToColor();
-				canvas.StrokeLineCap = ShapeView.StrokeLineCap;
-				canvas.StrokeLineJoin = ShapeView.StrokeLineJoin;
-				canvas.StrokeDashPattern = ShapeView.StrokeDashPattern;
-				canvas.StrokeDashOffset = ShapeView.StrokeDashOffset;
-				canvas.MiterLimit = ShapeView.StrokeMiterLimit;
+			// Set StrokeThickness
+			float strokeThickness = (float)ShapeView.StrokeThickness;
+			canvas.StrokeSize = strokeThickness;
 
 			// Set Stroke
 			// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
@@ -157,29 +142,16 @@ namespace Microsoft.Maui.Graphics
 			canvas.RestoreState();
 		}
 
-		void DrawFillPath(ICanvas canvas, RectF dirtyRect, PathF path, PointF origin)
+		void DrawFillPath(ICanvas canvas, RectF dirtyRect, PathF path)
 		{
 			if (ShapeView == null || ShapeView.Shape == null)
 				return;
 
 			canvas.SaveState();
-			try
-			{
-				ApplyRenderingOffset(canvas, origin);
-				canvas.FillColor = Colors.Transparent;
-				ClipPath(canvas, path);
 
-				var fillPaint = ShapeView.Fill ?? ShapeView.Background;
-				if (fillPaint != null)
-					canvas.SetFillPaint(fillPaint, dirtyRect);
+			canvas.FillColor = Colors.Transparent;
 
-				canvas.FillPath(path);
-			}
-			finally
-			{
-				canvas.RestoreState();
-			}
-		}
+			ClipPath(canvas, path);
 
 			// Set Fill
 			var fillPaint = GetFillPaint(ShapeView);

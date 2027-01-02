@@ -376,22 +376,6 @@ namespace Microsoft.Maui.Controls
 			set { SetValue((BindableProperty<double>)ValueProperty, value); }
 		}
 
-		double IRange.Value
-		{
-			get => Value;
-			set
-			{
-				var context = GetContext(ValueProperty);
-				var specificity = context?.Values.GetSpecificity();
-				var binding = context?.Bindings.GetValue();
-				// Keep TwoWay write-back and unbound resource selections above ordinary style writes.
-				var useLocalValue = (specificity is { IsHandler: false } current && current >= SetterSpecificity.ManualValueSetter)
-					|| binding?.GetRealizedMode(ValueProperty) == BindingMode.TwoWay
-					|| (binding == null && HasDynamicResourceRegistration(ValueProperty));
-				SetValue(ValueProperty, value, useLocalValue ? SetterSpecificity.ManualValueSetter : SetterSpecificity.FromHandler);
-			}
-		}
-
 		/// <summary>
 		/// Occurs when the <see cref="Value"/> property changes.
 		/// </summary>

@@ -108,12 +108,11 @@ internal static class MemberResolver
 		}
 
 		// "." prefix means BindingContext (shorthand)
-		if (trimmed.StartsWith(DotPrefix, StringComparison.Ordinal))
+		if (trimmed.StartsWith(DotPrefix, StringComparison.Ordinal) && trimmed.Length > 1 && char.IsLetter(trimmed[1]))
 		{
-			var stripped = trimmed.Substring(DotPrefix.Length);
+			var stripped = trimmed.Substring(1);
 			var root = GetRootIdentifier(stripped);
-			if (root.Length != 0)
-				return new MemberResolutionResult(MemberLocation.ForcedDataType, stripped, root);
+			return new MemberResolutionResult(MemberLocation.ForcedDataType, stripped, root);
 		}
 
 		// No explicit prefix - need to resolve
@@ -136,11 +135,7 @@ internal static class MemberResolver
 		}
 
 		MemberLocation location;
-		// When x:DataType is the page itself (BindingContext = this), both locations name the same
-		// member, so there is nothing to disambiguate: prefer the binding.
-		if (onThis && onDataType && SymbolEqualityComparer.Default.Equals(thisType, dataType))
-			location = MemberLocation.DataType;
-		else if (onThis && onDataType)
+		if (onThis && onDataType)
 			location = MemberLocation.Both;
 		else if (onThis)
 			location = MemberLocation.This;
@@ -394,11 +389,11 @@ internal static class MemberResolver
 		while (i < expression.Length && char.IsWhiteSpace(expression[i]))
 			i++;
 
-		if (i < expression.Length && expression[i] == '@')
-			i++;
+		if (i >= expression.Length)
+			return string.Empty;
 
 		// First char must be letter or underscore
-		if (i >= expression.Length || (!char.IsLetter(expression[i]) && expression[i] != '_'))
+		if (!char.IsLetter(expression[i]) && expression[i] != '_')
 			return string.Empty;
 
 		int start = i;

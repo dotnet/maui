@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
-using CoreGraphics;
 using Microsoft.Maui.HotReload;
 using ObjCRuntime;
 using UIKit;
@@ -94,19 +93,7 @@ namespace Microsoft.Maui.Platform
 			base.ViewDidLayoutSubviews();
 			if (currentPlatformView == null)
 				return;
-
-			var bounds = View!.Bounds;
-			if (currentPlatformView.Layer.Transform.IsIdentity)
-			{
-				currentPlatformView.Frame = bounds;
-			}
-			else
-			{
-				// Frame is undefined under a non-identity transform.
-				var currentBounds = currentPlatformView.Bounds;
-				currentPlatformView.Center = new CGPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-				currentPlatformView.Bounds = new CGRect(currentBounds.X, currentBounds.Y, bounds.Width, bounds.Height);
-			}
+			currentPlatformView.Frame = View!.Bounds;
 		}
 
 		public void Reload() => SetView(CurrentView, true);

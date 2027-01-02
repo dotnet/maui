@@ -36,6 +36,31 @@ namespace Microsoft.Maui.Graphics
 		private bool _cachedBoundsAreExact;
 		private int _version;
 
+		private PathF(List<PointF> points, List<float> arcSizes, List<bool> arcClockwise, List<PathOperation> operations, int subPathCount)
+		{
+			_points = points;
+			_arcAngles = arcSizes;
+			_arcClockwise = arcClockwise;
+			_operations = operations;
+			_subPathCount = subPathCount;
+			_subPathsClosed = new List<bool>();
+
+			var subPathIndex = 0;
+			foreach (var operation in _operations)
+			{
+				if (operation == PathOperation.Move)
+				{
+					subPathIndex++;
+					_subPathsClosed.Add(false);
+				}
+				else if (operation == PathOperation.Close)
+				{
+					_subPathsClosed.RemoveAt(subPathIndex - 1);
+					_subPathsClosed.Add(true);
+				}
+			}
+		}
+
 		/// <summary>
 		/// Initializes a new path by copying the segments, points, and arc metadata of another <see cref="PathF"/>.
 		/// </summary>
@@ -297,7 +322,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (_arcClockwise is not null && _arcClockwise.Count > aIndex)
 			{
-				return (_arcFlags[aIndex] & ArcFlags.Clockwise) != 0;
+				return _arcClockwise[aIndex];
 			}
 
 			return false;
@@ -312,8 +337,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (_arcClockwise is not null && _arcClockwise.Count > aIndex)
 			{
-				var flags = _arcFlags[aIndex] & ~ArcFlags.Clockwise;
-				_arcFlags[aIndex] = flags | (aValue ? ArcFlags.Clockwise : ArcFlags.None);
+				_arcClockwise[aIndex] = aValue;
 			}
 
 			Invalidate();
@@ -355,7 +379,7 @@ namespace Microsoft.Maui.Graphics
 		/// </remarks>
 		public void Close()
 		{
-			if (_subPathCount > 0 && !Closed)
+			if (!Closed)
 			{
 				_subPathsClosed.RemoveAt(_subPathCount - 1);
 				_subPathsClosed.Add(true);
@@ -370,12 +394,11 @@ namespace Microsoft.Maui.Graphics
 		/// </summary>
 		public void Open()
 		{
-			var lastOperation = _operations.Count - 1;
-			if (lastOperation >= 0 && _operations[lastOperation] == PathOperation.Close)
+			if (_operations[_operations.Count - 1] == PathOperation.Close)
 			{
-				if (_subPathCount > 0 && !IsEmptyClose(lastOperation))
-					_subPathsClosed[_subPathCount - 1] = false;
-				_operations.RemoveAt(lastOperation);
+				_subPathsClosed.RemoveAt(_subPathCount - 1);
+				_subPathsClosed.Add(false);
+				_operations.RemoveAt(_operations.Count - 1);
 			}
 
 			Invalidate();
@@ -430,9 +453,6 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>The current path.</returns>
 		public PathF InsertLineTo(PointF point, int index)
 		{
-			if (index == 0 && OperationCount == 0)
-				return LineTo(point);
-
 			if (index == 0)
 			{
 				index = 1;
@@ -445,7 +465,6 @@ namespace Microsoft.Maui.Graphics
 			else
 			{
 				var pointIndex = GetSegmentPointIndex(index);
-				ClearReverseConnectorAt(index);
 				_points.Insert(pointIndex, point);
 				_operations.Insert(index, PathOperation.Line);
 				Invalidate();
@@ -489,24 +508,6 @@ namespace Microsoft.Maui.Graphics
 		/// </remarks>
 		/// <returns>The current <see cref="PathF"/> so that calls can be chained fluently.</returns>
 		public PathF AddArc(PointF topLeft, PointF bottomRight, float startAngle, float endAngle, bool clockwise)
-			=> AddArc(topLeft, bottomRight, startAngle, endAngle, clockwise ? ArcFlags.Clockwise : ArcFlags.None);
-
-		internal bool ArcContinuesContour(int arcIndex) => (_arcFlags[arcIndex] & ArcFlags.ContinuesContour) != 0;
-
-		internal bool ArcBreaksSkiaContourAfter(int arcIndex) => (_arcFlags[arcIndex] & ArcFlags.SkiaBreakAfter) != 0;
-
-		internal bool ArcHasReverseConnector(int arcIndex) => (_arcFlags[arcIndex] & ArcFlags.HasReverseConnector) != 0;
-
-		private void ClearReverseConnectorAt(int index)
-		{
-			if (index > 0 && _operations[index - 1] == PathOperation.Arc)
-			{
-				GetSegmentInfo(index - 1, out _, out _, out var arcIndex);
-				_arcFlags[arcIndex] &= ~ArcFlags.HasReverseConnector;
-			}
-		}
-
-		private PathF AddArc(PointF topLeft, PointF bottomRight, float startAngle, float endAngle, ArcFlags flags)
 		{
 			if (Count == 0 || OperationCount == 0 || GetSegmentType(OperationCount - 1) == PathOperation.Close)
 			{
@@ -576,7 +577,6 @@ namespace Microsoft.Maui.Graphics
 				var pointIndex = GetSegmentPointIndex(index);
 				_points.Insert(pointIndex, point);
 				_points.Insert(pointIndex, controlPoint);
-				ClearReverseConnectorAt(index);
 				_operations.Insert(index, PathOperation.Quad);
 				Invalidate();
 			}
@@ -641,7 +641,6 @@ namespace Microsoft.Maui.Graphics
 				_points.Insert(pointIndex, point);
 				_points.Insert(pointIndex, controlPoint2);
 				_points.Insert(pointIndex, controlPoint1);
-				ClearReverseConnectorAt(index);
 				_operations.Insert(index, PathOperation.Cubic);
 				Invalidate();
 			}
@@ -922,7 +921,7 @@ namespace Microsoft.Maui.Graphics
 			return null;
 		}
 
-		void RebuildSubPathState()
+		private void RemoveAllAfter(int pointIndex, int segmentIndex, int arcIndex, int arcClockwiseIndex)
 		{
 			_points.RemoveRange(pointIndex, _points.Count - pointIndex);
 			_operations.RemoveRange(segmentIndex, _operations.Count - segmentIndex);
@@ -931,38 +930,26 @@ namespace Microsoft.Maui.Graphics
 
 			_subPathCount = 0;
 			_subPathsClosed.Clear();
-			for (var i = 0; i < _operations.Count; i++)
+
+			foreach (var operation in _operations)
 			{
-				var operation = _operations[i];
-				if (operation == PathOperation.Move ||
-					(operation == PathOperation.Arc && (i == 0 || _operations[i - 1] == PathOperation.Close)))
+				if (operation == PathOperation.Move)
 				{
 					_subPathCount++;
 					_subPathsClosed.Add(false);
 				}
-				else if (operation == PathOperation.Close && _subPathCount > 0 && !IsEmptyClose(i))
+				else if (operation == PathOperation.Close)
 				{
-					_subPathsClosed[_subPathCount - 1] = true;
+					_subPathsClosed.RemoveAt(_subPathCount);
+					_subPathsClosed.Add(true);
 				}
 			}
-		}
 
-		// Deleting the only arc in a closed figure leaves its Close available to Open(), but no geometry.
-		bool IsEmptyClose(int index) => index == 0 || _operations[index - 1] == PathOperation.Close;
-
-		private void RemoveAllAfter(int pointIndex, int segmentIndex, int arcIndex, int arcClockwiseIndex)
-		{
-			if (segmentIndex > 0 && _operations[segmentIndex - 1] == PathOperation.Arc)
+			if (_subPathCount > 0)
 			{
-				// The contour break belonged to the removed suffix, not to segments appended later.
-				_arcFlags[arcClockwiseIndex - 1] &= ~(ArcFlags.HasReverseConnector | ArcFlags.SkiaBreakAfter);
+				_subPathCount--;
 			}
 
-			_points.RemoveRange(pointIndex, _points.Count - pointIndex);
-			_operations.RemoveRange(segmentIndex, _operations.Count - segmentIndex);
-			_arcAngles.RemoveRange(arcIndex, _arcAngles.Count - arcIndex);
-			_arcFlags.RemoveRange(arcClockwiseIndex, _arcFlags.Count - arcClockwiseIndex);
-			RebuildSubPathState();
 			Invalidate();
 		}
 
@@ -1063,17 +1050,10 @@ namespace Microsoft.Maui.Graphics
 										}
 									}
 
-									if (_operations[segmentIndex + 1] == PathOperation.Arc)
-									{
-										_arcAngles.RemoveRange(arcIndex, 2);
-										_arcFlags.RemoveAt(arcClockwiseIndex);
-									}
-
 									_operations.RemoveAt(segmentIndex + 1);
 								}
 							}
 
-							RebuildSubPathState();
 							return;
 						}
 
@@ -1083,12 +1063,8 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							if (segment > 0 && _operations[segment - 1] == PathOperation.Arc)
-								_arcFlags[arcClockwiseIndex - 1] &= ~ArcFlags.HasReverseConnector;
-
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
-							RebuildSubPathState();
 							return;
 						}
 
@@ -1101,7 +1077,6 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
-							RebuildSubPathState();
 							return;
 						}
 
@@ -1115,7 +1090,6 @@ namespace Microsoft.Maui.Graphics
 							_points.RemoveAt(pointIndex);
 							_points.RemoveAt(pointIndex);
 							_operations.RemoveAt(segmentIndex);
-							RebuildSubPathState();
 							return;
 						}
 
@@ -1125,29 +1099,12 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							var keepFigureStart = false;
-							if ((segmentIndex == 0 || _operations[segmentIndex - 1] == PathOperation.Close) &&
-								segmentIndex + 1 < _operations.Count)
-							{
-								var nextOperation = _operations[segmentIndex + 1];
-								keepFigureStart = nextOperation is PathOperation.Line or PathOperation.Quad or PathOperation.Cubic;
-							}
-
-							if (keepFigureStart)
-							{
-								_points[pointIndex] = GetArcPoint(pointIndex, arcIndex + 1);
-								_points.RemoveAt(pointIndex + 1);
-								_operations[segmentIndex] = PathOperation.Move;
-							}
-							else
-							{
-								_points.RemoveRange(pointIndex, 2);
-								_operations.RemoveAt(segmentIndex);
-							}
-
-							_arcAngles.RemoveRange(arcIndex, 2);
-							_arcFlags.RemoveAt(arcClockwiseIndex);
-							RebuildSubPathState();
+							_points.RemoveAt(pointIndex);
+							_points.RemoveAt(pointIndex);
+							_operations.RemoveAt(segmentIndex);
+							_arcAngles.RemoveAt(arcIndex);
+							_arcAngles.RemoveAt(arcIndex);
+							_arcClockwise.RemoveAt(arcClockwiseIndex);
 							return;
 						}
 
@@ -1159,29 +1116,12 @@ namespace Microsoft.Maui.Graphics
 					{
 						if (segment == segmentIndex)
 						{
-							var end = segmentIndex + 1;
-							if (!IsEmptyClose(segmentIndex))
-							{
-								// Don't let an empty Close take the place of the real one.
-								while (end < _operations.Count && _operations[end] == PathOperation.Close)
-									end++;
-							}
-
-							_operations.RemoveRange(segmentIndex, end - segmentIndex);
-							RebuildSubPathState();
+							_operations.RemoveAt(segmentIndex);
 							return;
 						}
 					}
 				}
 			}
-		}
-
-		internal PointF GetArcPoint(int pointIndex, int angleIndex)
-		{
-			var topLeft = _points[pointIndex];
-			var bottomRight = _points[pointIndex + 1];
-			return GeometryUtil.EllipseAngleToPoint(topLeft.X, topLeft.Y,
-				bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, -_arcAngles[angleIndex]);
 		}
 
 		/// <summary>
@@ -1233,7 +1173,9 @@ namespace Microsoft.Maui.Graphics
 					var bottomRight = GetRotatedPoint(index++, pivot, angleAsDegrees);
 					var startAngle = _arcAngles[arcIndex++];
 					var endAngle = _arcAngles[arcIndex++];
-					path.AddArc(topLeft, bottomRight, startAngle, endAngle, _arcFlags[clockwiseIndex++]);
+					var clockwise = _arcClockwise[clockwiseIndex++];
+
+					path.AddArc(topLeft, bottomRight, startAngle, endAngle, clockwise);
 				}
 				else if (segmentType == PathOperation.Close)
 				{
@@ -1311,16 +1253,11 @@ namespace Microsoft.Maui.Graphics
 				}
 				else if (operation == PathOperation.Arc)
 				{
-					if (path == null)
-					{
-						path = new PathF();
-						paths.Add(path);
-					}
-					path.AddArc(_points[i++], _points[i++], _arcAngles[a++], _arcAngles[a++], _arcFlags[c++]);
+					path.AddArc(_points[i++], _points[i++], _arcAngles[a++], _arcAngles[a++], _arcClockwise[c++]);
 				}
 				else if (operation == PathOperation.Close)
 				{
-					path?.Close();
+					path.Close();
 					path = null;
 				}
 			}
@@ -1335,11 +1272,8 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>A new reversed path.</returns>
 		public PathF Reverse()
 		{
-			var reversed = new PathF();
-			var point = _points.Count;
-			var arc = _arcFlags.Count;
-			var startFigure = true;
-			var closed = false;
+			var points = new List<PointF>(_points);
+			points.Reverse();
 
 			List<float> arcSizes = null;
 			if (_arcAngles is { Count: > 0 })
@@ -1363,96 +1297,29 @@ namespace Microsoft.Maui.Graphics
 
 			for (var i = 0; i < operations.Count; i++)
 			{
-				var operation = _operations[i];
-				if (operation == PathOperation.Close)
+				if (operations[i] == PathOperation.Move)
 				{
-					if (!IsEmptyClose(i))
-						closed = true;
-					continue;
-				}
-
-				if (operation == PathOperation.Line && i > 0 && _operations[i - 1] == PathOperation.Arc &&
-					ArcHasReverseConnector(arc - 1))
-				{
-					if (startFigure)
-						reversed.MoveTo(_points[point - 1]);
-					point--;
-					startFigure = false;
-					continue;
-				}
-
-				if (operation == PathOperation.Arc)
-				{
-					// The two stored points are rectangle corners, independent of traversal direction.
-					point -= 2;
-					arc--;
-					var previousOperation = i > 0 ? _operations[i - 1] : PathOperation.Close;
-					var arcStart = GetArcPoint(point, 2 * arc);
-					if (startFigure && ((reversed.OperationCount > 0 && !reversed.Closed) ||
-						(previousOperation == PathOperation.Move && _points[point - 1] == arcStart)))
-						reversed.MoveTo(GetArcPoint(point, 2 * arc + 1));
-
-					var flags = GetArcClockwise(arc) ? ArcFlags.None : ArcFlags.Clockwise;
-					// Skia's AddArc starts a contour, but reversal can put an arc after its outgoing segment.
-					if (!startFigure && !ArcBreaksSkiaContourAfter(arc))
-						flags |= ArcFlags.ContinuesContour;
-
-					var hasPredecessor = previousOperation != PathOperation.Close;
-					var previous = hasPredecessor
-						? previousOperation == PathOperation.Arc
-							? GetArcPoint(point - 2, 2 * arc - 1)
-							: _points[point - 1]
-						: arcStart;
-					var hasConnector = previous != arcStart;
-					if (hasPredecessor && !ArcContinuesContour(arc) && (previousOperation != PathOperation.Move || hasConnector))
+					if (segmentStart == -1)
 					{
-						// Skia starts ordinary arcs in a new contour; other backends can use the connector.
-						flags |= ArcFlags.SkiaBreakAfter;
-						if (hasConnector)
-							flags |= ArcFlags.HasReverseConnector;
+						operations.RemoveAt(i);
+						operations.Insert(0, PathOperation.Move);
+					}
+					else if (segmentClosed)
+					{
+						operations[segmentStart] = PathOperation.Move;
+						operations[i] = PathOperation.Close;
 					}
 
-					reversed.AddArc(_points[point], _points[point + 1], _arcAngles[2 * arc + 1],
-						_arcAngles[2 * arc], flags);
-
-					if (hasConnector)
-						reversed.LineTo(previous);
+					segmentStart = i + 1;
 				}
-				else
+				else if (operations[i] == PathOperation.Close)
 				{
-					if (startFigure)
-						reversed.MoveTo(_points[point - 1]);
-
-					if (operation == PathOperation.Move)
-					{
-						point--;
-					}
-					else
-					{
-						var controls = operation == PathOperation.Cubic ? 2 : operation == PathOperation.Quad ? 1 : 0;
-						point -= controls + 1;
-						var previous = _operations[i - 1] == PathOperation.Arc
-							? GetArcPoint(point - 2, 2 * arc - 1)
-							: _points[point - 1];
-
-						if (operation == PathOperation.Cubic)
-							reversed.CurveTo(_points[point + 1], _points[point], previous);
-						else if (operation == PathOperation.Quad)
-							reversed.QuadTo(_points[point], previous);
-						else
-							reversed.LineTo(previous);
-					}
-				}
-
-				startFigure = operation == PathOperation.Move || i == 0 || _operations[i - 1] == PathOperation.Close;
-				if (startFigure && closed)
-				{
-					reversed.Close();
-					closed = false;
+					segmentStart = i;
+					segmentClosed = true;
 				}
 			}
 
-			return reversed;
+			return new PathF(points, arcSizes, arcClockwise, operations, _subPathCount);
 		}
 
 		/// <summary>
@@ -1634,8 +1501,8 @@ namespace Microsoft.Maui.Graphics
 		/// <param name="yCornerRadius">Vertical corner radius.</param>
 		public void AppendRoundedRectangle(RectF rect, float xCornerRadius, float yCornerRadius)
 		{
-			xCornerRadius = Math.Min(xCornerRadius, Math.Abs(rect.Width) / 2);
-			yCornerRadius = Math.Min(yCornerRadius, Math.Abs(rect.Height) / 2);
+			xCornerRadius = Math.Min(xCornerRadius, rect.Width / 2);
+			yCornerRadius = Math.Min(yCornerRadius, rect.Height / 2);
 
 			float minX = Math.Min(rect.X, rect.X + rect.Width);
 			float minY = Math.Min(rect.Y, rect.Y + rect.Height);
@@ -1677,7 +1544,6 @@ namespace Microsoft.Maui.Graphics
 				new PointF(minX, maxY - yCornerRadius));
 
 			LineTo(new PointF(minX, minY + yCornerRadius));
-			Close();
 		}
 
 		/// <summary>
@@ -1861,18 +1727,18 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
-				if (_arcFlags != null)
+				if (_arcClockwise != null)
 				{
-					for (var i = 0; i < _arcFlags.Count; i++)
+					for (var i = 0; i < _arcClockwise.Count; i++)
 					{
-						if (_arcFlags[i] != compareTo._arcFlags[i])
+						var arcClockwise = _arcClockwise[i];
+						if (arcClockwise != compareTo.GetArcClockwise(i))
 							return false;
 					}
 				}
-				return true;
 			}
 
-			return false;
+			return true;
 		}
 
 		/// <inheritdoc cref="object.GetHashCode"/>
@@ -1880,7 +1746,6 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>A hash code for the current object.</returns>
 		public override int GetHashCode()
 		{
-			// Equality uses a tolerance for coordinates and angles, so hash only the exact comparisons.
 			unchecked
 			{
 				// The arc lists are created lazily, so they are not part of the hash: it must not change when an arc is added.
@@ -1927,18 +1792,18 @@ namespace Microsoft.Maui.Graphics
 					}
 				}
 
-				if (_arcFlags != null)
+				if (_arcClockwise != null)
 				{
-					for (var i = 0; i < _arcFlags.Count; i++)
+					for (var i = 0; i < _arcClockwise.Count; i++)
 					{
-						if (_arcFlags[i] != compareTo._arcFlags[i])
+						var arcClockwise = _arcClockwise[i];
+						if (arcClockwise != compareTo.GetArcClockwise(i))
 							return false;
 					}
 				}
-				return true;
 			}
 
-			return false;
+			return true;
 		}
 
 		/// <summary>
@@ -1969,7 +1834,7 @@ namespace Microsoft.Maui.Graphics
 		}
 
 		/// <summary>
-		/// Computes bounds by flattening curves with the given flatness.
+		/// Computes bounds by flattening curves with the given flatness, updating the cache.
 		/// </summary>
 		/// <param name="flatness">Maximum allowed deviation when flattening (smaller = more points).</param>
 		/// <returns>The bounding rectangle.</returns>
@@ -2015,7 +1880,7 @@ namespace Microsoft.Maui.Graphics
 						flattenedPoints.Clear();
 						curvePoints ??= new List<PointF>();
 						curvePoints.Clear();
-						QuadToCubic(pointIndex, flattenedPath.LastPoint, curvePoints);
+						QuadToCubic(pointIndex, curvePoints);
 						FlattenCubicSegment(0, flatness, curvePoints, flattenedPoints);
 						foreach (var point in flattenedPoints)
 							flattenedPath.LineTo(point);
@@ -2024,20 +1889,7 @@ namespace Microsoft.Maui.Graphics
 					case PathOperation.Cubic:
 						flattenedPoints ??= new List<PointF>();
 						flattenedPoints.Clear();
-						if (i > 0 && _operations[i - 1] == PathOperation.Arc)
-						{
-							curvePoints ??= new List<PointF>();
-							curvePoints.Clear();
-							curvePoints.Add(flattenedPath.LastPoint);
-							curvePoints.Add(_points[pointIndex]);
-							curvePoints.Add(_points[pointIndex + 1]);
-							curvePoints.Add(_points[pointIndex + 2]);
-							FlattenCubicSegment(0, flatness, curvePoints, flattenedPoints);
-						}
-						else
-						{
-							FlattenCubicSegment(pointIndex - 1, flatness, _points, flattenedPoints);
-						}
+						FlattenCubicSegment(pointIndex - 1, flatness, _points, flattenedPoints);
 						foreach (var point in flattenedPoints)
 							flattenedPath.LineTo(point);
 						pointIndex += 3;
@@ -2049,16 +1901,10 @@ namespace Microsoft.Maui.Graphics
 						float endAngle = GetArcAngle(arcAngleIndex++);
 						var clockwise = GetArcClockwise(arcClockwiseIndex++);
 						var flattenedArcPath = FlattenArc(topLeft, bottomRight, startAngle, endAngle, clockwise, flatness);
-						var firstArcPoint = 0;
-						if (flattenedArcPath.Count > 0 && (i == 0 || _operations[i - 1] == PathOperation.Close))
-							flattenedPath.MoveTo(flattenedArcPath[firstArcPoint++]);
-						for (var j = firstArcPoint; j < flattenedArcPath.Count; j++)
-							flattenedPath.LineTo(flattenedArcPath[j]);
+						foreach (var point in flattenedArcPath.Points)
+							flattenedPath.LineTo(point);
 						break;
 					case PathOperation.Close:
-						if (IsEmptyClose(i))
-							break;
-
 						flattenedPath.Close();
 						if (!includeSubPaths)
 						{
@@ -2080,8 +1926,9 @@ namespace Microsoft.Maui.Graphics
 			return flattenedPath.GetFlattenedPath();
 		}
 
-		private void QuadToCubic(int pointIndex, PointF startPoint, List<PointF> curvePoints)
+		private void QuadToCubic(int pointIndex, List<PointF> curvePoints)
 		{
+			var startPoint = _points[pointIndex - 1];
 			var quadControlPoint = _points[pointIndex];
 			var endPoint = _points[pointIndex + 1];
 

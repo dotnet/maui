@@ -123,7 +123,7 @@ namespace Microsoft.Maui
 
 		static void OnVisualTreeChanged(VisualTreeChangeEventArgs e)
 		{
-			_visualTreeChangedWeakEventManager.HandleEventWithoutWrapping(e.Parent, e, nameof(VisualTreeChanged));
+			_visualTreeChangedWeakEventManager.HandleEvent(e.Parent, e, nameof(VisualTreeChanged));
 		}
 
 		/// <summary>

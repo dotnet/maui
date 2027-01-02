@@ -35,9 +35,6 @@ namespace Microsoft.Maui.Graphics
 
 		public static WBrush? CreateBrush(this SolidPaint solidPaint)
 		{
-			if (solidPaint.Color is null)
-				return null;
-
 			var brush = new WSolidColorBrush
 			{
 				Color = solidPaint.Color.ToWindowsColor()

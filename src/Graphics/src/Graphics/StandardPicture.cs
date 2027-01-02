@@ -1,5 +1,3 @@
-using System;
-
 namespace Microsoft.Maui.Graphics
 {
 	/// <summary>
@@ -13,12 +11,7 @@ namespace Microsoft.Maui.Graphics
 	/// </summary>
 	public class StandardPicture : IPicture
 	{
-		internal static readonly DrawingCommand SaveCommand = static canvas => canvas.SaveState();
-		internal static readonly DrawingCommand RestoreCommand = static canvas => canvas.RestoreState();
-		internal static readonly DrawingCommand ResetCommand = static _ => throw new InvalidOperationException();
-
 		private readonly DrawingCommand[] _commands;
-		private readonly bool _hasReset;
 
 		/// <summary>
 		/// Gets the x-coordinate of the picture's origin.
@@ -65,65 +58,11 @@ namespace Microsoft.Maui.Graphics
 			Hash = hash;
 		}
 
-		internal StandardPicture(float x, float y, float width, float height, DrawingCommand[] commands, bool hasReset)
-			: this(x, y, width, height, commands)
-		{
-			_hasReset = hasReset;
-		}
-
 		public void Draw(ICanvas canvas)
 		{
-			if (_hasReset)
-			{
-				DrawWithScopedState(canvas);
-			}
-			else if (_commands != null)
-			{
+			if (_commands != null)
 				foreach (var command in _commands)
 					command.Invoke(canvas);
-			}
-		}
-
-		private void DrawWithScopedState(ICanvas canvas)
-		{
-			// A picture resets to its entry state, not the destination canvas's global defaults.
-			canvas.SaveState();
-			var depth = 1;
-			try
-			{
-				foreach (var command in _commands)
-				{
-					if (command == ResetCommand)
-					{
-						while (depth > 0)
-						{
-							depth--;
-							canvas.RestoreState();
-						}
-						canvas.SaveState();
-						depth = 1;
-					}
-					else if (command == RestoreCommand)
-					{
-						if (depth > 1)
-						{
-							depth--;
-							canvas.RestoreState();
-						}
-					}
-					else
-					{
-						command.Invoke(canvas);
-						if (command == SaveCommand)
-							depth++;
-					}
-				}
-			}
-			finally
-			{
-				while (depth-- > 0)
-					canvas.RestoreState();
-			}
 		}
 	}
 }

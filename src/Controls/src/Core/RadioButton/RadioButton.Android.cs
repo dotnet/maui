@@ -12,7 +12,7 @@ namespace Microsoft.Maui.Controls
 
 		public static void MapContent(IRadioButtonHandler handler, RadioButton radioButton)
 		{
-			if (radioButton.HasResolvedControlTemplate())
+			if (radioButton.ResolveControlTemplate() != null)
 			{
 				if (handler.PlatformView is ContentViewGroup vg && handler.MauiContext != null)
 				{
@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Controls
 			if (radioButton.VirtualView is not RadioButton rb)
 				return null;
 
-			if (!rb.HasResolvedControlTemplate())
+			if (rb.ResolveControlTemplate() == null)
 			{
 				return null;
 			}

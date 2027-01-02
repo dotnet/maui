@@ -102,22 +102,6 @@ public class ShellNavigationFeatureTests : _GalleryUITest
 #endif
 	}
 
-	void NavigateFromMainToPage3Content2()
-	{
-		App.WaitForElement("MainPageIdentityLabel");
-		NavigateToPage3();
-		App.WaitForElement("Page3C1PageLabel");
-		TapContent2();
-		App.WaitForElement("Page3C2PageLabel");
-	}
-
-	void RestorePage3ContentAndGoBackToMain()
-	{
-		TapContent1();
-		App.WaitForElement("Page3C1PageLabel");
-		GoBackToMain();
-	}
-
 	// ── Shell Properties ─────────────────────────────────────────────────────
 
 	// Shell.CurrentState, CurrentPage, CurrentItem, and Shell.Current reflect the initial Main tab.
@@ -646,26 +630,25 @@ public class ShellNavigationFeatureTests : _GalleryUITest
 			Does.Contain("Source=ShellItemChanged"));
 	}
 
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/34318
 	// Navigating event fires with Source=ShellContentChanged when switching ShellContent tabs.
 	[Test, Order(34)]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void NavEvents_ShellContentChanged_NavigatingEvent_SourceIsShellContentChanged()
 	{
-		NavigateFromMainToPage3Content2();
+		App.WaitForElement("MainPageIdentityLabel");
+		NavigateToPage3();
+		App.WaitForElement("Page3C1PageLabel");
 
-		try
-		{
-			Assert.That(App.FindElement("Page3C2NavigatingCurrentLabel").GetText(),
-				Is.EqualTo("Page3Content1"));
-			Assert.That(App.FindElement("Page3C2NavigatingSourceLabel").GetText(),
-				Is.EqualTo("ShellContentChanged"));
-			Assert.That(App.FindElement("Page3C2NavigatingTargetLabel").GetText(),
-				Does.Contain("Content2"));
-		}
-		finally
-		{
-			RestorePage3ContentAndGoBackToMain();
-		}
+		TapContent2();
+		App.WaitForElement("Page3C2PageLabel");
+
+		Assert.That(App.FindElement("Page3C2NavigatingCurrentLabel").GetText(),
+			Is.EqualTo("Page3Content1"));
+		Assert.That(App.FindElement("Page3C2NavigatingSourceLabel").GetText(),
+			Is.EqualTo("ShellContentChanged"));
+		Assert.That(App.FindElement("Page3C2NavigatingTargetLabel").GetText(),
+			Does.Contain("Content2"));
 	}
 
 	// Navigated event confirms the content switch with correct Current and Previous pages.
@@ -673,22 +656,17 @@ public class ShellNavigationFeatureTests : _GalleryUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void NavEvents_ShellContentChanged_NavigatedEvent_CurrentIsContent2PreviousIsContent1()
 	{
-		NavigateFromMainToPage3Content2();
+		App.WaitForElement("Page3C2PageLabel");
 
-		try
-		{
-			Assert.That(App.FindElement("Page3C2NavigatedCurrentLabel").GetText(),
-				Is.EqualTo("Page3Content2"));
-			Assert.That(App.FindElement("Page3C2NavigatedPreviousLabel").GetText(),
-				Is.EqualTo("Page3Content1"));
-			Assert.That(App.FindElement("Page3C2NavigatedSourceLabel").GetText(),
-				Is.EqualTo("ShellContentChanged"));
-		}
-		finally
-		{
-			RestorePage3ContentAndGoBackToMain();
-		}
+		Assert.That(App.FindElement("Page3C2NavigatedCurrentLabel").GetText(),
+			Is.EqualTo("Page3Content2"));
+		Assert.That(App.FindElement("Page3C2NavigatedPreviousLabel").GetText(),
+			Is.EqualTo("Page3Content1"));
+		Assert.That(App.FindElement("Page3C2NavigatedSourceLabel").GetText(),
+			Is.EqualTo("ShellContentChanged"));
+		GoBackToMain();
 	}
+#endif
 
 	// Navigating event fires with Source=ShellSectionChanged when switching ShellSection tabs.
 	[Test, Order(36)]

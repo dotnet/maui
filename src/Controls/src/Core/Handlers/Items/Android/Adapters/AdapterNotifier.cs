@@ -6,9 +6,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	internal class AdapterNotifier : ICollectionChangedNotifier
 	{
 		readonly RecyclerView.Adapter _adapter;
-		(int Start, int Change)? _pendingItemCountChange;
-		(int From, int To)? _pendingItemMove;
-		(int Start, int Count)? _pendingRangeChange;
 
 		public AdapterNotifier(RecyclerView.Adapter adapter)
 		{
@@ -23,28 +20,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemChanged(IItemsViewSource source, int startIndex)
 		{
-			PublishRangeChange(startIndex, 1, singleItem: true);
+			if (IsValidAdapter())
+				_adapter.NotifyItemChanged(startIndex);
 		}
 
 		public void NotifyItemInserted(IItemsViewSource source, int startIndex)
 		{
-			NotifyItemRangeInserted(source, startIndex, 1);
+			if (IsValidAdapter())
+			{
+				_adapter.NotifyItemInserted(startIndex);
+			}
 		}
 
 		public void NotifyItemMoved(IItemsViewSource source, int fromPosition, int toPosition)
 		{
 			if (IsValidAdapter())
 			{
-				var previousMove = _pendingItemMove;
-				_pendingItemMove = (fromPosition, toPosition);
-				try
-				{
-					_adapter.NotifyItemMoved(fromPosition, toPosition);
-				}
-				finally
-				{
-					_pendingItemMove = previousMove;
-				}
+				_adapter.NotifyItemMoved(fromPosition, toPosition);
 			}
 		}
 
@@ -56,47 +48,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)
 		{
-			PublishItemCountChange(startIndex, count, inserting: true);
+			if (IsValidAdapter())
+			{
+				_adapter.NotifyItemRangeInserted(startIndex, count);
+			}
 		}
 
 		public void NotifyItemRangeRemoved(IItemsViewSource source, int startIndex, int count)
 		{
-			PublishItemCountChange(startIndex, count, inserting: false);
+			if (IsValidAdapter())
+			{
+				_adapter.NotifyItemRangeRemoved(startIndex, count);
+			}
 		}
 
 		public void NotifyItemRemoved(IItemsViewSource source, int startIndex)
 		{
-			NotifyItemRangeRemoved(source, startIndex, 1);
-		}
-
-		void PublishItemCountChange(int start, int count, bool inserting)
-		{
-			if (!IsValidAdapter())
-				return;
-
-			// Adapter observers run synchronously and can publish a different native update.
-			var previousChange = _pendingItemCountChange;
-			_pendingItemCountChange = (start, inserting ? count : -count);
-			try
+			if (IsValidAdapter())
 			{
-				if (inserting)
-					_adapter.NotifyItemRangeInserted(start, count);
-				else
-					_adapter.NotifyItemRangeRemoved(start, count);
+				_adapter.NotifyItemRemoved(startIndex);
 			}
-			finally
-			{
-				_pendingItemCountChange = previousChange;
-			}
-		}
-
-		internal bool TryConsumeItemCountChange(int start, int change)
-		{
-			if (_pendingItemCountChange != (start, change))
-				return false;
-
-			_pendingItemCountChange = null;
-			return true;
 		}
 
 		internal bool IsValidAdapter()

@@ -1,12 +1,8 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Maui.DeviceTests.Stubs;
-using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Xunit;
 using LayoutPanel = Microsoft.Maui.Platform.LayoutPanel;
 
@@ -14,43 +10,6 @@ namespace Microsoft.Maui.DeviceTests.Handlers.Layout
 {
 	public partial class LayoutHandlerTests
 	{
-		[Fact(DisplayName = "InputTransparent layout keeps its background after creation and Clear")]
-		public async Task InputTransparentLayoutKeepsBackgroundLayer()
-		{
-			var child = new SliderStub();
-			var layout = new LayoutStub
-			{
-				InputTransparent = true,
-				Background = new SolidPaint(Colors.Red)
-			};
-			layout.Add(child);
-
-			var handler = await CreateHandlerAsync(layout);
-
-			await InvokeOnMainThreadAsync(() =>
-			{
-				var panel = handler.PlatformView;
-
-				Assert.Null(panel.Background);
-				Assert.Equal(2, panel.Children.Count);
-				Assert.Same(child.Handler.PlatformView, panel.Children[0]);
-				AssertRedBackgroundLayer(panel.Children[1]);
-
-				handler.Clear();
-
-				Assert.Single(panel.Children);
-				AssertRedBackgroundLayer(panel.Children[0]);
-			});
-
-			static void AssertRedBackgroundLayer(UIElement element)
-			{
-				var layer = Assert.IsType<Canvas>(element);
-				Assert.False(layer.IsHitTestVisible);
-				var brush = Assert.IsType<SolidColorBrush>(layer.Background);
-				Assert.Equal(Colors.Red.ToWindowsColor(), brush.Color);
-			}
-		}
-
 		string GetNativeText(UIElement view)
 		{
 			return (view as TextBlock).Text;

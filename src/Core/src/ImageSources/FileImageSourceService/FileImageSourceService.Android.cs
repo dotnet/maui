@@ -27,7 +27,6 @@ namespace Microsoft.Maui
 						var id = imageView.Context?.GetImageDrawableId(file) ?? -1;
 						if (id > 0)
 						{
-							PlatformGlide.ClearImageView(imageView);
 							imageView.SetImageResource(id);
 							return Task.FromResult<IImageSourceServiceResult?>(new ImageSourceServiceLoadResult());
 						}

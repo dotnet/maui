@@ -5,18 +5,6 @@ using System.Linq;
 
 namespace Microsoft.Maui.Controls
 {
-	internal readonly struct RoutePathParameter
-	{
-		internal RoutePathParameter(string value, string constraint)
-		{
-			Value = value;
-			UseInvariantCulture = constraint is "int" or "long";
-		}
-
-		internal string Value { get; }
-		internal bool UseInvariantCulture { get; }
-	}
-
 	/// <summary>
 	/// This attempts to locate the intended route trying to be navigated to
 	/// </summary>
@@ -27,8 +15,7 @@ namespace Microsoft.Maui.Controls
 		readonly List<string> _matchedSegments = new List<string>();
 		readonly List<string> _fullSegments = new List<string>();
 		readonly List<string> _allSegments = null;
-		readonly Dictionary<string, RoutePathParameter> _pathParameters = new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-		Dictionary<string, RoutePathParameter> _prefixedPathParameters;
+		readonly Dictionary<string, string> _pathParameters = new Dictionary<string, string>(StringComparer.Ordinal);
 		readonly static string _uriSeparator = "/";
 
 		public Shell Shell { get; private set; }
@@ -60,8 +47,6 @@ namespace Microsoft.Maui.Controls
 			_resolvedGlobalRoutes.AddRange(builder._resolvedGlobalRoutes);
 			foreach (var kvp in builder._pathParameters)
 				_pathParameters[kvp.Key] = kvp.Value;
-			if (builder._prefixedPathParameters != null)
-				_prefixedPathParameters = new Dictionary<string, RoutePathParameter>(builder._prefixedPathParameters, StringComparer.Ordinal);
 			Shell = builder.Shell;
 			Item = builder.Item;
 			Section = builder.Section;
@@ -76,7 +61,7 @@ namespace Microsoft.Maui.Controls
 		// Overload that records path parameters captured for this route.
 		// <paramref name="capturedParameters"/> may be null when the route had
 		// no template segments.
-		public void AddGlobalRoute(string routeName, string segment, Dictionary<string, RoutePathParameter> capturedParameters)
+		public void AddGlobalRoute(string routeName, string segment, IDictionary<string, string> capturedParameters)
 		{
 			_globalRouteMatches.Add(routeName);
 			_resolvedGlobalRoutes.Add(segment);
@@ -87,14 +72,10 @@ namespace Microsoft.Maui.Controls
 				_matchedSegments.Add(path);
 			}
 
-			if (capturedParameters?.Count > 0)
+			if (capturedParameters != null)
 			{
-				_prefixedPathParameters ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
 				foreach (var kvp in capturedParameters)
-				{
 					_pathParameters[kvp.Key] = kvp.Value;
-					_prefixedPathParameters[$"{routeName}.{kvp.Key}"] = kvp.Value;
-				}
 			}
 		}
 
@@ -210,12 +191,12 @@ namespace Microsoft.Maui.Controls
 
 // Template-aware overload. Handles optional params, catch-all,
 // constraints, mixed segments, and default values.
-public string GetNextSegmentMatch(string matchMe, IDictionary<string, RoutePathParameter> capturedParameters)
+public string GetNextSegmentMatch(string matchMe, IDictionary<string, string> capturedParameters)
 {
 	return GetNextSegmentMatch(matchMe, capturedParameters, null);
 }
 
-public string GetNextSegmentMatch(string matchMe, IDictionary<string, RoutePathParameter> capturedParameters, RouteTemplate template)
+public string GetNextSegmentMatch(string matchMe, IDictionary<string, string> capturedParameters, RouteTemplate template)
 {
 var segmentsToMatch = ShellUriHandler.RetrievePaths(matchMe).ToList();
 if (matchMe.StartsWith("/", StringComparison.Ordinal) ||
@@ -233,7 +214,7 @@ segmentsToMatch.Remove(seg);
 
 List<string> matches = new List<string>();
 List<string> currentSet = new List<string>(_matchedSegments);
-Dictionary<string, RoutePathParameter> localCaptures = null;
+Dictionary<string, string> localCaptures = null;
 
 // Use provided template, or fall back to lookup by matchMe key.
 // The caller should pass the template when available because
@@ -282,8 +263,8 @@ if (!string.IsNullOrEmpty(seg.Constraint) &&
 !RouteTemplate.SatisfiesConstraint(seg.Constraint, catchValue))
 return String.Empty;
 
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[seg.Value] = new RoutePathParameter(catchValue, seg.Constraint);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[seg.Value] = catchValue;
 si = segmentsToMatch.Count; // consumed everything
 break;
 }
@@ -312,8 +293,8 @@ return String.Empty;
 currentSet.Add(next);
 matches.Add(next);
 
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[seg.Value] = new RoutePathParameter(paramValue, seg.Constraint);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[seg.Value] = paramValue;
 }
 else if (seg.IsParameter && next != null)
 {
@@ -327,8 +308,8 @@ return String.Empty;
 currentSet.Add(next);
 matches.Add(next);
 
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[seg.Value] = new RoutePathParameter(decoded, seg.Constraint);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[seg.Value] = decoded;
 }
 else if (seg.IsParameter && seg.IsOptional && next == null)
 {
@@ -337,8 +318,8 @@ else if (seg.IsParameter && seg.IsOptional && next == null)
 // loop below.
 if (seg.DefaultValue != null)
 {
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[seg.Value] = new RoutePathParameter(seg.DefaultValue, seg.Constraint);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[seg.Value] = seg.DefaultValue;
 }
 }
 else if (next != null && RouteTemplate.IsTemplateSegment(split))
@@ -351,8 +332,8 @@ return String.Empty;
 currentSet.Add(next);
 matches.Add(next);
 
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[paramName] = new RoutePathParameter(Uri.UnescapeDataString(next), null);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[paramName] = Uri.UnescapeDataString(next);
 }
 else
 {
@@ -371,8 +352,8 @@ if (trailingSeg.IsParameter && (trailingSeg.IsOptional || trailingSeg.DefaultVal
 {
 if (trailingSeg.DefaultValue != null)
 {
-localCaptures ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-localCaptures[trailingSeg.Value] = new RoutePathParameter(trailingSeg.DefaultValue, trailingSeg.Constraint);
+localCaptures ??= new Dictionary<string, string>(StringComparer.Ordinal);
+localCaptures[trailingSeg.Value] = trailingSeg.DefaultValue;
 }
 templateIdx++;
 }
@@ -465,26 +446,17 @@ return String.Join(_uriSeparator, matches);
 		public List<string> ResolvedGlobalRoutes => _resolvedGlobalRoutes;
 		public List<string> SegmentsMatched => _matchedSegments;
 		public IReadOnlyList<string> FullSegments => _fullSegments;
-		public IReadOnlyDictionary<string, RoutePathParameter> PathParameters => _pathParameters;
+		public IReadOnlyDictionary<string, string> PathParameters => _pathParameters;
 
-		internal Dictionary<string, RoutePathParameter> PrefixedPathParameters => _prefixedPathParameters;
-
-		public void MergePathParameters(RouteRequestBuilder other)
+		// Merges path parameters from another builder, keeping existing values.
+		public void MergePathParameters(IReadOnlyDictionary<string, string> other)
 		{
-			MergeMissing(_pathParameters, other._pathParameters);
-			if (other._prefixedPathParameters != null)
+			if (other == null)
+				return;
+			foreach (var kvp in other)
 			{
-				_prefixedPathParameters ??= new Dictionary<string, RoutePathParameter>(StringComparer.Ordinal);
-				MergeMissing(_prefixedPathParameters, other._prefixedPathParameters);
-			}
-
-			static void MergeMissing(Dictionary<string, RoutePathParameter> target, Dictionary<string, RoutePathParameter> source)
-			{
-				foreach (var kvp in source)
-				{
-					if (!target.ContainsKey(kvp.Key))
-						target[kvp.Key] = kvp.Value;
-				}
+				if (!_pathParameters.ContainsKey(kvp.Key))
+					_pathParameters[kvp.Key] = kvp.Value;
 			}
 		}
 

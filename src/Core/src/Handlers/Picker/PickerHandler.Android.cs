@@ -284,7 +284,6 @@ namespace Microsoft.Maui.Handlers
 
 				_dialog.DismissEvent += OnDialogDismiss;
 
-				_dialog.Window.InheritSecureFlag(Context);
 				_dialog.Show();
 				PickerClearButtonManager.ConnectDialog(_clearButtonManager, _dialog);
 				if (_clearButtonManager is not null)

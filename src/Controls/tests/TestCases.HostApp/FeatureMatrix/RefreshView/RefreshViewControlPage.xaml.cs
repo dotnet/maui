@@ -34,7 +34,7 @@ public partial class RefreshViewControlMainPage : ContentPage
 		await Navigation.PushAsync(new RefreshViewOptionsPage(_viewModel));
 	}
 
-	private void SetScrollViewContent(string contentAutomationId = "BoxContent")
+	private void SetScrollViewContent()
 	{
 		RefreshViewContainer.Children.Clear();
 
@@ -43,11 +43,9 @@ public partial class RefreshViewControlMainPage : ContentPage
 		{
 			HeightRequest = 100,
 			WidthRequest = 200,
-			HorizontalOptions = LayoutOptions.Center
+			HorizontalOptions = LayoutOptions.Center,
+			AutomationId = "BoxContent"
 		};
-#if !WINDOWS
-		boxView.AutomationId = contentAutomationId;
-#endif
 
 		// Set binding immediately
 		boxView.SetBinding(BoxView.ColorProperty, "BoxViewColor");
@@ -57,10 +55,6 @@ public partial class RefreshViewControlMainPage : ContentPage
 			AutomationId = "RefreshView",
 			Content = new ScrollView
 			{
-#if WINDOWS
-				// The WinUI ScrollViewer is discoverable by UI Automation even when the BoxView is not.
-				AutomationId = contentAutomationId,
-#endif
 				Content = boxView
 			}
 		};
@@ -124,7 +118,7 @@ public partial class RefreshViewControlMainPage : ContentPage
 
 	private void OnScrollViewContentClicked(object sender, EventArgs e)
 	{
-		SetScrollViewContent("SwitchedScrollViewBoxContent");
+		SetScrollViewContent();
 	}
 
 	private void OnCollectionViewContentClicked(object sender, EventArgs e)

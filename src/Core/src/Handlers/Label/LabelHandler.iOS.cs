@@ -125,11 +125,6 @@ namespace Microsoft.Maui.Handlers
 			var fontManager = handler.GetRequiredService<IFontManager>();
 
 			handler.PlatformView?.UpdateFont(label, fontManager);
-
-			if (label.LineHeight > 1)
-			{
-				handler.UpdateValue(nameof(ILabel.LineHeight));
-			}
 		}
 
 		public static void MapLineHeight(ILabelHandler handler, ILabel label)

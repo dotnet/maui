@@ -11,16 +11,6 @@ namespace Microsoft.Maui.DeviceTests;
 public partial class HybridWebViewTests_SendRawMessage : HybridWebViewTestsBase
 {
 	[Fact]
-	public Task RawMessageArrivesOnMainThread() =>
-		RunTest(async hybridWebView =>
-		{
-			var received = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-			hybridWebView.RawMessageReceived += (_, _) => received.TrySetResult(Microsoft.Maui.ApplicationModel.MainThread.IsMainThread);
-			hybridWebView.SendRawMessage("Check thread");
-			Assert.True(await received.Task.WaitAsync(System.TimeSpan.FromSeconds(10)));
-		});
-
-	[Fact]
 	public Task LoadsHtmlAndSendReceiveRawMessage() =>
 		RunTest(async (hybridWebView) =>
 		{

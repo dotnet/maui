@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml.Media.Imaging;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
 namespace Microsoft.Maui
@@ -21,7 +22,6 @@ namespace Microsoft.Maui
 			try
 			{
 				using var stream = await imageSource.GetStreamAsync(cancellationToken);
-				cancellationToken.ThrowIfCancellationRequested();
 
 				if (stream == null)
 					throw new InvalidOperationException("Unable to load image stream.");
@@ -43,7 +43,7 @@ namespace Microsoft.Maui
 
 				return result;
 			}
-			catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+			catch (Exception ex)
 			{
 				Logger?.LogWarning(ex, "Unable to load image stream.");
 				throw;

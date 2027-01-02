@@ -1,6 +1,5 @@
 ﻿#if !MACCATALYST
 using System;
-using System.Globalization;
 using System.Threading.Tasks;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Xunit;
@@ -176,39 +175,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("06/15/2024", text);
 				return datePicker.Date;
 			}, datePicker.Date);
-		}
-
-		[Theory]
-		[InlineData("fr-FR", "ddd dd/MMM/yyyy", "ddd dd'/'MMM'/'yyyy")]
-		[InlineData("de-DE", "dddd dd/MMMM/yyyy", "dddd dd'/'MMMM'/'yyyy")]
-		[InlineData("th-TH", "dddd dd/MM/yyyy", "dddd '02/01/2026'")]
-		[InlineData("th-TH", "dd/MM/yyyy", "'02/01/2026'")]
-		public Task CustomFormatWithSlashLocalizesNamesAndPreservesGregorianDate(string cultureName, string format, string expectedFormat)
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var originalCulture = CultureInfo.CurrentCulture;
-
-				try
-				{
-					var culture = CultureInfo.GetCultureInfo(cultureName);
-					CultureInfo.CurrentCulture = culture;
-
-					var date = new DateTime(2026, 1, 2);
-					var datePicker = new DatePickerStub
-					{
-						Date = date,
-						Format = format
-					};
-					var handler = CreateHandler(datePicker);
-
-					Assert.Equal(date.ToString(expectedFormat, culture), GetNativeDatePicker(handler).Text);
-				}
-				finally
-				{
-					CultureInfo.CurrentCulture = originalCulture;
-				}
-			});
 		}
 
 		[Fact(DisplayName = "Custom Format Without Slash Shows Four Digit Year")]

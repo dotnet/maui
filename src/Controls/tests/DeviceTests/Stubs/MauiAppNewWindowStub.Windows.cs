@@ -28,6 +28,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 			{
 				_plaformWindow = platformWindow;
 				InvokeWindowCreated();
+				_plaformWindow.Activated += OnActivated;
 				_plaformWindow.Closed += OnClosed;
 			}
 		}
@@ -73,9 +74,26 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 		{
 			if (_plaformWindow is not null)
 			{
+				_plaformWindow.Activated -= OnActivated;
 				_plaformWindow.Closed -= OnClosed;
 				_plaformWindow = null;
 				InvokeWindowDestroying();
+			}
+		}
+
+		void OnActivated(object sender, UI.Xaml.WindowActivatedEventArgs args)
+		{
+			if (args.WindowActivationState != UI.Xaml.WindowActivationState.Deactivated)
+			{
+				if (Window is not null)
+				{
+					if (!Window.IsActivated)
+						_window.Activated();
+				}
+				else
+				{
+					_window.Activated();
+				}
 			}
 		}
 

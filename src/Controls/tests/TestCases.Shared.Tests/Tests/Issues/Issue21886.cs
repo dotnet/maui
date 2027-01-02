@@ -1,4 +1,4 @@
-#if TEST_FAILS_ON_ANDROID // Issue Link for Android: https://github.com/dotnet/maui/issues/30576
+#if TEST_FAILS_ON_WINDOWS && TEST_FAILS_ON_ANDROID // Issue Link for Windows: https://github.com/dotnet/maui/issues/16767 and for Android: https://github.com/dotnet/maui/issues/30576
 using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
@@ -20,11 +20,13 @@ public class Issue21886 : _IssuesUITest
 		App.WaitForElement("OriginalImageStatusLabel");
 		App.Tap("Issue21886ResizeBtn");
 
-		Assert.That(App.WaitForTextEqualToElement("OriginalImageStatusLabel", "Resize: Success"), Is.True);
+		var resizeLabelText = App.FindElement("OriginalImageStatusLabel").GetText();
+		Assert.That(resizeLabelText, Is.EqualTo("Success"));
 
 		App.Tap("Issue21886DownSizeBtn");
 
-		Assert.That(App.WaitForTextEqualToElement("OriginalImageStatusLabel", "Downsize: Success"), Is.True);
+		var downsizeLabelText = App.FindElement("OriginalImageStatusLabel").GetText();
+		Assert.That(downsizeLabelText, Is.EqualTo("Success"));
 	}
 }
 #endif

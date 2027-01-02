@@ -1,21 +1,11 @@
 using System;
-#if __IOS__
-using System.Runtime.InteropServices;
-#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Devices;
-#if __IOS__
-using Foundation;
-using UIKit;
-#endif
 using Xunit;
 
 namespace Microsoft.Maui.Essentials.DeviceTests
 {
-#if __IOS__
-	[Collection(EssentialsStaticStateCollection.Name)]
-#endif
 	[Category("AppInfo")]
 	public class AppInfo_Tests
 	{
@@ -35,7 +25,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 #endif
 		}
 
-#if WINDOWS
 		[Fact]
 		public Task App_Theme_Is_Correct() => Utils.OnMainThread(() =>
 		{
@@ -50,53 +39,6 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			Assert.Equal(AppTheme.Unspecified, AppInfo.RequestedTheme);
 #endif
 		});
-
-		// These test doubles are never passed to UIKit, so they don't need native instances.
-		sealed class TestWindow : UIWindow
-		{
-			readonly UIWindowScene scene;
-
-			public TestWindow(UIWindowScene scene) : base(NSObjectFlag.Empty) => this.scene = scene;
-
-			public override NFloat WindowLevel
-			{
-				get => UIWindowLevel.Normal;
-				set { }
-			}
-
-			public override UIWindowScene WindowScene
-			{
-				get => scene;
-				set { }
-			}
-		}
-
-		sealed class TestWindowScene : UIWindowScene
-		{
-			readonly UIScreen screen;
-
-			public TestWindowScene(UIScreen screen) : base(NSObjectFlag.Empty) => this.screen = screen;
-
-			public TestWindowScene(UIScreen screen, UISceneActivationState state, bool hasWindow) : this(screen)
-			{
-				ActivationState = state;
-				Windows = hasWindow ? new UIWindow[] { new TestWindow(this) } : Array.Empty<UIWindow>();
-			}
-
-			public override UISceneActivationState ActivationState { get; }
-			public override UIWindow[] Windows { get; } = Array.Empty<UIWindow>();
-			public override UIScreen Screen => screen;
-		}
-
-		sealed class TestScreen : UIScreen
-		{
-			readonly UITraitCollection traits;
-
-			public TestScreen(UITraitCollection traits) : base(NSObjectFlag.Empty) => this.traits = traits;
-
-			public override UITraitCollection TraitCollection => traits;
-		}
-#endif
 
 		[Fact]
 		public void App_Build_Is_Correct()

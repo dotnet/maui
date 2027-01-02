@@ -42,20 +42,6 @@ namespace Microsoft.Maui
 				=> _additionsUntilCleanup = Math.Min(_additionsUntilCleanup, Math.Max(16, Count));
 		}
 
-		internal bool HasSubscriber<T>(string eventName)
-		{
-			if (_eventHandlers.TryGetValue(eventName, out var subscriptions))
-			{
-				foreach (var subscription in subscriptions)
-				{
-					if (subscription.Subscriber?.Target is T)
-						return true;
-				}
-			}
-
-			return false;
-		}
-
 		/// <summary>
 		/// Adds an event handler for the specified event, storing a weak reference to the handler's target.
 		/// </summary>
@@ -125,17 +111,10 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
-		/// <remarks>Exceptions thrown by handlers are wrapped in a <see cref="TargetInvocationException"/>.</remarks>
 		/// <param name="sender">The source of the event.</param>
 		/// <param name="args">The event arguments.</param>
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
-			=> HandleEventCore(sender, args, eventName, false);
-
-		internal void HandleEventWithoutWrapping(object? sender, object? args, string eventName)
-			=> HandleEventCore(sender, args, eventName, true);
-
-		void HandleEventCore(object? sender, object? args, string eventName, bool doNotWrapExceptions)
 		{
 			if (!_eventHandlers.TryGetValue(eventName, out SubscriptionList? target) || target.Count == 0)
 				return;

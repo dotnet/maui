@@ -109,7 +109,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_fontManager = context.Shell.RequireFontManager();
 
-			_keyboardWillHideObserver = ObserveKeyboardWillHide(new WeakReference<ShellPageRendererTracker>(this));
+			_keyboardWillHideObserver = UIKeyboard.Notifications.ObserveWillHide(OnKeyboardWillHide);
 		}
 
 		public void OnFlyoutBehaviorChanged(FlyoutBehavior behavior)
@@ -281,7 +281,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				oldPage.Disappearing -= PageDisappearing;
 				oldPage.PropertyChanged -= OnPagePropertyChanged;
 				oldPage.Loaded -= OnPageLoaded;
-				oldPage.ParentChanged -= OnPageParentChanged;
 				((INotifyCollectionChanged)oldPage.ToolbarItems).CollectionChanged -= OnToolbarItemsChanged;
 			}
 
@@ -290,7 +289,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newPage.Appearing += PageAppearing;
 				newPage.Disappearing += PageDisappearing;
 				newPage.PropertyChanged += OnPagePropertyChanged;
-				newPage.ParentChanged += OnPageParentChanged;
 
 				if (!newPage.IsLoaded)
 					newPage.Loaded += OnPageLoaded;
@@ -645,12 +643,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			foreach (var item in rightItems)
 			{
 				item.TintColor = platformColor;
-
-				// A bar button item with a null tint draws in the label color, but a UIView with a null tint
-				// inherits the navigation bar's tint. Give custom views (such as the secondary items' overflow
-				// button) the label color in that case so they match the items next to them.
 				if (item.CustomView is UIView customView)
-					customView.TintColor = platformColor ?? UIColor.Label;
+					customView.TintColor = platformColor;
 			}
 		}
 
@@ -993,7 +987,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #nullable restore
 			{
 				MatchHeight = true;
-				ShouldGroupAccessibilityChildren = true;
 
 				// iOS 26+ and MacCatalyst 26+ require autoresizing masks instead of constraints
 				// to prevent TitleView from expanding beyond navigation bar bounds and covering content.
@@ -1506,26 +1499,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		// A page can outlive this Shell and move to another one, for example a singleton page shared across
-		// windows. Stop observing it then, so that the page doesn't keep this Shell and its window alive.
-		void OnPageParentChanged(object? sender, EventArgs e)
-		{
-			if (sender is not Page page || page != _page || !HasMovedToAnotherShell(page, _context?.Shell))
-				return;
-
-			page.Appearing -= PageAppearing;
-			page.Disappearing -= PageDisappearing;
-			page.PropertyChanged -= OnPagePropertyChanged;
-			page.Loaded -= OnPageLoaded;
-			page.ParentChanged -= OnPageParentChanged;
-			((INotifyCollectionChanged)page.ToolbarItems).CollectionChanged -= OnToolbarItemsChanged;
-			BackButtonBehavior?.PropertyChanged -= OnBackButtonBehaviorPropertyChanged;
-			CleanToolbarItems();
-		}
-
-		internal static bool HasMovedToAnotherShell(Page page, Shell? shell) =>
-			page.Parent is not null && page.FindParentOfType<Shell>() != shell;
-
 		void OnPageLoaded(object? sender, EventArgs e)
 		{
 			if (sender is Page page)
@@ -1598,15 +1571,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_context?.Shell?.Toolbar is not null)
 				_context.Shell.Toolbar.PropertyChanged -= OnToolbarPropertyChanged;
 		}
-
-		// The notification center outlives this tracker, so its observer must not keep the tracker, and through it
-		// the Shell and its window, alive when the tracker isn't disposed (for example when the window is destroyed).
-		static NSObject ObserveKeyboardWillHide(WeakReference<ShellPageRendererTracker> weakTracker) =>
-			UIKeyboard.Notifications.ObserveWillHide((sender, e) =>
-			{
-				if (weakTracker.TryGetTarget(out var tracker))
-					tracker.OnKeyboardWillHide(sender, e);
-			});
 
 		void OnKeyboardWillHide(object? sender, UIKeyboardEventArgs e)
 		{
@@ -1710,7 +1674,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					Page.Appearing -= PageAppearing;
 					Page.Disappearing -= PageDisappearing;
 					Page.PropertyChanged -= OnPagePropertyChanged;
-					Page.ParentChanged -= OnPageParentChanged;
 					((INotifyCollectionChanged)Page.ToolbarItems).CollectionChanged -= OnToolbarItemsChanged;
 				}
 
