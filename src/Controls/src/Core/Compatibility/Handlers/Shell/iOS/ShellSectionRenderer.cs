@@ -167,6 +167,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_shellSection?.Stack is null || NavigationBar?.Items is null)
 				return true;
 
+			// UIKit finishes a running pop inside PushViewController. The stacks only differ because
+			// the new page is already in the Shell stack, so this is not a user-initiated back.
+			if (_isPushingViewController)
+				return true;
+
 			// If stacks are in sync, nothing to do
 			if (_shellSection.Stack.Count == NavigationBar.Items.Length)
 				return true;
@@ -428,7 +433,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			(_renderer as IDisconnectable)?.Disconnect();
 
 			if (_displayedPage != null)
+			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 
 			if (_shellSection != null)
 			{
@@ -541,6 +549,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_displayedPage != null)
 			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
 			}
 
 			_displayedPage = page;
@@ -548,7 +557,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (_displayedPage != null)
 			{
 				_displayedPage.PropertyChanged += OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged += OnDisplayedPageParentChanged;
 				UpdateNavigationBarHasShadow();
+			}
+		}
+
+		// Don't let a page that moved to another Shell keep this renderer, its Shell and its window alive.
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The displayed page ParentChanged subscription is removed in Disconnect, when the displayed page changes and when it moves to another Shell.")]
+		void OnDisplayedPageParentChanged(object sender, EventArgs e)
+		{
+			if (sender is Page page && page == _displayedPage &&
+				ShellPageRendererTracker.HasMovedToAnotherShell(page, _context?.Shell))
+			{
+				page.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				page.ParentChanged -= OnDisplayedPageParentChanged;
 			}
 		}
 
@@ -884,7 +906,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 			else
 			{
-				base.PushViewController(viewController, animated);
+				_isPushingViewController = true;
+
+				try
+				{
+					base.PushViewController(viewController, animated);
+				}
+				finally
+				{
+					_isPushingViewController = false;
+				}
 			}
 		}
 

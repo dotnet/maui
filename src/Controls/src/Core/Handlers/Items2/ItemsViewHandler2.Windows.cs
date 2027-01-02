@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WScrollPresenter = Microsoft.UI.Xaml.Controls.Primitives.ScrollPresenter;
@@ -84,6 +85,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	SnapPointsAlignment _snapPointsAlignment;
 	bool _isSnapping; // guard against re-entrant snap from our own ChangeView
 	int _pendingScrollToIndex = -1;
+	int _itemsUpdateScrollGeneration;
 	RoutedEventHandler? _pendingLoadedHandler;
 	protected TItemsView ItemsView => VirtualView;
 	protected TItemsView Element => VirtualView;
@@ -323,6 +325,14 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		_itemFactory?.CleanUp();
 		_itemFactory = null;
+		_nativeItemTemplate = null;
+
+		if (platformView is MauiItemsView supplementaryHost)
+		{
+			supplementaryHost.SetEmptyView(null, null);
+			supplementaryHost.SetHeader(null);
+			supplementaryHost.SetFooter(null);
+		}
 
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
@@ -407,7 +417,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		return new CollectionViewSource
 		{
-			Source = itemsSource,
+			Source = itemsSource is null or IList ? itemsSource : new ListProxy(itemsSource, dispatcher: Element.Dispatcher),
 			IsSourceGrouped = false
 		};
 	}
@@ -492,13 +502,21 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Set up the new ItemTemplate
 		if (VirtualView.ItemTemplate is not null)
 		{
+			var platformTemplate = PlatformView.ItemTemplate;
+			if (platformTemplate is not (ItemFactory or DefaultItemFactory))
+			{
+				_nativeItemTemplate = platformTemplate;
+			}
+
 			_itemFactory = new ItemFactory(Element);
 			PlatformView.ItemTemplate = _itemFactory;
 		}
 		else if (PlatformView.ItemTemplate is ItemFactory)
 		{
-			// Preserve WinUI's default ItemContainer template when no MAUI template is set.
-			PlatformView.ItemTemplate = null;
+			// Without a native template to restore, leave it unset only before the repeater exists.
+			PlatformView.ItemTemplate = _nativeItemTemplate ?? (PlatformView is MauiItemsView { ItemsRepeaterControl: null }
+				? null
+				: new DefaultItemFactory(Element));
 		}
 
 		// A CollectionViewSource with no Source does not provide a usable WinUI view.
@@ -513,6 +531,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// PerformReorder to skip the MoveItemAndSyncSource fast path for grouped lists.
 			mauiItemsViewFlat.FlatTemplateCollection =
 				_collectionViewSource?.Source as ObservableItemTemplateCollection2;
+			mauiItemsViewFlat.GroupedTemplateCollection =
+				_collectionViewSource?.Source as GroupedItemTemplateCollection2;
 		}
 
 		// Now safely null the old Source — PlatformView no longer references it,
@@ -549,6 +569,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		if (PlatformView is MauiItemsView mauiItemsViewClean)
 		{
 			mauiItemsViewClean.FlatTemplateCollection = null;
+			mauiItemsViewClean.GroupedTemplateCollection = null;
 		}
 
 		// Clean up the recycle pool in the old ItemFactory to release pooled elements
@@ -576,14 +597,34 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// CV2 uses ItemContainer + ElementWrapper, not ItemContentControl.
-			// Check both types to handle CV1 and CV2 handlers correctly.
-			foreach (var itemContainer in PlatformView.GetChildren<ItemContainer>())
+			var itemsView = PlatformView;
+			DependencyObject? itemsHost = itemsView is MauiItemsView mauiItemsView
+				? mauiItemsView.ItemsRepeaterControl
+				: itemsView;
+
+			if (itemsHost is not null)
 			{
-				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+				foreach (var itemContainer in itemsHost.GetChildren<ItemContainer>())
 				{
-					mauiView.DisconnectHandlers();
-					VirtualView.RemoveLogicalChild(mauiView);
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
+						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
+					{
+						// An unloaded items view (e.g. a cached Shell page whose ItemsSource is
+						// reset in OnAppearing) reuses these realized wrappers when it loads again,
+						// so keep their views recreatable there (#40414). While loaded, fully
+						// release them so measurement cannot recreate retired content (#40655).
+						if (wrapper.IsLoaded)
+						{
+							wrapper.ReleaseContent();
+						}
+						else
+						{
+							wrapper.DetachContent();
+						}
+
+						mauiView.DisconnectHandlers();
+						VirtualView.RemoveLogicalChild(mauiView);
+					}
 				}
 			}
 
@@ -596,6 +637,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 			}
 		}
+	}
+
+	static bool IsOwnedByItemsView(ItemContainer container, WItemsView itemsView)
+	{
+		// A custom template can host another ItemsView alongside its own repeater.
+		for (var parent = VisualTreeHelper.GetParent(container); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is WItemsView owner)
+				return ReferenceEquals(owner, itemsView);
+		}
+
+		return false;
 	}
 
 	void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -634,6 +687,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -675,8 +733,26 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
+
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
+		{
+			return;
+		}
+
+		// With no overflow, bringing an item into view only scrolls ancestor ScrollViewers.
+		if (_scrollViewer is null ||
+			(IsLayoutHorizontal ? _scrollViewer.ScrollableWidth : _scrollViewer.ScrollableHeight) <= 0)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
@@ -685,7 +761,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// Use dispatcher to ensure the scroll happens after layout is fully complete
 			VirtualView.Dispatcher.Dispatch(() =>
 			{
-				if (PlatformView is null || !PlatformView.IsLoaded)
+				if (PlatformView is null || !PlatformView.IsLoaded || generation != _itemsUpdateScrollGeneration)
 				{
 					return;
 				}
@@ -712,6 +788,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
 					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
@@ -1272,6 +1353,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
+		var oldEmptyView = _emptyView;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1285,6 +1367,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				View view => ItemsViewExtensions.RealizeEmptyView(view, MauiContext!, ref _mauiEmptyView),
 				_ => ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, null, MauiContext!, ref _mauiEmptyView, ItemsView)
 			};
+
+		if (_mauiEmptyView is not null && _emptyView is not null)
+		{
+			_emptyView = ElementWrapper.CreateViewHost(_mauiEmptyView, _emptyView, isSupplementary: true, previousHost: oldEmptyView);
+		}
 
 		// Remove old logical child before adding the new one to prevent leak
 		if (oldMauiEmptyView is not null && _emptyViewDisplayed)
@@ -1370,12 +1457,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.HeaderVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetHeader(null);
 				}
 
 				if (_mauiHeader is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiHeader);
 				}
+				_mauiHeader = null;
+				_header = null;
 				_headerDisplayed = false;
 			}
 			return;
@@ -1383,6 +1473,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiHeader via ref
 		var oldMauiHeader = _mauiHeader;
+		var oldHeader = _header;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1413,6 +1504,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiHeader is not null && _header is not null)
+		{
+			_header = ElementWrapper.CreateViewHost(_mauiHeader, _header, isSupplementary: true, previousHost: oldHeader);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiHeader, _header);
@@ -1455,12 +1551,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.FooterVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetFooter(null);
 				}
 
 				if (_mauiFooter is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiFooter);
 				}
+				_mauiFooter = null;
+				_footer = null;
 				_footerDisplayed = false;
 			}
 			return;
@@ -1468,6 +1567,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiFooter via ref
 		var oldMauiFooter = _mauiFooter;
+		var oldFooter = _footer;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)
@@ -1498,6 +1598,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiFooter is not null && _footer is not null)
+		{
+			_footer = ElementWrapper.CreateViewHost(_mauiFooter, _footer, isSupplementary: true, previousHost: oldFooter);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiFooter, _footer);
@@ -1901,6 +2006,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			Debug.WriteLine("Unable to resolve the requested item scroll target.");
 			return;
 		}
+
+		CancelPendingItemsUpdateScroll();
 
 		double offset = double.NaN;
 		switch (args.ScrollToPosition)

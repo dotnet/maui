@@ -172,13 +172,13 @@ internal static class SafeAreaExtensions
 					// to zero via Math.Max, destroying the animation signal.
 					// Horizontal: during Shell tab animation, viewLeft=-1 gets clamped to 0,
 					// making it impossible to detect animation for the RIGHT edge afterward.
-					var viewIsAnimatingHorizontally = viewLeft < 0 || viewRight > screenWidth;
+					var viewIsAnimatingHorizontally = viewLeft < 0 || viewRight > frameWidth;
 
 					// A full-height page still needs its final inset while moving through
 					// the status-bar area toward Y=0. Exclude translated child controls.
 					var viewIsAnimatingVertically = viewTop > 0 &&
-						viewBottom > screenHeight &&
-						viewHeight >= screenHeight - top - bottom;
+						viewBottom > frameHeight &&
+						viewHeight >= frameHeight - top - bottom;
 
 					// Adjust for view's position relative to parent (including margins) to calculate
 					// safe area insets relative to the parent's position, not the view's visual position.
@@ -217,10 +217,10 @@ internal static class SafeAreaExtensions
 					}
 
 					// Bottom: how much the view extends into the bottom safe area
-					if (bottom > 0 && viewBottom > (screenHeight - bottom))
+					if (bottom > 0 && viewBottom > (frameHeight - bottom))
 					{
 						// Calculate the actual overlap amount
-						var bottomEdge = screenHeight - bottom;
+						var bottomEdge = frameHeight - bottom;
 						bottom = Math.Min(viewBottom - bottomEdge, bottom);
 					}
 					else
@@ -261,10 +261,10 @@ internal static class SafeAreaExtensions
 					{
 						// View is animating - keep full inset
 					}
-					else if (right > 0 && viewRight > (screenWidth - right))
+					else if (right > 0 && viewRight > (frameWidth - right))
 					{
 						// Calculate the actual overlap amount
-						var rightEdge = screenWidth - right;
+						var rightEdge = frameWidth - right;
 						right = Math.Min(viewRight - rightEdge, right);
 					}
 					else
@@ -421,8 +421,8 @@ internal static class SafeAreaExtensions
 			return 0;
 		}
 
-		// Handle SoftInput specifically - only apply keyboard insets for bottom edge when keyboard is showing
-		if (edge == 3)
+		// SoftInput alone ignores system insets and only avoids the keyboard at the bottom.
+		if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 		{
 			if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 			{

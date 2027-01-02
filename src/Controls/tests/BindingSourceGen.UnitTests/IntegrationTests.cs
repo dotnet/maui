@@ -1,13 +1,214 @@
 using System.Text;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.BindingSourceGen;
+using Microsoft.Maui.Dispatching;
 using Xunit;
 
 namespace BindingSourceGen.UnitTests;
 
 public class IntegrationTests
 {
+	[Fact]
+	public void AuditEnumIndexerNotificationMatchesReflectionBinding()
+	{
+		var values = RunScenario("""
+			#nullable enable
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public enum Key { Child, Other }
+			public class Node : INotifyPropertyChanged
+			{
+				string _value = "initial";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public string this[Key key] => _value;
+				public void Update(Key key, string value, bool useNumericNotification = false)
+				{
+					_value = value;
+					var propertyName = useNumericNotification ? $"Item[{(int)key}]" : $"Item[{key}]";
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var generated = new Label { BindingContext = source };
+					generated.SetBinding(Label.TextProperty, static (Node n) => n[Key.Child]);
+					var reflection = new Label { BindingContext = source };
+					reflection.SetBinding(Label.TextProperty, new Binding("[Child]"));
+					source.Update(Key.Child, "updated");
+					var reflectionAfterNamed = reflection.Text;
+					var generatedAfterNamed = generated.Text;
+					source.Update(Key.Child, "updated by numeric notification", useNumericNotification: true);
+					return [reflectionAfterNamed, generatedAfterNamed, generated.Text];
+				}
+
+				public static void Main() { }
+			}
+			""");
+
+		Assert.Equal(new string?[] { "updated", "updated", "updated by numeric notification" }, values);
+	}
+
+	[Theory]
+	[InlineData("public enum Key { Other = 9, Alternate = 9 }", "Key.Other")]
+	[InlineData("public enum Key { Other = 9, Alternate = 9 }", "Key.Alternate")]
+	[InlineData("[System.Flags] public enum Key { One = 1, Two = 2 }", "Key.One | Key.Two")]
+	public void EnumIndexerNotificationMatchesRuntimeFormatting(string enumDeclaration, string keyExpression)
+	{
+		var values = RunScenario($$"""
+			#nullable enable
+			using System.ComponentModel;
+			using System.Runtime.CompilerServices;
+			using Microsoft.Maui.Controls;
+			{{enumDeclaration}}
+			public class Node : INotifyPropertyChanged
+			{
+				string _value = "initial";
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public int GetterCount { get; private set; }
+				[IndexerName("Lookup")]
+				public string this[Key key]
+				{
+					get
+					{
+						GetterCount++;
+						return _value;
+					}
+				}
+				public void Update(Key key, string value, bool useNumericNotification = false)
+				{
+					_value = value;
+					var propertyName = useNumericNotification ? $"Lookup[{(int)key}]" : $"Lookup[{key}]";
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+				}
+				public int NotifyAll(string? propertyName)
+				{
+					int before = GetterCount;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+					return GetterCount - before;
+				}
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var source = new Node();
+					var generated = new Label { BindingContext = source };
+					generated.SetBinding(Label.TextProperty, static (Node n) => n[{{keyExpression}}]);
+					source.Update({{keyExpression}}, "updated");
+					var afterFormatted = generated.Text;
+					source.Update({{keyExpression}}, "updated by numeric notification", useNumericNotification: true);
+					var afterNumeric = generated.Text;
+					var nullNotificationCount = source.NotifyAll(null);
+					var emptyNotificationCount = source.NotifyAll("");
+					return [
+						afterFormatted,
+						afterNumeric,
+						nullNotificationCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+						emptyNotificationCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+					];
+				}
+
+				public static void Main() { }
+			}
+			""");
+
+		Assert.Equal(new string?[] { "updated", "updated by numeric notification", "2", "2" }, values);
+	}
+
+	static string?[] RunScenario(string source)
+	{
+		var result = SourceGenHelpers.Run(source);
+		AssertExtensions.AssertNoDiagnostics(result);
+
+		using var assemblyStream = new MemoryStream();
+		var emitResult = result.GeneratedCompilation.Emit(assemblyStream);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+
+		assemblyStream.Position = 0;
+		var loadContext = new AssemblyLoadContext(name: null, isCollectible: true);
+		var previousProvider = DispatcherProvider.Current;
+		try
+		{
+			var assembly = loadContext.LoadFromStream(assemblyStream);
+			var scenario = assembly.GetType("Scenario");
+			Assert.NotNull(scenario);
+			var run = scenario.GetMethod("Run");
+			Assert.NotNull(run);
+
+			DispatcherProvider.SetCurrent(new InlineDispatcherProvider());
+			return Assert.IsType<string?[]>(run.Invoke(null, null));
+		}
+		finally
+		{
+			DispatcherProvider.SetCurrent(previousProvider);
+			loadContext.Unload();
+		}
+	}
+
+	sealed class InlineDispatcherProvider : IDispatcherProvider
+	{
+		readonly IDispatcher _dispatcher = new InlineDispatcher();
+
+		public IDispatcher? GetForCurrentThread() => _dispatcher;
+	}
+
+	sealed class InlineDispatcher : IDispatcher
+	{
+		public bool IsDispatchRequired => false;
+
+		public bool Dispatch(Action action)
+		{
+			action();
+			return true;
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) =>
+			throw new NotSupportedException();
+
+		public IDispatcherTimer CreateTimer() =>
+			throw new NotSupportedException();
+	}
+
+	[Theory]
+	[InlineData("char", "'a'")]
+	[InlineData("char", "'\\n'")]
+	[InlineData("long", "5L")]
+	[InlineData("bool", "true")]
+	[InlineData("float", "float.NaN")]
+	[InlineData("float", "float.PositiveInfinity")]
+	[InlineData("float", "float.NegativeInfinity")]
+	[InlineData("double", "1.5")]
+	[InlineData("double", "1D")]
+	[InlineData("double", "double.NaN")]
+	[InlineData("double", "double.PositiveInfinity")]
+	[InlineData("double", "double.NegativeInfinity")]
+	[InlineData("string", "\"a\\\"b\\\\c\"")]
+	public void GenerateTwoWayBindingWithConstantIndexerKey(string keyType, string key)
+	{
+		var source = $$"""
+        using Microsoft.Maui.Controls;
+
+        var label = new Label();
+        label.SetBinding(Label.TextProperty, static (IndexerSource source) => source[{{key}}], mode: BindingMode.TwoWay);
+
+        public class IndexerSource
+        {
+            public string? this[{{keyType}} key] { get => null; set { } }
+            public int this[int key] { get => 0; set { } }
+        }
+        """;
+
+		var result = SourceGenHelpers.Run(source);
+
+		AssertExtensions.AssertNoDiagnostics(result);
+		Assert.Contains("] = value;", SourceGenHelpers.GetGeneratedBindingSource(result), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void GenerateSimpleBinding()
 	{
@@ -1042,6 +1243,241 @@ public class IntegrationTests
             }
             """,
 							SourceGenHelpers.GetGeneratedBindingSource(result));
+	}
+
+	[Theory]
+	[InlineData("(string)s.Any", "source.Any = value;", false, null)]
+	[InlineData("s.Any as string", "source.Any = value;", true, "OneWayToSource")]
+	[InlineData("(int)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s[0]", "source[0] = value;", false, "OneWayToSource")]
+	[InlineData("(string)s.Values[0]", "source.Values[0] = value;", true, "TwoWay")]
+	[InlineData("(string)s.Text", "source.Text = value;", true, "TwoWay")]
+	[InlineData("(string)(object)s.Any", "source.Any = value;", false, "TwoWay")]
+	[InlineData("(string)s.PrivateSetter", "SetUnsafeProperty_PrivateSetter(source, value);", false, "TwoWay")]
+	[InlineData("(string)s.ReadOnly", null, false, "TwoWay")]
+	[InlineData("(object)s.Text", null, true, "OneWayToSource")]
+	[InlineData("(double)s.Number", null, true, "TwoWay")]
+	public void GenerateBindingWithTerminalCast(string expression, string? assignment, bool useCreate, string? mode)
+	{
+		var getter = $"static (Model s) => {expression}";
+		var modeArgument = mode is null ? "" : $", mode: BindingMode.{mode}";
+		var invocation = useCreate
+			? $"Binding.Create({getter}{modeArgument})"
+			: $"new Entry().SetBinding(Entry.TextProperty, {getter}{modeArgument})";
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			{{invocation}};
+
+			public class Model
+			{
+				public object? Any { get; set; }
+				public object?[] Values { get; } = new object?[1];
+				public string Text { get; set; } = "";
+				public int Number { get; set; }
+				public object PrivateSetter { get; private set; } = "";
+				public object ReadOnly => "";
+				public object? this[int index]
+				{
+					get => Values[index];
+					set => Values[index] = value;
+				}
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		if (assignment is null)
+		{
+			Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		}
+		else
+		{
+			var setter = generated.Split("setter = static (source, value) =>")[1].Split("};")[0];
+			Assert.Contains(assignment, setter, StringComparison.Ordinal);
+			Assert.DoesNotContain(" is ", setter, StringComparison.Ordinal);
+		}
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
+	[InlineData("enable", "s.Child?.Value as string", "if (source.Child is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("disable", "(string)s.Value", "if (source is {} p0)", "SetUnsafeProperty_Value(p0, value);")]
+	[InlineData("enable", "(Model)s.Child.Child", null, "SetUnsafeProperty_Child(source.Child, value);")]
+	[InlineData("enable", "(int?)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	[InlineData("enable", "(int)s.Count", null, "SetUnsafeProperty_Count(source, value);")]
+	public void GenerateTerminalCastWithPrivateSetter(string nullableContext, string expression, string? guard, string assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			#nullable {{nullableContext}}
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public Model Child { get; private set; } = null!;
+				public object Value { get; private set; } = "";
+				public int? Count { get; private set; } = 1;
+			}
+			""");
+
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (guard is not null)
+			Assert.Contains(guard, generated, StringComparison.Ordinal);
+		if (expression.EndsWith(".Count", StringComparison.Ordinal))
+			Assert.Contains("SetUnsafeProperty_Count(global::Model source, int? value);", generated, StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	[Theory]
+	[InlineData("(string)s[0]", null)]
+	[InlineData("(string)s[Slot.Current]", "source[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[Slot.Current]", "source.Overloads[(global::Slot)(0)] = value;")]
+	[InlineData("(string)s.Overloads[(Slot)(-1)]", "source.Overloads[(global::Slot)(-1)] = value;")]
+	[InlineData("(int)s.ReadonlyState.Nested.Value", null)]
+	[InlineData("(int)s.MutableState.Nested.Value", "source.MutableState.Nested.Value = value;")]
+	[InlineData("(string)s.ReadonlyState.Referenced.Value", "source.ReadonlyState.Referenced.Value = value;")]
+	public void GenerateTerminalCastWithIndexerOrStructReceiver(string expression, string? assignment)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.OneWay);
+
+			public enum Slot { Current = 0 }
+
+			public class Model
+			{
+				public readonly State ReadonlyState;
+				public State MutableState;
+				public WritableIndexers Overloads { get; } = new();
+				public object this[int index] { get => ""; private set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public class WritableIndexers
+			{
+				public object this[int index] { get => ""; set { } }
+				public object this[Slot slot] { get => ""; set { } }
+			}
+
+			public struct State
+			{
+				public NestedState Nested;
+				public ReferencedState Referenced;
+			}
+
+			public struct NestedState
+			{
+				public object Value { get; set; }
+			}
+
+			public class ReferencedState
+			{
+				public object Value { get; set; } = "";
+			}
+			""");
+
+		Assert.Contains(assignment ?? "Cannot set value on the source object.", SourceGenHelpers.GetGeneratedBindingSource(result), StringComparison.Ordinal);
+		AssertBindingCompiles(result);
+	}
+
+	[Theory]
+	[InlineData("(string)m[Key.Current]")]
+	[InlineData("m.Labels[Key.Current]")]
+	[InlineData("m.Items[Key.Current].Name")]
+	public void GenerateBindingWithPrivateEnumIndex(string expression)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+			using System.Collections.Generic;
+
+			PageBindings.Create();
+
+			public static class PageBindings
+			{
+				private enum Key { Current = 1 }
+
+				public static BindingBase Create() =>
+					Binding.Create(static (Model m) => {{expression}}, mode: BindingMode.OneWay);
+			}
+
+			public class Model
+			{
+				public Dictionary<object, string> Labels { get; } = new();
+				public Dictionary<object, Item> Items { get; } = new();
+				public object this[object index] { get => ""; set { } }
+			}
+
+			public class Item
+			{
+				public string Name { get; set; } = "";
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("Cannot set value on the source object.", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("source.Items[1]", generated, StringComparison.Ordinal);
+	}
+
+	private static void AssertBindingCompiles(CodeGeneratorResult result)
+	{
+		Assert.DoesNotContain(result.SourceCompilationDiagnostics, diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+		Assert.Empty(result.SourceGeneratorDiagnostics);
+		Assert.Equal(
+			result.SourceCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()),
+			result.GeneratedCodeCompilationDiagnostics.Select(diagnostic => diagnostic.ToString()));
+	}
+
+	[Theory]
+	[InlineData("State? State { get; set; }", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State;", "s.State?.Value as string", "p0.Value = value;", true)]
+	[InlineData("State? State { get; set; }", "s.State?.Nested.Value as string", "p0.Nested.Value = value;", true)]
+	[InlineData("State? State { get; }", "s.State?.Child.Value as string", "p0.Child.Value = value;", false)]
+	public void GenerateTerminalCastWithNullableStructReceiver(string member, string expression, string assignment, bool copyBack)
+	{
+		var result = SourceGenHelpers.Run($$"""
+			using Microsoft.Maui.Controls;
+
+			Binding.Create(static (Model s) => {{expression}}, mode: BindingMode.TwoWay);
+
+			public class Model
+			{
+				public {{member}}
+			}
+
+			public struct State
+			{
+				public object? Value { get; set; }
+				public NestedState Nested;
+				public Child Child { get; set; }
+			}
+
+			public struct NestedState
+			{
+				public object? Value { get; set; }
+			}
+
+			public class Child
+			{
+				public object? Value { get; set; }
+			}
+			""");
+
+		AssertBindingCompiles(result);
+		var generated = SourceGenHelpers.GetGeneratedBindingSource(result);
+		Assert.Contains("if (source.State is {} p0)", generated, StringComparison.Ordinal);
+		Assert.Contains(assignment, generated, StringComparison.Ordinal);
+		if (copyBack)
+			Assert.True(generated.IndexOf("source.State = p0;", StringComparison.Ordinal) > generated.IndexOf(assignment, StringComparison.Ordinal));
+		else
+			Assert.DoesNotContain("source.State = p0;", generated, StringComparison.Ordinal);
 	}
 
 	[Theory]

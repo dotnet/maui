@@ -15,6 +15,12 @@ namespace Microsoft.Maui
 	static class RuntimeFeature
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
+		internal const string WindowsAutomaticStackClippingSwitch = $"{FeatureSwitchPrefix}.{nameof(IsWindowsAutomaticStackClippingEnabled)}";
+
+		internal const string DisconnectRemovedViewsSwitch = "Microsoft.Maui.Controls.DisconnectRemovedViews";
+
+		internal static bool DisconnectRemovedViewsEnabled =>
+			AppContext.TryGetSwitch(DisconnectRemovedViewsSwitch, out var enabled) && enabled;
 
 		/// <summary>
 		/// In .NET 12, tapping the active Shell tab on Android or Windows raises Navigating and
@@ -166,6 +172,25 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(UseMauiAndroidSystemBarBackgrounds)}", out bool isEnabled)
 				? isEnabled
 				: UseMauiAndroidSystemBarBackgroundsByDefault;
+
+		/// <summary>
+		/// On iOS and Mac Catalyst, keeps the stock <c>WrapperView</c> in place after the last
+		/// <c>Clip</c> or <c>Shadow</c> is cleared instead of removing it, which avoids reparenting
+		/// the platform view when these properties toggle frequently. When enabled,
+		/// <c>IViewHandler.HasContainer</c> and <c>ContainerView</c> stay set until the handler
+		/// disconnects or <c>HasContainer</c> is set to <see langword="false"/> explicitly.
+		/// </summary>
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}")]
+#endif
+		internal static bool IsiOSIdleWrapperViewRetentionEnabled
+		{
+			get => AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsiOSIdleWrapperViewRetentionEnabledByDefault;
+			// For testing purposes only.
+			set => AppContext.SetSwitch($"{FeatureSwitchPrefix}.{nameof(IsiOSIdleWrapperViewRetentionEnabled)}", value);
+		}
 
 #pragma warning restore IL4000
 

@@ -14,6 +14,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		TestSubcriber _subscriber;
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SourceFilterDoesNotRetainSenderOrMatchOtherSendersAfterCollection(bool withArgs)
+		{
+			IMessagingCenter center = new MessagingCenter();
+			var source = SubscribeWithTemporarySource(center, withArgs);
+
+			Assert.False(await source.WaitForCollect());
+
+			if (withArgs)
+				center.Send(new object(), "Filtered", 1);
+			else
+				center.Send(new object(), "Filtered");
+
+			GC.KeepAlive(this);
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		WeakReference SubscribeWithTemporarySource(IMessagingCenter center, bool withArgs)
+		{
+			var source = new object();
+			if (withArgs)
+				center.Subscribe<object, int>(this, "Filtered", static (_, _) => throw new XunitException("Unexpected sender"), source);
+			else
+				center.Subscribe<object>(this, "Filtered", static _ => throw new XunitException("Unexpected sender"), source);
+
+			return new WeakReference(source);
+		}
+
 		[Fact]
 		public void AddingHandlersBoundsCollectedSubscriptions()
 		{

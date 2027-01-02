@@ -45,6 +45,11 @@ namespace Microsoft.Maui.Controls
 			set { SetValue((BindableProperty<string?>)HybridRootProperty, value); }
 		}
 
+		// Handlers combine these paths to locate assets. Keep explicit nulls on the bindable properties.
+		string? IHybridWebView.DefaultFile => DefaultFile ?? (string)DefaultFileProperty.DefaultValue;
+
+		string? IHybridWebView.HybridRoot => HybridRoot ?? (string)HybridRootProperty.DefaultValue;
+
 		HybridWebViewInvoker? _invoker;
 
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -104,7 +109,12 @@ namespace Microsoft.Maui.Controls
 
 		void IHybridWebView.RawMessageReceived(string rawMessage)
 		{
-			RawMessageReceived?.Invoke(this, new HybridWebViewRawMessageReceivedEventArgs(rawMessage));
+			if (RawMessageReceived is null)
+				return;
+
+			// Android delivers bridge requests on a WebView worker thread.
+			Dispatcher.DispatchIfRequired(() =>
+				RawMessageReceived?.Invoke(this, new HybridWebViewRawMessageReceivedEventArgs(rawMessage)));
 		}
 
 		/// <summary>

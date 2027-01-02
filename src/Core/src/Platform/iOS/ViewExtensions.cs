@@ -209,6 +209,14 @@ namespace Microsoft.Maui.Platform
 
 		static UISemanticContentAttribute GetParentMatchingSemanticContentAttribute(IView view)
 		{
+#if MACCATALYST
+			// Controls can remap an inheriting picker before its parent's native direction is updated.
+			if (view is IDatePicker or ITimePicker)
+			{
+				return GetExplicitSemanticContentAttribute(view.Parent);
+			}
+#endif
+
 			var parent = view.Parent?.Handler?.PlatformView as UIView;
 
 			if (parent == null)
@@ -703,13 +711,19 @@ namespace Microsoft.Maui.Platform
 		{
 			// Interaction should not be disabled for an editor if it is set as read-only
 			// because this prevents users from scrolling the content inside an editor.
-			if (view is not IEditor && view is ITextInput textInput)
+			if (view is IEntry entry && handler.PlatformView is MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
+			{
+				platformView.UserInteractionEnabled = textField.IsEntryInteractionEnabled(entry) &&
+					(platformView is not WrapperView || entry.IsEnabled);
+			}
+			else if (view is not IEditor && view is ITextInput textInput)
 			{
 				platformView.UpdateInputTransparent(textInput.IsReadOnly, view.InputTransparent);
-				return;
 			}
-
-			platformView.UpdateInteractionState(view);
+			else
+			{
+				platformView.UpdateInteractionState(view);
+			}
 		}
 
 		public static void UpdateInputTransparent(this UIView platformView, bool isReadOnly, bool inputTransparent)
@@ -718,7 +732,9 @@ namespace Microsoft.Maui.Platform
 		}
 
 
-		internal static UIToolTipInteraction? GetToolTipInteraction(this UIView platformView)
+		static readonly ConditionalWeakTable<UIView, UIToolTipInteraction> s_toolTipInteractions = new();
+
+		internal static UIToolTipInteraction? GetToolTipInteraction(this UIView platformView, bool searchInteractions = false)
 		{
 			UIToolTipInteraction? interaction = default;
 
@@ -731,15 +747,20 @@ namespace Microsoft.Maui.Platform
 				}
 				else
 				{
-					// Cache Interactions; each access marshals the whole native array (see #34396).
-					var interactions = platformView.Interactions;
-					if (interactions is not null)
+					if (s_toolTipInteractions.TryGetValue(platformView, out interaction) && interaction.View != platformView)
 					{
-						foreach (var ia in interactions)
+						s_toolTipInteractions.Remove(platformView);
+						interaction = null;
+					}
+
+					if (interaction is null && searchInteractions)
+					{
+						foreach (var ia in platformView.Interactions)
 						{
 							if (ia is UIToolTipInteraction toolTipInteraction)
 							{
 								interaction = toolTipInteraction;
+								s_toolTipInteractions.AddOrUpdate(platformView, toolTipInteraction);
 								break;
 							}
 						}
@@ -757,7 +778,7 @@ namespace Microsoft.Maui.Platform
 				|| OperatingSystem.IsIOSVersionAtLeast(15))
 			{
 				string? text = tooltip?.Content?.ToString();
-				var interaction = platformView.GetToolTipInteraction();
+				var interaction = platformView.GetToolTipInteraction(searchInteractions: true);
 
 				if (interaction is null)
 				{
@@ -765,6 +786,11 @@ namespace Microsoft.Maui.Platform
 					{
 						interaction = new UIToolTipInteraction(text);
 						platformView.AddInteraction(interaction);
+
+						if (platformView is not UIControl)
+						{
+							s_toolTipInteractions.AddOrUpdate(platformView, interaction);
+						}
 					}
 				}
 				else

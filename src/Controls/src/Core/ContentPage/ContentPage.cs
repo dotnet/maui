@@ -124,6 +124,10 @@ namespace Microsoft.Maui.Controls
 		Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds)
 		{
 			Frame = bounds;
+#if IOS || MACCATALYST
+			// Native-driven layout bypasses PlatformArrange, which normally updates transforms and anchors.
+			Handler?.Invoke(nameof(IView.Frame), bounds);
+#endif
 			this.ArrangeContent(bounds);
 			return bounds.Size;
 		}
@@ -191,7 +195,8 @@ namespace Microsoft.Maui.Controls
 			if (IsSet(SafeAreaEdgesProperty))
 			{
 				// Developer has explicitly set SafeAreaEdges, use it directly
-				return SafeAreaEdges.GetEdge(edge);
+				var region = SafeAreaEdges.GetEdge(edge);
+				return region == SafeAreaRegions.Default ? SafeAreaRegions.None : region;
 			}
 
 

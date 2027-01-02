@@ -53,22 +53,17 @@ public partial class BindingDiagnosticsInvalidTwoWayBinding : ContentPage
 				BindingContext = new BindingDiagnosticsInvalidTwoWayBindingViewModel("Hello, World!")
 			};
 
-			// after the binding context is set, the Entry will try to push its value to the target through
-			// the two way binding
-			Assert.Single(failures);
+			// A value the binding sets on the Entry is not written back to the source,
+			// so applying the binding context doesn't call the read-only property's setter
+			Assert.Empty(failures);
 			Assert.Equal("Hello, World!", layout.Entry.Text);
-			var failure = failures[0] as BindingErrorEventArgs;
-			Assert.Equal(8, failure.XamlSourceInfo.LineNumber);
-			Assert.IsType<Entry>(failure.Target);
-			Assert.Equal(Entry.TextProperty, failure.TargetProperty);
-
 
 			layout.Entry.Text = "New Text";
 
-			// after the Entry's Text is changed, it will again try to push its value to the target through
+			// after the Entry's Text is changed, it will try to push its value to the source through
 			// the two way binding
-			Assert.Equal(2, failures.Count);
-			failure = failures[1] as BindingErrorEventArgs;
+			Assert.Single(failures);
+			var failure = failures[0] as BindingErrorEventArgs;
 			Assert.Equal(8, failure.XamlSourceInfo.LineNumber);
 			Assert.IsType<Entry>(failure.Target);
 			Assert.Equal(Entry.TextProperty, failure.TargetProperty);

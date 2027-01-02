@@ -48,7 +48,7 @@ public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnume
 
 	public override bool Equals(object? obj)
 	{
-		return obj is EquatableArray<T> array && Equals(this, array);
+		return obj is EquatableArray<T> array && Equals(array);
 	}
 
 	public override int GetHashCode()

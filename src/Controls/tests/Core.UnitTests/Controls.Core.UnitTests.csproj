@@ -56,6 +56,7 @@
     <EmbeddedResource Include="StyleSheets\ImportFixtures\Shared\theme(1).css" LogicalName="EnhancedCss.ImportFixtures.Shared.theme.css" />
     <EmbeddedResource Include="StyleSheets\ResourceFixtures\grammar.css" LogicalName="EnhancedCss.ResourceFixtures.grammar.css" />
     <Compile Include="..\..\..\Core\tests\UnitTests\TestClasses\DispatcherStub.cs" Link="TestClasses\DispatcherStub.cs" />
+    <Compile Include="..\TestCases.HostApp\FeatureMatrix\CollectionView\CollectionViewViewModel.cs" Link="TestClasses\CollectionViewViewModel.cs" />
   </ItemGroup>
 
 </Project>

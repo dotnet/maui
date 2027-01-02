@@ -1280,6 +1280,28 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			NotifyCollectionChangedAction.Add, newItems, insertIndex));
 	}
 
+	internal void ReorderGroupWithRemoveAndInsert(IList group, int oldIndex, int newIndex)
+	{
+		var item = group[oldIndex];
+		int flatStart = GetFlatIndexForGroupItems(group);
+		int oldFlatIndex = flatStart + oldIndex;
+		var context = flatStart >= 0 && oldFlatIndex < Items.Count ? Items[oldFlatIndex] : null;
+		group.RemoveAt(oldIndex);
+		int insertIndex = Math.Clamp(newIndex, 0, group.Count);
+
+		// Only the adapter reuses the context; source subscribers still receive Remove and Add.
+		var previousReorderedItem = _reorderedItem;
+		_reorderedItem = context is not null ? (group, insertIndex, context) : null;
+		try
+		{
+			group.Insert(insertIndex, item);
+		}
+		finally
+		{
+			_reorderedItem = previousReorderedItem;
+		}
+	}
+
 	void HandleGroupItemsRemove(NotifyCollectionChangedEventArgs e, int flatIndex)
 	{
 		if (e.OldItems is null)

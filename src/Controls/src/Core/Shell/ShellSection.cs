@@ -8,6 +8,9 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+#if WINDOWS
+using System.Runtime.CompilerServices;
+#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
 
@@ -257,13 +260,18 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ShellSection()
 		{
+			// The public Items collection can outlive its section.
+			var owner = new WeakReference<ShellSection>(this);
 			((ShellElementCollection)Items).VisibleItemsChangedInternal += (_, args) =>
 			{
+				if (!owner.TryGetTarget(out var section))
+					return;
+
 				if (args.OldItems != null)
 				{
 					foreach (Element item in args.OldItems)
 					{
-						OnVisibleChildRemoved(item);
+						section.OnVisibleChildRemoved(item);
 					}
 				}
 
@@ -271,11 +279,11 @@ namespace Microsoft.Maui.Controls
 				{
 					foreach (Element item in args.NewItems)
 					{
-						OnVisibleChildAdded(item);
+						section.OnVisibleChildAdded(item);
 					}
 				}
 
-				SendStructureChanged();
+				section.SendStructureChanged();
 			};
 
 			Navigation = new NavigationImpl(this);
@@ -758,6 +766,13 @@ namespace Microsoft.Maui.Controls
 			if (previousPage != DisplayedPage)
 			{
 				previousPage?.SendDisappearing();
+				// With no page to appear, the normal toolbar refresh will not run.
+				if (DisplayedPage == null && IsVisibleSection && Parent?.Parent is Shell shell &&
+					shell.Toolbar is ShellToolbar toolbar)
+				{
+					toolbar.ApplyChanges();
+				}
+
 				if (!Navigation.ModalStack.Any())
 				{
 					PresentedPageAppearing();
@@ -782,9 +797,9 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnChildRemoved(Element child, int oldLogicalIndex)
 		{
-			if (child is IShellContentController sc && (sc.Page?.IsPlatformEnabled == true))
+			if (child is IShellContentController { Page: { IsPlatformEnabled: true } page })
 			{
-				OnChildRemovedWhenPlatformDisabled(sc, child, oldLogicalIndex);
+				OnChildRemovedWhenPlatformDisabled(page, child, oldLogicalIndex);
 			}
 			else
 			{
@@ -794,16 +809,44 @@ namespace Microsoft.Maui.Controls
 			OnVisibleChildRemoved(child);
 		}
 
-		void OnChildRemovedWhenPlatformDisabled(IShellContentController sc, Element child, int oldLogicalIndex)
+		void OnChildRemovedWhenPlatformDisabled(Page page, Element child, int oldLogicalIndex)
 		{
-			sc.Page.PlatformEnabledChanged += WaitForRendererToGetRemoved;
+			EventHandler completeRemoval = null;
+			completeRemoval = CompleteRemoval;
+#if WINDOWS
+			// A detached handler must be able to finish removals without keeping pages alive.
+			(_pendingContentRemovals ??= new()).Add(completeRemoval, this);
+#endif
+			page.PlatformEnabledChanged += completeRemoval;
 
-			void WaitForRendererToGetRemoved(object s, EventArgs p)
+			void CompleteRemoval(object s, EventArgs p)
 			{
-				sc.Page.PlatformEnabledChanged -= WaitForRendererToGetRemoved;
+#if WINDOWS
+				if (!_pendingContentRemovals.Remove(completeRemoval))
+					return;
+#endif
+				page.PlatformEnabledChanged -= completeRemoval;
+#if WINDOWS
+				// A deferred removal can finish after an app has reused the ShellContent.
+				if (child.Parent != this || LogicalChildrenInternal.Contains(child))
+					return;
+#endif
 				base.OnChildRemoved(child, oldLogicalIndex);
 			}
 		}
+
+#if WINDOWS
+		ConditionalWeakTable<EventHandler, ShellSection> _pendingContentRemovals;
+
+		internal void CompletePendingContentRemovals()
+		{
+			if (_pendingContentRemovals is null)
+				return;
+
+			foreach (var removal in _pendingContentRemovals)
+				removal.Key(this, EventArgs.Empty);
+		}
+#endif
 
 		void OnVisibleChildAdded(Element child)
 		{
@@ -821,7 +864,8 @@ namespace Microsoft.Maui.Controls
 				var contentItems = ShellSectionController.GetItems();
 				if (contentItems.Count == 0)
 				{
-					ClearValue(CurrentItemProperty, specificity: SetterSpecificity.FromHandler);
+					// This also drops the value set by the handler
+					ClearValue(CurrentItemProperty);
 				}
 				else
 				{
@@ -1126,15 +1170,15 @@ namespace Microsoft.Maui.Controls
 			if (this is IShellSectionController sectionController)
 			{
 				CurrentItem?.SendDisappearing();
-				var presentedPage = sectionController.PresentedPage;
-				if (presentedPage is not null)
+
+				if (IsVisibleSection)
 				{
-					// Don't send disappearing to a modal page if we're switching ShellItems
-					// The modal belongs to the new ShellItem, not the old one being disappeared
-					if (IsVisibleSection)
-					{
-						presentedPage.SendDisappearing();
-					}
+					sectionController.PresentedPage?.SendDisappearing();
+				}
+				else if (_navStack.Count > 1)
+				{
+					// PresentedPage can resolve to the new section's modal. Use this section's own stack instead.
+					_navStack[_navStack.Count - 1].SendDisappearing();
 				}
 			}
 		}

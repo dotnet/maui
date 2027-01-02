@@ -21,5 +21,12 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			// The page updates the text 200 ms after the command starts.
 			Assert.That(App.WaitForTextEqualToElement("TestButton", "Success"), Is.True);
 		}
+
+		void WaitForSuccess()
+		{
+#if WINDOWS
+			Assert.That(App.WaitForTextToBePresentInElement("TestButton", "Success"), Is.True);
+#endif
+		}
 	}
 }

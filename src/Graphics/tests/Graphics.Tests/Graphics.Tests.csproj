@@ -17,6 +17,7 @@
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
     <PackageReference Include="SkiaSharp.Extended" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -28,6 +29,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\samples\GraphicsTester.Portable\Resources\**" Link="Resources\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\Controls\tests\TestCases.HostApp\Resources\Fonts\OpenSans-Regular.ttf" LogicalName="OpenSans-Regular.ttf" />
   </ItemGroup>
 
   <ItemGroup>

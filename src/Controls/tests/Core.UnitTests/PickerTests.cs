@@ -521,6 +521,40 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, selectedIndexChangedCount);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void AttachingHandlerKeepsBoundSelectedItemUntilEmptySourceLoads(bool replaceSource)
+		{
+			var selected = new object();
+			var context = new PickerTestsBindingContext
+			{
+				Items = new ObservableCollection<object>(),
+				SelectedItem = selected
+			};
+			var picker = new Picker { BindingContext = context };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(context.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(context.SelectedItem));
+
+			picker.Handler = Substitute.For<IViewHandler>();
+
+			Assert.Same(selected, context.SelectedItem);
+			Assert.Same(selected, picker.SelectedItem);
+			Assert.Equal(-1, picker.SelectedIndex);
+
+			if (replaceSource)
+				picker.ItemsSource = new[] { new object(), selected };
+			else
+			{
+				context.Items.Add(new object());
+				context.Items.Add(selected);
+			}
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Same(selected, picker.SelectedItem);
+			Assert.Same(selected, context.SelectedItem);
+		}
+
 		[Fact]
 		public void SelectedItemBoundBeforeItemsSourceKeepsBoundValue()
 		{

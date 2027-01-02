@@ -9,6 +9,8 @@ import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.util.ArrayList;
+
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.request.Request;
@@ -34,6 +36,7 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     private final ImageLoaderCallback callback;
     private final String resourceLogIdentifier;
+    private Request submittedRequest;
     private boolean completed;
     // The request this target started, so that it is only cleared while it is still the view's request.
     private Request startedRequest;
@@ -188,7 +191,7 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onLoadFailed(@Nullable Drawable errorDrawable) {
-        if (completed)
+        if (!markCompleted())
             return;
 
         this.completed = true;
@@ -212,7 +215,7 @@ public class MauiCustomViewTarget extends CustomViewTarget<ImageView, Drawable> 
 
     @Override
     public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-        if (completed)
+        if (!markCompleted())
             return;
         this.completed = true;
         if (getCurrent(this.view) == this)

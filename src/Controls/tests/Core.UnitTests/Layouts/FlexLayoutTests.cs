@@ -2,11 +2,16 @@
 using System.Transactions;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Primitives;
 using NSubstitute;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 {
+	[CollectionDefinition(nameof(FlexLayoutTests), DisableParallelization = true)]
+	public sealed class FlexLayoutTestCollection;
+
+	[Collection(nameof(FlexLayoutTests))]
 	[Category("Layout")]
 	public class FlexLayoutTests
 	{
@@ -31,6 +36,90 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			{
 				return new Size(150, 100);
 			}
+		}
+
+		class BasisSettingView : View
+		{
+			protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+			{
+				FlexLayout.SetBasis(this, new FlexBasis(80));
+				return new Size(40, 20);
+			}
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public void ParentMeasuresVisibleNestedFlexLayoutAtItsAllocatedSize(bool visible, bool explicitContentSize)
+		{
+			var parent = new FlexLayout();
+			var root = new Grid();
+			if (explicitContentSize)
+				AttachWithExplicitContentSizing(root, parent);
+			else
+				root.Add(parent);
+
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args => new Size(args.ArgAt<double>(0), args.ArgAt<double>(1)));
+			var nested = new FlexLayout
+			{
+				WidthRequest = 80,
+				HeightRequest = 30,
+				Margin = new Thickness(3, 5),
+				IsVisible = visible,
+				Handler = handler
+			};
+			parent.Add(nested);
+
+			((IFlexLayout)parent).CrossPlatformMeasure(240, 120);
+
+			if (visible)
+			{
+				handler.Received(1).GetDesiredSize(80, 30);
+				Assert.Equal(new Size(86, 40), ((IView)nested).DesiredSize);
+			}
+			else
+			{
+				handler.DidNotReceiveWithAnyArgs().GetDesiredSize(default, default);
+			}
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row)]
+		[InlineData(FlexDirection.Column)]
+		public void ParentClampsNestedFlexLayoutMeasureWhenMarginsExceedCrossAxis(FlexDirection direction)
+		{
+			var parent = new FlexLayout { Direction = direction };
+			var root = new Grid { parent };
+			var handler = Substitute.For<IViewHandler>();
+			var nested = new FlexLayout
+			{
+				Margin = direction == FlexDirection.Row ? new Thickness(0, 15) : new Thickness(15, 0),
+				Handler = handler
+			};
+			FlexLayout.SetGrow(nested, 1);
+			parent.Add(nested);
+
+			((IFlexLayout)parent).CrossPlatformMeasure(20, 20);
+
+			if (direction == FlexDirection.Row)
+				handler.Received(1).GetDesiredSize(20, 0);
+			else
+				handler.Received(1).GetDesiredSize(0, 20);
+		}
+
+		[Fact]
+		public void LegacyLayoutUsesBasisSetDuringMeasure()
+		{
+			var root = new Grid();
+			var layout = new FlexLayout();
+			root.Add(layout);
+			layout.Add(new BasisSettingView());
+
+			IFlexLayout flexLayout = layout;
+			Assert.Equal(new Size(80, 20), flexLayout.CrossPlatformMeasure(100, double.PositiveInfinity));
 		}
 
 		class FixedSizeLabel : Label
@@ -107,6 +196,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		 * depending on the target platform.
 		 */
 
+		// A pure Core view without an explicit size, which measures to the given size
+		static IView CreateCoreView(Size size)
+		{
+			var view = Substitute.For<IView>();
+			view.Width.Returns(Dimension.Unset);
+			view.Height.Returns(Dimension.Unset);
+			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(size);
+			return view;
+		}
+
 		(IFlexLayout, IView) SetUpUnconstrainedTest(Action<FlexLayout> configure = null)
 		{
 			var root = new Grid(); // FlexLayout requires a parent, at least for now
@@ -116,9 +215,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			var flexLayout = controlsFlexLayout as IFlexLayout;
 
-			var view = Substitute.For<IView>();
-			var size = new Size(100, 100);
-			view.Measure(Arg.Any<double>(), Arg.Any<double>()).Returns(size);
+			var view = CreateCoreView(new Size(100, 100));
 
 			root.Add(flexLayout);
 			flexLayout.Add(view);
@@ -148,6 +245,70 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var flexFrame = flexLayout.GetFlexFrame(view);
 
 			Assert.Equal(100, flexFrame.Width);
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row, false, 0)]
+		[InlineData(FlexDirection.Column, false, 0)]
+		[InlineData(FlexDirection.Row, true, 8)]
+		public void CenterUnconstrainedCrossAxisIncludesChildPadding(FlexDirection direction, bool useAlignSelf, double padding)
+		{
+			var root = new Grid();
+			var flexLayout = new FlexLayout
+			{
+				Direction = direction,
+				AlignItems = useAlignSelf ? FlexAlignItems.Start : FlexAlignItems.Center,
+				Padding = padding
+			};
+			var smallChild = new FixedSizeLabel(100, 20);
+			var paddedChild = new Label { Padding = 12 };
+			var paddedSize = new Size(100 + paddedChild.Padding.HorizontalThickness, 20 + paddedChild.Padding.VerticalThickness);
+			var handler = Substitute.For<IViewHandler>();
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>()).Returns(paddedSize);
+			paddedChild.Handler = handler;
+
+			if (useAlignSelf)
+			{
+				FlexLayout.SetAlignSelf(smallChild, FlexAlignSelf.Center);
+				FlexLayout.SetAlignSelf(paddedChild, FlexAlignSelf.Center);
+			}
+
+			root.Add(flexLayout);
+			flexLayout.Add(smallChild);
+			flexLayout.Add(paddedChild);
+
+			var horizontal = direction == FlexDirection.Row || direction == FlexDirection.RowReverse;
+			var measure = flexLayout.CrossPlatformMeasure(
+				horizontal ? 400 : double.PositiveInfinity,
+				horizontal ? double.PositiveInfinity : 400);
+
+			Assert.Equal((horizontal ? paddedSize.Height : paddedSize.Width) + padding * 2, horizontal ? measure.Height : measure.Width);
+
+			flexLayout.CrossPlatformArrange(new Rect(Point.Zero, measure));
+
+			var smallFrame = flexLayout.GetFlexFrame(smallChild);
+			var paddedFrame = flexLayout.GetFlexFrame(paddedChild);
+			var expectedOffset = (horizontal ? paddedSize.Height - 20 : paddedSize.Width - 100) / 2;
+
+			Assert.Equal(expectedOffset, horizontal ? smallFrame.Y : smallFrame.X);
+			Assert.Equal(0, horizontal ? paddedFrame.Y : paddedFrame.X);
+			Assert.Equal(expectedOffset + padding, horizontal ? smallChild.Frame.Y : smallChild.Frame.X);
+			Assert.Equal(padding, horizontal ? paddedChild.Frame.Y : paddedChild.Frame.X);
+			Assert.Equal(paddedSize, paddedFrame.Size);
+		}
+
+		[Fact]
+		public void CenterWrappedUnconstrainedHeightIncludesAllLines()
+		{
+			var root = new Grid();
+			var flexLayout = new FlexLayout { AlignItems = FlexAlignItems.Center, Wrap = FlexWrap.Wrap };
+			root.Add(flexLayout);
+			flexLayout.Add(new FixedSizeLabel(100, 20));
+			flexLayout.Add(new FixedSizeLabel(124, 44));
+
+			var measure = flexLayout.CrossPlatformMeasure(150, double.PositiveInfinity);
+
+			Assert.Equal(64, measure.Height);
 		}
 
 		[Fact]

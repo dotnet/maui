@@ -18,8 +18,9 @@ public class Issue2951 : _IssuesUITest
 	{
 		App.WaitForElement("Ready");
 
-		var initialButtonCount = App.FindElements("btnChangeStatus").Count();
-		Assert.That(initialButtonCount, Is.EqualTo(3));
+		const string firstButton = "ChangeStatusButtonA";
+		const string middleButton = "ChangeStatusButtonB";
+		const string lastButton = "ChangeStatusButtonC";
 
 		ClickChangeStatusButton(1);
 

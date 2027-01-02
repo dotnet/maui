@@ -1,5 +1,6 @@
 ﻿using System;
 using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml;
 using WSize = global::Windows.Foundation.Size;
 
 namespace Microsoft.Maui
@@ -53,7 +54,7 @@ namespace Microsoft.Maui
 			return new WSize(width, height);
 		}
 
-		internal static Size GetDesiredSizeFromHandler(this IViewHandler viewHandler, double widthConstraint, double heightConstraint)
+		internal static Size GetDesiredSizeFromHandler(this IViewHandler viewHandler, double widthConstraint, double heightConstraint, FrameworkElement? explicitSizeView = null)
 		{
 			var platformView = viewHandler.ToPlatform();
 
@@ -63,8 +64,9 @@ namespace Microsoft.Maui
 			if (widthConstraint < 0 || heightConstraint < 0)
 				return Size.Zero;
 
-			widthConstraint = AdjustForExplicitSize(widthConstraint, platformView.Width);
-			heightConstraint = AdjustForExplicitSize(heightConstraint, platformView.Height);
+			explicitSizeView ??= platformView;
+			widthConstraint = AdjustForExplicitSize(widthConstraint, explicitSizeView.Width);
+			heightConstraint = AdjustForExplicitSize(heightConstraint, explicitSizeView.Height);
 
 			var measureConstraint = new global::Windows.Foundation.Size(widthConstraint, heightConstraint);
 

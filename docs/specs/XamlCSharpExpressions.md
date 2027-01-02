@@ -235,6 +235,8 @@ To avoid XML escaping, you can use word-based operator aliases:
 
 Aliases are case-insensitive (`AND`, `and`, `And` all work) and require surrounding spaces.
 
+Lowercase `and`/`or` used as C# pattern combinators keep their C# meaning: `{Name is null or ''}` and `{Count is GT 0 and LT 10}` are not rewritten to `||`/`&&`.
+
 ### XML Escaping
 
 If you prefer standard C# syntax, escape these characters in attributes:
@@ -347,7 +349,7 @@ Use `.` prefix to explicitly reference a member on the BindingContext:
 <Label Text="{.Title}" />
 ```
 
-This is useful when both page and BindingContext have a property with the same name.
+This is useful when both page and BindingContext have a property with the same name. The prefix can be used anywhere in an expression, e.g. `{!.IsBusy}` or `{.IsLoaded AND .HasData}`. A `.`-prefixed member always resolves to the BindingContext (`x:DataType`), even when the page has a member with the same name or the expression also reads `this.Name`, e.g. `{this.Title != .Title}`.
 
 ### Named XAML element as a binding source
 
@@ -379,6 +381,7 @@ item in a `DataTemplate`.
 When `{Foo}` exists on both the page and BindingContext:
 - **Error**: MAUIX2008 is emitted
 - **Resolution**: Use `{this.Foo}` for page or `{.Foo}` for BindingContext
+- **Exception**: when `x:DataType` is the page type itself, both refer to the same member, so no error is emitted and `{Foo}` is a binding
 
 ### Explicit Markup Extension: `{prefix:Name}`
 

@@ -10,6 +10,7 @@ using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 using PassKit;
 using UIKit;
 
@@ -40,6 +41,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _disposed;
 		bool _isReconfiguringItems;
 		bool _isRotating;
+		bool _hostingControllerContainmentEnabled;
+		bool _ownsControllerContainment;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.CarouselViewController2ControllerDoesNotLeakAfterNavigationPop")]
 		NSObject _orientationObserver;
 
@@ -131,6 +134,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 #endif
 
+				DetachFromHostingController();
 				CollectionView.Delegate = null;
 				Delegator?.Dispose();
 
@@ -230,14 +234,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				AutomaticallyAdjustsScrollViewInsets = false;
 			}
-			else
-			{
-				// We set this property to keep iOS from trying to be helpful about insetting all the 
-				// CollectionView content when we're in landscape mode (to avoid the notch)
-				// The SetUseSafeArea Platform Specific is already taking care of this for us 
-				// That said, at some point it's possible folks will want a PS for controlling this behavior
-				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-			}
 
 			CollectionView.ScrollsToTop = true;
 
@@ -278,6 +274,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			collectionView.LayoutInvalidationListener = this;
 			CollectionView = collectionView;
 		}
+
+		// Hidden CollectionViews skip incremental item updates. Neither item nor supplementary
+		// layout should use the stale native item count before the visibility reload.
+		internal bool ShouldUpdateCellLayout(Items.MauiCollectionView collectionView) =>
+			collectionView.NeedsCellLayout &&
+			(!collectionView.Hidden || ItemsView is not Microsoft.Maui.Controls.CollectionView);
 
 		public override void ViewWillLayoutSubviews()
 		{
@@ -940,11 +942,55 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (CollectionView?.Window != null)
 			{
+				AttachToHostingController();
 				AttachingToWindow();
 			}
 			else
 			{
 				DetachingFromWindow();
+				DetachFromHostingController();
+			}
+		}
+
+		void AttachToHostingController()
+		{
+			if (!_hostingControllerContainmentEnabled ||
+				OperatingSystem.IsMacCatalyst() || !OperatingSystem.IsIOSVersionAtLeast(26) ||
+				ItemsView is not Microsoft.Maui.Controls.CollectionView ||
+				ParentViewController is not null || ViewIfLoaded?.Superview is not UIView superview ||
+				superview.FindResponder<UIViewController>() is not UIViewController parent || parent == this ||
+				parent is UINavigationController or UITabBarController or UISplitViewController or UIPageViewController)
+			{
+				return;
+			}
+
+			// MAUI inserts the native view; UIKit also needs the owning controller in its hierarchy.
+			parent.AddChildViewController(this);
+			_ownsControllerContainment = true;
+			DidMoveToParentViewController(parent);
+		}
+
+		internal void SetHostingControllerContainmentEnabled(bool enabled)
+		{
+			_hostingControllerContainmentEnabled = enabled;
+			if (!enabled)
+			{
+				DetachFromHostingController();
+			}
+		}
+
+		void DetachFromHostingController()
+		{
+			if (!_ownsControllerContainment)
+			{
+				return;
+			}
+
+			_ownsControllerContainment = false;
+			if (ParentViewController is not null)
+			{
+				WillMoveToParentViewController(null);
+				RemoveFromParentViewController();
 			}
 		}
 
@@ -958,6 +1004,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			CollectionView.ReloadData();
+		}
+
+		internal void ReloadDataForVisibility()
+		{
+			ReloadData();
+			// UIKit can defer data-source callbacks while the collection has zero bounds.
+			CheckForEmptySource();
 		}
 
 		internal void DisposeItemsSource()
@@ -1050,10 +1103,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			var startOffset = Items.MauiCollectionView.GetStartContentOffset(CollectionView);
+			if (CollectionView.ContentOffset != startOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
-				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
+				CollectionView.ContentOffset = startOffset;
 			}
 
 			(ItemsView as IView)?.InvalidateMeasure();
@@ -1241,7 +1295,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (_emptyViewDisplayed)
 			{
-				return _emptyUIView.Frame.Size.ToSize();
+				// Preserve empty-slot measurement independently of the template's rendered size.
+				return _emptyViewSlotSize.ToSize();
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -1426,6 +1481,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			_emptyUIView = null;
 			_emptyViewFormsElement = null;
+			_emptyViewSlotSize = CGSize.Empty;
 		}
 
 		virtual internal CGRect LayoutEmptyView()
@@ -1436,25 +1492,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var frame = DetermineEmptyViewFrame();
+			_emptyViewSlotSize = frame.Size;
+			var isWrapped = _emptyUIView is GeneralWrapperView;
+			var nativeFrame = frame;
 
-			if (_emptyViewFormsElement != null && ((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
+			// Direct templates use collection-local coordinates, retaining the header offset.
+			if (!isWrapped && _emptyViewFormsElement != null)
 			{
-				if (frame.Width > 0 && frame.Height > 0)
-				{
-					_emptyViewFormsElement.Measure(frame.Width, frame.Height);
+				nativeFrame.X = CollectionView.Bounds.X;
+				nativeFrame.Y -= CollectionView.Frame.Y;
+			}
 
-					// Arrange in the native container's local coordinate space (0,0).
-					// The native container (_emptyUIView) is already positioned correctly by iOS,
-					// so the MAUI element just needs to fill its container without additional offset.
-					_emptyViewFormsElement.Arrange(new Rect(0, 0, frame.Width, frame.Height));
+			// Frame is only defined without the RTL transform; AlignEmptyView restores it below.
+			_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
+
+			if (frame.Width > 0 && frame.Height > 0 && _emptyViewFormsElement != null &&
+				((IElementController)ItemsView).LogicalChildren.IndexOf(_emptyViewFormsElement) != -1)
+			{
+				_emptyViewFormsElement.Measure(frame.Width, frame.Height);
+
+				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
+				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : nativeFrame.ToRectangle();
+				_emptyViewFormsElement.Arrange(bounds);
+
+				if (!isWrapped)
+				{
+					var clippedFrame = CGRect.Intersect(_emptyUIView.Frame, nativeFrame);
+					nativeFrame = clippedFrame.IsEmpty
+						? new CGRect(nativeFrame.Location, CGSize.Empty)
+						: clippedFrame;
 				}
 			}
 
-			if (!_emptyUIView.Frame.Equals(frame))
+			if (!_emptyUIView.Frame.Equals(nativeFrame))
 			{
-				// UIKit's Frame is undefined under a non-identity transform.
-				_emptyUIView.Transform = CGAffineTransform.MakeIdentity();
-				_emptyUIView.Frame = frame;
+				_emptyUIView.Frame = nativeFrame;
 			}
 
 			AlignEmptyView();
@@ -1464,7 +1536,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal protected virtual void UpdateVisibility()
 		{
-			if (ItemsView.IsVisible)
+			if (ItemsView is not IView itemsView)
+				return;
+
+			if (itemsView.Visibility == Visibility.Visible)
 			{
 				if (CollectionView.Hidden)
 				{

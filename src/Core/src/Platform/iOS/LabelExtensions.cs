@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Platform
 {
 	public static class LabelExtensions
 	{
+		static readonly NSString LineHeightOriginalBaselineOffsetKey = new("Microsoft.Maui.LineHeightOriginalBaselineOffset");
+
 		public static void UpdateTextColor(this UILabel platformLabel, ITextStyle textStyle, UIColor? defaultColor = null)
 		{
 			// Default value of color documented to be black in iOS docs
@@ -22,7 +24,11 @@ namespace Microsoft.Maui.Platform
 			var textAttr = platformLabel.AttributedText?.WithCharacterSpacing(textStyle.CharacterSpacing);
 
 			if (textAttr != null)
+			{
 				platformLabel.AttributedText = textAttr;
+				if (platformLabel is MauiLabel { LineHeightMultiple: > 1 } mauiLabel)
+					mauiLabel.UpdateLineHeightBaselineOffset(mauiLabel.LineHeightMultiple);
+			}
 		}
 
 		public static void UpdateFont(this UILabel platformLabel, ITextStyle textStyle, IFontManager fontManager) =>
@@ -58,11 +64,18 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdatePadding(this MauiLabel platformLabel, ILabel label)
 		{
+			var previousInsets = platformLabel.TextInsets;
 			platformLabel.TextInsets = new UIEdgeInsets(
 				(float)label.Padding.Top,
 				(float)label.Padding.Left,
 				(float)label.Padding.Bottom,
 				(float)label.Padding.Right);
+
+			if (platformLabel.LineHeightMultiple > 1 &&
+				(previousInsets.Left != platformLabel.TextInsets.Left || previousInsets.Right != platformLabel.TextInsets.Right))
+			{
+				platformLabel.UpdateLineHeightBaselineOffset(platformLabel.LineHeightMultiple);
+			}
 		}
 
 		public static void UpdateTextDecorations(this UILabel platformLabel, ILabel label)
@@ -83,8 +96,73 @@ namespace Microsoft.Maui.Platform
 
 			var modAttrText = platformLabel.AttributedText?.WithLineHeight(label.LineHeight);
 
-			if (modAttrText != null)
+			if (modAttrText is not null)
+			{
 				platformLabel.AttributedText = modAttrText;
+				if (platformLabel is MauiLabel mauiLabel)
+				{
+					mauiLabel.LineHeightMultiple = label.LineHeight;
+					mauiLabel.BaselineOffsetWidth = mauiLabel.Bounds.Width;
+					mauiLabel.UpdateLineHeightBaselineOffset(label.LineHeight);
+				}
+			}
+		}
+
+		internal static void UpdateLineHeightBaselineOffset(this MauiLabel platformLabel, double lineHeight)
+		{
+			if (platformLabel.AttributedText is not { Length: > 0 } attributedText)
+				return;
+
+			NSMutableAttributedString? modAttrText = null;
+			if (attributedText.GetAttribute(LineHeightOriginalBaselineOffsetKey, 0, out _) is not null)
+			{
+				modAttrText = new NSMutableAttributedString(attributedText);
+				var range = new NSRange(0, modAttrText.Length);
+				for (int index = 0; index < modAttrText.Length;)
+				{
+					var original = modAttrText.GetAttribute(LineHeightOriginalBaselineOffsetKey, index, out var originalRange);
+					if (original is not null)
+					{
+						if (original is NSNull)
+							modAttrText.RemoveAttribute(UIStringAttributeKey.BaselineOffset, originalRange);
+						else
+							modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, original, originalRange);
+					}
+
+					index = (int)(originalRange.Location + originalRange.Length);
+				}
+
+				modAttrText.RemoveAttribute(LineHeightOriginalBaselineOffsetKey, range);
+				platformLabel.AttributedText = modAttrText;
+			}
+
+			if (lineHeight <= 1 || platformLabel.Bounds.Width <= 0 || !IsSingleLine(platformLabel))
+				return;
+
+			modAttrText ??= new NSMutableAttributedString(attributedText);
+			// UIKit places glyphs at the bottom of the enlarged line box.
+			var offset = (double)platformLabel.Font.LineHeight * (lineHeight - 1) / 2;
+			for (int index = 0; index < modAttrText.Length;)
+			{
+				var original = modAttrText.GetAttribute(UIStringAttributeKey.BaselineOffset, index, out var originalRange);
+				modAttrText.AddAttribute(LineHeightOriginalBaselineOffsetKey, original ?? NSNull.Null, originalRange);
+				var baseline = (original as NSNumber)?.DoubleValue ?? 0;
+				modAttrText.AddAttribute(UIStringAttributeKey.BaselineOffset, NSNumber.FromDouble(baseline + offset), originalRange);
+				index = (int)(originalRange.Location + originalRange.Length);
+			}
+
+			platformLabel.AttributedText = modAttrText;
+		}
+
+		static bool IsSingleLine(UILabel label)
+		{
+			var width = label.Bounds.Width;
+			if (label.Lines == 1)
+				return true;
+
+			var singleLineHeight = label.SizeThatFits(new CoreGraphics.CGSize(nfloat.MaxValue, nfloat.MaxValue)).Height;
+			var wrappedHeight = label.SizeThatFits(new CoreGraphics.CGSize(width, nfloat.MaxValue)).Height;
+			return wrappedHeight <= singleLineHeight + 1;
 		}
 
 		// Default formatting only has to remove attributes that attributed text set earlier left behind. Skipping it

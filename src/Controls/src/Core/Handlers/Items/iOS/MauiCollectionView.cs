@@ -151,7 +151,8 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 				return;
 			}
 
-			using var indexPath = NSIndexPath.Create(section, item);
+			// Not disposed: an equal NSIndexPath can share its managed wrapper with index paths cached elsewhere.
+			var indexPath = NSIndexPath.Create(section, item);
 
 			if (!IsIndexPathValidForRestore(indexPath))
 			{
@@ -232,6 +233,12 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 	public MauiCollectionView(CGRect frame, UICollectionViewLayout layout) : base(frame, layout)
 	{
 	}
+
+	// With Never, the start is the origin (previous behavior). Otherwise it includes UIKit's adjusted insets.
+	internal static CGPoint GetStartContentOffset(UIScrollView scrollView) =>
+		scrollView.ContentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentBehavior.Never
+			? CGPoint.Empty
+			: new CGPoint(-scrollView.AdjustedContentInset.Left, -scrollView.AdjustedContentInset.Top);
 
 	public override void ScrollRectToVisible(CGRect rect, bool animated)
 	{

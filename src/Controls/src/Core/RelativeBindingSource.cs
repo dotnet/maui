@@ -226,9 +226,7 @@ namespace Microsoft.Maui.Controls
 
 		private interface IBindingAdapter
 		{
-			void Apply(object? resolvedSource);
-			void Unapply();
-			void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource);
+			void Apply(object? resolvedSource, List<Element>? chain = null, bool includeBindingContext = false, bool rootIsSource = false);
 		}
 
 		private struct BindingExpressionAdapter(
@@ -238,14 +236,12 @@ namespace Microsoft.Maui.Controls
 			SetterSpecificity specificity)
 			: IBindingAdapter
 		{
-			public void Apply(object? resolvedSource)
-				=> expression.Apply(resolvedSource, target, property, specificity);
-
-			public void Unapply()
-				=> expression.Unapply();
-
-			public void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
-				=> expression.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource);
+			public void Apply(object? resolvedSource, List<Element>? chain, bool includeBindingContext, bool rootIsSource)
+			{
+				expression.Apply(resolvedSource, target, property, specificity);
+				if (chain is not null)
+					expression.SubscribeToAncestryChanges(target, chain, includeBindingContext, rootIsSource);
+			}
 		}
 
 		private struct TypedBindingAdapter(
@@ -255,14 +251,13 @@ namespace Microsoft.Maui.Controls
 			SetterSpecificity specificity)
 			: IBindingAdapter
 		{
-			public void Apply(object? resolvedSource)
-				=> binding.ApplyToResolvedSource(resolvedSource, target, property, false, specificity);
-
-			public void Unapply()
-				=> binding.Unapply();
-
-			public void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
-				=> binding.SubscribeToAncestryChanges(chain, includeBindingContext, rootIsSource);
+			public void Apply(object? resolvedSource, List<Element>? chain, bool includeBindingContext, bool rootIsSource)
+			{
+				// Writing the target can synchronously change the ancestry or remove the binding.
+				if (chain is not null)
+					binding.SubscribeToAncestryChanges(target, chain, includeBindingContext, rootIsSource);
+				binding.ApplyToResolvedSource(resolvedSource, target, property, false, specificity);
+			}
 		}
 
 		private struct SourcedBindingSlimAdapter(SourcedBindingSlim binding, int version) : IBindingAdapter

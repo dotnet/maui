@@ -135,8 +135,6 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.WaitForNoElement("RefreshView");
 	}
 
-#if TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/30535
-
 	[Test, Order(9)]
 	[Category(UITestCategories.RefreshView)]
 	public void RefreshView_SetIsRefreshingAndScrollView_VerifyStatusChanges()
@@ -147,9 +145,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("IsRefreshingTrueRadioButton");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("RefreshView");
+		App.WaitForElement("BoxContent");
 		App.WaitForElement("ScrollViewContentButton");
 		App.Tap("ScrollViewContentButton");
+		App.WaitForElement("SwitchedScrollViewBoxContent");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
 
@@ -163,9 +162,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("IsRefreshingTrueRadioButton");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("RefreshView");
+		App.WaitForElement("BoxContent");
 		App.WaitForElement("CollectionViewContentButton");
 		App.Tap("CollectionViewContentButton");
+		App.WaitForElement("Item 1");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
 
@@ -181,10 +181,9 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("RefreshColorRedRadio");
 		App.WaitForElement("Apply");
 		App.Tap("Apply");
-		App.WaitForElement("RefreshView");
+		App.WaitForElement("BoxContent");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
 	}
-#endif
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/29812
 

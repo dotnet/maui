@@ -33,6 +33,7 @@ namespace Microsoft.Maui.Platform
 		readonly HashSet<WindowInsetsAnimationCompat> _runningImeAnimations = [];
 		bool _imeAnimationStateInitialized;
 		bool _shouldApplyAnimatedImeInsets;
+		bool _shouldApplyAnimatedImeClosingInsets;
 		int _lastImeInsetBottom = -1;
 
 		// Explicitly tracked (rather than derived from _runningImeAnimations.Count) so the gate
@@ -296,7 +297,7 @@ namespace Microsoft.Maui.Platform
 			// skipping the dispatch would leave the keyboard-height padding on the view for good.
 			if (insets is null || v is null ||
 				(!insets.HasInsets && !IsViewTracked(v)) ||
-				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v)))
+				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v) && DefersImeInsetsUntilAnimationEnds(v)))
 			{
 				if (IsImeAnimating && v is not null)
 				{
@@ -312,6 +313,12 @@ namespace Microsoft.Maui.Platform
 
 			if (IsImeAnimating)
 			{
+				// Resize views bypass the gate but still need per-frame insets while the IME closes.
+				if (!_viewsAttachedDuringImeAnimation.Remove(v) && v is ICrossPlatformLayoutBacking)
+				{
+					_imeAnimationViews.Add(v);
+				}
+
 				// The exemption is one-shot: it exists to give a freshly attached view its initial
 				// padding, and after this first successful apply the view is correct and gets gated
 				// like every other view for the rest of the animation. The insets it just applied
@@ -593,6 +600,7 @@ namespace Microsoft.Maui.Platform
 
 			var imeInsetBottom = insets.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
 			var isImeOpening = _lastImeInsetBottom >= 0 && imeInsetBottom > _lastImeInsetBottom;
+			var isImeClosing = imeInsetBottom < _lastImeInsetBottom;
 			_lastImeInsetBottom = imeInsetBottom;
 			var frame = new SafeAreaExtensions.AnimatedSoftInputInsets(insets, imeInsetBottom, isImeOpening);
 
@@ -601,7 +609,7 @@ namespace Microsoft.Maui.Platform
 				if (view is ICrossPlatformLayoutBacking { CrossPlatformLayout: { } crossPlatformLayout } && view.Context is Context context)
 				{
 					InitializeImeAnimationState(view, context);
-					if (_shouldApplyAnimatedImeInsets &&
+					if ((_shouldApplyAnimatedImeInsets || (_shouldApplyAnimatedImeClosingInsets && isImeClosing)) &&
 						SafeAreaExtensions.ApplyAnimatedSoftInputInsetsPx(
 							ref frame,
 							crossPlatformLayout,
@@ -696,6 +704,7 @@ namespace Microsoft.Maui.Platform
 			_pendingFocusedViewRequests.Clear();
 			_imeAnimationStateInitialized = false;
 			_shouldApplyAnimatedImeInsets = false;
+			_shouldApplyAnimatedImeClosingInsets = false;
 			_lastImeInsetBottom = -1;
 
 			if (!_reapplyInsetsWhenAnimationEnds)
@@ -801,6 +810,7 @@ namespace Microsoft.Maui.Platform
 				_pendingFocusedViewRequests.Clear();
 				_imeAnimationStateInitialized = false;
 				_shouldApplyAnimatedImeInsets = false;
+				_shouldApplyAnimatedImeClosingInsets = false;
 				_lastImeInsetBottom = -1;
 
 				// Exemptions only apply to the animation during which the view attached
@@ -823,8 +833,16 @@ namespace Microsoft.Maui.Platform
 			if ((view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? context.GetActivity()?.Window?.Attributes) is WindowManagerLayoutParams attributes)
 			{
 				_shouldApplyAnimatedImeInsets = ShouldApplyAnimatedImeInsets(attributes.SoftInputMode);
+				_shouldApplyAnimatedImeClosingInsets = (attributes.SoftInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 			}
 		}
+
+		static bool DefersImeInsetsUntilAnimationEnds(AView view) =>
+			(view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? view.Context?.GetActivity()?.Window?.Attributes) is not WindowManagerLayoutParams attributes ||
+			!AppliesEndStateImeInsetsWhenAnimationStarts(attributes.SoftInputMode);
+
+		internal static bool AppliesEndStateImeInsetsWhenAnimationStarts(SoftInput softInputMode) =>
+			(softInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 
 		internal static bool ShouldApplyAnimatedImeInsets(SoftInput softInputMode)
 		{

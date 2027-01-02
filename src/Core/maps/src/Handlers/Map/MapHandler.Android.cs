@@ -40,7 +40,6 @@ namespace Microsoft.Maui.Maps.Handlers
 		MapSpan? _lastMoveToRegion;
 		List<Marker>? _markers;
 		IList? _pins;
-		IList? _elements;
 		List<APolyline>? _polylines;
 		List<APolygon>? _polygons;
 		List<ACircle>? _circles;
@@ -48,6 +47,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		bool _isClusteringEnabled;
 		List<MapCluster>? _clusters;
 		Dictionary<string, MapCluster>? _clusterMarkers;
+		const int IconSize = 100;
 		const int MaxIconCacheSize = 64;
 
 		// Two caches, not one: a ClusterImageVersion bump must not drop the pin icons, and pin
@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		// equality because Pin.Equals/GetHashCode are value-based over mutable properties, which would
 		// otherwise collapse distinct-but-equal pins into a single tracked entry.
 		readonly HashSet<INotifyPropertyChanged> _subscribedPins = new(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
 
 		public GoogleMap? Map { get; private set; }
 
@@ -134,7 +135,6 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			_markers = null;
 			_pins = null;
-			_elements = null;
 			_polylines = null;
 			_polygons = null;
 			_circles = null;
@@ -550,6 +550,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			map.UpdateMapStyle(virtualView);
 
 			InitialUpdate();
+			UpdateValue(nameof(IMap.Elements));
 		}
 
 		/// <summary>
@@ -615,8 +616,6 @@ namespace Microsoft.Maui.Maps.Handlers
 				MoveToRegion(_lastMoveToRegion, false);
 				if (_pins != null)
 					AddPins(_pins);
-				if (_elements != null)
-					AddMapElements(_elements);
 				_init = false;
 			}
 
@@ -815,7 +814,18 @@ namespace Microsoft.Maui.Maps.Handlers
 
 		void PinOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is not IMapPin pin || _markers == null)
+			if (sender is not IMapPin pin)
+			{
+				return;
+			}
+
+			if (e.PropertyName == nameof(IMapPin.ImageSource))
+			{
+				_pinImageSourceVersions.TryGetValue(pin, out var version);
+				_pinImageSourceVersions[pin] = version + 1;
+			}
+
+			if (_markers == null)
 			{
 				return;
 			}
@@ -866,6 +876,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			foreach (var observable in _subscribedPins)
 				observable.PropertyChanged -= PinOnPropertyChanged;
 			_subscribedPins.Clear();
+			_pinImageSourceVersions.Clear();
 
 			if (VirtualView == null)
 				return;
@@ -880,7 +891,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		{
 			try
 			{
-				int size = 100; // pixels
+				int size = IconSize;
 				var bitmap = ABitmap.CreateBitmap(size, size, ABitmap.Config.Argb8888!);
 				if (bitmap == null)
 					return null;
@@ -935,6 +946,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			// Captured before the await: if ImageSource changes while the load is running, the write
 			// below has to be dropped rather than publish a marker with the older icon.
 			var requestedSource = pin.ImageSource;
+			var requestedVersion = GetPinImageSourceVersion(pin);
 
 			if (requestedSource is null)
 			{
@@ -952,8 +964,12 @@ namespace Microsoft.Maui.Maps.Handlers
 				// source in the meantime, and it guards its own write the same way. Without this
 				// the two writers race and the marker can be published with the older icon while
 				// the change notification that would fix it has already been consumed.
-				if (icon != null && ReferenceEquals(pin.ImageSource, requestedSource))
+				if (icon != null &&
+					ReferenceEquals(pin.ImageSource, requestedSource) &&
+					requestedVersion == GetPinImageSourceVersion(pin))
+				{
 					markerOptions.SetIcon(icon);
+				}
 			}
 
 			// Re-check after async operation since handler may have been disconnected
@@ -970,6 +986,14 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			_markers ??= new List<Marker>();
 			_markers.Add(marker);
+
+			// A source can change while its first icon is loading, before MarkerId exists and the
+			// property-change callback can find the native marker. Catch up after creation.
+			if (!ReferenceEquals(pin.ImageSource, requestedSource) ||
+				requestedVersion != GetPinImageSourceVersion(pin))
+			{
+				UpdatePinImageSourceAsync(pin, marker, ct).FireAndForget();
+			}
 		}
 
 		async Task UpdatePinImageSourceAsync(IMapPin pin, Marker marker, CancellationToken ct)
@@ -981,6 +1005,7 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			// Captured before the await; if ImageSource changes meanwhile, this stale load is dropped.
 			var requestedSource = pin.ImageSource;
+			var requestedVersion = GetPinImageSourceVersion(pin);
 
 			BitmapDescriptor? icon = null;
 
@@ -997,7 +1022,10 @@ namespace Microsoft.Maui.Maps.Handlers
 			}
 
 			// icon is null here only when ImageSource was cleared, so SetIcon(null) resets to the default.
-			if (!ct.IsCancellationRequested && ReferenceEquals(pin.ImageSource, requestedSource) && (pin.MarkerId as string) == marker.Id)
+			if (!ct.IsCancellationRequested &&
+				ReferenceEquals(pin.ImageSource, requestedSource) &&
+				requestedVersion == GetPinImageSourceVersion(pin) &&
+				(pin.MarkerId as string) == marker.Id)
 			{
 				marker.SetIcon(icon);
 
@@ -1027,6 +1055,11 @@ namespace Microsoft.Maui.Maps.Handlers
 				cacheKey,
 				() => LoadPinIconAsync(imageSource, mauiContext, loadToken),
 				() => GetIconCacheExpiry(imageSource));
+		}
+
+		long GetPinImageSourceVersion(IMapPin pin)
+		{
+			return _pinImageSourceVersions.TryGetValue(pin, out var version) ? version : 0;
 		}
 
 		// Loads imageSource into a BitmapDescriptor
@@ -1140,18 +1173,18 @@ namespace Microsoft.Maui.Maps.Handlers
 		{
 			if (drawable is ABitmapDrawable bitmapDrawable && bitmapDrawable.Bitmap is ABitmap source)
 			{
-				var sized = ScaleBitmap(source, 64, 64);  // 64x64 pixels
+				var sized = ScaleBitmap(source, IconSize, IconSize);
 				if (!ReferenceEquals(sized, source))
 					return sized;
 
 				// Bitmap.createScaledBitmap hands an immutable source straight back when the image
-				// already fits - the size Pin.ImageSource documents for Android - so the descriptor
+				// already fits, so the descriptor
 				// would be built over pixels the image result owns, and releasing that result lets
 				// them go. Copy instead, and never fall back to the source: a failed copy has to
 				// mean the default marker, not a descriptor over foreign pixels.
 				//
-				// Always Argb8888 rather than preserving source.GetConfig(): at 64x64 a narrower
-				// config saves a few KB, which is not worth comparing Bitmap.Config values for.
+				// Always Argb8888 rather than preserving source.GetConfig(): a narrower config saves
+				// only a few KB, which is not worth comparing Bitmap.Config values for.
 				// Those compare as JNI peers of a Java enum, and peer identity is not something the
 				// binding guarantees - a comparison that silently went false for a hardware bitmap
 				// would copy it as hardware, and BitmapDescriptorFactory cannot read those pixels
@@ -1164,8 +1197,8 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			if (width <= 0 || height <= 0)
 			{
-				width = 64;
-				height = 64;
+				width = IconSize;
+				height = IconSize;
 			}
 
 			var bitmap = ABitmap.CreateBitmap(width, height, ABitmap.Config.Argb8888!);
@@ -1177,7 +1210,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			drawable.Draw(canvas);
 			canvas.Dispose();
 
-			var scaled = ScaleBitmap(bitmap, 64, 64);
+			var scaled = ScaleBitmap(bitmap, IconSize, IconSize);
 			if (scaled != bitmap)
 				bitmap.Dispose();
 			return scaled;
@@ -1286,10 +1319,10 @@ namespace Microsoft.Maui.Maps.Handlers
 			}
 		}
 
+		void AppendMapElements(IList elements) => AddMapElements(elements);
+
 		void AddMapElements(IList mapElements)
 		{
-			_elements = mapElements;
-
 			if (Map == null || MauiContext == null)
 				return;
 
@@ -1311,7 +1344,6 @@ namespace Microsoft.Maui.Maps.Handlers
 					AddCircle(circle);
 				}
 			}
-			_elements = null;
 		}
 
 		void AddPolyline(IGeoPathMapElement polyline)

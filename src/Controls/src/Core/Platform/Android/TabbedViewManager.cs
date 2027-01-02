@@ -296,6 +296,8 @@ internal class TabbedViewManager
     protected FragmentManager FragmentManager => _fragmentManager ??= _context.GetFragmentManager();
     public bool IsBottomTabPlacement => Element?.TabBarPlacement == TabBarPlacement.Bottom;
 
+    internal Action OnTopTabsAttached { get; init; }
+
     public Color BarItemColor => Element?.UnselectedTabColor;
 
     public Color BarSelectedItemColor => Element?.SelectedTabColor;
@@ -681,7 +683,7 @@ internal class TabbedViewManager
 
                         if (!IsBottomTabPlacement)
                         {
-                            transaction.RunOnCommit(new Java.Lang.Runnable(UpdateSystemChrome));
+                            transaction.RunOnCommit(new Java.Lang.Runnable(OnTopTabsAttached ?? UpdateSystemChrome));
                         }
 
                         transaction.Commit();
@@ -1866,11 +1868,13 @@ internal class TabbedViewManager
 
                     _manager.Element.CurrentTab = _manager.Element.Tabs[item.ItemId];
 
-                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel()),
-                    // CurrentTabIndex stays at the previous value. Return false so Android
-                    // reverts the BottomNavigationView highlight to the original tab.
-                    if (_manager.Element.CurrentTabIndex == previousIndex)
+                    // If the navigation was cancelled (e.g. Shell.Navigating → e.Cancel())
+                    // or redirected to another tab while it was being applied, keep the
+                    // BottomNavigationView highlight on the current tab. Returning false
+                    // stops Android from checking the tapped item.
+                    if (_manager.Element.CurrentTabIndex != item.ItemId)
                     {
+                        _manager.CheckCurrentTabMenuItem();
                         return false;
                     }
 

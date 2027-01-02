@@ -951,6 +951,408 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			public string Name { get; set; }
 		}
+
+		sealed class VolumeViewModel : INotifyPropertyChanged
+		{
+			double _volume;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Volume
+			{
+				get => _volume;
+				set
+				{
+					_volume = value;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Volume)));
+				}
+			}
+		}
+
+		static BindingBase CreateAncestorVolumeBinding(bool typed, BindingMode mode = BindingMode.TwoWay)
+		{
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(VolumeViewModel), 1);
+
+			if (typed)
+			{
+				return new TypedBinding<VolumeViewModel, double>(
+					vm => (vm.Volume, true),
+					(vm, value) => vm.Volume = value,
+					new[] { new Tuple<Func<VolumeViewModel, object>, string>(vm => vm, nameof(VolumeViewModel.Volume)) })
+				{
+					Mode = mode,
+					Source = source
+				};
+			}
+
+			return new Binding(nameof(VolumeViewModel.Volume), mode, source: source);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterEditWhenRowGetsItsBindingContext(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+
+			row.BindingContext = new object();
+
+			((ISlider)slider).Value = 40;
+			Assert.Equal(40, viewModel.Volume);
+
+			viewModel.Volume = 70;
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterEditWhenPageGetsBindingContextLate(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage();
+			var slider = new Slider(0, 100, 0);
+			page.Content = slider;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+
+			page.BindingContext = viewModel;
+			Assert.Equal(10, slider.Value);
+
+			slider.Value = 40;
+			Assert.Equal(40, viewModel.Volume);
+
+			viewModel.Volume = 70;
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TwoWayAncestorBindingFollowsSourceAfterValueSetFromCodeInRow(bool typed)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed));
+			row.BindingContext = new object();
+
+			slider.Value = 40;
+			viewModel.Volume = 70;
+
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, BindingMode.OneWay)]
+		[InlineData(true, BindingMode.OneWay)]
+		[InlineData(false, BindingMode.OneTime)]
+		[InlineData(true, BindingMode.OneTime)]
+		[InlineData(false, BindingMode.OneWayToSource)]
+		[InlineData(true, BindingMode.OneWayToSource)]
+		public void NonTwoWayAncestorBindingsKeepTheirBehaviorWhenBindingContextChanges(bool typed, BindingMode mode)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = viewModel };
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(typed, mode));
+
+			row.BindingContext = new object();
+
+			switch (mode)
+			{
+				case BindingMode.OneWay:
+					viewModel.Volume = 70;
+					Assert.Equal(70, slider.Value);
+					break;
+				case BindingMode.OneTime:
+					viewModel.Volume = 70;
+					Assert.Equal(10, slider.Value);
+					break;
+				case BindingMode.OneWayToSource:
+					slider.Value = 40;
+					Assert.Equal(40, viewModel.Volume);
+					viewModel.Volume = 70;
+					Assert.Equal(40, slider.Value);
+					break;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void AncestorBindingInVisualStateSetterShowsSourceValue(bool typed, bool pageGetsBindingContextLate)
+		{
+			var viewModel = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage();
+			var row = new StackLayout();
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+
+			var state = new VisualState { Name = "Active" };
+			state.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(typed, BindingMode.OneWay) });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, state } }
+			});
+
+			if (!pageGetsBindingContextLate)
+				page.BindingContext = viewModel;
+
+			page.Content = row;
+			VisualStateManager.GoToState(slider, "Inactive");
+			VisualStateManager.GoToState(slider, "Active");
+
+			if (pageGetsBindingContextLate)
+				page.BindingContext = viewModel;
+
+			row.BindingContext = new object();
+
+			Assert.Equal(10, slider.Value);
+
+			viewModel.Volume = 70;
+
+			Assert.Equal(70, slider.Value);
+		}
+
+		[Fact]
+		public void TypedAncestorBindingToBindingContextDoesNotRefreshItself()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var label = new Label();
+			page.Content = label;
+			var reads = 0;
+			var binding = new TypedBinding<VolumeViewModel, DayOfWeek>(
+				// Bound the number of reads so the regression fails without hanging the runner.
+				vm => (vm.Volume == 10 ? DayOfWeek.Monday : DayOfWeek.Tuesday, ++reads <= 3), null, null)
+			{
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(VolumeViewModel), 1)
+			};
+
+			label.SetBinding(BindableObject.BindingContextProperty, binding);
+
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+			Assert.Equal(1, reads);
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+
+			Assert.Equal(DayOfWeek.Tuesday, label.BindingContext);
+			Assert.Equal(2, reads);
+		}
+
+		sealed class DayViewModel : INotifyPropertyChanged
+		{
+			public event PropertyChangedEventHandler PropertyChanged;
+			public DayOfWeek Day { get; private set; } = DayOfWeek.Monday;
+
+			public void SelectDay(DayOfWeek day)
+			{
+				Day = day;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Day)));
+			}
+		}
+
+		[Fact]
+		public void StringPathAncestorBindingToBindingContextDoesNotRefreshItself()
+		{
+			var model = new DayViewModel();
+			var label = new Label();
+			var page = new ContentPage { BindingContext = model, Content = label };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(DayViewModel), 1);
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = BindableObject.BindingContextProperty, Value = new Binding(nameof(DayViewModel.Day), source: source) });
+			VisualStateManager.SetVisualStateGroups(label, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(label, "Active"));
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+
+			var notifications = 0;
+			label.BindingContextChanged += (_, _) =>
+			{
+				// Stop the binding if it loops so the regression fails without hanging.
+				if (label.BindingContext is DayOfWeek && ++notifications == 3)
+					VisualStateManager.GoToState(label, "Inactive");
+			};
+
+			model.SelectDay(DayOfWeek.Tuesday);
+
+			Assert.Equal(1, notifications);
+			Assert.Equal(DayOfWeek.Tuesday, label.BindingContext);
+			page.BindingContext = new DayViewModel();
+			Assert.Equal(DayOfWeek.Monday, label.BindingContext);
+		}
+
+		[Fact]
+		public void QueuedTypedAncestorBindingValueDoesNotSurviveVisualStateExit()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 20 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(true, BindingMode.OneWay) });
+			var inactive = new VisualState { Name = "Inactive" };
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { inactive, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Inactive"));
+
+			var nearer = new VolumeViewModel { Volume = 30 };
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+				{
+					row.BindingContext = nearer;
+					VisualStateManager.GoToState(slider, "Inactive");
+				}
+			};
+
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal("Inactive", VisualStateManager.GetVisualStateGroups(slider)[0].CurrentState.Name);
+			Assert.Same(nearer, row.BindingContext);
+			Assert.Equal(0, slider.Value);
+		}
+
+		[Fact]
+		public void QueuedStringPathAncestorBindingValueDoesNotSurviveVisualStateExit()
+		{
+			var model = new VolumeViewModel { Volume = 10 };
+			var page = new ContentPage { BindingContext = model };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0) { BindingContext = new object() };
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(false, BindingMode.OneWay) });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { new VisualState { Name = "Inactive" }, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			var nearer = new VolumeViewModel { Volume = 30 };
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+				{
+					row.BindingContext = nearer;
+					VisualStateManager.GoToState(slider, "Inactive");
+				}
+			};
+
+			model.Volume = 20;
+
+			Assert.Equal("Inactive", VisualStateManager.GetVisualStateGroups(slider)[0].CurrentState.Name);
+			Assert.Same(nearer, row.BindingContext);
+			Assert.Equal(0, slider.Value);
+		}
+
+		[Fact]
+		public void TypedAncestorBindingFindsNearerContextSetDuringValueChanged()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+			slider.SetBinding(Slider.ValueProperty, CreateAncestorVolumeBinding(true));
+			Assert.Equal(10, slider.Value);
+
+			var nearer = new VolumeViewModel { Volume = 30 };
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+					row.BindingContext = nearer;
+			};
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+
+			Assert.Equal(30, slider.Value);
+			slider.Value = 40;
+			Assert.Equal(40, nearer.Volume);
+		}
+
+		[Fact]
+		public void TypedAncestorBindingRemovedDuringValueChangedDoesNotReapply()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(true, BindingMode.OneWay) });
+			var inactive = new VisualState { Name = "Inactive" };
+			inactive.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 30d });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { inactive, active } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			slider.ValueChanged += (_, args) =>
+			{
+				if (args.NewValue == 20)
+					VisualStateManager.GoToState(slider, "Inactive");
+			};
+
+			page.BindingContext = new VolumeViewModel { Volume = 20 };
+			Assert.Equal(30, slider.Value);
+
+			row.BindingContext = new object();
+			Assert.Equal(30, slider.Value);
+		}
+
+		[Fact]
+		public void RemovedTypedAncestorBindingDoesNotOverrideNextVisualState()
+		{
+			var page = new ContentPage { BindingContext = new VolumeViewModel { Volume = 10 } };
+			var row = new StackLayout { BindingContext = new object() };
+			var slider = new Slider(0, 100, 0);
+			row.Children.Add(slider);
+			page.Content = row;
+
+			var active = new VisualState { Name = "Active" };
+			active.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = CreateAncestorVolumeBinding(true, BindingMode.OneWay) });
+			var inactive = new VisualState { Name = "Inactive" };
+			inactive.Setters.Add(new Setter { Property = Slider.ValueProperty, Value = 20d });
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { Name = "Group", States = { inactive, active } }
+			});
+
+			Assert.True(VisualStateManager.GoToState(slider, "Active"));
+			Assert.Equal(10, slider.Value);
+
+			Assert.True(VisualStateManager.GoToState(slider, "Inactive"));
+			Assert.Equal(20, slider.Value);
+
+			row.BindingContext = new object();
+
+			Assert.Equal(20, slider.Value);
+		}
 	}
 
 	public class CustomControl : ContentView

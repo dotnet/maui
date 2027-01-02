@@ -52,7 +52,9 @@ namespace Microsoft.Maui.Platform
 			// Always call base.OnMeasure — unlike ContentViewGroup/LayoutViewGroup,
 			// SwipeRefreshLayout.onMeasure internally measures its spinner indicator
 			// (mCircleView). Skipping this leaves the spinner at 0x0, making it invisible.
+			_useContentFrameAsPadding = CanUseContentFrameAsPadding;
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+			_useContentFrameAsPadding = false;
 
 			_indicatorHost?.MeasureIndicator(MeasureSpec.MakeMeasureSpec(MeasuredWidth, MeasureSpecMode.Exactly));
 
@@ -88,9 +90,16 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
+			if (CrossPlatformLayout is not null)
+			{
+				var destination = _context.ToCrossPlatformRectInReferenceFrame(left, top, right, bottom);
+				CrossPlatformLayout.CrossPlatformArrange(destination);
+			}
+
 			// Always call base.OnLayout — SwipeRefreshLayout.onLayout positions the
 			// spinner indicator (mCircleView) centered horizontally. Without this,
 			// the spinner won't appear or will be mispositioned.
+			_useContentFrameAsPadding = CanUseContentFrameAsPadding;
 			base.OnLayout(changed, left, top, right, bottom);
 			_indicatorHost?.LayoutIndicator(right - left);
 			if (CrossPlatformLayout is null)
@@ -207,6 +216,29 @@ namespace Microsoft.Maui.Platform
 				return base.CanChildScrollUp();
 
 			return CanScrollUp(_contentView);
+		}
+
+		// SwipeRefreshLayout passes the distance on to its own parent before using the rest for the refresh pull.
+		// If the distance comes from a scrollable CollectionView, an enclosing ScrollView sees this layout as the
+		// target, so mark the dispatch to keep that ScrollView from scrolling (see ScrollableListNestedScroll).
+		public override void OnNestedScroll(AView? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed)
+		{
+			if (dyUnconsumed == 0 || !ScrollableListNestedScroll.IsFromScrollableList(target))
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+				return;
+			}
+
+			ScrollableListNestedScroll.BeginForwarding(this);
+
+			try
+			{
+				base.OnNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, consumed);
+			}
+			finally
+			{
+				ScrollableListNestedScroll.EndForwarding();
+			}
 		}
 
 		public override bool OnInterceptTouchEvent(MotionEvent? ev)

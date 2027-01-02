@@ -91,6 +91,9 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 	internal string? UserDefinedConversionType { get; init; }
 	internal int? ConversionAccessedMembers { get; init; }
 
+	internal static bool HasUnnameableEnumKey(IPathPart part) =>
+		(part is ConditionalAccess access ? access.Part : part) is IndexAccess { Index: EnumIndex { FullyQualifiedEnumValue: null } };
+
 	public bool Equals(IPathPart other)
 	{
 		return other is IndexAccess indexAccess
@@ -111,14 +114,14 @@ public sealed record IndexAccess(string DefaultMemberName, object Index, bool Is
 /// Represents an enum value used as an index in a binding path.
 /// This is distinct from string indices because the generated code should not quote the value.
 /// </summary>
-public sealed record EnumIndex(string FullyQualifiedEnumValue)
+public sealed record EnumIndex(string? FullyQualifiedEnumValue, object ConstantValue)
 {
 	internal string? NotificationValue { get; init; }
 
 	public override string ToString() => FullyQualifiedEnumValue;
 }
 
-public sealed record ConditionalAccess(IPathPart Part) : IPathPart
+public sealed record ConditionalAccess(IPathPart Part, bool UnwrapsNullableValue = false) : IPathPart
 {
 	public string? PropertyName => Part.PropertyName;
 

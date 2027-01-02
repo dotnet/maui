@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using Foundation;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using WebKit;
 
@@ -231,15 +233,19 @@ namespace Microsoft.Maui.Platform
 			if (platformView == webView)
 				platformView.UpdateCanGoBackForward(virtualView);
 
-			// Handle target="_blank" links - when TargetFrame is null, the link is meant to open in a new window
-			if (navigationAction.TargetFrame == null)
+			void Decide()
 			{
 				// If navigation was not cancelled, load the request in the same WebView
 				if (!cancel)
 					LoadPolicyRequest(webView, request);
 
-				// Always cancel the original navigation since we're handling it ourselves
-				decisionHandler(WKNavigationActionPolicy.Cancel);
+					// Always cancel the original navigation since we're handling it ourselves
+					decisionHandler(WKNavigationActionPolicy.Cancel);
+				}
+				else
+				{
+					decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
+				}
 			}
 			else if (!cancel && navigationAction.TargetFrame.MainFrame && webViewHandler is not null)
 			{
@@ -250,8 +256,25 @@ namespace Microsoft.Maui.Platform
 			}
 			else
 			{
-				decisionHandler(cancel ? WKNavigationActionPolicy.Cancel : WKNavigationActionPolicy.Allow);
+				SyncCookiesThenDecide(webViewHandler, requestUrl, Decide);
+				return;
 			}
+
+			Decide();
+		}
+
+		static async void SyncCookiesThenDecide(WebViewHandler handler, string url, Action decide)
+		{
+			try
+			{
+				await handler.SyncPlatformCookiesToVirtualViewAsync(url);
+			}
+			catch (Exception exc)
+			{
+				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning(exc, "Failed to Sync Cookies");
+			}
+
+			decide();
 		}
 
 		internal bool ApproveReplacement(MauiWKWebView webView, NSUrlRequest request, WebNavigationEvent navigationEvent)

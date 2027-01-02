@@ -102,6 +102,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
+import microsoft.maui.R;
+
 public class PlatformInterop {
 
     private static final ThreadLocal<Rect> canvasClipBounds = new ThreadLocal<Rect>() {
@@ -112,33 +114,48 @@ public class PlatformInterop {
     };
 
     public static void requestLayoutIfNeeded(View view) {
-        
-        // If the view isn't currently in the layout process, then we simply request
-        // that layout happen next time around
-        if (!view.isInLayout())	{
+        if (!view.isInLayout() && !isRecyclerViewComputingLayout(view)) {
             view.requestLayout();
             return;
         }
-        
-        /* 
-            Something is requesting layout while the view is already in the middle of a layout pass. This is most 
-            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g. 
+
+        if (view.getTag(R.id.maui_pending_layout_request) != null) {
+            return;
+        }
+
+        /*
+            Something is requesting layout while the view is already in the middle of a layout pass. This is most
+            likely because a layout-affecting property has been data bound to another layout-affecting property, e.g.
             binding the width of a child control to the ActualWidth of its parent.
-            
-            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end 
+
+            If we simply call `requestLayout()` again right now, it will set a flag which will be cleared at the end
             of the current layout pass, and the view will not be arranged with the updated values.
 
-            Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
-            layout pass has finished. Layout will happen again with the updated values.
-        */
+            RecyclerView can also lay out or bind items while scrolling when the view itself is not in a view-tree
+            layout pass, so treat RecyclerView.isComputingLayout() the same way.
 
-        Runnable runnable = () -> { 
-            if (!view.isInLayout())	{
-                view.requestLayout();
+            Instead, we post the layout request to the UI thread's queue, ensuring that it will happen after the current
+            layout pass has finished. Only deferred requests are coalesced; requests made after layout can run
+            immediately. The marker is cleared before replaying so the retry can post again if layout is still in progress.
+        */
+        view.setTag(R.id.maui_pending_layout_request, Boolean.TRUE);
+        if (!view.post(() -> {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            requestLayoutIfNeeded(view);
+        })) {
+            view.setTag(R.id.maui_pending_layout_request, null);
+            Log.w("PlatformInterop", "Unable to post a deferred layout request.");
+        }
+    }
+
+    private static boolean isRecyclerViewComputingLayout(View view) {
+        for (ViewParent parent = view.getParent(); parent instanceof View; parent = parent.getParent()) {
+            if (parent instanceof RecyclerView && ((RecyclerView) parent).isComputingLayout()) {
+                return true;
             }
-        };
-        
-        view.post(runnable);
+        }
+
+        return false;
     }
 
     /**
@@ -1199,6 +1216,65 @@ public class PlatformInterop {
     }
 
     @NonNull
+    public static ColorStateList getSwitchTrackColorStateList(int enabledChecked, int enabledUnchecked, int disabledChecked, int disabledUnchecked)
+    {
+        return new ColorStateList(ColorStates.getSwitchTrackState(), new int[] { disabledChecked, disabledUnchecked, enabledChecked, enabledUnchecked });
+    }
+
+    @NonNull
+    public static ColorStateList selectSwitchTrackTint(@NonNull ColorStateList checkedTint, @NonNull ColorStateList uncheckedTint)
+    {
+        // Flatten successive updates so each endpoint delegates straight to its selector.
+        if (checkedTint instanceof SwitchTrackTint)
+            checkedTint = ((SwitchTrackTint) checkedTint).checkedTint;
+        if (uncheckedTint instanceof SwitchTrackTint)
+            uncheckedTint = ((SwitchTrackTint) uncheckedTint).uncheckedTint;
+        return checkedTint == uncheckedTint ? checkedTint : new SwitchTrackTint(checkedTint, uncheckedTint);
+    }
+
+    private static final class SwitchTrackTint extends ColorStateList {
+        private static final int[] ENABLED_CHECKED = { android.R.attr.state_enabled, android.R.attr.state_checked };
+        private static final int[] ENABLED_UNCHECKED = { android.R.attr.state_enabled };
+        private static final int[] DISABLED_CHECKED = { android.R.attr.state_checked };
+        private final ColorStateList checkedTint;
+        private final ColorStateList uncheckedTint;
+
+        SwitchTrackTint(ColorStateList checkedTint, ColorStateList uncheckedTint) {
+            super(ColorStates.getSwitchTrackState(), new int[] {
+                checkedTint.getColorForState(DISABLED_CHECKED, checkedTint.getDefaultColor()),
+                uncheckedTint.getColorForState(ColorStates.EMPTY, uncheckedTint.getDefaultColor()),
+                checkedTint.getColorForState(ENABLED_CHECKED, checkedTint.getDefaultColor()),
+                uncheckedTint.getColorForState(ENABLED_UNCHECKED, uncheckedTint.getDefaultColor())
+            });
+            this.checkedTint = checkedTint;
+            this.uncheckedTint = uncheckedTint;
+        }
+
+        @Override
+        public int getColorForState(int[] stateSet, int defaultColor) {
+            if (stateSet != null) {
+                for (int state : stateSet) {
+                    if (state == 0)
+                        break;
+                    if (state == android.R.attr.state_checked)
+                        return checkedTint.getColorForState(stateSet, defaultColor);
+                }
+            }
+            return uncheckedTint.getColorForState(stateSet, defaultColor);
+        }
+
+        @Override
+        public ColorStateList withAlpha(int alpha) {
+            return new SwitchTrackTint(checkedTint.withAlpha(alpha), uncheckedTint.withAlpha(alpha));
+        }
+
+        @Override
+        public boolean isOpaque() {
+            return checkedTint.isOpaque() && uncheckedTint.isOpaque();
+        }
+    }
+
+    @NonNull
     public static ColorStateList getButtonColorStateList(int enabled, int disabled, int off, int pressed)
     {
         return new ColorStateList(ColorStates.getButtonState(), new int[] { enabled, disabled, off, pressed });
@@ -1444,7 +1520,7 @@ public class PlatformInterop {
         static final int[] EMPTY = new int[] { };
         static final int[][] DEFAULT = new int[][] { EMPTY };
 
-        private static int[][] editTextState, checkBoxState, switchState, buttonState;
+        private static int[][] editTextState, checkBoxState, switchState, switchTrackState, buttonState;
 
         static int[][] getEditTextState()
         {
@@ -1480,6 +1556,19 @@ public class PlatformInterop {
                 };
             }
             return switchState;
+        }
+
+        static int[][] getSwitchTrackState()
+        {
+            if (switchTrackState == null) {
+                switchTrackState = new int[][] {
+                    new int[] { -android.R.attr.state_enabled, android.R.attr.state_checked },
+                    new int[] { -android.R.attr.state_enabled, -android.R.attr.state_checked },
+                    new int[] { android.R.attr.state_checked },
+                    EMPTY,
+                };
+            }
+            return switchTrackState;
         }
 
         static int[][] getButtonState()

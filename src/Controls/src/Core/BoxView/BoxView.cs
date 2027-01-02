@@ -217,6 +217,24 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		// Color and Fill take the place of the background instead of being drawn over it,
+		// so a translucent Color blends with what is behind the BoxView.
+		Paint? IView.Background
+		{
+			get
+			{
+				if ((Fill is not null || Color is not null) &&
+					!(AppContext.TryGetSwitch("Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering", out var enabled) && enabled))
+					return null;
+				if (!Brush.IsNullOrEmpty(Background))
+					return Background;
+				if (BackgroundColor.IsNotDefault())
+					return new SolidPaint(BackgroundColor);
+
+				return null;
+			}
+		}
+
 		Paint? IStroke.Stroke => null;
 
 		double IStroke.StrokeThickness => 0;

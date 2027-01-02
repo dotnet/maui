@@ -109,17 +109,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
-			using (var indexPath = DetermineIndex(args))
+			// Do not dispose the index path: equal NSIndexPath values (e.g. tagged pointers) can share a
+			// managed wrapper with index paths cached elsewhere, and disposing it would invalidate them.
+			var indexPath = DetermineIndex(args);
+			if (!IsIndexPathValid(indexPath))
 			{
-				if (!IsIndexPathValid(indexPath))
-				{
-					// Specified path wasn't valid, or item wasn't found
-					return;
-				}
-
-				Controller.CollectionView.ScrollToItem(indexPath,
-					args.ScrollToPosition.ToCollectionViewScrollPosition(_layout.ScrollDirection), args.IsAnimated);
+				// Specified path wasn't valid, or item wasn't found
+				return;
 			}
+
+			Controller.CollectionView.ScrollToItem(indexPath,
+				args.ScrollToPosition.ToCollectionViewScrollPosition(_layout.ScrollDirection), args.IsAnimated);
 
 			NSIndexPath DetermineIndex(ScrollToRequestEventArgs args)
 			{

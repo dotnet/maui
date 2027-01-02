@@ -474,7 +474,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 
 			if (_displayedPage != null)
+			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 
 			if (_currentSection != null)
 				((IShellSectionController)_currentSection).RemoveDisplayedPageObserver(this);
@@ -1073,13 +1076,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				return;
 
 			if (_displayedPage != null)
+			{
 				_displayedPage.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 
 			_displayedPage = page;
 
 			if (_displayedPage != null)
 			{
 				_displayedPage.PropertyChanged += OnDisplayedPagePropertyChanged;
+				_displayedPage.ParentChanged += OnDisplayedPageParentChanged;
 				UpdateTabBarHidden();
 				UpdateLargeTitles();
 				UpdateNavBarHidden();
@@ -1087,6 +1094,18 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (IsViewLoaded)
 				UpdateTabSwitchBackground(View, _displayedPage, _tabSwitchBackground);
+		}
+
+		// Don't let a page that moved to another Shell keep this renderer, its Shell and its window alive.
+		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The displayed page ParentChanged subscription is removed in Disconnect, when the displayed page changes and when it moves to another Shell.")]
+		void OnDisplayedPageParentChanged(object sender, EventArgs e)
+		{
+			if (sender is Page page && page == _displayedPage &&
+				ShellPageRendererTracker.HasMovedToAnotherShell(page, _context?.Shell))
+			{
+				page.PropertyChanged -= OnDisplayedPagePropertyChanged;
+				page.ParentChanged -= OnDisplayedPageParentChanged;
+			}
 		}
 
 		[UnconditionalSuppressMessage("Memory", "MEM0003", Justification = "The displayed page PropertyChanged subscription is removed in Disconnect and when the displayed page changes.")]

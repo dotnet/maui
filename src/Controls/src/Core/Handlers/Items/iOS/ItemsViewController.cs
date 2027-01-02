@@ -227,14 +227,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				AutomaticallyAdjustsScrollViewInsets = false;
 			}
-			else
-			{
-				// We set this property to keep iOS from trying to be helpful about insetting all the 
-				// CollectionView content when we're in landscape mode (to avoid the notch)
-				// The SetUseSafeArea Platform Specific is already taking care of this for us 
-				// That said, at some point it's possible folks will want a PS for controlling this behavior
-				CollectionView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
-			}
 
 			RegisterViewTypes();
 
@@ -493,13 +485,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CollectionView.ReloadData();
 			CollectionView.CollectionViewLayout.InvalidateLayout();
 
-			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
+			// UIKit does not reset ContentOffset during ReloadData. Automatic insets move the start below the safe area.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			var startOffset = MauiCollectionView.GetStartContentOffset(CollectionView);
+			if (CollectionView.ContentOffset != startOffset)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
-				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
+				CollectionView.ContentOffset = startOffset;
 			}
 
 			(ItemsView as IView)?.InvalidateMeasure();

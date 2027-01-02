@@ -90,6 +90,7 @@ namespace Microsoft.Maui
 		readonly Dictionary<CancellationToken, Load> _loads = new();
 		Load? _sourceLoad;
 		IDisposable? _sourceResult;
+		readonly object _lock = new();
 
 		public bool IsLoading
 		{

@@ -429,6 +429,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void Page_GetSafeAreaRegionsForEdge_ExplicitDefaultResolvesToNone()
+		{
+			var page = new ContentPage { SafeAreaEdges = SafeAreaEdges.Default };
+			var safeAreaView2 = (ISafeAreaView2)page;
+
+			for (var edge = 0; edge < 4; edge++)
+				Assert.Equal(SafeAreaRegions.None, safeAreaView2.GetSafeAreaRegionsForEdge(edge));
+		}
+
+		[Fact]
 		public void ContentView_GetSafeAreaRegionsForEdge_DefaultsToNoneWhenNoPropertySet()
 		{
 			var contentView = new ContentView(); // ContentView implements ISafeAreaView2

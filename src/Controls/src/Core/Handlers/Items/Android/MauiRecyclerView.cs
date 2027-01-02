@@ -76,6 +76,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		ScrollBarVisibility _defaultHorizontalScrollVisibility = ScrollBarVisibility.Default;
 		ScrollBarVisibility _defaultVerticalScrollVisibility = ScrollBarVisibility.Default;
+		bool _isAggregatedVisible;
+		bool _suppressVisibilityScrollBarWake;
 
 		ItemDecoration _itemDecoration;
 
@@ -244,6 +246,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		/// <inheritdoc />
+		public override void OnVisibilityAggregated(bool isVisible)
+		{
+			// Android redispatches visibility when RecyclerView reattaches children during layout.
+			// A CollectionView that was already visible should not flash its scrollbars again.
+			var previousSuppression = _suppressVisibilityScrollBarWake;
+			_suppressVisibilityScrollBarWake = isVisible && _isAggregatedVisible && ItemsView is CollectionView;
+			_isAggregatedVisible = isVisible;
+
+			try
+			{
+				base.OnVisibilityAggregated(isVisible);
+			}
+			finally
+			{
+				_suppressVisibilityScrollBarWake = previousSuppression;
+			}
+		}
+
+		protected override bool AwakenScrollBars(int startDelay, bool invalidate)
+		{
+			return !_suppressVisibilityScrollBarWake && base.AwakenScrollBars(startDelay, invalidate);
+		}
+
 		void PostTrySetAppBarLiftTargetIfOnScreen()
 		{
 			var runnable = GetOrCreateSetAppBarLiftTargetRunnable();
@@ -288,6 +314,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Stop watching for empty items or scroll adjustments
 				_emptyCollectionObserver.Stop(ItemsViewAdapter);
 				_itemsUpdateScrollObserver.Stop(ItemsViewAdapter);
+				_itemSpacingObserver.Stop(ItemsViewAdapter);
 
 				// Unhook whichever adapter is active
 				SetAdapter(null);
@@ -471,6 +498,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_scrollAnchorObserver.Stop(oldItemViewAdapter);
 
 			ItemsViewAdapter = CreateAdapter();
+			_itemSpacingObserver.Start(ItemsViewAdapter);
 			_accessibilityMetadata?.ObserveAdapter(ItemsViewAdapter);
 			RememberConnectingAdapter();
 
@@ -1072,6 +1100,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return new SpacingItemDecoration(Context, itemsLayout);
 		}
 
+		// Only the spacing along the scrolling direction depends on an item's position; the cross-axis spacing is the same for every item
+		bool HasPositionDependentSpacing() =>
+			_itemDecoration is SpacingItemDecoration spacing
+			&& ((ItemsLayout as ItemsLayout)?.Orientation == ItemsLayoutOrientation.Horizontal ? spacing.HorizontalOffset : spacing.VerticalOffset) != 0;
+
+		// The number of positions in the last row whose edge spacing can change, or 0 when no spacing depends on the position
+		int GetSpacingLastRowSize() => HasPositionDependentSpacing() ? (ItemsLayout is GridItemsLayout grid ? grid.Span : 1) : 0;
+
+		void InvalidateItemSpacing()
+		{
+			// SpacingItemDecoration drops the spacing on the outer edges based on each item's position, but RecyclerView only
+			// recomputes the offsets of items it rebinds or shifts (not the previous last item on an append, for example)
+			if (!IsComputingLayout)
+			{
+				InvalidateItemDecorations();
+			}
+		}
+
 		protected virtual void ReconcileFlowDirectionAndLayout()
 		{
 			if (!(GetLayoutManager() is LinearLayoutManager linearLayoutManager))
@@ -1109,6 +1155,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				GridItemsLayout.HorizontalItemSpacingProperty, GridItemsLayout.VerticalItemSpacingProperty))
 			{
 				UpdateItemSpacing();
+				EmptyViewAdapter.InvalidateHorizontalEmptyViews(this);
 			}
 		}
 
@@ -1906,18 +1953,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
-				var source = ItemsViewAdapter.ItemsSource;
-				int itemCount = source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
+				// The adapter observer runs before the carousel's collection callback, which
+				// centers the last item itself. Don't start a competing animated scroll.
+				if (itemsInserted && ItemsView is CarouselView { Loop: true } && ItemsViewAdapter.ItemsSource is ObservableItemsSource)
+					return;
 
-				if (source is ObservableGroupedSource groupedSource)
-				{
-					itemCount = 0;
-					for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
-					{
-						var group = groupedSource.GetGroupItemsViewSource(groupIndex);
-						itemCount += group.Count - (group.HasHeader ? 1 : 0) - (group.HasFooter ? 1 : 0);
-					}
-				}
+				var itemCount = GetDataItemCount();
 
 				if (itemCount > 0)
 				{
@@ -1933,13 +1974,57 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
 				&& itemsInserted && ItemsView is not CarouselView)
 			{
-				if (GetLayoutManager().ItemCount > 0)
+				if (HasDataItems())
 				{
 					ScrollTo(new ScrollToRequestEventArgs(0, -1,
 						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
 				}
 			}
 		}
+
+		bool HasDataItems()
+		{
+			var source = ItemsViewAdapter.ItemsSource;
+			if (source is ObservableGroupedSource groupedSource)
+			{
+				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+				{
+					if (HasDataItems(groupedSource.GetGroupItemsViewSource(groupIndex)))
+						return true;
+				}
+
+				return false;
+			}
+
+			return HasDataItems(source);
+		}
+
+		static bool HasDataItems(IItemsViewSource source) => source switch
+		{
+			ObservableItemsSource observable => observable.HasItems(),
+			UngroupedItemsSource ungrouped => ungrouped.HasItems(),
+			_ => GetDataItemCount(source) > 0
+		};
+
+		int GetDataItemCount()
+		{
+			var source = ItemsViewAdapter.ItemsSource;
+			if (source is ObservableGroupedSource groupedSource)
+			{
+				var itemCount = 0;
+				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+				{
+					itemCount += GetDataItemCount(groupedSource.GetGroupItemsViewSource(groupIndex));
+				}
+
+				return itemCount;
+			}
+
+			return GetDataItemCount(source);
+		}
+
+		static int GetDataItemCount(IItemsViewSource source) =>
+			source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
 
 		GridLayoutManager CreateGridLayout(GridItemsLayout gridItemsLayout)
 		{

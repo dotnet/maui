@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using Android.Views;
 using Android.Webkit;
+using AndroidX.WebKit;
+using Microsoft.Extensions.Logging;
 using static Android.Views.ViewGroup;
 using AWebView = Android.Webkit.WebView;
 
@@ -13,7 +16,7 @@ namespace Microsoft.Maui.Handlers
 		internal const string AssetBaseUrl = "file:///android_asset/";
 
 		bool _firstRun = true;
-		readonly HashSet<string> _loadedCookies = new HashSet<string>();
+		WebViewCookieReconciler? _cookieReconciler;
 
 		internal int SourceVersion { get; private set; }
 		internal int NavigationVersion { get; private set; }
@@ -47,6 +50,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				LayoutParameters = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent)
 			};
+			platformView.ReapplyAppCompatNightMode();
 
 			platformView.Settings.JavaScriptEnabled = true;
 			platformView.Settings.DomStorageEnabled = true;
@@ -245,6 +249,9 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		protected internal bool NavigatingCanceled(string? url)
+			=> NavigatingCanceled(url, isSourceLoad: false);
+
+		internal bool NavigatingCanceled(string? url, bool isSourceLoad, bool checkLegacyCookieHeader = false)
 		{
 			IElementHandler handler = this;
 			if (handler.VirtualView is not IWebView virtualView || string.IsNullOrWhiteSpace(url))
@@ -304,9 +311,7 @@ namespace Microsoft.Maui.Handlers
 			platformView?.UpdateSource(webView, webViewDelegate);
 		}
 
-		internal void SyncPlatformCookiesToVirtualView(string url)
-		{
-			var myCookieJar = VirtualView.Cookies;
+		internal void SyncPlatformCookiesToVirtualView(string url) => SyncPlatformCookies(url);
 
 			if (myCookieJar == null)
 				return;
@@ -342,20 +347,9 @@ namespace Microsoft.Maui.Handlers
 			if (uri == null)
 				return;
 
-			var myCookieJar = VirtualView.Cookies;
+			var myCookieJar = VirtualView?.Cookies;
 
 			if (myCookieJar == null)
-				return;
-
-			InitialCookiePreloadIfNecessary(url);
-			var cookies = myCookieJar.GetCookies(uri);
-
-			if (cookies == null)
-				return;
-
-			var retrieveCurrentWebCookies = GetCookiesFromPlatformStore(url);
-
-			if (retrieveCurrentWebCookies == null)
 				return;
 
 			var cookieManager = CookieManager.Instance;
@@ -364,7 +358,11 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			cookieManager.SetAcceptCookie(true);
-			for (var i = 0; i < cookies.Count; i++)
+			var store = new AndroidCookieStore(this, cookieManager, uri.Scheme == Uri.UriSchemeHttps);
+			List<Cookie>? nativeCookies = null;
+			bool completeSnapshot = true;
+			if (WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo) &&
+				CookieManagerCompat.GetCookieInfo(cookieManager, uri.AbsoluteUri) is { } headers)
 			{
 				var cookie = cookies[i];
 				var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
@@ -404,37 +402,80 @@ namespace Microsoft.Maui.Handlers
 
 				if (existingCookies != null)
 				{
-					foreach (Cookie cookie in existingCookies)
+					if (WebViewCookieHeader.Parse(uri, header) is { } cookie)
 					{
-						if (cookies[cookie.Name] == null)
-							myCookieJar.Add(cookie);
+						nativeCookies.Add(cookie);
+						continue;
 					}
+					completeSnapshot = false;
+					store.LogRejectedCookie();
 				}
 			}
+
+			// Before a native navigation, reseed only names absent from the legacy header.
+			// A present name cannot identify the cookie's scope or be used for readback.
+			string? legacyCookieHeader = nativeCookies is null && checkLegacyCookieHeader
+				? cookieManager.GetCookie(uri.AbsoluteUri) ?? string.Empty
+				: null;
+			(_cookieReconciler ??= new()).Sync(myCookieJar, uri, nativeCookies, store, completeSnapshot, isSourceLoad, legacyCookieHeader);
 		}
 
-		static CookieCollection? GetCookiesFromPlatformStore(string url)
+		readonly struct AndroidCookieStore(WebViewHandler handler, CookieManager manager, bool isHttps) : WebViewCookieReconciler.IStore
 		{
-			CookieContainer existingCookies = new CookieContainer();
-			var cookieManager = CookieManager.Instance;
+			public void Write(Cookie cookie) => Set(cookie, delete: false);
 
-			if (cookieManager == null)
-				return null;
+			public string GetNativeDomain(CookieContainer container, Uri? uri, Cookie cookie) =>
+				WebViewCookieHeader.GetNativeDomain(container, uri, cookie);
 
-			var currentCookies = cookieManager.GetCookie(url);
-
-			var uri = CreateUriForCookies(url);
-
-			if (uri == null)
-				return null;
-
-			if (currentCookies != null)
+			public bool TryDelete(Cookie cookie)
 			{
-				foreach (var cookie in currentCookies.Split(';'))
-					existingCookies.SetCookies(uri, cookie);
+				Set(cookie, delete: true);
+				if (!WebViewFeature.IsFeatureSupported(WebViewFeature.GetCookieInfo))
+					return true;
+
+				var uri = new UriBuilder(Uri.UriSchemeHttps, cookie.Domain.TrimStart('.')) { Path = cookie.Path }.Uri;
+				if (CookieManagerCompat.GetCookieInfo(manager, uri.AbsoluteUri) is not { } headers)
+					return false;
+
+				foreach (var header in headers)
+				{
+					// A rejected record can only prevent confirmation if it might be the target.
+					var pair = header.AsSpan();
+					int separator = pair.IndexOf(';');
+					if (separator >= 0)
+						pair = pair[..separator];
+					int equals = pair.IndexOf('=');
+					if (equals < 0 || !pair[..equals].Trim().SequenceEqual(cookie.Name.AsSpan()))
+						continue;
+
+					if (WebViewCookieHeader.Parse(uri, header) is not { } remaining ||
+						WebViewCookieReconciler.Matches(remaining, cookie, StringComparison.Ordinal))
+						return false;
+				}
+				return true;
 			}
 
-			return existingCookies.GetCookies(uri);
+			void Set(Cookie cookie, bool delete)
+			{
+				// A non-Secure replacement may still be overwriting a Secure cookie.
+				var url = new UriBuilder(delete || cookie.Secure || isHttps ? Uri.UriSchemeHttps : Uri.UriSchemeHttp, cookie.Domain.TrimStart('.')).Uri.AbsoluteUri;
+				var attributes = $"; Path={cookie.Path}";
+				if (cookie.Domain.Length > 0 && cookie.Domain[0] == '.')
+					attributes += $"; Domain={cookie.Domain}";
+				if (cookie.Secure)
+					attributes += "; Secure";
+				if (cookie.HttpOnly)
+					attributes += "; HttpOnly";
+				if (delete)
+					attributes += "; Max-Age=0";
+				else if (cookie.Expires != DateTime.MinValue)
+					attributes += "; Expires=" + cookie.Expires.ToUniversalTime().ToString("R", CultureInfo.InvariantCulture);
+
+				manager.SetCookie(url, $"{cookie.Name}={(delete ? string.Empty : cookie.Value)}{attributes}");
+			}
+
+			public void LogRejectedCookie() =>
+				handler.MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("A WebView cookie could not be imported into the managed cookie container.");
 		}
 
 		internal static Uri? CreateUriForCookies(string? url)

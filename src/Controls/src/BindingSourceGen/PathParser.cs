@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -699,7 +700,7 @@ public class PathParser
 		TrackUnsafeMember(symbol, part, memberBinding.Name);
 		part = new ConditionalAccess(part);
 
-		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+		return Result<List<IPathPart>>.Success(new List<IPathPart>([new ConditionalAccess(part)]));
 	}
 
 	private bool IsGloballyImportedExtension(ISymbol? member, ExpressionSyntax expression)
@@ -867,6 +868,17 @@ public class PathParser
 		TrackUnsafeMember(elementAccessSymbol, part, node);
 
 		return Result<List<IPathPart>>.Success(new List<IPathPart>([part]));
+
+		static bool IsWithinFileLocalType(ITypeSymbol type)
+		{
+			for (var current = type as INamedTypeSymbol; current is not null; current = current.ContainingType)
+			{
+				if (current.IsFileLocal || current.TypeArguments.Any(IsWithinFileLocalType))
+					return true;
+			}
+
+			return false;
+		}
 	}
 
 	string? GetIndexerCallerArguments(SyntaxNode node)

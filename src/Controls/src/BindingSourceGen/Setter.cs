@@ -73,8 +73,10 @@ public sealed record Setter(
 				// the current `is T` expression makes sure that the value is not null
 				// so if a conditional access to a member/indexer follows, we can skip the next null check
 				skipNextConditionalAccess = true;
+				continue;
 			}
-			else if (part is ConditionalAccess { Part: var innerPart })
+
+			if (part is ConditionalAccess { Part: var innerPart })
 			{
 				if (!skipConditionalAccess)
 				{
@@ -153,6 +155,19 @@ public sealed record Setter(
 			AttachedPropertyAccess { PropertyType.IsValueType: true } => true,
 			_ => false,
 		};
+
+		// Crossing into a reference updates that object, not the struct that contains the reference.
+		static bool MutatesReceiver(IReadOnlyList<IPathPart> parts, int start)
+		{
+			for (int i = start; i < parts.Count - 1; i++)
+			{
+				var part = parts[i] is ConditionalAccess access ? access.Part : parts[i];
+				if (part is not (MemberAccess { IsValueType: true } or IndexAccess { IsValueType: true }))
+					return false;
+			}
+
+			return true;
+		}
 	}
 
 	public static string BuildAssignmentStatement(string accessAccumulator, IPathPart? lastPart, string assignedValueExpression = "value") =>

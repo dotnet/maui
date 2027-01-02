@@ -973,12 +973,7 @@ namespace Microsoft.Maui.Controls.Handlers
             _appearanceTracker?.Dispose();
             _appearanceTracker = null;
 
-            // Unregister page change callback
-            if (_pageChangeCallback is not null && _viewPager is not null)
-            {
-                _viewPager.UnregisterOnPageChangeCallback(_pageChangeCallback);
-                _pageChangeCallback = null;
-            }
+            RemovePageChangeCallback();
 
             if (!_preserveFragmentResources)
             {
@@ -1007,6 +1002,16 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             base.DisconnectHandler(platformView);
+        }
+
+        internal void RemovePageChangeCallback()
+        {
+            if (_pageChangeCallback is { } callback)
+            {
+                callback.StopWatchingDraws();
+                _viewPager?.UnregisterOnPageChangeCallback(callback);
+                _pageChangeCallback = null;
+            }
         }
 
         #region IAppearanceObserver
@@ -1380,9 +1385,10 @@ namespace Microsoft.Maui.Controls.Handlers
     /// ViewPager2 page change callback for ShellItem's section ViewPager2.
     /// Notifies the handler when VP2 settles on a section page.
     /// </summary>
-    internal class ShellItemPageChangeCallback : ViewPager2.OnPageChangeCallback
+    internal class ShellItemPageChangeCallback : ViewPager2.OnPageChangeCallback, ViewTreeObserver.IOnPreDrawListener
     {
         readonly ShellItemHandler _handler;
+        ViewTreeObserver? _drawObserver;
 
         public ShellItemPageChangeCallback(ShellItemHandler handler)
         {
@@ -1393,6 +1399,55 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             base.OnPageSelected(position);
             _handler.OnPageSelected(position);
+        }
+
+        public override void OnPageScrolled(int position, float positionOffset, int positionOffsetPixels)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                _handler.RefreshInsetsForVisibleSections(position, positionOffsetPixels > 0);
+            }
+        }
+
+        public override void OnPageScrollStateChanged(int state)
+        {
+            if (state != ViewPager2.ScrollStateSettling)
+            {
+                StopWatchingDraws();
+            }
+            else if (OperatingSystem.IsAndroidVersionAtLeast(30) && _drawObserver is null &&
+                _handler._viewPager is { IsAttachedToWindow: true } pager &&
+                pager.ViewTreeObserver is { IsAlive: true } observer)
+            {
+                // A long smooth scroll can jump by layout alone while the attached range stays unchanged.
+                observer.AddOnPreDrawListener(this);
+                _drawObserver = observer;
+            }
+        }
+
+        internal void StopWatchingDraws()
+        {
+            if (_drawObserver is { IsAlive: true } observer)
+            {
+                observer.RemoveOnPreDrawListener(this);
+            }
+
+            _drawObserver = null;
+        }
+
+        public bool OnPreDraw()
+        {
+            if (_drawObserver is null || _handler._viewPager is not { IsAttachedToWindow: true } pager ||
+                pager.GetChildAt(0) is not RecyclerView recycler ||
+                recycler.GetLayoutManager() is not LinearLayoutManager layout)
+            {
+                return true;
+            }
+
+            var first = layout.FindFirstVisibleItemPosition();
+            var applied = _handler.RefreshInsetsForVisibleSections(first, first != layout.FindLastVisibleItemPosition());
+            // Let any padding changes take effect in layout before drawing this frame.
+            return !applied || !pager.IsLayoutRequested;
         }
     }
 

@@ -6,6 +6,10 @@ using Microsoft.Maui.Graphics.Text;
 
 namespace Microsoft.Maui.Graphics
 {
+	internal interface INativeAffineTransformCanvas
+	{
+	}
+
 	/// <summary>
 	/// A canvas implementation that applies scaling to drawing operations before delegating to a wrapped canvas.
 	/// </summary>
@@ -285,9 +289,12 @@ namespace Microsoft.Maui.Graphics
 
 		public void ConcatenateTransform(Matrix3x2 transform)
 		{
-			transform.DeconstructScales(out _, out var sx, out var sy);
-			_scaleX *= sx;
-			_scaleY *= sy;
+			if (!_appliesAffineTransformNatively)
+			{
+				transform.DeconstructScales(out _, out var sx, out var sy);
+				_scaleX *= sx;
+				_scaleY *= sy;
+			}
 			_canvas.ConcatenateTransform(transform);
 #if ANDROID
 			if (_canvas is Platform.PlatformCanvas platformCanvas)

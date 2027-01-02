@@ -31,7 +31,10 @@ namespace Microsoft.Maui.Layouts
 				measureWithoutMargins.Height + margin.VerticalThickness);
 		}
 
-		public static Rect ComputeFrame(this IView view, Rect bounds)
+		public static Rect ComputeFrame(this IView view, Rect bounds) =>
+			view.ComputeFrame(bounds, view.DesiredSize);
+
+		internal static Rect ComputeFrame(this IView view, Rect bounds, Size desiredSize)
 		{
 			// Read each property only once; on some platforms/SDKs each property access is a non-trivial lookup
 			Thickness margin = view.Margin;

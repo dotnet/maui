@@ -224,7 +224,8 @@ namespace Microsoft.Maui.Controls
 				string paramConstraint = null;
 				bool optionalFromConstraint = false;
 				var cIdx = inner.IndexOf(":", StringComparison.Ordinal);
-				if (cIdx >= 0)
+				var defaultIdx = inner.IndexOf("=", StringComparison.Ordinal);
+				if (cIdx >= 0 && (defaultIdx < 0 || cIdx < defaultIdx))
 				{
 					var constraintAndRest = inner.Substring(cIdx + 1);
 					inner = inner.Substring(0, cIdx);

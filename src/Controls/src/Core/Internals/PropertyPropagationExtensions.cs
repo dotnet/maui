@@ -119,21 +119,34 @@ namespace Microsoft.Maui.Controls.Internals
 			if (controller == null)
 				return;
 
-			var sourceController = source as IFlowDirectionController;
-			if (sourceController == null)
-				return;
-
-			if (controller.EffectiveFlowDirection.IsImplicit())
+			var previousDirection = controller.EffectiveFlowDirection;
+			if (source is IFlowDirectionController sourceController)
 			{
-				var flowDirection = sourceController.EffectiveFlowDirection.ToFlowDirection();
-
-				if (flowDirection != controller.EffectiveFlowDirection.ToFlowDirection())
+				if (previousDirection.IsImplicit())
 				{
-					controller.EffectiveFlowDirection = flowDirection.ToEffectiveFlowDirection();
+					var flowDirection = sourceController.EffectiveFlowDirection.ToFlowDirection();
+
+					if (flowDirection != previousDirection.ToFlowDirection())
+					{
+						controller.EffectiveFlowDirection = flowDirection.ToEffectiveFlowDirection();
+					}
 				}
+
+				controller.EffectiveFlowDirection = controller.EffectiveFlowDirection;
 			}
 
-			controller.EffectiveFlowDirection = controller.EffectiveFlowDirection;
+#if IOS || MACCATALYST
+			// An explicit ancestor can be removed without changing the effective direction.
+			if ((target is ProgressBar
+#if MACCATALYST
+				or DatePicker or TimePicker
+#endif
+				) && target is VisualElement { FlowDirection: FlowDirection.MatchParent } view &&
+				previousDirection == controller.EffectiveFlowDirection)
+			{
+				view.Handler?.UpdateValue(nameof(VisualElement.FlowDirection));
+			}
+#endif
 		}
 
 		internal static void SetFlowDirectionFromParent(Element child)

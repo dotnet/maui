@@ -41,4 +41,19 @@ internal static partial class WebViewHelper
 
 		return result;
 	}
+
+	/// <summary>
+	/// Wraps a script in a block statement so that top-level <c>let</c>, <c>const</c> and
+	/// <c>class</c> declarations are scoped to a single evaluation, as they are when the
+	/// script runs through eval() on the other platforms. The block keeps the script's
+	/// completion value, and the line breaks keep a trailing <c>//</c> comment from
+	/// swallowing the closing brace.
+	/// </summary>
+	internal static string? WrapInBlockScope(string? js)
+	{
+		if (js == null)
+			return null;
+
+		return "{\n" + js + "\n}";
+	}
 }

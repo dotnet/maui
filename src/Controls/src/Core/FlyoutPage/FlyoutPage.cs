@@ -369,7 +369,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (Handler is not null)
 			{
-				DeviceDisplay.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
+				_displayInfoProxy.Subscribe(DeviceDisplay.Current, _displayInfoChanged);
 			}
 		}
 

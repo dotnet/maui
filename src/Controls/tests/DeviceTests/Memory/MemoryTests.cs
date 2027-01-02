@@ -494,6 +494,78 @@ public class MemoryTests : ControlsHandlerTestBase
 	}
 #endif
 
+	[Fact]
+	public async Task CachedEmptyItemsDoNotRetainShellSection()
+	{
+		var (section, items) = await InvokeOnMainThreadAsync(CreateShellSectionWithCachedItems);
+
+		await AssertionExtensions.WaitForGC(section);
+		GC.KeepAlive(items);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Section, IList<ShellContent> Items) CreateShellSectionWithCachedItems()
+	{
+		var section = new ShellSection();
+		var items = section.Items;
+		items.Clear();
+		Assert.Empty(items);
+		return (new WeakReference(section), items);
+	}
+
+	[Fact]
+	public async Task CachedEmptyTabItemsDoNotRetainTabOrTabBar()
+	{
+		var (tab, tabBar, items) = await InvokeOnMainThreadAsync(CreateDeclaredTabWithCachedItems);
+
+		await AssertionExtensions.WaitForGC(tab, tabBar);
+		GC.KeepAlive(items);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Tab, WeakReference TabBar, IList<ShellContent> Items) CreateDeclaredTabWithCachedItems()
+	{
+		var tab = new Tab();
+		var items = tab.Items;
+		items.Add(new ShellContent());
+		var tabBar = new TabBar { Items = { tab } };
+		var visibleTabs = ((IShellItemController)tabBar).GetItems();
+		Assert.Same(tab, Assert.Single(visibleTabs));
+
+		items.Clear();
+		Assert.Empty(items);
+		Assert.Empty(visibleTabs);
+		Assert.Same(tab, Assert.Single(tabBar.Items));
+		return (new WeakReference(tab), new WeakReference(tabBar), items);
+	}
+
+	[Fact]
+	public async Task ShellSectionTracksVisibleItemsAfterClearAndCollection()
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var section = new ShellSection();
+			var items = section.Items;
+			items.Clear();
+			await AssertionExtensions.Collect();
+
+			var content = new ShellContent { IsVisible = false };
+			items.Add(content);
+			Assert.Same(section, content.Parent);
+			Assert.Null(section.CurrentItem);
+
+			content.IsVisible = true;
+			Assert.Same(content, section.CurrentItem);
+
+			content.IsVisible = false;
+			Assert.Null(section.CurrentItem);
+
+			items.Remove(content);
+			Assert.Null(content.Parent);
+			GC.KeepAlive(section);
+		});
+	}
+
 	[Theory("Polygon and Polyline Points Replacement Does Not Leak Handler")]
 	[InlineData(typeof(Polygon))]
 	[InlineData(typeof(Polyline))]
@@ -1070,6 +1142,48 @@ public class MemoryTests : ControlsHandlerTestBase
 		return references;
 	}
 
+#if IOS || MACCATALYST
+	// Only the iOS window stub destroys the window when the test ends.
+	[Fact("Destroyed Window With Initialized Overlay Does Not Leak")]
+	public async Task DestroyedWindowWithInitializedOverlayDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = await CreateWindowWithInitializedOverlayReferencesAsync();
+
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<List<WeakReference>> CreateWindowWithInitializedOverlayReferencesAsync()
+	{
+		var references = new List<WeakReference>();
+
+		var page = new ContentPage();
+		var window = new Window(page);
+		await CreateHandlerAndAddToWindow(window, async () =>
+		{
+			await OnLoadedAsync(page);
+
+			// WindowHandler initializes the overlay as it maps content, the stub doesn't (a no-op with diagnostics disabled).
+			window.VisualDiagnosticsOverlay.Initialize();
+			references.Add(new(window));
+			references.Add(new(window.Handler));
+			references.Add(new(window.VisualDiagnosticsOverlay));
+
+			if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
+			{
+				app.SetWindow(null);
+			}
+		});
+
+		Assert.True(window.IsDestroyed);
+		Assert.False(window.VisualDiagnosticsOverlay.IsPlatformViewInitialized);
+
+		return references;
+	}
+#endif
+
 	[Fact("VisualDiagnosticsOverlay Does Not Leak"
 #if IOS || MACCATALYST
 		, Skip = "Fails with 'MauiContext should have been set on parent.'"
@@ -1167,6 +1281,97 @@ public class MemoryTests : ControlsHandlerTestBase
 	{
 		await AssertionExtensions.WaitForGC(new WeakReference(new object()));
 	}
+
+#if IOS || MACCATALYST
+	// https://github.com/dotnet/maui/issues/34461
+	[Fact("CollectionView Header Bound To Its Page Does Not Leak")]
+	public async Task CollectionViewHeaderBoundToItsPageDoesNotLeak()
+	{
+		SetupBuilder();
+
+		WeakReference pageReference = null;
+		var navPage = new NavigationPage(new ContentPage { Title = "Page 1" });
+
+		await CreateHandlerAndAddToWindow(new Window(navPage), async () =>
+		{
+			var page = new ContentPage
+			{
+				Content = new CollectionView
+				{
+					Header = new Label { Text = "Header" },
+					ItemsSource = new[] { "One", "Two", "Three" },
+				}
+			};
+			// The header inherits the page as its BindingContext, like a XAML page with BindingContext = this
+			page.BindingContext = page;
+			pageReference = new WeakReference(page);
+
+			await navPage.Navigation.PushAsync(page);
+			await navPage.Navigation.PopAsync();
+		});
+
+		await AssertionExtensions.WaitForGC(pageReference);
+	}
+#endif
+
+#if IOS || MACCATALYST
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CollectionView2ReorderingDoesNotLeakAfterNavigationPop(bool canReorderItems)
+	{
+		SetupBuilder();
+
+		var navPage = new NavigationPage(new ContentPage { Title = "Root" });
+		await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(navPage), async _ =>
+		{
+			var references = new List<WeakReference>();
+			for (var visit = 0; visit < 5; visit++)
+			{
+				references.AddRange(await PushReorderableCollectionView(navPage, canReorderItems));
+				await Task.Delay(700);
+				await navPage.Navigation.PopAsync(animated: true);
+				await Task.Delay(700);
+			}
+
+			await AssertionExtensions.WaitForGC(references.ToArray());
+		}, timeOut: TimeSpan.FromSeconds(60));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference[]> PushReorderableCollectionView(NavigationPage navPage, bool canReorderItems)
+	{
+		var collectionView = new CollectionView
+		{
+			CanReorderItems = canReorderItems,
+			ItemsSource = new ObservableCollection<string> { "One", "Two", "Three" },
+			ItemTemplate = new DataTemplate(static () =>
+			{
+				var label = new Label { HeightRequest = 40 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			})
+		};
+		var page = new ContentPage { Content = collectionView };
+		await navPage.Navigation.PushAsync(page, animated: true);
+		await OnLoadedAsync(collectionView, TimeSpan.FromSeconds(10));
+		await Task.Delay(300);
+
+		var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+		var controller = Assert.IsType<ReorderableItemsViewController2<ReorderableItemsView>>(handler.Controller);
+		var nativeView = controller.CollectionView;
+		Assert.NotNull(nativeView.CollectionViewLayout);
+		Assert.NotNull(nativeView.Delegate);
+
+		return
+		[
+			new(controller),
+			new(nativeView),
+			new(nativeView.CollectionViewLayout),
+			new(nativeView.Delegate)
+		];
+	}
+#endif
 }
 
 sealed class AnimationPage : ContentPage

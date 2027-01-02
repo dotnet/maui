@@ -286,6 +286,23 @@ namespace Microsoft.Maui.Graphics.Platform
 			return true;
 		}
 
+		internal static DashPathEffect CreateDashEffect(float[] pattern, float offset, float scale)
+		{
+			// Android requires complete dash/gap pairs. Repeat odd sequences to preserve alternation.
+			bool repeat = pattern.Length % 2 != 0;
+			if (scale == 1 && !repeat)
+				return new DashPathEffect(pattern, offset);
+
+			var intervals = new float[repeat ? pattern.Length * 2 : pattern.Length];
+			for (int i = 0; i < pattern.Length; i++)
+				intervals[i] = pattern[i] * scale;
+
+			if (repeat)
+				System.Array.Copy(intervals, 0, intervals, pattern.Length, pattern.Length);
+
+			return new DashPathEffect(intervals, offset * scale);
+		}
+
 		public bool AntiAlias
 		{
 			set => StrokePaint.AntiAlias = value;

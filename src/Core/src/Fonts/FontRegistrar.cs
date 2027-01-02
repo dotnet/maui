@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -66,7 +67,11 @@ namespace Microsoft.Maui
 				}
 				else if (_nativeFonts.TryGetValue(font, out var foundNativeFont))
 				{
+#if WINDOWS
+					return _fontLookupCache[font] = LoadNativeAppFont(font, foundNativeFont.Filename, foundNativeFont.Alias);
+#else
 					return LoadNativeAppFont(font, foundNativeFont.Filename, foundNativeFont.Alias);
+#endif
 				}
 			}
 			catch (Exception ex)

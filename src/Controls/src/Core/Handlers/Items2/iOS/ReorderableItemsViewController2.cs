@@ -227,6 +227,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
+		static UILongPressGestureRecognizer CreateLongPressGestureRecognizer(ReorderableItemsViewController2<TItemsView> controller)
+		{
+			var weakController = new WeakReference<ReorderableItemsViewController2<TItemsView>>(controller);
+			return new UILongPressGestureRecognizer(gesture =>
+			{
+				if (weakController.TryGetTarget(out var target))
+				{
+					target.HandleLongPress(gesture);
+				}
+			});
+		}
+
 		public void UpdateCanReorderItems()
 		{
 			if (ItemsView.CanReorderItems)

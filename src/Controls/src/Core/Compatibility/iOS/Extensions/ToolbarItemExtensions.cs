@@ -75,7 +75,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 		{
 			var weakItem = new WeakReference<ToolbarItem>(item);
 
-			var action = UIAction.Create(item.Text, null, null, _ =>
+			var action = UIAction.Create(item.Text ?? string.Empty, null, null, _ =>
 			{
 				if (weakItem.TryGetTarget(out var targetItem))
 				{
@@ -371,7 +371,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			{
 				if (_nativeItem.TryGetTarget(out var nativeItem))
 				{
-					nativeItem.Title = item.Text;
+					nativeItem.Title = item.Text ?? string.Empty;
 				}
 			}
 		}

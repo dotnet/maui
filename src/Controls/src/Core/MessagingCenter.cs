@@ -36,8 +36,6 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		delegate bool Filter(object sender);
-
 		class MaybeWeakReference
 		{
 			WeakReference DelegateWeakReference { get; }
@@ -64,21 +62,22 @@ namespace Microsoft.Maui.Controls
 			public bool IsAlive => _isStrongReference || DelegateWeakReference.IsAlive;
 		}
 
-		class Subscription : Tuple<WeakReference, MaybeWeakReference, MethodInfo, Filter>
+		class Subscription : Tuple<WeakReference, MaybeWeakReference, MethodInfo, WeakReference>
 		{
-			public Subscription(object subscriber, object delegateSource, MethodInfo methodInfo, Filter filter)
-				: base(new WeakReference(subscriber), new MaybeWeakReference(subscriber, delegateSource), methodInfo, filter)
+			public Subscription(object subscriber, object delegateSource, MethodInfo methodInfo, object source)
+				: base(new WeakReference(subscriber), new MaybeWeakReference(subscriber, delegateSource), methodInfo, source == null ? null : new WeakReference(source))
 			{
 			}
 
 			public WeakReference Subscriber => Item1;
 			MaybeWeakReference DelegateSource => Item2;
 			MethodInfo MethodInfo => Item3;
-			Filter Filter => Item4;
+			WeakReference Source => Item4;
 
 			public void InvokeCallback(object sender, object args)
 			{
-				if (!Filter(sender))
+				// A collected source must never turn into an unfiltered subscription.
+				if (Source != null && !ReferenceEquals(Source.Target, sender))
 				{
 					return;
 				}
@@ -101,7 +100,7 @@ namespace Microsoft.Maui.Controls
 
 			public bool CanBeRemoved()
 			{
-				return !Subscriber.IsAlive || !DelegateSource.IsAlive;
+				return !Subscriber.IsAlive || !DelegateSource.IsAlive || (Source != null && !Source.IsAlive);
 			}
 		}
 
@@ -166,13 +165,7 @@ namespace Microsoft.Maui.Controls
 
 			var target = callback.Target;
 
-			Filter filter = sender =>
-			{
-				var send = (TSender)sender;
-				return (source == null || send == source);
-			};
-
-			InnerSubscribe(subscriber, message, typeof(TSender), typeof(TArgs), target, callback.GetMethodInfo(), filter);
+			InnerSubscribe(subscriber, message, typeof(TSender), typeof(TArgs), target, callback.GetMethodInfo(), source);
 		}
 
 		public static void Subscribe<TSender>(object subscriber, string message, Action<TSender> callback, TSender source = null) where TSender : class
@@ -189,13 +182,7 @@ namespace Microsoft.Maui.Controls
 
 			var target = callback.Target;
 
-			Filter filter = sender =>
-			{
-				var send = (TSender)sender;
-				return (source == null || send == source);
-			};
-
-			InnerSubscribe(subscriber, message, typeof(TSender), null, target, callback.GetMethodInfo(), filter);
+			InnerSubscribe(subscriber, message, typeof(TSender), null, target, callback.GetMethodInfo(), source);
 		}
 
 		public static void Unsubscribe<TSender, TArgs>(object subscriber, string message) where TSender : class
@@ -244,7 +231,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void InnerSubscribe(object subscriber, string message, Type senderType, Type argType, object target, MethodInfo methodInfo, Filter filter)
+		void InnerSubscribe(object subscriber, string message, Type senderType, Type argType, object target, MethodInfo methodInfo, object source)
 		{
 			if (message == null)
 				throw new ArgumentNullException(nameof(message));

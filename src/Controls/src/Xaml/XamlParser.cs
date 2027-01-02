@@ -258,6 +258,10 @@ namespace Microsoft.Maui.Controls.Xaml
 					value = TypeArgumentsParser.ParseExpression((string)value, (IXmlNamespaceResolver)reader, (IXmlLineInfo)reader);
 
 				var propertyNode = GetValueNode(value, reader);
+#if __SOURCEGEN__
+				if (propertyNode is ValueNode valueNode)
+					valueNode.AttributeNameLength = reader.Name.Length;
+#endif
 				attributes.Add(new KeyValuePair<XmlName, INode>(propertyName, propertyNode));
 			}
 			reader.MoveToElement();
@@ -475,7 +479,7 @@ namespace Microsoft.Maui.Controls.Xaml
 
 					foreach (XmlnsPrefixAttribute attribute in assembly.GetCustomAttributes(typeof(XmlnsPrefixAttribute), false))
 					{
-						xmlnsPrefixes.Add(attribute);
+						xmlnsPrefixes.Add((assembly, attribute));
 					}
 				}
 				catch (Exception ex)

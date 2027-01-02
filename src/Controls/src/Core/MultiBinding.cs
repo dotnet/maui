@@ -39,7 +39,8 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>
-		/// Gets or sets the culture in which to evaluate the <see cref="Converter"/>.
+		/// Gets or sets the culture used by the converter. When there is no converter,
+		/// an explicitly set culture is used by <see cref="BindingBase.StringFormat"/>.
 		/// </summary>
 		[TypeConverter(typeof(CultureInfoConverter))]
 		public CultureInfo ConverterCulture
@@ -51,6 +52,8 @@ namespace Microsoft.Maui.Controls
 				_converterCulture = value;
 			}
 		}
+
+		internal override CultureInfo StringFormatCulture => _converter is null ? _converterCulture : null;
 
 		/// <summary>
 		/// Gets or sets an optional parameter to pass to the <see cref="Converter"/>.
@@ -108,6 +111,12 @@ namespace Microsoft.Maui.Controls
 
 		internal static readonly object DoNothing = new object(); // this object instance must be the same as Binding.DoNothing
 
+		internal SetterSpecificity BindingSpecificity => _specificity;
+
+		void SetTargetValue(BindableObject target, object value, SetterSpecificity specificity) =>
+			target.SetValueFromBinding(_targetProperty, value, specificity,
+				queuedBinding: target is DatePicker picker && picker.IsCollectingDateRangeBinding(_targetProperty) ? this : null);
+
 		internal override void Apply(bool fromTarget)
 		{
 			if (_applying)
@@ -143,9 +152,11 @@ namespace Microsoft.Maui.Controls
 					// BindingContext is the exception: a ManualValueSetter value there would stop the inherited
 					// binding context from flowing in (see BindableObject.SetInheritedBindingContext, #10792).
 					var specificity = ReferenceEquals(_targetProperty, BindableObject.BindingContextProperty) ? _specificity : SetterSpecificity.ManualValueSetter;
-					targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity: specificity);
+					SetTargetValue(targetObject, value, specificity);
 					_applying = false;
 				}
+				else
+					(targetObject as DatePicker)?.CancelPendingDateRangeBinding(_targetProperty, this);
 			}
 			else
 			{
@@ -243,9 +254,11 @@ namespace Microsoft.Maui.Controls
 						BindingDiagnostics.SendBindingFailure(this, context, targetObject, _targetProperty, "MultiBinding", BindingExpression.CannotConvertTypeErrorMessage, value, _targetProperty.ReturnType);
 					return;
 				}
-				targetObject.SetValueCore(_targetProperty, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				SetTargetValue(targetObject, value, specificity);
 				_applying = false;
 			}
+			else
+				(targetObject as DatePicker)?.CancelPendingDateRangeBinding(_targetProperty, this);
 		}
 
 		class ProxyElement : Element
@@ -298,6 +311,34 @@ namespace Microsoft.Maui.Controls
 		void OnBindingChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!_applying)
+				Apply(fromTarget: false);
+		}
+
+		internal void RefreshBindingsFromContext()
+		{
+			if (_applying || _proxyObject is null || _bpProxies is null)
+				return;
+
+			var proxy = _proxyObject;
+			var properties = _bpProxies;
+			_applying = true;
+			try
+			{
+				// Keep the cached proxy values of bindings that must not be reapplied.
+				for (int i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxy, _proxyObject))
+						return;
+
+					proxy.RefreshBindingFromContext(properties[i]);
+				}
+			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (ReferenceEquals(proxy, _proxyObject))
 				Apply(fromTarget: false);
 		}
 

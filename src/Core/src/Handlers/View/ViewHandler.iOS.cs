@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using CoreGraphics;
 using Foundation;
 using ObjCRuntime;
@@ -11,6 +12,10 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class ViewHandler
 	{
+		/// <summary>
+		/// Whether an existing container may stay in place after <see cref="NeedsContainer"/> becomes <see langword="false"/>.
+		/// </summary>
+		private protected virtual bool CanRetainUnneededContainer => false;
 
 		[System.Runtime.Versioning.SupportedOSPlatform("ios13.0")]
 		public static void MapContextFlyout(IViewHandler handler, IView view)
@@ -45,11 +50,16 @@ namespace Microsoft.Maui.Handlers
 				if (contextFlyoutContainer.ContextFlyout != null)
 				{
 					if (currentInteraction == null)
-						uiView.AddInteraction(new MauiUIContextMenuInteraction(handler));
+					{
+						var interaction = new MauiUIContextMenuInteraction(handler);
+						uiView.AddInteraction(interaction);
+						s_contextMenuInteractions.AddOrUpdate(uiView, interaction);
+					}
 				}
 				else if (currentInteraction != null)
 				{
 					uiView.RemoveInteraction(currentInteraction);
+					s_contextMenuInteractions.Remove(uiView);
 				}
 			}
 		}

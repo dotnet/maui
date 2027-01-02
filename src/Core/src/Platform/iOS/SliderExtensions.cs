@@ -31,18 +31,12 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimumTrackColor(this UISlider uiSlider, ISlider slider)
 		{
-			if (slider.MinimumTrackColor is not null)
-			{
-				uiSlider.MinimumTrackTintColor = slider.MinimumTrackColor.ToPlatform();
-			}
+			uiSlider.MinimumTrackTintColor = slider.MinimumTrackColor?.ToPlatform();
 		}
 
 		public static void UpdateMaximumTrackColor(this UISlider uiSlider, ISlider slider)
 		{
-			if (slider.MaximumTrackColor is not null)
-			{
-				uiSlider.MaximumTrackTintColor = slider.MaximumTrackColor.ToPlatform();
-			}
+			uiSlider.MaximumTrackTintColor = slider.MaximumTrackColor?.ToPlatform();
 		}
 
 		public static void UpdateThumbColor(this UISlider uiSlider, ISlider slider)
@@ -52,10 +46,8 @@ namespace Microsoft.Maui.Platform
 				var provider = slider.Handler.GetRequiredService<IImageSourceServiceProvider>();
 				uiSlider.UpdateThumbImageSourceAsync(slider, provider).FireAndForget(slider.Handler);
 			}
-			else if (slider.ThumbColor is not null)
-			{
-				uiSlider.ThumbTintColor = slider.ThumbColor.ToPlatform();
-			}
+			else
+				uiSlider.ThumbTintColor = slider.ThumbColor?.ToPlatform();
 		}
 
 		public static async Task UpdateThumbImageSourceAsync(this UISlider uiSlider, ISlider slider, IImageSourceServiceProvider provider)

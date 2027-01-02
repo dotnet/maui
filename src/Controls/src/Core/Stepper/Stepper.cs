@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls
 				var stepper = (Stepper)bindable;
 				var original = value;
 				// Only store the requested value if the user is setting it (not during recoercion)
-				if (!stepper._isRecoercing)
+				if (!stepper._isRecoercing && !(stepper.IsApplyingBindingWriteback(ValueProperty) && original == stepper.Value))
 				{
 					stepper._requestedValue = original;
 					stepper._userSetValue = true;
@@ -66,16 +66,59 @@ namespace Microsoft.Maui.Controls
 				stepper.ValueChanged?.Invoke(stepper, new ValueChangedEventArgs(oldValue, newValue));
 			});
 
+		private protected override object CoerceValueForClear(BindableProperty property, object value)
+		{
+			if (property != ValueProperty)
+				return base.CoerceValueForClear(property, value);
+
+			var original = (double)value;
+			var coerced = original.Clamp(Minimum, Maximum);
+			return coerced == original ? value : (object)coerced;
+		}
+
+		private protected override object CoerceValueForSet(BindableProperty property, object value, SetterSpecificity specificity)
+			=> property == ValueProperty && !CanSetEffectiveValue(property, specificity)
+				? ClampValue(value)
+				: base.CoerceValueForSet(property, value, specificity);
+
+		private protected override object GetValueForMaskedSet(BindableProperty property, object requestedValue, object coercedValue)
+		{
+			if (property != ValueProperty)
+				return base.GetValueForMaskedSet(property, requestedValue, coercedValue);
+
+			// Round now, but clamp only when this setter becomes effective.
+			var original = (double)requestedValue;
+			var rounded = Math.Round(original, digits);
+			if (rounded == original)
+				return requestedValue;
+
+			return rounded == (double)coercedValue ? coercedValue : (object)rounded;
+		}
+
+		private protected override bool PreserveHandlerValueForMaskedBinding(BindableProperty property)
+			=> property == ValueProperty;
+
+		object ClampValue(object value)
+		{
+			var original = (double)value;
+			var coerced = Math.Round(original, digits).Clamp(Minimum, Maximum);
+			return coerced == original ? value : (object)coerced;
+		}
+
 		void RecoerceValue()
 		{
 			_isRecoercing = true;
 			try
 			{
+				var specificity = GetContext(ValueProperty)?.Values.GetSpecificity() ?? SetterSpecificity.DefaultValue;
+				if (specificity == SetterSpecificity.DefaultValue)
+					specificity = SetterSpecificity.FromHandler;
+
 				// If the user explicitly set Value, try to restore the requested value within the new range
 				if (_userSetValue)
-					Value = _requestedValue;
+					SetValue(ValueProperty, _requestedValue, specificity);
 				else
-					Value = Value.Clamp(Minimum, Maximum);
+					SetValue(ValueProperty, Value.Clamp(Minimum, Maximum), specificity);
 			}
 			finally
 			{
@@ -171,6 +214,22 @@ namespace Microsoft.Maui.Controls
 		{
 			get => GetValue((BindableProperty<double>)ValueProperty);
 			set => SetValue((BindableProperty<double>)ValueProperty, value);
+		}
+
+		double IRange.Value
+		{
+			get => Value;
+			set
+			{
+				var context = GetContext(ValueProperty);
+				var specificity = context?.Values.GetSpecificity();
+				var binding = context?.Bindings.GetValue();
+				// Keep TwoWay write-back and unbound resource selections above ordinary style writes.
+				var useLocalValue = (specificity is { IsHandler: false } current && current >= SetterSpecificity.ManualValueSetter)
+					|| binding?.GetRealizedMode(ValueProperty) == BindingMode.TwoWay
+					|| (binding == null && HasDynamicResourceRegistration(ValueProperty));
+				SetValue(ValueProperty, value, useLocalValue ? SetterSpecificity.ManualValueSetter : SetterSpecificity.FromHandler);
+			}
 		}
 
 		/// <summary>

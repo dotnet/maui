@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Controls.Platform
 		object? _platformView;
 		object? _handler;
 		bool _didHaveWindow;
+#if ANDROID
+		INotifyCollectionChanged? _deferredRecognizers;
+#endif
 
 		public bool IsConnected => GesturePlatformManager != null;
 		public IGesturePlatformManager? GesturePlatformManager { get; private set; }
@@ -47,6 +50,16 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void DisconnectGestures()
 		{
+#if ANDROID
+			if (_deferredRecognizers is not null)
+			{
+				_deferredRecognizers.CollectionChanged -= OnDeferredRecognizersChanged;
+				if (_view is VisualElement element)
+					element.PropertyChanged -= OnDeferredElementPropertyChanged;
+
+				_deferredRecognizers = null;
+			}
+#endif
 			GesturePlatformManager?.Dispose();
 			GesturePlatformManager = null;
 			_handler = null;
@@ -77,7 +90,11 @@ namespace Microsoft.Maui.Controls.Platform
 			if (_handler is not null)
 				return;
 
+#if ANDROID
+			GesturePlatformManager = NeedsGesturePlatformManager(handler) ? CreateGesturePlatformManager(handler) : null;
+#else
 			GesturePlatformManager = CreateGesturePlatformManager(handler);
+#endif
 
 			_handler = handler;
 			_containerView = handler.ContainerView;

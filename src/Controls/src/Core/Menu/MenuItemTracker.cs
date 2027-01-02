@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls
 		where TMenuItem : BaseMenuItem
 	{
 		int _flyoutDetails;
+		WeakReference<Page> _shellPage;
 		WeakReference<Page> _target;
 		// The Shell page whose menu items are tracked; unregistered when the Shell navigates away or stops being the target.
 		Page _shellChildPage;

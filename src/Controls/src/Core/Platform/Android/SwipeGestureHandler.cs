@@ -48,6 +48,12 @@ namespace Microsoft.Maui.Controls.Platform
 		}
 
 		public bool OnSwipeComplete()
+			=> CompleteSwipe(null);
+
+		internal bool CompleteSwipe(float x, float y)
+			=> CompleteSwipe((x, y));
+
+		bool CompleteSwipe((float X, float Y)? displacement)
 		{
 			View view = GetView();
 
@@ -56,7 +62,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			foreach (SwipeGestureRecognizer swipeGesture in view.GestureRecognizersOrEmpty.GetGesturesFor<SwipeGestureRecognizer>())
 			{
-				var detected = ((ISwipeGestureController)swipeGesture).DetectSwipe(view, swipeGesture.Direction);
+				var detected = displacement.HasValue
+					? swipeGesture.DetectSwipe(view, swipeGesture.Direction, totalX, totalY)
+					: ((ISwipeGestureController)swipeGesture).DetectSwipe(view, swipeGesture.Direction);
 				if (detected)
 				{
 					return true;

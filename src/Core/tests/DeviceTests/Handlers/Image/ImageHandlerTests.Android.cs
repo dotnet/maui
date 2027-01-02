@@ -10,6 +10,46 @@ using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
+	public partial class ImageHandlerTests
+	{
+		[Theory]
+		[InlineData("File")]
+		[InlineData("Uri")]
+		[InlineData("Stream")]
+		public async Task UpdatingSourceToEmptyClearsDrawableAndCompletesSuccessfully(string sourceKind)
+		{
+			ImageSourceStub emptySource = sourceKind switch
+			{
+				"File" => new FileImageSourceStub(),
+				"Uri" => new UriImageSourceStub(),
+				"Stream" => new StreamImageSourceStub(),
+				_ => throw new ArgumentOutOfRangeException(nameof(sourceKind))
+			};
+			emptySource.IsEmpty = true;
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var image = new ImageStub();
+				var handler = CreateHandler<ImageHandler>(image);
+				image.Source = new FileImageSourceStub("red.png");
+				await handler.SourceLoader.UpdateImageSourceAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.NotNull(handler.PlatformView.Drawable);
+
+				var events = new List<string>();
+				image.LoadingStarted += () => events.Add("LoadingStarted");
+				image.LoadingFailed += _ => events.Add("LoadingFailed");
+				image.LoadingCompleted += successful =>
+					events.Add($"LoadingCompleted({successful}), HasDrawable({handler.PlatformView.Drawable is not null})");
+
+				image.Source = emptySource;
+				await handler.SourceLoader.UpdateImageSourceAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(new[] { "LoadingStarted", "LoadingCompleted(True), HasDrawable(False)" }, events);
+				Assert.Null(handler.PlatformView.Drawable);
+			});
+		}
+	}
+
 	public partial class ImageHandlerTests<TImageHandler, TStub>
 	{
 		[Theory]

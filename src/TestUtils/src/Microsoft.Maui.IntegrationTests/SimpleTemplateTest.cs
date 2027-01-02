@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Microsoft.Maui.IntegrationTests;
@@ -63,6 +64,54 @@ public class SimpleTemplateTest : BaseTemplateTests
 		string target = shouldPack ? "Pack" : "";
 		Assert.True(DotnetInternal.Build(projectFile, config, target: target, properties: buildProps, msbuildWarningsAsErrors: true, output: _output),
 			$"Project {Path.GetFileName(projectFile)} failed to build. Check test output/attachments for errors.");
+	}
+
+	[Fact]
+	public void SampleTaskListOmitsDescriptionOnlyOnApplePlatforms()
+	{
+		Assert.True(DotnetInternal.New("maui", TestDirectory, DotNetCurrent, "--sample-content --no-restore", output: _output),
+			"Unable to create the MAUI sample-content template. Check test output for errors.");
+
+		XNamespace maui = "http://schemas.microsoft.com/dotnet/2021/maui";
+		XNamespace x = "http://schemas.microsoft.com/winfx/2009/xaml";
+		// MAUI supplies these namespaces implicitly when loading the generated XAML.
+		var nameTable = new NameTable();
+		var namespaces = new XmlNamespaceManager(nameTable);
+		namespaces.AddNamespace("", maui.NamespaceName);
+		namespaces.AddNamespace("x", x.NamespaceName);
+		using var pageFile = File.OpenRead(Path.Combine(TestDirectory, "Pages", "MainPage.xaml"));
+		using var reader = XmlReader.Create(
+			pageFile, new XmlReaderSettings(), new XmlParserContext(nameTable, namespaces, null, XmlSpace.None));
+		var page = XDocument.Load(reader);
+		var tasks = Assert.Single(page.Descendants(maui + "CollectionView"),
+			view => (string?)view.Attribute(x + "Name") == "TasksCollectionView");
+
+		Assert.Null(tasks.Attribute("SemanticProperties.Description"));
+		var description = Assert.Single(tasks.Elements(maui + "SemanticProperties.Description"));
+		var onPlatform = Assert.Single(description.Elements());
+		Assert.Equal(maui + "OnPlatform", onPlatform.Name);
+		Assert.Equal("Tasks", (string?)onPlatform.Attribute("Default"));
+
+		// A description turns the native Apple collection into a single VoiceOver element.
+		var nullPlatforms = new List<string>();
+		foreach (var entry in onPlatform.Elements())
+		{
+			Assert.Equal(maui + "On", entry.Name);
+			if (entry.Attribute("Value") is { } value)
+			{
+				Assert.Equal("{x:Null}", value.Value);
+				Assert.Empty(entry.Elements());
+			}
+			else
+			{
+				Assert.Equal(x + "Null", Assert.Single(entry.Elements()).Name);
+			}
+
+			var platforms = Assert.IsType<XAttribute>(entry.Attribute("Platform"));
+			nullPlatforms.AddRange(platforms.Value.Split(',', StringSplitOptions.TrimEntries));
+		}
+
+		Assert.Equal(new[] { "MacCatalyst", "iOS" }, nullPlatforms.Order(StringComparer.Ordinal));
 	}
 
 	[Theory]

@@ -353,9 +353,7 @@ namespace Microsoft.Maui.Controls.Platform
 							NativeElementDiscriminators.RealizedView);
 					}
 				}
-				completion?.ContinueWith(
-						_ => platformView.BeginInvokeOnMainThread(registration.Dispose),
-						TaskScheduler.Default);
+				registration.DisposeWhenCompleted(completion);
 
 				if (sender.Handler is IPlatformViewHandler pvh &&
 					pvh.PlatformView?.Window is UIWindow senderPageWindow &&
@@ -429,10 +427,27 @@ namespace Microsoft.Maui.Controls.Platform
 					new Dictionary<UIAlertAction, MenuItem>();
 				IReadOnlyDictionary<UIAlertAction, LogicalDialogAction> _logicalActions;
 				NSTimer _lifecycleTimer;
+				NSObject _orientationObserver;
 				IDisposable _nativeSubscriptionWatcher;
 				object _owner;
+				Window _window;
 				WeakReference<UIAlertController> _presentedController;
 				int _disposed;
+
+				public void DisposeWhenCompleted(Task completion) =>
+					completion?.ContinueWith(
+						_ => NSRunLoop.Main.BeginInvokeOnMainThread(Dispose),
+						TaskScheduler.Default);
+
+				public void ObserveOrientationChanges(UIAlertController alert, UIViewController presenter)
+				{
+					if (Volatile.Read(ref _disposed) != 0)
+						return;
+
+					UIDevice.CurrentDevice.BeginGeneratingDeviceOrientationNotifications();
+					_orientationObserver = NSNotificationCenter.DefaultCenter.AddObserver(UIDevice.OrientationDidChangeNotification,
+						n => alert.PopoverPresentationController.SourceRect = new CGRect(0, 0, presenter.View.Bounds.Height, presenter.View.Bounds.Width));
+				}
 
 				public void Register(
 					object owner,
@@ -624,6 +639,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				public void Attach(
 					object owner,
+					Window window,
 					UIAlertController presentedController,
 					IReadOnlyDictionary<UIAlertAction, LogicalDialogAction> logicalActions)
 				{
@@ -631,6 +647,7 @@ namespace Microsoft.Maui.Controls.Platform
 						return;
 
 					_owner = owner;
+					_window = window;
 					_logicalActions = logicalActions;
 					_presentedController = new WeakReference<UIAlertController>(presentedController);
 					_nativeSubscriptionWatcher ??=
@@ -672,6 +689,13 @@ namespace Microsoft.Maui.Controls.Platform
 						return;
 					}
 
+					if (_window?.IsDestroyed == true)
+					{
+						controller.PresentingViewController.DismissViewController(false, null);
+						Dispose();
+						return;
+					}
+
 					if (!NativeElementDiagnostics.IsRegistrationEnabled)
 						return;
 
@@ -687,6 +711,13 @@ namespace Microsoft.Maui.Controls.Platform
 					_lifecycleTimer?.Invalidate();
 					_lifecycleTimer?.Dispose();
 					_lifecycleTimer = null;
+					if (_orientationObserver is not null)
+					{
+						NSNotificationCenter.DefaultCenter.RemoveObserver(_orientationObserver);
+						_orientationObserver.Dispose();
+						_orientationObserver = null;
+						UIDevice.CurrentDevice.EndGeneratingDeviceOrientationNotifications();
+					}
 					_nativeSubscriptionWatcher?.Dispose();
 					_nativeSubscriptionWatcher = null;
 					_actionViewRegistrations.Dispose();
@@ -694,6 +725,7 @@ namespace Microsoft.Maui.Controls.Platform
 					_logicalActionModels.Clear();
 					_logicalActions = null;
 					_owner = null;
+					_window = null;
 					_presentedController = null;
 				}
 			}

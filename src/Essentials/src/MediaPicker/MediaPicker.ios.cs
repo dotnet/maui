@@ -334,6 +334,37 @@ namespace Microsoft.Maui.Media
 			return fileResults;
 		}
 
+		internal static async Task<List<FileResult>> ProcessPickedFilesAsync(List<FileResult> fileResults, MediaPickerOptions options, Func<Stream, string, Task> writeProcessedFileAsync = null)
+		{
+			var compressedResults = new List<FileResult>();
+			PHPickerProcessedFileResult compressedResult = null;
+			try
+			{
+				foreach (var result in fileResults)
+				{
+					if (!IsImageFile(result.FileName))
+					{
+						compressedResults.Add(result);
+						continue;
+					}
+
+					compressedResult = new PHPickerProcessedFileResult(result, options?.MaximumWidth, options?.MaximumHeight, options?.CompressionQuality ?? 100, options?.RotateImage ?? false, options?.PreserveMetaData ?? true, writeProcessedFileAsync);
+					await compressedResult.LoadProcessedFileAsync().ConfigureAwait(false);
+					compressedResults.Add(compressedResult);
+					compressedResult = null;
+				}
+			}
+			catch
+			{
+				compressedResult?.Dispose();
+				DisposeFileResults(compressedResults);
+				DisposeFileResults(fileResults);
+				throw;
+			}
+
+			return compressedResults;
+		}
+
 		static void DisposeFileResults(IEnumerable<FileResult> fileResults)
 		{
 			foreach (var fileResult in fileResults)
@@ -1162,7 +1193,7 @@ namespace Microsoft.Maui.Media
 					_originalResult.FileName,
 					_options).ConfigureAwait(false);
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (_preserveMetaData && ex is not OperationCanceledException)
 			{
 				// Processing failed (for example an undecodable image): fall back to the materialized
 				// original, which FileName/FullPath/ContentType already point at.
@@ -1173,6 +1204,7 @@ namespace Microsoft.Maui.Media
 					_isProcessed = true;
 				}
 
+				KeepOriginalFile();
 				return;
 			}
 

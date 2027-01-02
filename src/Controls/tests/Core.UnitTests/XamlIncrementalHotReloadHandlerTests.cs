@@ -232,6 +232,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		static readonly Type SignalType = typeof(SignaledHotReloadablePage).GetNestedType("__XamlHotReloadSignal", System.Reflection.BindingFlags.NonPublic)!;
 
+		// A generated page after a structural change: UpdateComponent() is empty (live instances can't be
+		// patched) and the companion reports it.
+		sealed class StructurallyChangedPage
+		{
+			void UpdateComponent()
+			{
+			}
+
+			static class __XamlHotReloadSignal
+			{
+				internal static string Fingerprint() => "reload";
+
+				internal static bool RequiresReload() => true;
+			}
+		}
+
+		static readonly Type StructuralSignalType = typeof(StructurallyChangedPage).GetNestedType("__XamlHotReloadSignal", System.Reflection.BindingFlags.NonPublic)!;
+
 		sealed class ThrowingHotReloadablePage
 		{
 			public int Attempts;
@@ -303,6 +321,97 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				HotReloadDiagnostics.UpdateFailed -= _onFailed;
 				HotReloadDiagnostics.UpdateSkipped -= _onSkipped;
 			}
+		}
+
+		[Fact]
+		public void ScopedUpdateRequestedReleasesSubscriberOnDispose()
+		{
+			var (subscription, subscriber) = SubscribeTransientHandler();
+			subscription.Dispose();
+			CollectSubscribers();
+
+			Assert.False(subscriber.IsAlive);
+			GC.KeepAlive(subscription);
+		}
+
+		[Fact]
+		public void UpdateRequestedMulticastRemovalPreservesCallbackOrderAfterCollection()
+		{
+			var calls = new List<string>();
+			EventHandler<HotReloadRequestedEventArgs> a = (_, _) => calls.Add("A");
+			EventHandler<HotReloadRequestedEventArgs> b = (_, _) => calls.Add("B");
+			EventHandler<HotReloadRequestedEventArgs> c = (_, _) => calls.Add("C");
+			var pair = a + b;
+			HotReloadDiagnostics.UpdateRequested += pair;
+			HotReloadDiagnostics.UpdateRequested += c;
+			HotReloadDiagnostics.UpdateRequested += a;
+			using var reflected = SubscribeCapturingHandlerThroughReflection(calls);
+			HotReloadDiagnostics.UpdateRequested += b;
+			try
+			{
+				CollectSubscribers();
+				HotReloadDiagnostics.UpdateRequested -= pair;
+				HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+
+				Assert.Equal(new[] { "C", "A", "reflected", "B" }, calls);
+			}
+			finally
+			{
+				HotReloadDiagnostics.UpdateRequested -= b;
+				HotReloadDiagnostics.UpdateRequested -= a;
+				HotReloadDiagnostics.UpdateRequested -= c;
+				HotReloadDiagnostics.UpdateRequested -= pair;
+			}
+		}
+
+		[Fact]
+		public void DisposingScopedUpdateRequestedRemovesOnlyItsOwnRegistration()
+		{
+			var calls = new List<string>();
+			EventHandler<HotReloadRequestedEventArgs> handler = static (_, _) => throw new InvalidOperationException();
+			handler += (_, _) => calls.Add("handler");
+			using var first = HotReloadDiagnostics.SubscribeUpdateRequested(handler);
+			using var middle = HotReloadDiagnostics.SubscribeUpdateRequested((_, _) => calls.Add("middle"));
+			using var last = HotReloadDiagnostics.SubscribeUpdateRequested(handler);
+
+			HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+			Assert.Equal(new[] { "handler", "middle", "handler" }, calls);
+
+			calls.Clear();
+			first.Dispose();
+			first.Dispose();
+			HotReloadDiagnostics.OnUpdateRequested(Array.Empty<Type>(), Array.Empty<Type>());
+			Assert.Equal(new[] { "middle", "handler" }, calls);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (IDisposable Subscription, WeakReference Subscriber) SubscribeTransientHandler()
+		{
+			var subscriber = new object();
+			return (HotReloadDiagnostics.SubscribeUpdateRequested((_, _) => GC.KeepAlive(subscriber)), new(subscriber));
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static IDisposable SubscribeCapturingHandlerThroughReflection(List<string> calls)
+		{
+			var updateRequested = typeof(HotReloadDiagnostics).GetEvent(nameof(HotReloadDiagnostics.UpdateRequested))!;
+			EventHandler<HotReloadRequestedEventArgs> handler = (_, _) => calls.Add("reflected");
+			updateRequested.AddEventHandler(null, handler);
+			return TrackRegistration(updateRequested, new(handler));
+
+			static IDisposable TrackRegistration(System.Reflection.EventInfo updateRequested, WeakReference<EventHandler<HotReloadRequestedEventArgs>> weakHandler) =>
+				new Restore(() =>
+				{
+					if (weakHandler.TryGetTarget(out var registered))
+						updateRequested.RemoveEventHandler(null, registered);
+				});
+		}
+
+		static void CollectSubscribers()
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
 		}
 
 		[Fact]
@@ -417,6 +526,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(1, page.UpdateComponentCalls);
 			Assert.Equal(new[] { typeof(SignaledHotReloadablePage) }, recorder.Requested[1].HandledTypes.ToArray());
+		}
+
+		[Fact]
+		public void StructuralChange_IsReportedInReloadRequiredTypes_NotHandledTypes()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			RegisterLiveInstance<StructurallyChangedPage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(StructurallyChangedPage), StructuralSignalType });
+
+			Assert.Empty(Assert.Single(recorder.Requested).HandledTypes);
+			Assert.Empty(recorder.Applied);
+			var skipped = Assert.Single(recorder.Skipped);
+			Assert.Empty(skipped.HandledTypes);
+			Assert.Equal(new[] { typeof(StructurallyChangedPage) }, skipped.ReloadRequiredTypes.ToArray());
+
+			// Not reported again by a delta that doesn't update its signal (e.g. a later C#-only edit).
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(StructurallyChangedPage) });
+			Assert.Empty(recorder.Skipped[1].ReloadRequiredTypes);
+		}
+
+		[Fact]
+		public void StructuralChange_IsReportedOnApplied_AlongsidePatchedTypes()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			var patched = RegisterLiveInstance<SignaledHotReloadablePage>();
+			RegisterLiveInstance<StructurallyChangedPage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { SignalType, StructuralSignalType });
+
+			Assert.Equal(1, patched.UpdateComponentCalls);
+			var applied = Assert.Single(recorder.Applied);
+			Assert.Equal(1, applied.InstanceCount);
+			Assert.Equal(new[] { typeof(StructurallyChangedPage) }, applied.ReloadRequiredTypes.ToArray());
+			Assert.Empty(recorder.Skipped);
 		}
 
 		[Fact]

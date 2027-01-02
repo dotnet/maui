@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -42,6 +43,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event Action<int, int> ItemsInvalidating;
 		internal event Action DeferredChangesDrained;
 		internal event Action DeferredSnapshotNeedsSeeding;
+
+		internal void MoveCollectionChangedSubscriptionToEnd(bool suppressInFlightReplacement)
+		{
+			if (_disposeItemsSource && _itemsSource is MarshalingObservableCollection marshaled)
+				marshaled.MoveCollectionChangedSubscriptionToEnd(suppressInFlightReplacement);
+			else if (suppressInFlightReplacement)
+				_proxy = _proxy.MoveToEnd();
+			else
+				_proxy.Subscribe((INotifyCollectionChanged)_itemsSource, _collectionChanged);
+		}
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
@@ -133,17 +144,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			for (int n = 0; n < ItemsCount(); n++)
 			{
-				var elementByIndex = ElementAt(n);
-				var isEqual = elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
-
-				if (isEqual)
+				var count = list.Count;
+				for (int n = 0; n < count; n++)
 				{
-					return AdjustPositionForHeader(n);
+					if (IsSameItem(list[n], item))
+					{
+						return AdjustPositionForHeader(n);
+					}
 				}
+
+				return -1;
+			}
+
+			int index = 0;
+			foreach (var elementByIndex in _itemsSource)
+			{
+				if (IsSameItem(elementByIndex, item))
+				{
+					return AdjustPositionForHeader(index);
+				}
+
+				index++;
 			}
 
 			return -1;
 		}
+
+		static bool IsSameItem(object elementByIndex, object item) =>
+			elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
 
 		public object GetItem(int position)
 		{
@@ -306,10 +334,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args);
+					Replace(args, replacementIndex, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Move:
-					Move(args);
+					Move(args, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Reset:
 					_notifier.NotifyDataSetChanged();
@@ -323,7 +351,100 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CollectionItemsSourceChanged?.Invoke(this, args);
 		}
 
-		void Move(NotifyCollectionChangedEventArgs args)
+		int GetReplacementIndexAfterRefresh(NotifyCollectionChangedEventArgs args)
+		{
+			// A refresh absorbs pending count changes, but a count-neutral
+			// replacement can still invalidate an existing range without shifting positions.
+			if (args.Action != NotifyCollectionChangedAction.Replace
+				|| args.NewItems is not { Count: > 0 } items || items.Count != args.OldItems?.Count)
+				return -1;
+
+			var index = args.NewStartingIndex;
+			if (index < 0)
+			{
+				var inPlace = true;
+				for (int n = 0; n < items.Count; n++)
+				{
+					if (!ReferenceEquals(items[n], args.OldItems[n]))
+					{
+						inPlace = false;
+						break;
+					}
+				}
+
+				// Single-row changes do not move holders; keep the historical
+				// first match even when the refreshed source contains duplicates.
+				index = items.Count == 1
+					? _itemsSource.IndexOf(items[0])
+					: FindReplacementRange(items, inPlace);
+				return IsPublishedItemRange(index, items.Count) ? index : -1;
+			}
+
+			return IsPublishedItemRange(index, items.Count) && index <= GetCurrentItemCount() - items.Count ? index : -1;
+		}
+
+		int FindReplacementRange(IList items, bool inPlace)
+		{
+			// A replacement with multiple matches is ambiguous without the old
+			// positions, but a refresh already published the final rows.
+			var strict = !inPlace && AppContext.TryGetSwitch(StrictIndexlessItemReplaceSwitch, out var enabled) && enabled;
+			int[] rented = null;
+			Span<int> prefixes = items.Count <= 32
+				? stackalloc int[items.Count]
+				: (rented = ArrayPool<int>.Shared.Rent(items.Count));
+			try
+			{
+				prefixes[0] = 0;
+				for (int n = 1; n < items.Count; n++)
+					prefixes[n] = AdvanceRangeMatch(items, prefixes, prefixes[n - 1], items[n]);
+
+				var start = -1;
+				var matched = 0;
+				var index = 0;
+				foreach (var item in _itemsSource)
+				{
+					matched = AdvanceRangeMatch(items, prefixes, matched, item);
+					if (matched == items.Count)
+					{
+						if (start >= 0)
+							return -1;
+
+						start = index - matched + 1;
+						if (!strict)
+							return start;
+						matched = prefixes[matched - 1];
+					}
+					index++;
+				}
+				return start;
+			}
+			finally
+			{
+				if (rented != null)
+					ArrayPool<int>.Shared.Return(rented);
+			}
+		}
+
+		bool IsPublishedItemRange(int start, int count) =>
+			start >= 0 && (_notifier is ObservableGroupedSource grouped
+				? grouped.ContainsPublishedItemRange(this, start, count)
+				: _cachedCountVersion == Volatile.Read(ref _countVersion) && start <= _cachedItemCount - count);
+
+		static int AdvanceRangeMatch(IList items, ReadOnlySpan<int> prefixes, int matched, object item)
+		{
+			while (!IsSameItem(item, items[matched]))
+			{
+				if (matched == 0)
+					return 0;
+				matched = prefixes[matched - 1];
+			}
+			return matched + 1;
+		}
+
+		int GetReplacementIndex(NotifyCollectionChangedEventArgs args) =>
+			args.NewStartingIndex >= 0 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
+
+		void Move(NotifyCollectionChangedEventArgs args, bool afterRefresh)
 		{
 			var count = args.NewItems.Count;
 
@@ -392,10 +513,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeRemoved(this, startIndex, count);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args)
+		void Replace(NotifyCollectionChangedEventArgs args, int replacementIndex, bool afterRefresh)
 		{
-			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
-			startIndex = AdjustPositionForHeader(startIndex);
+			var startIndex = AdjustPositionForHeader(afterRefresh ? replacementIndex : GetReplacementIndex(args));
 			var newCount = args.NewItems.Count;
 
 			if (newCount == args.OldItems.Count)
@@ -414,6 +534,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					_notifier.NotifyItemChanged(this, startIndex);
 				}
+				else if (afterRefresh && _notifier is ObservableGroupedSource grouped)
+				{
+					grouped.NotifyRefreshedItemRangeChanged(this, startIndex, newCount,
+						useRefreshedChildCount: args.NewStartingIndex >= 0);
+				}
 				else
 				{
 					_notifier.NotifyItemRangeChanged(this, startIndex, newCount);
@@ -425,6 +550,76 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// The original and replacement sets are of unequal size; this means that everything currently in view will 
 			// have to be updated. So we just have to use NotifyDataSetChanged and let the RecyclerView update everything
 			_notifier.NotifyDataSetChanged();
+		}
+
+		internal bool HasItems()
+		{
+			if (_itemsSource is ICollection collection)
+				return collection.Count > 0;
+
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				return enumerator.MoveNext();
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+		}
+
+		internal bool CountRequiresEnumeration => _itemsSource is not IList;
+
+		internal int CountItemsUpTo(int limit)
+		{
+			if (_itemsSource is ICollection collection)
+				return Math.Min(limit, collection.Count);
+
+			var count = 0;
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				while (count < limit && enumerator.MoveNext())
+					count++;
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+
+			return count;
+		}
+
+		internal int RefreshCount(int publishedCount, bool invalidateInFlightEvents)
+		{
+			_cachedCountVersion = Volatile.Read(ref _countVersion);
+			Interlocked.Increment(ref _changeEpoch);
+			_cachedItemCount = ItemsCount();
+			var count = _cachedItemCount + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+			if (invalidateInFlightEvents || count != publishedCount || Volatile.Read(ref _pendingCountChanges) != 0)
+			{
+				// An earlier collection listener can trigger a refresh before our listener
+				// runs. A queued count change may also cancel that in-flight mutation.
+				_proxy.Unsubscribe();
+				_proxy = new((INotifyCollectionChanged)_itemsSource, _collectionChanged);
+			}
+			return count;
+		}
+
+		internal int GetCurrentCount() => GetCurrentItemCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+
+		int GetCurrentItemCount()
+		{
+			if (_itemsSource is ICollection collection)
+				return collection.Count;
+
+			var version = Volatile.Read(ref _countVersion);
+			if (_cachedCountVersion != version)
+			{
+				_cachedItemCount = ItemsCount();
+				_cachedCountVersion = version;
+			}
+			return _cachedItemCount;
 		}
 
 		internal int ItemsCount()

@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(Cell), true, propertyChanged: OnIsEnabledPropertyChanged);
 
 		ObservableCollection<MenuItem> _contextActions;
+		NotifyCollectionChangedEventHandler _contextActionsChangedHandler;
 		List<MenuItem> _currentContextActions;
 		PlatformConfigurationRegistry<Cell> _platformConfigurationRegistry;
 		PropertyChangedEventHandler _parentPropertyChangedHandler;
@@ -109,7 +110,9 @@ namespace Microsoft.Maui.Controls
 				if (_contextActions == null)
 				{
 					_contextActions = new ObservableCollection<MenuItem>();
-					_contextActions.CollectionChanged += OnContextActionsChanged;
+					// Keep the delegate alive for the cell's lifetime because the proxy holds it weakly.
+					_contextActionsChangedHandler = OnContextActionsChanged;
+					_ = new WeakNotifyCollectionChangedProxy(_contextActions, _contextActionsChangedHandler);
 				}
 
 				return _contextActions;

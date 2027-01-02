@@ -64,6 +64,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		static PlatformCanvasStateService CreateStateService(out PlatformCanvasStateService stateService) =>
 			stateService = new PlatformCanvasStateService();
 
+		internal (float X, float Y) DisplayTransformScale { get; set; } = (1, 1);
+
 		public override void Dispose()
 		{
 			_reusableBlendRenderer?.Dispose();
@@ -561,6 +563,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				FillColor = paint.BackgroundColor;
 
 			//System.Diagnostics.Debug.WriteLine("Gradient Set To: "+aPaint.PaintType);
+			// Allow one path stroke with the shader until a fill is drawn.
+			_strokeWithFillShader = _shader != null;
 		}
 
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
@@ -628,6 +632,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			float endAngle,
 			bool clockwise)
 		{
+			_strokeWithFillShader = false;
 			while (startAngle < 0)
 			{
 				startAngle += 360;
@@ -833,6 +838,9 @@ namespace Microsoft.Maui.Graphics.Platform
 				return;
 
 			SaveCanvasState();
+
+			if (textFlow == TextFlow.ClipBounds)
+				_canvas.ClipRect(x, y, x + width, y + height);
 
 			var alignment = Layout.Alignment.AlignNormal;
 			if (horizAlignment == HorizontalAlignment.Center)

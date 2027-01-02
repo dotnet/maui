@@ -151,6 +151,18 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		handler.InvalidateFirstItemSize();
 	}
 
+	static ItemsViewSelectionMode ToPlatformSelectionMode(SelectionMode mode) => mode switch
+	{
+		SelectionMode.Single => ItemsViewSelectionMode.Single,
+		SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
+		_ => ItemsViewSelectionMode.None
+	};
+
+	bool OwnsSelectionMode(WItemsView platformView) =>
+		_selectionModeSource is not null &&
+		ReferenceEquals(platformView.GetBindingExpression(WItemsView.SelectionModeProperty)?.ParentBinding.Source,
+			_selectionModeSource);
+
 	/// <summary>
 	/// WinUI raises ItemInvoked for the Enter key and UI Automation invoke in every mode; for taps and the Space key
 	/// only in <see cref="SelectionMode.None"/>; and for double taps only when selection is enabled. The remaining
@@ -637,7 +649,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is null || ItemsView is null)
 			return;
 
-		var margin = ItemsView.SelectionMode == SelectionMode.Multiple
+		var margin = PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple
 			? MultiSelectContentMargin
 			: ZeroMargin;
 
@@ -691,14 +703,20 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is not null)
 		{
 			PlatformView.IsTabStop = false;
-			PlatformView.SetBinding(WItemsView.SelectionModeProperty,
-					new UI.Xaml.Data.Binding
-					{
-						Source = ItemsView,
-						Path = new UI.Xaml.PropertyPath("SelectionMode"),
-						Converter = new SelectionModeConverter(),
-						Mode = UI.Xaml.Data.BindingMode.TwoWay
-					});
+			var selectionModeProperty = WItemsView.SelectionModeProperty;
+			if (PlatformView.GetBindingExpression(selectionModeProperty) is null &&
+				PlatformView.ReadLocalValue(selectionModeProperty) == UI.Xaml.DependencyProperty.UnsetValue)
+			{
+				_selectionModeSource = new() { Value = ToPlatformSelectionMode(ItemsView.SelectionMode) };
+				PlatformView.SetBinding(selectionModeProperty, new UI.Xaml.Data.Binding
+				{
+					Source = _selectionModeSource,
+					Path = new UI.Xaml.PropertyPath(nameof(CollectionViewSelectionModeSource.Value)),
+					Mode = UI.Xaml.Data.BindingMode.TwoWay
+				});
+			}
+			_selectionModeChangedToken = PlatformView.RegisterPropertyChangedCallback(
+				selectionModeProperty, OnPlatformSelectionModeChanged);
 
 			PlatformView.SelectionChanged += PlatformSelectionChanged;
 			PlatformView.ItemInvoked += PlatformItemInvoked;
@@ -712,6 +730,29 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				mauiItemsViewConnect.ReattachAccessibilityHelper();
 			}
 		}
+	}
+
+	void OnPlatformSelectionModeChanged(UI.Xaml.DependencyObject sender, UI.Xaml.DependencyProperty property)
+	{
+		if (((IElementHandler)this).VirtualView is null || !ReferenceEquals(sender, PlatformView))
+			return;
+
+		if (!OwnsSelectionMode(PlatformView))
+		{
+			// A native override owns the mode, but layout still follows it.
+			UpdateMultiSelectContentMargin();
+			InvalidateFirstItemSize();
+			return;
+		}
+
+		var selectionMode = PlatformView.SelectionMode switch
+		{
+			ItemsViewSelectionMode.Single => SelectionMode.Single,
+			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
+			_ => SelectionMode.None
+		};
+		if (ItemsView.SelectionMode != selectionMode)
+			((IElementController)ItemsView).SetValueFromRenderer(SelectableItemsView.SelectionModeProperty, selectionMode);
 	}
 
 	void OnPlatformViewLoaded(object? sender, UI.Xaml.RoutedEventArgs e)
@@ -770,7 +811,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			platformView.RemoveHandler(UI.Xaml.UIElement.KeyDownEvent, _keyDownHandler);
 		}
 		platformView.Loaded -= OnPlatformViewLoaded;
-		platformView.ClearValue(WItemsView.SelectionModeProperty);
+		platformView.UnregisterPropertyChangedCallback(WItemsView.SelectionModeProperty, _selectionModeChangedToken);
+		if (OwnsSelectionMode(platformView))
+			platformView.ClearValue(WItemsView.SelectionModeProperty);
+		_selectionModeSource = null;
 		if (platformView is MauiItemsView mauiItemsView)
 		{
 			if (_containerPreparedHandler is not null)
@@ -842,6 +886,22 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		UpdatePlatformSelection();
 	}
 
+	internal void RestoreSelectionAfterGroupedReorder() => UpdatePlatformSelection();
+
+	void OnPlatformGettingFocus(UI.Xaml.UIElement sender, UI.Xaml.Input.GettingFocusEventArgs args)
+	{
+		// GettingFocus can be canceled, in which case GotFocus won't clear the target.
+		_previousFocusedElement = sender is WItemsView { SelectionMode: not ItemsViewSelectionMode.None } &&
+			args.OldFocusedElement is { } previousFocusedElement
+			? new(previousFocusedElement)
+			: null;
+	}
+
+	void OnPlatformGotFocus(object sender, UI.Xaml.RoutedEventArgs args)
+	{
+		_previousFocusedElement = null;
+	}
+
 	/// <summary>
 	/// Handles changes to the platform (WinUI) selection and synchronizes them to the virtual view.
 	/// </summary>
@@ -862,6 +922,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	{
 		if (_platformSelectionUpdateQueued)
 			return;
+
+		UI.Xaml.DependencyObject? previousFocusedElement = null;
+		_previousFocusedElement?.TryGetTarget(out previousFocusedElement);
+		_previousFocusedElement = null;
 
 		_platformSelectionUpdateQueued = true;
 		if (!sender.DispatcherQueue.TryEnqueue(() =>
@@ -1440,33 +1504,24 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 }
 
-/// <summary>
-/// Converts between MAUI <see cref="SelectionMode"/> and WinUI <see cref="ItemsViewSelectionMode"/> values.
-/// </summary>
-partial class SelectionModeConverter : UI.Xaml.Data.IValueConverter
+[WinRT.GeneratedBindableCustomProperty]
+internal sealed partial class CollectionViewSelectionModeSource : INotifyPropertyChanged
 {
-	/// <inheritdoc />
-	public object Convert(object value, Type targetType, object parameter, string language)
+	static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+	ItemsViewSelectionMode _value;
+
+	public ItemsViewSelectionMode Value
 	{
-		var selectionMode = (SelectionMode)value;
-		return selectionMode switch
+		get => _value;
+		set
 		{
-			SelectionMode.Single => ItemsViewSelectionMode.Single,
-			SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
-			_ => ItemsViewSelectionMode.None,
-		};
+			if (_value == value)
+				return;
+
+			_value = value;
+			PropertyChanged?.Invoke(this, s_valueChanged);
+		}
 	}
 
-	/// <inheritdoc />
-	public object ConvertBack(object value, Type targetType, object parameter, string language)
-	{
-		var winUISelectionMode = (ItemsViewSelectionMode)value;
-		return winUISelectionMode switch
-		{
-			ItemsViewSelectionMode.None => SelectionMode.None,
-			ItemsViewSelectionMode.Single => SelectionMode.Single,
-			ItemsViewSelectionMode.Multiple => SelectionMode.Multiple,
-			_ => SelectionMode.None,
-		};
-	}
+	public event PropertyChangedEventHandler? PropertyChanged;
 }

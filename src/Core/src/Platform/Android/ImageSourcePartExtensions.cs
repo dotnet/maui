@@ -73,6 +73,10 @@ namespace Microsoft.Maui.Platform
 					}
 					else if (destinationImageView is not null)
 					{
+						// An empty source can still produce a drawable through a registered service.
+						if (imageSource.IsEmpty)
+							PlatformGlide.ClearImageView(destinationImageView);
+
 						result = await service.LoadDrawableAsync(imageSource, destinationImageView, cancellationToken);
 						applied = !cancellationToken.IsCancellationRequested && imageSource == image.Source;
 					}
@@ -87,7 +91,20 @@ namespace Microsoft.Maui.Platform
 					}
 
 					if (result is null)
-						throw new InvalidOperationException("Glide failed to load image");
+					{
+						applied = !cancellationToken.IsCancellationRequested && destinationContext.IsAlive() && imageSource == image.Source;
+
+						if (applied)
+						{
+							if (!imageSource.IsEmpty)
+							{
+								throw new InvalidOperationException("Glide failed to load image");
+							}
+
+							// Empty sources return null without starting an image load.
+							setImage?.Invoke(null);
+						}
+					}
 				}
 
 				// The image is shown before that is reported (which may start another load).

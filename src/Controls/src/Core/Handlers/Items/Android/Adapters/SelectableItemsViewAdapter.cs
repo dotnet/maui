@@ -564,10 +564,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var selectedPositions = GetSelectedPositions();
 			foreach (var selectedPosition in selectedPositions)
 			{
-				if (selectedPosition == position)
-				{
-					return true;
-				}
+				case SelectionMode.Single:
+					var selectedItem = ItemsView.SelectedItem;
+					return selectedItem is not null && GetPositionForItem(selectedItem) == position;
+
+				case SelectionMode.Multiple:
+					var selectedItems = ItemsView.SelectedItems;
+					for (int n = 0; n < selectedItems.Count; n++)
+					{
+						if (GetPositionForItem(selectedItems[n]) == position)
+						{
+							return true;
+						}
+					}
+
+					return false;
 			}
 
 			return false;

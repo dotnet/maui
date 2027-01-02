@@ -42,7 +42,6 @@
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}">
                 </local:ItemContentControl>
         </DataTemplate>
@@ -53,9 +52,9 @@
                         x:Name="ItemContentControl"
                         x:DataType="local:ItemTemplateContext"
                         DataContext="{Binding HeaderItemTemplateContext}"
+                        x:DataType="local:ItemTemplateContext"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}">
                 </local:ItemContentControl>
         </DataTemplate>
@@ -65,7 +64,6 @@
                         x:Name="ItemContentControl"
                         MauiContext="{Binding MauiContext}"
                         FormsDataTemplate="{Binding FormsDataTemplate}"
-                        FormsDataContext="{Binding Item}"
                         FormsContainer="{Binding Container}"
                         ItemHeight="{Binding ItemHeight}"
                         ItemWidth="{Binding ItemWidth}"

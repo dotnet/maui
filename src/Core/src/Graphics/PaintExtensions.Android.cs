@@ -125,7 +125,8 @@ namespace Microsoft.Maui.Graphics
 			float centerX = (float)center.X;
 			float centerY = (float)center.Y;
 
-			float radius = (float)radialGradientPaint.Radius;
+			// The duplicated colors are uniform, so use a positive radius independent of the brush geometry.
+			float radius = radialGradientPaint.GradientStops.Length == 1 ? 1f : (float)radialGradientPaint.Radius;
 
 			var stops = radialGradientPaint.GradientStops;
 			var radialData = new RadialGradientData(new int[stops.Length], new float[stops.Length], centerX, centerY, radius);

@@ -67,8 +67,11 @@ namespace Microsoft.Maui.Controls
 			bool enableRelativeShellRoutes = shellNavigationParameters.EnableRelativeShellRoutes;
 			ShellNavigatingEventArgs deferredArgs = shellNavigationParameters.DeferredArgs;
 
+			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
 			bool navigationRequestComputedLocally = navigationRequest is null;
-			navigationRequest ??= ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+			navigationRequest ??= isRelativePopping
+				? ResolveRelativePopRequest()
+				: ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
 
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
@@ -77,6 +80,37 @@ namespace Microsoft.Maui.Controls
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
+
+			ShellNavigationRequest ResolveRelativePopRequest()
+			{
+				var registrations = new List<(Page Page, string Route, Page PreviousPage)>();
+				try
+				{
+					foreach (var page in Routing.GetPushedPages(_shell))
+					{
+						var route = Routing.GetRoute(page);
+						if (Routing.IsUserDefined(route))
+						{
+							continue;
+						}
+
+						var previousPage = Routing.RegisterImplicitPageRoute(page);
+						registrations.Add((page, route, previousPage));
+					}
+
+					return ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				}
+				finally
+				{
+					// Restore only temporary entries before Navigating can cancel or defer.
+					// Reverse order also restores routes shared by more than one stack entry.
+					for (int index = registrations.Count - 1; index >= 0; index--)
+					{
+						var registration = registrations[index];
+						Routing.UnregisterImplicitPageRoute(registration.Page, registration.Route, registration.PreviousPage);
+					}
+				}
+			}
 
 			// A relative pop ("..") resolves to an absolute target based on the stack as it
 			// is right now; the awaits below can let a concurrent navigation pop that stack
@@ -92,7 +126,7 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem != relativePopOrigin)
 					return;
 
-				navigationRequest = ShellUriHandler.GetNavigationRequest(_shell, state.FullLocation, enableRelativeShellRoutes, shellNavigationParameters: shellNavigationParameters);
+				navigationRequest = ResolveRelativePopRequest();
 				source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
 			}
 
@@ -133,6 +167,7 @@ namespace Microsoft.Maui.Controls
 				{
 					Routing.UnregisterImplicitPageRoute(shellNavigationParameters.PagePushing, pagePushingRoute, previousPagePushingRoute);
 				}
+			}
 
 				return;
 			}
@@ -415,26 +450,35 @@ namespace Microsoft.Maui.Controls
 			_waitingForWindow = null;
 
 			// we don't want to fire Navigated until shell is attached to an actual window
-			if (_shell.Window == null || _shell.CurrentPage == null)
+			var destinationWasMissing = _shell.CurrentPage is null;
+			if (_shell.Window == null || destinationWasMissing)
 			{
-				_shell.PropertyChanged += WaitForWindowToSet;
-				var shellContent = _shell?.CurrentItem?.CurrentItem?.CurrentItem;
+				// A selection without ShellContent needs a new state when content becomes available.
+				// Do not replay the incomplete state before the next navigation can process it.
+				var shellContent = _shell.CurrentContent;
+				if (shellContent is null)
+					return;
 
-				shellContent?.ChildAdded += WaitForWindowToSet;
+				_shell.PropertyChanged += WaitForWindowToSet;
+
+				shellContent.ChildAdded += WaitForWindowToSet;
 
 				_waitingForWindow = new ActionDisposable(() =>
 				{
 					_shell.PropertyChanged -= WaitForWindowToSet;
-					shellContent?.ChildAdded -= WaitForWindowToSet;
+					shellContent.ChildAdded -= WaitForWindowToSet;
 				});
 
 				void WaitForWindowToSet(object sender, EventArgs e)
 				{
 					if (_shell.Window != null &&
-						_shell.CurrentPage != null)
+						_shell.CurrentPage is { } destinationPage)
 					{
 						_waitingForWindow?.Dispose();
 						_waitingForWindow = null;
+
+						if (destinationWasMissing)
+							_shell.SendNavigatingFrom(destinationPage, args.Source);
 
 						_shell.CurrentItem?.SendAppearing();
 						HandleNavigated(args);
@@ -577,6 +621,8 @@ namespace Microsoft.Maui.Controls
 							returnValue.SetShellContentQueryParameter(datum.Key, datum.Value);
 						else if (existing.IsShellContentQueryStringParameter(datum.Key))
 							returnValue.SetShellContentQueryStringParameter(datum.Key, datum.Value);
+						else if (existing.IsInvariantPathParameter(datum.Key, datum.Value))
+							returnValue.SetInvariantPathParameter(datum.Key, datum.Value);
 						else
 							returnValue[datum.Key] = datum.Value;
 					}
