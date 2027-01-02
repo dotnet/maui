@@ -515,6 +515,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task EnablingLoopCentersSelectedNonFirstItem()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false);
+			carouselView.IsScrollAnimated = false;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+				var itemWidth = GetItemLength(GetItemContainer(handler, initialIndex), ItemsLayoutOrientation.Horizontal);
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
+				await WaitForCenteredPositionAsync(handler, scrollViewer, 1);
+				Assert.Same(items[1], carouselView.CurrentItem);
+
+				carouselView.Loop = true;
+				Assert.True(await WaitForCenteredPositionAsync(handler, scrollViewer, 1) >= items.Length);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task DisablingLoopPreservesNonFirstValueTypeItem()
 		{
 			SetupBuilder();

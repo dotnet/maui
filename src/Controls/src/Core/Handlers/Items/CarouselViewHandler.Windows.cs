@@ -671,12 +671,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ListViewBase.Items.Count > 0)
 			{
-				if (Element.Loop)
+				if (Element.Loop && _loopableCollectionView is { RealCount: > 0 } source)
 				{
-					var item = ItemsView.CurrentItem ?? ListViewBase.Items.FirstOrDefault();
-					_loopableCollectionView.CenterMode = true;
+					var position = ItemsView.CurrentItem is { } currentItem ? GetItemPositionInCarousel(currentItem) : 0;
+					var item = GetItem(Math.Max(0, position));
+					source.CenterMode = true;
 					ListViewBase.ScrollIntoView(item);
-					_loopableCollectionView.CenterMode = false;
+					source.CenterMode = false;
 				}
 
 				if (ItemsView.CurrentItem != null)
