@@ -483,8 +483,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			// The underlying items are unchanged, but the rebuilt source has new wrappers and can rebox values.
-			var position = ItemsView.Position;
-			var currentItem = ItemsView.CurrentItem;
+			var carousel = ItemsView;
+			var position = carousel.Position;
+			var currentItem = carousel.CurrentItem;
 			UpdateScrollBarVisibilityForLoop();
 			UpdateItemsSource();
 
@@ -497,6 +498,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var item = GetItem(position);
+			// Collection changes locate the selected item by identity, so store the replacement box now.
+			if (item is ItemTemplateContext { Item: { } rebuiltItem }
+				&& !ReferenceEquals(rebuiltItem, currentItem)
+				&& rebuiltItem.GetType().IsValueType
+				&& Equals(rebuiltItem, currentItem)
+				&& ReferenceEquals(((IElementHandler)this).VirtualView, carousel)
+				&& carousel.Position == position
+				&& ReferenceEquals(carousel.CurrentItem, currentItem))
+			{
+				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, rebuiltItem);
+				currentItem = rebuiltItem;
+			}
+
 			// Restore after any first-item scroll queued by the native source reset.
 			if (!list.DispatcherQueue.TryEnqueue(() => RestorePosition()))
 				RestorePosition();
@@ -504,7 +518,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			void RestorePosition()
 			{
 				if (!ReferenceEquals(source, _loopableCollectionView)
-					|| ((IElementHandler)this).VirtualView is not CarouselView carousel
+					|| !ReferenceEquals(((IElementHandler)this).VirtualView, carousel)
 					|| carousel.Position != position
 					|| !ReferenceEquals(carousel.CurrentItem, currentItem)
 					|| position >= source.RealCount

@@ -538,13 +538,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DisablingLoopPreservesNonFirstValueTypeItem()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingLoopPreservesNonFirstValueTypeItem(bool prependItem)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<int> { 10, 20, 30, 40 };
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
 			carouselView.IsScrollAnimated = false;
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
@@ -557,9 +560,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
 
 				carouselView.Loop = false;
-				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, 1));
+				if (prependItem)
+					items.Insert(0, 5);
+				else
+					Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, 1));
+
 				Assert.Equal(items.Count, handler.PlatformView.Items.Count);
-				Assert.Equal(1, carouselView.Position);
+				Assert.Equal(prependItem ? 2 : 1, carouselView.Position);
 				Assert.Equal(20, Assert.IsType<int>(carouselView.CurrentItem));
 			});
 		}
