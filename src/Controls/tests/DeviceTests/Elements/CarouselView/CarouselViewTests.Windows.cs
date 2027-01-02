@@ -473,8 +473,10 @@ namespace Microsoft.Maui.DeviceTests
 				&& Math.Abs(actual.B - expected.B) <= 30;
 		}
 
-		[Fact]
-		public async Task LoopToggleChangesBackwardWrapWithoutReplacingItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopToggleChangesBackwardWrapWithoutReplacingItems(bool changePeekAreaInsets)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -487,6 +489,9 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForInitialPositionAsync(handler, scrollViewer);
 
 				carouselView.Loop = true;
+				if (changePeekAreaInsets)
+					carouselView.PeekAreaInsets = new Thickness(16, 0);
+
 				await AssertEventually(
 					() => GetCenteredPhysicalPosition(handler, scrollViewer, 0) >= items.Length,
 					timeout: 3000,
@@ -496,6 +501,9 @@ namespace Microsoft.Maui.DeviceTests
 				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset - itemWidth);
 				await WaitForCenteredPositionAsync(handler, scrollViewer, items.Length - 1);
 				Assert.Same(items[^1], carouselView.CurrentItem);
+
+				if (changePeekAreaInsets)
+					return;
 
 				await ChangeViewAndWaitForSettleAsync(scrollViewer, scrollViewer.HorizontalOffset + itemWidth);
 				await WaitForCenteredPositionAsync(handler, scrollViewer, 0);
@@ -666,8 +674,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task EnablingLoopWhileEmptyCentersFirstItemsAndAllowsBackwardWrap()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EnablingLoopWhileEmptyCentersFirstItemsAndAllowsBackwardWrap(bool replaceItemsSource)
 		{
 			SetupBuilder();
 			var initialItems = CreateItems();
@@ -683,8 +693,16 @@ namespace Microsoft.Maui.DeviceTests
 
 				carouselView.Loop = true;
 				await DrainDispatcherQueueAsync(scrollViewer);
-				foreach (var item in initialItems)
-					items.Add(item);
+				if (replaceItemsSource)
+				{
+					items = new ObservableCollection<object>(initialItems);
+					carouselView.ItemsSource = items;
+				}
+				else
+				{
+					foreach (var item in initialItems)
+						items.Add(item);
+				}
 
 				await AssertEventually(
 					() => GetCenteredPhysicalPosition(handler, scrollViewer, 0) >= items.Count,

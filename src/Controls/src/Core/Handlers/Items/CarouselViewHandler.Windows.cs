@@ -29,8 +29,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		LoopableCollectionView _loopableCollectionView;
 		(object Previous, object Rebuilt) _loopRebuiltSelection;
+		bool _needsLoopCentering;
 		bool _loopCenteringQueued;
-		global::Microsoft.UI.Dispatching.DispatcherQueueHandler _centerLoopAfterSourceReset;
 		ScrollViewer _scrollViewer;
 		WScrollBarVisibility? _horizontalScrollBarVisibilityWithoutLoop;
 		WScrollBarVisibility? _verticalScrollBarVisibilityWithoutLoop;
@@ -120,7 +120,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = null;
 			_loopRebuiltSelection = default;
-			_centerLoopAfterSourceReset = null;
+			_needsLoopCentering = false;
 			_loopCenteringQueued = false;
 			_currentSize = default;
 			_isCarouselViewReady = false;
@@ -164,6 +164,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			base.UpdateItemsSource();
+			QueueLoopCentering();
 		}
 
 		protected override void UpdateItemTemplate()
@@ -252,7 +253,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_loopableCollectionView?.CleanUp();
 			_loopRebuiltSelection = default;
-			_centerLoopAfterSourceReset = null;
 			_loopCenteringQueued = false;
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
@@ -505,6 +505,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			UpdateScrollBarVisibilityForLoop();
+			if (!carousel.Loop)
+				_needsLoopCentering = false;
+
 			UpdateItemsSource();
 
 			var source = _loopableCollectionView;
@@ -513,7 +516,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				list.ItemTemplate = CarouselItemsViewTemplate;
 
 			if (source is null || CollectionViewSource is null)
+			{
+				_needsLoopCentering = carousel.Loop;
 				return;
+			}
 
 			var item = position >= 0 && position < source.RealCount ? GetItem(position) : null;
 			if (item is ItemTemplateContext { Item: { } rebuiltItem }
@@ -555,7 +561,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (source.IsLoopingEnabled)
 			{
-				_centerLoopAfterSourceReset = () => CenterLoopAfterSourceReset(source, carousel);
+				_needsLoopCentering = true;
 				QueueLoopCentering();
 				return;
 			}
@@ -587,12 +593,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void QueueLoopCentering()
 		{
-			if (_centerLoopAfterSourceReset is not { } center || _loopCenteringQueued)
+			if (!_needsLoopCentering || _loopCenteringQueued || CollectionViewSource is null
+				|| _loopableCollectionView is not { IsLoopingEnabled: true } source)
 				return;
 
+			var carousel = ItemsView;
 			_loopCenteringQueued = true;
-			if (!ListViewBase.DispatcherQueue.TryEnqueue(center))
-				center();
+			if (!ListViewBase.DispatcherQueue.TryEnqueue(() => CenterLoopAfterSourceReset(source, carousel)))
+				CenterLoopAfterSourceReset(source, carousel);
 		}
 
 		void CenterLoopAfterSourceReset(LoopableCollectionView source, CarouselView carousel)
@@ -602,11 +610,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_loopCenteringQueued = false;
-			if (CollectionViewSource is null)
-			{
-				_centerLoopAfterSourceReset = null;
+			if (!_needsLoopCentering || CollectionViewSource is null)
 				return;
-			}
 
 			var count = source.RealCount;
 			if (count == 0)
@@ -623,12 +628,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (currentItemPosition >= 0)
 					position = currentItemPosition;
 			}
-			_loopRebuiltSelection = default;
-
 			if (position < 0 || position >= count)
 				return;
 
-			_centerLoopAfterSourceReset = null;
+			_needsLoopCentering = false;
 			var previousCenterMode = source.CenterMode;
 			try
 			{
@@ -853,7 +856,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (_centerLoopAfterSourceReset is not null)
+			if (_needsLoopCentering)
 			{
 				QueueLoopCentering();
 				return;
